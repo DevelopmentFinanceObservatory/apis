@@ -1,5 +1,6 @@
-"""The line a command writes when the store it leaves holds version 2 definitions, beside which
-no image from before `/v2` runs."""
+"""The line a command writes when its store has version 2 definitions, beside which no image from
+before `/v2` runs.
+"""
 
 from __future__ import annotations
 
@@ -20,8 +21,7 @@ _CODE = "v2_definitions_present"
 
 @contextmanager
 def stating_the_way_back(store: DatasetStore, *, task: str) -> Generator[None]:
-    """Run the body, which can register version 2 definitions, and then write the `datasets_way_back_ended` line (`_state`). A body that raises can have
-    registered some, so it writes the line too, and its own error is the one raised."""
+    """A body that raises can have registered some, so it writes the line too, and raises its error."""
     try:
         yield
     except Exception:
@@ -34,9 +34,7 @@ def stating_the_way_back(store: DatasetStore, *, task: str) -> Generator[None]:
 
 
 def _state(store: DatasetStore, task: str) -> None:
-    """Write one `datasets_way_back_ended` warning if the store holds a version 2 definition.
-    `code` is the one a rollback to an image from before `/v2` is refused with, and
-    `definitions` the count that refuses it."""
+    """`code` is the one a rollback to an image from before `/v2` is refused with."""
     with store.transaction() as tx:
         row = tx.fetch_one(_CHECK.sql)
     if row is not None and (count := cast(int, row["count"])):

@@ -1,5 +1,3 @@
-"""Reads and rewrites the files a stored version 1 version links."""
-
 from __future__ import annotations
 
 import io
@@ -43,7 +41,6 @@ def _canonical_frame_row(rows: Sequence[Mapping[str, object]]) -> Mapping[str, o
 def canonical_frame_digest(
     version_store: FakeVersionRecordDatasetStore, *, subject_id: str, content_version: str
 ) -> str:
-    """The digest of the canonical frame the version links, its only stored frame."""
     rows = _version_artifact_rows(
         version_store, subject_id=subject_id, content_version=content_version
     )
@@ -52,8 +49,7 @@ def canonical_frame_digest(
 
 
 def partial_frame1_document(data: bytes) -> bytes:
-    """The frame1 document `data` without its `status` column, as one written before frames
-    held it: it reads as the same frame, and its digest is not that frame's hash."""
+    """Without `status`, as written before frames had it: the same frame, with another digest."""
     whole = json.loads(data)
     kept = [index for index, name in enumerate(whole["columns"]) if name != STATUS_COLUMN]
     assert len(kept) < len(whole["columns"])
@@ -74,9 +70,7 @@ def link_frame1_only(
     content_version: str,
     partial: bool = False,
 ) -> str:
-    """Replaces the version's canonical frame link with a link to the frame1 document of the
-    same rows, as a version minted before canonical frames records it. Returns the document's
-    digest. A `partial` document is `partial_frame1_document`'s."""
+    """As a version minted before canonical frames records it."""
     canonical = canonical_frame_digest(
         version_store, subject_id=subject_id, content_version=content_version
     )
@@ -107,13 +101,11 @@ def link_frame1_only(
 
 
 FRAME1_PAST_DECODE_CAP = DEFAULT_FRAME1_DECODE_MAX_BYTES + 1
-"""A frame1 document's recorded size one byte past the default serving decode cap."""
 
 
 def record_frame1_size(
     version_store: FakeVersionRecordDatasetStore, *, digest: str, size_bytes: int
 ) -> None:
-    """Records `size_bytes` as the size of the stored object `digest`."""
     with version_store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
@@ -124,8 +116,6 @@ def record_frame1_size(
 def spy_on_requests(
     monkeypatch: pytest.MonkeyPatch, artifact_store: ArtifactStore, *, digest: str
 ) -> list[Tier]:
-    """The tiers `artifact_store.get` is asked to read `digest` from, one per request, taken
-    as the request is made, before any byte is read."""
     requested: list[Tier] = []
     get = artifact_store.get
 

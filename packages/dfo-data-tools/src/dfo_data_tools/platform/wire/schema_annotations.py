@@ -1,30 +1,19 @@
-"""Strip prose annotations from a JSON Schema before a capability token hashes it.
-
-Every surface's `version.py` hashes its served schemas through `strip_schema_annotations`, so
-rewording a description leaves the token alone while any structural change moves it.
+"""Strip `description` and `title` from a JSON Schema so that rewording them leaves capability
+tokens alone.
 """
 
 from __future__ import annotations
 
-# Keywords whose text annotates the schema they sit in and never reaches a response body.
 _ANNOTATION_KEYWORDS = frozenset({"description", "title"})
 
-# Keywords with a map of names to subschemas. The names are wire field names and stay,
-# so a field called `description` or `title` keeps its key and its type in the hash.
+# Their names are wire field names, so a field called `title` stays in the hash.
 _NAMED_SUBSCHEMA_KEYWORDS = frozenset({"properties", "patternProperties", "$defs", "definitions"})
 
-# Keywords containing instance data or a tag mapping. Their values are hashed verbatim, so a
-# `const` or `enum` value spelled `title` survives.
+# Their values are data and are hashed verbatim.
 _LITERAL_KEYWORDS = frozenset({"enum", "const", "default", "examples", "discriminator"})
 
 
 def strip_schema_annotations(schema: object) -> object:
-    """Return `schema` without `description` and `title` keywords at any schema position.
-
-    Property names under `properties`, `patternProperties`, `$defs` and `definitions` stay,
-    and values under `enum`, `const`, `default`, `examples` and `discriminator` are copied
-    unchanged. Every other keyword's value is walked as a schema or list of schemas.
-    """
     if isinstance(schema, list):
         return [strip_schema_annotations(item) for item in schema]
     if not isinstance(schema, dict):

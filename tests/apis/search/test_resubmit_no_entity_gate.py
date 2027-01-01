@@ -1,7 +1,3 @@
-"""A no-entity resubmit with split ownership of two bound properties elects no member and
-returns no_data. Neither sibling asserts both.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -27,10 +23,7 @@ pytestmark = pytest.mark.usefixtures(
 _POP_TYPE = "TestSplitOwnershipEvent"
 _MEAS_PROP = "testSplitOwnershipIncidence"
 _STAT_TYPE = "measuredValue"
-# Mirrors _sv_arcs' own populationType/measuredProperty/statType below --
-# resolve_definition's standard path re-derives the shape from the posted
-# resolved_stat_var_dcids' real arcs and requires it to match the posted
-# shape structurally.
+# The resubmit requires this shape to match the posted `StatVar` arcs.
 _SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": _POP_TYPE,
@@ -43,10 +36,7 @@ _VAL_FEMALE = "Female"
 _PROP_RESIDENCE = "placeOfResidenceClassification"
 _VAL_URBAN = "Urban"
 
-# Split ownership: SV_A asserts gender=Female only, SV_B asserts
-# residence=Urban only -- neither asserts both bound properties, so the
-# no-entity branch's assert-every-bound-property eligibility rule (the same
-# rule the entity-probe applies) admits neither as a full asserter.
+# Neither asserts both bound properties, so the no-entity branch admits neither.
 _SV_A = "TEST/ResubmitSplitOwnership_GenderOnly"
 _SV_B = "TEST/ResubmitSplitOwnership_ResidenceOnly"
 
@@ -86,9 +76,6 @@ _NODES = {
 
 
 def test_no_entity_split_ownership_neither_asserter_answers_no_matching_slice():
-    """A resubmit binding two properties, each asserted by a different StatVar, elects no
-    member, as the mint does, and answers no_data(no_matching_slice), never a definite spec
-    claiming both bound axes on a member that asserts only one."""
     gender_slot = _value_slot("how", _PROP_GENDER, "gender", _VAL_FEMALE, "Female")
     residence_slot = _value_slot("how", _PROP_RESIDENCE, "place of residence", _VAL_URBAN, "Urban")
 

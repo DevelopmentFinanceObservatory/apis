@@ -28,8 +28,6 @@ _NO_SHAPE: Final[Mapping[str, object]] = MappingProxyType({})
 def _other_amounts(
     units_asked: Iterable[tuple[str, UnitRequest]], shape: Mapping[str, object] = _NO_SHAPE
 ) -> OtherAmounts | None:
-    """`other_amounts` of `units_asked`, each a series and the unit asked of it, by the names of its
-    definition's `shape` too."""
     return other_amounts((declared_names([ref], shape), unit) for ref, unit in units_asked)
 
 
@@ -45,8 +43,7 @@ def _asked_in_a_unit(
 def refuse_other_amounts(
     requests: Iterable[MaterialisationRequest], shape: Mapping[str, object] = _NO_SHAPE
 ) -> None:
-    """Refuse a unit that would only rename the figures of a series (`_other_amounts`), of the
-    definition with `shape`. The unit that the figures are in already (`met`) renames nothing.
+    """Refuse a unit that would only rename the figures of a series.
 
     Raises:
         RecipeNotDeclaredError: `nominal_undeclared`, for the first such series.
@@ -59,7 +56,6 @@ def refuse_other_amounts(
 def refuse_relabelled(
     definition: StoredDefinition, requests: Iterable[MaterialisationRequest]
 ) -> None:
-    """`refuse_other_amounts` for the `requests` of a stored `definition`."""
     shape = cast("Mapping[str, object]", definition.identity.get("shape") or {})
     refuse_other_amounts(requests, shape)
 
@@ -67,14 +63,12 @@ def refuse_relabelled(
 def other_amounts_caution(
     requests: Iterable[MaterialisationRequest], shape: Mapping[str, object] = _NO_SHAPE
 ) -> dict[str, object] | None:
-    """The warning of a version whose definition, with `shape`, `refuse_other_amounts` refuses to a
-    new dataset."""
+    """The warning of a version whose definition would now be refused to a new dataset."""
     return _caution(_other_amounts(_asked_in_a_unit(requests), shape))
 
 
 def stored_amounts_caution(version: Version) -> dict[str, object] | None:
-    """`other_amounts_caution` of a stored base `version`, by the definition and the statistical
-    variables that its build recorded. A version built before the warning existed states none."""
+    """A version built before the warning existed states none."""
     query = version.record.query or {}
     facets = query.get("facets") or {}
     asked = (facets.get("unit") or {}).get("request")
@@ -104,7 +98,6 @@ def _caution(found: OtherAmounts | None) -> dict[str, object] | None:
 
 
 def declared_names(refs: Sequence[str], shape: Mapping[str, object]) -> list[str]:
-    """The names a series can be declared by (`declared_amount`)."""
     five_tuple = [shape_member(shape, name) for name in FIVE_TUPLE_FIELDS]
     population, measure, *_ = five_tuple
     return [*map(bare_dcid, refs), population, measure, "|".join(five_tuple)]
@@ -122,8 +115,9 @@ def names_read(record: BuildRecord) -> frozenset[str]:
 def names_under(
     level: Iterable[Version], read: Callable[[Collection[str]], Iterable[Version]]
 ) -> frozenset[str]:
-    """`names_read` of each version of `level`, or of the base versions under it. `read` gives the
-    rows of versions and is asked once for each level of inputs."""
+    """`names_read` of each version or of the base versions under it. `read` is asked once per level
+    of inputs.
+    """
     names, seen = frozenset[str](), set[str]()
     while level := list(level):
         names = names.union(*(names_read(each.record) for each in level if not each.inputs))
@@ -134,7 +128,6 @@ def names_under(
 
 
 def shape_member(shape: Mapping[str, object], name: str) -> str:
-    """A member of the five-tuple of `shape` as a definition or a manifest states it."""
     value = shape.get(name) or (shape.get("measure") if name == "measured_property" else None)
     if isinstance(value, Mapping):
         value = value.get("ref")

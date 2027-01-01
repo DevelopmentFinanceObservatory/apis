@@ -1,5 +1,3 @@
-"""Version 1 identity documents, whose `spec_` ids the registry holds and `/v2` reads."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -14,8 +12,6 @@ def identity_document(
     facets: Mapping[str, str] | None = None,
     window: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """The identity of `stat_var` at `entities`, pinned to the ref each facet of `facets`
-    names, over every year unless `window` is given."""
     document: dict[str, object] = {
         "identity_version": IDENTITY_VERSION,
         "shape": {"kind": "stat_var", "id": stat_var.removeprefix("dcid:")},

@@ -1,5 +1,3 @@
-"""Checks SQLSTATE classification and log-safe exception diagnostics."""
-
 from __future__ import annotations
 
 import pytest

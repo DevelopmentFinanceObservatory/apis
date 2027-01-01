@@ -1,5 +1,6 @@
-"""The Jev binder, the fallback to Gemini, the shadow binder and the routing between them,
-over an injected `ask` that makes no network call."""
+"""The Jev binder, the fallback to Gemini, the shadow binder and the routing, over an injected `ask`
+with no network call.
+"""
 
 from __future__ import annotations
 
@@ -83,8 +84,6 @@ _GEMINI_USAGE = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
 
 
 class _GeminiDouble(FixedBinder):
-    """Gemini electing `output` after `delay` seconds, keeping each request."""
-
     def __init__(self, output: _UniversalBindOutput, *, delay: float = 0.0) -> None:
         super().__init__(output, usage=_GEMINI_USAGE, name="gemini")
         self.delay = delay
@@ -95,9 +94,6 @@ class _GeminiDouble(FixedBinder):
 
 
 class _CountingStep:
-    """A house-policy step keeping the binder's pick, counting its calls and keeping the
-    ratings each was passed."""
-
     def __init__(self) -> None:
         self.calls = 0
         self.ratings: list[object] = []
@@ -136,11 +132,7 @@ def _binder_parts(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def _fields(line: str) -> dict[str, str]:
-    """The ``key=value`` fields of a ``binder_part`` line."""
     return dict(field.split("=", 1) for field in line.split(" ")[1:])
-
-
-# -- routing -----------------------------------------------------------------------------
 
 
 def test_a_query_keeps_its_binder_across_spellings_the_normalisation_folds():
@@ -202,8 +194,6 @@ def test_the_jev_setting_alone_routes_every_query_to_jev(monkeypatch):
 
 
 def test_a_text_with_a_lone_surrogate_routes_at_a_partial_share(monkeypatch):
-    """A lone surrogate in a routed text routes by its hash as any other text, the same way on
-    every call."""
     _with_settings(monkeypatch, binder="jev", jev_traffic_pct=50)
     texts = [f"aid to Kenya {n} code\ud800" for n in range(200)]
 
@@ -213,12 +203,7 @@ def test_a_text_with_a_lone_surrogate_routes_at_a_partial_share(monkeypatch):
     assert set(routed) == {FallbackBinder, DirectBinder}
 
 
-# -- the Jev binder ----------------------------------------------------------------------
-
-
 def test_the_jev_bind_call_sends_the_bind_request_and_assembles_its_answers():
-    """The bind call asks `bind_request` over the menu, and its result is `bind_result` on
-    the answers with the frame's stated form. The house policies run once."""
     step = _CountingStep()
     request = _golden_request(step)
     ask = FakeAsk(_GOLDEN.stored)
@@ -245,10 +230,6 @@ def test_the_jev_bind_call_sends_the_bind_request_and_assembles_its_answers():
 
 
 def test_the_bind_rates_each_nominated_word_in_its_own_request():
-    """A nominated word adds one ``unread|i|k`` noul to the bind request, by its menu
-    index and its place among the shape's words, so a word holding a space or a bar keeps
-    a clean id, and a request nominating none asks none. Jev's answers fill
-    `BindResult.stated_words`, and a word Jev left unanswered stays unrated."""
     plain = _golden_request(_CountingStep())
     request = dataclasses.replace(
         plain, nominated_words=[("official",), ("development assistance", "a|b")]
@@ -269,16 +250,13 @@ def test_the_bind_rates_each_nominated_word_in_its_own_request():
     assert result.stated_words == {(0, "official"): 0.2, (1, "development assistance"): 0.7}
 
 
-# A golden menu of two DAC1 shapes, with no shape of another house default dataset, and
-# its bind request as the builder wrote it before the move questions existed.
+# A golden menu with no shape of another house default dataset, and its bind request as built before
+# the move questions existed.
 _FIRST_REQUEST_ITEM = GOLDEN / "corpus-106c737765_p0.json"
 _FIRST_REQUEST_BASE = GOLDEN.parent / "first_request_corpus-106c737765_p0.json"
 
 
 def test_a_bind_sends_the_request_it_sent_before_the_house_move_questions():
-    """The house move asks its questions in a request of their own after the election
-    (`phase_rank_bind._judge_move`), so a bind's request, here over two DAC1 shapes, is
-    byte for byte the one the builder wrote before the move questions."""
     state, questions = bind_request(jev_menu(load_item(_FIRST_REQUEST_ITEM).request))
 
     sent = json.dumps({"state": state, "questions": questions}, indent=1) + "\n"
@@ -304,10 +282,6 @@ class _PromptRecordingLLM:
 
 
 def test_the_gemini_bind_sends_the_request_it_sent_before_the_move_questions():
-    """The Gemini binder's bind call, over the two DAC1 shapes the Jev check reads, sends
-    byte for byte the prompt, system instruction and schema it sent before the move
-    questions: the Gemini route asks them of the decision model in a call of its own
-    (`gemini_decision`)."""
     request = load_item(_FIRST_REQUEST_ITEM).request
     llm = _PromptRecordingLLM()
 
@@ -319,9 +293,6 @@ def test_the_gemini_bind_sends_the_request_it_sent_before_the_move_questions():
 
 
 def test_the_move_questions_ask_a_split_and_a_narrow_noul_on_each_slot():
-    """Each slot the elected shape keys by and the house rule's table lacks takes a
-    ``split|P`` and a ``narrow|P`` noul over the state field named, both quoting the house
-    rule's table and its reading (`jev_request.move_questions`)."""
     context = {
         "house_table": "'Financial flow disbursements, OECD DAC2a'",
         "house_reading": "aid type 'official development assistance'",
@@ -344,8 +315,6 @@ def test_the_move_questions_ask_a_split_and_a_narrow_noul_on_each_slot():
         assert context["house_reading"] in questions[qid]["instructions"]
 
 
-# "lower secondary completion rate for girls in rural Nigeria" on a completion rate the
-# bind restricted to Sex=Female, after rating "girls" as unread on it unrestricted.
 _RESTATED_VARIABLE = "lower secondary completion rate for girls in rural"
 _RESTATED_UNBOUND = SlotBindingDraft(axis="how", property_dcid="undataAge", kind="unbound")
 
@@ -380,11 +349,6 @@ def _restated_request(
     ids=["bound-value", "unanswered-word", "no-bound-value", "above-the-bar"],
 )
 def test_jev_rates_its_unread_words_again_on_the_bound_values(bindings, rated, asked, ratings):
-    """A word the bind rated below `stated_word_bar` is asked again in one request of its
-    own once the bindings restrict the shape to a value, quoting the shape as restricted to
-    that value with its slot no longer selectable, and that answer decides; a word it
-    leaves unanswered is unrated. A word at or above the bar, and a shape with no bound
-    value, keep the bind's rating and send no request."""
     ask = FakeAsk({}, stated={"girls": 0.9})
     request = _restated_request(bindings, rated)
 
@@ -422,9 +386,6 @@ def test_jev_rates_its_unread_words_again_on_the_bound_values(bindings, rated, a
     ids=["none", "the-label", "one-other", "several"],
 )
 def test_jev_rates_its_words_again_on_the_served_series(served, asked, quoted):
-    """The bind rated the words on the shape's label, so where the answer serves other
-    series, one as several, every word it rated is asked again quoting them. An answer
-    serving the label's series alone keeps the bind's ratings and sends no request."""
     ask = FakeAsk({}, stated={"girls": 0.1, "rural": 0.2})
     request = _restated_request((_RESTATED_UNBOUND,), {"girls": 0.9, "rural": 0.8}, served)
 
@@ -462,10 +423,9 @@ _AGE_OPENED = SlotBindingDraft(
     ids=["no-binding", "other-slot-open", "bound-elsewhere", "opened"],
 )
 def test_jev_rates_its_words_again_once_the_bindings_override_the_definition(bindings, asked):
-    """The bind quoted life expectancy as its definition fixes it, Age=years 0, so a word it
-    rated at the bar or above rests on that value. Bindings that restrict or open age
-    override it, so every word the bind rated is asked again on the bindings; a word it
-    did not rate stays unrated."""
+    """The bind quoted life expectancy with `Age=years 0` as its definition fixes it, so bindings
+    that restrict or open age override what it rated on.
+    """
     ask = FakeAsk({}, stated={"birth": 0.1, "female": 0.2})
     decision = BindResult(
         output=_ELECTS_FIRST,
@@ -505,10 +465,6 @@ def test_jev_rates_its_words_again_once_the_bindings_override_the_definition(bin
 def test_the_stated_word_questions_quote_what_the_measure_definition_fixes(
     bindings, quoted, absent
 ):
-    """The ``unread|`` questions of the bind and of the restated request quote the values the
-    measure's definition fixes on properties the bindings leave unrestricted, as Gemini's
-    prompt does (`stated_words_read.implied_values`). The bind's other questions describe
-    the shape without them."""
     request = BindRequest(
         variable="life expectancy at birth",
         shapes=[LIFE_EXPECTANCY],
@@ -528,8 +484,6 @@ def test_the_stated_word_questions_quote_what_the_measure_definition_fixes(
 
 
 class _RatingGemini(_GeminiDouble):
-    """Gemini rating "girls" stated at 0.5."""
-
     async def rate_words_stated(self, request, *, llm):
         return {"girls": 0.5}, None
 
@@ -546,9 +500,6 @@ class _RatingGemini(_GeminiDouble):
 def test_the_fallback_binder_rates_words_through_the_primary_unless_the_fallback_bound(
     binder, rated, ratings
 ):
-    """Behind the fallback binder, a bind Jev answered or no model answered
-    (`code_pinned.CODE_PINNED_BINDER`) has its words rated by Jev (`JevBinder.restated`),
-    and one Gemini answered by Gemini."""
     request = _restated_request((FEMALE,), rated)
     assert request.decision is not None
     request = dataclasses.replace(
@@ -565,10 +516,6 @@ def test_the_fallback_binder_rates_words_through_the_primary_unless_the_fallback
 
 
 def test_a_failed_restated_request_rates_no_word_and_logs_its_own_line(caplog):
-    """Behind the fallback binder, the request asking the words again logs a ``call=stated``
-    ``binder_part`` line. A failed one falls back on nothing: Gemini is not asked, its line
-    names no fallback, and it raises `LLMInfraError`, so the caller rates no word and notes
-    the read as lost."""
     caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
     request = _restated_request((FEMALE,), {"girls": 0.1, "rural": 0.8})
     gemini = _GeminiDouble(_ELECTS_FIRST)
@@ -602,8 +549,6 @@ def test_a_failed_restated_request_rates_no_word_and_logs_its_own_line(caplog):
 
 
 def _electing(item: GoldenItem) -> GoldenItem:
-    """`item` with no ``none`` share in ``electq``, so a part whose stored share declines
-    (`jev_assemble._declines`) elects."""
     electq = item.stored["electq"]
     probabilities = {k: p for k, p in electq["probabilities"].items() if k != "none"}
     choice = max(probabilities, key=probabilities.__getitem__)
@@ -611,14 +556,11 @@ def _electing(item: GoldenItem) -> GoldenItem:
     return dataclasses.replace(item, stored=stored)
 
 
-# "World Bank loans", electing: its first answers draft a CRS purpose and a type of
-# finance, so its bind asks a span round.
+# Its first answers draft a CRS purpose and a type of finance, so its bind asks a span round.
 _SPANNED = _electing(load_item(GOLDEN / "synthetic-74b382efc5_p0.json"))
 
 
 def _spanned_answers() -> dict[str, dict]:
-    """The item's stored answers, with every span question of its second round answered
-    (`answer_all`)."""
     menu = jev_menu(_SPANNED.request)
     spans = span_round(
         menu, _SPANNED.answers, stated_form=frame_stated_form(_SPANNED.request.frame)
@@ -628,8 +570,6 @@ def _spanned_answers() -> dict[str, dict]:
 
 
 class _FailsSecondRequest(FakeAsk):
-    """`FakeAsk` timing out on its second request alone."""
-
     async def __call__(self, state, questions, *, settings):
         if self.requests:
             self.requests.append((state, dict(questions)))
@@ -638,9 +578,6 @@ class _FailsSecondRequest(FakeAsk):
 
 
 def test_a_bind_whose_answers_name_two_slots_asks_a_span_round(caplog):
-    """The second request asks the span round of the first's answers over the same state,
-    and the bind assembles both rounds' answers. The ``binder_part`` line reports both
-    requests, the span round's questions and the values the span rule left unbound."""
     stored = _spanned_answers()
     ask = FakeAsk(stored)
     request = _golden_request(_CountingStep(), _SPANNED)
@@ -686,8 +623,6 @@ def test_a_bind_whose_answers_name_two_slots_asks_a_span_round(caplog):
 
 
 def test_a_failed_span_round_falls_back_to_gemini(caplog):
-    """A span round that gives no answer serves the bind from Gemini, and the
-    ``binder_part`` line counts both requests' questions."""
     gemini = _GeminiDouble(_ELECTS_FIRST)
     ask = _FailsSecondRequest(_spanned_answers())
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=gemini)
@@ -710,9 +645,6 @@ def test_a_failed_span_round_falls_back_to_gemini(caplog):
 
 
 def test_a_span_rule_past_its_search_budget_falls_back_to_gemini(monkeypatch, caplog):
-    """A span rule that passes `SPAN_SEARCH_BUDGET` serves the bind from Gemini under
-    ``span_budget``, before Jev's house policies run, so the policies run once, on
-    Gemini's election."""
     monkeypatch.setattr(jev_assemble, "SPAN_SEARCH_BUDGET", 1)
     ask = FakeAsk(_spanned_answers())
     binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=_GeminiDouble(_ELECTS_FIRST))
@@ -756,14 +688,12 @@ def _unicorns(*, complete: bool) -> ShapeDraft:
     ],
 )
 def test_a_member_population_is_read_only_where_it_is_complete(complete, population):
-    """An exact elected set is the population. A recall sample of a five-tuple the index
-    and the catalogue do not hold is none, so no draft is dropped over it."""
+    """A recall sample is no complete population, so no draft is dropped over it."""
     assert member_population(_unicorns(complete=complete)) == population
 
 
 def _flows() -> ShapeDraft:
-    """A flow shape over the role grid's totals with untwinned two-role rows, whose public
-    arrears row belongs to the two-role class an unbound query does not elect."""
+    """The public arrears row belongs to the two-role class an unbound query does not elect."""
     return ShapeDraft(
         shape_id="flows",
         label="Flows",
@@ -785,8 +715,6 @@ def _flows() -> ShapeDraft:
 
 
 def test_a_member_population_holds_every_role_class_a_later_binding_can_elect():
-    """Binding public arrears elects the two-role row; the population read before any
-    binding holds it, and the bind keeps both values the phrase names."""
     shape = _flows()
     menu_request = BindRequest(
         variable="public arrears",
@@ -819,8 +747,6 @@ def test_a_member_population_holds_every_role_class_a_later_binding_can_elect():
     assert bound == {"flowType": ["Arrears"], "guarantee": ["Public"]}
 
 
-# -- the fallback ------------------------------------------------------------------------
-
 _ELECTS_FIRST = _UniversalBindOutput(chosen_shape_index=0)
 
 
@@ -841,8 +767,6 @@ _ELECTS_FIRST = _UniversalBindOutput(chosen_shape_index=0)
     ],
 )
 def test_a_failed_jev_call_falls_back_to_gemini(caplog, fail, reason):
-    """Each failure serves the call from Gemini, records why in the request's fallback
-    record, logs it on the ``binder_part`` line, and runs the house policies once."""
     gemini = _GeminiDouble(_ELECTS_FIRST)
     binder = FallbackBinder(primary=JevBinder(ask=FakeAsk(fail=fail)), fallback=gemini)
     step = _CountingStep()
@@ -867,9 +791,7 @@ def test_a_failed_jev_call_falls_back_to_gemini(caplog, fail, reason):
 
 
 def test_a_defect_after_the_house_policies_ran_breaks_the_contract_not_bound_twice(monkeypatch):
-    """A Jev bind that raises once the house policies chose on its election raises
-    `PolicyContractError` from it, so no Gemini election runs them a second time and the
-    part refuses."""
+    """A second election must not run the policies again, so the part refuses."""
 
     def assemble_then_fail(menu, answers, *, stated_form, **_kwargs):
         menu.request.apply_policies(PolicyPool(measuring=(0,)))
@@ -887,10 +809,6 @@ def test_a_defect_after_the_house_policies_ran_breaks_the_contract_not_bound_twi
 
 
 def test_a_part_whose_jev_call_fell_back_sends_its_later_calls_to_gemini_alone(caplog):
-    """The first bind call of part 0 pays Jev's ceiling once. Its later call goes straight
-    to Gemini under the same cause, while part 1 still asks Jev. Only the failed request logs
-    a ``jev_error`` and its Jev counts; the call that inherits the failure logs
-    ``fallback=inherited`` and no counts."""
     caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.part_log")
     ask = FakeAsk(fail=JevError(None, "timeout"))
     gemini = _GeminiDouble(_ELECTS_FIRST)
@@ -978,9 +896,6 @@ def test_a_jev_answer_is_served_without_the_fallback(caplog):
     assert (_fields(line)["span_questions"], _fields(line)["inferred"]) == ("-", "-")
 
 
-# -- the shadow --------------------------------------------------------------------------
-
-
 def _shadow_lines(caplog: pytest.LogCaptureFixture) -> list[dict]:
     prefix = "binder_shadow "
     return [
@@ -991,16 +906,11 @@ def _shadow_lines(caplog: pytest.LogCaptureFixture) -> list[dict]:
 
 
 def _draws(*values: float):
-    """A `draw` returning `values` in turn."""
     it = iter(values)
     return lambda: next(it)
 
 
 def test_the_shadow_answers_with_gemini_without_waiting_for_jev(caplog):
-    """A sampled call returns Gemini's answer while Jev is still held, so Jev is not on the
-    answer's path. The Jev call runs its policies on its own step, and once Jev answers
-    the comparison is logged with the part's join keys and Jev's request, and the
-    ``binder_part`` line with Jev's tokens."""
     gemini = _GeminiDouble(_ELECTS_FIRST)
     caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     request = dataclasses.replace(_golden_request(_CountingStep()), part=2, pool="ours")
@@ -1063,8 +973,6 @@ def test_an_unsampled_call_sends_nothing_to_jev(caplog):
 
 
 def test_a_sampled_call_over_the_in_flight_cap_goes_unshadowed(monkeypatch):
-    """With one shadow call allowed in flight, a call sampled while a held Jev shadow runs
-    sends nothing to Jev, and once that shadow ends the next sampled call is shadowed."""
     _with_settings(monkeypatch, jev_shadow_max_inflight=1)
 
     async def run() -> list[int]:
@@ -1113,9 +1021,6 @@ def test_a_failed_shadow_call_leaves_the_answer_as_gemini_gives_it(caplog):
 
 
 class _FailsSecondBind(_GeminiDouble):
-    """Gemini electing `_ELECTS_FIRST` on its first call and noting a degraded read, then
-    failing, on every later one."""
-
     def __init__(self) -> None:
         super().__init__(_ELECTS_FIRST)
         self.calls = 0
@@ -1129,8 +1034,6 @@ class _FailsSecondBind(_GeminiDouble):
 
 
 def test_a_failed_control_read_leaves_the_served_part_whole():
-    """The control's bind call fails and notes a degraded read inside its own task. The
-    served part's record, which the task's context copy still points at, stays empty."""
     gemini = _FailsSecondBind()
     binder = ShadowBinder(
         served=gemini,
@@ -1180,8 +1083,6 @@ def test_a_failed_jev_shadow_call_leaves_the_served_part_whole():
 
 
 class _ServiceScope:
-    """A request spend scope double whose `for_service` scope is `service`."""
-
     def __init__(self) -> None:
         self.service = object()
 
@@ -1191,9 +1092,6 @@ class _ServiceScope:
 
 @pytest.mark.parametrize("request_scope", ["metered", "unmetered", "none"])
 def test_a_shadow_call_reserves_as_the_service_and_never_clears_the_scope(request_scope):
-    """The Jev shadow call runs in the request scope's `for_service` scope, the first-party
-    tier's, while the served Gemini call keeps the request's. An `UNMETERED` request's shadow
-    is unmetered too, and a request with no scope runs no shadow call."""
     scope = {"metered": _ServiceScope(), "unmetered": UNMETERED, "none": None}[request_scope]
     seen: dict[str, object] = {}
 
@@ -1241,9 +1139,6 @@ def test_a_shadow_call_reserves_as_the_service_and_never_clears_the_scope(reques
 
 
 class _TwiceGemini(_GeminiDouble):
-    """Gemini electing `outputs` in turn, spending its usage into the request's record
-    (`recording_llm_usage`) on every call, and keeping the LLM each call was given."""
-
     def __init__(self, *outputs: _UniversalBindOutput) -> None:
         super().__init__(outputs[0])
         self._outputs = list(outputs)
@@ -1260,10 +1155,6 @@ class _TwiceGemini(_GeminiDouble):
 
 
 def test_the_control_asks_gemini_again_and_never_jev_or_the_answer(caplog):
-    """On the control share the second call is Gemini's, on an LLM without the memo, and
-    it changes neither the answer, its usage, nor the served call's policy step. The line
-    judges the shape, the bindings and the alternates apiece: the control's open slot
-    binds nothing, so the bindings agree, and its alternate does not."""
     open_slot = SlotBindingDraft(axis="how", property_dcid="dac2aAidType", kind="unbound")
     control_output = _UniversalBindOutput(
         chosen_shape_index=1, bindings=[open_slot], also_plausible=[0]
@@ -1307,9 +1198,6 @@ def test_the_control_asks_gemini_again_and_never_jev_or_the_answer(caplog):
     assert "jev_ms=- " in part
 
 
-# -- usage -------------------------------------------------------------------------------
-
-
 def test_gemini_usage_sums_to_the_same_three_keys():
     total = sum_usage(_GEMINI_USAGE, {"input_tokens": 5, "output_tokens": 1, "cached_tokens": 2})
 
@@ -1317,8 +1205,6 @@ def test_gemini_usage_sums_to_the_same_three_keys():
 
 
 def test_jev_tokens_survive_a_sum_with_a_gemini_read():
-    """A part whose stated-words read Gemini served and whose bind Jev served reports both,
-    Jev's under its own keys."""
     jev = JevCall(ms=200, questions=40, chunks=1, input_tokens=120, output_tokens=4).usage
 
     assert sum_usage(_GEMINI_USAGE, jev) == {

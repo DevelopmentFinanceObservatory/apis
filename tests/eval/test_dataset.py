@@ -1,5 +1,3 @@
-"""Tests for case requests, resubmit identities and Langfuse item ids."""
-
 import re
 from typing import Any
 
@@ -136,7 +134,6 @@ def test_resubmit_identity_keys_subject_entities_under_observation_about():
 
 
 def test_resubmit_identity_reads_legacy_provenance_as_the_source_slot():
-    """Legacy provenance and a source slot produce the same identity and keep the facets."""
     facets = {
         "provenance": IdentityBindingValue(ref="dc/base/WorldDevelopmentIndicators"),
         "measurementMethod": IdentityBindingValue(ref="dc/measurementMethod/MethodA"),

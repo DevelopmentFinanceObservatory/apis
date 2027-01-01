@@ -1,10 +1,6 @@
-"""Pins how the parsed door reads a request the parser service read from a raw_text query,
-so it reaches the engine state the raw-text door's extraction of the same query reaches:
-an unplaced party class stays in the measure (`parser_parts._unplaced`), a group named as a
-party of its side reads as the total the source publishes for it (`parser_parts._reads_whole`),
-and a role is stated only where the query words one (`role_text.states_direction`).
-
-Each request is the parser service's recorded reply for the corpus case it names."""
+"""The parsed door reads the parser service's recorded replies into the engine state the raw-text
+door reaches for the same query.
+"""
 
 from __future__ import annotations
 
@@ -69,8 +65,6 @@ _EU = Group(members=_MEMBERS, entity=None, dcid="EuropeanUnion", label="European
 
 
 class _Resolver:
-    """Answers each text from `answers`, recording the texts of each call."""
-
     def __init__(self, answers: dict[str, object]) -> None:
         self.answers = answers
         self.calls: list[list[str]] = []
@@ -142,29 +136,21 @@ def test_a_party_class_with_no_place_stays_in_the_measure(words, role) -> None:
         ("G7 borrowers", "destination", "G7 countries"),
         ("low-income debtors", "destination", "low-income countries"),
         ("all low-income debtors", "destination", "all low-income countries"),
-        # The resolver knows these words as written.
         ("Asian creditors", "origin", None),
-        # A noun of the other side.
         ("Asian creditors", "destination", None),
         ("Asian borrowers", "origin", None),
-        # Another word narrows the place.
         ("low-income African debtors", "destination", None),
         ("debtors among low-income countries in Africa", "destination", None),
         ("Japanese multilateral creditors", "origin", None),
-        # One party of a region, or the parties of one country.
         ("African borrower", "destination", None),
         ("Kenyan borrowers", "destination", None),
         ("Japanese lenders", "origin", None),
         ("Kenyan banks", "destination", None),
-        # Every party of the side.
         ("official donors", "origin", None),
         ("recipients", "destination", None),
     ],
 )
 def test_a_party_class_that_names_a_place_or_a_side_stays_an_entity(words, role, read) -> None:
-    """The words never join the measure. The parties of a region or group on their own side
-    resolve as its countries, in the words the question wrote, and any other class keeps its
-    words alone."""
     request = _request(
         f"external debt of {words}",
         {
@@ -180,8 +166,6 @@ def test_a_party_class_that_names_a_place_or_a_side_stays_an_entity(words, role,
 
 
 def test_a_region_named_two_ways_in_a_part_is_one_set() -> None:
-    """The recipients read as the countries the part already names, under that row's words, so
-    the part keeps one text for the set and the door takes it."""
     request = _request(
         "flows from African countries to African recipients",
         {
@@ -296,10 +280,9 @@ _SPARED = _entity("Kenya", "to", excluded=True)
     ],
 )
 def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, kept, opened) -> None:
-    """The parser posts the words of a question about every country, or the World, as an
-    entity on some wordings and only the part's members on others. Both read as the open
-    scope; the World of one figure, a narrowed set, a set named by a role word and a set
-    beside a place stay."""
+    """The parser posts words for every country or the World as an entity on some wordings and only
+    the part's members on others.
+    """
     request = _request(
         "GDP", {"variable_text": "GDP", "entities": entities, "open_roles": open_roles}
     )
@@ -362,9 +345,7 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
 def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
     query, members, entities, kept, opened
 ) -> None:
-    """The parser writes its own word for a side where the question names no place. The word
-    leaves where the open side asks for the same places. It stays, and the part refuses, where a
-    named place would answer in its place, or where the part does not ask for that side."""
+    """The parser writes its own word for a side where the question names no place."""
     measures = ["GDP", "aid"] if query.startswith("GDP") else ["aid"]
     reply = Target.model_validate(
         {
@@ -393,12 +374,6 @@ def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
 def test_a_series_that_marks_no_givers_refuses_a_part_that_asks_for_them_alone(
     reply, opened, refusals
 ) -> None:
-    """Over the parser service's recorded replies: "GDP and aid of every donor" opens the giving
-    side of both parts, "GDP of every donor" of its one, and the other two ask for no givers. An
-    answer that marks no side refuses for the word, and its restatement, posted back without the
-    query on either door, refuses the same. The repost hands the binder the sides and
-    phrases the question did, so it elects the same series. An answer whose data has sides opens
-    none it was not asked for, and states no word."""
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
     query = recorded["parsed"]["raw_query"]
     request = to_parsed(Target.model_validate(recorded["target"]), query=query)
@@ -454,7 +429,6 @@ _UNNAMED = 'For donors alone, name a group such as "DAC countries".'
         ("GDP of every donor country", {}, "no_data", None, None),
         ("GDP of all donors", {}, "no_data", None, None),
         ("GDP of all the donors", {}, "no_data", None, None),
-        # Their total, of which every place's figure is more than a part.
         ("government debt owed to all creditors", {}, "definite", "", ""),
         ("health spending from all donors", {}, "definite", _UNNAMED, _UNNAMED),
         ("health spending from all the donors", {}, "definite", _UNNAMED, _UNNAMED),
@@ -469,7 +443,6 @@ _UNNAMED = 'For donors alone, name a group such as "DAC countries".'
         ("government debt of countries by creditor", {}, "definite", _NAMED, ""),
         ("government debt across countries by creditor", {}, "definite", _NAMED, ""),
         ("which countries have the highest debt by creditor", {}, "definite", _NAMED, ""),
-        # A named place needs no such step.
         (
             "government debt of Kenya and Ghana by country and creditor",
             {"entities": [{"text": "Kenya"}, {"text": "Ghana"}]},
@@ -482,8 +455,7 @@ _UNNAMED = 'For donors alone, name a group such as "DAC countries".'
 def test_a_question_that_names_every_place_or_every_giver_as_one_answers(
     query, part, status, note, again
 ) -> None:
-    """The parser drops "all countries" from the entities. The restatement cannot name them, so
-    it asks for the donors as one, and answers the same places with a note."""
+    """The parser drops "all countries" from the entities, so the restatement cannot name them."""
     (posted,) = _request(query, {"variable_text": "GDP", **part}).parts
     read = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], query=query, reader=reader_of(query)
@@ -499,7 +471,6 @@ def test_a_question_that_names_every_place_or_every_giver_as_one_answers(
 
 
 def _note_of(region: RegionResult) -> str | None:
-    """What the note on the givers of `region` says of its places, "" where it says nothing."""
     notes = [
         text
         for fact in region.departure_facts.values()
@@ -515,31 +486,22 @@ def _note_of(region: RegionResult) -> str | None:
         ("debt_and_gdp_creditors", ["creditors noted"]),
         ("health_and_gdp_donors", ["donors noted", "donors noted"]),
         ("gdp_and_aid_donor", ["refused", "refused"]),
-        # The phrase "all donors" leaves out the question's "from".
         ("gdp_and_health_donors", ["donors noted", "donors noted"]),
-        # A word for givers is enough, in no closed form.
         ("which_donors_highest_gdp", ["donors noted"]),
         ("top_10_donors_by_gdp", ["donors noted"]),
         ("gdp_of_the_largest_donors", ["donors noted"]),
         ("gdp_of_the_donors", ["donors noted"]),
         ("gdp_of_donors", ["donors noted"]),
-        # The debtors are the places.
         ("debt_by_debtor_and_creditor", ["creditors noted"]),
-        # Each part's own word.
         ("debt_by_creditor_and_gdp_by_donor", ["creditors noted", "donors noted"]),
-        # No part has the donors.
         ("gdp_and_population_donor", ["donors noted", "donors noted"]),
         ("gdp_and_population_by_donor", ["donors noted", "donors noted"]),
         ("gdp_and_population_every_donor", ["donors noted", "donors noted"]),
         ("kenya_population_and_ghana_gdp_donor", ["donors noted", "donors noted"]),
-        # The aid names its donor.
         ("france_aid_and_gdp_donor", ["plain", "donors noted"]),
     ],
 )
 def test_a_question_with_a_word_for_givers_notes_them_on_either_read(reply, outcomes) -> None:
-    """Over the parser service's recorded replies. Each part answers with the note, also when
-    posted back, unless it names its giver. It refuses only where the part itself asks for a
-    figure of each, in words the question does not use another way."""
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
     query = recorded["parsed"]["raw_query"]
     request = to_parsed(Target.model_validate(recorded["target"]), query=query)
@@ -572,13 +534,11 @@ _ALL_DONORS = {"variable_text": "GDP", "qualifiers": ["all donors"]}
 @pytest.mark.parametrize(
     ("query", "parts", "outcomes"),
     [
-        # The parser gives the donors to no part, so the parts that name no place note them.
         (
             "population of Kenya and GDP by donor",
             [_KENYA_PART, {"variable_text": "GDP"}],
             ["plain", "donors noted"],
         ),
-        # One phrase, in the question twice after different words.
         (
             "GDP of all donors and aid from all donors",
             [_ALL_DONORS, {**_ALL_DONORS, "variable_text": "aid"}],
@@ -631,7 +591,6 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         ("aid_per_donor", [["donor"]]),
         ("aid_by_donors", [["donor"]]),
         ("total_aid_by_donor", [["donor"]]),
-        # The words may ask for the other part too, so the side opens by no word that refuses.
         ("population_and_total_aid_by_donor", [None, ["origin"]]),
         ("aid_by_donor_annually", [["donor"]]),
         ("aid_by_donor_chart", [["donor"]]),
@@ -640,22 +599,17 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         ("total_debt_of_kenya_by_creditors", [["creditor"]]),
         ("total_aid_in_2022_by_donors", [["donor"]]),
         ("total_aid_to_kenya_by_donors", [["donor"]]),
-        # The total is the GNI's.
         ("aid_given_by_donors_share_of_total_gni", [["donor"]]),
-        # One amount is asked for, which the donors gave.
         ("how_much_aid_given_by_donors", [None]),
         ("total_aid_given_by_donors_to_kenya", [None]),
-        # The receiving side follows the same rule.
         ("total_aid_by_recipients", [["recipient"]]),
         ("total_aid_in_2022_by_recipient_countries", [["recipient"]]),
         ("total_aid_received_by_recipient_countries", [None]),
-        # Each part stands at its own words.
         ("food_aid_by_donor_and_total_aid", [["origin"], None]),
         (
             "climate_finance_by_donor_and_by_recipient",
             [["donor", "destination"], ["recipient"]],
         ),
-        # The first part names its giver.
         ("france_aid_and_gdp_donor", [None, ["origin"]]),
         ("total_aid_not_by_donor", [None]),
         ("total_aid_not_by_recipient", [None]),
@@ -664,8 +618,6 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
 def test_a_side_the_parser_left_closed_opens_where_the_query_lists_its_members(
     reply, opened
 ) -> None:
-    """Over the parser service's recorded replies, whose answer would else be the one total of
-    the DAC countries."""
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
     query = recorded["parsed"]["raw_query"]
     request = to_parsed(Target.model_validate(recorded["target"]), query=query)
@@ -677,7 +629,6 @@ def test_a_side_the_parser_left_closed_opens_where_the_query_lists_its_members(
     ("reply", "departs"),
     [
         ("climate_finance_every_donor", [True, True]),
-        # "From all donors" asks for the total.
         ("climate_finance_all_donors", [False, False]),
         ("climate_finance_per_donor", [True, True]),
     ],
@@ -685,8 +636,6 @@ def test_a_side_the_parser_left_closed_opens_where_the_query_lists_its_members(
 def test_the_world_total_departs_only_where_it_was_asked_by_donor(
     monkeypatch, reply, departs
 ) -> None:
-    """Over the parser service's recorded replies, each answered with the World alone by a series
-    of what the places provide, then posted back."""
     monkeypatch.setattr(result, "places_give", lambda _spec, _role: "all")
     monkeypatch.setattr(result, "_one_total", lambda _spec: True)
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
@@ -714,7 +663,6 @@ def test_the_world_total_departs_only_where_it_was_asked_by_donor(
         ("climate_finance_by_country", [["destination"]]),
         ("climate_finance_by_donor_and_by_recipient", [["origin"], ["destination"]]),
         ("total_aid_in_2022_by_recipient_countries", [["destination"]]),
-        # These ask for the total.
         ("total_aid_received_by_recipient_countries", [[]]),
         ("climate_finance_to_all_recipients", [[]]),
         ("climate_finance_to_all_countries", [[]]),
@@ -723,8 +671,6 @@ def test_the_world_total_departs_only_where_it_was_asked_by_donor(
 def test_the_world_total_departs_only_where_it_was_asked_by_recipient(
     monkeypatch, reply, departs
 ) -> None:
-    """Over the parser service's recorded replies, each answered with the World alone by a series
-    of what the places provide. A part posted back asks for what it asked for."""
     monkeypatch.setattr(result, "places_give", lambda _spec, _role: "all")
     monkeypatch.setattr(result, "_one_total", lambda _spec: True)
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
@@ -749,7 +695,6 @@ def test_the_world_total_departs_only_where_it_was_asked_by_recipient(
 
 
 def test_a_part_that_names_its_receiver_opens_no_receiving_side() -> None:
-    """The open side would refuse the part, whose place is bound on it."""
     part = {"variable_text": "aid", "entities": [_entity("Kenya", "to")]}
     query = "aid to Kenya by recipient"
     (read,) = read_parser_query(_request(query, part).parts, query=query).parts
@@ -774,9 +719,6 @@ def _outcome(region: RegionResult) -> str:
     ],
 )
 def test_the_world_by_donor_answers_for_every_place_with_a_note(reply) -> None:
-    """Over the parser service's recorded replies: the World leaves the part as every place, and
-    the part still says the question named it. Data with no givers answers and notes them, and
-    the restatement, posted back on either door, answers the same places."""
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
     query = recorded["parsed"]["raw_query"]
     request = to_parsed(Target.model_validate(recorded["target"]), query=query)
@@ -804,7 +746,6 @@ def test_the_world_by_donor_answers_for_every_place_with_a_note(reply) -> None:
 
 
 def test_only_a_part_whose_entity_named_every_place_says_so() -> None:
-    """Another part's World, one figure's World and the contract's own "place" do not count."""
     parts = [
         ParsedPart.model_validate({"variable_text": text, "open_roles": roles, "entities": named})
         for text, roles, named in (
@@ -819,8 +760,9 @@ def test_only_a_part_whose_entity_named_every_place_says_so() -> None:
 
 
 def test_a_word_for_donors_alone_is_applied_where_the_answer_lists_them() -> None:
-    """The parser posts "donor" as a phrase of "food aid by donor and total aid", whose first
-    part lists its donors."""
+    """The parser posts "donor" as a phrase of "food aid by donor and total aid", whose first part
+    lists its donors.
+    """
     recorded = json.loads((_REPLIES / "food_aid_by_donor_and_total_aid.json").read_text())
     query = recorded["parsed"]["raw_query"]
     request = to_parsed(Target.model_validate(recorded["target"]), query=query)
@@ -836,7 +778,6 @@ def test_a_word_for_donors_alone_is_applied_where_the_answer_lists_them() -> Non
     assert ["donor" in words for words in asked] == [False, True]
 
 
-# How the bind reads "provider", the word `/v2` has for every giver but a creditor.
 _ANY_GIVER = "provider or donor"
 
 
@@ -876,8 +817,6 @@ _ANY_GIVER = "provider or donor"
             ["GDP by donor", "aid by donor"],
             [f"GDP by {_ANY_GIVER}", f"aid by {_ANY_GIVER}"],
         ),
-        # The parser gives the donors to neither part, or opens a side the question words for
-        # the other part. `/v2` has no word for a side opened so.
         ("gdp_and_population_by_donor", ["GDP", "population"], None),
         (
             "climate_finance_by_donor_and_by_recipient",
@@ -889,12 +828,9 @@ _ANY_GIVER = "provider or donor"
 def test_a_restatement_posted_back_gives_the_outcome_of_its_question(
     monkeypatch, reply, bound_by, bound_on_v2_by, role, one_total
 ) -> None:
-    """Over the parser service's recorded replies, each answered by data that marks the givers
-    and by data that marks no side, with a figure for each place or the World alone. The repost
-    has the status, open sides and departures of its question, and its bind reads the words for
-    the sides, as each part of several does. So does the repost through `/v2`, whose word
-    for givers other than creditors is "provider". A post cannot name every place, so how many places
-    a note covers is left out."""
+    """`/v2`'s word for every giver other than a creditor is "provider". A post cannot name every
+    place, so how many places a note covers is left out.
+    """
 
     def outcome(region: RegionResult) -> tuple:
         facts = region.departure_facts.values()
@@ -938,7 +874,6 @@ def test_provider_is_bound_with_donor(role) -> None:
 
 
 def _asked_of_the_binder(part: InterpretedPart) -> tuple:
-    """What `part` gives the election besides its measure and places."""
     return part.open_axes, part.bind_phrases, part.coded_qualifiers, part.measure_qualifiers
 
 
@@ -958,9 +893,6 @@ _WHOLE = EntityGroup(ref="DACOfficialDonors", label="Official Donors, Total", wh
 def test_a_phrase_for_donors_is_reported_where_the_answer_does_not_meet_it(
     phrase, giver, whole, reported
 ) -> None:
-    """A client's phrase opens no side, so an answer by side lists no donor. The total over
-    the donors meets a phrase for all of them, whether the answer binds it or leaves the side
-    out."""
     part = ParsedPart(variable_text="aid", qualifiers=[phrase])
     read = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
     (asked,) = read.parts
@@ -978,8 +910,6 @@ def test_a_phrase_for_donors_is_reported_where_the_answer_does_not_meet_it(
 def test_a_phrase_for_donors_is_noted_or_refused_where_the_data_has_no_side(
     phrase, refused
 ) -> None:
-    """Health spending holds more than the donors' part of it, which the note on the total
-    says. It has no figure of each donor's."""
     part = ParsedPart(variable_text="health spending", qualifiers=[phrase])
     read = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
     answer = _answered(read, read.parts[0], role="observationAbout")
@@ -996,8 +926,6 @@ def _answered(
     entities: dict[str, list[str]] | None = None,
     groups: dict[str, EntityGroup] | None = None,
 ) -> RegionResult:
-    """The finished leg of `part`, answered by a series that declares `role` alone, at
-    `entities`, read as `groups`, else at the places the part names, or for every place."""
     if entities is None and part.entities:
         entities = {role: [f"country/{name}" for name in part.entities]}
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/KEN")
@@ -1027,8 +955,6 @@ def _answered(
 
 
 def test_an_axis_word_beside_a_place_on_its_side_is_no_word_of_the_measure() -> None:
-    """The word is the parser's, so the part keeps it as an entity, which refuses, and does not
-    answer for Kenya alone under "aid destination"."""
     part = {
         "variable_text": "aid",
         "entities": [_entity("Kenya", "to"), _entity("destination", "to")],
@@ -1040,8 +966,6 @@ def test_an_axis_word_beside_a_place_on_its_side_is_no_word_of_the_measure() -> 
 
 
 def test_an_axis_word_posted_as_a_place_leaves_the_part_and_its_restatement() -> None:
-    """The parser service's recorded reply names the recipients "destination", which no
-    resolver finds. The part that lists them asks for them by its open side alone."""
     recorded = json.loads((_REPLIES / "debt.json").read_text())
     query = recorded["parsed"]["raw_query"]
     reply = Target.model_validate(recorded["target"])
@@ -1056,8 +980,6 @@ def test_an_axis_word_posted_as_a_place_leaves_the_part_and_its_restatement() ->
 
 
 def test_an_excluded_party_class_stays_an_entity() -> None:
-    """A party class the query leaves out keeps its row, so the exclusion reads it as a
-    stretch (`parsed_fields.parsed_exclusions`); it never joins the measure as a term."""
     words = "multilateral creditors"
     request = _request(
         f"Ghana debt service excluding {words}",
@@ -1077,7 +999,6 @@ def test_an_excluded_party_class_stays_an_entity() -> None:
     ("words", "stays"), [("recipient code 236", True), ("donor 5", True), ("top 10 donors", False)]
 )
 def test_a_party_named_by_a_number_stays_an_entity(words, stays) -> None:
-    """It names one party, so the part refuses it as a place."""
     entity = {"text": words, "role_text": "destination"}
     request = _request(f"Aid to {words}", {"variable_text": "aid", "entities": [entity]})
     (part,) = _read(request, _Resolver({words: NotFound()}))
@@ -1085,7 +1006,6 @@ def test_a_party_named_by_a_number_stays_an_entity(words, stays) -> None:
 
 
 def test_a_misspelt_place_stays_an_entity() -> None:
-    """A name the resolver offers a near match for is a place, and refuses as one."""
     request = _request(
         "debt service to Keyna",
         {"variable_text": "debt service", "entities": [{"text": "Keyna", "role_text": "origin"}]},
@@ -1103,8 +1023,6 @@ def test_a_misspelt_place_stays_an_entity() -> None:
     ids=["dq-mls-006", "dq-mls-007"],
 )
 def test_a_group_a_member_noun_names_lists_its_members(query, text, group) -> None:
-    """A plural member noun ("DAC donors", "EU members") lists the group's members, even
-    where the source publishes the group's total."""
     request = _request(
         query,
         {
@@ -1187,8 +1105,6 @@ def test_a_group_a_member_noun_names_lists_its_members(query, text, group) -> No
     ids=["dq-crs-008", "dq-ids-009", "dq-mls-006", "dq-ids-066", "dq-ids-062", "by", "of"],
 )
 def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stated) -> None:
-    """A client's role text always states its direction; a role the parser read is stated
-    only where a direction word stands beside the place's words."""
     (posted,) = _request(query, part).parts
     (read,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(query)
@@ -1211,9 +1127,6 @@ def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stat
 def test_a_source_the_parser_read_drops_is_disclosed(
     monkeypatch, unread, qualifiers, dropped
 ) -> None:
-    """A source the query writes that no part reads (`source_scan.unread_posted_sources`)
-    joins a parser-read part's dropped phrases, which warn as not applied, unless a phrase
-    the part drops holds its words as whole words; a client's post scans nothing."""
     monkeypatch.setattr(parsed_entry, "unread_posted_sources", lambda *_, **__: (unread,))
     (part,) = _request(
         "Kenya census 2019",
@@ -1238,11 +1151,9 @@ _GERMANY = Entity(dcid="country/DEU", name="Germany", kind="country", graph_type
             {"Germany": Resolved(_GERMANY), "Germny": NotFound(near_matches=(_GERMANY,))},
             [("Germny", "country/DEU")],
         ),
-        # The resolver lists "Deutschland" as Germany's own name: a translation corrects nothing.
         ("Deutschland GDP", {"Germany": Resolved(_GERMANY), "Deutschland": Resolved(_GERMANY)}, []),
         # Words that do not offer the entity are no words for it.
         ("GDP of Germny", {"Germany": Resolved(_GERMANY), "Germny": NotFound()}, []),
-        # A name the query writes is its own words, and nothing is resolved.
         ("GDP of Germany", {}, []),
     ],
     ids=["misspelt", "translated", "no-near-match", "written"],
@@ -1311,8 +1222,7 @@ def _read_both(resolver: object) -> tuple[list[ParsedPart], tuple]:
 
 
 def test_a_lost_resolver_read_reads_the_parts_as_posted_and_stores_nothing() -> None:
-    """A resolve lost to its deadline leaves the parts as posted and corrects no name, and
-    each lost read is noted, so no cache stores the answer."""
+    """A lost read must be noted, so that no cache stores the answer."""
     with recording_degraded_reads() as record:
         read, corrections = _read_both(_Failing(TimeoutError("resolver deadline")))
     assert (read, corrections) == (_misspelt_and_directed(), ())
@@ -1337,9 +1247,6 @@ def test_a_fault_in_the_resolver_read_raises() -> None:
 def test_the_query_marks_compared_parts_and_leaves_unclaimed_words(
     query, separate, unclaimed
 ) -> None:
-    """Parts the query compares are marked separate (`source_spans.read_sources`), so they
-    never fold into one set answer, and the query's words no field claims are read, less the
-    connective that marked a comparison, as the raw-text door reads its extraction."""
     parts = [
         ParsedPart.model_validate({"variable_text": text, "entities": [{"text": "Kenya"}]})
         for text in ("health ODA", "education ODA")
@@ -1355,9 +1262,6 @@ def test_the_query_marks_compared_parts_and_leaves_unclaimed_words(
     ids=["contradicting", "agreeing"],
 )
 def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) -> None:
-    """A parser-read role carries the word before each occurrence of its place, so the
-    direction veto (`role_text.role_contradicted`) reads the query's own wording: "from
-    Kenya" contradicts Kenya posted as the destination."""
     (posted,) = _request(
         query,
         {
@@ -1378,12 +1282,9 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
         ("government debt by creditor", [["origin"]], [["creditor"]]),
         ("GDP by donor and recipient", [["destination", "origin"]], [["recipient", "donor"]]),
         ("GDP by country of origin", [["origin"]], [["origin"]]),
-        # A side the parser leaves closed opens where the query asks for each giver.
         ("donors' ODA", [None], [["donor"]]),
         ("ODA from all donors", [None], [None]),
-        # "Country" names no side, so it opens none.
         ("GDP by country", [None], [None]),
-        # The word can belong to either part.
         (
             "refugees by country of origin and GDP by donor",
             [["origin"], ["origin"]],
@@ -1424,13 +1325,11 @@ def _sector_part(measure: str, *places: str, **fields) -> ParsedPart:
             [_sector_part("aid", "Kenya", "Communications and Tourism")],
             [("aid", ["220", "332"], [], ["Kenya"])],
         ),
-        # "health" stands for a group of codes.
         (
             "Aid to Kenya for health",
             [_sector_part("aid", "Kenya", "health")],
             [("aid for health", [], [], ["Kenya"])],
         ),
-        # Another measure in one list with the aid has the sector too, in either order.
         *(
             (
                 f"{first} and {second} to Kenya for Communications",
@@ -1447,7 +1346,6 @@ def _sector_part(measure: str, *places: str, **fields) -> ParsedPart:
             )
             for first, second in (("Exports", "aid"), ("Aid", "exports"))
         ),
-        # The part that asks for aid has the sector, and the other loses the entity.
         (
             "Aid to Kenya for Communications and GDP of Kenya",
             [
@@ -1456,19 +1354,16 @@ def _sector_part(measure: str, *places: str, **fields) -> ParsedPart:
             ],
             [("aid", ["220"], [], ["Kenya"]), ("GDP", [], [], ["Kenya"])],
         ),
-        # Beside another measure it is a qualifier, which the answer applies or warns of.
         (
             "Disbursements to Kenya for Communications",
             [_sector_part("disbursements", "Kenya", "Communications")],
             [("disbursements", [], ["Communications"], ["Kenya"])],
         ),
-        # The measure has the sector.
         (
             "Aid to Kenya for Communications",
             [_sector_part("aid for Communications", "Kenya", "Communications")],
             [("aid for Communications", [], [], ["Kenya"])],
         ),
-        # A name of something the graph has stays an entity, as does one that is no sector's.
         (
             "Aid to Kenya for Energy",
             [_sector_part("aid", "Kenya", "Energy")],
@@ -1494,7 +1389,6 @@ def test_a_sector_read_as_a_place_is_the_sector(query, parts, expected) -> None:
         (p.variable_text, p.purpose_codes, p.qualifiers, [e.text for e in p.entities or ()])
         for p in read
     ] == expected
-    # A place is left to the parts' own resolution.
     assert all("Kenya" not in texts for texts in resolver.calls)
 
 
@@ -1533,7 +1427,6 @@ def test_a_sector_stays_a_place_where_its_resolution_is_lost() -> None:
 
 
 _TOWN = Entity(dcid="geoId/0636490", name="Industry", kind="place_other", graph_types=("City",))
-# An organisation that no dataset lists as a party.
 _SADC = Entity(
     dcid="SouthernAfricanDevelopmentCommunity",
     name="Southern African Development Community",
@@ -1548,11 +1441,9 @@ _TOWNS = Ambiguous(candidates=(_TOWN, dataclasses.replace(_TOWN, dcid="geoId/483
     [
         (Resolved(entity=_TOWN), "aid", [("Ghana", "destination"), ("Industry", None)], ["321"]),
         (_TOWNS, "aid", [("Ghana", None), ("Industry", "destination")], ["321"]),
-        # With no other recipient, or for another measure, it stays the town.
         (_TOWNS, "aid", [("Industry", "destination")], []),
         (_TOWNS, "aid", [("Germany", "origin"), ("Industry", "destination")], []),
         (_TOWNS, "population", [("Ghana", None), ("Industry", None)], []),
-        # An organisation, a party of a dataset, or a group stays what it is.
         (Resolved(entity=_SADC), "aid", [("Ghana", "destination"), ("Industry", None)], []),
         (Resolved(entity=_IDA), "aid", [("Ghana", "destination"), ("Industry", None)], []),
         (
@@ -1613,7 +1504,7 @@ def test_a_group_that_nothing_resolves_is_no_sector(text, party) -> None:
 
 
 def test_each_abbreviation_that_names_a_purpose_is_a_party_or_a_sector() -> None:
-    """A new one in the code index is to be put on one side."""
+    """A new abbreviation in the code index must be put on one side."""
     index = get_index()
     names = {
         text

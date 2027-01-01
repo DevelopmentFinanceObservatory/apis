@@ -1,5 +1,3 @@
-"""Pins role defaults, constraint slots, and refusals."""
-
 from __future__ import annotations
 
 import pytest
@@ -8,8 +6,6 @@ from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 
-# A StatVar declaring two roles via `observationProperties`, plus one bound
-# constraint slot.
 _BILATERAL_ODA_ARCS = {
     "typeOf": ("StatisticalVariable",),
     "observationProperties": ("provider", "recipient"),
@@ -19,7 +15,6 @@ _BILATERAL_ODA_ARCS = {
     "DevelopmentFinanceScheme": ("ODAGrants",),
 }
 
-# A single declared role, no constraint slots.
 _RECIPIENT_ONLY_ARCS = {
     "typeOf": ("StatisticalVariable",),
     "observationProperties": ("recipient",),
@@ -27,7 +22,6 @@ _RECIPIENT_ONLY_ARCS = {
     "populationType": ("DevelopmentFinance",),
 }
 
-# `observationProperties` itself names `observationAbout`.
 _DEGENERATE_ARCS = {
     "typeOf": ("StatisticalVariable",),
     "observationProperties": ("observationAbout",),
@@ -35,16 +29,15 @@ _DEGENERATE_ARCS = {
     "populationType": ("DevelopmentFinance",),
 }
 
-# Modelled on the live-probed Count_Person/LifeExpectancy_Person shapes: no
-# `observationProperties` arc at all, no `constraintProperties`.
+# Modelled on the live-probed `Count_Person` and `LifeExpectancy_Person` shapes: no
+# `observationProperties` arc and no `constraintProperties`.
 _COUNT_PERSON_ARCS = {
     "typeOf": ("StatisticalVariable",),
     "measuredProperty": ("count",),
     "populationType": ("Person",),
 }
 
-# Modelled on the live-probed Count_Person_Female shape: a single bound
-# constraint slot, no declared roles beyond the default.
+# Modelled on the live-probed `Count_Person_Female` shape.
 _COUNT_PERSON_FEMALE_ARCS = {
     "typeOf": ("StatisticalVariable",),
     "measuredProperty": ("count",),
@@ -86,7 +79,6 @@ def test_absent_observation_properties_arc_defaults_to_observation_about():
 
 
 def test_empty_observation_properties_arc_defaults_the_same_as_absent():
-    # Absent and empty arcs both read as `()`.
     graph = FakeMintGraphReader(
         arcs={
             "CountPerson": {**_COUNT_PERSON_ARCS, "observationProperties": ()},
@@ -123,7 +115,6 @@ def test_a_constraint_property_the_statvar_leaves_unbound_is_none():
 
 
 def test_a_multi_valued_constraint_arc_refuses_rather_than_pinning_either_value():
-    # Multiple constraint values cannot identify one slot value.
     graph = FakeMintGraphReader(
         arcs={"CountPersonFemale": {**_COUNT_PERSON_FEMALE_ARCS, "gender": ("Female", "Male")}}
     )
@@ -136,7 +127,6 @@ def test_a_multi_valued_constraint_arc_refuses_rather_than_pinning_either_value(
 
 
 def test_a_node_whose_typeof_omits_statisticalvariable_refuses():
-    # The graph resolves this node as a `Class`.
     graph = FakeMintGraphReader(
         arcs={"DevelopmentFinance": {"typeOf": ("Class",), "name": ("Development Finance",)}}
     )
@@ -156,7 +146,6 @@ def test_an_unheld_node_refuses_the_same_way_as_a_held_non_statvar():
 
 
 def test_observation_about_declared_alongside_nothing_else_still_refuses():
-    # The degenerate-role guard also rejects `observationAbout` as the only declared role.
     graph = FakeMintGraphReader(arcs={"Degenerate": _DEGENERATE_ARCS})
 
     with pytest.raises(MemberNotResolvable) as excinfo:

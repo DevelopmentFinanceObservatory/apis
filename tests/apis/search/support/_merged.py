@@ -1,6 +1,6 @@
-"""The parsed door over parts whose answers are read from identities, so a test merges the
-answers of chosen definitions: each part of the request is answered by a describe of its
-identity, and the door combines them as it combines any parts."""
+"""The parsed door over parts answered by a describe of each identity, so a test merges chosen
+definitions.
+"""
 
 from __future__ import annotations
 
@@ -34,8 +34,6 @@ from tests.fixtures import FakeGraph
 
 
 class _Answered(Exception):
-    """Ends a describe at its answer's region, before the region becomes a response."""
-
     def __init__(self, region: RegionResult) -> None:
         self.region = region
 
@@ -45,8 +43,6 @@ def _answered(region: RegionResult, **_assembly: Any) -> None:
 
 
 async def _region(identity: BaseIdentity, given: dict[str, Any]) -> RegionResult:
-    """The region a describe of `identity` answers over the clients and options of `given`,
-    the arguments of a leg (`pipeline.resolve_variable`)."""
     options = given["options"]
     events: AsyncGenerator[Event] = described_dataset.handle(
         DescribeInput(entry=DescribeEntry(identity_spec_id(identity), identity)),
@@ -81,7 +77,6 @@ async def _region(identity: BaseIdentity, given: dict[str, Any]) -> RegionResult
 def _identity_parts(
     identities: Sequence[BaseIdentity], separate: Sequence[bool], options: ResolveOptions | None
 ) -> Iterator[ResolveRequest]:
-    """A parsed request of one part per identity, each answered as a describe of it."""
     texts = [f"measure {chr(ord('a') + at)}" for at in range(len(identities))]
     by_text = dict(zip(texts, zip(identities, separate, strict=True), strict=True))
 
@@ -104,8 +99,6 @@ def answered_together(
     separate: Sequence[bool] = (),
     **offline: Any,
 ) -> ResolveResponse:
-    """The parsed door's answer to one part per identity, under the `offline_resolve`
-    arguments `offline`. A part `separate` marks is compared with the others."""
     marks = separate or [False] * len(identities)
     with _identity_parts(identities, marks, options) as request:
         return offline_resolve(request, **_walked(offline))
@@ -114,16 +107,11 @@ def answered_together(
 def events_together(
     identities: Sequence[BaseIdentity], options: ResolveOptions | None = None, **offline: Any
 ) -> list[Event]:
-    """Every event of `answered_together`'s request, under the `offline_events` arguments
-    `offline`."""
     with _identity_parts(identities, [False] * len(identities), options) as request:
         return offline_events(request, **_walked(offline))
 
 
 def _walked(offline: dict[str, Any]) -> dict[str, Any]:
-    """`offline`, naming the mint's member enumeration over a fixture graph
-    (`member_walk_reader`) where it names no `materialise_graph`, as `offline_resolve` does for
-    a describe."""
     graph = offline.get("graph") or FAKE_GRAPH
     if offline.get("materialise_graph") is None and isinstance(graph, FakeGraph):
         return {**offline, "materialise_graph": member_walk_reader(graph)}

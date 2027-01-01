@@ -1,5 +1,3 @@
-"""The tier of a `/v2` caller (`dfo_apis.v2.callers.v2_caller`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -87,8 +85,6 @@ _STUDIO = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "conversat
 def test_a_studio_conversation_counts_under_the_caller_it_serves(
     end_caller: str, tier: Tier
 ) -> None:
-    """A signed-in visitor's Studio turn spends the account's allowance, and a guest's
-    the visitor's, never one keyed by the conversation."""
     request = _request({**_STUDIO, "x-dfo-end-caller": end_caller})
     caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
     assert (caller.tier, caller.key, caller.spend_keys) == (tier, end_caller, (end_caller,))
@@ -105,8 +101,9 @@ def test_studio_conversations_that_name_nobody_share_one_spend_key() -> None:
 
 
 def test_an_account_spends_under_one_key_however_it_asks(tmp_path, monkeypatch) -> None:
-    """`relayed` is what the website's `resolveAccountCaller` names the account `account-1` when
-    its `CALLER_HMAC_KEY` is `test-hmac-key`."""
+    """`relayed` is what the website's `resolveAccountCaller` names `account-1` when
+    `CALLER_HMAC_KEY` is `test-hmac-key`.
+    """
     relayed = "user:fbcea8aed2fc31359e8b8097557a9739"
     settings = _SETTINGS.model_copy(update={"caller_hmac_key": SecretStr("test-hmac-key")})
     token = install_signer(tmp_path, monkeypatch)(sub="account-1")
@@ -121,7 +118,7 @@ def test_an_account_spends_under_one_key_however_it_asks(tmp_path, monkeypatch) 
 
     for request in (_request(token), keyed, _request(relay)):
         assert caller(request).spend_keys == (relayed,)
-    # The other counts keep the account's id, and so does the spend when no key is set.
+    # The other counts keep the account id, as spend does when no key is set.
     assert caller(_request(token)).key == "account-1"
     unset = settings.model_copy(update={"caller_hmac_key": SecretStr("")})
     assert caller(_request(token), unset).spend_keys == ("account-1",)

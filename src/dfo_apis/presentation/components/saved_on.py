@@ -1,14 +1,9 @@
-"""The version a mapped card was made on, which v1's rules for drawing it on another one read.
+"""The version a mapped card was made on, which v1's drawing rules read.
 
-A v1 card that listed every country of its version draws every country of a later version that
-lacks one of them, and a card that listed some draws the listed ones that are left
-(`dfo_data_tools.assembler.intents.rolling.StoredSelect`). Only the version the card was made on
-tells the two apart. A drawing on a version the card has yet to move to is refused when the original
-cannot be read. A read of the version the card already stands on draws the listed countries that
-are left, as v1 does. The rules apply while the editing state names the v1 card. An edit of the
-selection or the source ends them, the rule for a table's columns included: the edited table draws
-as a native `/v2` one, with a column for the variable its selection leaves unnamed when the version
-holds one variable (`dfo_apis.presentation.components.chart._patch`)."""
+Only that version tells a card that listed every country from one that listed some. A drawing on a
+version the card has yet to move to is refused when the original cannot be read. An edit of the
+selection or source ends these rules.
+"""
 
 from __future__ import annotations
 
@@ -32,13 +27,11 @@ if TYPE_CHECKING:
 
 
 ORIGINAL_VALUES = "legacy_original_values"
-"""The editing-state member of a live card that was made on a v1 calculation: the distinct values and
-the labels of that frame (`original_values`). The frame has no version to read them from."""
+"""A calculation's frame has no version to read these from."""
 
 
 def original_values(frame: ResolvedFrame) -> dict[str, object]:
-    """What `StoredSelect` reads of the frame a card was made on: each dimension's distinct values,
-    in row order, in place of the rows, and the labels of those values."""
+    """Values in row order, and their labels, in place of the rows."""
     columns = cast("Sequence[str]", frame.frame["columns"])
     rows = cast("Sequence[Sequence[object]]", frame.frame["rows"])
     dimensions = dimension_columns(columns=columns)
@@ -59,7 +52,6 @@ def original_values(frame: ResolvedFrame) -> dict[str, object]:
 
 
 def with_values(frame: ResolvedFrame, values: Mapping[str, object]) -> ResolvedFrame:
-    """`frame` with `original_values` in place of its rows and labels."""
     return replace(
         frame,
         frame={"columns": values["columns"], "rows": values["rows"]},
@@ -68,8 +60,7 @@ def with_values(frame: ResolvedFrame, values: Mapping[str, object]) -> ResolvedF
 
 
 class OriginalUnread(SelectionRejected):
-    """The drawing's version lacks a listed value, and the version the card was made on cannot be
-    read. The card does not move to the version, as an edited one would not."""
+    """The card does not move to the version, as an edited one would not."""
 
     def __init__(self, frame: FrameRef, why: str) -> None:
         self.version_id = frame.content_version
@@ -83,8 +74,7 @@ class OriginalUnread(SelectionRejected):
 
 
 class OriginalBusy(RuntimeError):
-    """The file store did not answer for the version the card was made on, so the drawing can be
-    tried again."""
+    """The drawing can be tried again."""
 
     def __init__(self, frame: FrameRef) -> None:
         super().__init__(
@@ -94,11 +84,9 @@ class OriginalBusy(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class SavedOn:
-    """The frame a mapped card was made on, as v1 recorded it, and the stores that read it.
-    `open_file` opens a file by its bucket tier, object name and recorded size.
-    `settled` says that the card already stands on the version drawn, so the move there was judged
-    and an original that cannot be read no longer refuses the drawing. `values` are the
-    `original_values` of a calculation, read in place of a version."""
+    """`settled` says the card already stands on the version drawn, so an unreadable original no
+    longer refuses it. `values` are read in place of a version for a calculation.
+    """
 
     frame: FrameRef
     datasets: DatasetStore
@@ -108,10 +96,8 @@ class SavedOn:
     values: Mapping[str, object] | None = None
 
     def version(self) -> v2_versions.Version:
-        """The `/v2` version of the frame.
-
-        Raises:
-            OriginalUnread: It has no version, or the version was withdrawn or has expired.
+        """Raises:
+        OriginalUnread: It has no version, or the version was withdrawn or has expired.
         """
         from dfo_apis.presentation.reads.withdrawn import draws_withdrawn
 
@@ -130,7 +116,7 @@ class SavedOn:
         return version
 
     def file_bytes(self, version: v2_versions.Version) -> bytes:
-        """The bytes of the version's Parquet, one more than it records when the file is longer.
+        """Reads one byte more than recorded when the file is longer.
 
         Raises:
             OriginalUnread: The version has no file, or the file is gone.
@@ -152,7 +138,7 @@ class SavedOn:
             raise OriginalBusy(self.frame) from exc
 
     def codes_by_label(self, frame: ResolvedFrame) -> Mapping[str, Mapping[str, str]]:
-        """The codes of `frame` by label, by which v1 reads a card that lists codes by label."""
+        """v1 reads a card that lists codes by label through these."""
         from dfo_apis.presentation.frames.refs import codes_by_label
 
         index = self.code_index()
@@ -173,9 +159,9 @@ def saved_on(
     code_index: Callable[[], CodeIndex | None],
     settled: bool = False,
 ) -> SavedOn | None:
-    """What v1's rules read for the card of an editing state, or `None` for a state that names no
-    v1 card. A live share's slot can name a later frame in `legacy_frame_*`, so the frame comes
-    from the card's own v1 payload."""
+    """`None` for a state that names no v1 card. A live share's slot can name a later frame in
+    `legacy_frame_*`, so the frame comes from the card's v1 payload.
+    """
     if "legacy_component_id" not in state:
         return None
     payload = cast("Mapping[str, object]", state.get("legacy_payload") or {})

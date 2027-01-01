@@ -1,5 +1,3 @@
-"""Clients above the Graph and SDMX transports must preserve overlapping batches."""
-
 import asyncio
 
 from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient

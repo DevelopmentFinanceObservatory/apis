@@ -1,6 +1,3 @@
-"""`narrow_and_resolve`: unit refusal/pin, facet auto-select vs. refusal,
-entity narrowing. `record_exclusion`'s entity cap."""
-
 from __future__ import annotations
 
 import pytest
@@ -92,7 +89,6 @@ _USD_PER_KM = ComposedUnit(numerator="dcid:USDollar", denominator="dcid:SquareKi
 
 
 def _object_unit_frame() -> Frame:
-    """One row in each of a ref, a converted unit and two composed units."""
     units = [_USD_PER_PERSON, _USD_REQUEST, _USD_PER_KM, "dcid:USDollar"]
     return _frame(
         [
@@ -150,8 +146,6 @@ def test_facet_axis_uniformly_declared_selects_silently() -> None:
 
 
 def test_facet_axis_partially_bound_selects_with_a_warning() -> None:
-    """One row declares the axis, another leaves it unbound --
-    selectable."""
     frame = _frame([_row(provenance="dcid:OECD_DAC2A"), _row(reporter="dcid:GBR")])
     resolved = _resolved(frame)
     assert resolved.facet_selections[0].ref == "dcid:OECD_DAC2A"
@@ -172,14 +166,7 @@ def test_facet_axis_with_two_distinct_values_refuses() -> None:
     assert exc_info.value.values == ("dcid:OECD_DAC1", "dcid:OECD_DAC2A")
 
 
-# `record_exclusion`: the entity cap ------------------------------------------
-
-
 def test_record_exclusion_caps_entities_at_twenty_and_sets_truncated() -> None:
-    """More than 20 distinct values on one role column: `entities` lists
-    only the first 20 (sorted), `entities_truncated` is set, and `row_count`
-    still names the true total dropped -- the excess values are only not
-    listed, not lost from the count."""
     rows = [_row(reporter=f"dcid:R{i:02d}") for i in range(25)]
     frame = _frame(rows)
     exclusions = record_exclusion(
@@ -204,20 +191,12 @@ def test_record_exclusion_returns_the_same_accumulator_when_nothing_is_dropped()
 
 
 def test_smallest_distinct_matches_sorting_the_distinct_values() -> None:
-    """Unsorted values with repeats: the twenty smallest distinct, in order,
-    and the flag, as sorting every distinct value and cutting would give."""
     values = [f"dcid:R{i % 30:02d}" for i in range(90, 0, -1)]
     assert smallest_distinct(values) == (tuple(sorted(set(values)))[:20], True)
     assert smallest_distinct(values[:5]) == (tuple(sorted(set(values[:5]))), False)
 
 
-# `narrow_and_resolve`: entity narrowing ---------------------------------------
-
-
 def test_entity_narrowing_records_the_dropped_rows_as_an_exclusion() -> None:
-    """An `entity` binding that narrows a frame to one reporter must account
-    for every other reporter's rows it drops, not only silently narrow
-    past them."""
     frame = _frame(
         [
             _row(reporter="dcid:USA"),
@@ -239,10 +218,9 @@ def test_entity_narrowing_records_the_dropped_rows_as_an_exclusion() -> None:
 
 
 def test_entity_narrowing_that_drops_every_row_still_records_the_exclusion() -> None:
-    """An `entity` binding matching nothing returns immediately with
-    `unit=None` (see `narrow_and_resolve`'s docstring), but the rows it
-    narrowed away before hitting the empty slice must still be accounted
-    for -- the early return must not discard them."""
+    """`narrow_and_resolve` returns early with `unit=None` here, which must not discard the
+    exclusion.
+    """
     frame = _frame([_row(reporter="dcid:USA"), _row(reporter="dcid:GBR")])
     table, resolved, exclusions = narrow_and_resolve(frame, entity={"reporter": "dcid:NOPE"})
     assert table.num_rows == 0
@@ -255,8 +233,6 @@ def test_entity_narrowing_that_drops_every_row_still_records_the_exclusion() -> 
 
 
 def test_an_already_empty_entity_binding_over_an_empty_frame_records_no_exclusion() -> None:
-    """`entity={}` over an already-empty frame narrows nothing -- there is
-    no dropped row to attribute to the binding."""
     frame = Frame.build(role_keys=["reporter"], rows=[])
     _table, _resolved, exclusions = narrow_and_resolve(frame, entity={})
     assert exclusions.records == ()

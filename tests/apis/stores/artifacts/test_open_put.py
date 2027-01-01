@@ -1,5 +1,3 @@
-"""Pin spill-threshold uploads, staging location, listing, and abort behaviour."""
-
 from __future__ import annotations
 
 import hashlib
@@ -61,7 +59,7 @@ def test_open_put_at_the_spill_threshold_stages_then_copies_to_the_digest():
     assert result.deduplicated is False
     assert result.size_bytes == len(data)
     bucket = client.buckets[_BUCKETS[Tier.working]]
-    # Staging objects remain until the bucket lifecycle rule removes them; GCS has no delete grant.
+    # Staging objects stay until the lifecycle rule removes them; GCS has no delete grant.
     staging_names = [name for name in bucket.objects if name.startswith("staging/")]
     assert len(staging_names) == 1
     assert bucket.objects[staging_names[0]] == data
@@ -69,11 +67,7 @@ def test_open_put_at_the_spill_threshold_stages_then_copies_to_the_digest():
 
 
 def test_open_put_multi_chunk_write_streams_instead_of_buffering_whole_artifact(monkeypatch):
-    """A 3-4x threshold write reaches the staging writer in caller-sized chunks.
-
-    The usual fake buffers until close, so this test uses a discarding writer
-    that records call sizes and peak residency like GCS `BlobWriter`.
-    """
+    """Uses a discarding writer, since the usual fake buffers until close."""
     monkeypatch.setattr(conftest_module, "FakeGCSBlobWriter", DiscardingFakeGCSBlobWriter)
     client = FakeGCSClient()
     inventory = RecordingArtifactInventory()
@@ -94,7 +88,6 @@ def test_open_put_multi_chunk_write_streams_instead_of_buffering_whole_artifact(
 
     staging_writer = bucket.last_writer
     assert isinstance(staging_writer, DiscardingFakeGCSBlobWriter)
-    # The first call flushes pre-spill bytes; each later call forwards one write.
     assert len(staging_writer.call_sizes) > 1
     assert staging_writer.call_sizes[0] <= SPILL_THRESHOLD_BYTES
     assert all(size <= len(chunk) for size in staging_writer.call_sizes[1:])
@@ -168,7 +161,7 @@ def test_open_put_aborts_and_commits_nothing_on_a_small_write_exception():
         sink.write(b"buffered but never finished")
         raise _Boom("writer blew up before finishing")
 
-    # This write stays below the spill threshold, so abort makes no GCS calls.
+    # This write stays below the spill threshold.
     assert not any(bucket.objects for bucket in client.buckets.values())
     assert inventory.calls == []
 
@@ -186,7 +179,6 @@ def test_open_put_aborts_a_staged_upload_without_committing_the_staging_object()
         raise _Boom("writer blew up after crossing the spill threshold")
 
     bucket = client.buckets[_BUCKETS[Tier.working]]
-    # Termination leaves no reachable object to clean up.
     assert bucket.objects == {}
     assert bucket.upload_log == []
     assert inventory.calls == []

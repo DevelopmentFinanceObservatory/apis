@@ -1,7 +1,3 @@
-"""Tests mint error classification for infrastructure failures, request refusals, and
-conversion errors.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -54,8 +50,6 @@ _DAC_RECIPE = "ConversionRecipeDAC"
 
 
 class TestInfraFailuresClassifyAsHonestAndRetryable:
-    """Graph, SDMX, and transient artifact-store failures map to retryable responses."""
-
     def test_graph_read_failure_maps_to_upstream_error(self):
         exc = GraphReadError("graph transport error calling '/v2/node': connection reset")
 
@@ -67,7 +61,6 @@ class TestInfraFailuresClassifyAsHonestAndRetryable:
         assert spec.retryable is True
 
     def test_graph_deadline_exceeded_maps_to_deadline_exceeded_not_upstream_error(self):
-        """The deadline subclass maps to 504 before the general graph-read 502 arm."""
         exc = GraphDeadlineExceededError("the graph read exceeded its absolute caller deadline")
 
         spec = classify_definition_exception(exc)
@@ -108,7 +101,6 @@ class TestInfraFailuresClassifyAsHonestAndRetryable:
         assert spec.retryable is True
 
     def test_base_artifact_signing_error_maps_to_service_unavailable(self):
-        # An unwrapped signing error maps to a retryable outage.
         exc = ArtifactSigningError(
             bucket="dev-fin-observatory-datasets-working",
             object_name="sha256:deadbeef",
@@ -136,8 +128,6 @@ class TestInfraFailuresClassifyAsHonestAndRetryable:
 
 
 class TestSdmxQueryErrorIsRequestInvalid:
-    """Client-side SDMX query-shape errors map to non-retryable 400 refusals."""
-
     def test_sdmx_query_error_maps_to_request_invalid(self):
         exc = SdmxQueryError("entity role 'recipient' has no values")
 
@@ -151,8 +141,6 @@ class TestSdmxQueryErrorIsRequestInvalid:
 
 
 class TestRoleSignatureIncompatibleIsNonRetryable422:
-    """Described-arm members with different role signatures map to non-retryable 422 responses."""
-
     def test_maps_to_a_422_with_one_issue_per_disagreeing_member(self):
         exc = RoleSignatureIncompatible(
             spec_id="spec_exemplar",
@@ -172,10 +160,6 @@ class TestRoleSignatureIncompatibleIsNonRetryable422:
 
 
 class TestSdmxDeterministicRejectionsAreNotRetryable:
-    """Typed SDMX query errors map to request or internal refusals.
-    Generic HTTP errors remain 502.
-    """
-
     def test_missing_filter_error_is_non_retryable_internal_error(self):
         exc = SdmxMissingFilterError(
             "missing required SDMX component filter: variableMeasured", upstream_status=400
@@ -282,7 +266,6 @@ class TestSdmxDeterministicRejectionsAreNotRetryable:
         assert "stat_var_exampleAxis" in spec.detail
 
     def test_plain_sdmx_http_error_still_classifies_as_upstream_error(self):
-        """An untyped `SdmxHttpError` remains a retryable 502."""
         exc = SdmxHttpError(
             "some other mixer rejection this client doesn't type", upstream_status=400
         )
@@ -296,8 +279,6 @@ class TestSdmxDeterministicRejectionsAreNotRetryable:
 
 
 class TestFormatSizeRefusalsAreNonRetryable:
-    """Excel and Parquet size limits are non-retryable refusals."""
-
     def test_excel_limit_is_a_non_retryable_excel_limit(self):
         exc = ExcelLimitError("17000 columns exceeds Excel's 16384-column limit")
 
@@ -369,8 +350,6 @@ def test_a_refusal_on_three_axes_serves_each_issue_with_its_own_code_and_detail(
 
 
 class TestPivotNotHomogeneousCarriesPointerIssuesAndTruncated:
-    """`PivotNotHomogeneousError` points at `/options/pivot` with one issue per offender."""
-
     def test_pivot_not_homogeneous_has_pointer_issues_and_truncated(self):
         exc = PivotNotHomogeneousError(
             "pivot on index='recipient' would merge rows that differ on column(s) it drops",
@@ -398,8 +377,6 @@ class TestPivotNotHomogeneousCarriesPointerIssuesAndTruncated:
 
 
 class TestColumnNotDroppableCarriesOneIssuePerColumn:
-    """`ColumnNotDroppableError` points at `/options/columns`, with one issue per column."""
-
     def test_column_not_droppable_has_one_issue_per_column(self):
         exc = ColumnNotDroppableError(
             "column(s) ('stat_var', 'unit') are grain, unit, or provenance and cannot be dropped",
@@ -434,14 +411,12 @@ def test_artifact_record_conflict_stays_non_retryable_and_names_a_reconciliation
     assert spec is not None
     assert spec.status == 500
     assert spec.retryable is False
-    # The request path logs the line the problem names (`dfo_data_tools.platform.wire.problem.log_problem`).
     assert spec.log is not None
     assert spec.log_level == logging.WARNING
     assert all(part in spec.log for part in ("spec_abc123", "cv_deadbeef", "sha256:deadbeef"))
 
 
 def test_artifact_inventory_write_failure_names_the_reconciliation_marker():
-    """A failed inventory write after object storage logs the orphan marker."""
     exc = ArtifactInventoryError(
         digest="sha256:deadbeef",
         tier=Tier.working,
@@ -461,7 +436,6 @@ def test_artifact_inventory_write_failure_names_the_reconciliation_marker():
 
 
 def test_artifact_inventory_lookup_failure_does_not_name_the_reconciliation_marker():
-    """A failed lookup leaves the object intact. The orphan marker applies to inventory writes."""
     exc = ArtifactInventoryError(digest="sha256:deadbeef", tier=Tier.working)
 
     spec = classify_mint_exception(exc)
@@ -472,7 +446,6 @@ def test_artifact_inventory_lookup_failure_does_not_name_the_reconciliation_mark
 
 
 def test_artifact_write_failure_does_not_name_the_reconciliation_marker():
-    """A failed object write leaves no orphan to reconcile."""
     exc = ArtifactWriteError(object_name="sha256:deadbeef", digest="sha256:deadbeef")
 
     spec = classify_mint_exception(exc)
@@ -482,4 +455,4 @@ def test_artifact_write_failure_does_not_name_the_reconciliation_marker():
     assert ARTIFACT_INVENTORY_WRITE_FAILED_MARKER not in (spec.log or "")
 
 
-# A subject-only StatVar whose SDMX body names no place on its last row.
+# A subject-only `StatVar` whose SDMX body names no place on its last row.

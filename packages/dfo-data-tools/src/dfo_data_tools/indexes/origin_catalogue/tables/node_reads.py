@@ -1,30 +1,11 @@
-"""Reads `/v2/node` arcs and subjects of many nodes, by the rules the UN
-tables (`dfo_data_tools.indexes.origin_catalogue.tables.un_mirror`) and the arc tables
-(`dfo_data_tools.indexes.origin_catalogue.build.arc_reads`) are both read by.
+"""Reads `/v2/node` arcs and subjects of many nodes, working round two upstream faults.
 
-The UN front door refuses some `/v2/node` POSTs by their text, with an HTML 403
-(`dfo_data_tools.datacommons.graph.transport.FrontDoorRefused`). A body naming three particular topics together is
-refused, and each topic alone passes. A refused read naming several nodes is
-read again as two halves, each halved again while refused, and a node refused
-alone is an `un_read_refused` fault.
+The UN front door refuses some POSTs by their text (an HTML 403), so a refused batch is read again
+in halves. A read naming several nodes can omit one or answer it empty, so only a read naming one
+node alone is trusted to say it has no arcs.
 
-A read naming several nodes sometimes leaves one out of its answer, or
-answers it with no arcs, depending on which others share it. Only a read
-naming one node and answering it with no arcs says the node has none, so a
-node a read naming several leaves out or answers empty is read again alone,
-and a node left out of a read naming it alone is an `un_node_omitted` fault.
-A caller that knows from elsewhere that the empty answers are right reads
-with `reread_empty=False`, and only the left-out nodes are read again alone.
-
-The graph sometimes answers a page request with a token the read has
-already been given, beside the first page again, and answers the same request
-correctly a second later. Such a page is requested again after 1, 2 and 4
-seconds, and only one that repeats a token on all four attempts stops the
-read. A read that stops is an `un_enumeration_stalled` fault. A read answered
-with HTTP 429 is repeated after a wait, three times at most.
-
-A fault raises `NodeReadFault`. `iter_node_arcs` and `iter_node_labels`, the
-reads of our mixer, raise it as `dfo_data_tools.datacommons.graph.errors.GraphReadError`.
+Faults raise `NodeReadFault`; the mixer reads (`iter_node_arcs`, `iter_node_labels`) raise
+`GraphReadError`.
 """
 
 from __future__ import annotations
@@ -51,41 +32,27 @@ from dfo_data_tools.datacommons.graph.wire.arcs import (
 )
 
 READ_CONCURRENCY: Final[int] = 4
-"""The most requests `iter_node_arcs` and `iter_node_labels` keep in flight."""
-
 NODES_PER_REQUEST: Final[int] = 25
-"""Nodes named in one read. A `->*` answer pages at about 500 arc targets,
-and a variable carries up to about 15."""
+"""A `->*` answer pages at about 500 arc targets, and a variable has up to about 15."""
 
 _NODE_PATH: Final[str] = "/v2/node"
 
 _LABEL_NODES_PER_REQUEST: Final[int] = 500
-"""Nodes named in one `NAME_ARC` read, as many as `dfo_data_tools.datacommons.graph.client.GraphClient.node_labels_batch`
-names in one."""
-
 MAX_PAGES: Final[int] = 400
-"""Pages one read may take. The largest group and topic lists end well inside it."""
-
 STALLED_PAGE_LIMIT: Final[int] = 3
 """Consecutive pages that add nothing before a read counts as stalled."""
 
 REPEATED_PAGE_WAITS_SECONDS: Final[tuple[float, ...]] = (1.0, 2.0, 4.0)
-"""The waits before each further attempt at a page the graph answered
-with a token the read had already been given. A page that still repeats one
-after the last wait, 7 seconds in all, stops the read."""
+"""The graph sometimes repeats a page token and answers correctly a moment later."""
 
 _RATE_LIMITED: Final[int] = 429
 _RATE_LIMIT_WAITS_SECONDS: Final[tuple[float, ...]] = (10.0, 30.0, 60.0)
-"""The waits before each further attempt at a read the UN front door
-answered with HTTP 429. It rate-limits a client that has sent it tens of
-thousands of requests within the hour."""
+"""The UN front door answers HTTP 429 after tens of thousands of requests in an hour."""
 
 type NodeReadFaultKind = Literal["un_enumeration_stalled", "un_node_omitted", "un_read_refused"]
 
 
 class NodeGraph(Protocol):
-    """The `/v2/node` POST, which `dfo_data_tools.datacommons.graph.client.GraphClient` provides."""
-
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
 
@@ -100,19 +67,15 @@ class NodeReadFault(Exception):
 
 
 class _NotAdvancing(Exception):
-    """A paged read repeated a token on every attempt at one page, added
-    nothing for `STALLED_PAGE_LIMIT` pages, or passed `MAX_PAGES`."""
+    """A paged read stopped advancing or passed `MAX_PAGES`."""
 
 
 class _Refused(Exception):
-    """The UN front door refused a `/v2/node` POST by its text (`FrontDoorRefused`)."""
+    """The UN front door refused a `/v2/node` POST by its text."""
 
 
 @dataclass
 class NodeRun:
-    """One run of reads: its graph, worker pool, deadline, request and page
-    retry counters and the strings its answers share."""
-
     graph: NodeGraph
     pool: ThreadPoolExecutor
     deadline: float | None
@@ -122,10 +85,7 @@ class NodeRun:
     _strings: dict[str, str] = field(default_factory=dict)
 
     def post(self, payload: dict) -> dict:
-        """One `/v2/node` read. An HTTP 429 is read again after each of
-        `_RATE_LIMIT_WAITS_SECONDS`, and raises once they are spent. The
-        front door's refusal raises `_Refused`, which `_halving` turns into
-        reads of the halves."""
+        """One `/v2/node` read, retrying HTTP 429. Raises `_Refused` for a front door refusal."""
         waits = iter(_RATE_LIMIT_WAITS_SECONDS)
         while True:
             with self._lock:
@@ -141,11 +101,7 @@ class NodeRun:
             time.sleep(wait)
 
     def page(self, payload: dict, given: set[str]) -> dict:
-        """One page of a paged read, whose answer has no token or one
-        outside `given`, the tokens the read has been given so far. An
-        answer repeating one of them is dropped and the page requested again
-        after each of `REPEATED_PAGE_WAITS_SECONDS`. Raises `_NotAdvancing`
-        once they are spent, or when the next wait would pass the deadline."""
+        """One page, requested again while it repeats a token in `given`. Raises `_NotAdvancing`."""
         waits = iter(REPEATED_PAGE_WAITS_SECONDS)
         while True:
             body = self.post(payload)
@@ -169,9 +125,9 @@ class NodeRun:
             return self._page_retries
 
     def map[T, R](self, read: Callable[[T], R], items: Sequence[T]) -> Iterator[R]:
-        """Run `read` over `items` in the pool and yield in input order. Release each
-        full result after yielding it so callers can retain only the parts they need.
-        On failure, cancel reads that have yet to start."""
+        """In input order. Each result is released once yielded, and a failure cancels unstarted
+        reads.
+        """
         futures = deque(self.pool.submit(read, item) for item in items)
         try:
             while futures:
@@ -191,10 +147,9 @@ def chunks[T](items: Sequence[T], size: int = NODES_PER_REQUEST) -> list[Sequenc
 def _halving[R](
     read: Callable[[Sequence[str]], dict[str, R]], nodes: Sequence[str], arc: str
 ) -> dict[str, R]:
-    """`read(nodes)`, or, when the front door refuses it, the merged reads of
-    the two halves, each through `_halving` again. The halves are read in the
-    calling worker, since waiting on the pool from inside it can take every
-    worker. A refused read naming one node is an `un_read_refused` fault."""
+    """`read(nodes)`, reading in halves when the front door refuses. The halves run in the calling
+    worker, since waiting on the pool from inside it can take every worker.
+    """
     try:
         return read(nodes)
     except _Refused:
@@ -224,15 +179,9 @@ def _omitted(node: str, arc: str) -> NodeReadFault:
     )
 
 
-# --- Subjects ----------------------------------------------------------------
-
-
 def _subjects_paged(
     run: NodeRun, nodes: Sequence[str], property: str
 ) -> dict[str, dict[str, None]]:
-    """Every `<-property` subject of each node, from one paged read naming
-    them all. Raises `_NotAdvancing` when the read stops advancing and
-    `_Refused` when the front door refuses a page."""
     found: dict[str, dict[str, None]] = {node: {} for node in nodes}
     tokens: set[str] = set()
     token: str | None = None
@@ -262,11 +211,9 @@ def _subjects_paged(
 
 
 def read_subjects(run: NodeRun, nodes: Sequence[str], property: str) -> dict[str, tuple[str, ...]]:
-    """Every `<-property` subject of each node. A read naming several nodes
-    that stops advancing is read again one node at a time, and a single
-    node's read that stops advancing is a fault. A read the front door
-    refuses is read again in halves (`_halving`), each with the same
-    fallback."""
+    """Every `<-property` subject of each node. A batch that stops advancing is read again one node
+    at a time.
+    """
     arc = f"<-{property}"
 
     def read(chunk: Sequence[str]) -> dict[str, dict[str, None]]:
@@ -289,11 +236,7 @@ def read_subjects(run: NodeRun, nodes: Sequence[str], property: str) -> dict[str
     return subjects
 
 
-# --- Arcs --------------------------------------------------------------------
-
-
 def _arc_pages(run: NodeRun, node: str, first: dict, arc: str) -> dict[str, list[dict]]:
-    """One node's `arc` targets by property, following `first`'s token to the end."""
     merged: dict[str, list[dict]] = {}
     tokens: set[str] = set()
     body = first
@@ -315,21 +258,16 @@ def _arc_pages(run: NodeRun, node: str, first: dict, arc: str) -> dict[str, list
 def read_arcs(
     run: NodeRun, nodes: Sequence[str], arc: str = "->*", *, reread_empty: bool = True
 ) -> dict[str, dict[str, list[dict]]]:
-    """Each node's `arc` targets by property, `->*` by default. A read naming
-    several nodes that pages, or that the front door refuses, is split in
-    half, and a single node's pages are followed. A single node whose first
-    or later page the front door refuses is an `un_read_refused` fault. A
-    node a read naming several leaves out is read again alone, and so is one
-    it answers empty unless `reread_empty` is false."""
+    """Each node's `arc` targets by property.
+
+    A node that a batch omits, or answers empty unless `reread_empty` is false, is read again alone.
+    """
     return _halving(lambda chunk: _arcs_read(run, chunk, arc, reread_empty), nodes, arc)
 
 
 def _arcs_read(
     run: NodeRun, nodes: Sequence[str], arc: str, reread_empty: bool
 ) -> dict[str, dict[str, list[dict]]]:
-    """`read_arcs` for one read naming `nodes`, raising `_Refused` when the
-    front door refuses it or a later page. A node a read naming it alone
-    leaves out is an `un_node_omitted` fault."""
     body = run.post({"nodes": list(nodes), "property": arc})
     if body.get("nextToken") is not None:
         if len(nodes) == 1:
@@ -351,7 +289,6 @@ def _arcs_read(
 
 
 def _answered_arcs(answer: Mapping | None) -> dict[str, list[dict]]:
-    """One node's `->*` answer as its targets by property."""
     return {
         property: targets.get("nodes", [])
         for property, targets in ((answer or {}).get("arcs") or {}).items()
@@ -359,18 +296,12 @@ def _answered_arcs(answer: Mapping | None) -> dict[str, list[dict]]:
 
 
 def _labels(run: NodeRun, nodes: Sequence[str]) -> dict[str, str | None]:
-    """Each node's label from its `name` arcs (`read_arcs` of `NAME_ARC`), as
-    `dfo_data_tools.datacommons.graph.client.GraphClient.node_label` picks it (`label_or_self_name`), `None`
-    for a node a read naming it alone answers with none."""
     found: dict[str, str | None] = {}
     for node, arcs in read_arcs(run, nodes, NAME_ARC).items():
         names = [value for entry in arcs.get("name", ()) if (value := entry.get("value"))]
         label = label_or_self_name(names, node)
         found[node] = None if label is None else run.string(label)
     return found
-
-
-# --- Our mixer ---------------------------------------------------------------
 
 
 def iter_node_arcs(
@@ -382,17 +313,11 @@ def iter_node_arcs(
     per_request: int = NODES_PER_REQUEST,
     reread_empty: bool = True,
 ) -> Iterator[tuple[str, dict[str, dict[str, list[dict]]]]]:
-    """Each of `nodes` with its `arc` arcs, `->*` by default, each property's
-    `{"nodes": [...]}` as `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns them
-    and `{}` for a node answered with no arcs, read by `read_arcs`' rules:
-    `per_request` nodes a read, `READ_CONCURRENCY` reads in flight, a read
-    that includes a `nextToken` or that the front door refuses split in half,
-    a node a read naming several leaves out read again alone, as is one it
-    answers empty unless `reread_empty` is false, and a single node's pages
-    followed. Nodes come read by read, in the order given, and a read's
-    answers are let go once yielded. Raises `GraphReadError` when a read
-    fails, `deadline` passes, the front door refuses a node alone, a read
-    naming a node alone leaves it out, or a node's pages stop advancing."""
+    """Each node with its arcs from our mixer, in order, `{}` for none, by `read_arcs`' rules.
+
+    Raises:
+        GraphReadError: a read fails, the deadline passes or a node cannot be read whole.
+    """
     with ThreadPoolExecutor(max_workers=READ_CONCURRENCY) as pool:
         run = NodeRun(graph=graph, pool=pool, deadline=deadline)
         try:
@@ -409,15 +334,11 @@ def iter_node_arcs(
 def iter_node_labels(
     graph: NodeGraph, nodes: Sequence[str], *, deadline: float | None = None
 ) -> Iterator[tuple[str, str | None]]:
-    """Each of `nodes` with the label `dfo_data_tools.datacommons.graph.client.GraphClient.node_label`
-    gives it (`dfo_data_tools.datacommons.graph.wire.arcs.label_or_self_name` over its `name` arcs), or
-    `None` for a node with no name. Nodes are read `_LABEL_NODES_PER_REQUEST` a
-    request, as `node_labels_batch` reads them, `READ_CONCURRENCY` reads in
-    flight, by `read_arcs`' rules, so a node a read naming several leaves
-    out or answers with no name is read again alone. Nodes come read by
-    read, in the order given. Raises `GraphReadError` when a read fails,
-    `deadline` passes, the front door refuses a node alone, a read naming a
-    node alone leaves it out, or a node's pages stop advancing."""
+    """Each node with its label as `GraphClient.node_label` picks it, `None` for no name.
+
+    Raises:
+        GraphReadError: a read fails, the deadline passes or a node cannot be read whole.
+    """
     with ThreadPoolExecutor(max_workers=READ_CONCURRENCY) as pool:
         run = NodeRun(graph=graph, pool=pool, deadline=deadline)
         try:

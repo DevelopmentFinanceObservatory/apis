@@ -1,5 +1,3 @@
-"""Component responses carry the purge targets of the rendered representation."""
-
 import hashlib
 
 import pytest

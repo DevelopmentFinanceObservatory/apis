@@ -1,14 +1,4 @@
-"""Build and publication machinery shared by the publishing jobs.
-
-`dfo_data_tools.indexes.origin_catalogue.build.job` publishes immutable `versions/<build_id>/` directories
-under a format root and commits a `current.json` pointer with a
-generation-conditional write. It reads Spanner through BigQuery
-`EXTERNAL_QUERY`, keys each build on the import workflow's `IngestionHistory`
-and `IngestionLock` rows (`ImportKey`), prunes builds nothing can still be
-reading, and alerts when publication falls behind. `dfo_data_tools.release` and
-`search.catalogue` share its build lease, build ids and events, and
-`dfo_data_tools.release.parts.reads` keys a release on `read_import_key`.
-"""
+"""Build and publication machinery shared by the publishing jobs."""
 
 from __future__ import annotations
 
@@ -61,13 +51,8 @@ class AliasOnlySettings(BaseSettings):
         super().__init__(**aliased)
 
 
-# --- BigQuery ------------------------------------------------------------
-
-
 class BigQueryReader(Protocol):
-    """Runs SQL to completion and returns rows as plain dictionaries:
-    `query` all at once, `stream` as the result's pages arrive, so a caller
-    that keeps less than each row has one page of rows at a time."""
+    """`stream` yields rows as result pages arrive, so a caller has one page at a time."""
 
     def query(self, sql: str) -> list[dict[str, Any]]: ...
 
@@ -75,10 +60,7 @@ class BigQueryReader(Protocol):
 
 
 class LiveBigQuery:
-    """Implements `BigQueryReader` with a lazily imported BigQuery client.
-
-    The client library is included in `dfo-data-tools[coverage]`.
-    """
+    """The client library is in `dfo-data-tools[coverage]`."""
 
     def __init__(self, *, project: str) -> None:
         from google.cloud import bigquery
@@ -93,9 +75,8 @@ class LiveBigQuery:
             yield dict(row)
 
 
-# The three statements both import-key readers run, so the key cannot drift
-# between the BigQuery and the Spanner path. The BigQuery reader sorts outside
-# `EXTERNAL_QUERY`, which keeps the federated statement root-partitionable.
+# Shared by both readers so the key cannot drift between BigQuery and Spanner. BigQuery sorts
+# outside `EXTERNAL_QUERY`, which keeps the federated statement root-partitionable.
 _HISTORY_COLUMNS = (
     "WorkflowExecutionID",
     "Status",
@@ -111,9 +92,9 @@ _NEWEST_FIRST = "ORDER BY CreationTimestamp DESC, WorkflowExecutionID DESC LIMIT
 
 @dataclass(frozen=True, slots=True)
 class Ingestion:
-    """The successful `IngestionHistory` row a build read, its creation time
-    as `str` of the UTC `datetime`. Two artefacts built from one ingestion record equal
-    values, so a reader can tell whether a pair it loaded agree."""
+    """`created_at` is `str` of the UTC `datetime`, so artefacts built from one ingestion compare
+    equal.
+    """
 
     workflow_execution_id: str
     creation_timestamp: str
@@ -126,8 +107,9 @@ class Ingestion:
 
     @classmethod
     def from_json(cls, payload: Any) -> Ingestion:
-        """Raises `KeyError` naming a missing field and `ValueError` for a
-        non-object or a non-string value."""
+        """Raises `KeyError` for a missing field and `ValueError` for a non-object or non-string
+        value.
+        """
         if not isinstance(payload, dict):
             raise ValueError(f"ingestion is not a JSON object: {payload!r}")
         execution, created = payload["workflow_execution_id"], payload["creation_timestamp"]
@@ -137,9 +119,7 @@ class Ingestion:
 
 
 def _utc_iso(value: object) -> str:
-    """A timestamp as UTC ISO 8601 at microsecond precision. BigQuery returns
-    a `datetime` and the Spanner client a `DatetimeWithNanoseconds`, and both
-    give the same text."""
+    """BigQuery's `datetime` and Spanner's `DatetimeWithNanoseconds` give the same text."""
     if not isinstance(value, datetime) or value.tzinfo is None:
         raise ValueError(f"IngestionHistory timestamp is not a timezone-aware datetime: {value!r}")
     return value.astimezone(UTC).isoformat(timespec="microseconds")
@@ -147,8 +127,9 @@ def _utc_iso(value: object) -> str:
 
 @dataclass(frozen=True, slots=True)
 class HistoryRow:
-    """One `IngestionHistory` row, normalised so that either driver's row
-    hashes alike. `completed_at` is `None` while the import runs."""
+    """Normalised so either driver's row hashes alike. `completed_at` is `None` while the import
+    runs.
+    """
 
     workflow_execution_id: str
     status: str
@@ -158,8 +139,7 @@ class HistoryRow:
 
     @classmethod
     def from_row(cls, row: Mapping[str, object]) -> HistoryRow:
-        """Raises `ValueError` for a timestamp that is not a timezone-aware
-        `datetime`."""
+        """Raises `ValueError` for a timestamp that is not timezone-aware."""
         completed = row["CompletionTimestamp"]
         return cls(
             workflow_execution_id=str(row["WorkflowExecutionID"]),
@@ -171,8 +151,6 @@ class HistoryRow:
 
     @property
     def ingestion(self) -> Ingestion:
-        """The manifest record of this row. Its timestamp is `str` of the UTC
-        `datetime`, the form manifests record."""
         return Ingestion(
             workflow_execution_id=self.workflow_execution_id,
             creation_timestamp=str(datetime.fromisoformat(self.created_at)),
@@ -181,12 +159,9 @@ class HistoryRow:
 
 @dataclass(frozen=True, slots=True)
 class ImportKey:
-    """What the import workflow last did: the newest `IngestionHistory` row
-    of any status, the newest successful one, and the `IngestionLock` owner.
+    """The newest and newest successful `IngestionHistory` rows and the `IngestionLock` owner.
 
-    A job builds when `buildable` and `stamp` differs from the stamp it last
-    published. The lock stays out of `stamp`, so taking it does not change
-    the key.
+    The lock stays out of `stamp`, so taking it does not change the key.
     """
 
     newest: HistoryRow
@@ -200,8 +175,7 @@ class ImportKey:
         newest: Mapping[str, object],
         newest_success: Mapping[str, object] | None,
     ) -> ImportKey:
-        """Builds the key from the rows the three statements return, keyed by
-        column name. A missing lock row, or one with no `LockOwner`, is unheld."""
+        """A missing lock row, or no `LockOwner`, is unheld."""
         owner = None if lock is None else lock.get("LockOwner")
         return cls(
             newest=HistoryRow.from_row(newest),
@@ -211,8 +185,6 @@ class ImportKey:
 
     @property
     def stamp(self) -> str:
-        """SHA-256 over the two history rows, first 32 hex characters. Any new
-        history row, or a status change on the newest one, moves it."""
         rows = [self.newest, self.newest_success]
         payload = json.dumps(
             [None if row is None else asdict(row) for row in rows],
@@ -223,17 +195,13 @@ class ImportKey:
 
     @property
     def buildable(self) -> bool:
-        """`False` while the lock is active or the newest row is not the newest
-        success, because the database could then contain part of an import."""
+        """`False` while an import could have left the database partly written."""
         return self.lock_owner is None and self.newest == self.newest_success
 
 
 def read_import_key_bq(bq: BigQueryReader, *, connection: str) -> ImportKey | None:
-    """Reads the import key through BigQuery `EXTERNAL_QUERY` on `connection`.
-    Returns `None` when `IngestionHistory` has no row.
-
-    The lock is read first, so an import that starts after it shows as a
-    newest row that is not a success.
+    """`None` with no history. The lock is read first, so an import starting after it shows as
+    unfinished.
     """
 
     def first(statement: str, columns: str, order: str = "") -> Mapping[str, object] | None:
@@ -250,17 +218,11 @@ def read_import_key_bq(bq: BigQueryReader, *, connection: str) -> ImportKey | No
 
 
 class SpannerSnapshot(Protocol):
-    """The part of a `google.cloud.spanner` snapshot `read_import_key` uses:
-    `execute_sql` yields each row as a sequence in the statement's column
-    order."""
-
     def execute_sql(self, sql: str) -> Iterable[Sequence[object]]: ...
 
 
 def read_import_key(snapshot: SpannerSnapshot) -> ImportKey | None:
-    """Reads the import key in `snapshot`, which runs three statements, so it
-    must be a multi-use snapshot. Returns `None` when `IngestionHistory` has
-    no row."""
+    """`snapshot` must be multi-use, as this runs three statements. `None` with no history."""
 
     def first(sql: str, columns: Sequence[str]) -> Mapping[str, object] | None:
         for row in snapshot.execute_sql(sql):
@@ -276,22 +238,17 @@ def read_import_key(snapshot: SpannerSnapshot) -> ImportKey | None:
     )
 
 
-# --- Builds ------------------------------------------------------------------
-
-
 def new_build_id() -> str:
-    """A build directory name no other run chooses: the UTC time to the
-    second and 8 random hex digits, e.g. `20260927T142252Z-3f9a0c1e`. The
-    timestamp prefix sorts a listing by build start."""
+    """The timestamp prefix sorts a listing by build start."""
     return f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
 
 
 def emit(event: str, file: TextIO | None = None, /, **fields: object) -> None:
-    """One structured JSON line to `file`, stdout by default. Cloud Logging's
-    agent parses a JSON-formatted stdout or stderr line from a Cloud Run Job
-    into `jsonPayload`, so alerts can match `jsonPayload.event`. A task whose
-    stdout includes its output passes `sys.stderr`. `file` is positional, so
-    every keyword stays a field of the line."""
+    """One structured JSON line, which Cloud Logging parses into `jsonPayload`.
+
+    A task whose stdout is its output passes `sys.stderr`. `file` is positional, so every keyword is
+    a field.
+    """
     payload = {"event": event, "severity": "INFO", **fields}
     print(json.dumps(payload, sort_keys=True, default=str), file=file)
 
@@ -304,17 +261,12 @@ def prune_versions(
     now: Callable[[], float] = time.time,
     pointer_prefix: str | None = None,
 ) -> tuple[str, ...]:
-    """Deletes and returns, sorted, the build ids under `root` safe to remove.
+    """Delete, and return, the build ids no pointer names and that no reader can still be using.
 
-    `pointer_build_id` parses a pointer into the build id it names. The pointers are
-    `current.json` and, when `pointer_prefix` is set, every object directly under
-    `root/<pointer_prefix>/`. A build is eligible when no pointer names it, every pointer is
-    at least `grace_seconds` old, and the build's newest file is at least that old.
-    `grace_seconds` is the job's maximum runtime: a younger build may be another run's publish
-    in progress, and a younger pointer may have named another build moments ago that a reader
-    is still loading. The pointers are read before the listing, so a pointer written after its
-    read shows in the listing as young and stops the run. A missing `current.json` or any
-    unreadable pointer deletes nothing. Only `root`'s `versions/` directory is pruned.
+    Every pointer and the build's newest file must be `grace_seconds`, the job's maximum runtime,
+    old: a younger build may be a publish in progress and a younger pointer may have just moved.
+    Pointers are read before the listing, so a later write shows as young. A missing or unreadable
+    pointer deletes nothing.
     """
     pointers = [POINTER_FILE]
     if pointer_prefix is not None:
@@ -369,12 +321,8 @@ def prune_versions(
     return to_delete
 
 
-# --- Stale-publish tracking --------------------------------------------------
-
-
 def _read_state(uri: str) -> tuple[str, float] | None:
-    """The stamp a state file tracks and when it was first seen unpublished.
-    `None` when the file is missing or malformed."""
+    """`None` when missing or malformed."""
     try:
         payload = json.loads(read_uri_bytes(uri))
         stamp, first_seen_at = payload["fingerprint_stamp"], float(payload["first_seen_at"])
@@ -384,11 +332,8 @@ def _read_state(uri: str) -> tuple[str, float] | None:
 
 
 def unpublished_seconds(root: str, *, state_file: str, stamp: str, now: float) -> float:
-    """How long `stamp` has gone unpublished, tracked in `state_file` at `root`.
-
-    The first call for a stamp records `now` and returns 0. A new stamp
-    starts its clock. Call it only while the published stamp differs
-    from `stamp`.
+    """Call only while the published stamp differs from `stamp`. The first call for a stamp returns
+    0.
     """
     uri = join_uri(root, state_file)
     state = _read_state(uri)
@@ -400,22 +345,13 @@ def unpublished_seconds(root: str, *, state_file: str, stamp: str, now: float) -
 
 
 def tracked_stamp(root: str, *, state_file: str) -> str | None:
-    """The stamp `unpublished_seconds` last started a clock for in
-    `state_file` at `root`, or `None`. A run that cannot compute its
-    stamp, such as one that finds an active `IngestionLock`, reads it to check
-    the stamp the last run saw."""
+    """For a run that cannot compute its stamp, such as one that finds an active `IngestionLock`."""
     state = _read_state(join_uri(root, state_file))
     return state[0] if state is not None else None
 
 
-# --- Build lease -------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class Lease:
-    """An active build lease: the build that took it, when it lapses (Unix
-    seconds), and the lease object's version token, which release needs."""
-
     build_id: str
     expires_at: float
     generation: str
@@ -424,13 +360,10 @@ class Lease:
 def acquire_lease(
     root: str, *, build_id: str, ttl_seconds: float, now: Callable[[], float] = time.time
 ) -> Lease | None:
-    """Takes the create-only lease object `lease.json` at `root`, or returns
-    `None` when another build has it.
+    """Take the create-only lease at `root`, or `None` when another build has it.
 
-    A lease whose `expires_at` has passed, or one that does not parse, is
-    reclaimed by a write conditional on its version token, so two runs
-    reclaiming the same lease cannot both win. `ttl_seconds` is the job's
-    maximum runtime, after which the run that took the lease is considered dead.
+    An expired or unparsable lease is reclaimed by a conditional write, so only one run wins.
+    `ttl_seconds` is the job's maximum runtime.
     """
     uri = join_uri(root, LEASE_FILE)
     taken_at = now()
@@ -457,8 +390,7 @@ def acquire_lease(
 
 
 def release_lease(root: str, lease: Lease) -> bool:
-    """Deletes the lease object if it is still `lease`. Returns whether it did.
-    `False` means another run reclaimed it after it lapsed."""
+    """`False` means another run reclaimed it after it lapsed."""
     return delete_uri_if_unchanged(join_uri(root, LEASE_FILE), expected_generation=lease.generation)
 
 

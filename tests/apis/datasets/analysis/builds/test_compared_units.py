@@ -1,5 +1,3 @@
-"""Two amounts of money make one figure only in one unit, whichever step takes them together."""
-
 from __future__ import annotations
 
 import json
@@ -128,9 +126,7 @@ def _version(
     inputs: dict[str, str] | None = None,
     origin: str = "",
 ) -> Any:
-    """A stored version of two rows, whose statistical variables have the measurement `qualifier`,
-    or one computed from `inputs`. With no `qualifier` at all it stores nothing of its prices. Its
-    trace records its one variable, `measure`, and the native `unit` it read."""
+    """With no `qualifier` it stores nothing of its prices."""
     shape = {
         "population_type": population,
         "measured_property": {"ref": measure},
@@ -162,14 +158,11 @@ def _version(
 
 
 def _after(spec: dict[str, Any], *over: FrameFacts, name: str = "ops_any") -> FrameFacts:
-    """What is known of the result `name` of a step of `spec` over frames of which `over` is."""
     known = {"change": "absolute", "per_period": False, "limit": None, **spec}
     return frame_facts.after(SimpleNamespace(**known), over, name=name)
 
 
 def _computed(dataset_id: str, known: FrameFacts, *refs: str) -> Version:
-    """The stored version `cv_computed` of the frame of which `known` is known, whose rows are of
-    the variables `refs`."""
     build = BuildFacts(
         amounts=stored_amounts(known.stored_prices), variables=known.variables(refs, steps={})
     )
@@ -187,7 +180,6 @@ def _computed(dataset_id: str, known: FrameFacts, *refs: str) -> Version:
 
 
 def _built(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-    """The rows of `_evaluated`."""
     return _evaluated(*args, **kwargs).frame.table.to_pylist()
 
 
@@ -203,9 +195,6 @@ def _evaluated(
     years: tuple[str, ...] = ("2020", "2021"),
     origin: str = "",
 ) -> Evaluation:
-    """The calculation of `steps` over 10 in the first of `units` and 4 in the second,
-    whose statistical variables are `measures` and have the measurement `qualifiers`, each at its one
-    of `places` in the column `role`."""
     definition = {
         "identity_version": 2,
         "inputs": {name: version.dataset_id for name, version in _AT.items()},
@@ -293,7 +282,6 @@ def test_amounts_in_unlike_units_are_refused_with_the_unit_to_state(
 
     assert refused.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
     assert edit in str(refused.value)
-    # The edit the detail names is one that builds.
     assert _built(monkeypatch, (_CURRENT, _CURRENT), *steps)
 
 
@@ -438,7 +426,6 @@ _PRODUCT = "undata/unido/SERIES-NA_COD"
     ],
 )
 def test_two_breakdowns_of_one_indicator_are_one_unit(monkeypatch, step, turned, unit, indicator):
-    """Women and men, government and total, one product and all of them: each is a variable."""
     variables = (f"{indicator}.PART--ONE", f"{indicator}.PART--TWO")
     rows = _built(
         monkeypatch,
@@ -486,8 +473,7 @@ def test_un_amounts_per_head_divide_by_no_other_money(
 
 @pytest.mark.parametrize("step", [_QUOTIENT, _DIFFERENCE])
 def test_constant_figures_that_a_definition_calls_current_dollars_are_constant(monkeypatch, step):
-    """No conversion starts from constant prices, so the figures under the unit are the native
-    ones."""
+    """No conversion starts from constant prices."""
     with pytest.raises(AnalysisRefused) as refused:
         _built(
             monkeypatch,
@@ -630,7 +616,7 @@ _TOTALS = [
     ids=["no-unit", "currency-with-no-name"],
 )
 def test_local_currency_is_one_unit_at_one_place_alone(monkeypatch, step, totals, unit, measure):
-    """The place is in the rows, or in the definition of the data under a step without it."""
+    """The place is in the rows or in the definition."""
     steps = [_two(step)]
     if totals:
         steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
@@ -663,7 +649,7 @@ _LOCAL_REAL = {"qualifiers": ("", ""), "measures": (_EXPORTS + "KN", _OUTPUT + "
 def test_a_place_with_no_one_base_year_has_one_unit_with_the_same_series_alone(
     monkeypatch, step, totals
 ):
-    """Jamaica's exports are at the prices of one year, and its output at those of another."""
+    """Jamaica's exports and output are at the prices of different years."""
     steps = [_two(step)]
     if totals:
         steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
@@ -681,7 +667,6 @@ def test_a_place_with_no_one_base_year_has_one_unit_with_the_same_series_alone(
     assert dollars in str(refused.value).replace("Read", "read")
     assert "read both sides in current local currency" in str(refused.value)
     assert "leave out" not in str(refused.value).lower()
-    # Each edit it names builds, and so does the series with itself.
     assert len(built("KD", output=_EXPORTS)) == 2
     assert len(built("CN", output=_EXPORTS)) == 2
     assert len(built("KN")) == 2
@@ -703,7 +688,6 @@ def test_a_place_with_no_one_base_year_is_named_and_left_out_of_a_pairing(monkey
     keeps = {"as": "others", "op": "filter", "input": kept, "where": others}
     side = "input" if kept == "a" else "of"
     assert len(built(keeps, {**paired, side: "others"})) == 4
-    # A place that one side alone has is in no pair.
     assert len(built(paired, places=(held, ("country/GHA", "country/KEN")))) == 4
     of_one = {**keeps, "where": {"column": "place", "in": [_JAMAICA]}}
     with pytest.raises(AnalysisRefused) as refused:
@@ -737,7 +721,7 @@ _VENEZUELA, _FARMING = "country/VEN", "worldBank/NV_AGR_TOTL_"
 
 @pytest.mark.parametrize("step", [_SHARE, _DIFFERENCE])
 def test_two_series_per_person_are_compared_by_the_base_years_of_their_amounts(monkeypatch, step):
-    """No step divides one ratio by another as a quotient, whatever their units."""
+    """No step divides one ratio by another as a quotient."""
     people = StatVarPart("dcid:Count_Person")
 
     def built(first: str, place: str) -> Evaluation:
@@ -767,7 +751,7 @@ def test_two_series_per_person_are_compared_by_the_base_years_of_their_amounts(m
 def test_two_series_whose_base_year_cannot_be_checked_combine_and_name_the_place(
     monkeypatch, step, totals, place, part
 ):
-    """Venezuela's exports and its output are shown to have one base year, and its farming is not."""
+    """Venezuela's farming is not shown to share the base year."""
     steps = [_two(step)]
     if totals:
         steps = [*_TOTALS, {**_two(step), "input": "a_total", "of": "b_total"}]
@@ -798,7 +782,7 @@ def test_a_place_that_no_row_rests_on_is_not_named(monkeypatch):
 
     assert unchecked(_two(_PER_PLACE), alone=True) == [_VENEZUELA]
     assert unchecked(_two(_PER_PLACE), keeps, alone=True) == []
-    # A rank among the places rests on those that a later step leaves out.
+    # A rank among places rests on those a later step leaves out.
     assert unchecked(_two(_PER_PLACE), keeps, alone=False) == [_VENEZUELA]
     [caution] = worded([BaseYearNotChecked(("country/KEN",), True)], words_of(Sides([], {})))
     kept = facts_of(warnings=[caution.warning], build=BuildFacts(findings=findings_of([caution])))
@@ -827,7 +811,7 @@ def test_a_change_in_per_cent_and_a_ratio_of_one_series_have_no_base_year(monkey
 
 @pytest.mark.parametrize("step", [_QUOTIENT, _SHARE])
 def test_totals_that_dropped_the_one_place_a_filter_kept_say_to_keep_it(monkeypatch, step):
-    """The definitions hold two places, so the rows of a total no longer tell which one it is of."""
+    """The rows of a total no longer tell which of the two places it is of."""
     of_two = {
         "qualifiers": ("", ""),
         "measures": (_LOCAL_GDP, _LOCAL_GDP),
@@ -871,10 +855,8 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     assert refused.value.code is RefusalCode.UNIT_HETEROGENEOUS
     assert "puts several places into one figure" in str(refused.value)
     assert (f"read {_GDP} for a" in str(refused.value)) is (measure == _LOCAL_GDP)
-    # Each edit it names builds: the places apart, and the series in dollars.
     assert len(built({**total, "by": ["place", "period"]})) == 4
     assert len(built(total, series=_GDP, cell="USDollar")) == 2
-    # A total of one place is of one currency.
     assert len(built({**total, "input": "b"})) == 2
     rank = {"as": "top", "op": "rank", "input": "a", "by": "value", "period": 2021}
     rank |= {"order": "desc", "limit": 10}
@@ -886,7 +868,6 @@ def test_local_currency_of_several_places_makes_no_one_figure(
     kept_one = {"as": "one", "op": "filter", "input": "a", "where": of_one}
     assert len(built(kept_one, {**rank, "input": "one"})) == 1
     assert len(built(rank, series=_GDP, cell="USDollar")) == 2
-    # So do changes, shares and a listing within each place.
     assert len(built({**_GROWTH, "input": "a"})) == 2
     of_itself = {**_QUOTIENT, "as": "r", "input": "a", "of": "a", "match": "keyed"}
     of_itself["by"] = ["place"]
@@ -928,7 +909,6 @@ def test_amounts_of_places_with_one_currency_are_added_up_and_ranked_in_it(
     ranked = _of_places(monkeypatch, {**_RANK, "period": 2021}, places=places)
     assert [row["unit"]["ref"] for row in ranked] == [unit] * 2
     assert native_label(unit, basis, None) == label
-    # Two totals in one currency divide.
     ratio = {**_two(_QUOTIENT), "input": "a_total", "of": "b_total"}
     assert _of_places(monkeypatch, *_TOTALS, ratio, places=places)[0]["value"] == 2.5
 
@@ -970,7 +950,6 @@ def test_years_before_a_place_had_the_currency_are_refused_with_the_first_that_a
     kept = {"as": "kept", "op": "filter", "input": "a", "where": where}
     assert len(_of_places(monkeypatch, kept, {**_TOTALS[0], "input": "kept"}, **at)) == 2
 
-    # A ranking reads the years of its period alone.
     over = {**_RANK, "operation": "mean"}
     with pytest.raises(AnalysisRefused) as refused:
         _of_places(monkeypatch, {**over, "period": {"from": 2022, "to": 2024}}, **at)
@@ -1017,7 +996,6 @@ _PER_PLACE = {"op": "share", "operation": "quotient", "by": ["place"], "match": 
 
 
 def _total_at(name: str, place: str) -> list[dict[str, Any]]:
-    """The total of the input `name` at `place`, as a step named after both, without the place."""
     where = {"column": "place", "in": [f"country/{place}"]}
     return [
         {"as": f"{name}_{place}_rows", "op": "filter", "input": name, "where": where},
@@ -1127,7 +1105,6 @@ def test_local_currency_over_an_exchange_rate_ranks_places(monkeypatch, rate):
     [("PA_NUS_FCRF", _REAL_GDP), ("PA_NUS_PPP", _OUTPUT + "PP_KD")],
 )
 def test_constant_local_currency_over_an_exchange_rate_is_in_no_known_dollars(rate, constant):
-    """A rate of each year turns it into neither current nor constant dollars."""
     series = _OUTPUT + "KN"
     native = NativePrices(
         prices=frozenset({"constant"}),
@@ -1177,7 +1154,7 @@ def test_constant_local_currency_over_a_rate_is_of_the_base_year_of_each_place(m
     of_one = {"column": "place", "in": ["country/KEN"]}
     kept = {"as": "one", "op": "filter", "input": "c", "where": of_one}
     assert len(built(kept, {**rank, "input": "one"})) == 1
-    # Wages at prices that nobody states are ranked in dollars all the same.
+    # Wages at unstated prices are ranked in dollars.
     assert len(built(rank, series="undata/ilo/SERIES-EAR_EMTA_NB_LCU")) == 2
 
 
@@ -1197,7 +1174,6 @@ def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, r
 
     places_apart = [("country/KEN", "country/GHA"), ("country/KEN", _TWO_PLACES)]
     if own[1] is None:
-        # One named currency for several places is that of each of them.
         places_apart.append((_TWO_PLACES, "country/GHA"))
     else:
         assert built(_QUOTIENT, "wikidataId/Q853211", "country/KEN")
@@ -1208,7 +1184,7 @@ def test_an_exchange_rate_converts_amounts_of_its_own_place_alone(monkeypatch, r
         assert "one place" in str(refused.value) or "several places" in str(refused.value)
     assert built(_QUOTIENT, "country/KEN", "country/KEN")
     assert len(built(_PER_PLACE, _TWO_PLACES, _TWO_PLACES)) == 4
-    # An amount in dollars and a number of people are in no currency of a place.
+    # An amount in dollars and a count of people are in no place's currency.
     assert built(_QUOTIENT, "country/KEN", "country/GHA", series=_GDP, cell="USDollar")
     assert built(_QUOTIENT, "country/KEN", "country/GHA", series="Count_Person", cell=None)
 
@@ -1354,7 +1330,6 @@ def test_two_undeclared_purchasing_power_sources_under_one_side_match_a_third():
 @pytest.mark.parametrize("step", [_QUOTIENT, _SHARE, _DIFFERENCE, _SUM])
 @pytest.mark.parametrize("indicator", ["GDP_211P_NB", "GDP_2HRW_NB", "NOT_LISTED"])
 def test_purchasing_power_dollars_of_two_places_are_one_unit(monkeypatch, step, indicator):
-    """The unit says so, also for a series that nothing declares."""
     series = f"undata/ilo/SERIES-{indicator}"
     rows = _built(
         monkeypatch,
@@ -1385,7 +1360,6 @@ def test_purchasing_power_dollars_that_a_definition_calls_us_dollars_are_no_us_d
 
 
 def test_a_total_of_two_units_at_two_places_is_refused_for_its_units(monkeypatch):
-    """US dollars at one place and purchasing-power dollars at the other, at constant prices."""
     mixed = frame_of_rows(
         ("stat_var", _PLACE, "time_period", "value", "unit"),
         [
@@ -1543,11 +1517,9 @@ def _native(*prices: str | None, series: str = "one") -> Any:
 @pytest.mark.parametrize(
     ("native", "left", "right", "same"),
     [
-        # Which of the two prices its rows are at is not known.
         (_native("current", "constant"), "USDollar", "USDollar", False),
         (_native("current", "constant"), _REAL_PER_HEAD, _REAL_PER_HEAD, False),
         (_native("current", "constant"), "Percent", "dcid:Percent", True),
-        # Which of the two series its rows are of is not known.
         (_native("constant") | _native("constant", series="two"), "USDollar", "USDollar", False),
         # A count under the amount says nothing of its prices.
         (_native("constant") | NativePrices(), _REAL_PER_HEAD, _REAL_PER_HEAD, True),
@@ -1575,7 +1547,6 @@ def test_rows_from_several_inputs(native, left, right, same):
     ],
 )
 def test_a_calculation_is_at_the_prices_of_the_data_under_it(bases, same):
-    """Beside an amount converted to current US dollars."""
     [(name, qualifier)] = bases.items()
     known = frame_facts.of_version(_version(name, qualifier=qualifier))
     for _ in range(3):
@@ -1790,7 +1761,6 @@ def test_a_base_version_with_no_unit_is_in_the_dollars_its_series_is_declared_in
         (_CURRENT, _REAL_GDP, _REAL_DOLLARS, "Constant 2015 US dollars"),
         (_DONOR, _REAL_GDP, _REAL_DOLLARS, "Constant 2015 US dollars"),
         (_CURRENT, _OUTPUT + "KN", *["Constant local currency"] * 2),
-        # A conversion can start from these.
         (_CURRENT, _GDP, None, "Current US dollars"),
         (_DONOR, _GDP, None, "Constant 2024 US dollars, donor prices"),
         (_CURRENT, _LOCAL_GDP, None, "Current US dollars"),
@@ -1822,17 +1792,14 @@ _REAL_PART = StatVarPart(f"dcid:{_REAL_GDP}")
         (_DONOR, _DONOR, None, True),
         (_REAL_PART, _REAL_PART, None, True),
         (_REAL_PART, "USDollar", _BASE_2015, True),
-        # Prices, a base year or a deflator that differ.
         ("USDollar", _CURRENT, _BASE_2015, False),
         (_DONOR, _DONOR_2023, None, False),
         (_DONOR, _RECIPIENT, None, False),
         (_REAL_PART, _CURRENT, None, False),
         ("USDollar", "CurrencyKES", NativeBasis("current"), False),
-        # Prices, a base year or a currency that nothing states.
         ("USDollar", "USDollar", None, False),
         ("USDollar", "USDollar", NativeBasis("constant"), False),
         (StatVarPart(f"dcid:{_LOCAL_GDP}"), StatVarPart(f"dcid:{_LOCAL_GDP}"), None, False),
-        # No money.
         ("Person", "Person", NativeBasis("current"), False),
         ("USDollar", StatVarPart("dcid:Count_Person"), NativeBasis("current"), False),
     ],
@@ -1904,7 +1871,6 @@ _MIXED = {
 
 
 def _read(*names: str) -> NativePrices:
-    """What a calculation over the versions `names` states."""
     over = [frame_facts.of_version(_MIXED[name]) for name in names]
     return version_prices(_computed("spec_top", _after({"verb": "join"}, *over)))
 
@@ -1917,18 +1883,15 @@ def _read(*names: str) -> NativePrices:
         ("cv_real", _REAL_GDP, "USDollar", _REAL_DOLLARS),
         ("cv_real", _OUTPUT + "PP_CD", "USDollar", _PPP_NOW),
         ("cv_aid", _AID, "USDollar", {"currency": "USD", "prices": "constant", "base_year": 2023}),
-        # A sum is under the id of its dataset, or of one measure of it.
         ("cv_usd", "spec_ppp", "USDollar", _PPP_NOW),
         ("cv_usd", f"spec_both.{_OUTPUT}PP_CD", "USDollar", _PPP_NOW),
-        # A conversion of an undeclared series stands, and one of a declared series was not made.
+        # A conversion of an undeclared series stands, and a declared one was not made.
         ("cv_oecd", "SV", _CURRENT, None),
         ("cv_oecd", _OUTPUT + "PP_CD", _CURRENT, _PPP_NOW),
         ("cv_oecd", "SV", "USDollar", None),
-        # An input that states nothing can be of any currency.
         ("cv_not_known", "SV", _CURRENT, None),
         ("cv_not_known", "SV", "USDollar", None),
         ("cv_not_known", _OUTPUT + "PP_CD", "USDollar", _PPP_NOW),
-        # The other input is no money.
         ("cv_people", "ops_any", "USDollar", _PPP_NOW),
     ],
 )
@@ -1963,7 +1926,6 @@ _NAMES = {"USDollar": "US dollars", "Person": "People"}
             _PPP_NOW,
             f"{_PPP_NOW} per person",
         ),
-        # Nothing converts constant figures.
         ("cv_real", (_CURRENT, "Person"), _REAL_DOLLARS, "Constant 2015 US dollars per person"),
         ("cv_real", ("USDollar", "Person"), None, "Constant 2015 US dollars per person"),
         ("cv_usd", ("USDollar", "Person"), None, "Current US dollars per person"),
@@ -2025,7 +1987,7 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
     assert error.value.cause == "nominal_undeclared"
     assert f"{series} is in {are}, which" in str(error.value)
     assert caution is not None
-    # A card shows the unit of the series, and a file stored earlier the one asked for.
+    # A card shows the series' unit, and an earlier file the one asked for.
     assert "label" not in str(caution["detail"])
     assert "asks for current US dollars, which this series" in str(caution["detail"])
     assert f"Its figures are in {are}." in str(caution["detail"])
@@ -2034,8 +1996,6 @@ def test_a_unit_that_would_only_rename_the_figures_is_refused(series, are):
 
 
 def test_a_variable_a_calculation_wrote_is_in_the_unit_of_what_it_is_computed_from():
-    """A join keeps the rows of two steps, whose ids name no series, and of a calculation that a
-    dataset of its own already holds."""
     roots = {name: frame_facts.of_version(version) for name, version in _MIXED.items()}
 
     def step(verb: str, written: str, *over: FrameFacts) -> FrameFacts:
@@ -2090,7 +2050,6 @@ def test_the_values_are_positions_where_every_side_gives_them(steps, positions):
     known = aid
     for verb in ("join", *steps):
         spec = {"verb": verb.partition("-")[0], "per_period": True}
-        # The rows of a join are beside those of the amounts that the first rank read.
         over = (known, aid) if verb == "join" else (known,)
         known = _after(spec | ({"limit": 5} if "-" in verb else {}), *over, name=f"ops_{verb}")
 
@@ -2130,7 +2089,6 @@ def test_a_refused_unit_names_the_base_year_of_a_series_declared_by_its_populati
         refuse_other_amounts([asked], shape)
 
     assert "SERIES-NA_GDPCOD is in US dollars at constant 2020 prices" in str(error.value)
-    # A version stored before the refusal says the same of its figures, at its build and later.
     facets = {"unit": {"request": {"currency": "USD", "prices": "constant", "base_year": 2015}}}
     stored = version_stand_in(
         inputs={},
@@ -2195,7 +2153,6 @@ _ONLY = {"op": "filter", "input": "a", "where": {"column": "place", "in": [_GREE
 
 
 def _euros(monkeypatch, *steps, places, years, unit: Any = "CurrencyEUR", **changed) -> Evaluation:
-    """`steps` over the gross domestic product of `places` as the World Economic Outlook has it."""
     of = {
         "measures": ("Amount_GDP", "Amount_GDP"),
         "origin": "provenance/IMFWorldEconomicOutlook",
@@ -2275,7 +2232,6 @@ def _since(year: int, *, of: str) -> dict[str, Any]:
 def test_the_caution_of_early_euros_stays_where_their_years_reach_the_result(
     monkeypatch, steps, stated
 ):
-    """How large was the output of Greece and Germany together, of some of the years or their peak?"""
     both = (_GREECE, _GERMANY)
     years = ("1985", "2000", "2005")
     summed = {**_TOTALS[0], "as": "by_year", "input": "a", "by": ["period"]}
@@ -2315,7 +2271,6 @@ def test_a_calculation_has_one_caution_with_the_places_of_its_inputs(monkeypatch
             SimpleNamespace(facts=facts_of(warnings=[said(until)])),
         )
 
-    # An input states only places with an early year among those read of it.
     read = frozenset({2000, 2020})
     inputs = [(stored({_GREECE: 2000}), read), (stored({_GERMANY: 1998}), read)]
     assert last_years_before(found, inputs=inputs, held={}) == {_GREECE: 2000, _CROATIA: 2022}

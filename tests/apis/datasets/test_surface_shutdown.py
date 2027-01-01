@@ -1,6 +1,3 @@
-"""Pins the composed surface's shutdown: one pool release, the memo registration, and the shared
-time budget. The app builds live dependencies over a faked database and external clients."""
-
 from __future__ import annotations
 
 import pytest
@@ -32,8 +29,6 @@ _SETTINGS_ENV = {
 
 
 class _FakeConnection:
-    """Minimal DB-API connection for the real pool."""
-
     def close(self) -> None:
         pass
 
@@ -50,7 +45,6 @@ def _reset_provider_singleton(monkeypatch: pytest.MonkeyPatch):
 
 
 def _build_fully_live_app(monkeypatch: pytest.MonkeyPatch):
-    """Compose the surface with live dependencies, as `deployed_surfaces()` does."""
     monkeypatch.setenv("DATASET_STORE_RUNTIME_DB_USER", "runtime")
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME", raising=False)
     monkeypatch.setattr(
@@ -63,7 +57,7 @@ def _build_fully_live_app(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(module, "build_graph_client", _RecordingGraphReader)
         monkeypatch.setattr(module, "SdmxClient", _RecordingSdmxClient)
     monkeypatch.setattr(deps_module, "LiveArtifactStore", RecordingArtifactStore)
-    # The Cloud Tasks constructor requires credentials unavailable to this offline test.
+    # The Cloud Tasks constructor requires credentials unavailable offline.
     monkeypatch.setattr(
         deps_module, "build_live_task_client", lambda **_kwargs: _RecordingTaskClient()
     )
@@ -73,7 +67,6 @@ def _build_fully_live_app(monkeypatch: pytest.MonkeyPatch):
 def test_the_surface_registers_the_default_scope_memo_on_the_shared_generation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The memo is registered while the surface serves and unregistered when it stops."""
     shared = FakeGeneration()
     monkeypatch.setattr(generation_module, "acquire_shared", lambda **_kwargs: shared)
     monkeypatch.setattr(generation_module, "release_shared", lambda _generation: None)
@@ -89,9 +82,7 @@ def test_the_surface_registers_the_default_scope_memo_on_the_shared_generation(
 def test_the_surface_acquires_one_facet_profile_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One Datasets process holds one profile cache, the process's shared one acquired with the
-    surface's dependencies, so a mint and a definition rebuild of one spec share its reads and
-    its memory bound."""
+    """So a mint and a definition rebuild of one spec share its reads and its memory bound."""
     built: list[facet_profile.FacetProfileCache] = []
     real_cache = facet_profile.FacetProfileCache
 

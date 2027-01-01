@@ -1,5 +1,3 @@
-"""Tests that assembly includes each `RegionResult.cause` in the wire response when present."""
-
 from __future__ import annotations
 
 import pytest

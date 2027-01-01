@@ -72,7 +72,6 @@ def _unknown() -> ProblemError:
 
 
 def _signed(deps, digest: str, **location: Any) -> str:
-    """A signed storage URL, refused when it names any other host."""
     try:
         url = signed_download_url(digest, artifact_store=deps.artifact_store, **location)
     except SnapshotSigningFailed:
@@ -105,7 +104,6 @@ def _signed(deps, digest: str, **location: Any) -> str:
 _CHOSEN_KEYS = frozenset(
     {
         *("format", "bundle", LAYOUT_KEY, RENDITION_KEY, METADATA_KEY),
-        # These two make another version, and each of its files has them.
         *("groupby", "without_party_totals"),
     }
 )
@@ -113,16 +111,12 @@ _CHOSEN_KEYS = frozenset(
 
 @dataclass(frozen=True)
 class FileChoice:
-    """The file of a version that a version 1 file address asked for, without its digest."""
-
     format: Literal["csv", "xlsx", "parquet"]
     bundle: bool
     frame_layout: bool
 
     def takes(self, rendering: Mapping[str, object], *, computed: bool) -> bool:
-        """Whether `rendering` is the choice, with no selection of columns or other reshape that
-        the address cannot ask for. A computed result has the frame layout alone, so its address
-        need not ask for it."""
+        """A computed result has the frame layout alone, so its address need not ask for it."""
         in_frame_layout = rendering.get(LAYOUT_KEY) == FRAME_LAYOUT
         return (
             rendering.keys() <= _CHOSEN_KEYS
@@ -234,7 +228,6 @@ def _resolve(
 
 
 def _resolve_export(runtime, export_id: str) -> str:
-    """The signed URL of the file a version 1 export made, where its version still stands."""
     if not _EXPORT.fullmatch(export_id):
         raise _unknown()
     with runtime.request_scope():

@@ -1,6 +1,3 @@
-"""`parser_fallback.read_with_gemini` over `FakeLLM`: the prompt and message it sends, the
-reading it returns, its reader id and the usage it records. No call leaves the process."""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,7 +38,6 @@ def _fallback_model(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_people_rule_follows_the_rule_on_side_words():
-    """The prompt is the export with one line more, under the rule it is an exception to."""
     lines = SYSTEM_PROMPT.splitlines()
     at = lines.index(PEOPLE_RULE.rstrip("\n"))
     assert lines[at - 1].startswith("- A side word in the query wins:")

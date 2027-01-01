@@ -1,5 +1,3 @@
-"""Materialisation test inputs, permit logs, and a swappable release."""
-
 from __future__ import annotations
 
 import gc
@@ -94,9 +92,6 @@ def _scope(*, statvar: str) -> dict:
 
 
 class _PermitLog:
-    """One ordered log of materialise permit acquires and releases, SDMX requests, artifact
-    writes and coverage loads, each with the number of permits held when it happened."""
-
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.held = 0
@@ -115,8 +110,7 @@ class _PermitLog:
 
 
 class _CountedLedger(ByteLedger):
-    """A `ByteLedger` that logs each reservation it grants and takes back, a swap's whole hold
-    counted as the builds the ledger holds."""
+    """A swap's whole reservation counts as the builds in the ledger."""
 
     def __init__(self, *, log: _PermitLog, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -142,12 +136,11 @@ class _CountedLedger(ByteLedger):
 
 
 class _TrackedBytes(bytearray):
-    """Frame bytes a test can hold a weak reference to, which `bytes` does not allow."""
+    """`bytes` takes no weak reference."""
 
 
 class _FrameTrackingLedger(ByteLedger):
-    """A ledger that says, at each release after a tracked frame read, whether anything still
-    references the last frame read."""
+    """Says at each release whether anything still references the last frame read."""
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -155,13 +148,11 @@ class _FrameTrackingLedger(ByteLedger):
         self.freed_at_release: list[bool] = []
 
     def track(self, data: bytes) -> _TrackedBytes:
-        """A copy of `data` this double watches, for an artifact store to return."""
         tracked = _TrackedBytes(data)
         self.watch(tracked)
         return tracked
 
     def watch(self, frame: object) -> None:
-        """Watch `frame`, an object that holds a frame a request built."""
         self.read.append(weakref.ref(frame))
 
     def _give(self, ask: int, *, caller: CallerClass, exclusive: bool) -> None:
@@ -172,9 +163,9 @@ class _FrameTrackingLedger(ByteLedger):
 
 
 class _SwapBeforePermit(_CountedLedger):
-    """A ledger whose next `reserve` first runs `before_acquire` once in the caller's thread,
-    where a test swaps the graph release between a request's entry and its reservation. It
-    passes `keep_waiting` on, so the request's first look before the wait sees the swap."""
+    """`before_acquire` swaps the graph release between a request's entry and its reservation, and
+    `keep_waiting` is passed on, so the request's first look sees the swap.
+    """
 
     before_acquire: Callable[[], None] | None = None
 
@@ -192,7 +183,6 @@ class _SwapBeforePermit(_CountedLedger):
 
     @contextmanager
     def exclusive(self) -> Iterator[None]:
-        """Log the drain as `swap`, so `acquire` and `release` count requests alone."""
         with ByteLedger.exclusive(self):
             self._log.record("swap")
             yield
@@ -201,10 +191,7 @@ class _SwapBeforePermit(_CountedLedger):
 def _swapping_release(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> tuple[ReleaseService, Callable[[], None]]:
-    """A graph release service serving the first of two published releases, and the function
-    that swaps it to the second. Each release's views are the fixture code index and
-    `_coverage_index()`, and each one's origin view is the session release's, so a request
-    reads the same index and origin from either."""
+    """Both releases share one origin view, so a request reads the same origin from either."""
     views = ReleaseViews(
         code_index=get_index(),
         measure_index=get_measure_index(),

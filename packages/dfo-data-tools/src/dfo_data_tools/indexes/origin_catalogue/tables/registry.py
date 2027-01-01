@@ -1,58 +1,12 @@
-"""The registry of admitted upstream sources, shipped as package data.
+"""The registry of admitted upstream sources, `data/registry.toml`.
 
-`data/registry.toml` has one `[[base]]` entry per base Data Commons
-`Source` node and one `[[un_system]]` entry per UN agency. On the UN deployment every agency sits
-under the single source `undata/s/UN`, so a UN entry names the agency
-provenance, which serves as its source, and the id segment its variables
-include (`undata/<segment>/...`, `undata/topic/<segment>/...`). DFO does not need
-entries: every provenance with rows in our Spanner is admitted.
+DFO does not need entries: every provenance with rows in our Spanner is admitted. An absent
+`exclusions` key means a base entry has not been reviewed for overlap with DFO; an empty list means
+it has. `series_exclusions` are pairs of variable and provenance, read from the serving image, so
+they hold with a catalogue build older than the registry.
 
-A base entry may exclude named provenances, each with a reason. An entry
-whose `exclusions` key is absent has not been reviewed for overlap with DFO,
-and an empty list states that it has. No excluded provenance is admitted. A
-provenance `superseded_by_dfo` is an upstream copy of something DFO imports.
-A provenance `superseded_by_un_system` names its `successor`, the registered
-UN agency from which to read replacement variables, and how to map the old
-variable ids: after `variable_prefix` a variable id has its indicator
-code, then after `code_delimiter` its constraint pairs, separated by
-`pair_delimiter`, each a dimension and a value separated by
-`value_delimiter`. The successor agency's variable ids follow the same form
-after the agency's prefix.
-
-A base entry may also exclude single series of a provenance it keeps, in
-`series_exclusions`: each names the provenance, the variables and what is wrong
-with their figures. The exclusion is of the pair, so every other variable of the
-provenance is admitted, and so is the same variable under another admitted
-provenance. Serving reads the pairs from the registry in its own image
-(`Registry.excluded_series`), so they hold with a catalogue build older than the
-registry.
-
-A UN entry may exclude indicator, each `superseded_by_dfo` and naming the DFO
-provenance that has the data the indicator derives from. It may also declare facts of
-its indicator that the UN graph does not state. `side` names the end of a one-way flow
-the indicator's place sits on: `provider` for finance a country provides, `recipient` for
-finance it receives. `measurement_qualifier` names the price basis of an indicator whose
-values are at constant prices, as a `measurementQualifier` value. An absent fact is
-undeclared, and an excluded indicator declares none.
-
-A national source identifies its country. An
-entry may name a `scan_type`, the place type where its indicator sit, inside its
-country when it names one (the first subnational level, or deeper where the
-data is), anywhere otherwise (Eurostat's NUTS 2 regions). The catalogue job
-scans those places as well as every country, Earth and the regional
-aggregates.
-
-An `[[alias]]` entry gives a source's other names, the abbreviations and
-short forms users write that the catalogue's names do not already yield. Its
-`refs` are one or more references, each a provenance, a catalogue Dataset or a
-Source, none written twice. Several refs make a collection that stands for all
-of them (`DAC` for the OECD's DAC tables and its Creditor Reporting System). No
-name is blank or written by two entries, ignoring case and extra whitespace. An
-alias name takes the place of any key the catalogue's names derive from the
-same words.
-
-The runtime image ships only the wheel, so the file loads through
-`importlib.resources`.
+A UN entry names the agency provenance, since on the UN deployment every agency sits under one
+source. An absent `side` or `measurement_qualifier` is undeclared.
 """
 
 from __future__ import annotations
@@ -78,9 +32,8 @@ _REGISTRY_FILENAME = "registry.toml"
 _UN_RESERVED_SEGMENTS: Final[frozenset[str]] = frozenset(
     {"p", "g", "s", "topic", "sdgf", "theme", "abas"}
 )
-"""Path segments the UN deployment uses for provenances, groups, sources and
-topics, and for the topic families that group indicators across agencies
-(`undata/topic/sdgf/...`). No agency segment may shadow one."""
+"""UN path segments for provenances, groups, sources and topics. No agency segment may shadow one.
+"""
 
 type ExclusionReason = Literal["superseded_by_dfo", "superseded_by_un_system"]
 type SeriesFault = Literal["archive_copies_summed", "wrong_at_source"]
@@ -103,7 +56,7 @@ _VariablePrefix = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]+/$")]
 _Delimiter = Annotated[str, Field(pattern=r"^[^A-Za-z0-9/\s]+$")]
 
 type ConstraintKey = tuple[str, frozenset[tuple[str, str]]]
-"""A variable id read as its series code and its constraint pairs, order ignored."""
+"""A series code and its constraint pairs, order ignored."""
 _Label = Annotated[str, Field(min_length=1)]
 _Sentence = Annotated[str, Field(pattern=r"^\S+ .*\S\.$")]
 _Ref = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*(/[A-Za-z0-9_.-]+)+$")]
@@ -164,16 +117,13 @@ class UnSupersededProvenance(_BaseExclusion):
         return self
 
     def variable_suffix(self, variable: str) -> str | None:
-        """What follows `variable_prefix` in `variable`, or `None` for a
-        variable that does not start with it or has nothing after it."""
+        """`None` for a variable without `variable_prefix` or with nothing after it."""
         if not variable.startswith(self.variable_prefix):
             return None
         return variable[len(self.variable_prefix) :] or None
 
     def constraint_key(self, suffix: str) -> ConstraintKey:
-        """A variable id after its prefix, read as its indicator code and the
-        set of its constraint pairs. A pair with no `value_delimiter` is
-        kept whole as its dimension, with an empty value."""
+        """A pair with no `value_delimiter` is kept whole as its dimension, with an empty value."""
         code, _, rest = suffix.partition(self.code_delimiter)
         pairs = frozenset(
             (dimension, value)
@@ -186,8 +136,6 @@ class UnSupersededProvenance(_BaseExclusion):
 type Exclusion = Annotated[
     DfoSupersededProvenance | UnSupersededProvenance, Field(discriminator="reason")
 ]
-"""A provenance a base source holds that the API does not admit, because
-another origin supersedes it."""
 
 
 class BaseSeriesExclusion(_Model):
@@ -256,8 +204,6 @@ class BaseSource(_Model):
 
     @property
     def scan_level(self) -> ScanLevel | None:
-        """The level the catalogue job scans for this source beyond the
-        global levels, or `None` when it scans only those."""
         if self.scan_type is None:
             return None
         return ScanLevel(place_type=self.scan_type, within=self.country)
@@ -282,7 +228,6 @@ class UnAgency(_Model):
 
     @property
     def id_prefix(self) -> str:
-        """The prefix of the agency's variable and indicator ids: `undata/<segment>/`."""
         return f"{UN_ID_PREFIX}{self.segment}/"
 
     @model_validator(mode="after")
@@ -404,7 +349,6 @@ class Registry(_Model):
         return self
 
     def un_supersessions(self) -> tuple[tuple[UnSupersededProvenance, UnAgency], ...]:
-        """Each base provenance a UN agency supersedes, with that agency."""
         agencies = {agency.provenance: agency for agency in self.un_system}
         return tuple(
             (exclusion, agencies[exclusion.successor])
@@ -414,8 +358,6 @@ class Registry(_Model):
         )
 
     def excluded_series(self) -> dict[str, frozenset[str]]:
-        """Each variable a base entry excludes under a provenance it keeps, mapped to those
-        provenances."""
         found: dict[str, frozenset[str]] = {}
         for entry in self.base:
             for exclusion in entry.series_exclusions:
@@ -424,12 +366,9 @@ class Registry(_Model):
         return found
 
     def series_declarations(self) -> dict[str, SeriesDeclaration]:
-        """Each declared UN indicator's declaration, keyed by indicator."""
         return {d.series: d for agency in self.un_system for d in agency.declarations}
 
     def scan_levels(self) -> dict[str, tuple[ScanLevel, ...]]:
-        """Each base source's scan level, keyed by source, for sources that
-        name one. A catalogue build records these as its `scan_levels`."""
         return {
             entry.source: (level,) for entry in self.base if (level := entry.scan_level) is not None
         }
@@ -442,12 +381,11 @@ def _refuse_duplicates(kind: str, values: list[str]) -> None:
 
 
 def packaged_registry() -> Traversable:
-    """The packaged `data/registry.toml`, readable from an installed wheel."""
     return importlib.resources.files(_PACKAGE) / _DATA_DIR / _REGISTRY_FILENAME
 
 
 def parse_registry(raw: bytes) -> Registry:
-    """Parses and validates registry TOML. Raises `RegistryError`."""
+    """Raises `RegistryError`."""
     try:
         payload = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
@@ -459,19 +397,16 @@ def parse_registry(raw: bytes) -> Registry:
 
 
 def registry_hash(raw: bytes) -> str:
-    """SHA-256 of the registry file's bytes, part of a catalogue build's identity."""
     return hashlib.sha256(raw).hexdigest()
 
 
 def load_registry() -> Registry:
-    """Parses the packaged registry. Raises `RegistryError`."""
+    """Raises `RegistryError`."""
     return parse_registry(packaged_registry().read_bytes())
 
 
 @cache
 def base_series_exclusions() -> Mapping[str, frozenset[str]]:
-    """Each variable the packaged registry excludes, with the provenances it is excluded under
-    (`Registry.excluded_series`)."""
     return load_registry().excluded_series()
 
 

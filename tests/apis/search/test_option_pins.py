@@ -1,13 +1,8 @@
 """Facet options under a request-form unit are judged with the units the decision elected.
 
-One StatVar at Kenya carries a euro facet under a provenance that declares the DAC recipe,
-and a pound facet under another provenance with no conversion recipe. A request for current
-US dollars elects the euro facet, which converts, so pinning the first provenance beside that
-request is admitted; the pound facet holds no elected unit, so pinning the second is refused.
-A first resolve, a candidate and a resubmit each build their option pins through
-`convertibility.option_pins`, and each offers the first provenance alone. Testing the request
-literally against the euro facet would withhold the first; dropping the request would offer
-the second.
+The euro facet has a DAC recipe and the pound facet none, so pinning the first provenance beside a
+current-dollar request is admitted and the second refused. Testing the request literally would
+withhold the first; dropping it would offer the second.
 """
 
 from __future__ import annotations

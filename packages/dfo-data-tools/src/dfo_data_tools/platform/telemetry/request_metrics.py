@@ -30,7 +30,7 @@ class RequestMetrics:
         hedged: bool,
         cut: bool,
     ) -> None:
-        # Keep even a large member walk below Cloud Logging's entry size limit.
+        # Keeps a large member walk below Cloud Logging's entry size limit.
         with self.lock:
             if len(self.reads) >= 1000:
                 self.omitted += 1
@@ -55,8 +55,7 @@ class ReadAttempt:
 
 @contextmanager
 def timed_read(endpoint: str, *, cut_by: type[Exception] = TimeoutError) -> Generator[ReadAttempt]:
-    """Record the block as one read of `endpoint` on the request's metrics, if it has any. The
-    read counts as cut when the block raises `cut_by`, the error its deadline ends it with."""
+    """The read counts as cut when the block raises `cut_by`."""
     metrics = current_metrics.get()
     attempt = ReadAttempt()
     if metrics is None:

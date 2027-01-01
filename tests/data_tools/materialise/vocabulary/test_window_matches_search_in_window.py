@@ -1,5 +1,3 @@
-"""Checks that materialise and Search range filters agree, including unparseable periods."""
-
 from __future__ import annotations
 
 import pytest
@@ -33,11 +31,8 @@ def _table(rows):
     return table_from_observations(rows, roles=_ROLES)
 
 
-# (time_period, start_year, end_year). Covers a normal in-range value, a
-# value outside each bound, an open (None) bound on each side, and the
-# fail-open cases: None, "", and a non-numeric leading segment.
-# `TimeWindow` requires at least one of start_year/end_year to be non-None,
-# so every row below satisfies that.
+# (time_period, start_year, end_year), including the fail-open cases: None, "" and a non-numeric
+# leading segment.
 _MATRIX = [
     ("2018", 2015, 2020),
     ("2010", 2015, 2020),
@@ -65,11 +60,7 @@ def test_range_filtering_matches_search_in_window(time_period, start_year, end_y
     )
 
 
-# This independently pins the fail-open behaviour on both sides, rather
-# than only cross-checking that they currently agree -- the parametrized
-# comparison above would keep passing even if both sides drifted to the
-# same new convention (e.g. both starting to fail closed on an unparseable
-# time_period).
+# Pins fail-open on both sides, which the comparison would miss if both drifted together.
 def test_unparseable_time_period_is_kept_under_a_bounded_window_on_both_sides():
     window = RequestedWindow(kind="range", start_year=2015, end_year=2020)
     table = _table([_row(time_period="not-a-year")])

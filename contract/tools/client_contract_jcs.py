@@ -9,9 +9,7 @@ from typing import Any
 
 
 def jcs_text(value: Any) -> str:
-    """The RFC 8785 (JCS) text of a JSON value: object members sorted by the
-    UTF-16 code units of their names, no whitespace, and each number as
-    ECMAScript writes it. A value that is no JSON value raises ValueError."""
+    """The RFC 8785 (JCS) text of a JSON value. A value that is no JSON value raises ValueError."""
     match value:
         case None:
             return "null"
@@ -34,8 +32,7 @@ def jcs_text(value: Any) -> str:
 
 
 def _jcs_number(number: float) -> str:
-    """A finite float as ECMAScript's Number::toString writes it, from the
-    shortest digits that round-trip, which Python's repr also gives."""
+    """ECMAScript's Number::toString, from the shortest round-trip digits Python's repr gives."""
     if not math.isfinite(number):
         raise ValueError(f"JCS has no form for {number!r}")
     if number == 0:

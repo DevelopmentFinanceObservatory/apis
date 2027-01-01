@@ -1,5 +1,3 @@
-"""Check constraint fixtures and their component schemas."""
-
 from __future__ import annotations
 
 import json
@@ -32,7 +30,6 @@ def fixtures_dir(catalogue_dir):
     ],
 )
 def test_axis_constraints_key_on_position_encoding(constraint_id):
-    """The three axis constraints bind through the shared position encoding only."""
     spec = _REGISTRY_BY_ID[constraint_id]
     assert spec.encoding_classes == ("position",)
     assert spec.component_types == ()
@@ -129,16 +126,11 @@ def test_comparable_units_required_negative(fixtures_dir, fixture_name):
 
 
 def test_bar_zero_in_domain_positive(fixtures_dir):
-    """The positive fixture is realistic all-positive data with the
-    unbounded range mint actually produces, proving the constraint allows
-    ordinary single-sign bar_chart data."""
     context = _read_json(fixtures_dir / "bar_zero_in_domain" / "positive.json")
     assert _REGISTRY_BY_ID["bar_zero_in_domain"].check(context) is None
 
 
 def test_bar_zero_in_domain_negative(fixtures_dir):
-    """The negative fixture carries an authored, bounded range that
-    excludes zero, the actual hazard this constraint exists for."""
     context = _read_json(fixtures_dir / "bar_zero_in_domain" / "negative.json")
     failure = _REGISTRY_BY_ID["bar_zero_in_domain"].check(context)
     assert failure is not None
@@ -179,14 +171,11 @@ def test_bar_zero_in_domain_negative(fixtures_dir):
     ],
 )
 def test_bar_zero_in_domain_passes_legal_linear_range(context):
-    """Open and zero-inclusive linear ranges allow ordinary bar-chart data."""
     assert _REGISTRY_BY_ID["bar_zero_in_domain"].check(context) is None
 
 
 def test_log_scale_requires_positive_values_bar_chart_negative():
-    """Every fixture for this constraint is a line_chart. `_value_axis_key`
-    reads `value_axis` for a bar_chart component, proving that branch
-    fires."""
+    """A bar_chart reads `value_axis`; the fixtures are all line_charts."""
     context = {
         "component": {
             "type": "bar_chart",
@@ -222,8 +211,6 @@ def test_range_contains_visible_data_bar_chart_positive():
 
 
 def test_range_contains_visible_data_line_chart_control():
-    """A line_chart component keys on `y_axis`, proving `_value_axis_key`'s
-    other branch alongside the bar_chart tests above."""
     context = {
         "component": {
             "type": "line_chart",

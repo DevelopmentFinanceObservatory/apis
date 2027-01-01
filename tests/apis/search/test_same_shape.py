@@ -1,9 +1,3 @@
-"""Tests how `collapse_same_shape` merges role populations and StatVar counts.
-
-Each recipient has its own donor population. The merged answer unions known donors and reports
-unknown when any member's population is unknown.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -68,9 +62,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _entity_options(role: RoleAxis, dcids: frozenset[str] | None) -> list[EntityOptions]:
-    """Mirrors region/option_coverage.py's _entity_options_from_facts for a
-    single role axis, at test-fixture scale: real dcid-as-label options when
-    the population is known, the explicit-unknown placeholder otherwise."""
     if dcids is None:
         return [
             EntityOptions(entity_ref=None, role=role, options=[], truncated=True, source="observed")
@@ -93,9 +84,7 @@ def role_bound_region(
     earliest_index: int,
     options_listed: bool = True,
 ) -> RegionResult:
-    """One recipient's answer with its own donor population. Without ``options_listed``
-    the Spec withholds its donor options, as an answer read without option coverage
-    does, and only the region's role facts hold the population."""
+    """Without `options_listed`, only the region's role facts have the population."""
     shape = recipient_only_shape()
     where_slot = Slot(
         key=SlotKey(axis="where", property=gr(RECIPIENT_PROP), label="recipient"),
@@ -132,9 +121,6 @@ def role_bound_region(
 
 @pytest.mark.parametrize("options_listed", [True, False], ids=["listed", "withheld"])
 def test_a_merged_answer_unions_each_members_own_known_origin_population(options_listed: bool):
-    """Two recipients, each with its own known and partly overlapping donor population:
-    the merge counts the deduplicated union, whether or not the members' Specs list their
-    donors. Listed donors merge into the union, and withheld ones stay withheld."""
     r_a = role_bound_region(
         "country/KEN",
         origin_dcids=frozenset({"country/FRA", "country/DEU"}),
@@ -176,11 +162,7 @@ def test_a_merged_answer_unions_each_members_own_known_origin_population(options
 
 
 def test_a_merged_answer_refuses_to_claim_a_population_when_a_member_is_unknown():
-    """One recipient's own donor population is known, the other's could not
-    be derived (a member_dcids=None corner on that member's own resolve):
-    the merge cannot honestly de-duplicate a union from only one known
-    side, so it must publish an explicit unknown on both fields rather
-    than silently reporting only the known member's own population."""
+    """With one member's donors unknown, the merge must publish unknown, not the known side alone."""
     r_a = role_bound_region(
         "country/KEN", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
     )
@@ -193,8 +175,7 @@ def test_a_merged_answer_refuses_to_claim_a_population_when_a_member_is_unknown(
     merged = effective[0]
 
     facts = merged.spec.resolved.role_axis_facts
-    # The fixture's StatVars belong to no dataset the code index lists, so no served dataset
-    # publishes a multilateral donor either.
+    # These `StatVar`s are in no indexed dataset, so none publishes a multilateral donor.
     assert facts == [
         RoleAxisFact(
             role="origin", member_count=None, members_available=False, holds_multilaterals=False
@@ -208,38 +189,7 @@ def test_a_merged_answer_refuses_to_claim_a_population_when_a_member_is_unknown(
     assert entity_opts[0].truncated is True
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape: resolved.stat_vars.member_count merge rule (#893)
-# ---------------------------------------------------------------------------
-#
-# A where-axis merge groups specs that differ only on place (e.g. "population
-# of Kenya and Uganda"), and the same StatVar is typically confirmed at every
-# member's own place -- summing member_count would double-count the
-# intersection, so same_shape.py publishes max() instead, always marked
-# inexact. A what/how merge groups members that differ from each other on
-# the diff key's own bound value, but that is not a disjointness guarantee:
-# a StatVar whose own constraints are silent on the diff axis's property
-# survives every bound value on that axis (role_resolve.py's
-# graph_confirm_resolve keeps a member when `constraints.get(prop_dcid)` is
-# None) and can land in more than one member's own .items, so summing would
-# double-count it. The merge instead reads all_stat_vars, the ref-deduped
-# union of every member's own .items already built above: len(all_stat_vars)
-# is the true union size when every member's own .items is its complete
-# population (member_count_exact true and truncated false on every member),
-# and otherwise the merge publishes max(len(all_stat_vars), the largest
-# member count), the tightest lower bound available when some member's own
-# .items is itself only a sample. A zero-diff roster merge (two mentions
-# that resolve to the same identity, differing only in which unbound slots
-# each one's own extraction happened to enumerate) is neither: every merge
-# gate already pins one resolved identity across the group, so each
-# member's own member_count measures the same population rather than a
-# disjoint or overlapping one, and the merge publishes max() of the member
-# counts (the tightest available lower bound of that one population), exact
-# whenever any member's own count is.
-
-
 def test_a_merged_answer_keeps_every_members_departure_facts():
-    """A fact survives with its warning, so the later member's fact reaches the merge."""
     first = role_bound_region(
         "country/KEN", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
     )
@@ -262,12 +212,6 @@ def test_a_merged_answer_keeps_every_members_departure_facts():
 
 
 def test_a_merged_answer_records_every_members_question():
-    """A merged answer is one part whose `asked` records each member's question: the places
-    every member's texts bound and each whole population any member named, with the parties
-    every member named for its text. Its unpublished
-    wholes are read against the merged Spec, as a rebuilt part reads them, so a fact a
-    member held for its own Spec is not the merged answer's. The fixture's StatVars belong
-    to no dataset the code index lists, so the merged Spec states none."""
     first = role_bound_region(
         "country/KEN", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
     )
@@ -328,7 +272,6 @@ def where_bound_spec_with_member_count(
 
 
 def test_where_axis_merge_publishes_max_of_member_counts_marked_inexact():
-    """Where-axis counts 5 and 7 overlap, so the merged lower bound is 7 and inexact."""
     spec_kenya = where_bound_spec_with_member_count("country/KEN", "sv_kenya", member_count=5)
     spec_uganda = where_bound_spec_with_member_count("country/UGA", "sv_uganda", member_count=7)
     r_a = region_result(spec_kenya, "population of Kenya", earliest_index=0)
@@ -369,14 +312,8 @@ def roster_variant_spec(
     member_count_exact: bool = True,
     carry_open_what_slot: bool,
 ):
-    """Same identity as _where_bound_spec_with_member_count's shape family --
-    same recipient, same StatVar -- but built from
-    _recipient_and_open_what_shape, whose second slot key ("what"/prop B) is
-    never bound. One variant's own resolved.slots roster carries an explicit
-    BindingUnbound Slot for that key, the other's roster omits the key
-    entirely; _slot_signature reads both as the same ("unbound",) state, so
-    the two compare as a zero-differing-key, asymmetric-roster merge rather
-    than a real conflict.
+    """The two variants differ only in whether the roster lists the unbound slot, which
+    `_slot_signature` reads alike.
     """
     shape = _recipient_and_open_what_shape()
     where_slot = Slot(
@@ -415,7 +352,6 @@ def roster_variant_spec(
 
 
 def test_zero_diff_roster_merge_reports_the_shared_population_not_its_double():
-    """Two mentions of one identity keep count 5 despite different unbound-slot rosters."""
     spec_a = roster_variant_spec(
         "country/KEN", "sv_kenya", member_count=5, carry_open_what_slot=False
     )
@@ -436,7 +372,6 @@ def test_zero_diff_roster_merge_reports_the_shared_population_not_its_double():
 
 
 def test_zero_diff_roster_merge_takes_the_max_and_is_exact_if_any_member_is():
-    """The same population has counts 5 and 3; the exact count 5 is the merged result."""
     spec_a = roster_variant_spec(
         "country/KEN",
         "sv_kenya",
@@ -506,7 +441,6 @@ def _what_bound_spec_with_member_count(
 
 
 def test_what_axis_merge_does_not_double_count_a_shared_stat_var():
-    """A shared StatVar counts once across what-axis values."""
     spec_a = _what_bound_spec_with_member_count("male", "sv/shared", member_count=1)
     spec_b = _what_bound_spec_with_member_count("female", "sv/shared", member_count=1)
     r_a = region_result(spec_a, "test a", earliest_index=0)
@@ -523,10 +457,7 @@ def test_what_axis_merge_does_not_double_count_a_shared_stat_var():
 
 
 def test_what_axis_merge_publishes_the_floor_when_both_members_are_exact_but_truncated():
-    """Truncated lists cannot prove the union of counts 4 and 6.
-
-    The merged count is 6 and inexact.
-    """
+    """Truncated lists cannot prove the union of counts 4 and 6."""
     spec_a = _what_bound_spec_with_member_count("c1", "sv/a", member_count=4)
     spec_b = _what_bound_spec_with_member_count("c2", "sv/b", member_count=6)
     r_a = region_result(spec_a, "test a", earliest_index=0)
@@ -542,7 +473,6 @@ def test_what_axis_merge_publishes_the_floor_when_both_members_are_exact_but_tru
 
 
 def test_what_axis_merge_publishes_the_floor_when_a_member_is_truncated_or_inexact():
-    """One inexact item list makes the deduplicated union a lower bound."""
     spec_a = _what_bound_spec_with_member_count("c1", "sv/a", member_count=4)
     spec_b = _what_bound_spec_with_member_count(
         "c2", "sv/b", member_count=6, member_count_exact=False
@@ -566,7 +496,6 @@ _G7 = NamedGroup(
 
 
 def _g7_region(recipient_dcid: str, *, earliest_index: int) -> RegionResult:
-    """Aid from the G7, read as its members, to one recipient."""
     shape = recipient_only_shape()
     where_slot = Slot(
         key=SlotKey(axis="where", property=gr(RECIPIENT_PROP), label="recipient"),
@@ -605,9 +534,6 @@ def _g7_region(recipient_dcid: str, *, earliest_index: int) -> RegionResult:
 
 
 def test_a_merged_answer_keeps_the_total_its_members_reading_leaves_aside():
-    """Each member reads the node-less G7 as its members and keeps its total aside
-    (`ResolvedSpec.group_totals`). The merged answer, rebuilt from the members' groups,
-    keeps it too, so its departure can still name what the members leave out."""
     first = _g7_region("country/KEN", earliest_index=0)
     second = _g7_region("country/UGA", earliest_index=1)
     assert first.spec.resolved.group_totals == {"origin": "GroupOfSeven"}
@@ -643,8 +569,6 @@ def _windowed_region(
     held: list[HeldBack],
     earliest_index: int,
 ) -> RegionResult:
-    """One recipient's answer for 2020 to 2025, opting in to `include`, its coverage
-    stating the runs `held`."""
     shape = recipient_only_shape()
     spec = build_spec(
         identity_version="spec1",
@@ -692,8 +616,7 @@ _PROJECTED = _held("projected", _IDS, 2026, 2030, served=False)
             [_held("partial", _CRS, 2024, 2025, served=True), _PROJECTED],
             id="union-of-runs",
         ),
-        # A member whose read holds no partial year in the window settles no opt-in, as a
-        # lagging reporter's does, and still merges with one that settled it.
+        # A read with no partial year settles no opt-in, as a lagging reporter's does.
         pytest.param(
             (["partial"], [_PARTIAL_SERVED]),
             (None, []),
@@ -716,10 +639,6 @@ def test_a_merged_answer_states_the_union_of_its_members_runs_under_their_opt_in
     include: list[HeldKind],
     held: list[HeldBack],
 ) -> None:
-    """Two recipients' answers over one range merge into one, whatever opt-in each settled
-    from its own runs. The merged window opts in to every kind a member's does, and the
-    merged answer states the members' runs merged per kind and source, each served as the
-    merged window serves it."""
     (merged,), residual = collapse_same_shape(
         [
             _windowed_region("country/KEN", include=first[0], held=first[1], earliest_index=0),
@@ -745,7 +664,6 @@ def _with_scope(region: RegionResult, *, unsettled: bool) -> RegionResult:
 def test_a_merged_answer_is_unsettled_when_a_members_place_check_is(
     unsettled: tuple[bool, bool],
 ) -> None:
-    """Members over the same places merge whether or not each settled them."""
     regions = [
         _with_scope(
             _windowed_region(place, include=None, held=[], earliest_index=i), unsettled=fell_back
@@ -763,8 +681,6 @@ def test_a_merged_answer_is_unsettled_when_a_members_place_check_is(
 
 
 def test_a_merged_answer_with_no_merged_plan_names_the_variables_its_members_serve() -> None:
-    """Its `unit_per_series` warning then names every one, with no preview to read them from."""
-
     def member(dcid: str, index: int) -> RegionResult:
         region = _windowed_region(dcid, include=None, held=[], earliest_index=index)
         (spec,) = region.specs
@@ -845,8 +761,6 @@ def _with_years(region: RegionResult, years: YearsWithData | None) -> RegionResu
 def test_a_merged_answer_with_no_merged_plan_states_the_union_of_its_members_years(
     first: YearsWithData, second: YearsWithData | None, stated: YearsWithData | None
 ) -> None:
-    """With no preview reads the merge rebuilds no plan, so it states the years its members
-    hold: their union with the gaps recomputed, and none where a member states none."""
     (merged,), residual = collapse_same_shape(
         [
             _with_years(
@@ -874,8 +788,7 @@ def test_a_merged_answer_with_no_merged_plan_states_the_union_of_its_members_yea
 def test_parts_excluding_different_sources_keep_their_own_answers(
     first: frozenset[str], second: frozenset[str], merged: bool
 ):
-    """A merged scope reads one set of exclusions (`PartFacts.excluded`), so two recipients
-    merge only when their parts exclude the same sources, and the merge keeps them."""
+    """A merged scope reads one set of exclusions."""
     r_a = role_bound_region("country/KEN", origin_dcids=frozenset(), earliest_index=0)
     r_b = role_bound_region("country/UGA", origin_dcids=frozenset(), earliest_index=1)
 

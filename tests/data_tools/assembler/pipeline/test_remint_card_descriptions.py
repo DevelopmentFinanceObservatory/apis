@@ -1,13 +1,5 @@
-"""`datasets-maintenance remint-card-descriptions --all` revises the cards whose descriptions
-carry words today's composer no longer writes.
-
-It selects every card whose head revision includes a description. A dry run lists each card that
-would change with its old and new words and writes nothing. An apply revises it through the
-owner's revise path, so its description carries today's words. A card already issued with
-today's words is unchanged, and a second run revises nothing.
-
-Each stale record here lacks a fixed value the fresh one has, which words its title differently,
-as a change of the composer does.
+"""`datasets-maintenance remint-card-descriptions --all` revises cards whose descriptions have words
+today's composer no longer writes.
 """
 
 from __future__ import annotations
@@ -44,13 +36,13 @@ from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
 
 _OTHER = FrameRef(spec_id="spec_" + "7" * 32, content_version="cv_" + "8" * 32)
 _STALE_TITLE = "Malaria grants"
-"""The title a stale record's mint composed, which a card over its version falls back to."""
+"""The title a stale record's mint composed, which its card falls back to."""
 _STALE_INPUT = "Malaria grant disbursements"
 _FRESH_INPUT = "Malaria grant disbursements for disbursement"
 
 
 def _stale(record: DescriptionRecord) -> DescriptionRecord:
-    """`record` without the value its title names last, and titled at mint without it."""
+    """Dropping a fixed value words the title differently, as a change of the composer would."""
     assert record.variables is not None
     return record.model_copy(
         update={
@@ -78,7 +70,6 @@ class _World:
         ).component_id
 
     def hold(self, frame: ResolvedFrame, record: DescriptionRecord, **fields: Any) -> None:
-        """Serve `frame` with `record` from the frame store."""
         self.frame_store.put(
             resolved_frame=dataclasses.replace(described_frame(frame, record), **fields)
         )
@@ -111,10 +102,7 @@ class _World:
 
 @pytest.fixture
 def world(release_registry) -> _World:
-    """Four cards. Three were issued from stale records: one over the malaria version, one over a
-    quotient computed from it and one over another version. The fourth, over the malaria
-    version, was issued from today's record."""
-    # The fake answers the statements the live store issues.
+    """Three cards from stale records (one over a computed quotient) and one from today's."""
     presentation = cast("DatasetStore", FakePresentationStore())
     world = _World(
         frame_store=FakeFrameStore(),
@@ -179,8 +167,7 @@ def test_a_dry_run_lists_the_stale_cards_and_writes_nothing(
     assert not malaria["new_title"].startswith(f"{_STALE_TITLE},")
     quotient = planned[key_digest("component", world.cards["quotient"])]
     assert quotient["old_title"] != quotient["new_title"]
-    # Each line names the members the revision would change, and none of those that move on
-    # every write.
+    # Members that move on every write are not named.
     assert {"description.title", "description.cite.title"} <= set(malaria["changed"])
     assert {"description.sources", "description.cite.inputs"} <= set(quotient["changed"])
     counts = ("applied", "selected", "revised", "unchanged", "failed")

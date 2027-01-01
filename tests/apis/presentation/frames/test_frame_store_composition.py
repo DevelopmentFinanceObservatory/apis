@@ -1,5 +1,3 @@
-"""Loads stored version 1 canonical frames through `LiveFrameStore`."""
-
 from __future__ import annotations
 
 import hashlib
@@ -65,8 +63,6 @@ _FACET = Facet(
 
 
 class _ArtifactStore(_MintFakeArtifactStore):
-    """Add `get` so this fake supports both mint writes and frame-store reads."""
-
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
         key = (artifact_digest, tier.value)
         if key not in self._objects:
@@ -75,8 +71,6 @@ class _ArtifactStore(_MintFakeArtifactStore):
 
 
 class NoOpReferenceWriter:
-    """Stub reference calls, which `load()` does not make."""
-
     def claim_reference_unless_revoked(self, **_: object) -> ReferenceWrite:
         raise NotImplementedError("not exercised by load()")
 
@@ -99,7 +93,6 @@ def _graph() -> FakeMintGraphReader:
 
 
 def _coverage() -> FakeCoverageService:
-    """Build coverage for `_STAT_VAR` and `country/KEN` under `facet1`."""
     role_names = {_STAT_VAR: RoleNames(donor=None, recipient="recipient")}
     facet_metadata = {
         "facet1": FacetMetadata(
@@ -143,7 +136,6 @@ def _mint(*, version_store, artifact_store) -> Minted:
 def _seed_working_location(
     version_store: FakeVersionRecordDatasetStore, *, artifact_store: _ArtifactStore, digest: str
 ) -> None:
-    """Seeds the SQL inventory rows; the fake artifact store only holds object bytes."""
     size = len(artifact_store.get(artifact_digest=digest, tier=Tier.working))
     with version_store.transaction() as tx:
         tx.execute(
@@ -197,7 +189,6 @@ def test_a_version_1_canonical_frame_loads_through_the_real_frame_store():
             frame_ref=FrameRef(spec_id=spec_id, content_version=content_version)
         )
 
-        # The frame Presentation reads is the frame1 document of the frame the mint stored.
         raw = artifact_store.get(artifact_digest=frame_digest, tier=Tier.working)
         assert hashlib.sha256(raw).hexdigest() == frame_digest.removeprefix("sha256:")
         parsed = cast(
@@ -216,7 +207,6 @@ def test_a_version_1_canonical_frame_loads_through_the_real_frame_store():
             "status",
         ]
         assert len(cast("list[object]", parsed["rows"])) == 1
-        # The stored immutable body omits expiring artifact URLs and retains null fields.
         resolved_manifest = cast("dict[str, object]", resolved.manifest)
         assert "artifacts" not in resolved_manifest
         assert resolved_manifest["content_version"] == content_version
@@ -229,7 +219,6 @@ _LARGE_ROWS = 250_000
 
 
 def _large_frame() -> Frame:
-    """A one-role frame of `_LARGE_ROWS` rows built as Arrow columns, in canonical row order."""
     columns = (
         "stat_var",
         "recipient",
@@ -257,8 +246,7 @@ def _large_frame() -> Frame:
 
 
 def test_a_250000_row_canonical_frame_is_written_and_opens_in_presentation():
-    """A version of 250,000 rows stores its canonical frame, which Presentation opens whole.
-    Builds and reads 250,000 rows, about two seconds."""
+    """Builds and reads 250,000 rows, about two seconds."""
     version_store = FakeVersionRecordDatasetStore()
     try:
         artifact_store = _ArtifactStore()

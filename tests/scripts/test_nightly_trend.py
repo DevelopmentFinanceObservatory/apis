@@ -1,5 +1,3 @@
-"""Trend comparisons over single-trial apis-search nightly records."""
-
 from datetime import UTC, datetime
 
 import pytest

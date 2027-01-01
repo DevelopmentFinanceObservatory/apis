@@ -1,5 +1,3 @@
-"""Pin frame-store, revision-store, and release-registry fake behaviour."""
-
 from __future__ import annotations
 
 import itertools
@@ -42,13 +40,11 @@ def _record(*, component_id="cmp_x", revision=1, created_at=None):
 
 
 def _ticking_store() -> FakeRevisionStore:
-    """A store whose clock reads one second later at each commit."""
     ticks = itertools.count()
     return FakeRevisionStore(clock=lambda: _FIRST_COMMIT + timedelta(seconds=next(ticks)))
 
 
 def _stored(*, revision: int) -> RevisionRecord:
-    """Revision `revision` as `_ticking_store` holds it when it was the store's nth commit."""
     return _record(revision=revision, created_at=_FIRST_COMMIT + timedelta(seconds=revision - 1))
 
 
@@ -68,9 +64,6 @@ def _resolved_frame():
             }
         ],
     )
-
-
-# -- FakeFrameStore ----------------------------------------------------------
 
 
 def test_frame_store_loads_a_registered_frame():
@@ -100,9 +93,6 @@ def test_frame_store_refuses_pinning_unknown_frame():
         store.pin(frame_ref=_FRAME_REF, component_id="cmp_x")
 
 
-# -- FakeRevisionStore: no caller check, unknown ids raise DraftNotFound ------
-
-
 def test_unknown_component_raises_draft_not_found():
     store = FakeRevisionStore()
     with pytest.raises(DraftNotFound) as excinfo:
@@ -128,9 +118,6 @@ def test_any_holder_of_the_id_reads_a_created_component():
     with store.begin_write(component_id="cmp_x") as ctx:
         ctx.append(record=_record(revision=1), composition_entry=None)
     assert store.read_current(component_id="cmp_x") == _stored(revision=1)
-
-
-# -- FakeRevisionStore: begin_write / WriteContext ----------------------------
 
 
 def test_append_commits_only_on_clean_exit():
@@ -163,8 +150,7 @@ def test_stale_append_raises_edit_conflict():
     with store.begin_write(component_id="cmp_x") as racer:
         with store.begin_write(component_id="cmp_x") as winner:
             winner.append(record=_record(revision=2), composition_entry=None)
-        # `racer` entered before `winner` committed revision 2; its own
-        # captured `current` (revision 1) is now stale.
+        # `racer` entered before `winner` committed, so its `current` is stale.
         with pytest.raises(EditConflict):
             racer.append(record=_record(revision=2), composition_entry=None)
 
@@ -192,10 +178,7 @@ def test_read_revision_returns_a_specific_past_revision():
 
 
 def test_composition_revision_advances_on_every_write_even_when_the_component_repeats():
-    """Every committed write advances the composition revision, even for a repeated component.
-
-    The block list can remain shorter because repeated component entries update in place.
-    """
+    """The block list can stay shorter, since repeated components update in place."""
     store = FakeRevisionStore()
 
     store.add_component(component_id="cmp_x", composition_id="cps_x")
@@ -246,10 +229,7 @@ def test_composition_of_an_unknown_component_raises_draft_not_found():
 
 
 def test_composition_of_inside_an_open_write_raises():
-    """`composition_of` rejects same-thread calls inside an open write.
-
-    The guard prevents reads of uncommitted state.
-    """
+    """Guards against reading uncommitted state, on the same thread."""
     store = FakeRevisionStore()
     store.add_component(component_id="cmp_x")
     with (
@@ -257,9 +237,6 @@ def test_composition_of_inside_an_open_write_raises():
         store.begin_write(component_id="cmp_x") as ctx,
     ):
         store.composition_of(component_id=ctx.component_id)
-
-
-# -- FakeReleaseRegistry -------------------------------------------------------
 
 
 def test_fake_release_registry_defaults_to_the_release_it_was_given(release):

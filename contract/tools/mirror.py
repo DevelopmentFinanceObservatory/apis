@@ -41,7 +41,6 @@ def check_order(target: Path) -> None:
 
 
 def stage(target: Path) -> None:
-    """Replace the release payload, including the complete tools directory."""
     target = target.resolve()
     if target == ROOT or target in ROOT.parents or target == ROOT / "contract":
         raise ValueError("The mirror must be a separate checkout")

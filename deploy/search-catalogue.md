@@ -1,75 +1,94 @@
-# Search catalogue (`search.catalogue`)
+# Search catalogue
 
-The search catalogue tells a new visitor what DFO holds and shows them how to ask. It is one set of counts (indicators, datasets, publishers, countries, and aid donors, recipients and years) and the example sentences from `src/search/catalogue/examples.toml` that the search engine answered correctly. The apis service serves it at `GET /internal/search/catalogue`. A Cloud Run job, `dfo-dev-search-catalogue`, builds it from the dfo-apis image, so the engine that checks each example is the one users reach.
+The search catalogue tells a new visitor what DFO has and how to ask for it. It is a set of counts (indicators, datasets, publishers, countries and aid) and the example sentences from `src/search/catalogue/examples.toml` that the search engine answered correctly. A Cloud Run job builds it, and the apis service serves it at `GET /internal/search/catalogue`.
 
-## Layout
+The code is `src/search/catalogue/`: `job.py` is the build, `check.py` decides whether an example passes, `counts.py` counts and `service.py` serves. To change the examples, edit `examples.toml`, whose header explains its fields.
 
-`SEARCH_CATALOGUE_URI` (`gs://` or `file://`) is the bucket root. Each image reads and writes only its own format root, `<SEARCH_CATALOGUE_URI>/format-<N>-graph-<G>/` (`search.catalogue.artifact.FORMAT_ROOT`), where `N` is `search.catalogue.artifact.FORMAT_VERSION` (5) and `G` is the graph release format the image reads, `dfo_data_tools.release.format.FORMAT` (6). A build reads the graph release of the image's format, so two images that differ in either format never share a pointer: a deploy that moves the graph release format builds and publishes into an empty root of its own, and the image still serving reads its own root throughout. Two images at the same two formats share a root, and the build that last published there serves both. A format root holds:
+## Decisions
 
-- `current.json`, the pointer to the live build: `{catalogue_version, key, started_at}`, where `started_at` is when the run that built it started. The job writes it last, so it is the commit point. A `catalogue_version` is one path segment of letters, digits, `.`, `_` and `-`, starting with a letter or digit; a pointer naming any other is malformed.
-- `versions/<catalogue_version>/catalogue.json`, one JSON document per build: the build key and its inputs, the run's `started_at`, the global counts, the examples that passed, and every counted country with its name, its counts and the ids of the examples whose StatVar has data there. A build whose own `catalogue_version` or `key` differs from the pointer's does not load.
-- `lease.json`, the lease that keeps two runs from building at once: `{build_id, expires_at}`.
-- `refused.json`, the last refused build: `{key, refused_at, passed}`.
+- **The job runs the engine in its own process.** It uses the apis image, so it checks each example with the engine that users reach. It tries each example at its default place, and at Tuvalu and Georgia where the variable has data there.
+- **A format root per pair of formats.** An image reads and writes only `format-<N>-graph-<G>/` under `SEARCH_CATALOGUE_URI`, where `N` is the catalogue's format and `G` the graph release's. A deploy that changes either builds into an empty root, and the old root still serves a rollback.
+- **`current.json` is the commit point.** The job moves it last, so a refused or failed run leaves the last build serving.
+- **The key decides whether to build.** It covers the origin catalogue build, the graph release, the image's commit and `examples.toml`. With the key already published, the run ends in seconds.
+- **Search works without a catalogue.** Only the catalogue's route answers 503 until a build loads.
+- **No schedule is needed.** The graph release job starts a run after each publish, and each deploy starts one. `search_catalogue_tick` in infra adds a run every 15 minutes, and is off in every environment.
 
-## What the job builds
+## When an alert fires
 
-`python -m search.catalogue.job` reads one origin catalogue build and one graph release and:
+The policies are in `search_catalogue.tf` in infra.
 
-1. Loads `examples.toml`. Each line is a template with one `{place}` slot, the StatVar it must resolve to, a default `country/` place, and, for a StatVar the coverage index holds, the coverage role (`donor` or `recipient`) its place fills.
-1. Finds the countries where each line's StatVar has data (`search.catalogue.presence`): the coverage rows on the line's role for a StatVar the coverage index holds, the origin catalogue's base variable table for any other. A line with neither source, or whose default place has no data, drops out.
-1. Counts publishers, countries and aid, globally and at each country, and indicators and datasets globally (`search.catalogue.counts`). Indicators are the StatVars search can serve: the origin catalogue's base and DFO variables, the coverage variables it does not withhold and, with the `un_system` origin enabled, the UN variables. Datasets are the distinct source-index entries (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.entry_ref`) of the admitted provenances. A country's publishers are the sources of the base provenances holding a variable there (the origin catalogue's `provenance_places`) and of the coverage facets with a row naming it. `by_origin` splits indicators, datasets and publishers into one group per origin: `dfo` (DFO variables, the `dfo` provenances and the coverage variables served on a facet of one), `data_commons` (base variables, the `base` provenances and the coverage variables served on a facet of one) and `un` (UN variables, the `un_system` provenances and the coverage variables served on a facet of one). With the `un_system` origin off, `un` reads zero. Something more than one group holds counts in each, so datasets and publishers can sum to more than the global figure, and the global `indicators` is the union of the groups' indicators, so a StatVar in two groups counts once there. A coverage facet with no provenance, or one the catalogue does not admit, adds to no group.
-1. Runs each line through the search engine in-process, at its default place and at Tuvalu and Georgia where its StatVar has data there (`search.catalogue.check`). The runs answer as `/v2` does, with every preview read. A run passes when the answer is a resolution of one definite part whose StatVars include the line's StatVar, whose resolved entities in the place's role are that place alone (`observationAbout` for a line with no role, `origin` for `donor`, `destination` for `recipient`), whose answer carries no departure from the sentence other than the three that describe the data, and whose observations preview has points, each series with points observing that place in that role. An answer for another place or the reverse direction fails with `scope_mismatch`, or with `preview_scope_mismatch` when only its preview strays. An answer carrying any departure in `dfo_apis.search.models.parts.refusing_departures.REFUSING_DEPARTURES` (every `DepartureCode` except `modelled_values`, `group_read_as_members` and `scope_limited`) fails with `departed`, and the failure's `detail` names the codes. A run the engine raised on, cut short at its soft deadline, or answered with a preview whose read failed is tried once more; when it fails in the engine again, the job logs `search_catalogue_job_failed` and exits 1 without publishing or recording a refusal, so the next run builds again. One run that keeps failing in the engine, at one place, is enough to fail the job. A failed read is any preview omission reason other than the seven in `search.catalogue.check.EMPTY_PREVIEW_REASONS`: `observations_probe_failed`, `observations_bulk_fetch_failed`, `observations_timed_out` and `observations_clients_unavailable`. A line with any other failing run drops out, including a run the engine refused as input (`engine_refused`), since that refusal comes back the same on every try. `SEARCH_CATALOGUE_MAX_CONCURRENCY` bounds the engine calls in flight.
-1. Refuses to publish when fewer than five lines pass (`search.catalogue.job.FLOOR`), and records the build's key in `refused.json`.
+| Alert | Event to look for in the job's log |
+| --- | --- |
+| Build failed or refused | `search_catalogue_job_failed` or `search_catalogue_job_refused`. With neither, the run crashed, timed out or ran out of memory. |
+| Dropped an example | `search_catalogue_line_dropped`. The build can still publish. |
+| Job not running | Only with the schedule on. No run has exited 0 for an hour. |
 
-A country's examples are the passing lines whose StatVar has data there. A country the graph gives no name for has counts and no examples, since its name fills the template.
+Once the cause is fixed, run the job by hand. Otherwise it waits for the next publish or deploy:
 
-## Build key and skip
+```bash
+gcloud run jobs execute "$JOB_SEARCH_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" --wait
+```
 
-A build's key hashes the format version, the origin catalogue build id, the graph release id, `DFO_BUILD_COMMIT`, a digest of `examples.toml` and, when the examples run as `/v2` answers, the version they are answered at. The release id fills the build inputs' `coverage_build_id`, since the run reads coverage from the release's coverage view. The job first computes the key from the ids the origin catalogue pointer and the release pointer under `GRAPH_RELEASE_URI` name, and exits without loading the catalogue or opening the release when `current.json` already carries it (`search_catalogue_job_noop`). Otherwise it takes the lease (below), loads the catalogue, binds the served release for the whole build, recomputes the key from the build and release it holds, and builds. A new origin catalogue build, a new release, a deploy, an edit to `examples.toml` and a change of the setting that makes the examples run as `/v2` answers each produce a new key. A run with no release to bind, because `GRAPH_RELEASE_URI` is unset, no release is published or the release's views do not build, logs `search_catalogue_job_failed` with the `reason` and exits 1. The graph release builder starts the job after each publish, and the deploy workflow runs it once on the new image before traffic moves (see [deploy/graph-release.md](graph-release.md) and "Deploy order" below).
+### The job failed
 
-A refused key stays refused for six hours (`search.catalogue.job.REFUSAL_RETRY_SECONDS`). A run whose key matches `refused.json` inside that window makes no engine calls and logs `search_catalogue_job_still_refused`, so a refused key costs about 16 engine calls once every six hours. A new key builds at once, and the first run after the window builds again, since an engine or graph outage can refuse a build whose inputs would pass.
+`search_catalogue_job_failed` gives the fault as its `error`. A failure records no refusal, so the next run builds again.
 
-## Lease and publication
+| Fault | What to do |
+| --- | --- |
+| A `reason`, with no graph release to bind | `GRAPH_RELEASE_URI` is unset, no release of this image's format is published, or it does not open. See [graph release](graph-release.md). This is expected when a run starts just before the first release of a new format. |
+| `failures`, for checks that failed twice in the engine | The engine, Gemini or the graph did not answer. One such check fails the run. Run it again once the service has recovered. |
+| The origin catalogue, `examples.toml` or a graph read | Fix what the error names. |
 
-A run that needs to build takes the create-only `lease.json` at the format root before it loads anything. The lease lapses 600 seconds after it is taken (`search.catalogue.job.LEASE_TTL_SECONDS`), well short of the job's 1800-second task timeout, so the lease of a run Cloud Run ended lapses within 600 seconds and the next run takes it over. The holder releases the lease when it finishes. A run with less than 30 seconds of its lease left when it would publish drops its build (`search_catalogue_job_skipped` at `WARNING`, reason `lease_lost`), so its pointer write cannot land after another run reclaimed the lease; a build takes 80 to 95 seconds after loading.
+### The job refused
 
-A run that finds the lease held logs `search_catalogue_job_waiting` and tries again every 15 seconds for up to 615 seconds (`search.catalogue.job.LEASE_WAIT_SECONDS`), one lease and one poll, so it outlasts any lease, live or dead. A run that waits that long still has 1185 seconds of the task timeout to load and build. A run that waits it out logs `search_catalogue_job_skipped` at `WARNING` with reason `lease_wait_exhausted` and builds nothing.
+Fewer than five examples passed. Read the `search_catalogue_line_dropped` lines of the same run.
 
-Runs are ordered by when their process started, read from the task's clock. Once it holds the lease, a run exits without building (`search_catalogue_job_skipped`) when `current.json` names a build from a run that started later (reason `superseded`), or, after a wait, when the holder published or refused the key the pointers now give (reason `settled_while_waiting`). Otherwise it reads the pointers again, so a run that waited loads the newest inputs, and builds. A run the graph release builder or the deploy starts while another builds therefore ends with its inputs published. The deploy starts its run after it moves the job to the new image, so it builds under the new `DFO_BUILD_COMMIT`, and an old-image run whose process started before it exits `superseded` if it waits behind it. The order is by process start, not by when the execution was created: an old-image execution created just before the deploy moved the job, whose container starts after the deploy run's, can publish the old commit's build over the new one at the same format root. That build serves until the next run on the new image, which a graph release publish starts.
+The job then skips this key for six hours, logs `search_catalogue_job_still_refused` and exits 0, so the alert fires once in that time. A new key builds at once. **To build the same key now, delete `refused.json` from the format root.**
 
-The bound release does not move during a run, so a run publishes a build of the release it bound. It writes `versions/<catalogue_version>/catalogue.json` create-only, then writes `current.json` conditional on the generation it read before it built. A run that loses that race logs `search_catalogue_job_lost_publish_race` and leaves an unreferenced build for pruning. Every run prunes builds that nothing can still be reading: a build is deleted only when `current.json` does not name it and both the pointer and the build are older than 1800 seconds (`search_catalogue_job_pruned`).
+### An example was dropped
 
-## Events and exit codes
+`search_catalogue_line_dropped` gives the `example_id`, its `stat_var` and a `reason`.
 
-Each event is one JSON line on stdout with `event` and `severity`, which Cloud Logging parses into `jsonPayload`.
+| Reason | What to do |
+| --- | --- |
+| `no_presence_source` | Neither the release nor the origin catalogue has the variable. Correct the `stat_var`, or restore its data. |
+| `default_place_without_data` | Choose another default place. |
+| `role_required`, `role_without_coverage` | Correct the example's role, which is `donor` or `recipient` for a variable with aid flows. |
+| `check_failed` | The engine no longer answers the sentence. Each failed run has a `reason`, such as `scope_mismatch` for another place or direction, or `departed` with the codes of what the answer changed. Fix the engine or reword the example. |
 
-| Event                                    | Severity  | Meaning                                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_catalogue_job_noop`              | `INFO`    | `current.json` already carries the key; nothing to build.                                                                                                                                                                                                                                                                                                              |
-| `search_catalogue_job_waiting`           | `INFO`    | Another run holds the lease; this run waits for it.                                                                                                                                                                                                                                                                                                                    |
-| `search_catalogue_job_skipped`           | `INFO`    | The run built nothing: a later-started run published (`reason: superseded`), or the holder it waited for published or refused its key (`settled_while_waiting`). At `WARNING`, the lease stayed held for the whole wait (`lease_wait_exhausted`), or less than 30 seconds of the run's own lease was left when it would publish (`lease_lost`, with `leased_seconds`). |
-| `search_catalogue_line_dropped`          | `WARNING` | One example dropped out, with its `example_id`, `template`, `stat_var` and `reason`: a presence reason (`no_presence_source`, `role_required`, `role_without_coverage`, `default_place_without_data`) or `check_failed` with each failed run.                                                                                                                          |
-| `search_catalogue_job_refused`           | `ERROR`   | Fewer than five lines passed; nothing published, and the key recorded in `refused.json`.                                                                                                                                                                                                                                                                               |
-| `search_catalogue_job_still_refused`     | `WARNING` | `refused.json` refused this key within six hours, with its `refused_at` and the lines that passed; nothing to build.                                                                                                                                                                                                                                                   |
-| `search_catalogue_job_lost_publish_race` | `INFO`    | Another run published first.                                                                                                                                                                                                                                                                                                                                           |
-| `search_catalogue_job_published`         | `INFO`    | A build published, with its `format_version`, key, inputs, example ids, counts, `build_seconds` (the checks and counts, after loading) and `leased_seconds` (from taking the lease to publishing, loading included).                                                                                                                                                                     |
-| `search_catalogue_job_pruned`            | `INFO`    | Builds deleted, by `catalogue_version`.                                                                                                                                                                                                                                                                                                                                |
-| `search_catalogue_job_failed`            | `ERROR`   | An artifact, `examples.toml` or a graph read failed, or a check run failed in the engine after its retry, with each such run under `failures`.                                                                                                                                                                                                                         |
-| `search_catalogue_job_heartbeat`         | `INFO`    | The last line of every run that exits 0, with the published `catalogue_version`, `built_at` and `age_seconds`. All three are `null` when nothing is published; `age_seconds` is `null`, at `WARNING` with an `error`, when the published build is unreadable.                                                                                                          |
+### Other lines
 
-The job exits 1 on a refused build (`search_catalogue_job_refused`) and on a failure (`search_catalogue_job_failed`). A refused or failed run logs no heartbeat, and the last published build keeps serving. Every other run exits 0: a no-op, a still-refused key, a skip after waiting for the lease, a lost race, and a build that published with some lines dropped. A still-refused run logs `search_catalogue_job_still_refused` and its heartbeat and exits 0, so the failed-execution alert fires once per refusal window: on the refusal, and again only when the first run after the six-hour window refuses. A failed run records no refusal, so during an engine outage every run builds again, fails and fires the alert.
+`search_catalogue_job_heartbeat` ends every run that exits 0 and names the published build and its age. On the service, `search_catalogue_loaded` names the build it serves, with its counts.
 
-## Environment
+These are normal: `search_catalogue_job_noop`, `_published`, `_pruned`, `_waiting` and `_lost_publish_race`. `search_catalogue_job_skipped` is normal with the reason `superseded` or `settled_while_waiting`, since a later run or the one it waited for did the work.
 
-- `SEARCH_CATALOGUE_URI`: required, `gs://` or `file://`.
-- `ORIGIN_CATALOGUE_URI`: required, the origin catalogue the job counts from and binds for its engine calls. The job loads it under the serving surfaces' `ORIGIN_CATALOGUE_*` settings.
-- `GRAPH_RELEASE_URI`: required, the graph release whose coverage view the job counts from and the engine reads.
-- `SEARCH_CATALOGUE_MAX_CONCURRENCY`: optional, default 4, the most engine calls in flight.
-- The engine's own settings, as on the apis service: `GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, `SEARCH_GRAPH_TOKEN`, `SEARCH_ENGINE_MODEL`, `UN_GRAPH_BASE_URL`.
+At `WARNING`, `search_catalogue_job_skipped` means the run built nothing and exited 0. With `lease_wait_exhausted`, another run had the lease for the whole wait of 615 seconds. With `lease_lost`, the build took longer than its 600-second lease. Run the job again. If `lease_lost` returns, find what made the build slow.
 
-## Running it locally
+## Deploys
 
-Point `SEARCH_CATALOGUE_URI` at a local directory. The run needs the Gemini key, network access to the graph, and a readable origin catalogue build and graph release; `/tmp/origin-catalogue-local` is the output of a local origin catalogue run (see [deploy/origin-catalogue.md](origin-catalogue.md)):
+1. Once the origin catalogue is ready, the deploy points the job at the new image, and runs it after the graph release is ready.
+2. If all three artefacts passed their first check, the new revision starts while the build runs, and can serve the old examples until its next recheck. Otherwise the deploy waits for the build and stops if no build loads, since a revision without a catalogue would answer 503.
+3. Before traffic moves, the deploy runs `python -m search.catalogue.verify`, which decides. The build's own exit status stops nothing, so after a failed build a deploy at the same formats passes on an earlier build of the same release.
+4. A deploy that stops before the traffic move points the job back at the serving image.
+
+| Exit | Outcome on `search_catalogue_verify` | What to do |
+| --- | --- | --- |
+| 0 | `opened` | |
+| 1 | `refused` | The published build does not load. Read `detail`. |
+| 2 | `no_uri` | Set `SEARCH_CATALOGUE_URI`. |
+| 3 | `no_pointer` | Nothing is published in this image's root. Read the build's log. |
+| 4 | `release_mismatch` | A newer graph release was published. The deploy runs the job and the check again, twice at most. |
+| 5 | `no_release` | The graph release cannot be read. |
+
+A new format has no earlier build to fall back on, so an outage of the engine or the graph blocks that deploy until a build passes.
+
+An execution of the old image that starts just after the deploy's run can publish the old commit's build over the new one. It serves until the next run. To replace it at once, run the job by hand.
+
+Nothing deletes an old format root. Remove it by hand once no revision that reads it can serve.
+
+## Run it locally
+
+You need a Gemini key, network access to the graph, and a built [origin catalogue](origin-catalogue.md#run-it-locally).
 
 ```bash
 export SEARCH_CATALOGUE_URI=file:///tmp/search-catalogue-local
@@ -80,20 +99,14 @@ export GEMINI_API_KEY=... SEARCH_GRAPH_TOKEN=...
 uv run python -m search.catalogue.job
 ```
 
-A second run with the same inputs logs `search_catalogue_job_noop`. Point a local apis service's `SEARCH_CATALOGUE_URI` at the same `file://` root to serve the build.
+Set the same `SEARCH_CATALOGUE_URI` on a local apis service to serve the build.
 
-## How the API reads it
+## Settings
 
-The search surface builds a `search.catalogue.service.SearchCatalogueService` in its lifespan. The service loads the build `current.json` names and serves it from memory. It rechecks `current.json` at most once per `SEARCH_CATALOGUE_RECHECK_SECONDS` (default 300), on a daemon thread a request starts, and reloads only when `catalogue_version` changes. A failed reload, or a pointer that disappears, keeps the last good build serving.
-
-Each load logs `search_catalogue_loaded` at `INFO` as one JSON line with `format_version`, the image's `FORMAT_VERSION`, `format_root`, the root the build came from, `catalogue_version`, `previous_catalogue_version` (null on the first load), `counts`, the global counts of the loaded build, and `provenances`, the admitted provenance ids of the build as `{"dfo": [...], "data_commons": [...], "un": [...]}`, sorted, grouped as `counts.by_origin` groups them. The group figures sit at `counts.by_origin.<group>.indicators`, `.datasets` and `.publishers`, for `dfo`, `data_commons` and `un`. A build from before format 5, which a rollback to an older image serves, has no `un` group, and its `data_commons` includes the UN variables and provenances.
-
-The search surface starts and serves resolve whether or not a catalogue is available. With `SEARCH_CATALOGUE_URI` unset, or nothing loadable under it, `GET /internal/search/catalogue` answers 503 `service_unavailable` (retryable) until a build loads.
-
-`GET /internal/search/catalogue` returns `{catalogue_version, counts, examples}`, where each example is `{text, template, stat_var, place}` at its default place. `?place=<country dcid>` returns the counts at that country and the examples whose StatVar has data there, filled with its name. A `place` that is not a `country/` dcid, or a country the build does not count, answers 400 `request_invalid`. The route needs a first-party proof with the `refresh` grant, and its answer carries `Cache-Control: no-store`.
-
-## Deploy order
-
-`deploy-dev.yml` points `dfo-dev-search-catalogue` at the new image, by the linux/amd64 manifest's digest that Cloud Run records for the serving revision, once the origin catalogue is published in the new image's format, so the runs the graph release builder starts after each publish check the examples against the new code. Both environments set dfo-infra's `search_catalogue_tick` to false, so no Cloud Scheduler tick starts the job. The key carries `DFO_BUILD_COMMIT`, and a bump of either format starts an empty format root, so the deploy runs one execution on the new image (step "Start the search catalogue build on the new image"), after the origin catalogue and graph release steps have ensured both inputs are published in the new image's formats. When the first origin catalogue, graph release and search catalogue checks all passed, the apis revision is staged and warmed while the build runs, and it can serve the previous commit's example sentences until its next recheck. Otherwise the step waits for the build and stops the deploy before the stage unless verify exits 0 or 4, since a revision loads the catalogue as it starts and would answer 503 on `GET /internal/search/catalogue` until its next recheck. After a graph release format bump, a run that starts on the new image before that release is built finds none, logs `search_catalogue_job_failed` and exits 1, with no effect on traffic. The deploy's run builds in about 90 seconds, or exits at once when the new root already carries its key. A refused or failed build exits 1, and some runs exit 0 without publishing: a key refused within six hours, a wait for the lease that ran out, a lease with too little time left to publish. The run's exit status therefore stops nothing. After the warm probe, and before the datasets worker and traffic move, the step "Wait for the search catalogue build and verify it" waits for the run, logs a warning when it failed, and runs `python -m search.catalogue.verify` as an execution of the job with its args overridden. It loads the build `current.json` names at the new image's format root, reads the release id the pointer under `GRAPH_RELEASE_URI` names at the new image's graph release format, logs `search_catalogue_verify` with outcome `opened`, `refused`, `no_uri`, `no_pointer`, `release_mismatch` or `no_release`, and exits non-zero unless the build loads and its `coverage_build_id` is that release. A verify failure stops the deploy with the worker and traffic on the serving image, so traffic moves only onto a format root that holds a build of the release it will serve. Verify checks which release a build read, not that this run built it, so a later deploy at the same formats after a refusal passes on an earlier build of the same release. A release published between the job's run and verify makes verify exit 4 (`release_mismatch`). The step starts verify and reads its task's exit code by the execution's name (`.github/scripts/cloud_run_job.sh`), and on 4 logs a `::warning::` naming the retry, runs the job again and verifies again, up to two more rounds. Any other exit, or a mismatch after the last round, fails the step. During an engine or graph outage a format bump blocks deploys until a build passes. A job writes only its own image's format root, so a deploy that moves either format and fails or is cancelled before the traffic move leaves the serving image's root as it was, and the candidate's build sits unread in the candidate's root. Such a deploy ends with a step that points the job, and the graph release job that starts it, at the image the serving revisions run (`.github/scripts/deploy_reconcile.sh`). The job then goes on refreshing the root the serving image reads. A failed deploy at unchanged formats shares the serving root, so a candidate build it published there serves the old image until the next run of the job, on the old image once reconcile has moved the job back, rebuilds the root, since the key carries the commit. That run comes with the next graph release publish or the next deploy. A runner lost before that step leaves the job on the new image, and the next deploy's reconcile step moves it back before anything else. `infra` creates the job, its bucket, its service account and the `SEARCH_CATALOGUE_URI` variable on the apis service, and a Cloud Scheduler tick every 15 minutes only where `search_catalogue_tick` is true.
-
-The first deploy of an image whose format root differs from the serving image's, as when the graph release format moves, needs no one-time step. The deploy's own run finds the new root empty, builds and publishes into it, and verify checks that build against the release the graph release step published. The old root stays as it was and serves a rollback to the old image. Nothing deletes it; remove it by hand once no revision that reads it can serve.
+| Variable | Meaning |
+| --- | --- |
+| `SEARCH_CATALOGUE_URI` | `gs://` or `file://` root. The job requires it. Without it the service's route answers 503. |
+| `ORIGIN_CATALOGUE_URI`, `GRAPH_RELEASE_URI` | Required. What the job counts from and the engine reads. |
+| `SEARCH_CATALOGUE_MAX_CONCURRENCY` | Most engine calls at once, 4. |
+| `SEARCH_CATALOGUE_RECHECK_SECONDS` | How often the service looks for a newer build, 300. |
+| `GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, `SEARCH_GRAPH_TOKEN`, `SEARCH_ENGINE_MODEL`, `UN_GRAPH_BASE_URL` | The engine's settings. Give the job the apis service's values, so it checks the engine that users reach. The job can have a Gemini key of its own, which separates the spend. |

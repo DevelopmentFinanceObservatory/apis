@@ -1,5 +1,3 @@
-"""Presentation records used by the component write and legacy handoff."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence, Set
@@ -50,7 +48,6 @@ class SlotWithdrawn(Exception):
 
 
 def owner_of(row: Row) -> Owner | None:
-    """Return the identity on a component record."""
     if row["owner"] is None:
         return None
     return Owner(kind=cast(OwnerKind, row["owner_kind"]), subject=cast(str, row["owner"]))
@@ -59,7 +56,7 @@ def owner_of(row: Row) -> Owner | None:
 def lock_subjects(
     tx: Transaction, owners: Sequence[Owner | None]
 ) -> dict[tuple[OwnerKind, str], Row]:
-    """Lock owner fences in identity order for a component commit or account change."""
+    """Lock owner fences in identity order, which prevents deadlock."""
     subjects = sorted({(owner.kind, owner.subject) for owner in owners if owner is not None})
     locked = {}
     for kind, subject in subjects:
@@ -79,7 +76,7 @@ def lock_subjects(
 
 
 def subject_active(tx: Transaction, owner: Owner) -> bool:
-    """Whether the subject is neither deleted nor moved. A subject with no record is active."""
+    """A subject with no record is active."""
     row = tx.fetch_one(
         "SELECT state FROM presentation.component_subject WHERE owner_kind = %s AND owner = %s",
         (owner.kind, owner.subject),
@@ -90,8 +87,8 @@ def subject_active(tx: Transaction, owner: Owner) -> bool:
 def fence_subject(tx: Transaction, owner: Owner, *, moved_to: Owner | None = None) -> None:
     """Fence a subject before scanning for account deletion or a guest move.
 
-    The caller commits the fence before scanning. A repeated move to the same user
-    can continue work that stopped halfway through the scan.
+    The caller commits the fence before scanning. Repeating a move to the same user continues one
+    that stopped halfway.
     """
     if moved_to is not None and (owner.kind != "guest" or moved_to.kind != "user"):
         raise ValueError("a guest may move only to a user")
@@ -118,8 +115,9 @@ def fence_subject(tx: Transaction, owner: Owner, *, moved_to: Owner | None = Non
 def lock_components(
     tx: Transaction, component_ids: Sequence[str], *, withdraws: bool = False
 ) -> dict[str, Row]:
-    """Lock component rows in the order used by a batch edit. A batch that `withdraws` also waits
-    for each write that puts one of them on a page, which its foreign key locks."""
+    """A batch that `withdraws` also waits for writes putting a component on a page, which lock it
+    by foreign key.
+    """
     if not component_ids:
         return {}
     rows = tx.fetch_all(
@@ -131,19 +129,17 @@ def lock_components(
 
 
 def lock_legacy(tx: Transaction, old_ids: Sequence[str]) -> None:
-    """Take the same authority lock for a v1 mutation, mapping, or v2 handoff."""
     for old_id in sorted(set(old_ids)):
         tx.execute("SELECT presentation.lock_component_legacy(%s)", (old_id,))
 
 
 _AUTHORS = "(m.authority = 'v1' OR c.owner_kind IS NULL)"
-"""The mapped components that the author of a v1 share takes down with it."""
 
 
 def guard_legacy_write(tx: Transaction, old_id: str, *, deletes: bool = False) -> None:
-    """Refuse a legacy mutation after the component or share's authority moved. A write that
-    `deletes` goes on where no v2 owner could delete it (`_AUTHORS`): a curator's edit moves the
-    authority of a page without an owner too."""
+    """Refuse a legacy mutation after authority moved. A delete goes ahead where no v2 owner could
+    delete: a curator's edit moves the authority of an ownerless page too.
+    """
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
         is None
@@ -164,7 +160,7 @@ def guard_legacy_write(tx: Transaction, old_id: str, *, deletes: bool = False) -
 
 
 def lock_legacy_components(tx: Transaction, component_ids: Sequence[str]) -> None:
-    """Lock mapped roots before locking any corresponding v2 components."""
+    """Lock mapped roots before any corresponding v2 components."""
     if not component_ids:
         return
     matches = tx.fetch_all(
@@ -181,7 +177,6 @@ def lock_legacy_components(tx: Transaction, component_ids: Sequence[str]) -> Non
 
 
 def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> None:
-    """Fence v1 changes while verifying the mapped revision and taking edit authority."""
     if not component_ids:
         return
     lock_legacy_components(tx, component_ids)
@@ -215,7 +210,6 @@ def record_withdrawal(
     by: str,
     tags: Sequence[str] = (),
 ) -> None:
-    """Withdraw the locked component and its legacy share under their shared authority lock."""
     _record_withdrawal(
         tx, component_id=component_id, state_seq=state_seq, cause=cause, by=by, tags=tags
     )
@@ -237,17 +231,14 @@ def record_withdrawal(
 
 
 PAGE_CAUSE = "page_withdrawn"
-"""The cause of the withdrawal of an item that went with its page (`items_made_with`)."""
 
 
 def items_made_with(tx: Transaction, page_ids: Sequence[str]) -> list[str]:
-    """The components that go when their owner withdraws the pages: those made in the write that
-    made the page, that have its owner and that no revision of another page, itself not
-    withdrawn, shows.
+    """The components that go when their owner withdraws the pages: made in the same write as the
+    page, same owner, shown by no other page that is not withdrawn.
 
-    One transaction stores a page and the items made with it, so their `created_at` are equal. An
-    item that the page names by id was committed before that transaction began, so its
-    `created_at` is earlier. A mapped component has the time of its v1 row and never counts.
+    Equal `created_at` identifies the same transaction. An item the page names by id was committed
+    earlier, and a mapped component has its v1 row's time, so neither counts.
     """
     if not page_ids:
         return []
@@ -278,7 +269,6 @@ def items_made_with(tx: Transaction, page_ids: Sequence[str]) -> list[str]:
 
 
 def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
-    """Tombstone v1 projections under the root lock the legacy delete takes."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
         is None
@@ -291,7 +281,6 @@ def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
         "AND c.withdrawn_at IS NULL FOR NO KEY UPDATE OF c",
         (share_id,),
     )
-    # The mapper can commit live slots before their page is first visible.
     if page is not None:
         record_withdrawal(
             tx,
@@ -306,7 +295,6 @@ def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
 
 
 def record_legacy_snapshot_slots(tx: Transaction, share_id: str) -> None:
-    """Retire the live projections of a legacy share that is now fixed."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
         is None
@@ -376,7 +364,6 @@ def _record_withdrawal(
 
 
 def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
-    """Name the component that withdrew or took authority and unpublished a legacy share."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
         is None
@@ -396,10 +383,9 @@ _MINT_ATTEMPTS = 10
 
 
 def mint_share_code(tx: Transaction) -> str:
-    """A code for a page's `/s/<code>` address that no page and no v1 share has.
-
-    The two share one address space, so each is checked against the other (`share_code_taken`).
-    The unique index refuses a code that a concurrent page took."""
+    """Pages and v1 shares use one `/s/<code>` space, so each is checked against the other. The
+    unique index refuses a code a concurrent page took.
+    """
     for _ in range(_MINT_ATTEMPTS):
         code = mint_share_id()
         if not (
@@ -411,10 +397,9 @@ def mint_share_code(tx: Transaction) -> str:
 
 
 def component_of_share_code(tx: Transaction, code: str) -> str | None:
-    """The page that `code` was minted for, withdrawn or not.
-
-    A page made from a v1 share has the share's id as its code. Such an id belongs to the
-    share, which leads to the page only through the map, so this returns None for it."""
+    """The page `code` was minted for, withdrawn or not. A v1 share's id returns `None`, since it
+    reaches its page only through the map.
+    """
     row = tx.fetch_one(
         "SELECT c.id FROM presentation.v2_component c WHERE c.share_code = %s AND NOT EXISTS ("
         "SELECT 1 FROM presentation.v2_component_map m "
@@ -425,7 +410,6 @@ def component_of_share_code(tx: Transaction, code: str) -> str | None:
 
 
 def share_code_taken(tx: Transaction, share_id: str) -> bool:
-    """Whether `share_id` was minted as a page's code, so that no v1 share may take it."""
     if (
         tx.fetch_one(
             "SELECT 1 WHERE to_regclass('presentation.v2_component_share_code') IS NOT NULL"
@@ -437,19 +421,17 @@ def share_code_taken(tx: Transaction, share_id: str) -> bool:
 
 
 def _is_takedown(cause: str) -> bool:
-    """Whether the withdrawal followed the takedown of a version the component drew."""
     return cause.startswith("takedown:")
 
 
 def can_replace_withdrawn_slot(cause: object) -> bool:
-    """A later v1 slot drawing may replace an emptied slot or a removed version."""
     return isinstance(cause, str) and (cause == "legacy_slot_empty" or _is_takedown(cause))
 
 
 def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
-    """Whether the page of the v1 share that `old_slot` belongs to has stored the share's
-    `revision`. A run that stopped between the two leaves the slot ahead of its page, and a
-    drawing of that same revision can still replace the slot once it is withdrawn."""
+    """A run that stopped between storing slot and page leaves the slot ahead, and a drawing of that
+    same revision can still replace it once withdrawn.
+    """
     row = tx.fetch_one(
         "SELECT 1 FROM presentation.v2_component_map "
         "WHERE old_id = %s AND kind = 'share' AND legacy_revision >= %s",
@@ -459,11 +441,11 @@ def page_has_revision(tx: Transaction, old_slot: str, revision: int) -> bool:
 
 
 def withdrawn_live_item(tx: Transaction, component_ids: Sequence[str]) -> str | None:
-    """One of the live items of a v1 share's page that is withdrawn for a cause a later drawing
-    replaces (`can_replace_withdrawn_slot`), or `None`. An item counts although its slot has another
-    component by now, and one that its owner edited on `/v2` does not: no v1 drawing replaces it.
-    The withdrawal of a mapped slot takes the share's lock (`lock_legacy_components`), so the
-    answer stays true while the caller has that lock."""
+    """A live item of a v1 share's page withdrawn for a cause a later drawing replaces, or `None`.
+
+    An item counts even if its slot has another component now, and one its owner edited on `/v2`
+    does not. The answer stays true while the caller has `lock_legacy_components`' lock.
+    """
     rows = tx.fetch_all(
         "SELECT w.component_id, w.cause FROM presentation.component_withdrawal w "
         "WHERE w.component_id = ANY(%s) AND NOT EXISTS ("
@@ -478,25 +460,19 @@ def withdrawn_live_item(tx: Transaction, component_ids: Sequence[str]) -> str | 
 
 
 STILL_DRAWS = "(c.source_version IS NOT NULL OR c.drawn_on IS NULL OR c.drawn_on = v.version_id)"
-"""Whether a takedown of the version of the `v2_component_version` row `v` withdraws its component
-`c`. A live chart counts by the version it shows: a read of an earlier drawing refuses a withdrawn
-version by itself. A fixed component and a page count by every version they ever drew, by which a
-v1 card with an earlier revision on `v` closes (`withdrawn_cards.old_cards`)."""
+"""A live chart counts by the version it shows, since a read of an earlier drawing refuses a
+withdrawn version anyway. A fixed component and a page count by every version they ever drew.
+"""
 
 SHOWS_LIVE = "(c.source_version IS NULL AND c.drawn_on = v.version_id)"
-"""Whether the component `c` of the `v2_component_version` row `v` is a live chart that shows `v`.
-The component pass moves it when its dataset has a newer version, so a takedown can leave it to
-that pass (`component_retention.moving_components`)."""
+"""The component pass moves a live chart to newer versions, so a takedown can leave it to that."""
 
 
 OPERATOR_CAUSE = "admin:"
-"""What the cause of a withdrawal by an operator (`admin withdraw`) starts with."""
 
 
 def raise_to_operator(tx: Transaction, component_id: str, *, reason: str, by: str) -> bool:
-    """Make the withdrawal of `component_id` the operator `by`'s, and return whether it was
-    another's until now. The row keeps the earlier cause and who made it
-    (`1008_operator_withdrawal.sql`)."""
+    """Returns whether the withdrawal was someone else's until now. The row keeps the earlier cause."""
     row = tx.fetch_one(
         "SELECT presentation.raise_withdrawal_to_operator(%s, %s, %s) AS raised",
         (component_id, reason, by),
@@ -505,7 +481,7 @@ def raise_to_operator(tx: Transaction, component_id: str, *, reason: str, by: st
 
 
 def removed_by_operator(tx: Transaction, component_ids: Set[str]) -> set[str]:
-    """The `component_ids`, each a v2 component or a v1 card, that an operator withdrew."""
+    """`component_ids` may be v2 components or v1 cards."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
         is None
@@ -528,8 +504,7 @@ def removed_by_operator(tx: Transaction, component_ids: Set[str]) -> set[str]:
 
 
 def slots_removed_by_operator(tx: Transaction, share_ids: Set[str]) -> set[tuple[str, int]]:
-    """The slots of the shares, by share id and number, whose own component, the one the slot maps
-    to, an operator withdrew. The card such a slot shows can stand in another slot or share."""
+    """Slots whose mapped component an operator withdrew. The card shown can stand in another slot."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
         is None
@@ -549,12 +524,11 @@ def slots_removed_by_operator(tx: Transaction, share_ids: Set[str]) -> set[tuple
 
 
 def hides_v1_drawing(cause: str) -> bool:
-    """Whether a withdrawal of a card, or of a slot's component, closes the v1 slots showing it.
+    """Whether a withdrawal of a card or slot component closes the v1 slots showing it.
 
-    A takedown withdraws the component for one version it drew, so a slot on another version
-    keeps showing. v1 itself retires a slot's component when the slot is emptied or its share
-    becomes a snapshot, and the share goes on showing what it records. Any other cause is the
-    decision of an operator or owner to withdraw the component.
+    A takedown is for one version, so a slot on another keeps showing. v1 retires a slot's component
+    when emptied or snapshotted, while the share keeps showing what it records. Any other cause is a
+    decision to withdraw.
     """
     return not _is_takedown(cause) and cause not in {
         "legacy_slot_empty",
@@ -563,8 +537,6 @@ def hides_v1_drawing(cause: str) -> bool:
 
 
 def closed_cards(tx: Transaction, card_ids: Set[str]) -> set[str]:
-    """The v1 cards among `card_ids` whose component was withdrawn for a cause that closes the v1
-    slots showing them (`hides_v1_drawing`)."""
     if not card_ids:
         return set()
     rows = tx.fetch_all(
@@ -577,8 +549,6 @@ def closed_cards(tx: Transaction, card_ids: Set[str]) -> set[str]:
 
 
 def slots_given_card(tx: Transaction, component_id: str) -> list[str]:
-    """The components of the v1 slots that were ever given the card `component_id` was mapped
-    from."""
     rows = tx.fetch_all(
         "SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map card "
         "JOIN presentation.share_slot sl ON sl.component_id = card.old_id "
@@ -591,8 +561,7 @@ def slots_given_card(tx: Transaction, component_id: str) -> list[str]:
 
 
 def legacy_withdrawals(tx: Transaction, old_ids: Sequence[str]) -> tuple[str, ...]:
-    """The causes of the withdrawals of the components these v1 cards and slots map to. A slot's
-    old id is its share id and number, joined by a colon."""
+    """A slot's old id is its share id and number, joined by a colon."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
         is None
@@ -610,10 +579,10 @@ def legacy_withdrawals(tx: Transaction, old_ids: Sequence[str]) -> tuple[str, ..
 def legacy_stamp(
     tx: Transaction, old_id: str, *, kind: Literal["component", "share", "slot"]
 ) -> tuple[int, str | None, datetime | None] | None:
-    """Read the v1 watermark a mapper or the first v2 edit must still match."""
+    """The v1 watermark a mapper or the first v2 edit must still match."""
     if kind == "component":
-        # A v1 card has a write token but no recorded account. Share owners
-        # can reference cards created by anyone.
+        # A v1 card has a write token but no recorded account, and share owners can reference
+        # anyone's cards.
         row = tx.fetch_one(
             "SELECT max(revision) AS revision, NULL AS owner, NULL AS deleted_at "
             "FROM presentation.component_revision WHERE component_id = %s",

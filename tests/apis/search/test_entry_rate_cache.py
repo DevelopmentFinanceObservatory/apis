@@ -1,7 +1,5 @@
-"""Entry handlers forward the request's rate cache to variable and resubmit resolution.
-
-Tests call each handler directly because `core.py` passes no cache. The resolvers are patched
-at their call sites.
+"""Entry handlers forward the request's rate cache. `core.py` passes none, so each handler is called
+directly.
 """
 
 from __future__ import annotations
@@ -46,7 +44,6 @@ _GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 
 def stub_region(variable_text: str | None) -> RegionResult:
-    """Builds an empty region for handler tests."""
     return RegionResult(
         variable_text=variable_text,
         status="no_data",
@@ -81,7 +78,7 @@ def _drain(agen) -> None:
 
 
 def _drain_scoped(agen) -> None:
-    """Drain under the request-scoped concurrency bound used by dataset resubmits."""
+    """Dataset resubmits run under the request-scoped concurrency bound."""
 
     async def _run() -> None:
         async with scoped_concurrency():
@@ -186,9 +183,7 @@ def gdp_identity():
 
 
 def test_a_describe_forwards_rate_cache_and_full_read_deadline_to_resolve_definition():
-    """A describe passes the request's cache to `resolve_definition`, and the deadline
-    a member walk's full read runs to: `resubmit_full_read_timeout_s` from request start,
-    where the request's own deadline is `request_timeout_s` from it."""
+    """The full-read deadline is `resubmit_full_read_timeout_s` from request start."""
     sentinel = RateTableCache()
     captured: list[object] = []
     full_read: list[float | None] = []

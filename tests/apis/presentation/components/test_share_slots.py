@@ -1,4 +1,4 @@
-"""The filled slots a share's page never draws. The website's own test reads the same cases."""
+"""The website's test reads the same cases."""
 
 import json
 from pathlib import Path

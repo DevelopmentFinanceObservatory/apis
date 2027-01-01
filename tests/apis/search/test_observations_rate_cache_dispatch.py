@@ -1,4 +1,4 @@
-"""Tests RateTableCache forwarding through observation dispatch and candidate resolution."""
+"""`RateTableCache` forwarding through observation dispatch and candidate resolution."""
 
 from __future__ import annotations
 
@@ -40,13 +40,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# region/observations/dispatch.py: every function that forwards
-# materialise_graph into _build_observations, or into another dispatcher,
-# forwards rate_cache the same way.
-# ---------------------------------------------------------------------------
-
-
 def _rate_cache_spy(captured: list[object]):
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("rate_cache"))
@@ -83,7 +76,6 @@ def _reader(rate_cache: RateTableCache) -> PreviewReader:
 
 
 def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch):
-    """Neither preview can use the other request's clients, deadline, or conversion cache."""
     from search.engine.region import definition_finalize, phase_answer
 
     seen = []
@@ -129,7 +121,6 @@ def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch):
 
 
 def test_preview_reader_forwards_rate_cache():
-    """`PreviewReader.observations` reaches `_build_observations` with the reader's cache."""
     captured: list[object] = []
     sentinel = RateTableCache()
 
@@ -144,24 +135,16 @@ def test_preview_reader_forwards_rate_cache():
     assert captured == [sentinel]
 
 
-# ---------------------------------------------------------------------------
-# region/candidate_collapse.py: a lone survivor's preview under a
-# bound unit (`_assemble_definite`).
-# ---------------------------------------------------------------------------
-
-
 class _PassEnded(Exception):
-    """Ends the pass once the test body has run in place of `resolve_candidates`."""
+    """Ends the pass once the test body has run, in place of `resolve_candidates`."""
 
 
 def resolve_candidates_in_pass(
     monkeypatch: pytest.MonkeyPatch, body: Callable[[ResolveState], Awaitable[None]]
 ) -> None:
-    """Runs the lone-survivor bound-unit candidate fixture, set to read its preview, and
-    runs `body` on its state in place of the outcome stage (`phase_answer._phase_outcome`),
-    whose first step is `resolve_candidates`, inside the live pass. The
-    pass cancels its queued member walks when it ends (`pipeline._cancel_queued_reads`), so
-    `body` must await `resolve_candidates` before then."""
+    """The pass cancels queued member walks when it ends, so `body` must await `resolve_candidates`
+    before then.
+    """
 
     async def _run_body_and_end(state: ResolveState) -> None:
         state.include_observations = True
@@ -202,9 +185,6 @@ def test_resolve_candidates_forwards_rate_cache_to_build_observations(monkeypatc
 
 
 def test_resolve_candidates_omits_rate_cache_by_default(monkeypatch):
-    """A direct call without a cache forwards `None` before unit conversion raises.
-
-    The spy records the missing cache before the real builder checks it."""
     captured: list[object] = []
     real_build_observations = region_dispatch._build_observations
 

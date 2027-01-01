@@ -1,5 +1,3 @@
-"""A refusal of a name offers the places the name may mean, or the country the place is in."""
-
 import asyncio
 import dataclasses
 from types import SimpleNamespace
@@ -60,7 +58,6 @@ def _options(
     near: dict | None = None,
     deadline: float | None = None,
 ) -> list[dict]:
-    """The mentions, label and entity rows of each option `result` offers."""
     state = SimpleNamespace(
         graph=graph or _Graph(),
         rcl=SimpleNamespace(resolutions=near or {}),

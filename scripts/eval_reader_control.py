@@ -1,4 +1,4 @@
-"""Check that a selected revision's parser and the evaluator's counter agree."""
+"""Check that a revision's parser and the evaluator's counter agree."""
 
 from __future__ import annotations
 

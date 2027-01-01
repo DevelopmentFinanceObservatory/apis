@@ -1,6 +1,4 @@
-"""Every per-N unit the graphs declare is a rate in the unit registry or a named exclusion.
-
-`scripts/record_per_n_units.py` writes the recorded list, so a new unit fails here until the
+"""`scripts/record_per_n_units.py` writes the recorded list, so a new unit fails here until the unit
 registry gains its row or this file says why it has none.
 """
 

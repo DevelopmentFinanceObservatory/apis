@@ -1,6 +1,3 @@
-"""The shared source catalogue: the origin registry joined to the request's catalogue,
-and the card facts the catalogue job computes against the documentation page."""
-
 from __future__ import annotations
 
 import pytest
@@ -195,7 +192,7 @@ def _provenance(
 
 _CARD_GRAPH_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
     _WB: {"typeOf": ("Source",), "name": ("World Bank",)},
-    # The licence nodes the provenances name. The graph names `PublicDomain` by its dcid.
+    # The graph names `PublicDomain` by its dcid.
     _CC_BY: {"typeOf": ("LicenseTypeEnum",), "name": ("Creative Commons Attribution License",)},
     "PublicDomain": {"typeOf": ("LicenseTypeEnum",), "name": ("PublicDomain",)},
     _MULTI: {
@@ -204,8 +201,7 @@ _CARD_GRAPH_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "url": ("https://wb.org/multi",),
         "isPartOf": (_WB,),
     },
-    # Two children. The second names the Source first, so its Dataset is its first
-    # parent typed Dataset.
+    # The second child names the Source first, so its Dataset is its first parent typed Dataset.
     "dc/base/WorldBank_MultiA": _provenance(
         part_of=(_MULTI,), licence=_CC_BY, cadence="P1Y", years=("1990", "2000-12-31")
     ),
@@ -232,7 +228,6 @@ _CARD_GRAPH_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
     _WITHHELD: _provenance(
         part_of=(_PARTIAL,), licence="PublicDomain", cadence="P1D", years=("1950", "2020")
     ),
-    # A DFO provenance whose only parent the graph does not hold, so it is an orphan.
     _ORPHAN: _provenance(
         part_of=("dc/s/NotHeld",),
         licence=_CC_BY,
@@ -240,7 +235,7 @@ _CARD_GRAPH_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         years=("1973", "2024"),
         description="DFO's own import.",
     ),
-    # Two UN agencies, each `isPartOf` the UNSD Dataset and catalogued as its own entry.
+    # Two UN agencies, each `isPartOf` the UNSD Dataset and catalogued separately.
     "undata/s/UN": {"typeOf": ("Source",), "name": ("United Nations",)},
     _UNSD: {"typeOf": ("Dataset",), "name": ("UNSD",), "isPartOf": ("undata/s/UN",)},
     "undata/g/who": {"typeOf": ("StatVarGroup",)},
@@ -285,9 +280,6 @@ label = "International Labour Organization (ILO)"
 
 
 class _TripleGraph:
-    """The catalogue job's reads and the documentation reader's reads over one set of
-    triples. A reverse read finds every node whose `property` names `dcid`."""
-
     def __init__(self, arcs: dict[str, dict[str, tuple[str, ...]]]) -> None:
         self.arcs = arcs
 
@@ -393,7 +385,6 @@ class TestCardFacts:
             "1973-2024",
             "https://data.worldbank.org",
         )
-        # Each agency is its own sole child, whatever UNSD's other children.
         assert _card(cards[_WHO]) == (
             "WHO's health statistics.",
             "Creative Commons Attribution License",
@@ -451,7 +442,6 @@ exclusions = [
 
 
 def _supersession_sources(catalogue) -> dict[str, dict]:
-    """The wire entries of `_SUPERSESSION_REGISTRY` against `catalogue`, by source ref."""
     body = build_source_catalogue(registry=_SUPERSESSION_REGISTRY, catalogue=catalogue)
     return {entry["source"]["ref"]: entry for entry in body.model_dump(mode="json")["sources"]}
 
@@ -466,7 +456,6 @@ class TestSupersession:
         ]
 
     def test_a_un_agency_lists_no_excluded_series(self):
-        # The registry excludes two of the agency's series, and the build names both.
         catalogue = restrictive_catalogue(
             un_mirror=un_mirror(
                 {},
@@ -480,7 +469,7 @@ class TestSupersession:
         assert _supersession_sources(catalogue)["undata/p/SDG"]["exclusions"] == []
 
     def test_an_excluded_provenance_is_not_listed_as_admitted(self):
-        # A build older than the registry still holds the provenance the registry excludes.
+        # A build older than the registry still has the provenance the registry excludes.
         catalogue = restrictive_catalogue(
             provenances=[
                 provenance_row("dc/base/UN_SDG", BASE, source="dc/s/UnitedNations"),

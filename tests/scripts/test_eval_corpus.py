@@ -1,5 +1,3 @@
-"""`scripts/eval_corpus.py`: `check` against a temporary corpus, and `schema`."""
-
 from __future__ import annotations
 
 import json

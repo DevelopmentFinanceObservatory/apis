@@ -1,5 +1,4 @@
-"""The `{ref, label}` reference every Graph API response uses for a graph node, and the
-readers of a node's arcs that every door shares."""
+"""The `{ref, label}` reference of a graph node and the arc readers every door shares."""
 
 from __future__ import annotations
 
@@ -10,7 +9,6 @@ from pydantic import ConfigDict
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 DOCUMENTATION_PATH = "/api/graph/documentation/{ref}"
-"""The path of a source node's documentation; format it with the node's `ref`."""
 
 
 class NodeRef(ResponseModel):
@@ -24,6 +22,5 @@ class NodeRef(ResponseModel):
 
 
 def first_value(arcs: Mapping[str, tuple[str, ...]], prop: str) -> str | None:
-    """The first value of `prop` among a node's arcs, `None` where it has none."""
     values = arcs.get(prop, ())
     return values[0] if values else None

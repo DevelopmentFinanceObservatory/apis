@@ -1,39 +1,11 @@
 """Resolve text to graph-confirmed entities through resolvekit and Data Commons.
 
-`resolve()` preserves input order and caches by normalised text, the requested kinds and code
-system, and one generation stamp captured per call. Pending texts use the shared single-worker
-resolvekit executor, since resolvekit's query cache and sqlite store are thread-affine; a job
-whose deadline passed while it queued does not start. Query aliases run before resolvekit. Pack
-rows that store the text as a name join resolvekit's candidates. A listed-name gate filters
-candidates and records whether each lists the text as its name, an alias or a code. A group
-phrase resolves only as a whole: through its listed name, a curated query alias, or a
-wording alias generated from the group's names (`group_wordings`). One retry strips a leading
-article and trailing punctuation, and one the words that count a group's members, "every
-country in Africa" (`_counted_members`).
-
-A top survivor the group registry has resolves as a `Group`: the registry confirms it and
-its members, so no graph read does. Other survivors map to dcids. Misses use the
-description-arc ladder, which accepts only nodes listing the normalised query and keeps all
-matches. On request (`near_matches=True`) a hit's text also reads the ladder's last rung,
-beside the miss ladder, for the other nodes listing it, which resolvekit's packs leave out
-(US states, towns); a `Resolved` includes up to three confirmed ones of the requested kinds as
-`near_matches`, and when the kinds filter removes every hit all of them answer in its place. The `code`
-kind adds the codes whose label or synonym lists the text under the cache key's fold. One
-graph read confirms every hit, shared name, group node and code. A group or region the
-membership policy has counts as present with or without a graph node, as on the Graph API's
-node and members routes. Every candidate takes its kind by the rule the node route classes
-by (`kinds.classify`), over the code index the resolver was built with and the membership
-policy: a confirmed candidate by its `typeOf` values, and one the graph does not have by no
-types, falling back to its resolvekit kind (`_unconfirmed_kind`). A `kinds` filter then
-keeps the candidates of the requested kinds, and a code system keeps only its codes, on
-every path a candidate comes from (`_Admission`); one left resolves, and none left returns
-`NotFound` naming the removed candidates.
-Results are `Resolved`, `Group`, `Ambiguous`, `NotHeld`, or `NotFound`. `NotFound` includes up
-to three rejected candidates as `near_matches`, unconfirmed by the graph.
-
-Graph reads use `graph_executor` or the loop's default executor and receive the caller's absolute
-monotonic deadline. `GraphReadError` and `EntityResolutionError` propagate. Failed batches leave
-the cache unchanged."""
+Resolvekit jobs run on one worker, since its query cache and sqlite store are thread-affine. Gate
+survivors must list the text, and misses use the description-arc ladder. The graph confirms every
+hit, except groups the registry or policy has. A `kinds` filter applies on every path a candidate
+comes from. `GraphReadError` and `EntityResolutionError` propagate, and failed batches leave the
+cache unchanged.
+"""
 
 from __future__ import annotations
 
@@ -106,23 +78,17 @@ _CODE_KIND: EntityKind = "code"
 _GROUP_KIND: EntityKind = "group"
 _UNCLASSED_KIND = "other"
 
-# The default projection includes countries alone, so every member a `Group` includes is one.
+# The default projection includes countries alone.
 _MEMBER_KIND: EntityKind = "country"
 _MEMBER_GRAPH_TYPE = "Country"
 
-# Resolvekit's `known_groups()` omits entity types, so keep the two group types here.
+# Resolvekit's `known_groups()` omits entity types.
 _GROUP_TYPES: frozenset[str] = frozenset({"geo.organization", "geo.continental_union"})
 
-# The generation stamp captured for the whole call, the digest of the entity records whose pack
-# the call read, the content hash of the code index the call read (`None` without one), the
-# normalised text, the requested kinds (`None` for no filter), the code system, and whether the
-# call asked for a hit's near matches.
 _CacheKey = tuple[str, str, str | None, str, frozenset[EntityKind] | None, str | None, bool]
 
-# Derive cache expiry from the generation stamp key. `Admission` uses the same rule.
 ttu = ttu_from_stamp_key
 
-# A confirmed candidate with the listed text it matched.
 _Candidate = tuple[Entity, Matched | None]
 
 
@@ -131,23 +97,18 @@ _TRAILING_PUNCTUATION_RE = re.compile(r"[.,;:!?]+$")
 
 
 def without_article_and_punctuation(text: str) -> str:
-    """Strip a leading `the` and trailing punctuation for a retry after a miss.
-
-    Names such as `the Gambia` reach the primary pass intact. Return `text` unchanged when
-    neither pattern matches."""
+    """Names such as `the Gambia` reach the primary pass intact."""
     stripped = _LEADING_ARTICLE_RE.sub("", text)
     stripped = _TRAILING_PUNCTUATION_RE.sub("", stripped)
     return stripped.strip()
 
 
-# "every", "each one of the", "all 27", "54": what counts the members a wording names.
 _COUNTED_RE = re.compile(
     rf"(?P<every>(?:{'|'.join(sorted(QUANTIFIERS))})\s+(?:one\s+)?(?:of\s+)?)?"
     r"(?:the\s+)?(?:(?P<count>\d+)\s+)?(?P<wording>\D.*)",
     re.IGNORECASE | re.DOTALL,
 )
 
-# The nouns of `group_wordings.WORDINGS`, by their singular: "every African country".
 _PLURALS = {
     "country": "countries",
     "territory": "territories",
@@ -162,14 +123,11 @@ _PLURALS = {
 
 
 def _uncounted(text: str) -> tuple[str, int | None] | None:
-    """`text` without the words that ask for each member of a set, its nouns in the plural, and
-    the number it gives: "countries in Africa" and 54 of "each of the 54 countries in Africa".
-    None where no such word or number opens it."""
+    """`text` without the words that ask for each member, nouns pluralised, and the number it gives."""
     match = _COUNTED_RE.fullmatch(without_article_and_punctuation(text))
     if match is None or not (match["every"] or match["count"]):
         return None
     words = match["wording"].split()
-    # Of "member state" and "donor country" the last noun takes the plural.
     plural = [
         _PLURALS.get(word.casefold(), word)
         if after.casefold() not in _PLURALS and after.casefold() not in _PLURALS.values()
@@ -179,19 +137,13 @@ def _uncounted(text: str) -> tuple[str, int | None] | None:
     return " ".join(plural), None if match["count"] is None else int(match["count"])
 
 
-# Curated query aliases keyed by `_normalize_key`. Entries correct bundled pack name conflicts
-# such as `Central Africa` and cover group phrases the generated wordings (`group_wordings`)
-# miss or read differently. `DAC countries` reads as the DAC itself, and `low-income
-# countries (LICs)` names its group by an acronym no record lists. Texts without an alias pass
-# through unchanged.
+# Curated query aliases, which correct pack name conflicts (`Central Africa`) and cover group
+# phrases the generated wordings miss or read differently.
 QUERY_ALIASES: dict[str, QueryAlias] = load_query_aliases()
 
 
 @dataclass(frozen=True, slots=True)
 class _GroupHit:
-    """The registry group a text's top survivor names, with its places today, named by
-    resolvekit, and those of them its default projection lists."""
-
     ref: str
     label: str
     members: tuple[Entity, ...]
@@ -200,10 +152,7 @@ class _GroupHit:
 
 @dataclass(frozen=True, slots=True)
 class GateOutcome:
-    """Gate survivors, rejected-candidate suggestions, how each survivor listed the text (by
-    entity id), the registry group the top survivor names, and the text's reading.
-
-    Build this on the resolver thread, where names and confidence scores are available."""
+    """Build on the resolver thread, where names and confidence scores are available."""
 
     survivors: tuple[CandidateSummary, ...]
     near_matches: tuple[Entity, ...]
@@ -212,7 +161,6 @@ class GateOutcome:
     reading: Reading = "entity"
 
 
-# Gate survivors, each with the listed text it matched.
 _Listed = tuple[tuple[CandidateSummary, Matched], ...]
 
 
@@ -223,8 +171,7 @@ def _candidate_name(candidate: CandidateSummary) -> str:
 def _confirmed_name(
     candidate: CandidateSummary, *, dcid: str, arcs: dict[str, tuple[str, ...]]
 ) -> str:
-    """The candidate's pack name, or its graph name for a code-only row, which the pack names by
-    its dcid."""
+    """The pack names a code-only row by its dcid, so its name comes from the graph."""
     name = _candidate_name(candidate)
     return _fallback_name(dcid=dcid, arcs=arcs, text=name) if name == dcid else name
 
@@ -236,9 +183,6 @@ def _unconfirmed_kind(
     dcid: str,
     candidate: CandidateSummary,
 ) -> Kind:
-    """The kind of a candidate the graph has not confirmed: the kind rule's over no graph
-    types (a group or region admitted by policy, a code, an aggregate party), else the kind of its
-    resolvekit type."""
     kind = classify(dcid=dcid, types=(), code_index=code_index, membership=policy)
     return candidate_kind(candidate.entity_type) if kind == _UNCLASSED_KIND else kind
 
@@ -249,10 +193,9 @@ def near_matches(
     policy: MembershipPolicy,
     code_index: KindIndex | None,
 ) -> tuple[Entity, ...]:
-    """Return up to `_MAX_NEAR_MATCHES` rejected candidates, ordered by confidence then ID and
-    deduplicated by dcid. Attach these suggestions to `NotFound`. The graph confirms none of
-    them, so `graph_types` is empty; a candidate with no dcid is left out. Each takes its kind
-    by `_unconfirmed_kind`. `Entity.only_alike` marks those without a common word."""
+    """Rejected candidates to suggest on `NotFound`. The graph confirms none, so `graph_types` is
+    empty.
+    """
     survivor_ids = {candidate.entity_id for candidate in survivors}
     rejected = sorted(
         (candidate for candidate in candidates if candidate.entity_id not in survivor_ids),
@@ -282,13 +225,9 @@ def _listed(text: str, survivors: Sequence[tuple[CandidateSummary, MatchedAs]]) 
 def resolve_text_survivors(
     shared: ResolverPack, text: str, context: ResolutionContext
 ) -> tuple[_Listed, tuple[CandidateSummary, ...], Reading]:
-    """Apply query aliases, resolve, add alias owners, and gate candidates.
-
-    A curated query alias wins over a generated group wording (`shared.group_wordings`), which
-    includes its reading. Return survivors with the text each matched, the candidates the
-    gate saw, and the reading: `members` when the survivors came through an alias that declares
-    its text names members. A query alias is itself the listed text, so its survivors match `text`
-    as an alias."""
+    """A curated query alias wins over a generated wording, and is itself the listed text, so its
+    survivors match as an alias. The reading is `members` when the alias declares it.
+    """
     resolver = shared.resolver
     key = _normalize_key(text)
     alias = QUERY_ALIASES.get(key)
@@ -308,7 +247,6 @@ def resolve_text_survivors(
 
 
 def group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | None:
-    """The registry group `candidate` names, or `None` when the registry has no such group."""
     try:
         membership = shared.groups.by_entity_id(candidate.entity_id)
     except UnknownMembership:
@@ -331,10 +269,9 @@ def group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | 
 
 
 def _counted_members(shared: ResolverPack, text: str, context: ResolutionContext) -> _Listed:
-    """What `text` names where words that ask for each member open it, and the rest is a wording
-    that reads as a set's members: Africa for "every country in Africa". Empty where the rest is
-    no such wording, and where the text gives a number that is not the set's count, since "10
-    countries in Africa" are not its members."""
+    """What `text` names where words asking for each member open it. Empty when a given number is
+    not the set's count, since "10 countries in Africa" are not its members.
+    """
     if (uncounted := _uncounted(text)) is None:
         return ()
     wording, count = uncounted
@@ -347,9 +284,7 @@ def _counted_members(shared: ResolverPack, text: str, context: ResolutionContext
 
 
 def _member_counts(shared: ResolverPack, candidate: CandidateSummary) -> frozenset[int]:
-    """The numbers of members a text can give the group or region `candidate` names: its countries
-    ("the 54 countries in Africa"), and all its places, the count an answer states. Empty where
-    it has none."""
+    """Its countries, and all its places, the count an answer states."""
     dcid = identity_to_dcid(candidate.entity_id)
     if dcid is None or dcid not in shared.policy:
         return frozenset()
@@ -363,12 +298,6 @@ def _member_counts(shared: ResolverPack, candidate: CandidateSummary) -> frozens
 def resolve_batch_job(
     shared: ResolverPack, code_index: KindIndex | None, texts: Sequence[str]
 ) -> list[GateOutcome]:
-    """Resolve and gate the batch on the shared resolver's single worker.
-
-    Retry each miss once with a leading article and trailing punctuation stripped, so "the EU"
-    and "the G7 countries." resolve as "EU" and "G7 countries". Read one that still misses by
-    the members it counts (`_counted_members`). A top survivor the group
-    registry has includes the registry's group. Any other text follows ordinary hit assembly."""
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
     outcomes: list[GateOutcome] = []
     for text in texts:
@@ -393,11 +322,7 @@ def resolve_batch_job(
 
 
 def _unless_expired[*Ts, R](deadline: float | None, fn: Callable[[*Ts], R], /, *args: *Ts) -> R:
-    """Run `fn(*args)` unless the absolute monotonic `deadline` passed while the job queued.
-
-    Raises:
-        GraphDeadlineExceededError: the deadline passed before the job started.
-    """
+    """Raises `GraphDeadlineExceededError` when the deadline passed while the job queued."""
     if deadline is not None and time.monotonic() >= deadline:
         raise GraphDeadlineExceededError("the request's deadline passed while its resolve queued")
     return fn(*args)
@@ -405,24 +330,14 @@ def _unless_expired[*Ts, R](deadline: float | None, fn: Callable[[*Ts], R], /, *
 
 @dataclass(frozen=True, slots=True)
 class _GroupNodes:
-    """The dcids `Group.entity` can return (`dcids`), and each of them with the first
-    registered group name that resolves to its group alone (`names`)."""
-
     dcids: frozenset[str]
     names: Mapping[str, str]
 
 
 def group_nodes_job(shared: ResolverPack) -> _GroupNodes:
-    """The dcids `Group.entity` can return, for every group resolvekit knows: the group
-    id as a dcid, and each organisation that survives the gate beside it
-    (`EntityResolver._assemble_group`). A region the membership policy has is left out,
-    since the policy answers its members ("Africa (DAC)" resolves to `africa`).
-
-    Each dcid takes the first registered name that resolves to its group alone: a name whose
-    top survivor is a group the registry has (`group_hit`), which `resolve` answers as
-    that `Group` whatever else survives. A name whose top survivor the registry does not
-    has registered is an ordinary hit, which can be ambiguous, so its dcids take a later name or none.
-    Runs on the shared resolver's single worker."""
+    """The dcids `Group.entity` can return, each with the first registered name that resolves to its
+    group alone. Regions are left out, since the policy answers their members.
+    """
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
     dcids: set[str] = set()
     names: dict[str, str] = {}
@@ -451,8 +366,6 @@ def _entity_from_confirmation(
     arcs: dict[str, tuple[str, ...]],
     name: str,
 ) -> Entity:
-    """The confirmed node `dcid`, classed by the kind rule over all its types
-    (`kinds.classify`). A group takes the policy's label."""
     type_values = arcs.get("typeOf", ())
     kind = classify(dcid=dcid, types=type_values, code_index=code_index, membership=policy)
     if kind == _GROUP_KIND:
@@ -466,10 +379,7 @@ def _fallback_name(*, dcid: str, arcs: dict[str, tuple[str, ...]], text: str) ->
 
 @dataclass(frozen=True, slots=True)
 class _Admission:
-    """The filter every candidate passes, whichever path found it: one of `kinds` (every kind
-    when `None`), and, when `code_system` is set, a code only of that system, by the system
-    `dfo_data_tools.indexes.code_index` gives the code. `resolve` refuses a code system on a resolver built without a
-    code index."""
+    """`resolve` refuses a `code_system` on a resolver with no code index."""
 
     kinds: frozenset[EntityKind] | None
     code_system: str | None
@@ -493,8 +403,6 @@ def _choose(
     near_matches: tuple[Entity, ...],
     reading: Reading,
 ) -> Resolution:
-    """Keep the candidates `admission` admits, in order. One left resolves. Several are
-    ambiguous; none left is `NotFound`, which names the candidates the filter removed."""
     admitted = [pair for pair in candidates if admission.admits(pair[0])]
     if not admitted:
         return NotFound(near_matches=near_matches, removed=tuple(e for e, _ in candidates))
@@ -505,12 +413,7 @@ def _choose(
 
 
 def _with_shared_names(result: Resolution, shared: Sequence[_Candidate]) -> Resolution:
-    """A hit's result with the confirmed nodes `shared` that share its text and the call's
-    `_Admission` admits (`_sharing_matches`). A `Resolved` includes the first
-    `_MAX_NEAR_MATCHES` of them as `near_matches`. When the admission removed every hit
-    (`NotFound`), one node resolves and several are
-    ambiguous, every one of them, sorted by dcid as fallback candidates are; either keeps the
-    removed hits as `near_matches`."""
+    """When the filter removed every hit, the shared nodes answer and `near_matches` has the hits."""
     if not shared:
         return result
     if isinstance(result, Resolved):
@@ -526,18 +429,11 @@ def _with_shared_names(result: Resolution, shared: Sequence[_Candidate]) -> Reso
 
 
 class EntityResolver:
-    """One shared resolver's pipeline. `graph` and `shared` are both
-    required: the pipeline reads through both on every non-empty,
-    non-cached text. `graph_executor=None` uses the running loop's default
-    executor for every graph call. `generation` defaults to
-    `UNKNOWN_GENERATION`, so an uninjected instance keys and expires every
-    entry under the "unknown" stamp (1h). `codes` serves the `code` kind. A
-    resolver without it refuses a request for that kind. `dfo_data_tools.indexes.code_index` returns the index that
-    gives the kind rule its code systems, codes and parties (`kinds.classify`); pass the one
-    the Graph API's node route classes by, so both give a node one kind. Without it no node is
-    one of those. Each `resolve` reads it once, on the caller's context, and keys its cache
-    entries on that index's content hash, since the index can change between calls. `codes`
-    must read the same index.
+    """One shared resolver's pipeline.
+
+    `code_index` should be the one the Graph API's node route classes by, so both give a node one
+    kind. Each `resolve` reads it once and keys its cache on its content hash, and `codes` must read
+    the same index. A resolver without `codes` refuses the `code` kind.
     """
 
     def __init__(
@@ -566,16 +462,11 @@ class EntityResolver:
 
     @property
     def membership(self) -> MembershipPolicy:
-        """The shared membership policy, which answers a group's or a region's members."""
         return self._shared.policy
 
     async def is_exact_registered_name(self, text: str) -> bool:
-        """Whether ``text`` is an exact name stored by the membership policy, the group registry
-        or the graph pack. The registry still names a group the policy answers by a region
-        ("Africa (DAC)" by `africa`, `policy_build.build_policy`).
-
-        This is deliberately a narrow read-only registry check for callers that recover a
-        source span. It does not parse or resolve a partial surface.
+        """A narrow registry check for callers recovering a source span. It does not resolve a
+        partial surface.
         """
         normalized = _normalize_key(text)
         memberships = (*self.membership, *self._shared.groups)
@@ -594,16 +485,10 @@ class EntityResolver:
             self._cache.clear()
 
     async def group_node_dcids(self) -> frozenset[str]:
-        """The dcids that are the node of a group the resolver knows, such as
-        `EuropeanUnion`: every dcid a `Group.entity` can return. The pack of the bound release fixes
-        the set, so it is computed once per pack and no graph is read."""
         return (await self._group_node_lookup()).dcids
 
     async def group_node_names(self) -> Mapping[str, str]:
-        """Each dcid of `group_node_dcids` with a registered group name that resolves to its
-        group alone, such as `EuropeanUnion` to "European Union": the text that asks for the
-        group's members, which a pin on the node cannot. A dcid whose group has no such name
-        is left out. Computed once per pack, with no graph read."""
+        """A dcid whose group has no such name is left out."""
         return (await self._group_node_lookup()).names
 
     async def _group_node_lookup(self) -> _GroupNodes:
@@ -626,20 +511,12 @@ class EntityResolver:
         near_matches: bool = False,
         deadline: float | None = None,
     ) -> list[Resolution]:
-        """Resolve each text, keeping only candidates of `kinds` (every kind when `None`).
+        """Resolve each text, keeping only candidates of `kinds` (all when `None`).
 
-        `code_system` narrows the `code` kind to one system's graph id. `near_matches` fills
-        `Resolved.near_matches` for a resolvekit hit, at one more graph read per call that has
-        a hit (`graph.resolve_sharing`), and a second when the graph names another node for
-        any hit's text. The confirmation read covers those nodes. Pass an absolute
-        `time.monotonic()` deadline: the resolvekit job does not start once it has passed, and
-        every graph read receives it. Propagate `GraphDeadlineExceededError` unchanged. `None`
-        leaves the request unbounded. Capture one generation stamp and one pack, the bound
-        release's, before lookup so all texts in this call use the same generation and records.
-
-        Raises:
-            ValueError: `code_system` without the `code` kind or on a resolver built without
-                `dfo_data_tools.indexes.code_index`, or the `code` kind on a resolver built without `codes`.
+        `near_matches` costs up to two more graph reads. `deadline` is an absolute
+        `time.monotonic()` value and `GraphDeadlineExceededError` propagates. Raises `ValueError`
+        for a `code_system` without the `code` kind or a code index, or the `code` kind without
+        `codes`.
         """
         kind_filter = None if kinds is None else frozenset(kinds)
         wants_codes = kind_filter is not None and _CODE_KIND in kind_filter
@@ -699,9 +576,7 @@ class EntityResolver:
     def _code_candidates(
         self, key: _CacheKey, *, kinds: frozenset[EntityKind] | None, code_system: str | None
     ) -> list[_Candidate]:
-        """The codes listing the folded text of the cache `key` when `kinds` asks for them,
-        before graph confirmation. Each matched the code's label or synonym, so two texts
-        sharing a key share one answer."""
+        """Texts that share a cache key must share an answer, so match the key's folded text."""
         if self._codes is None or kinds is None or _CODE_KIND not in kinds:
             return []
         _, _, _, folded, _, _, _ = key
@@ -856,8 +731,6 @@ class EntityResolver:
         *,
         empty: T,
     ) -> T:
-        """Run a description-arc `lookup` over `texts` on the graph executor. No texts read
-        nothing and answer `empty`."""
         if not texts:
             return empty
         return await run_in_executor_with_context(self._graph_executor, lookup, texts)
@@ -895,14 +768,9 @@ class EntityResolver:
         *,
         code_index: KindIndex | None,
     ) -> Resolution:
-        """Choose among the confirmed hits and codes by `admission`. A group or region the
-        membership policy has counts as a candidate classed over no graph types when the
-        graph has no node for it, at any rank, so a filter that removes it says so.
-
-        A hit the graph does not have takes its kind by `_unconfirmed_kind`.
-        With no confirmed candidate of a requested kind, the first unheld hit of one is
-        `NotHeld`; with none of either, `NotFound` names every hit and code the filter removed,
-        in rank order."""
+        """A group or region the policy has counts even with no graph node, so a filter that removes
+        it says so.
+        """
         candidates: list[_Candidate] = []
         unheld: list[Entity] = []
         ranked: list[Entity] = []
@@ -953,12 +821,9 @@ class EntityResolver:
         admission: _Admission,
         code_index: KindIndex | None,
     ) -> Resolution:
-        """`candidate_hits` has the group and the survivors beside it. The registry confirms
-        the group and its members, so the result stands whether or not the graph has them.
-
-        Prefer the confirmed group node for `entity`, then the first confirmed organisation
-        survivor. A code of `admission`'s code system that also lists the text makes the result
-        ambiguous between the group and the code, whatever `admission`'s kinds."""
+        """The registry confirms the group and members, so the result stands without graph nodes. A
+        code that also lists the text makes it ambiguous, whatever `admission`'s kinds.
+        """
         matched = next(
             (
                 outcome.matched.get(candidate.entity_id)
@@ -1019,8 +884,6 @@ class EntityResolver:
         code_index: KindIndex | None,
         normalize: Callable[[str], str],
     ) -> list[_Candidate]:
-        """The confirmed nodes sharing a hit's text that `admission` admits, in the graph's
-        order."""
         matches: list[_Candidate] = []
         for dcid in dcids:
             arcs = confirmed.get(dcid)
@@ -1043,13 +906,6 @@ class EntityResolver:
         normalize: Callable[[str], str],
         folded: bool,
     ) -> _Candidate:
-        """The confirmed graph node `dcid` listing `text`, as its `name` or else as an
-        alternate name (`alias`).
-
-        The text matches as `name` when it equals a `name` under `normalize`. Otherwise an
-        exact admission matches as `alias`, since the node listed the text through an alternate
-        name. A `folded` admission matches as `name` when a `name` equals the text under
-        `listing_key`, else as `alias`."""
         names = arcs.get("name", ())
         text_key = normalize_or_none(normalize, text)
         fold_key = listing_key(normalize, text) if folded else None
@@ -1081,10 +937,6 @@ class EntityResolver:
         normalize: Callable[[str], str],
         folded: bool,
     ) -> Resolution:
-        """Choose among the confirmed fallback candidates and codes by `admission`.
-
-        Sort fallback candidates by dcid. Each is a graph node listing the input text, as its
-        `name` or else as an alternate name (`alias`) (`_listed_candidate`)."""
         candidates = [
             self._listed_candidate(
                 dcid, arcs, text, code_index=code_index, normalize=normalize, folded=folded

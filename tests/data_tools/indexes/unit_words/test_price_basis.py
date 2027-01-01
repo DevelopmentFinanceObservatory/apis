@@ -1,5 +1,3 @@
-"""Tests the price basis the unit token states."""
-
 from __future__ import annotations
 
 import pytest

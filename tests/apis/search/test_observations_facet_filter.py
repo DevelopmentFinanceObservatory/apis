@@ -1,6 +1,4 @@
-"""Tests that the preview's `facet_filter` narrows each pair's candidates before
-materialise elects, using single-facet and multi-axis fixtures.
-"""
+"""The preview's `facet_filter` narrows each pair's candidates before materialise elects."""
 
 from __future__ import annotations
 
@@ -49,14 +47,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# region/observations/fetch.py: _build_observations -- facet_filter (generalises the old
-# source_filter kwarg to every facet axis; the source-switch carve-out
-# region/definition_request.py's _rebind_source_slot threads through here as the
-# "provenance" entry).
-# ---------------------------------------------------------------------------
-
-
 def _candidate(provenance_id: str) -> MaterialiseFacet:
     return MaterialiseFacet(
         earliest_date="2020", latest_date="2020", obs_count=1, provenance_id=provenance_id
@@ -64,7 +54,6 @@ def _candidate(provenance_id: str) -> MaterialiseFacet:
 
 
 def _provenance_filter(*allowed: str) -> dict:
-    """Build a provenance filter admitting each of `allowed`."""
     allowed_set = frozenset(allowed)
     return {
         "provenance": FacetAxisFilter(
@@ -74,9 +63,6 @@ def _provenance_filter(*allowed: str) -> dict:
 
 
 def test_build_observations_facet_filter_single_ref_steers_dispatch_to_the_bound_source():
-    """The 3-row excluded facet would win without a filter. Binding provenance
-    to the 2-row allowed facet steers dispatch to it.
-    """
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -91,8 +77,6 @@ def test_build_observations_facet_filter_single_ref_steers_dispatch_to_the_bound
                     ],
                 },
                 {
-                    # The unconstrained dispatch winner (3 > 2 obsCount), but
-                    # a different source than the one bound below.
                     "earliestDate": "2022",
                     "latestDate": "2024",
                     "obsCount": 3,
@@ -122,7 +106,6 @@ def test_build_observations_facet_filter_single_ref_steers_dispatch_to_the_bound
 
 
 def test_build_observations_facet_filter_no_matching_facet_returns_warning():
-    """When every facet is filtered out, the preview reports no matching source."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -153,7 +136,6 @@ def test_build_observations_facet_filter_no_matching_facet_returns_warning():
 
 
 def test_build_observations_facet_filter_none_is_byte_identical_to_omitting_it():
-    """Explicit `None` matches the default call."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -187,17 +169,7 @@ def test_build_observations_facet_filter_none_is_byte_identical_to_omitting_it()
     assert without_kwarg == with_none
 
 
-# ---------------------------------------------------------------------------
-# _build_observations' facet_filter against the multi-axis fixture group
-# (tests.apis.search.support._observations_doubles): per-axis single-ref dispatch
-# steering (measurementMethod, unit set, unit request-form).
-# ---------------------------------------------------------------------------
-
-
 def test_facet_filter_measurement_method_single_ref_steers_dispatch_to_the_bound_method():
-    """The 18-candidate fixture's default is GrossDisbursement/USD. Binding
-    `GrantEquivalent` selects its richest matching candidate.
-    """
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     sv = [MULTI_AXIS_SV]
     entity = ["country/USA"]
@@ -231,7 +203,6 @@ def test_facet_filter_measurement_method_single_ref_steers_dispatch_to_the_bound
     assert constrained.series[0].facet["measurementMethod"].ref == "GrantEquivalent"
 
 
-# A read in given years (`read_plan.read_in_years`) keeps the series the filter emptied.
 _READ_YEARS = pytest.mark.parametrize(
     "years", [None, frozenset({2020})], ids=["own-years", "given-years"]
 )
@@ -241,9 +212,6 @@ _READ_YEARS = pytest.mark.parametrize(
 def test_facet_filter_single_ref_binding_absent_everywhere_still_refuses_no_matching_source(
     years,
 ):
-    """A bound method absent from the candidate pool returns
-    `OBSERVATIONS_NO_MATCHING_SOURCE`, not a probe-failure warning.
-    """
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
         [MULTI_AXIS_SV],
@@ -268,9 +236,6 @@ def test_facet_filter_single_ref_binding_absent_everywhere_still_refuses_no_matc
 
 @_READ_YEARS
 def test_facet_filter_set_binding_drops_entities_that_fail_it(years):
-    """USA has the sole EUR facet; GBR has the sole USD facet. An EUR filter
-    keeps the USA series, drops GBR, and reports one rejection out of two.
-    """
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
         [TWO_ENTITY_SV],
@@ -291,9 +256,6 @@ def test_facet_filter_set_binding_drops_entities_that_fail_it(years):
 
 
 def test_facet_filter_request_form_unit_matching_the_unconstrained_pick_carries_ref():
-    """A USD/current request has no single facet ref to steer dispatch with.
-    The unconstrained USD winner satisfies its post-fetch predicate.
-    """
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="USD", prices="current")
@@ -315,7 +277,6 @@ def test_facet_filter_request_form_unit_matching_the_unconstrained_pick_carries_
 
 
 def test_facet_filter_request_form_unit_no_table_entry_yields_predicate_rejecting_everything():
-    """An unmapped JPY request rejects every candidate facet."""
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="JPY", prices="current")
@@ -336,18 +297,7 @@ def test_facet_filter_request_form_unit_no_table_entry_yields_predicate_rejectin
     assert observations.omitted is not None
 
 
-# ---------------------------------------------------------------------------
-# _build_observations' facet_filter, isolated from _build_observations' own
-# pre-fetch steering: a monkeypatched materialise_preview spy proves
-# _preview_satisfies_filter's belt-and-braces post-hoc re-check on its own.
-# ---------------------------------------------------------------------------
-
-
 def test_facet_filter_simple_single_ref_predicate_admits_a_satisfying_pair():
-    """A mocked preview with the requested provenance passes the post-fetch
-    predicate check.
-    """
-
     def _spy(
         request,
         *,
@@ -394,9 +344,6 @@ def _sourced(facet_id: str, provenance_id: str, obs_count: int) -> MaterialiseFa
 
 
 def _record_requests(requests: list) -> object:
-    """A `materialise_preview` spy recording each request with its precomputed candidates;
-    every result dispatches `f1`."""
-
     def _spy(
         request,
         *,
@@ -420,9 +367,6 @@ def _record_requests(requests: list) -> object:
 
 
 def test_the_filtered_plan_reaches_materialise_as_candidates_and_its_group():
-    """A filter narrows the plan once: materialise receives the admitted candidates and a
-    `candidate_filter` admitting exactly the planned group, and binds no axis, so it elects
-    nothing the plan did not."""
     reader = FakeGraphReader(
         facets={
             ("Count_Person", "country/IND"): [
@@ -454,9 +398,6 @@ def test_the_filtered_plan_reaches_materialise_as_candidates_and_its_group():
 
 
 def test_a_dispatched_facet_the_filter_excludes_is_never_served(caplog):
-    """The filter admits `prov1` alone, so the plan's group is `f0`. Materialise
-    dispatching `f1` (`prov2`, which the filter excludes) is a plan mismatch: the pair is
-    logged, counted as failed, and its `prov2` points are not served."""
     reader = FakeGraphReader(
         facets={
             ("Count_Person", "country/IND"): [

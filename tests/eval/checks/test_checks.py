@@ -1,8 +1,5 @@
-"""Each group A check passes, fails and stands aside (n/a) on recorded and minimal responses.
-
-The table rows read `check, expect, response, verdict`. Recorded responses come from the
-sentence panel; a hand-built response covers what the panel lacks (operations, unit
-requests, declined and catalogue answers, unsupported parts, full no-data bodies).
+"""Each group A check passes, fails and stands aside (n/a). Hand-built responses cover what the
+recorded panel lacks.
 """
 
 from __future__ import annotations
@@ -44,7 +41,6 @@ OECD_CRS = "provenance/OECDCreditorReportingSystem"
 
 
 def answer(kind: str, *, code: str = "out_of_scope") -> dict[str, Any]:
-    """An answer with no part: a declined one refused with `code`, or a catalogue one."""
     if kind == "catalogue":
         step = {"method": "GET", "href": "/v2/graph/node?kind=source"}
         refusal: dict[str, Any] = {"code": "catalogue_question", "action": "fix", "next": [step]}
@@ -54,15 +50,12 @@ def answer(kind: str, *, code: str = "out_of_scope") -> dict[str, Any]:
 
 
 def with_definition(row_id: str, **changes: Any) -> dict[str, Any]:
-    """A recorded definite answer whose dataset's definition has `changes`."""
     response = panel(row_id)
     redefine(response["parts"][0], **changes)
     return response
 
 
 def with_party(row_id: str, role: str, bound: list[str], **stated: Any) -> dict[str, Any]:
-    """A recorded definite answer whose dataset binds `bound` on `role`, each named there with
-    the group members `stated` gives it (``member_of`` or ``total_of``)."""
     response = panel(row_id)
     part = response["parts"][0]
     roles = panel_datasets(part["dataset"]["id"])["definition"]["roles"]
@@ -80,7 +73,6 @@ def with_steps(row_id: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _slots(definition: dict[str, Any], *, open_slots: Sequence[str]) -> dict[str, Any]:
-    """The definition's shape with every slot bound but `open_slots`."""
     shape = definition["shape"]
     slots = {
         slot: binding if slot in open_slots else "X" for slot, binding in shape["slots"].items()
@@ -97,9 +89,6 @@ def with_listing(
     bound_slots: bool = False,
     steps: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """A recorded definite answer that echoes `steps` and whose dataset opens `open_roles`
-    (dropping their entities), binds a group's members on each role of `groups` and a group's
-    total on each role of `whole`, and, with `bound_slots`, binds every slot."""
     response = panel(row_id)
     part = response["parts"][0]
     part["steps"] = list(steps)
@@ -127,8 +116,6 @@ def with_route(
     open_slots: Sequence[str] | None = None,
     window: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A recorded answer routed to Studio at `mode`, whose dataset, with `open_slots`, binds
-    every slot but those, and, with `window`, asks for that window."""
     response = panel(row_id)
     response["route"] = {"mode": mode}
     part = response["parts"][0]
@@ -168,8 +155,6 @@ _WORLD_BANK_WARNING = {
 def with_exclusions(
     row_id: str, *, excluded: Sequence[str] = (), warnings: Sequence[dict[str, Any]] = ()
 ) -> dict[str, Any]:
-    """A recorded answer whose first part leaves out the sources `excluded` and carries
-    `warnings`."""
     response = panel(row_id)
     part = response["parts"][0]
     part["names"] += [
@@ -186,8 +171,6 @@ def with_departures(row_id: str, departures: list[dict[str, Any]]) -> dict[str, 
 
 
 def with_source(row_id: str, node: str, *, bound: bool = False) -> dict[str, Any]:
-    """A recorded definite answer served from the source `node`, which its dataset's definition
-    pins when `bound`."""
     response = panel(row_id)
     part = response["parts"][0]
     part["names"] = [name for name in part["names"] if name["kind"] != "source"] + [
@@ -199,8 +182,7 @@ def with_source(row_id: str, node: str, *, bound: bool = False) -> dict[str, Any
 
 
 def as_candidates(*readings: tuple[str, int]) -> dict[str, Any]:
-    """A candidates answer whose readings are recorded datasets. Each ``(row id, index)`` names
-    the dataset at ``index`` among those that row's first part offers."""
+    """Each `(row id, index)` is the dataset at `index` among those the row's first part offers."""
     offered = []
     for row_id, index in readings:
         part = panel(row_id)["parts"][0]
@@ -218,7 +200,7 @@ GDP_READINGS = as_candidates(("weo-002", 0), ("weo-004", 0), ("weo-034", 1))
 
 
 def with_sources(response: dict[str, Any], *nodes: str) -> dict[str, Any]:
-    """A copy of a candidates answer whose readings' definitions pin the sources `nodes`."""
+    """The readings' definitions pin the sources `nodes`."""
     response = copy.deepcopy(response)
     for candidate, node in zip(response["parts"][0]["candidates"], nodes, strict=True):
         redefine(candidate, facets={"provenance": node})
@@ -234,7 +216,6 @@ SOURCED_GDP_READINGS = with_sources(
 
 
 def refused(status: str, code: str) -> dict[str, Any]:
-    """A no-data or unsupported answer refused with `code`."""
     part = {"status": status, "refusal": {"code": code, "action": "stop"}}
     return {"status": status, "parts": [part]}
 
@@ -248,7 +229,6 @@ IMF_GDP_PER_CAPITA = (
 
 
 def problem(code: str) -> dict[str, Any]:
-    """An RFC 9457 problem document, as a door returns it with a non-2xx status."""
     return {
         "type": f"/errors/{code}",
         "title": "Not implemented",
@@ -262,10 +242,9 @@ def problem(code: str) -> dict[str, Any]:
 UNIT_EUR = {"currency": "EUR", "prices": "constant", "base_year": 2022}
 
 ROWS = [
-    # disposition: kind, status, scope place. Every case asserts it, so it is never n/a.
     ("disposition", {"definite": {}}, panel("crs-032"), PASS),
     ("disposition", {"no_data": {}, "unsupported": {}}, panel("crs-032"), FAIL),
-    # A definite answer drawn from the candidate set meets a candidates-only expectation.
+    # A definite answer from the candidate set meets a candidates-only expectation.
     ("disposition", {"no_data": {}, "candidates": {}}, panel("crs-032"), PASS),
     ("disposition", {"mixed": {}}, panel("weo-008"), PASS),
     ("disposition", {"kind": "catalogue", "scope_place": None}, answer("catalogue"), PASS),
@@ -276,7 +255,6 @@ ROWS = [
         FAIL,
     ),
     ("disposition", {"kind": "catalogue"}, panel("crs-032"), FAIL),
-    # A door that refuses the request answers with a problem document.
     (
         "disposition",
         {"kind": "problem", "problem": {"code": "facet_binding_unsupported"}},
@@ -297,7 +275,6 @@ ROWS = [
         PASS,
     ),
     ("disposition", {"kind": "problem", "problem": {"code": "x"}}, panel("crs-032"), FAIL),
-    # measure: shape keys, bound and open slots, StatVars, families.
     (
         "measure",
         {
@@ -351,14 +328,12 @@ ROWS = [
         panel("crs-032"),
         FAIL,
     ),
-    # A definition that names no family does not say whether it leaves an unstated slot open.
     (
         "measure",
         {"definite": {"measure": {"shape": {"population_type": "FinancialFlow"}, "open": ["sex"]}}},
         panel("crs-001"),
         U,
     ),
-    # A set binding matches in any order.
     (
         "measure",
         {
@@ -400,14 +375,13 @@ ROWS = [
         PASS,
     ),
     ("measure", {"definite": {"measure": {"stat_vars": ["Count_Person"]}}}, panel("weo-033"), FAIL),
-    # weo-014's definition states that its denominator is unresolved.
+    # weo-014's definition states its denominator is unresolved.
     (
         "measure",
         {"definite": {"measure": {"shape": {"measurement_denominator": "Count_Person"}}}},
         panel("weo-014"),
         U,
     ),
-    # A resolved denominator reads from the definition's ref.
     (
         "measure",
         {"candidates": {"measure": {"shape": {"measurement_denominator": "Count_Person"}}}},
@@ -415,11 +389,9 @@ ROWS = [
         PASS,
     ),
     ("measure", {"definite": {}}, panel("crs-032"), NA),
-    # A status the expectation does not accept leaves the check unscored: unreached when a
-    # block asserts it, n/a when none does.
+    # An unaccepted status leaves the check unreached when a block asserts it, else n/a.
     ("measure", {"definite": {"measure": {"family": "wdi.gdp"}}}, panel("weo-045"), UNREACHED),
     ("measure", {"definite": {}}, panel("weo-045"), NA),
-    # An accepted kind other than resolution carries no parts to score.
     (
         "measure",
         {
@@ -429,7 +401,6 @@ ROWS = [
         answer("catalogue"),
         NA,
     ),
-    # A candidates part passes when one candidate is the measure.
     (
         "measure",
         {"candidates": {"measure": {"family": "weo.gdp_per_capita"}}},
@@ -437,7 +408,6 @@ ROWS = [
         PASS,
     ),
     ("measure", {"candidates": {"measure": {"family": "crs.commitment"}}}, panel("weo-034"), FAIL),
-    # Under candidates, each pinned StatVar is served by its own candidate; extras pass.
     (
         "measure",
         {"candidates": {"measure": {"stat_vars": [IMF_GDP_PER_CAPITA, WDI_GDP_PER_CAPITA]}}},
@@ -474,7 +444,6 @@ ROWS = [
         GDP_READINGS,
         FAIL,
     ),
-    # An unsupported or no-data part that names no dataset gives no measure to read.
     (
         "measure",
         {
@@ -491,7 +460,6 @@ ROWS = [
         panel("crs-013"),
         U,
     ),
-    # entities: the exact (dcid, role) set; a group read as members.
     ("entities", {"definite": {"entities": CRS_032_ENTITIES}}, panel("crs-032"), PASS),
     ("entities", {"definite": {"entities": CRS_032_ENTITIES[:1]}}, panel("crs-032"), FAIL),
     (
@@ -526,7 +494,6 @@ ROWS = [
         panel("crs-006"),
         FAIL,
     ),
-    # A label names the membership registry's group, case and spaces aside.
     (
         "entities",
         {
@@ -551,7 +518,6 @@ ROWS = [
         panel("weo-036"),
         FAIL,
     ),
-    # weo-036 names G20's membership registry id: a group_id names it exactly.
     (
         "entities",
         {
@@ -574,7 +540,6 @@ ROWS = [
         panel("weo-036"),
         FAIL,
     ),
-    # crs-006 names the EU's graph node and no registry id.
     (
         "entities",
         {
@@ -588,7 +553,6 @@ ROWS = [
         panel("crs-006"),
         FAIL,
     ),
-    # or_total: the members still pass, the total alone passes, and any other place fails.
     (
         "entities",
         {
@@ -631,7 +595,6 @@ ROWS = [
         panel("crs-032"),
         PASS,
     ),
-    # A role bound to another place than the accepted total states no group.
     (
         "entities",
         {
@@ -642,7 +605,6 @@ ROWS = [
         panel("crs-032"),
         U,
     ),
-    # A group read as its total passes only when or_total names that total and it alone is bound.
     *(
         (
             "entities",
@@ -665,7 +627,6 @@ ROWS = [
             ({"or_total": "EUTotal"}, ["EUTotal", "country/FRA"], FAIL),
         )
     ),
-    # The same rule holds for a group named by group_id or label.
     *(
         (
             "entities",
@@ -687,7 +648,6 @@ ROWS = [
             ({}, FAIL),
         )
     ),
-    # An unsupported part that names no dataset binds no entity.
     (
         "entities",
         {"unsupported": {"entities": [{"dcid": "country/FRA", "role": "origin"}]}},
@@ -695,7 +655,6 @@ ROWS = [
         U,
     ),
     ("entities", {"definite": {}}, panel("crs-032"), NA),
-    # provenance: the family's, or an override.
     (
         "provenance",
         {"definite": {"measure": {"family": "crs.disbursement_gross"}}},
@@ -722,7 +681,6 @@ ROWS = [
         panel("crs-032"),
         NA,
     ),
-    # Neither a candidate nor an unsupported part attributes its source.
     (
         "provenance",
         {"unsupported": {"provenance": {"origin": "dfo"}}},
@@ -735,7 +693,6 @@ ROWS = [
         with_source("crs-032", "dc/base/WorldDevelopmentIndicators"),
         FAIL,
     ),
-    # On a definite part a family pairs only when its StatVar pin matches too.
     (
         "provenance",
         {
@@ -758,8 +715,6 @@ ROWS = [
         panel("crs-032"),
         U,
     ),
-    # bound reads the definition's provenance facet; a block naming only bound keeps the
-    # family's origin and dataset.
     (
         "provenance",
         {
@@ -800,7 +755,6 @@ ROWS = [
         with_source("crs-032", IDS, bound=True),
         FAIL,
     ),
-    # A family whose slots are unconfirmed pairs as unverifiable.
     (
         "provenance",
         {
@@ -811,14 +765,12 @@ ROWS = [
         with_source("crs-032", IDS),
         U,
     ),
-    # An answer matching no family is held to any family's provenance.
     (
         "provenance",
         {"definite": {"measure": {"family": ["crs.commitment", "wdi.gdp"]}}},
         panel("crs-032"),
         PASS,
     ),
-    # request: window and unit.
     ("request", {"definite": {"window": {"kind": "all"}}}, panel("crs-032"), PASS),
     ("request", {"definite": {"window": {"kind": "latest"}}}, panel("crs-032"), FAIL),
     (
@@ -847,7 +799,6 @@ ROWS = [
         FAIL,
     ),
     ("request", {"definite": {"unit": UNIT_EUR}}, panel("crs-032"), FAIL),
-    # An omitted unit field is not asserted.
     (
         "request",
         {"definite": {"unit": {"currency": "EUR"}}},
@@ -855,7 +806,6 @@ ROWS = [
         PASS,
     ),
     ("request", {"definite": {}}, panel("crs-032"), NA),
-    # operations: verb and, where set, axis and target year, in order.
     ("operations", {"definite": {"operations": []}}, panel("crs-032"), PASS),
     (
         "operations",
@@ -887,7 +837,7 @@ ROWS = [
         with_steps("crs-032", [{"verb": "growth", "phrase": "change"}]),
         FAIL,
     ),
-    # A reader that echoes none meets a rank by the axis the answer lists.
+    # A reader that echoes none meets a rank by the axis listed.
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
@@ -918,9 +868,6 @@ ROWS = [
         with_listing("crs-032", groups=["recipient"]),
         FAIL,
     ),
-    # A rank over category is met by a Studio route beside the open dimension the case
-    # names: an open slot alone is an unranked listing, and another open slot lists
-    # something else.
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "category"}]}},
@@ -987,14 +934,12 @@ ROWS = [
         with_listing("crs-032", open_roles=["provider"], steps=[{"verb": "growth"}]),
         FAIL,
     ),
-    # A group read whole lists no member, so it meets no rank.
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
         with_listing("crs-032", whole=["provider"], bound_slots=True),
         FAIL,
     ),
-    # [] asserts no echoed operation; a breakdown or a group's members are none.
     (
         "operations",
         {"definite": {"operations": []}},
@@ -1007,7 +952,6 @@ ROWS = [
         with_listing("crs-032", groups=["recipient"], whole=["provider"]),
         PASS,
     ),
-    # open_roles: the sides every answer opens, as a set.
     (
         "operations",
         {"definite": {"operations": [], "open_roles": ["origin"]}},
@@ -1026,9 +970,6 @@ ROWS = [
         with_listing("crs-032", open_roles=["provider"]),
         FAIL,
     ),
-    # A Studio route meets growth beside a series of years, and explain and report when
-    # the question moves to Studio; an offer beside one year, or beside data, is the
-    # route any comparison gets.
     (
         "operations",
         {"definite": {"operations": [{"verb": "growth"}]}},
@@ -1073,7 +1014,6 @@ ROWS = [
         FAIL,
     ),
     ("operations", {"definite": {}}, panel("crs-032"), NA),
-    # assumptions: kind and, where set, binding ref and text, in clause order.
     ("assumptions", {"definite": {"assumptions": []}}, panel("crs-032"), PASS),
     (
         "assumptions",
@@ -1094,7 +1034,6 @@ ROWS = [
         FAIL,
     ),
     ("assumptions", {"definite": {}}, panel("crs-032"), NA),
-    # exclusions: the exact references left out and the organisation warnings' params.
     (
         "exclusions",
         {"definite": {"exclusions": {"sources": [_CRS], "organisation_warnings": []}}},
@@ -1166,7 +1105,6 @@ ROWS = [
     ),
     ("exclusions", {"definite": {"exclusions": {"not_applied": []}}}, panel("crs-032"), PASS),
     ("exclusions", {"definite": {}}, panel("crs-032"), NA),
-    # warnings: required codes on the part or the request; extras pass.
     ("warnings", {"definite": {"warnings": ["role_scope_defaulted"]}}, panel("crs-002"), PASS),
     ("warnings", {"definite": {"warnings": ["binding_folded"]}}, panel("crs-002"), FAIL),
     (
@@ -1179,7 +1117,6 @@ ROWS = [
         PASS,
     ),
     ("warnings", {"definite": {}}, panel("crs-002"), NA),
-    # refusal: no-data reason, category and gate; unsupported code; declined reason.
     ("refusal", {"no_data": {"reason": "no_observations"}}, panel("crs-013"), PASS),
     (
         "refusal",
@@ -1237,16 +1174,12 @@ ROWS = [
         NA,
     ),
     ("refusal", {"definite": {}, "no_data": {"reason": "no_observations"}}, panel("crs-032"), NA),
-    # A declined-only case answered with a resolution never reads the reason.
     (
         "refusal",
         {"kind": "declined", "declined": {"reason": "out_of_scope"}},
         panel("crs-032"),
         UNREACHED,
     ),
-    # A resolution in a status the case does not accept reaches no block, so the declined
-    # reason reads unreached, as for dq-ext-042 and dq-ids-054; one in an accepted status
-    # reached the resolution block instead.
     (
         "refusal",
         {
@@ -1267,15 +1200,12 @@ ROWS = [
         panel("crs-032"),
         NA,
     ),
-    # A problem document returns no part for the asserted no-data block to score.
     (
         "refusal",
         {"no_data": {"reason": "no_observations"}},
         problem("facet_binding_unsupported"),
         UNREACHED,
     ),
-    # candidates: every family pairs with its own candidate. weo-034 states neither its
-    # World Bank denominator nor the source of either reading.
     (
         "candidates",
         {"candidates": {"include_families": ["wdi.gdp_per_capita", "weo.gdp_per_capita"]}},
@@ -1288,14 +1218,12 @@ ROWS = [
         panel("weo-034"),
         FAIL,
     ),
-    # Both IMF families match only the one IMF candidate, so they cannot both be included.
     (
         "candidates",
         {"candidates": {"include_families": ["weo.gdp_per_capita", "weo.gdp_any"]}},
         panel("weo-034"),
         FAIL,
     ),
-    # SOURCED_GDP_READINGS offers two IMF readings, so both IMF families pair.
     (
         "candidates",
         {"candidates": {"include_families": ["weo.gdp_per_capita", "weo.gdp_any"]}},
@@ -1308,7 +1236,6 @@ ROWS = [
         panel("crs-032"),
         NA,
     ),
-    # parts: each expected part in order, with every part check.
     (
         "parts",
         {
@@ -1340,7 +1267,6 @@ ROWS = [
         FAIL,
     ),
     ("parts", {"definite": {}}, panel("crs-048"), NA),
-    # Another kind the case accepts carries no parts to expect.
     (
         "parts",
         {
@@ -1384,8 +1310,6 @@ def test_check_verdicts(check, expect, response, verdict, ctx: ScoreContext):
 def test_a_members_read_that_fails_is_infrastructure_and_one_refused_fails_the_answer(
     check: CheckName, expect: dict, response: dict, door, verdict, infra: bool
 ):
-    """StatVars pair only through the members door here. A door that answers 404 makes the
-    check an infrastructure loss, and one refusing the definition fails the answer."""
     ctx = panel_context(members=door)
 
     result = CHECKS[check](make_case(expect), response, ctx)
@@ -1408,7 +1332,6 @@ GROUP_A = (
 
 
 def test_every_check_has_pass_fail_and_na_rows():
-    """Group A's rows; ``test_group_b.py`` and ``test_materialisation.py`` cover group B."""
     covered = {(row[0], row[3]) for row in ROWS}
     for check in GROUP_A:
         verdicts = {PASS, FAIL} if check == "disposition" else {PASS, FAIL, NA}
@@ -1459,7 +1382,6 @@ def with_part_status(row_id: str, index: int, status: str) -> dict[str, Any]:
 
 
 def with_part_from(row_id: str, index: int, source_id: str) -> dict[str, Any]:
-    """A recorded response with the part at ``index`` replaced by ``source_id``'s first part."""
     response = panel(row_id)
     response["parts"][index] = panel(source_id)["parts"][0]
     return response
@@ -1496,8 +1418,7 @@ def with_part_from(row_id: str, index: int, source_id: str) -> dict[str, Any]:
             Outcome.PRE_EXISTING,
             id="missing-part",
         ),
-        # The head fails part 0, which the base reached and passed; the base left only
-        # part 1 unscored, so the failure is the head's own.
+        # The head fails part 0, which the base reached and passed, so the failure is new.
         pytest.param(
             {"parts": [{"definite": DISBURSEMENT}, {"definite": DISBURSEMENT}]},
             with_part_from("crs-048", 0, "weo-001"),
@@ -1510,9 +1431,6 @@ def with_part_from(row_id: str, index: int, source_id: str) -> dict[str, Any]:
 def test_a_head_that_fixes_the_disposition_and_fails_the_measure(
     expect, head, base, outcome, ctx: ScoreContext
 ):
-    """dq-ext-005's shape: the base's answer never reaches the expected block, so its
-    measure never runs, and the head reaches it with the wrong measure. The failure is
-    pre-existing unless the head failed on a part the base reached."""
     case = make_case(expect)
     head_result = CHECKS["measure"](case, head, ctx)
     base_result = CHECKS["measure"](case, base, ctx)
@@ -1530,8 +1448,6 @@ def test_a_head_that_fixes_the_disposition_and_fails_the_measure(
     assert judgement.outcome == outcome
 
 
-# A status block asserting each part check, answered by ASSERTED_UNPAIRED's response,
-# whose status the block's expectation does not accept.
 ASSERTING = {
     "measure": {"definite": COMMITMENT},
     "provenance": {"definite": {"provenance": {"origin": "dfo"}}},
@@ -1555,10 +1471,7 @@ def test_every_part_check_has_an_asserting_block():
 
 @pytest.mark.parametrize("check", sorted(ASSERTING))
 def test_an_unpaired_part_is_unreached_only_for_a_check_its_blocks_assert(check, ctx: ScoreContext):
-    """The asserting block reads unreached; a block under the same status asserting another
-    check alone, on the same unpaired answer, reads n/a."""
     status = next(iter(ASSERTING[check]))
-    # A definite answer meets a candidates-only expectation, so a no-data one is unpaired.
     unpaired = {
         "definite": panel("weo-034"),
         "candidates": refused("no_data", "no_observations"),

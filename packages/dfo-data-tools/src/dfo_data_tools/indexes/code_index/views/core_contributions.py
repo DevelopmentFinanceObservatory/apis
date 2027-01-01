@@ -1,9 +1,5 @@
-"""Where a country's core contributions to multilateral organisations sit, read from the code
-index's declarations and party types.
-
-In a read of bilateral flows a provider's own rows leave out what it pays into a multilateral's
-core budget, and that money is spent in the multilateral's rows. In a total that counts core
-contributions, such as DAC1's total ODA, it is in the provider's own rows.
+"""Where a country's core contributions to multilaterals sit: outside its own rows in a bilateral
+read, and inside them in a total that counts core contributions, such as DAC1 ODA.
 """
 
 from __future__ import annotations
@@ -26,14 +22,8 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
 _BILATERAL = "bilateral"
-"""The word a dataset states of its flows from one provider to one recipient
-(`DatasetDeclaration.stated_words`), and the provider scope of a published total of them."""
-
 _TO_A_COUNTRY = {"destination": "country"}
-"""The condition (`StatedWord.where`) that states a word of the rows to a country alone."""
-
 type _ToCountries = Callable[[str], bool]
-"""Whether a read of the dataset named reaches the bilateral side of its recipients alone."""
 
 
 def counts_bilateral_flows_alone(
@@ -43,18 +33,11 @@ def counts_bilateral_flows_alone(
     datasets: Collection[str],
     destinations: Collection[str] | None,
 ) -> bool:
-    """Whether every one of `stat_vars`, at least one, is known to leave a provider's core
-    contributions out of the provider's own figure, in a read of `datasets` (bare dcids) over
-    `destinations`, `None` for every recipient or an unknown side.
+    """Whether every one of `stat_vars`, at least one, is known to leave core contributions out of
+    the provider's figure. `destinations` is `None` for every recipient or an unknown side.
 
-    A variable does where its dataset states "bilateral" of its measured property
-    (`DatasetDeclaration.stated_words`): of every row, as the CRS does, or of the rows to a
-    country, as DAC2a does, where each destination is on the bilateral side
-    (`destination_side`) or the read is a composite of that side (`BILATERAL_SOURCES`). It also
-    does where it binds a published total of that scope (`PUBLISHED_PROVIDER_SCOPES`), as DAC1's
-    bilateral ODA. DAC1's total ODA counts bilateral flows plus core contributions and states
-    neither, an imputed share is no bilateral flow, and IATI states nothing, so each is
-    `False`, as is a variable the index has no row for."""
+    DAC1 total ODA, imputed shares, IATI and variables with no index row give `False`.
+    """
     rows = [index.statvar_by_dcid(ref) for ref in stat_vars]
     composed = {source.dataset for source in BILATERAL_SOURCES if source.composite in datasets}
 
@@ -95,10 +78,9 @@ def _bilateral(index: CodeIndex, row: StatVarRow, *, to_countries: _ToCountries)
 def holds_a_multilateral(
     index: CodeIndex, party: str, *, members: Collection[str], datasets: Collection[str]
 ) -> bool:
-    """Whether the rows `party` has as a provider in `datasets` are a multilateral's figures: a
-    multilateral (`is_multilateral`), a total with one among its `members` or of an
-    organisation, such as the World Bank Group, or the DAC's unspecified multilaterals. `False`
-    for a party the index does not list or a total whose members are unknown."""
+    """Whether the rows of provider `party` are a multilateral's figures. `False` for an unlisted
+    party or a total with unknown members.
+    """
     row = index.parties.get(party)
     if row is None:
         return False
@@ -120,6 +102,5 @@ def holds_a_multilateral(
 
 
 def is_country(index: CodeIndex, party: str) -> bool:
-    """Whether the graph types `party` a country, `False` for one the index does not list."""
     row = index.parties.get(party)
     return row is not None and COUNTRY_TYPE in row.types

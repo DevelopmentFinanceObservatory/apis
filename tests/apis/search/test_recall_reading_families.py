@@ -1,14 +1,8 @@
-"""Recall adds a row of each family of a recalled five-tuple that reads a code of the
-variable no recalled family of that five-tuple reads (`clients.graph.with_reading_families`,
-applied by `interpret.detect`).
+"""Recall adds a row of each family of a recalled five-tuple that reads a code of the variable no
+recalled family reads (`clients.graph.with_reading_families`).
 
-The index is built here: the committed fixture index holds no climate code. It mirrors the
-dev graph's aid tables on two five-tuples. On the FinancialFlow amount the CRS rows hold
-health and agriculture sectors and ONE's climate finance rows the climate total and its
-adaptation and mitigation parts; on the FinancialObligation amount DAC1 holds an ODA
-commitments total by donor and ONE's climate finance rows the same objectives by donor and
-recipient. A World Bank series and
-an SDG series stand outside the index.
+The index is built here, as the fixture index has no climate code; it mirrors the dev graph's aid
+tables.
 """
 
 from __future__ import annotations
@@ -214,8 +208,6 @@ def families_index(
     rows: tuple[StatVarRow, ...] = ROWS,
     systems: dict[str, tuple[bool, str]] = SYSTEMS,
 ) -> CodeIndex:
-    """The test index, holding `codes` of `systems` and `rows`, and `datasets` in place of
-    the three test tables."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -249,8 +241,6 @@ def families_graph(
     *,
     rows: tuple[StatVarRow, ...] = ROWS,
 ) -> FakeGraph:
-    """The test graph of index `rows`, recalling `recalled` for `query`, with `series`
-    (dcid to label) as further series outside the index."""
     return FakeGraph(
         nodes={
             **{row.dcid: _row_node(row) for row in rows},
@@ -272,7 +262,6 @@ def families_graph(
 
 
 def _row_node(row: StatVarRow) -> dict:
-    """The graph node of index row `row`, with the roles and constraints it declares."""
     return {
         "label": row.dcid,
         "arcs": {
@@ -333,10 +322,6 @@ def _series_node(label: str) -> dict:
 def test_a_family_reading_an_unread_code_of_a_recalled_five_tuple_joins_the_pool(
     variable, recalled, joined
 ):
-    """The climate row joins as a rival row at the best score of its five-tuple; the
-    controls add nothing, since bare "adaptation" names the objective only on a climate
-    shape (`declarations.CODE_SYNONYMS_WITHIN_VOCABULARY`), the CRS reads "health" itself
-    and the World Bank series belongs to no five-tuple of the index."""
     graph = families_graph(variable, recalled)
     with serving_index(families_index()):
         result = asyncio.run(
@@ -375,10 +360,6 @@ _CRS_DISASTER_RISK = flow(
     ],
 )
 def test_a_bare_climate_word_brings_no_climate_family_beside_another_code_system(variable, joined):
-    """No CRS code reads "disaster risk mitigation", and the CRS disaster risk reduction
-    row recalled for it gains no climate family through bare "mitigation", which names the
-    objective only on a climate shape. "Climate mitigation" and "climate finance" name it
-    in every code system and bring the family in."""
     rows = (*ROWS, _CRS_DISASTER_RISK)
     graph = families_graph(variable, ((_CRS_DISASTER_RISK.dcid, 0.8),), rows=rows)
     with serving_index(families_index((*CODES, _DISASTER_RISK_REDUCTION), rows=rows)):
@@ -421,11 +402,9 @@ _DAC1_DISBURSEMENTS = _row(
 def test_a_five_tuple_only_a_basis_row_holds_reads_what_its_recalled_five_tuple_reads(
     recalled, joined
 ):
-    """DAC1's disbursements join as a basis row of its recalled commitments. Where a
-    recalled family of the commitments' five-tuple reads "climate", the disbursements'
-    five-tuple gains no family, as "humanitarian aid" read on DAC2a's amounts keeps the CRS
-    grant equivalents out; where none does, the climate finance families of both five-tuples
-    join."""
+    """A basis row's five-tuple gains no family where a recalled family of the recalled five-tuple
+    already reads the word.
+    """
     hits = [
         *(
             DetectedSV(dcid=row.dcid, score=0.8, type_of="StatisticalVariable", sentence=None)
@@ -452,8 +431,6 @@ def test_a_five_tuple_only_a_basis_row_holds_reads_what_its_recalled_five_tuple_
 
 
 def families_coverage(rows: tuple[StatVarRow, ...] = ROWS) -> FakeCoverageService:
-    """Each of index `rows`' series from Germany, to Kenya where the row declares a
-    recipient, in 2021 and 2022, one facet per dataset."""
     return FakeCoverageService(
         build_coverage_index(
             [
@@ -480,8 +457,6 @@ def families_coverage(rows: tuple[StatVarRow, ...] = ROWS) -> FakeCoverageServic
 
 
 class _ElectFirst:
-    """Elects the first shape on the menu with no bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -511,9 +486,6 @@ class _ElectFirst:
 def test_the_injected_climate_family_is_elected_with_the_objective_the_query_reads(
     query, variable, recalled, climate, objective, caplog
 ):
-    """The injected family is logged as a closure row, displaces the recalled family of its
-    five-tuple that reads none of the query (`elect_five_tuple_family`), and answers with
-    the objective the variable names."""
     binder = MenuRecordingBinder()
     graph = families_graph(query, recalled)
     with serving_index(families_index()), caplog.at_level(logging.INFO):
@@ -552,8 +524,6 @@ def test_the_injected_climate_family_is_elected_with_the_objective_the_query_rea
 
 
 def test_a_part_scans_its_variable_in_every_system_once(monkeypatch):
-    """Recall's closure reads the variable in every code system, and the bind phase's readers
-    take that scan (`qualifier_lookup.scan_everywhere`) without scanning it again."""
     scans: list[str] = []
     scan = qualifier_lookup.recognise_raw
 

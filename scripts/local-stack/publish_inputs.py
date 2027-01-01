@@ -1,17 +1,7 @@
-"""Publish the graph release and origin catalogue the local stack serves from.
+"""Publish the test fixtures as the release and catalogue the local stack serves: `python
+scripts/local-stack/publish_inputs.py`.
 
-Every surface refuses to start without `GRAPH_RELEASE_URI` and `ORIGIN_CATALOGUE_URI`. This
-publishes the test suite's own fixtures under the two URIs: the release `tests/conftest.py`
-serves (the recorded code index and coverage slice) and the sample origin catalogue. A URI
-that already holds a release or catalogue is left as it is.
-
-The sample catalogue holds the population variable's node empty, which a label read takes for
-a node with no name, so a card on a quotient by population would name its denominator
-`Count_Person`. The local catalogue gives each StatVar of the stack's fixture that the sample
-holds empty its fixture name (`_named_fixture_variables`), as a production build copies a base
-variable's `name` arc into its base table.
-
-Run from the repository root: `python scripts/local-stack/publish_inputs.py`.
+A URI that already has one is left alone.
 """
 
 from __future__ import annotations
@@ -35,7 +25,9 @@ def _published(uri: str) -> bool:
 
 
 def _named_fixture_variables(arcs: ArcTables) -> ArcTables:
-    """`arcs` with each fixture StatVar its base table holds empty given its fixture name."""
+    """The sample catalogue leaves these nodes empty, so a card would name a denominator by its
+    dcid.
+    """
     names = {dcid: stat_var.label for dcid, stat_var in load_fixture().stat_vars.items()}
     named = {
         dcid: (UnArc(property="name", value=names[dcid]),)

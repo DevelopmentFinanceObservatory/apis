@@ -1,5 +1,3 @@
-"""Tests the arc tables built from `->*` answers and from Spanner rows."""
-
 from __future__ import annotations
 
 import pytest
@@ -165,7 +163,7 @@ def test_tables_refuse_labels_other_than_one_per_node_an_arc_names(
 
 
 def test_a_variable_s_range_is_not_a_schema_dependency() -> None:
-    # 470 WHO base variables carry `rangeIncludes Number`.
+    # 470 WHO base variables have `rangeIncludes Number`.
     tables = build_arc_tables(
         dfo={}, base={"who/AIR_11": {"rangeIncludes": {"nodes": [{"dcid": "Number"}]}}}, schema={}
     )
@@ -237,6 +235,5 @@ def test_tables_built_a_node_at_a_time_are_the_same_in_any_order() -> None:
     assert tables == build_labelled(backward)
     assert encode_arc_tables(tables) == encode_arc_tables(build_labelled(backward))
     assert list(tables.base) == ["a", "b", "c"]
-    # A target another provenance repeats is held once.
     assert held_wire_arcs(tables, "b") == {"typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]}}
     assert tables.targets["StatisticalVariable"].name == "Statistical Variable"

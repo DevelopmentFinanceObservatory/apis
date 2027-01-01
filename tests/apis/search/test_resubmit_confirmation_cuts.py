@@ -1,5 +1,3 @@
-"""A graph read past its deadline drops the posted group it was to confirm, and is noted."""
-
 import logging
 from typing import cast
 

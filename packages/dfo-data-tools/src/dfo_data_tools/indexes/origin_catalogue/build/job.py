@@ -1,119 +1,12 @@
-"""Builds and publishes the origin catalogue: `python -m dfo_data_tools.indexes.origin_catalogue.build.job`.
+"""Builds and publishes the origin catalogue.
 
-A run:
-
-1. skips while `IngestionLock` is active, after checking that the identity
-   the last unlocked run saw is published.
-2. computes the build identity from the registry file's hash, the import
-   key's stamp (`dfo_data_tools.platform.publication.jobs.ImportKey`, over the newest
-   `IngestionHistory` row and the newest successful one), the ISO week,
-   the artefact format version and a hash of the job's modules
-   (`JOB_MODULES`). It skips while the newest `IngestionHistory` row is
-   not a success, and skips when `current.json` already includes the
-   identity, unless that build reused its UN stage after a failed or incomplete refresh, in which
-   case the run retries the UN stage first, over that build's scan
-   places, and goes on to build and publish only if the UN answers;
-3. takes the create-only lease `lease.json` at the format root, so
-   overlapping scheduler executions do not both build, and skips while
-   another run has an unexpired one. It then exits non-zero without
-   building while `catalogue_refusal.json` holds the identity, for
-   `REFUSAL_RETRY_SECONDS` after its last refused build.
-4. reads DFO's provenances and variables from Spanner through BigQuery.
-5. builds the DFO and base rows of the provenance table: DFO rows from
-   Spanner, base rows from `<-source` on every registered base source and
-   `->source` on every `Provenance` through our mixer (keeping
-   `typeOf: Provenance`, minus DFO's and each entry's exclusions), each
-   row's licence, and each row's source-index entry's card facts and documentation facts (`dfo_data_tools.indexes.origin_catalogue.serving.card_facts`).
-6. copies the base variable, withheld variable and topic tables and the
-   base arc table forward from the published build when (format version,
-   enumeration code hash, registry hash, admitted base provenance set, DFO
-   provenance set, ISO week) is unchanged, and builds them with
-   `dfo_data_tools.indexes.origin_catalogue.build.enumerate.build_base_tables` otherwise. The base arc
-   table, and the subjects of our resolver index the published build records
-   as absent, are read again when `BASE_ARC_MODULES`' code hash differs from
-   the published build's, while the other tables are reused;
-7. reads the arc tables (`dfo_data_tools.indexes.origin_catalogue.build.arc_reads`): every DFO
-   variable's arcs from Spanner's `Edge` and `Node` through BigQuery, the
-   arcs of every base variable the reused table lacks from our
-   mixer, the `->typeOf` of every subject of our resolver index the build
-   neither lists nor records as absent, and the schema nodes their arcs
-   depend on from our mixer. A
-   variable with observations that Spanner declares no node for, such as
-   `Count_Person`, stays a DFO variable, since Spanner has its
-   observations, and its arcs are base Data Commons' node's, which the
-   `base` table has. It then reads the member walk's table
-   (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`), the first page of the walk's reverse
-   read for each base family it selects, more than
-   `walk_table.SELECTED_UNLISTED` of whose subjects no arc table has, and
-   the `->*` arcs of those subjects. A build that builds the base tables
-   reads every family's request to select them. A build reusing the base tables also reuses the selection if `walk_code`
-   is unchanged, and the walk rows if it also reuses the base arc rows. The pages are read on
-   every build, under the stage's deadline, and a family the stage
-   cannot finish is left out.
-8. refuses to publish on any `Refusal`, naming each in the log and exiting
-   non-zero, so the execution shows failed. Two consecutive refused
-   builds of one identity with the same (kind, subject) pairs hold it,
-   unless a failed or incomplete UN read can account for all of them;
-9. reads the UN stage: a row per registered agency, read from the UN
-   deployment together with its root group `undata/g/<segment>`, with its
-   licence and its entry's card facts and documentation facts computed as
-   for an orphan base row, the
-   scan-set countries the UN front door refuses to have named in an
-   observation GET, so the origin client never pays to find them, and the
-   UN tables (`dfo_data_tools.indexes.origin_catalogue.tables.un_mirror`): every member variable of every
-   agency with the arcs search derives a shape from, the member variables
-   of each excluded indicator, and the UN topic table. The UN tables are
-   copied from the published build when (format version, `UN_MIRROR_MODULES`
-   code hash, registry hash, ISO week) is unchanged and that build read them
-   from the UN, and enumerated otherwise. When a UN read fails or the
-   enumeration is incomplete (a read that stops advancing, a variable count
-   that differs from the UN deployment's count, a variable naming no indicator,
-   a topic answering no arcs, a topic tree yielding no topic, inconsistent tables),
-   the build reuses the published build's UN rows and their facts,
-   refused places and UN tables as a single stage and records it in the
-   manifest, so a UN outage delays no DFO or base update and no build includes
-   a partial UN table. With
-   no published build to reuse, it fails. A UN row the checks reject,
-   an excluded indicator absent from the agency and a reused table that
-   disagrees with the registry on excluded indicator or agencies refuse the
-   build, as any refusal does;
-10. derives the superseded variable table (`dfo_data_tools.indexes.origin_catalogue.tables.successors`)
-   from the withheld variables and the UN tables the build publishes,
-   enumerated, copied under an unchanged key or reused after an unsuccessful UN refresh: each withheld variable of a base
-   provenance a UN agency supersedes, with the UN variable standing for it
-   where one does. A successor the UN tables do not admit refuses the
-   build.
-11. discards the build if the lock was taken or the import key moved while
-   it ran, and otherwise publishes it with a conditional `current.json`
-   write. The manifest records the successful `IngestionHistory` row the
-   build is keyed on, as the coverage manifest does. A build the serving
-   loader would refuse for its size publishes within the budget
-   (`fit_walk_to_budget`). Walk families come out of it until it fits, and
-   one that does not fit with no walk table fails.
-
-Every run prunes old builds. `origin_catalogue_publish_stale` is logged
-once an identity has gone unpublished for more than one cycle (reason
-`identity_unpublished`), and once the published build is older than a week
-plus one run and one cycle (reason `published_build_age`), since the ISO
-week in the identity makes a healthy job publish at least weekly. Every run
-that returns, or that skips a held identity, logs
-`origin_catalogue_job_heartbeat` last, naming the published build and its
-age, so an alert on its absence catches a job that stopped running.
-
-Environment: `ORIGIN_CATALOGUE_URI` (`gs://` or `file://`),
-`ORIGIN_CATALOGUE_BQ_CONNECTION` and `DATASETS_GRAPH_BASE_URL` (our mixer's
-API root, including `/core/api`) are required. `UN_GRAPH_BASE_URL`, the UN
-deployment's API root, defaults to `dfo_data_tools.indexes.origin_catalogue.serving.graph_options.UN_BASE_URL`. The
-serving surfaces read the same variable with the same default, so the build
-and serving read one UN deployment. `UN_SITE_BASE_URL`, the UN site root that serves the group counts, defaults
-to `UN_GRAPH_BASE_URL` without its `/core/api`. `DATASETS_GRAPH_TOKEN` is optional.
-`ORIGIN_CATALOGUE_BQ_PROJECT` defaults to the connection's project, `ORIGIN_CATALOGUE_GRAPH_TIMEOUT_SECONDS` to 120,
-`ORIGIN_CATALOGUE_CYCLE_SECONDS` to 900 and `ORIGIN_CATALOGUE_MAX_RESIDENT_BYTES`, the
-serving loader's budget, to `artifact.DEFAULT_MAX_RESIDENT_BYTES`. `--local-dir PATH` publishes
-under a local directory in place of `ORIGIN_CATALOGUE_URI`. `--carry-un-from
-DIR` reuses the UN stage of the build directory `DIR`, of any format and
-any ISO week, into the build in place of reading the UN deployment, and is
-refused unless the build publishes under a `file://` URI.
+A run skips under an ingestion lock or an unchanged build identity, takes a create-only lease,
+builds from Spanner and our mixer (reusing unchanged stages), and refuses to publish on any
+`Refusal`. Publication is discarded if the import moved during the build. A failed or incomplete UN
+read reuses the published UN stage whole, so a UN outage delays no other update and no build has a
+partial UN table. An identity refused twice for the same reasons is held, unless the UN read can
+account for all of them. A heartbeat is logged on every return, so an alert on its absence catches a
+stopped job.
 """
 
 from __future__ import annotations
@@ -313,8 +206,6 @@ from dfo_data_tools.platform.publication.uri import (
 
 logger = logging.getLogger(__name__)
 
-# --- Settings ----------------------------------------------------------------
-
 
 class JobSettings(AliasOnlySettings):
     """Job settings from the environment, failing fast at construction. Each
@@ -355,8 +246,8 @@ class JobSettings(AliasOnlySettings):
 
     @model_validator(mode="after")
     def _validate_document_service(self) -> Self:
-        # File-backed builds can inject a local publication provider. The CLI
-        # only supports Graph document publication to cloud storage.
+        # File-backed builds can inject a local publication provider. The CLI only supports Graph
+        # document publication to cloud storage.
         if not self.publish_documents or self.artifact_uri.startswith("file:"):
             return self
         if not re.fullmatch(
@@ -369,7 +260,7 @@ class JobSettings(AliasOnlySettings):
         return self
 
     def check_document_inputs(self) -> None:
-        """Check the deployed publisher's inputs before opening clients or acquiring a lease."""
+        """Runs before opening clients or acquiring a lease."""
         if not self.publish_documents or self.artifact_uri.startswith("file:"):
             return
         if not (self.release_uri or "").strip():
@@ -398,23 +289,10 @@ class JobSettings(AliasOnlySettings):
         return self
 
 
-# --- Collaborators -----------------------------------------------------------
-
-
-# --- Identity ----------------------------------------------------------------
-
-# --- DFO stage ---------------------------------------------------------------
-
-
-# --- Provenance stage --------------------------------------------------------
-
-
 def _source_subjects(registry: Registry, graph: CatalogueGraph) -> dict[str, tuple[str, ...]]:
-    """The nodes whose `source` is each registered base source, read from both
-    ends of the arc: the source's `<-source` subjects, then every `Provenance`
-    whose `->source` names it. The mixer can answer an arc from one end and
-    leave it out at the other, so either end is enough. A truncated list
-    raises `CatalogueBuildError`."""
+    """Reads the arc from both ends, since the mixer can answer one end and leave it out at the
+    other. Raises `CatalogueBuildError` for a truncated list.
+    """
 
     def listed(dcid: str, prop: str) -> tuple[str, ...]:
         page = graph.node_subjects(dcid, property=prop, max_results=MAX_SOURCE_SUBJECTS)
@@ -429,8 +307,7 @@ def _source_subjects(registry: Registry, graph: CatalogueGraph) -> dict[str, tup
         entry.source: dict.fromkeys(listed(entry.source, "source")) for entry in registry.base
     }
     provenances = listed(PROVENANCE_TYPE, "typeOf")
-    # Every provenance listed has a type, so one answered with no arcs is read again
-    # alone, and one with no source answers with its type and costs no second read.
+    # A provenance answered with no arcs is read again alone.
     for provenance, arcs in iter_node_arcs(
         graph,
         provenances,
@@ -449,16 +326,8 @@ def build_provenance_table(
     dfo_provenances: frozenset[str],
     graph: CatalogueGraph,
 ) -> ProvenanceStage:
-    """Builds every admitted DFO and base provenance's row.
-
-    Base rows: the `typeOf: Provenance` nodes whose `source` is a registered
-    base source (`_source_subjects`), minus DFO's provenances and the entry's
-    exclusions, labelled with the registry's source label. DFO rows: each Spanner provenance with
-    its URL and source. A row's `dataset` is its first parent typed Dataset
-    (`isPartOf`), its name the Dataset's name (`title`), and its licence
-    what its arcs state (`licence_of`). `dataset_facts` and
-    `source_documentation` have each row's entry's card facts and
-    documentation facts (`_entry_facts`).
+    """Base rows are the provenances of each registered base source, minus DFO's and the entry's
+    exclusions, and DFO rows come from Spanner.
     """
     refusals: list[Refusal] = []
     subjects = _source_subjects(registry, graph)
@@ -533,16 +402,10 @@ def build_provenance_table(
     )
 
 
-# --- UN stage ----------------------------------------------------------------
-
-
-# --- Publication -------------------------------------------------------------
-
-
 def _read_published(root: str) -> tuple[CataloguePointer | None, str | None]:
-    """Reads the pointer and its version token. A missing pointer returns
-    `(None, None)`. A malformed one returns `(None, generation)`, so publication
-    can replace it. Other read failures raise `CataloguePointerReadError`."""
+    """A malformed pointer returns `(None, generation)`, so publication can replace it. Other read
+    failures raise `CataloguePointerReadError`.
+    """
     uri = join_uri(root, POINTER_FILE)
     try:
         found = read_uri_bytes_and_generation(uri)
@@ -560,10 +423,6 @@ def _read_published(root: str) -> tuple[CataloguePointer | None, str | None]:
 
 @dataclass(frozen=True, slots=True)
 class _CarriedUn:
-    """The published build's UN rows, the card facts and documentation facts
-    for their entries, its refused places, a reader of its UN
-    tables, their `un_mirror_key` (`None` when that build reused them from an earlier build), and the build that last read them from the UN deployment."""
-
     rows: Mapping[str, ProvenanceRow]
     dataset_facts: Mapping[str, CardFacts]
     source_documentation: Mapping[str, SourceDocumentation]
@@ -573,8 +432,7 @@ class _CarriedUn:
     from_build: str
 
     def copied_mirror(self, key: str) -> UnMirror | None:
-        """The published UN tables when their key equals `key`, else `None`.
-        Unreadable tables are enumerated again."""
+        """Unreadable tables are enumerated again."""
         if self.mirror_key != key:
             return None
         try:
@@ -584,19 +442,13 @@ class _CarriedUn:
             return None
 
     def stage(self, registry: Registry, *, reason: str, refusals: list[Refusal]) -> UnStage:
-        """The included rows of the agencies `registry` still lists, each
-        keeping its segment and taking the registry's current label,
-        with their entries' reused card facts and documentation facts, the
-        reused refused places and the reused UN tables, whole. An entry
-        the source build has no facts for gets empty `CardFacts` and a
-        `SourceDocumentation` covering no provenance, so it reads as
-        undocumented. A reused row whose segment is not the registry's is
-        refused, since no UN read has checked the new segment's root group. Included UN tables
-        whose excluded indicators are not the registry's are refused, since
-        their variables were admitted under other exclusions, and so are
-        reused UN tables with an agency segment the registry
-        omits or lists under another provenance, since admission of a UN
-        candidate reads the tables."""
+        """The reused UN rows of agencies `registry` still lists, with current labels and reused
+        facts.
+
+        A row whose segment changed, reused tables with other excluded indicators, and agencies the
+        registry omits or lists under another provenance are refused, since admission reads the
+        tables.
+        """
         rows: dict[str, ProvenanceRow] = {}
         for agency in registry.un_system:
             row = self.rows.get(agency.provenance)
@@ -670,11 +522,7 @@ class _CarriedUn:
 
 @dataclass(frozen=True, slots=True)
 class _CarriedArcs:
-    """What a build takes from the published arc tables: the base arc table
-    (`base`), the subjects of our resolver index the `dfo` table has
-    empty (`absent`), which `held_by_mixer` found absent from the mixer,
-    and the `walk` table with the labels of the nodes only it names
-    (`walk_labels`)."""
+    """`absent` are resolver-index subjects the mixer did not have."""
 
     base: Mapping[str, tuple[UnArc, ...]]
     absent: frozenset[str]
@@ -687,24 +535,16 @@ _NO_CARRIED_ARCS: Final = _CarriedArcs(base={}, absent=frozenset())
 
 @dataclass(frozen=True, slots=True)
 class _CarriedBase:
-    """The published build's base tables, a reader of its arc tables,
-    whether the current `BASE_ARC_MODULES` code read those tables, and the
-    walk selection it read, `None` unless a complete sweep by the same
-    `walk_code` chose it."""
-
     tables: BaseTables
     read_arcs: Callable[[], ArcTables]
     arcs_current: bool
     walk_selection: tuple[WalkRequest, ...] | None = None
 
     def arcs(self) -> _CarriedArcs:
-        """The published base arc table and absent index subjects, or
-        nothing when other code read them or the tables are unreadable, so
-        every base variable's arcs and every index subject's presence are
-        read again. Both include under the base tables' key, which has the
-        ISO week, so a subject that gains a node mid-week is read once the
-        week turns. The `walk` table includes with them while the walk
-        selection includes."""
+        """Nothing when other code read them or they are unreadable, so everything is read again.
+        The key has the ISO week, so a subject that gains a node mid-week is read when the week
+        turns.
+        """
         if not self.arcs_current:
             return _NO_CARRIED_ARCS
         try:
@@ -724,11 +564,9 @@ class _CarriedBase:
 
 
 def _load_published(base_uri: str) -> tuple[CatalogueManifest, CatalogueTables] | None:
-    """The published build's manifest and tables, or `None` when they are
-    unreadable, so the build starts afresh. The arc and UN tables are not
-    read here: `_carried_base` and `read_carried_un` read and decode them when a
-    build takes them, so a base-table build does not have the whole
-    published build in memory."""
+    """`None` when unreadable, so the build starts afresh. The arc and UN tables are left unread so
+    the whole published build is never in memory.
+    """
     try:
         return load_tables(base_uri)
     except CatalogueArtifactError as exc:
@@ -745,12 +583,9 @@ def _carried_base(
     base_arc_code: str,
     walk_code: str,
 ) -> _CarriedBase | None:
-    """The published build's base tables when their include-forward key equals
-    `key`, with its base arc table when that build also recorded
-    `base_arc_code`, and its walk selection when it recorded `walk_code` and
-    a complete sweep chose it. Included tables are re-encoded into the new
-    build directory, so the new build does not reference the old one, which
-    a later prune deletes."""
+    """Reused tables are re-encoded into the new build directory, since a later prune deletes the
+    old one.
+    """
     if published_base_tables_key(manifest, tables) != key:
         return None
     selection = manifest.walk_pages.selection
@@ -775,8 +610,6 @@ def _carried_base(
 def read_carried_un(
     base_uri: str, manifest: CatalogueManifest, tables: CatalogueTables
 ) -> _CarriedUn:
-    """The published build's UN rows, their entries' card facts and
-    documentation facts, refused places and UN tables."""
     earlier = manifest.un_carried_forward
     rows = {pid: row for pid, row in tables.provenances.items() if row.data_commons == UN_SYSTEM}
     refs = {entry_ref(row) for row in rows.values()}
@@ -792,8 +625,6 @@ def read_carried_un(
 
 
 def prune_old_versions(base_uri: str, *, now: Callable[[], float] = time.time) -> tuple[str, ...]:
-    """Deletes and returns the build ids safe to remove from this format
-    root, with `MAX_RUN_SECONDS` as the grace period."""
     return prune_versions(
         format_root(base_uri),
         pointer_build_id=lambda raw: CataloguePointer.from_json(raw).build_id,
@@ -811,8 +642,6 @@ def _prune(base_uri: str, clock: Callable[[], float]) -> None:
 def _track_stale(
     settings: JobSettings, *, identity: str, published: str | None, clock: Callable[[], float]
 ) -> None:
-    """Logs `origin_catalogue_publish_stale` once `identity` has gone
-    unpublished for more than one cycle."""
     if published == identity:
         return
     behind = unpublished_seconds(
@@ -829,10 +658,7 @@ def _track_stale(
 
 
 def _track_stale_under_lock(settings: JobSettings, *, clock: Callable[[], float]) -> None:
-    """`_track_stale` for a run that finds an active `IngestionLock`. The
-    import key moves during a load, so the run checks the identity the
-    last unlocked run saw, and a lock active past a cycle
-    with that identity unpublished still logs `origin_catalogue_publish_stale`."""
+    """The import key moves during a load, so check the identity the last unlocked run saw."""
     root = format_root(settings.artifact_uri)
     pending = tracked_stamp(root, state_file=STATE_FILE)
     if pending is None:
@@ -848,8 +674,7 @@ def _track_stale_under_lock(settings: JobSettings, *, clock: Callable[[], float]
 
 @dataclass(frozen=True, slots=True)
 class _RecordedRefusal:
-    """The last refused build of an identity. `held` says whether the build
-    before it was refused for the same reasons, so the identity waits."""
+    """`held` says the build before was refused for the same reasons."""
 
     build_id: str
     refused_at: float
@@ -862,13 +687,12 @@ class _RecordedRefusal:
 
 
 def _faults(refusals: Sequence[Refusal]) -> frozenset[tuple[str, str]]:
-    """What two refused builds are compared by. A refusal's `detail` can hold counts."""
+    """A refusal's `detail` can include counts, so it is not compared."""
     return frozenset((refusal.kind, refusal.subject) for refusal in refusals)
 
 
 def _recorded_refusal(root: str, *, identity: str) -> _RecordedRefusal | None:
-    """The recorded refusal of `identity`, or `None`. The record only saves
-    work, so one that cannot be read is logged and the build runs."""
+    """The record only saves work, so an unreadable one is logged and the build runs."""
     uri = join_uri(root, REFUSAL_FILE)
     try:
         record = json.loads(read_uri_bytes(uri))
@@ -890,10 +714,7 @@ def _recorded_refusal(root: str, *, identity: str) -> _RecordedRefusal | None:
 def _raise_held_refusal(
     settings: JobSettings, recorded: _RecordedRefusal, *, identity: str, clock: Callable[[], float]
 ) -> None:
-    """Raises `CatalogueRefusedError` while `recorded` is held and less than
-    `REFUSAL_RETRY_SECONDS` old, so the run fails as the refused build did
-    without its reads. It logs the heartbeat first, since no run returns
-    while the identity is held."""
+    """Logs the heartbeat before raising, since no run returns while the identity is held."""
     retry_at = recorded.refused_at + REFUSAL_RETRY_SECONDS
     if not recorded.held or clock() >= retry_at:
         return
@@ -910,12 +731,9 @@ def _raise_held_refusal(
 
 
 def _heartbeat(settings: JobSettings, *, clock: Callable[[], float]) -> None:
-    """Logs `origin_catalogue_job_heartbeat` with the published build and
-    its age in seconds, both `None` when nothing is published and the age
-    `None` when the build's manifest is unreadable. Before it, logs
-    `origin_catalogue_publish_stale` when the age passes a week plus one
-    run and one cycle. The first run of an ISO week may wait a cycle for a
-    lease and then build for up to `MAX_RUN_SECONDS`."""
+    """Logs `origin_catalogue_publish_stale` first when the build is older than a week plus one run
+    and cycle, as the ISO week in the identity makes a healthy job publish weekly.
+    """
     published, _ = _read_published(format_root(settings.artifact_uri))
     if published is None:
         emit("origin_catalogue_job_heartbeat", build_id=None, built_at=None, age_seconds=None)
@@ -950,9 +768,6 @@ def _heartbeat(settings: JobSettings, *, clock: Callable[[], float]) -> None:
     )
 
 
-# --- Orchestration -----------------------------------------------------------
-
-
 def _un_stage_or_carried(
     registry: Registry,
     *,
@@ -964,11 +779,9 @@ def _un_stage_or_carried(
     refusals: list[Refusal],
     deadline: float,
 ) -> UnStage:
-    """The UN stage read afresh, or, when a UN read fails or the enumeration
-    is incomplete, the UN stage reused from the published build. A fresh
-    stage copies the published UN tables when their key equals `mirror_key`.
-    Refusals from either land in `refusals`. With no published build to
-    reuse, either fails the build."""
+    """A fresh stage, or the published one when a UN read fails or is incomplete. With nothing to
+    reuse, either fails the build.
+    """
     try:
         return read_un_stage(
             registry,
@@ -990,12 +803,9 @@ def _un_stage_or_carried(
 
 
 def _carried_from_build(build_uri: str) -> tuple[_CarriedUn, str]:
-    """The UN stage of the build directory at `build_uri`, of any format,
-    with its UN facts (`read_build_un_tables`), to reuse as a single stage, and the reason the manifest records for it: the build id and
-    format, without the local path, which means nothing beside
-    the published build. Neither the build's format nor its ISO week is
-    checked, so a local build can reuse UN tables without reading the UN
-    deployment."""
+    """Checks neither format nor ISO week, so a local build can reuse UN tables without UN reads. The
+    reason omits the local path.
+    """
     try:
         found = read_build_un_tables(build_uri)
     except CatalogueArtifactError as exc:
@@ -1014,9 +824,7 @@ def _carried_from_build(build_uri: str) -> tuple[_CarriedUn, str]:
 
 
 def _published_carries_un(base_uri: str, build_id: str) -> bool:
-    """Whether the published build reused its UN stage after a failed or incomplete refresh, so a run
-    with its identity must retry the UN. An unreadable manifest counts as
-    included, so the run rebuilds."""
+    """An unreadable manifest counts as reused, so the run rebuilds."""
     try:
         return read_manifest(base_uri, build_id).un_carried_forward is not None
     except CatalogueArtifactError as exc:
@@ -1025,7 +833,6 @@ def _published_carries_un(base_uri: str, build_id: str) -> bool:
 
 
 def _emit_un_carried(un: UnStage, *, retrying: bool, identity: str, build_id: str) -> None:
-    """Logs a UN stage reused after an unsuccessful refresh, as a failed retry when `retrying`."""
     assert un.carried_forward is not None
     emit(
         "origin_catalogue_job_un_retry_failed"
@@ -1041,15 +848,9 @@ def _emit_un_carried(un: UnStage, *, retrying: bool, identity: str, build_id: st
 
 @dataclass(frozen=True, slots=True)
 class FittedBuild:
-    """The build `fit_walk_to_budget` encoded: `build`, the walk requests it took out to fit
-    the budget, in the order taken (`dropped`), the bytes the build needed with every walk
-    family (`needed_bytes`), the bytes `build`'s `walk` arc rows and walk pages add to its
-    total (`walk_bytes`), and the nodes only `build`'s `walk` rows name, each with a label
-    row (`walk_labels`).
-
-    `walk_bytes` is `None` for a build that fit the budget as it came: measuring the build
-    without its walk table encodes and decodes the arc tables once more, which only a build
-    over the budget needs."""
+    """`dropped` are the walk requests taken out. `walk_bytes` is `None` for a build that fit as it
+    came, since measuring it costs another encode.
+    """
 
     build: EncodedBuild
     dropped: tuple[WalkRequest, ...]
@@ -1066,17 +867,11 @@ def fit_walk_to_budget(
     max_resident_bytes: int,
     measure: Callable[[ArcTables, WalkPages], int] = arc_resident_bytes,
 ) -> FittedBuild:
-    """The build `encode` makes of `arcs` and `pages`, with the fewest walk families taken out
-    that brings its `artifact.budget_bytes` within `max_resident_bytes`, so the serving
-    loader accepts it. Families come out in `walk_table.budget_order`, the family whose page
-    has the fewest `walk` subjects first, so the largest cold walks keep their table.
+    """The build with the fewest walk families removed that fits `max_resident_bytes`, dropping the
+    smallest pages first so the largest cold walks keep their table.
 
-    `measure` gives the arc and walk page bytes of a candidate (`artifact.arc_resident_bytes`).
-    The other parts of a manifest do not read the walk table, so a candidate's total is the
-    full build's with those bytes swapped. The bytes fall as families come out, so the count
-    taken out is found by bisection, one `measure` per step. A build within the budget as it
-    comes calls `measure` zero times. Raises `CatalogueBuildError` when the build with no walk
-    family passes the budget, which the walk table cannot fix."""
+    Raises `CatalogueBuildError` when the build does not fit even without its walk table.
+    """
     build = encode(arcs, pages)
     needed = budget_bytes(build.manifest)
     if needed <= max_resident_bytes:
@@ -1102,7 +897,7 @@ def fit_walk_to_budget(
         )
     del build
     order = budget_order(pages, arcs)
-    # The fewest families taken out that fit. `low` takes out too few and `high` enough.
+    # `low` takes out too few and `high` enough.
     low, high = 0, len(order)
     while high - low > 1:
         middle = (low + high) // 2
@@ -1141,19 +936,12 @@ def run(
     clock: Callable[[], float] = time.time,
     carry_un_from: str | None = None,
 ) -> None:
-    """One job run over `registry_raw`, the registry file's bytes.
-    `read_base_index` reads the base resolver index at
-    `settings.base_index_uri`. Raises
-    `CatalogueRefusedError` after logging a refused build, and again without
-    building while the identity is held (`_raise_held_refusal`).
-    Any other skip, a discard or a lost publish race returns, since a later run publishes. A run that
-    returns logs its heartbeat last (`_heartbeat`).
+    """One job run.
 
-    `carry_un_from` names a build directory, of any format, whose UN stage
-    the build reuses as a single stage (`_carried_from_build`) in place of
-    reading the UN deployment. It serves local runs only, and a
-    `settings.artifact_uri` that is not `file://` raises
-    `CatalogueBuildError` before any read."""
+    Raises `CatalogueRefusedError` for a refused or held build. Other skips, discards and lost races
+    return. `carry_un_from` serves local runs only and raises `CatalogueBuildError` unless the build
+    publishes to `file://`.
+    """
     settings.check_document_inputs()
     _build(
         settings,
@@ -1183,7 +971,6 @@ def _build(
     clock: Callable[[], float],
     carry_un_from: str | None,
 ) -> None:
-    """`run` without the heartbeat."""
     if carry_un_from is not None and urlsplit(settings.artifact_uri).scheme != "file":
         raise CatalogueBuildError(
             f"--carry-un-from serves local builds only, and the catalogue URI "
@@ -1270,8 +1057,7 @@ def _build(
                 deadline=un_deadline,
             )
 
-        # A retry reads the UN first, over the published build's scan places, so a
-        # UN still down does not cost any DFO, provenance, base or arc read.
+        # A retry reads the UN first, so a UN still down costs no other reads.
         un: UnStage | None = None
         un_scan_places: tuple[str, ...] | None = None
         if retrying_un and published_build is not None:
@@ -1304,7 +1090,6 @@ def _build(
             if published_build
             else None
         )
-        # The published tables can go before the base tables are built.
         del published_build
         if carried_base is None:
             base = build_base_tables(
@@ -1346,8 +1131,7 @@ def _build(
             carried_labels=carried_arcs.walk_labels,
             deadline=walk_deadline,
         )
-        # The new tables share the reused rows, so the decoded published tables can go. The
-        # walk's tables share the arc stage's, so its result can go once its counts are out.
+        # The new tables share the reused rows, so the decoded published tables can go.
         del carried_arcs
         index_presence = arcs.index_presence
         arc_counts = {
@@ -1381,7 +1165,6 @@ def _build(
         refusals.extend(successor_refusals(successors, un.mirror))
 
         def import_moved() -> str | None:
-            """Why the import key this build read no longer holds, or `None`."""
             current = read_import_key_bq(bq, connection=connection)
             if current is not None and current.lock_owner is not None:
                 return "ingestion_lock_acquired_during_build"
@@ -1396,8 +1179,7 @@ def _build(
                 build_id=build_id,
                 refusals=[asdict(refusal) for refusal in refusals],
             )
-            # The UN can answer at any time, so a refusal that its failed or
-            # incomplete read can account for in full is never held.
+            # A refusal an unsuccessful UN read can account for in full is never held.
             un_answered = un.carried_forward is None and not un.incomplete
             held = (
                 bool(un_answered or stage.refusals or without_variables)
@@ -1426,7 +1208,6 @@ def _build(
         if un.carried_forward is not None:
             _emit_un_carried(un, retrying=retrying_un, identity=identity, build_id=build_id)
             if retrying_un:
-                # The published build already includes this UN stage.
                 return
 
         def import_still_current() -> bool:
@@ -1576,11 +1357,9 @@ def _try_publish(
     started: float,
     import_still_current: Callable[[], bool] | None = None,
 ) -> bool | None:
-    """Return None on a discard or deferral, distinct from losing a pointer race.
-
-    A candidate without an existing catalogue has no previous build to verify. Give
-    the release tick time to finish, while reserving time for publication itself.
-    Scheduled refreshes with a current catalogue can wait for their next tick.
+    """`None` means a discard or deferral, distinct from losing a pointer race. With no current
+    catalogue there is nothing to verify, so wait for the release tick while reserving time to
+    publish.
     """
     candidate = stage_build(settings.artifact_uri, build) if settings.publish_documents else build
     deadline = started + MAX_RUN_SECONDS
@@ -1621,7 +1400,7 @@ def _publish(
     deadline: float | None = None,
     import_still_current: Callable[[], bool] | None = None,
 ) -> bool | None:
-    """Keep immutable uploads outside the release lease, including on retries."""
+    """Keeps immutable uploads outside the release lease, including on retries."""
     uri = settings.artifact_uri
     if not settings.publish_documents:
         return publish_build(uri, build, expected_generation=expected_generation)
@@ -1634,8 +1413,7 @@ def _publish(
         ttl_seconds=PUBLISH_RESERVE_SECONDS,
         datacommons_service=settings.datacommons_service,
     ) as check_release:
-        # Preparation reads the live mixer on each attempt. Recheck ingestion
-        # after those reads and before the final release and deadline checks.
+        # Preparation reads the live mixer on each attempt, so recheck ingestion after it.
         if import_still_current is not None and not import_still_current():
             return None
 

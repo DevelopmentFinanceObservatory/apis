@@ -1,5 +1,3 @@
-"""Tests for `dfo_apis.graph.nodes.usage.usage_document`."""
-
 from __future__ import annotations
 
 import pytest
@@ -15,5 +13,4 @@ def test_both_entries_are_null():
 
 
 def test_takes_no_dcid_and_is_stable_across_calls():
-    """Usage data is static and independent of request inputs."""
     assert usage_document() == usage_document()

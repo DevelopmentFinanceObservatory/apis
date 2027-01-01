@@ -1,5 +1,3 @@
-"""Cards drawn and exported from computed frames, stored as version 1 stored them."""
-
 from __future__ import annotations
 
 import csv
@@ -72,8 +70,6 @@ class _Deployment:
         role_keys: Sequence[str] = (),
         steps: Sequence[dict[str, Any]] | None = None,
     ) -> str:
-        """Store `rows` as the frame of `_FRAME_REF`, computed from the versions its `retrieve`
-        steps name, and return the digest of its frame file."""
         retrieved = [step["input"]["content_version"] for step in steps or () if "input" in step]
         return store_frame(
             build_frame(role_keys=role_keys, rows=rows),
@@ -126,7 +122,6 @@ def test_a_stored_composed_unit_frame_resolves_to_cards_naming_both_sides(
     deployment: _Deployment,
 ):
     digest = deployment.store_frame(rows=_MALARIA_ROWS, role_keys=["recipient"])
-    # The `unit` of the frame file is the composed unit's JCS text.
     frame_file = deployment.artifact_store.get(artifact_digest=digest, tier=Tier.working)
     assert (
         pq.read_table(io.BytesIO(frame_file)).column("unit").to_pylist()
@@ -170,8 +165,6 @@ def _two_sided(
 
 
 def test_a_stored_composed_stat_var_names_its_series_on_every_card(deployment: _Deployment):
-    """The frame's rows sit under a StatVar the graph does not hold. The step that wrote it
-    names the series on a chart, a stat card and a table export."""
     stat_var = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
     label = "Nominal GDP per total population"
     deployment.store_frame(
@@ -219,9 +212,6 @@ def test_a_stored_composed_stat_var_names_its_series_on_every_card(deployment: _
 def test_a_stored_share_names_its_series_and_carries_the_percent_unit(
     deployment: _Deployment, denominator: str, label: str
 ):
-    """A share's step names the series on a chart, a stat card and the fact summary, and a
-    share of one variable within its own total reads `Share of <variable>`. A bare `Percent`
-    unit cell reads `Percent` on a line chart's series and in the fact summary."""
     stat_var = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
     deployment.store_frame(
         role_keys=[],
@@ -250,9 +240,6 @@ def test_a_stored_share_names_its_series_and_carries_the_percent_unit(
 
 
 def test_a_composed_stat_var_beside_a_graph_one_leads_its_series_label(deployment: _Deployment):
-    """A chart over two StatVars keyed by `recipient` labels each line `<stat var> / <entity>`.
-    The composed StatVar's lines lead with its worded label, and no label in a chart or a table
-    holds its ref."""
     composed = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
     deployment.store_frame(
         role_keys=["recipient"],

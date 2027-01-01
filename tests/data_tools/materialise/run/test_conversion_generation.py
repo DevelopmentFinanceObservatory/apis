@@ -1,5 +1,3 @@
-"""Conversion tests exercise public materialisation entry points with mock SDMX responses."""
-
 from __future__ import annotations
 
 import re
@@ -96,9 +94,8 @@ def _rate_row(*, stat_var: str, entity: str, year: str, value: str, facet_id: st
 def _router_sdmx(
     role_bodies: dict[str, str], subject_bodies: dict[str, str] | None = None
 ) -> tuple[SdmxClient, list[httpx.Request]]:
-    """Serve role-bearing probe and fetch responses, and the rate tables in
-    `subject_bodies` over `/availability` and `/data`. Comma-joined StatVars
-    return combined rows under one header.
+    """Serves role-bearing probes and fetches, and the rate tables in `subject_bodies` over
+    `/availability` and `/data`.
     """
 
     def role_handler(request: httpx.Request) -> httpx.Response:
@@ -173,9 +170,6 @@ def _coverage_for(
     unit: str = "CurrencyUSD",
     year: int = 2022,
 ) -> CoverageIndex:
-    """Build coverage for each StatVar/recipient pair with `_role_row` metadata.
-    The unbound provider value is a placeholder.
-    """
     bare_stat_vars = {bare for bare, _ in entries}
     role_names = {
         bare: RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -189,14 +183,8 @@ def _coverage_for(
 
 
 def _unit_cells(frame: Frame) -> list[object]:
-    """Return `unit` cells from the grammar's row view, which unwraps the struct."""
     index = frame.columns.index("unit")
     return [row[index] for row in frame.rows]
-
-
-# ---------------------------------------------------------------------------
-# Uniform target: {EUR, current}
-# ---------------------------------------------------------------------------
 
 
 def test_member_converts_to_eur_current_and_unit_cells_are_the_struct():
@@ -235,7 +223,6 @@ def test_member_converts_to_eur_current_and_unit_cells_are_the_struct():
     assert _unit_cells(frame) == [
         FrameUnitRequest(currency="EUR", prices="current", base_year=None)
     ]
-    # One provenance per frame: no partition, no `recipes_conflict`.
     assert set(frame.table["provenance"].to_pylist()) == {_MEMBER_PROVENANCE}
 
 
@@ -285,9 +272,6 @@ def test_member_loads_both_tables_for_constant_prices():
 def _constant_usd_member(
     *, years: tuple[str, ...], deflator_years: tuple[str, ...], ceiling: int
 ) -> int:
-    """Mints one constant-USD member with a row per year in `years` and a France
-    deflator for `deflator_years` only, and returns its served row count. A
-    row whose year has no deflator is left out in conversion."""
     request = _request(
         unit=FacetBinding(state="request", request=UnitRequest("USD", "constant", base_year=2024))
     )
@@ -325,14 +309,14 @@ def _constant_usd_member(
 
 
 def test_the_ceiling_counts_rows_served_after_deflator_omissions() -> None:
-    # Two rows arrive; 2023 has no deflator, so one row is served under a ceiling of one.
+    # 2023 has no deflator, so one row is served under a ceiling of one.
     served = _constant_usd_member(years=("2023", "2024"), deflator_years=("2024",), ceiling=1)
 
     assert served == 1
 
 
 def test_served_rows_past_the_ceiling_after_deflator_omissions_still_refuse() -> None:
-    # Three rows arrive and 2022 has no deflator, so two rows are served under a ceiling of one.
+    # 2022 has no deflator, so two rows are served under a ceiling of one.
     with pytest.raises(OverCeilingError) as exc_info:
         _constant_usd_member(
             years=("2022", "2023", "2024"), deflator_years=("2023", "2024"), ceiling=1
@@ -368,7 +352,6 @@ def test_native_current_passes_values_through():
     dispatched_vars = {
         dict(httpx.QueryParams(r.url.query.decode())).get("c[variableMeasured]") for r in requests
     }
-    # No rate/deflator table load at all: natively satisfied.
     assert dispatched_vars == {_BARE_STAT_VAR}
 
 
@@ -390,24 +373,13 @@ def test_ref_form_unit_binding_stays_unconverted():
         coverage=coverage,
     )
 
-    # A ref-form (non-request) unit binding passes through unconverted: `unit`
-    # stays a plain string ref, byte-identical to the pre-conversion tail.
     frame = only_chunk(result)
     assert _unit_cells(frame) == ["CurrencyUSD"]
     assert frame.table["value"].to_pylist() == [100.0]
     assert result.series_conversions == {}
 
 
-# ---------------------------------------------------------------------------
-# Refusal ahead of any data request
-# ---------------------------------------------------------------------------
-
-
 def test_recipe_not_declared_refuses_before_any_data_request():
-    # Subject-only declared_roles (`("observationAbout",)`), so the facet
-    # probe itself goes through `graph.observation_facets_batch` rather
-    # than an SDMX `/data` call: this is the one shape where "no SDMX call
-    # ran at all" is a meaningful, literal assertion.
     orphan_provenance = "provenance/Orphan"
     arcs = _base_arcs(provenance=orphan_provenance)
     arcs[orphan_provenance] = {"conversionRecipe": (), "isPartOf": ()}
@@ -473,11 +445,6 @@ def test_member_with_request_unit_binding_and_no_rate_cache_raises_before_any_sd
     assert requests == []  # no SDMX call at all: refused before any fetch
 
 
-# ---------------------------------------------------------------------------
-# LATEST windows use the chosen year.
-# ---------------------------------------------------------------------------
-
-
 def test_latest_window_refuses_rate_coverage_gap_on_the_chosen_year_only():
     request = _request(
         unit=FacetBinding(state="request", request=UnitRequest("EUR", "current")),
@@ -492,7 +459,6 @@ def test_latest_window_refuses_rate_coverage_gap_on_the_chosen_year_only():
             )
         },
         subject_bodies={
-            # The table covers 2022. The latest window chooses 2023.
             _EXCHANGE_VAR: (
                 _SUBJECT_HEADER
                 + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
@@ -520,25 +486,11 @@ def test_latest_window_refuses_rate_coverage_gap_on_the_chosen_year_only():
             coverage=coverage,
         )
     assert exc_info.value.cause == "rate_missing"
-    # The latest window selects 2023, which has no exchange-rate row.
     assert any("@2023" in entity for entity in exc_info.value.entities)
     assert not any("@2022" in entity for entity in exc_info.value.entities)
 
 
-# ---------------------------------------------------------------------------
-# Collection: a chunk converts each of its own routed members
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Group and preview: `rate_cache=None` refuses before any fetch
-# ---------------------------------------------------------------------------
-
-
 def _subject_only_request(stat_var: str, *, unit: FacetBinding) -> MaterialisationRequest:
-    """Subject-only requests use graph-based facet discovery, allowing tests
-    to verify conversion refusals before any SDMX fetch.
-    """
     return MaterialisationRequest(
         stat_var=stat_var,
         role_bindings={"observationAbout": ["country/KEN"]},
@@ -616,9 +568,6 @@ def test_group_with_ref_unit_binding_stays_unconverted():
         coverage=coverage,
     )
 
-    # A ref-form (non-request) unit binding passes through unconverted, for a
-    # group the same as for one member: `unit` stays a plain string ref, values
-    # untouched.
     frame = only_chunk(result)
     values_by_stat_var = dict(
         zip(frame.table["stat_var"].to_pylist(), frame.table["value"].to_pylist(), strict=True)
@@ -627,8 +576,6 @@ def test_group_with_ref_unit_binding_stays_unconverted():
     assert set(_unit_cells(frame)) == {"CurrencyUSD"}
     assert requests
 
-    # `_GroupOutcome` exposes per-member conversion records.
-    # `MaterialisationResult` carries the group-level conversion.
     outcome = generate_group(
         members,
         sdmx=sdmx,
@@ -663,20 +610,11 @@ def test_preview_with_ref_unit_binding_stays_unconverted():
     coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN")])
     result = materialise_preview(request, sdmx=sdmx, graph=graph, coverage=coverage, limit=10)
 
-    # A ref-form (non-request) unit binding passes through unconverted: `unit`
-    # stays a plain string ref, byte-identical to the pre-conversion tail.
     assert _unit_cells(result.frame) == ["CurrencyUSD"]
     assert result.frame.table["value"].to_pylist() == [100.0]
     assert requests
-    # A ref-form unit binding plans no conversion, so conversion_record and
-    # conversion_recipe_id are both None.
     assert result.conversion_record is None
     assert result.conversion_recipe_id is None
-
-
-# ---------------------------------------------------------------------------
-# Group: converts a request-form unit binding
-# ---------------------------------------------------------------------------
 
 
 def _eur_exchange_rate_body(*, year: str = "2022") -> str:
@@ -725,14 +663,11 @@ def test_group_converts_both_members_to_eur_current_with_one_concat_schema():
         _STAT_VAR: pytest.approx(100.0 * 0.9),
         _STAT_VAR_B: pytest.approx(200.0 * 0.9),
     }
-    # The concatenated schema gives both `unit` columns the request struct.
     assert set(_unit_cells(frame)) == {
         FrameUnitRequest(currency="EUR", prices="current", base_year=None)
     }
     assert requests
 
-    # `_GroupOutcome` records each member's recipe and table.
-    # `MaterialisationResult` carries the group-level conversion.
     outcome = generate_group(
         members,
         sdmx=sdmx,
@@ -750,7 +685,6 @@ def test_group_converts_both_members_to_eur_current_with_one_concat_schema():
     for record in outcome.member_conversion_records.values():
         assert record is not None
         assert record.recipe_id == _DAC_RECIPE
-    # Each member's one series keeps its own record, keyed by bare StatVar and role tuple.
     kenya_from_france = (
         ("financingProvider", "country/FRA"),
         ("financingRecipient", "country/KEN"),
@@ -762,11 +696,9 @@ def test_group_converts_both_members_to_eur_current_with_one_concat_schema():
 
 
 def test_group_plans_no_conversion_for_a_member_it_leaves_unserved():
-    """A holds a dollar facet over two years and B a pound facet over one, under one source,
-    so each key serves one member and A's, holding more years, leads a euro request. B
-    dispatches no rows, so the group plans no conversion for it: B declares no Nominal
-    qualifier, which refuses a conversion planned for it, yet the mint serves A converted
-    and names B unserved."""
+    """B declares no Nominal qualifier, which would refuse a planned conversion, yet it is unserved
+    so none is planned.
+    """
     arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR,))
     arcs[_BARE_STAT_VAR_B] = {
         "observationProperties": _ROLES,
@@ -835,12 +767,6 @@ def test_group_plans_no_conversion_for_a_member_it_leaves_unserved():
 
 
 def test_group_with_an_empty_member_keeps_the_struct_unit_type():
-    # `_STAT_VAR_B`'s own row is real (its facet probe -- always a LATEST
-    # read, regardless of the member's own requested window -- finds a
-    # genuine candidate, so facet selection succeeds), but its `"range"`
-    # window excludes 2022 entirely, so its own per-member fetch survives
-    # to zero rows: an empty member cleared facet selection but found no rows
-    # after filtering.
     arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
     sdmx, _requests = _router_sdmx(
         role_bodies={
@@ -874,8 +800,6 @@ def test_group_with_an_empty_member_keeps_the_struct_unit_type():
         coverage=coverage,
     )
 
-    # The empty member's zero-row table retains a struct-typed `unit` column,
-    # matching the populated member for `pa.concat_tables`.
     frame = only_chunk(result)
     assert frame.table["stat_var"].to_pylist() == [_STAT_VAR]
     assert _unit_cells(frame) == [
@@ -883,15 +807,7 @@ def test_group_with_an_empty_member_keeps_the_struct_unit_type():
     ]
 
 
-# ---------------------------------------------------------------------------
-# Group: groupby homogeneity over the group's own converted `unit` column
-# ---------------------------------------------------------------------------
-
-
 def _reshape_group_members(*, unit_request: UnitRequest) -> list[MaterialisationRequest]:
-    """`_STAT_VAR` has Kenya and Britain rows to group by recipient.
-    `_STAT_VAR_B` has one row because StatVar remains part of the grain.
-    """
     unit = FacetBinding(state="request", request=unit_request)
     role_bindings_a = {
         "financingProvider": ["country/FRA"],
@@ -948,9 +864,6 @@ def test_group_uniform_request_passes_groupby_homogeneity():
         coverage=coverage,
     )
 
-    # A uniform target gives an equal struct cell (`{EUR, current}`) on
-    # every row regardless of which entity `financingRecipient` served, so
-    # collapsing that axis passes the facet-homogeneity check.
     table = ConcatenatedFrameChunks.from_chunks(result.frame_chunks())
     classification = classify_columns(table.columns)
     grouped = groupby_sum(
@@ -1009,8 +922,6 @@ def test_group_role_shaped_request_refuses_groupby_homogeneity():
         coverage=coverage,
     )
 
-    # Destination currencies differ (KES for Kenya, GBP for Britain) while
-    # other grain values match. Grouping recipients raises `facet_homogeneity`.
     table = ConcatenatedFrameChunks.from_chunks(result.frame_chunks())
     classification = classify_columns(table.columns)
     with pytest.raises(RollupNotSummableError) as excinfo:
@@ -1021,11 +932,6 @@ def test_group_role_shaped_request_refuses_groupby_homogeneity():
             summable_axes=frozenset({"financingRecipient"}),
         )
     assert excinfo.value.precondition == "facet_homogeneity"
-
-
-# ---------------------------------------------------------------------------
-# Group: a member's own conversion refusal preempts the pooled ceiling check
-# ---------------------------------------------------------------------------
 
 
 def test_group_rate_coverage_gap_preempts_the_pooled_ceiling_check():
@@ -1043,10 +949,7 @@ def test_group_rate_coverage_gap_preempts_the_pooled_ceiling_check():
                 + _role_row(stat_var=_BARE_STAT_VAR_B, year="2023", value="220")
             ),
         },
-        subject_bodies={
-            # Covers 2022. Both latest windows choose 2023.
-            _EXCHANGE_VAR: _eur_exchange_rate_body(year="2022")
-        },
+        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body(year="2022")},
     )
     eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     members = [
@@ -1058,8 +961,7 @@ def test_group_rate_coverage_gap_preempts_the_pooled_ceiling_check():
     coverage = _coverage_for(
         [(_BARE_STAT_VAR, "country/KEN"), (_BARE_STAT_VAR_B, "country/KEN")], year=2023
     )
-    # With ceiling 1, both latest rows total 2. The missing 2023 rate is
-    # checked per member before the pooled ceiling.
+    # The missing rate is checked per member before the pooled ceiling, which two rows would exceed.
     with pytest.raises(RateCoverageGapError) as exc_info:
         materialise_group(
             members,
@@ -1077,8 +979,7 @@ def test_group_rate_coverage_gap_preempts_the_pooled_ceiling_check():
 
 
 def test_group_role_shaped_rate_coverage_gap_preempts_the_pooled_ceiling_check():
-    # Destination rates resolve per served entity after fetch. Kenya lacks
-    # a 2023 rate, so that gap wins before the pooled ceiling (2 rows over 1).
+    # Kenya lacks a 2023 destination rate, so that gap wins before the pooled ceiling.
     arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
     arcs["CurrencyKES"] = {"typeOf": ("CurrencyUnit",)}
     arcs["CurrencyGBP"] = {"typeOf": ("CurrencyUnit",)}
@@ -1109,8 +1010,6 @@ def test_group_role_shaped_rate_coverage_gap_preempts_the_pooled_ceiling_check()
                 + _rate_row(
                     stat_var=_EXCHANGE_VAR, entity="CurrencyKES", year="2022", value="130.0"
                 )
-                # No 2023 row for country/KEN: the LATEST window's own
-                # chosen year for _STAT_VAR has no rate.
                 + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyGBP", year="2022", value="0.8")
                 + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyGBP", year="2023", value="0.78")
             )
@@ -1160,11 +1059,6 @@ def test_group_role_shaped_rate_coverage_gap_preempts_the_pooled_ceiling_check()
     assert any("@2023" in entity for entity in exc_info.value.entities)
 
 
-# ---------------------------------------------------------------------------
-# Preview: converts before truncation
-# ---------------------------------------------------------------------------
-
-
 def test_preview_converts_before_truncation():
     request = _request(unit=FacetBinding(state="request", request=UnitRequest("EUR", "current")))
     sdmx, requests = _router_sdmx(
@@ -1210,12 +1104,10 @@ def test_preview_converts_before_truncation():
         request, sdmx=sdmx, graph=graph, coverage=coverage, limit=2, rate_cache=RateTableCache()
     )
 
-    # `total_rows` counts all survivors (3), regardless of `limit`.
+    # `total_rows` counts all survivors, whatever `limit`.
     assert result.total_rows == 3
     assert result.truncated is True
-    # Truncation keeps the 2 rows with the greatest TIME_PERIOD (2021,
-    # 2022), already converted: a preview shows only converted values for a
-    # request-form unit binding, even for rows that end up truncated.
+    # Truncation keeps the latest two periods, already converted.
     delivered = dict(
         zip(
             result.frame.table["time_period"].to_pylist(),
@@ -1231,20 +1123,15 @@ def test_preview_converts_before_truncation():
         FrameUnitRequest(currency="EUR", prices="current", base_year=None)
     }
     assert requests
-    # The preview's own conversion record and recipe id reach `PreviewResult`,
-    # so a caller such as the Search preview can learn which recipe and
-    # table versions produced the converted points.
     assert result.conversion_recipe_id == _DAC_RECIPE
     assert result.conversion_record is not None
     assert result.conversion_record.recipe_id == _DAC_RECIPE
-    # Each table is versioned by a SHA-256 digest of its rows.
     assert re.fullmatch(r"[0-9a-f]{64}", result.conversion_record.exchange_rate_table_version)
     assert result.conversion_record.native_currency == "CurrencyUSD"
 
 
 def _conversion_reads(graph: FakeGraphReader) -> int:
-    """The graph reads a request made, less the rate-table version guard's
-    `lastDataRefreshDate` reads, which stay fresh on purpose."""
+    """Leaves out the version guard's `lastDataRefreshDate` reads, which stay fresh on purpose."""
     return sum(
         1
         for _dcids, properties in graph.node_arcs_many_calls
@@ -1253,7 +1140,6 @@ def _conversion_reads(graph: FakeGraphReader) -> int:
 
 
 def _decision_reads(graph: FakeGraphReader) -> list[tuple[str, ...]]:
-    """The dcids of each conversion decision's node read."""
     return [
         dcids
         for dcids, properties in graph.node_arcs_many_calls
@@ -1275,9 +1161,6 @@ def _decision_reads(graph: FakeGraphReader) -> list[tuple[str, ...]]:
 def test_a_converted_preview_reads_the_graph_once_more_than_an_unconverted_one(
     unit_request: UnitRequest, native_unit: str, reads_provenance: bool
 ):
-    """A single-member preview's conversion decision reads its StatVar, provenance, and
-    both currencies in one graph read. A natively satisfied request reads no provenance.
-    A `USDollar` native unit is read as `CurrencyUSD`."""
     rate_body = _SUBJECT_HEADER + "".join(
         _rate_row(stat_var=_EXCHANGE_VAR, entity=currency, year="2024", value=value)
         for currency, value in (("CurrencyUSD", "1.0"), ("CurrencyEUR", "0.9"))
@@ -1314,8 +1197,6 @@ def test_a_converted_preview_reads_the_graph_once_more_than_an_unconverted_one(
 
 
 def test_a_converted_group_sharing_one_provenance_reads_the_graph_once_more_than_an_unconverted_one():
-    """Two members sharing a provenance cost one conversion read together. The first
-    decision's read also fetches the second member's StatVar."""
     arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
     role_bodies = {
         _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100"),
@@ -1347,15 +1228,9 @@ def test_a_converted_group_sharing_one_provenance_reads_the_graph_once_more_than
     assert _conversion_reads(converted) - _conversion_reads(unconverted) == 1
 
 
-# ---------------------------------------------------------------------------
-# One table version per request
-# ---------------------------------------------------------------------------
-
-
 class _RefreshingGraphReader(FakeGraphReader):
-    """Moves the table provenance's `lastDataRefreshDate` after every completed table load:
-    each pair of reads (the version guard's before and after) sees one date, and the next pair
-    sees a later one. A request that loaded the table once per member would admit two versions.
+    """Moves `lastDataRefreshDate` after every completed table load, so loading once per member
+    would admit two versions.
     """
 
     def __init__(self, arcs: dict[str, dict[str, tuple[str, ...]]]) -> None:
@@ -1383,8 +1258,7 @@ class _RefreshingGraphReader(FakeGraphReader):
 
 
 def _refreshing_fixture() -> tuple[SdmxClient, list[httpx.Request], _RefreshingGraphReader]:
-    """Two members' rows, and an exchange-rate table whose second load would serve a moved EUR
-    rate (0.8 in place of 0.9)."""
+    """The exchange-rate table's second load would serve EUR at 0.8 in place of 0.9."""
     sdmx, requests = _router_sdmx(
         role_bodies={
             _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100"),
@@ -1416,8 +1290,7 @@ def _exchange_data_requests(requests: list[httpx.Request]) -> list[httpx.Request
 
 
 def test_group_members_share_one_table_when_the_refresh_date_moves_between_loads():
-    """Without one table per request the second member would cite a second table version and
-    the group's finish would refuse with a 500."""
+    """A second table version in one request would make the group's finish refuse with a 500."""
     sdmx, requests, graph = _refreshing_fixture()
     eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
 
@@ -1447,10 +1320,6 @@ def test_group_members_share_one_table_when_the_refresh_date_moves_between_loads
     assert graph.refresh_reads == 2
 
 
-# ---------------------------------------------------------------------------
-# A preview that leaves a role open and reads each of its dcids as one series.
-# ---------------------------------------------------------------------------
-
 _OPEN_PROVIDER_YEARS = {"country/FRA": ("2020", "2021", "2022"), "country/DEU": ("2019", "2020")}
 
 
@@ -1459,10 +1328,6 @@ _RATE_YEARS = (2019, 2020, 2021, 2022)
 
 
 def _open_provider_sources() -> tuple[SdmxClient, CoverageIndex]:
-    """Kenya's rows from France and Germany, each provider ending in its own year, with
-    the DAC recipe's tables. The deflator table holds France, projected in
-    2022, and the DAC total, so Germany's rows fall back to the total and every French row
-    reads a projected base-year deflator."""
     sdmx, _requests = _router_sdmx(
         role_bodies={
             _BARE_STAT_VAR: _ROLE_HEADER
@@ -1520,7 +1385,6 @@ def _open_provider_preview(
     series_limit: int | None = 100,
     unit: UnitRequest = _EUR_CURRENT,
 ):
-    """`_open_provider_sources` read with the provider open."""
     sdmx, coverage = _open_provider_sources()
     return materialise_preview(
         _open_provider_request(unit, window),
@@ -1545,10 +1409,6 @@ def _periods_by_provider(frame: Frame) -> dict[str, list[str]]:
 
 @pytest.mark.parametrize("kind", ["all", "latest"])
 def test_a_preview_with_series_roles_records_and_dates_each_open_role_series(kind: str) -> None:
-    """A preview naming the open provider in `series_roles` converts each provider's rows on
-    their own: one record per provider, whose sum is the preview's record, and under
-    `latest` each provider's own latest period. Its converted values are the ones the same
-    read serves with no `series_roles`."""
     window = RequestedWindow(kind=kind)
     split = _open_provider_preview(window, series_roles=("financingProvider",))
     whole = _open_provider_preview(window, series_roles=())
@@ -1567,7 +1427,6 @@ def test_a_preview_with_series_roles_records_and_dates_each_open_role_series(kin
         assert sorted(split.frame.rows, key=repr) == sorted(whole.frame.rows, key=repr)
         assert split.conversion_record == whole.conversion_record
     else:
-        # A mint keeps the member's one latest period across every provider.
         assert _periods_by_provider(whole.frame) == {"country/FRA": ["2022"]}
 
 
@@ -1577,10 +1436,6 @@ def test_a_preview_with_series_roles_records_and_dates_each_open_role_series(kin
 def test_a_converted_mint_stores_the_records_a_series_roles_preview_gives(
     unit: UnitRequest,
 ) -> None:
-    """A mint with the provider open records each series as the preview reading that
-    provider in `series_roles` does. At constant prices Germany's two fallback rows and
-    France's three projected rows stay with their own series. The member's record is the
-    series' records merged."""
     window = RequestedWindow(kind="all")
     preview = _open_provider_preview(window, series_roles=("financingProvider",), unit=unit)
     sdmx, coverage = _open_provider_sources()
@@ -1621,10 +1476,6 @@ def test_a_converted_mint_stores_the_records_a_series_roles_preview_gives(
 
 
 def test_a_preview_with_series_roles_keeps_series_limit_rows_of_each_series() -> None:
-    """France holds three rows and Germany two. Under a series limit of two each provider
-    keeps its two most recent rows and its whole count, however few rows `limit` allows the
-    read, where the same read with no `series_roles` keeps the four most recent rows across
-    both and drops Germany's 2019."""
     window = RequestedWindow(kind="all")
     split = _open_provider_preview(
         window, series_roles=("financingProvider",), limit=2, series_limit=2
@@ -1668,10 +1519,9 @@ def test_a_preview_with_series_roles_requires_a_series_limit(series_limit: int |
 
 
 def test_a_latest_group_electing_no_year_converts_only_the_rows_at_the_period_it_serves():
-    """The index is built before every year it holds, so the group elects no year and serves
-    the newest period across the read, A's 2023. B's one row, of 2022, serves nothing, so it
-    is not converted: the rate table holds no 2022 rate, which a conversion of B would
-    refuse, and the result records A's conversion alone."""
+    """The group serves 2023 alone, so B's 2022 row must not be converted: there is no 2022 rate,
+    which would refuse.
+    """
     arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
     sdmx, _requests = _router_sdmx(
         role_bodies={

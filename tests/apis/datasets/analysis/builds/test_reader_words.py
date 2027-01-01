@@ -1,5 +1,3 @@
-"""The sentences of a calculation's warnings (`reader_words`), which name no step or input."""
-
 from __future__ import annotations
 
 import re
@@ -73,7 +71,6 @@ def _dropped(reason: DropReason, *, step: str, keys: int, rows: int | None, wide
 
 
 def _own(sides: Sides) -> list[dict[str, Any]]:
-    """A warning of each kind that a build states, for one member and for seven."""
     warnings: list[dict[str, Any]] = warnings_of([ReportersAdded()], sides=sides)
     for size in (1, 7):
         cuts = [
@@ -127,7 +124,6 @@ def _own(sides: Sides) -> list[dict[str, Any]]:
 
 
 def _passed(sides: Sides, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What a calculation passes on of `own`, of its scope, and of what an input passed on."""
     scope = {"code": "coverage_below_scope", "severity": "warn", "detail": "Less was served."}
     reasons = ["countries_with_data", "years_without_data", "series_without_data"]
     places = [{"id": ref, "label": _FIELDS[ref]["label"]} for ref in _REFS[:5]]
@@ -191,7 +187,7 @@ _GDP = '"gross domestic product"'
     [
         ("compare", None, _MEASURES, _GDP),
         ("compare", _SUMMED, _MEASURES, _GDP),
-        # Kenya can have figures that these steps leave out, so its measure is not what it lacks.
+        # Kenya can have figures the steps leave out, so its measure is not what it lacks.
         ("compare", _GROWN, _MEASURES, "the side subtracted"),
         ("compare", _ONLY_LARGE, _MEASURES, "the side subtracted"),
         ("share", _ONLY_GHANA, _MEASURES, "the denominator"),
@@ -231,7 +227,6 @@ def test_a_side_has_the_name_of_a_measure_only_where_it_holds_all_of_it(op, unde
 
 
 def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
-    """One name each for the whole calculation, by the last step that has two sides."""
     grown = [
         {"as": f"g{at}", "op": "growth", "input": f"in{at}", "operation": "relative"}
         for at in (0, 1)
@@ -259,7 +254,6 @@ def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
 
 
 def test_that_a_year_without_aid_counts_as_zero_is_said_once_of_each_input():
-    """The averages of two inputs, and of two members of the second."""
     means = [
         {"as": f"m{at}", "op": "aggregate", "input": source, "operation": "mean"}
         for at, source in enumerate(("in0", "in1", "kept"))
@@ -288,8 +282,6 @@ def _of_inputs(
     years: Mapping[str, Collection[int]] | None = None,
     **cautions: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """What a calculation passes on of `cautions`, whose inputs are calculations of two sides where
-    `paired`, and are read for all years or for the `years` of each."""
     steps = [{"as": "s", "op": "compare", "input": "x", "of": "y"}] if paired else []
     return passed_warnings(
         {"inputs": sides.measures, "steps": sides.steps},
@@ -316,7 +308,6 @@ def test_the_wrong_figures_of_each_side_are_those_of_the_years_read_of_it():
 
 
 def test_a_calculation_of_two_measures_keeps_the_sentence_it_passed_on():
-    """The input `in1` is a comparison, one side of which has no figure for a place."""
     reasons = {"reasons": ["series_without_data"]}
     stored = {"code": "coverage_below_scope", "severity": "warn", "params": reasons}
     stored |= {"detail": "The first side lacks some of the series.", "inputs": ["x"]}
@@ -329,7 +320,6 @@ def test_a_calculation_of_two_measures_keeps_the_sentence_it_passed_on():
 
     assert passed["detail"] == f"In the calculation behind the denominator: {stored['detail']}"
     assert alone["detail"] == f"In the calculation behind the data used here: {stored['detail']}"
-    # That input is a calculation of one side over the one whose sides these are.
     assert deeper["detail"] == alone["detail"]
 
 
@@ -358,7 +348,6 @@ def test_a_sentence_about_monthly_figures_names_months():
 
 
 def test_cautions_with_one_sentence_are_stated_once_for_every_input():
-    """One input has the caution itself, and the other, a calculation, passed it on in words."""
     base = {"code": "origin_catalogue_stale", "severity": "warn", "detail": "An older copy."}
     nested = {**base, "detail": 'In the figures of "net aid": An older copy.', "inputs": ["x"]}
 

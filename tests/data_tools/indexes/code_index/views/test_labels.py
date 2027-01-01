@@ -1,6 +1,3 @@
-"""Test `normalize_label` over the fixture index, the codes a series holds for a partition
-label's `codes`, and the module's import isolation."""
-
 from __future__ import annotations
 
 import subprocess
@@ -25,7 +22,6 @@ _MITIGATION = "MitigationOnlyClimateChangePolicyObjective"
 
 
 def _objective_index() -> CodeIndex:
-    """An index holding the climate objective's total and two of its parts, with no codes."""
     rows = tuple(
         CodeRow(
             dcid=dcid,
@@ -92,8 +88,7 @@ _ATTRIBUTED_GROSS = (
     ids=["climate", "imputed"],
 )
 def test_a_label_keyed_on_a_code_splits_a_partition_two_tables_share(values, expected):
-    """ONE Data's attributed climate disbursements and the imputed multilateral ODA rows
-    share a partition, and only the climate rows hold an objective under the total."""
+    """Only the climate rows of the shared partition have an objective under the total."""
     match = label_for_pairs(
         _ATTRIBUTED_GROSS,
         MEASURE_PARTITION_LABELS,

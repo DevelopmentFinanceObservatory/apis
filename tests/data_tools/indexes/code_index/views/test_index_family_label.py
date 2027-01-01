@@ -1,7 +1,4 @@
-"""Test `index_family_label` over every family of the fixture index.
-
-An index family's label names only what every one of its rows shares, so the code of a slot
-the family spans never enters it, whichever row a sample happens to hold."""
+"""A family's label names only what all its rows share."""
 
 from __future__ import annotations
 
@@ -56,8 +53,6 @@ def test_a_family_label_names_no_code_its_rows_differ_on(family):
 
 @pytest.mark.parametrize("family", _FAMILIES, ids=_family_id)
 def test_every_family_leads_with_its_population_and_a_declared_measure_label(family):
-    """Each family's label names its population type, then the declared partition label
-    over the measure axes its rows share, so none falls back to its population type alone."""
     head = _label(family).split(", ")[0].removesuffix(" as a share of GNI")
     assert head.startswith("Unlabelled population ")
     assert head != "Unlabelled population"
@@ -65,8 +60,7 @@ def test_every_family_leads_with_its_population_and_a_declared_measure_label(fam
 
 @pytest.mark.parametrize("family", _FAMILIES, ids=_family_id)
 def test_a_familys_kept_reads_are_those_of_its_rows(family):
-    """`IndexFamily.values` keeps the order rows first state a property and a value in,
-    which a shape's slot keys and slot taxonomy follow."""
+    """The order rows first state them in is the order slot keys and taxonomy follow."""
     stated = [
         (prop, value) for row in family.rows for prop, value in row.constraint_properties.items()
     ]
@@ -83,8 +77,7 @@ def test_a_familys_kept_reads_are_those_of_its_rows(family):
 
 
 def test_a_partition_label_reads_the_codes_every_row_holds(monkeypatch):
-    """The codes a partition label may name are those of the properties every row states, so
-    a property one row leaves open adds none, though the others share its code."""
+    """A property one row leaves open adds no code."""
     offered = []
 
     def recorded(pairs, partition_labels, *, held_codes):

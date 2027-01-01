@@ -1,10 +1,5 @@
-"""The whole a route 5 edit mints (`whole_edit.stored_whole`) against the whole the part's own
-scope derives (`scope.whole.derive_whole`).
-
-Route 5 starts from the stored part, the identity the part's scope compiles to, described as
-stored with no entry, operation or group. The scope starts from the part's base and scope
-entries. Each case is a part of `test_whole_option.py` or `test_whole.py`, and both
-paths must give the same whole, or refuse with the same code, cause and alternatives.
+"""The whole a route 5 edit mints (`whole_edit.stored_whole`) and the one the part's scope derives
+(`scope.whole.derive_whole`) must agree, on the refusal too.
 """
 
 from __future__ import annotations
@@ -63,8 +58,6 @@ from tests.apis.search.support._fake_coverage import (
 
 @dataclasses.dataclass(frozen=True)
 class _WholeCase:
-    """A part's base and scope entries, and the whole asked of it."""
-
     base: BaseIdentity
     entries: Sequence[Entry]
     axis: str
@@ -81,8 +74,6 @@ def _dac1(
     origin: str | None = None,
     covered: bool = True,
 ) -> Callable[[pytest.MonkeyPatch], _WholeCase]:
-    """US total ODA in 2019 on DAC1, its donor `origin` where given."""
-
     def build(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
         total, _ = option_fixture._total_base(monkeypatch)
         if origin is not None:
@@ -103,7 +94,6 @@ def _dac1(
 
 
 def _dac1_unread(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
-    """US bilateral ODA over a snapshot holding none of its variables at the DAC total."""
     total, _ = option_fixture._total_base(monkeypatch)
     base = option_fixture._switched(total, "provider:bilateral").compiled.identity
     coverage = provider_fixture._dac1_facts(option_fixture._MULTILATERAL).coverage
@@ -113,9 +103,6 @@ def _dac1_unread(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
 def _crs(
     entries: Sequence[Entry] = (), *, axis: str, latest: bool = False, years: range | None = None
 ) -> Callable[[pytest.MonkeyPatch], _WholeCase]:
-    """US bilateral health aid to Kenya on the CRS, over the latest year where `latest`, and
-    over a snapshot of `years` where given."""
-
     def build(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
         base = provider_fixture._bilateral_identity()
         if latest:
@@ -131,8 +118,6 @@ def _crs(
 
 
 def _crs_region(axis: str) -> Callable[[pytest.MonkeyPatch], _WholeCase]:
-    """US bilateral aid to Africa's members, its region read from a posted group."""
-
     def build(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
         destination = sorted([*region_fixture._AFRICA_MEMBERS, *region_fixture._AFRICA_RESIDUALS])
         base = provider_fixture._bilateral_identity().model_copy(
@@ -157,9 +142,6 @@ def _dac2a(
     option: str | None = None,
     unlisted: bool = False,
 ) -> Callable[[pytest.MonkeyPatch], _WholeCase]:
-    """France's DAC2a ODA to `destination`, open where None, switched to `provider`; where
-    `unlisted`, the compiled part posted again with no entry and no open role."""
-
     def build(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
         coverage = option_fixture._dac2a_facts().coverage
         base = provider_fixture._dac2a_identity(
@@ -174,7 +156,6 @@ def _dac2a(
 
 
 def _dac2a_two_marked(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
-    """A DAC2a part whose recipient side has two totals the code index marks whole."""
     marked = (provider_fixture._ALL_RECIPIENTS, provider_fixture._DEVELOPING)
     monkeypatch.setattr(whole_totals, "population_totals", lambda axes: marked)
     monkeypatch.setattr(side, "whole_reading", lambda dcids, **_: object())
@@ -185,9 +166,6 @@ def _dac2a_two_marked(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
 
 
 def _asked_part(*, published: bool) -> Callable[[pytest.MonkeyPatch], _WholeCase]:
-    """`test_whole.py`'s donor wholes: US bilateral health aid on the CRS (summed), or US
-    total ODA on DAC1 (the DAC countries' published total), as a fresh answer scopes it."""
-
     def build(monkeypatch: pytest.MonkeyPatch) -> _WholeCase:
         if published:
             patch_coverage(
@@ -281,12 +259,9 @@ _WHOLE_CASES = {
 
 
 type _Refused = tuple[str, str, tuple[tuple[str, str], ...]]
-"""A refused whole's code, cause and alternatives, each an option id and its label."""
 
 
 def _scoped(case: _WholeCase) -> tuple[PartScope, PartScope | _Refused]:
-    """The part and its whole as the part's scope compiles them, from its base and entries."""
-
     def compiled(whole: WholeRequest | None) -> PartScope | Refusal | WholeRefusal:
         return edited_scope(
             case.base,
@@ -314,9 +289,6 @@ def _request(case: _WholeCase) -> WholeRequest:
 def test_route_5_mints_the_whole_the_part_s_scope_derives(
     monkeypatch: pytest.MonkeyPatch, name: str
 ):
-    """The stored part's whole is the whole its scope derives from the part's base and
-    entries: the same identity, so the same id once each is imported, the same kind and
-    options, or the same refusal."""
     case = _WHOLE_CASES[name](monkeypatch)
     part, expected = _scoped(case)
 
@@ -361,7 +333,8 @@ def test_a_whole_that_moves_the_streams_names_them_as_the_request_does():
 
 def test_the_provider_role_is_no_axis_of_a_whole():
     """Every donor is `donor` and every stream is `flow_scope`, so `provider`, which would name
-    either, is refused."""
+    either, is refused.
+    """
     assert checked_whole({"axis": "flow_scope"}).axis == "provider"
     for axis in ("provider", ["donor"]):
         with pytest.raises(ProblemError) as raised:
@@ -390,11 +363,9 @@ def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.M
 def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elects_its_year(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An options edit switching a stored `latest` part onto the inclusive composite compiles
-    to the one year its tables both cover, since the mint refuses a composite's `latest`.
-    A stored `latest` composite compiled with its held entries alone, as a describe or an
-    edit naming no option compiles it, is itself and elects no year, and so is one whose
-    axes hold no option."""
+    """The mint refuses a composite's `latest`, so switching onto the inclusive composite compiles
+    to the one year both tables cover. A describe or an edit naming no option keeps `latest`.
+    """
     case = _crs(axis="provider", latest=True)(monkeypatch)
     part, _ = _scoped(case)
     base = part.compiled.identity
@@ -428,7 +399,6 @@ def _known(stored: StoredDefinition | None, version: str = "spec1") -> KnownDefi
 
 
 def _unread_spec1() -> StoredDefinition:
-    """A version 1 definition this process's identity model cannot read."""
     return StoredDefinition(
         spec_id=_BASE_ID,
         schema_version=1,
@@ -439,8 +409,6 @@ def _unread_spec1() -> StoredDefinition:
 
 
 def _public_form_v2() -> StoredDefinition:
-    """A version 2 base kept in its public form, a null provenance facet that the engine
-    projection cannot hold, which the describe entry cannot state."""
     return StoredDefinition(
         spec_id=_BASE_ID,
         schema_version=1,
@@ -458,9 +426,6 @@ def _public_form_v2() -> StoredDefinition:
 
 
 def test_a_base_in_its_public_form_is_refused_as_unreadable():
-    """A version 2 base kept in its public form names no inputs, so the options and whole
-    edits refuse it as a base this process does not read (`unreadable_base`), with the problem
-    route 5's set and clear give an unread base."""
     with pytest.raises(ProblemError) as refused:
         stored_base(_known(_public_form_v2(), "2"))
 
@@ -522,9 +487,6 @@ def test_the_options_of_a_version_1_base_ignore_an_open_slot_its_dataset_fixes(
 
 
 def test_options_the_base_identity_cannot_take_are_refused_as_unavailable():
-    """A compile whose option edits raise `ScopeTableError` (`scope.edits.apply_binding`)
-    refuses the options as unavailable, with no 500."""
-
     class Unapplied:
         def compile(self, entries):
             raise ScopeTableError("the identity's source binds a set")
@@ -562,10 +524,6 @@ def test_options_the_base_identity_cannot_take_are_refused_as_unavailable():
 def test_a_stored_scope_the_base_identity_cannot_take_is_refused_as_unavailable(
     monkeypatch: pytest.MonkeyPatch, module, form
 ):
-    """A `ScopeTableError` raised while reading the base's stored scope, where its identity
-    cannot take an option a record of it holds, answers every form that reads the scope
-    with `422 requested_option_unavailable`, cause `option_not_applicable`, and no 500."""
-
     def unread(*_args, **_kwargs):
         raise ScopeTableError("the identity's source binds a set")
 
@@ -590,9 +548,6 @@ def test_a_stored_scope_the_base_identity_cannot_take_is_refused_as_unavailable(
 def test_a_whole_the_base_identity_cannot_take_is_refused_as_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """`whole_definition` answers a `ScopeTableError` of the whole's compile as an
-    unavailable whole at `/whole`, with no 500."""
-
     def unapplied(*_args, **_kwargs):
         raise ScopeTableError("the identity's source binds a set")
 
@@ -616,8 +571,6 @@ def test_a_whole_the_base_identity_cannot_take_is_refused_as_unavailable(
 def test_a_result_the_identity_rules_do_not_read_is_a_placement_error(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """`public_v2` answers an identity error of the public form as `422 placement_error`."""
-
     def unread(*_args, **_kwargs):
         raise IdentityError("schema_violation", "unreadable")
 

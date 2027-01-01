@@ -1,8 +1,6 @@
 """HTTP client for the mixer's SDMX endpoints.
 
-OR-lists use commas. Containment filters expand to `containedInPlace+` and
-`typeOf` selectors. Values containing `+` or `,` are rejected because the
-mixer treats them as filter syntax.
+Values containing `+` or `,` are rejected, since the mixer reads them as filter syntax.
 """
 
 from __future__ import annotations
@@ -87,38 +85,27 @@ _ACCEPT_AVAILABILITY_JSON = "application/vnd.sdmx.structure+json;version=2.0.0"
 
 _TOKEN_HEADER = "x-graph-token"
 
-# Keep this literal to avoid importing Search. WAF-fronted deployments can
-# challenge it. Callers can override it with the `user_agent` argument.
+# Kept literal to avoid importing Search. WAF-fronted deployments can challenge it.
 _DEFAULT_USER_AGENT = "dfo-apis (+https://github.com/DevelopmentFinanceObservatory/apis)"
 
-# A purpose-open CRS read has 354 chunks at a 0.31 s median, or 108 s sequential.
-# Eight workers fit the 45 s deadline and httpx's default pool. Head-of-line
-# waits make actual time exceed 108/8. Override with `chunk_concurrency`.
+# Fits large chunked reads within their deadline and httpx's default pool.
 _DEFAULT_CHUNK_CONCURRENCY = 8
 
-# Per-instance GET cap, shared by all methods and concurrent calls. A shared
-# semaphore can coordinate several clients. Each instance has a separate one by default.
+# Per-instance GET cap, shared by all methods and concurrent calls.
 _DEFAULT_TOTAL_CONCURRENCY = 8
 
 
-# `httpx.Request.extensions` keys: the tally a request counted on, and when it was sent.
 _TALLIED: Final = "dfo_sdmx_tallied"
 _SENT_AT: Final = "dfo_sdmx_sent_at"
 
 
 def _count_request(request: httpx.Request) -> None:
-    """Count each request this client sends, retries and hedge duplicates included, on the
-    calling door's timings as `sdmx_requests` and on the bound request tally
-    (`request_tally`), and note when it was sent for `_time_response`. The `sdmx_hedges` count
-    is the duplicates' share."""
     count("sdmx_requests")
     request.extensions[_TALLIED] = note_sent()
     request.extensions[_SENT_AT] = perf_counter()
 
 
 def _time_response(response: httpx.Response) -> None:
-    """Add the milliseconds from sending the request to its response headers to the tally
-    `_count_request` counted it on."""
     extensions = response.request.extensions
     if (tallied := extensions.get(_TALLIED)) is not None:
         tallied.answered((perf_counter() - extensions[_SENT_AT]) * 1000)
@@ -130,7 +117,7 @@ def _continue_trace(request: httpx.Request) -> None:
 
 @dataclass(frozen=True, slots=True)
 class _BufferedChunk:
-    """One fully read `/data` chunk, before its roles join the result's union."""
+    """One fully read `/data` chunk."""
 
     roles: tuple[str, ...]
     rows: tuple[SdmxObservation, ...]
@@ -138,32 +125,12 @@ class _BufferedChunk:
 
 
 class SdmxClient:
-    """Sync client for the mixer's `/data` and `/availability` endpoints on `DC/DF_OBS/1.0.0`.
+    """Sync client for the mixer's `/data` and `/availability` endpoints.
 
-    Each instance owns one `httpx.Client`. `base_url` is the API root and
-    `transport` can supply an `httpx.MockTransport` for tests. Query strings
-    over `url_budget_bytes` are split and merged. `chunk_concurrency` limits
-    concurrent chunks in `data()` and `availability()`. Single-chunk calls
-    skip the pool. Streaming methods read chunks sequentially so callers can
-    stop early.
-
-    `total_concurrency` limits all GETs from this instance. Pass a shared
-    `threading.BoundedSemaphore` to coordinate several instances. An integer
-    creates a per-instance limit. Defaults are defined by the module constants.
-
-    A request to a `*.run.app` host includes a Cloud Run ID token
-    (`dfo_data_tools.platform.cloud_run_auth`).
-
-    With `hedge_after`, a `/data` request that has no response headers after that many seconds
-    is sent once more (`DATA_HEDGE_AFTER_SECONDS` is the mint's value). The first 2xx SDMX-CSV
-    response, or the first client error other than 401, 403, 408 and 429, decides the race.
-    Once the duplicate is in flight, any other outcome (401, 403, 408, 429, 5xx, a transport
-    error, or 2xx with another content type) waits for the other send. A request that fails
-    before the duplicate is sent, or with none sent, ends the read. Every wait ends when its
-    read's deadline passes or the read is stopped.
-
-    `HedgedSender` sends the duplicate and bounds the extra load. `/availability` requests
-    are sent once.
+    Query strings over `url_budget_bytes` are split and merged. With `hedge_after`, a `/data`
+    request with no response headers by then is sent once more: the first success or non-retryable
+    client error decides the race, and other failures wait for the other send. `/availability`
+    requests are sent once.
     """
 
     def __init__(
@@ -210,15 +177,12 @@ class SdmxClient:
 
     @property
     def url_budget_bytes(self) -> int:
-        """This instance's query-string byte limit. Construct a new client to change it."""
         return self._url_budget_bytes
 
     def source_key(self) -> str:
-        """The API root this client reads, which identifies its backend."""
         return str(self._client.base_url)
 
     def close(self) -> None:
-        """Reject new work and close once active requests have settled."""
         self._requests.close()
 
     def __enter__(self) -> Self:
@@ -240,34 +204,13 @@ class SdmxClient:
     ) -> SdmxDataResult:
         """Fetch observations for `variables` filtered by entity roles.
 
-        `entities` maps roles to OR-lists of dcids or `ContainedIn` filters.
-        Without `time_period`, the full matched indicator is returned. Explicit
-        periods form an OR-list. `"LATEST"` returns one latest row per
-        variable/entity/facet indicator. A USA `Count_Person` query returned 16
-        latest rows from its 496-row full indicator. This deployment ignores
-        standard SDMX time parameters, so `time_period` is its only time filter.
+        `time_period` is the only time filter, since the deployment ignores standard SDMX time
+        parameters. `"LATEST"` is one row per variable, entity and facet series. The mixer has no
+        row cap, so `max_rows` and `max_bytes` default to none. `deadline` is a `time.monotonic()`
+        value for the whole read.
 
-        Query strings over `url_budget_bytes` split into chunks. One chunk
-        makes one request through `stream_data`. Multiple chunks use a bounded
-        pool and merge rows and role columns in plan order, issuing exactly
-        one request per chunk. `chunk_concurrency` bounds active chunks.
-
-        `max_rows` and `max_bytes` default to uncapped. The mixer has no
-        server-side `/data` cap. Chunked reads cap each response body and
-        check cumulative totals as chunks land. A cap raises
-        `SdmxCapExceededError` and aborts sibling requests. Concurrent worker
-        byte-cap errors report a lower bound for total
-        bytes consumed. `deadline` is an absolute `time.monotonic()` value
-        for the full read.
-
-        Raises `SdmxQueryError` before HTTP for empty `variables` or `entities`,
-        duplicate variables, reserved filter characters, a non-`LATEST` bare
-        `time_period` string, an empty period list, or `LATEST` in a list.
-        A variable that exceeds the URL budget also raises this error.
-        Non-2xx responses raise a typed `SdmxHttpError`, transport failures
-        raise `SdmxTransportError`, and malformed 2xx responses raise
-        `SdmxResponseError` with the upstream HTTP status. A non-2xx body
-        over `max_bytes` raises `SdmxCapExceededError` before HTTP mapping.
+        Raises `SdmxQueryError` before HTTP, then `SdmxHttpError`, `SdmxTransportError`,
+        `SdmxResponseError` or `SdmxCapExceededError`.
         """
         self._requests.begin()
         try:
@@ -313,25 +256,11 @@ class SdmxClient:
         max_bytes: int | None,
         deadline: float | None,
     ) -> SdmxDataResult:
-        """Fetch and merge multiple chunks in plan order on a bounded thread pool.
+        """Fetch chunks on a bounded pool and merge them in plan order.
 
-        The driving loop checks each landed chunk's byte and row totals in
-        plan order, independent of `chunk_concurrency`. Each response is
-        capped at `max_bytes`. Cumulative bytes are checked before rows, as
-        in the sequential reader. Rows are checked against the remaining
-        `max_rows`. These incremental checks limit over-read to at most
-        `chunk_concurrency - 1` in-flight chunks. A worker byte-cap error is
-        rescaled to the cumulative total, a lower bound under concurrency.
-
-        The loop acquires each total-concurrency slot before submission and
-        transfers it to a future lease released when that worker settles.
-        Slot waits wake when a sibling completes. A future failure aborts all
-        armed responses immediately. The coordinator reports the earliest
-        genuine failure in plan order. Open body reads are interrupted, while
-        workers stalled in transport setup drain in the background with their
-        leases active. The abort path cancels queued futures and returns without
-        waiting for those workers. One shared guard enforces the whole-read
-        deadline and sibling cancellation, including when no deadline is set.
+        Totals are checked as chunks land, which bounds over-read to `chunk_concurrency - 1` chunks.
+        Each total-concurrency slot is acquired before submission and kept until its worker settles.
+        An abort does not join workers stalled before response headers.
         """
         guard = DeadlineGuard(bounded_deadline(deadline))
         max_workers = max(1, min(self._chunk_concurrency, len(chunks)))
@@ -390,8 +319,7 @@ class SdmxClient:
         try:
             controller.run(chunks, fetch=fetch, land=land)
         except BaseException:
-            # Abort open responses and cancel queued futures without joining workers
-            # stalled before headers. Those workers retain their leases until they settle.
+            # Workers stalled before headers keep their leases until they settle.
             controller.finish(aborted=True)
             raise
         controller.finish(aborted=False)
@@ -408,14 +336,7 @@ class SdmxClient:
         max_bytes: int | None,
         slot: TotalSlotLease,
     ) -> _BufferedChunk:
-        """Read one chunk fully on a worker and return its rows and byte count.
-
-        `max_bytes` caps this response. Cumulative bytes and all row counts
-        are checked by the coordinator as chunks land. The shared guard
-        enforces the deadline and aborts sibling responses. The coordinator
-        has this worker's total-concurrency slot (`slot`) until its future settles.
-        Raises `TimeoutError` when the deadline expires mid-read.
-        """
+        """Read one chunk fully on a worker. `max_bytes` caps this response alone."""
         with self._open_chunk_rows(
             variables=chunk,
             entities=entities,
@@ -446,32 +367,9 @@ class SdmxClient:
     ) -> Generator[tuple[tuple[str, ...], Iterator[SdmxObservation]]]:
         """Yield `(roles, rows)` with roles resolved eagerly and rows parsed lazily.
 
-        Callers may stop `rows` early. The open response closes when the
-        context exits. For one chunk, the header is resolved in one request.
-        Multiple chunks are read sequentially, with one response open at a
-        time, and merged in request order. The method pre-scans every header
-        to return the full role union before yielding rows. This doubles
-        chunked request count to avoid with all connections open. Supplying
-        `roles` skips the pre-scan and requires each chunk's header to match
-        that role set, in the caller's order. Mismatches raise
-        `SdmxResponseError` with the chunk's variables and differing roles.
-        Pre-scanning avoids keeping every response open, which could exhaust
-        httpx's connection pool and deadlock a large read.
-
-        `entities`, `facet_ids`, and `time_period` follow `data()`. Row and
-        decoded-byte caps apply across the full read, including pre-scan bytes.
-        Byte caps can trip on the header before rows are yielded. Row caps are
-        checked as rows are pulled. Caps raise `SdmxCapExceededError`, and a
-        non-2xx body over `max_bytes` raises it before HTTP error mapping.
-        `deadline` is an absolute monotonic bound covering requests and the
-        pre-scan. Expiry aborts the open response.
-
-        Raises `SdmxQueryError` before HTTP for empty or duplicate variables,
-        empty entities, reserved filter characters, invalid time filters, or
-        a variable that exceeds the URL budget. Non-2xx responses raise typed
-        `SdmxHttpError` subclasses. Transport failures raise
-        `SdmxTransportError`. Malformed 2xx responses raise
-        `SdmxResponseError` with the upstream status.
+        Chunks are read one response at a time, so a large read cannot exhaust the connection pool.
+        Unless `roles` is given, every chunk's header is read first, which doubles the requests. Row
+        and byte caps apply across the whole read. Raises as `data()` does.
         """
         if not _operation_active:
             self._requests.begin()
@@ -532,7 +430,6 @@ class SdmxClient:
                         guard.check()
                     yield known_roles, rows if guard is None else rows_before_deadline(rows, guard)
                 finally:
-                    # Close the child generator on early exit to release its open response.
                     rows.close()
         finally:
             if guard is not None:
@@ -553,18 +450,9 @@ class SdmxClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
-        """Yield `(roles, batches)` with eager roles and lazy `RecordBatch` output.
+        """`stream_data()` yielding `RecordBatch` output.
 
-        Shares `stream_data()`'s request planning, chunk order, parameters,
-        deadline, and errors. Batches use `observation_schema(roles)`. With
-        inferred roles, missing columns in a chunk become null. Supplied
-        roles are checked against each header and allow reordering without
-        null fills.
-
-        `max_rows` is checked per batch, so `observed` can exceed the cap by
-        up to one batch. PyArrow's pinned block size bounds read-ahead. If
-        byte and row caps trip within that window, `max_bytes` fires first.
-        The row-based `stream_data()` checks rows before requesting more bytes.
+        `max_rows` is checked per batch, so `observed` can exceed the cap by up to one batch.
         """
         self._requests.begin()
         caller_roles = None if roles is None else tuple(roles)
@@ -632,7 +520,6 @@ class SdmxClient:
                         batches if guard is None else batches_before_deadline(batches, guard),
                     )
                 finally:
-                    # Close the child generator on early exit to release its open response.
                     batches.close()
         finally:
             if guard is not None:
@@ -653,18 +540,7 @@ class SdmxClient:
         slot: TotalSlotLease | None = None,
         expected_roles: tuple[str, ...] | None = None,
     ) -> Generator[tuple[tuple[str, ...], Iterator[SdmxObservation], CappedByteReader]]:
-        """Open one `/data` chunk and resolve its header before returning `(roles, rows, reader)`.
-
-        Header errors include the response status. `reader.bytes_read` lets
-        merge callers count cumulative bytes after draining rows. Caps apply
-        to this chunk. Merge callers pass the remaining budget, while buffered
-        workers cap each body at the caller's full `max_bytes`.
-
-        `slot` is the coordinator's lease on the concurrency slot for this GET.
-        With `expected_roles`, the header must match the supplied role set. A
-        mismatch raises `SdmxResponseError` naming the variables and roles.
-        Otherwise the header is unchecked against an expected set.
-        """
+        """Open one `/data` chunk and resolve its header before yielding `(roles, rows, reader)`."""
         with self._open_data_response(
             variables=variables,
             entities=entities,
@@ -684,8 +560,7 @@ class SdmxClient:
                 check_expected_roles(
                     roles, expected_roles, variables=variables, upstream_status=response.status_code
                 )
-            # Keep the yield outside parse-error handling so row-consumption
-            # errors retain their type.
+            # Keep the yield outside parse-error handling so row-consumption errors keep their type.
             yield roles, rows, reader
 
     @contextmanager
@@ -701,8 +576,6 @@ class SdmxClient:
         guard: DeadlineGuard | None,
         expected_roles: tuple[str, ...] | None = None,
     ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch], CappedByteReader]]:
-        """`_open_chunk_rows`'s batch-oriented counterpart. See its
-        docstring, including `expected_roles`."""
         with self._open_data_response(
             variables=variables,
             entities=entities,
@@ -721,7 +594,8 @@ class SdmxClient:
                 check_expected_roles(
                     roles, expected_roles, variables=variables, upstream_status=response.status_code
                 )
-            # Keep the yield outside parse-error handling as in `_open_chunk_rows`.
+            # Keep the yield outside parse-error handling so batch-consumption errors keep their
+            # type.
             yield roles, batches, reader
 
     def _resolve_chunk_roles(
@@ -734,12 +608,7 @@ class SdmxClient:
         max_bytes: int | None,
         guard: DeadlineGuard | None,
     ) -> tuple[tuple[str, ...], int]:
-        """Read each chunk's header to compute the role union before yielding rows.
-
-        Returns the roles in first-seen order and header bytes consumed.
-        Merge readers include those bytes in the total cap and give each
-        pre-scan request only the remaining byte budget.
-        """
+        """Read each chunk's header for the role union, with the bytes that took."""
         seen: set[str] = set()
         union: list[str] = []
         bytes_so_far = 0
@@ -784,13 +653,7 @@ class SdmxClient:
         initial_bytes_read: int = 0,
         expected_roles: tuple[str, ...] | None = None,
     ) -> Generator[SdmxObservation, None, None]:
-        """Stream chunks in request order with cumulative caps, one response at a time.
-
-        `roles` is the resolved union or the caller's supplied tuple.
-        Rows omit role keys absent from their chunk. Supplied roles are
-        checked against each chunk's header. `initial_bytes_read` includes
-        pre-scan bytes into the total byte cap.
-        """
+        """Stream chunks in request order with cumulative caps, one response at a time."""
         rows_so_far = 0
         bytes_so_far = initial_bytes_read
         for chunk in chunks:
@@ -837,12 +700,7 @@ class SdmxClient:
         initial_bytes_read: int = 0,
         expected_roles: tuple[str, ...] | None = None,
     ) -> Generator[pa.RecordBatch, None, None]:
-        """Stream chunk batches in request order with cumulative caps and fixed columns.
-
-        Chunks missing union roles receive null columns. Differing role order
-        is reprojected by name. Supplied roles are checked as a set. Header
-        pre-scan bytes seed the cumulative byte count.
-        """
+        """Stream chunk batches in request order, with null columns for roles a chunk lacks."""
         rows_so_far = 0
         bytes_so_far = initial_bytes_read
         for chunk in chunks:
@@ -888,16 +746,10 @@ class SdmxClient:
         guard: DeadlineGuard | None,
         slot: TotalSlotLease | None = None,
     ) -> Generator[httpx.Response]:
-        """Build and open one `/data` request, map errors, and check its content type.
+        """Open one `/data` request, map errors and check its content type.
 
-        Callers validate variables and entities first. The caller owns a
-        shared guard across chunks. `max_bytes` caps successful and error
-        bodies. The caller reads successful bodies and applies row caps.
-
-        By default this method acquires the GET slot and releases it on exit. `slot`
-        is a coordinator's lease, released when its worker settles. A hedged send has the
-        slot too, until it settles (`HedgedSender.send`). Guarded slot waits and requests use the
-        remaining deadline.
+        `max_bytes` caps error bodies too. `slot` is a coordinator's lease; without one the slot is
+        acquired here.
         """
         params = {"c[variableMeasured]": or_list("variableMeasured", variables)}
         params.update(entity_params(entities))
@@ -949,9 +801,6 @@ class SdmxClient:
         slot: TotalSlotLease,
         attempt: ReadAttempt | None = None,
     ) -> Generator[httpx.Response]:
-        """Send one `/data` GET, hedged when the client has `hedge_after`, and close its
-        response on exit. `slot` is the read's lease on its total-concurrency slot."""
-
         sent = threading.Event()
 
         def send(timeout: float) -> httpx.Response:
@@ -992,29 +841,11 @@ class SdmxClient:
     ) -> SdmxAvailabilityResult:
         """Fetch member values for one component and a set of variables.
 
-        `component` is a filterable SDMX component id. The `all` wildcard and
-        non-filterable `TIME_PERIOD` are unsupported. Optional `filters` use
-        role/value lists or `ContainedIn`. Omit them for an unfiltered read.
-        Supply `variableMeasured` through the `variables` parameter. A period
-        string is exact. A sequence is a deduplicated
-        first-seen OR-list. `LATEST`, empty values, and range operators are
-        rejected before HTTP.
+        The `all` wildcard, `TIME_PERIOD` as component, `LATEST` and range operators are rejected. A
+        chunked result has `raw={}`. `read_seconds` counts from when the first GET has a slot.
 
-        Query strings over `url_budget_bytes` split across concurrent chunks.
-        Components are unioned in chunk-plan order with duplicate values
-        removed. A multi-chunk result has `raw={}`. `max_values` caps the
-        requested component's union. `max_bytes` caps each body and the
-        cumulative bytes. Caps raise `SdmxCapExceededError`. `deadline` is an
-        absolute monotonic bound over the full read. `read_seconds` also bounds
-        it, counted from when its first GET has a slot, so a wait for a slot
-        does not count. Either expiry raises `TimeoutError`.
-
-        Raises `SdmxQueryError` for empty or duplicate variables, invalid
-        component/filter keys, reserved filter characters, or an oversized
-        variable. Unsupported time filters raise `SdmxUnsupportedFilterError`.
-        Non-2xx responses raise typed `SdmxHttpError` subclasses, transport
-        failures raise `SdmxTransportError`, and malformed 2xx bodies raise
-        `SdmxResponseError` with the upstream status.
+        Raises `SdmxQueryError`, `SdmxUnsupportedFilterError`, `SdmxHttpError`,
+        `SdmxTransportError`, `SdmxResponseError`, `SdmxCapExceededError` or `TimeoutError`.
         """
         if not variables:
             raise SdmxQueryError("availability() requires at least one variable")
@@ -1085,7 +916,6 @@ class SdmxClient:
         deadline: float | None = None,
         read_seconds: float | None = None,
     ) -> list[str]:
-        """`availability`'s values for `component` alone, in its order."""
         result = self.availability(
             variables=variables,
             component=component,
@@ -1108,17 +938,7 @@ class SdmxClient:
         guard: DeadlineGuard | None,
         slot: TotalSlotLease | None = None,
     ) -> tuple[Mapping[str, tuple[str, ...]], dict, int]:
-        """Fetch, cap, and parse one `/availability` chunk.
-
-        Returns its component map, raw body, and decoded bytes read. Each
-        chunk is capped at the caller's `max_bytes`. The coordinator checks
-        cumulative bytes and value unions as chunks land. This method reads
-        the full body before returning.
-
-        By default it acquires the GET slot itself. With `slot`, the
-        coordinator's lease has the slot until the worker settles. A guard
-        bounds slot acquisition and the request deadline.
-        """
+        """Fetch, cap and parse one `/availability` chunk."""
         params = {"c[variableMeasured]": or_list("variableMeasured", variables)}
         if filters:
             params.update(entity_params(filters))
@@ -1186,23 +1006,10 @@ class SdmxClient:
         max_bytes: int | None,
         guard: DeadlineGuard | None,
     ) -> SdmxAvailabilityResult:
-        """Fetch multiple chunks concurrently and union component values in plan order.
+        """Fetch chunks concurrently and union component values in plan order.
 
-        `max_values` applies to the deduplicated union for `component`.
-        `max_bytes` caps each response and the cumulative read. Incremental
-        checks limit over-read to `chunk_concurrency - 1` chunks. A worker's
-        byte-cap error reports a lower bound under concurrency. The result's
-        `raw` is `{}` because a chunked read has no single response body. Keep
-        `url_budget_bytes` small relative to `max_bytes` for a tighter byte bound.
-
-        The coordinator acquires each GET slot before submission and assigns
-        it to a future lease. Completed siblings wake slot waits. Any genuine
-        failure aborts the read immediately. The reported failure is the
-        earliest in plan order. Armed responses close, while workers stalled
-        in transport setup drain in the background with their leases active.
-        The abort path cancels queued futures without waiting for those
-        workers. A shared guard enforces the whole-read deadline and sibling
-        cancellation, including when no deadline is set.
+        `max_values` applies to the deduplicated union. Failure and slot handling follow the `data`
+        read: abort at once and do not join workers stalled before headers.
         """
         if guard is None:
             guard = DeadlineGuard(None)
@@ -1228,9 +1035,7 @@ class SdmxClient:
 
         def land(landed: tuple[Mapping[str, tuple[str, ...]], dict, int], bytes_so_far: int) -> int:
             chunk_components, _raw, bytes_read = landed
-            # Checked per landed chunk, in the order bytes then values,
-            # before merging (see the docstring above): the incremental
-            # check bounds the overread to `chunk_concurrency - 1`.
+            # Checked per landed chunk before merging, which bounds the over-read.
             bytes_so_far += bytes_read
             if max_bytes is not None and bytes_so_far > max_bytes:
                 raise SdmxCapExceededError(
@@ -1262,8 +1067,7 @@ class SdmxClient:
         try:
             controller.run(chunks, fetch=fetch, land=land)
         except BaseException:
-            # Abort open responses and cancel queued futures without joining workers
-            # stalled before headers. Those workers retain their leases until they settle.
+            # Workers stalled before headers keep their leases until they settle.
             controller.finish(aborted=True)
             raise
         controller.finish(aborted=False)

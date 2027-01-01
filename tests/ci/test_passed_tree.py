@@ -1,10 +1,4 @@
-"""Check that ci.yml skips its suite only for a tree with a verified record of passing.
-
-`passed_tree.py` is loaded from `.github/scripts` and runs here against a throwaway Git
-repository, with tokens signed by a test key standing in for GitHub's and its `gh` and
-HTTP reads replaced. The workflow's wiring is read from the YAML, and the `test` job's
-shell step runs under bash.
-"""
+"""Check that ci.yml skips its suite only for a tree with a verified record of passing."""
 
 import base64
 import importlib.util
@@ -29,8 +23,6 @@ _WORKFLOW = yaml.safe_load((_ROOT / ".github" / "workflows" / "ci.yml").read_tex
 _JOBS = _WORKFLOW["jobs"]
 _LOOKUP = "passed-tree"
 _RECORD = "record-passed-tree"
-# The jobs a record vouches for: every job but the lookup, the record itself, and the
-# `ci` fan-in, which only reads the others' results (tests/ci/test_ci_workflow.py).
 _SUITE = sorted(set(_JOBS) - {_LOOKUP, _RECORD, "ci"})
 _REPO = "DevelopmentFinanceObservatory/apis"
 _REPO_ID = "1401633649"
@@ -70,7 +62,6 @@ def _token(claims: dict, *, key: rsa.RSAPrivateKey = _KEY, alg: str = "RS256", k
 
 
 def _mispadded(token: str) -> str:
-    """Re-sign `token` with one padding byte changed and its digest left whole."""
     signed, _, signature = token.rpartition(".")
     private = _KEY.private_numbers()
     public = private.public_numbers
@@ -100,8 +91,6 @@ def _claims(sha: str, **overrides: object) -> dict:
 
 
 class _Commit:
-    """A commit in a throwaway repository: its id, its tree and its raw object."""
-
     def __init__(self, repo: Path, content: str, message: str = "change") -> None:
         (repo / "app.py").write_text(content)
         self._git(repo, "add", "-A")
@@ -187,7 +176,6 @@ def test_a_token_from_anything_but_this_repositorys_ci_is_refused(
     "message", ["change", "tree {tree}\n\ntree {tree}"], ids=["plain", "message names this tree"]
 )
 def test_a_run_on_another_tree_cannot_vouch_for_this_one(repo: Path, message: str):
-    """A workflow elsewhere uploads its own valid token and commit under this tree's name."""
     wanted = _Commit(repo, "1")
     elsewhere = _Commit(repo, "2", message.format(tree=wanted.tree))
 
@@ -228,8 +216,6 @@ def test_only_a_token_a_published_key_signed_is_read(repo: Path, forge, refusal:
 
 
 class _GitHub:
-    """Stands in for the token service, the key set and `gh api`."""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, repo: Path) -> None:
         self.artifacts: list[dict] = []
         self.archives: dict[int, bytes] = {}
@@ -259,7 +245,6 @@ class _GitHub:
             if "keys" in self.fail:
                 raise OSError("key set unreachable")
             return _jwks()
-        # The token service mints for the audience the request names.
         audience = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["audience"]
         return {"value": _token(_claims(self.sha, aud=audience[0], **self.event))}
 
@@ -275,7 +260,6 @@ class _GitHub:
         ).encode()
 
     def record(self, tmp_path: Path, commit: _Commit, *, expired: bool = False) -> None:
-        """Run `record` for `commit` and publish what it wrote as an artifact."""
         self.sha = commit.sha
         directory = tmp_path / f"record-{len(self.artifacts)}"
         assert passed_tree.main(["record", str(directory)]) == 0
@@ -391,7 +375,7 @@ def test_a_record_another_tree_uploaded_under_this_trees_name_runs_the_suite(
 
 
 def _encrypted(archive: bytes) -> bytes:
-    """Flag every member as encrypted, which `zipfile` raises RuntimeError on reading."""
+    """`zipfile` raises RuntimeError on reading an encrypted member."""
     marked = bytearray(archive)
     at = marked.find(b"PK\x01\x02")
     while at != -1:
@@ -403,7 +387,6 @@ def _encrypted(archive: bytes) -> bytes:
 def test_lookup_reads_past_the_records_it_cannot_use(
     github: _GitHub, tmp_path: Path, repo: Path, capsys
 ):
-    """A refused record and an unreadable one sit ahead of the genuine one."""
     elsewhere = _Commit(repo, "1")
     github.record(tmp_path, elsewhere)
     wanted = _Commit(repo, "2")
@@ -475,8 +458,9 @@ def test_durations_come_from_the_newest_run_of_this_repository(github: _GitHub, 
 
 
 def test_no_recorded_duration_can_leave_a_shard_empty(github: _GitHub, repo: Path):
-    """Weightless tests would all go to one shard, and files of another branch or without
-    tests would take shards that then hold nothing."""
+    """Weightless tests would all go to one shard, and files of another branch or without tests
+    would take shards that then run nothing.
+    """
     (repo / "test_a.py").touch()
     (repo / "README.md").touch()
     recorded = json.dumps(
@@ -548,8 +532,9 @@ def test_the_record_job_uploads_what_the_script_wrote_under_the_name_it_chose():
 
 
 def test_only_the_record_job_can_request_a_token():
-    """A token names a workflow and a commit and no job, so it means "the suite passed"
-    only while the job that follows the suite is the one job that can mint it."""
+    """A token names a workflow and a commit and no job, so only the job that follows the suite may
+    mint it.
+    """
     assert "id-token" not in _WORKFLOW["permissions"]
     assert [name for name, job in _JOBS.items() if "id-token" in job.get("permissions", {})] == [
         _RECORD
@@ -564,13 +549,10 @@ def test_neither_the_lookup_nor_the_record_can_fail_a_run():
 
 
 def _clauses(condition: str) -> set[str]:
-    """Split a job's ``if`` into its top-level ``&&`` clauses."""
     return {clause.strip() for clause in condition.split("&&")}
 
 
 def test_only_a_record_skips_a_suite_job():
-    """A suite job's `if` adds the lookup's `passed` output to the lookup's own guards and
-    nothing else, and `!cancelled()` runs it whatever result a failed lookup reports."""
     guards = _clauses(_JOBS[_LOOKUP]["if"])
     for name in _SUITE:
         job = _JOBS[name]
@@ -588,8 +570,6 @@ def test_only_a_record_skips_a_suite_job():
 
 
 def test_the_record_names_the_success_of_every_suite_job():
-    """A job that skipped tested nothing, so the record job's `if` reads each result. A
-    re-run and a run on another base record nothing."""
     record = _JOBS[_RECORD]
     clauses = _clauses(record["if"])
 
@@ -602,7 +582,6 @@ def test_the_record_names_the_success_of_every_suite_job():
     }
 
 
-# The variable `test` reads each job's result from, with the job.
 _GATED = {
     "SHARDS": "test-shard",
     "EXTRAS": "test-extras",
@@ -653,8 +632,7 @@ def test_the_test_check_passes_on_passing_jobs_or_a_record(
 
 
 def test_every_run_whose_suites_passed_saves_its_durations_and_none_fails_on_them():
-    """A run that passes on a record has no durations, so pull request runs save theirs too.
-    The durations only balance later runs."""
+    """A run that passes on a record has no durations, so pull request runs save theirs too."""
     (upload,) = [s for s in _JOBS["test-shard"]["steps"] if "upload-artifact@" in s.get("uses", "")]
     download, merge, save = (s for s in _JOBS["test"]["steps"][1:] if "durations" in s["name"])
 
@@ -667,7 +645,6 @@ def test_every_run_whose_suites_passed_saves_its_durations_and_none_fails_on_the
 
 
 def test_registry_is_rechecked_when_a_record_skips_the_shards():
-    """Each event has a baseline even if the tree has already passed."""
     steps = _JOBS["test"]["steps"]
     checks = [step for step in steps if "--registry-only" in step.get("run", "")]
     assert len(checks) == 1

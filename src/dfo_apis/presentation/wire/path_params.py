@@ -1,9 +1,7 @@
-"""These checks reject malformed path IDs before store or GCS lookups. They enforce
-character and length limits, so well-formed test IDs reach the store even when their shape
-differs from minted IDs.
+"""Reject malformed path ids before store or GCS lookups.
 
-`ops_` spec IDs and `ocv_` content versions pass through. `FrameStore.load` classifies
-unsupported pairs.
+Only characters and length are checked, so well-formed ids of another shape reach the store. `ops_`
+and `ocv_` ids pass, and `FrameStore.load` classifies unsupported pairs.
 """
 
 from __future__ import annotations
@@ -26,7 +24,7 @@ _COMPONENT_ID = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
 
 
 class PathParamInvalid(Exception):
-    """A path ID fails format validation and maps to non-retryable `request_invalid` (400)."""
+    """Maps to non-retryable `request_invalid` (400)."""
 
     def __init__(self, *, name: str, value: str) -> None:
         self.name = name

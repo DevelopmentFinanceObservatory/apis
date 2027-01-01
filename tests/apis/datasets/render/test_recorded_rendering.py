@@ -1,6 +1,3 @@
-"""`dfo_apis.datasets.render.recorded_rendering` reads the options that minted a version from the renderings
-of the files linked under it, and the stored frames that serve a version."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -120,9 +117,6 @@ def _minting_record(minting: MintingOptions) -> dict[str, object]:
 
 
 def test_a_card_record_keeps_the_link_order_and_adds_only_plain():
-    """A raw version linking a plain file, a groupby file and a cut file records its mintings in
-    the order the files were linked, `minting` as the first by `ordered_mintings`, and the
-    other keys a card revision recorded before `plain` existed, plus `plain`."""
     rendering = rendering_of(
         spec_id="spec_a",
         version=_version(),
@@ -207,18 +201,13 @@ def test_a_card_record_reads_back_as_the_rendering_it_records(rendering: StoredR
 def test_a_card_record_is_ambiguous_only_when_the_plain_rendering_is_one_of_several(
     rendering: StoredRendering, ambiguous: bool, minting: MintingOptions
 ):
-    """A reader that predates `plain` reads `ambiguous` as the plain rendering being one of
-    several and otherwise refreshes the record as its `minting`, the first by
-    `ordered_mintings`."""
     record = rendering.to_record()
 
     assert (record["ambiguous"], record["minting"]) == (ambiguous, _minting_record(minting))
 
 
 def test_a_card_record_of_mintings_linked_out_of_order_names_the_one_it_refreshes_as():
-    """A derived version linking the summed cut before the groupby records `minting` as the
-    groupby, the minting this build refreshes it as, so a reader that predates `plain` refreshes
-    it as the same minting."""
+    """So a reader that predates `plain` refreshes it as the same minting."""
     rendering = StoredRendering(
         base_content_version="cv_base",
         collapsed=True,
@@ -237,8 +226,6 @@ def test_a_card_record_that_records_no_rendering_is_refused():
 
 
 def test_a_card_record_from_before_the_plain_key_reads_its_plain_rendering():
-    """A card revision recorded a raw version linking a plain file and a groupby file with no
-    `plain` key; it reads back as recorded under both, refreshing as the plain rendering."""
     record = StoredRendering(
         base_content_version="cv1", mintings=(_SUMMED_MINTING,), plain=True
     ).to_record()

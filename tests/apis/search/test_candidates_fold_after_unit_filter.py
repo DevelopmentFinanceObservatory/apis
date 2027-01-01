@@ -1,6 +1,5 @@
-"""The bound-unit filter must run before measure-sibling folding. The elected grantEquivalent member
-has no conversion path to USD, while its amount sibling already uses USD. Filtering first lets the
-sibling survive and answer the request.
+"""The bound-unit filter must run before measure-sibling folding: the elected grantEquivalent member
+cannot convert to USD, while its amount sibling is already in USD.
 """
 
 from __future__ import annotations
@@ -41,7 +40,6 @@ pytestmark = pytest.mark.usefixtures(
 _QUERY = "grant equivalent flows or gross disbursements to Kenya"
 _KEN_DCID = "country/KEN"
 
-# Elected role-bearing grantEquivalent shape.
 _POP_TYPE = "FinancialFlow"
 _MEAS_PROP = "grantEquivalent"
 _STAT_TYPE = "measuredValue"
@@ -60,20 +58,16 @@ _EXTRA_PURPOSE = "CRSPurposeCode51010"
 _ROLES = ("financingProvider", "financingRecipient")
 _ROLE_RECIPIENT = "financingRecipient"
 
-# Plausible amount sibling of the elected shape, holding the purpose the reply drafts, which
-# it binds as a question electing it does.
+# The sibling has the purpose the reply drafts, which it binds as a question electing it does.
 _ALT_SV = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
 
-# Each member's facets are its code-index dataset's, the only source an answer serves it from.
 _EXTRA_PROVENANCE = index_provenance(_EXTRA_SV)
 _ALT_PROVENANCE = index_provenance(_ALT_SV)
 
-# The retained member's KES facet has no declared conversion to USD.
 _UNCONVERTIBLE_CURRENCY = "CurrencyKES"
-# The sibling already has a native USD facet.
 _USD_CURRENCY = "CurrencyUSD"
 
 
@@ -100,9 +94,8 @@ _NODES = {
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
     },
-    # Its real fixture-index row declares the flow roles, and the
-    # declared-role refresh reads its own graph node, so the synthetic
-    # node carries the same observationProperties arc.
+    # The declared-role refresh reads the member's graph node, so the synthetic node has the
+    # `observationProperties` arc.
     _EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
@@ -123,8 +116,7 @@ _DETECT = {
     }
 }
 
-# Only _EXTRA_SV survives the crsPurpose bind. Its search-side facets feed unit elections and need
-# provenance ids for the provenance axis.
+# Unit elections need provenance ids on the facets.
 _SDMX_OBS = {
     _EXTRA_SV: {
         ((_ROLE_RECIPIENT, _KEN_DCID),): [
@@ -175,8 +167,7 @@ class _ElectGrantEquivalentAlsoPlausibleAmountLLM:
 
 
 def _materialise_clients():
-    """Build probe clients. Only the amount sibling has a USD-satisfying facet. The preview
-    binds Kenya and reads the provider open, so the double serves each provider's rows."""
+    """The preview reads the provider open, so the double serves each provider's rows."""
     fixtures = {
         _EXTRA_SV: ObsFacetFixture(
             facet_id="fx",
@@ -219,7 +210,7 @@ def _run(monkeypatch, *, binder: Binder | None = None):
             (_ALT_SV, "f2", "country/USA", _KEN_DCID, [2020, 2021]),
         ],
         role_names={_EXTRA_SV: _ROLE_NAMES, _ALT_SV: _ROLE_NAMES},
-        # The retained member lacks USD conversion. The amount sibling has a native USD facet.
+        # Only the amount sibling has a native USD facet.
         facet_metadata={
             "f1": FacetMetadata(provenance_id=_EXTRA_PROVENANCE, unit=_UNCONVERTIBLE_CURRENCY),
             "f2": FacetMetadata(provenance_id=_ALT_PROVENANCE, unit=_USD_CURRENCY),
@@ -257,7 +248,6 @@ def _run(monkeypatch, *, binder: Binder | None = None):
 def test_the_unit_incompatible_survivor_is_dropped_before_the_fold_can_hide_its_sibling(
     monkeypatch,
 ):
-    """Filter the KES member before folding so the USD amount sibling can answer."""
     result = _run(monkeypatch, binder=ReplyBinder())
     assert result.status == "definite", result
     assert len(result.specs) == 1
@@ -269,7 +259,6 @@ def test_the_unit_incompatible_survivor_is_dropped_before_the_fold_can_hide_its_
 
 
 def _bound_ref(identity, property_dcid: str) -> str | None:
-    """Return a bound slot's dcid, or `None` when the slot is absent or unbound."""
     for slot in identity.slots:
         if slot.property == property_dcid and slot.binding.state == "value":
             return slot.binding.ref
@@ -277,7 +266,6 @@ def _bound_ref(identity, property_dcid: str) -> str | None:
 
 
 def test_the_excluded_survivor_never_rides_along_as_an_alternative_measure(monkeypatch):
-    """The surviving USD spec carries no crsPurpose binding from the excluded KES candidate."""
     result = _run(monkeypatch, binder=ReplyBinder())
     survivor = result.specs[0]
     alternatives = survivor.resolved.alternative_measures or []
@@ -289,9 +277,6 @@ def test_the_excluded_survivor_never_rides_along_as_an_alternative_measure(monke
 
 
 def test_lone_survivor_carries_its_own_member_population(monkeypatch):
-    """A lone survivor carries its own member population into the result: the amount
-    family at the drafted purpose, its other slots open as a question electing it leaves
-    them."""
     result = _run(monkeypatch, binder=ReplyBinder())
     assert result.status == "definite", result
     survivor = result.specs[0]

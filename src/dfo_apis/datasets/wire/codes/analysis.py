@@ -1,6 +1,6 @@
-"""Refusal codes of analysis: every engine refusal (`dfo_analysis_engine.refusal`),
-`caller_over_share`, `recipe_frozen`, and `several_members`, which the published contract lists
-and nothing here raises."""
+"""Refusal codes of analysis. The published contract lists `several_members`, which nothing here
+raises.
+"""
 
 from __future__ import annotations
 

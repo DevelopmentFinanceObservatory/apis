@@ -1,5 +1,3 @@
-"""Pins the shape `examples.toml` must keep and the packaged file itself."""
-
 from __future__ import annotations
 
 import pytest
@@ -21,7 +19,6 @@ def _line(**fields: str) -> str:
 
 def test_packaged_file_holds_more_lines_than_the_floor_each_with_one_slot():
     loaded = load_examples()
-    # A build that drops one line still publishes.
     assert len(loaded.examples) > FLOOR
     assert [example.id for example in loaded.examples] == list(range(len(loaded.examples)))
     for example in loaded.examples:

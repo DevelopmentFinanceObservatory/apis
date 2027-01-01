@@ -1,5 +1,6 @@
-"""`datasets-maintenance admin check-cited-files`: read each file that a version 1 link can name for
-good, which are those a live reference pins and those an export made, and check its bytes."""
+"""Check the bytes of each file that a version 1 link can name for good: those pinned by a live
+reference and those an export made.
+"""
 
 from __future__ import annotations
 
@@ -48,17 +49,7 @@ _EXPECTED = {"served", "withdrawn", "restricted"}
 
 
 def check_cited_files(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
-    """Count the files by result, with a `cited_file_not_served` line for each that a link would not
-    give as it was recorded. Exits 1 when there is one.
-
-    - `served`: the bytes have the recorded digest.
-    - `withdrawn`: a takedown or a replacement closed the version, so its links answer 410.
-    - `restricted`: a licence forbids the export.
-    - `quarantined` and `unknown`: the version or the export's record cannot be cleared to serve.
-    - `missing` and `changed`: the object is gone or not where it is recorded, or has other bytes.
-
-    `computed` counts the pinned results of calculations. Each has the formats stored for it alone,
-    and its link in any other format answers 410."""
+    """Count the files by result, and exit 1 when a link would not give a file as it was recorded."""
     with store.transaction() as tx:
         pinned = tx.fetch_all(_PINNED)
         exports = tx.fetch_all(f"SELECT {EXPORT_COLUMNS} FROM datasets.export ORDER BY export_id")

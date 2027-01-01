@@ -1,11 +1,5 @@
-"""A part's whole, asked in the `whole` field beside the part's base and entries
-(`scope.whole.derive_whole`): the part compiled, then compiled again with every choice it
-settled pinned and one ordinary switch on the whole's axis, the pair stated in
-`PartScope.derived`, or the request refused once, with the options that derive offered in
-its place.
-
-The DAC1 parts resolve over `test_basis`'s fixture graph with `test_provider`'s DAC1 coverage,
-and the CRS and DAC2a parts are `test_provider`'s identities over its coverage snapshots.
+"""A part's whole, asked in the `whole` field beside its base and entries
+(`scope.whole.derive_whole`).
 """
 
 from __future__ import annotations
@@ -64,7 +58,6 @@ def _facts() -> ScopeFacts:
 
 
 def _total_base(monkeypatch: pytest.MonkeyPatch) -> tuple[BaseIdentity, str]:
-    """The identity and spec_id of US total ODA in 2019 on DAC1."""
     spec = provider_fixture._ask_dac1(monkeypatch, "donor-only-2019")
     return provider_fixture._scope(spec).base.identity, spec.spec_id
 
@@ -101,9 +94,6 @@ def _whole(
 
 @pytest.mark.parametrize("code", [_BILATERAL, _MULTILATERAL])
 def test_a_dac1_provider_lines_whole_is_total_oda_for_the_same_donor(monkeypatch, code: str):
-    """US bilateral (or multilateral) ODA's whole over the provider axis is DAC1 total ODA
-    for the US. The whole's spec_id is the total's, the part's is the line's, and the donor
-    is untouched."""
     total, total_spec_id = _total_base(monkeypatch)
     option = "provider:bilateral" if code == _BILATERAL else "provider:multilateral"
     part = _switched(total, option)
@@ -121,9 +111,7 @@ def test_a_dac1_provider_lines_whole_is_total_oda_for_the_same_donor(monkeypatch
 
 
 def test_a_donor_outside_the_containing_total_has_no_donor_whole(monkeypatch):
-    """DAC1's DAC countries' total holds no multilateral, so a part naming the DAC's
-    multilaterals is refused a donor whole naming the parties outside it, with the side
-    summed over its members offered in its place."""
+    """DAC1's DAC countries' total includes no multilateral."""
     total, _ = _total_base(monkeypatch)
     base = total.model_copy(update={"entities": {"origin": [provider_fixture._DAC_MULTILATERALS]}})
 
@@ -135,7 +123,6 @@ def test_a_donor_outside_the_containing_total_has_no_donor_whole(monkeypatch):
 
 
 def test_total_odas_provider_whole_refuses_as_the_part_itself(monkeypatch):
-    """The whole of a whole refuses once."""
     total, _ = _total_base(monkeypatch)
 
     refused = _whole(_part(total, facts=_facts()), "provider", facts=_facts())
@@ -154,8 +141,6 @@ def test_total_odas_provider_whole_refuses_as_the_part_itself(monkeypatch):
 def test_a_dac1_donors_whole_is_the_dac_countries_total_where_covered(
     monkeypatch, covered: bool, expected: list[str] | None
 ):
-    """The donor whole on DAC1 binds the containing total, provider option and years held,
-    or refuses where the request's coverage holds no series there."""
     total, total_spec_id = _total_base(monkeypatch)
     facts = (
         _facts()
@@ -180,8 +165,6 @@ def test_a_dac1_donors_whole_is_the_dac_countries_total_where_covered(
 
 
 def test_a_summed_whole_offers_no_total_the_part_falls_outside(monkeypatch):
-    """The DAC's multilaterals fall outside the DAC countries' total, so their donor side
-    summed over its members offers the total nowhere in its place."""
     total, _ = _total_base(monkeypatch)
     base = total.model_copy(update={"entities": {"origin": [provider_fixture._DAC_MULTILATERALS]}})
 
@@ -192,9 +175,9 @@ def test_a_summed_whole_offers_no_total_the_part_falls_outside(monkeypatch):
 
 
 def test_a_whole_lists_only_the_alternatives_that_derive(monkeypatch):
-    """Beside total ODA the donor side summed over its members would count the agencies'
-    outflows twice, so the DAC countries' total whole offers no alternative, and asking for
-    the sum refuses with the total offered in its place."""
+    """Beside total ODA the donor side summed over its members would count the agencies' outflows
+    twice.
+    """
     total, _ = _total_base(monkeypatch)
     part = _part(total, facts=_facts())
 
@@ -212,8 +195,6 @@ def test_a_whole_lists_only_the_alternatives_that_derive(monkeypatch):
 
 
 def test_a_provider_axis_with_two_wholes_refuses_naming_both(monkeypatch):
-    """Where a provider table declares no whole and two options each hold the part's streams,
-    the request refuses with both as alternatives, each with its label."""
     total, _ = _total_base(monkeypatch)
     alternatives = ("provider:multilateral", "provider:contributions")
 
@@ -240,8 +221,6 @@ def test_a_provider_axis_with_two_wholes_refuses_naming_both(monkeypatch):
 
 
 def test_an_option_the_axis_offers_as_no_whole_refuses(monkeypatch):
-    """A whole request names the whole or an option offered in its place; any other option on
-    the axis refuses `not_a_whole`, a plain switch being the way to ask for it."""
     total, _ = _total_base(monkeypatch)
 
     refused = _whole(_part(total, facts=_facts()), "provider", "provider:bilateral", facts=_facts())
@@ -251,8 +230,6 @@ def test_an_option_the_axis_offers_as_no_whole_refuses(monkeypatch):
 
 
 def test_the_dac1_provider_table_declares_total_oda_its_whole(monkeypatch):
-    """The whole is read off the table, so the fresh answer that offers the switch states
-    it."""
     total, _ = _total_base(monkeypatch)
     table = AXIS_RULES["provider"](total, None, _facts())
 
@@ -271,13 +248,11 @@ def test_the_dac1_provider_table_declares_total_oda_its_whole(monkeypatch):
 def test_a_donor_whole_the_snapshot_cannot_read_refuses_with_its_own_cause(
     monkeypatch, code: str, covered: str, alternatives: tuple[str, ...]
 ):
-    """A snapshot holding no series of the whole's variables cannot say whether the DAC
-    countries' total serves the part, so the donor whole refuses `coverage_unknown`, where
-    reading it as covered would state an unread total. It offers the side summed over its
-    members in its place only where that sum holds with the provider option the part holds:
-    beside total ODA it would count the agencies' outflows twice."""
+    """A snapshot with no series of the whole's variables cannot say whether the total serves the
+    part, and reading it as covered would state an unread total. Beside total ODA the members'
+    sum is not offered, since it would count the agencies' outflows twice.
+    """
     total, _ = _total_base(monkeypatch)
-    # The snapshot covers none of the part's own variables at the total.
     facts = provider_fixture._dac1_facts(covered)
     base = total if code == _TOTAL else _switched(total, "provider:bilateral").compiled.identity
     part = _part(base, facts=facts)
@@ -293,9 +268,6 @@ def test_a_donor_whole_the_snapshot_cannot_read_refuses_with_its_own_cause(
 
 
 def test_a_side_two_totals_mark_whole_refuses_naming_both(monkeypatch):
-    """Where the code index marks two totals whole on a side, the side declares no whole and
-    refuses `whole_ambiguous`, offering each total and the members' sum that derive, in
-    place of summing the members unasked."""
     marked = (provider_fixture._ALL_RECIPIENTS, provider_fixture._DEVELOPING)
     monkeypatch.setattr(whole_totals, "population_totals", lambda axes: marked)
     monkeypatch.setattr(side, "whole_reading", lambda dcids, **_: object())
@@ -314,9 +286,6 @@ def test_a_side_two_totals_mark_whole_refuses_naming_both(monkeypatch):
 
 
 def test_a_crs_donor_whole_is_summed_on_bilateral_and_refused_on_inclusive():
-    """The CRS names no donor total, so the donor whole sums every reporting donor and
-    states them, totals left out. The multilateral agencies report as donors too, so the sum
-    refuses beside the inclusive scope, which counts a donor's money through them."""
     facts = provider_fixture._facts()
     bilateral = provider_fixture._bilateral_identity()
 
@@ -342,9 +311,7 @@ def test_a_crs_donor_whole_is_summed_on_bilateral_and_refused_on_inclusive():
 def test_a_stated_provider_entry_the_summed_donor_whole_reads_no_axis_for_is_left_out(
     monkeypatch,
 ):
-    """ "Bilateral ODA from the G7" states `provider:bilateral` in the request's words. The
-    donor side summed over its members reads no provider axis on DAC1, so the whole is
-    posted without that entry, whatever row the part's compile writes for it."""
+    """The donor side summed over its members reads no provider axis on DAC1."""
     total, _ = _total_base(monkeypatch)
     facts = _facts()
     part = _part(total, [explicit("provider:bilateral")], facts=facts)
@@ -356,9 +323,6 @@ def test_a_stated_provider_entry_the_summed_donor_whole_reads_no_axis_for_is_lef
 
 
 def test_a_summed_donor_side_is_served_open_where_a_containing_total_exists(monkeypatch):
-    """DAC1 publishes a containing total of the donor side, which a posted identity leaving
-    the side unnamed binds. A whole summing the side states it open, so the identity serves
-    as compiled and reads the members `derived.members` names."""
     total, _ = _total_base(monkeypatch)
     facts = _facts()
     part = _part(total, [switch("provider:bilateral")], facts=facts)
@@ -380,9 +344,6 @@ def test_a_summed_donor_side_is_served_open_where_a_containing_total_exists(monk
 
 
 def test_a_summed_recipient_side_reads_the_members_it_states():
-    """A recipient whole summed over its members reads the bilateral destinations of the
-    population on DAC2a: the composite's component lists the members `derived.members`
-    names, the rows it serves."""
     part = _dac2a_part(_AFRICA)
 
     whole = _whole(part, "recipient", "recipient:members", facts=_dac2a_facts())
@@ -394,9 +355,6 @@ def test_a_summed_recipient_side_reads_the_members_it_states():
 
 
 def test_a_donor_whole_keeps_the_part_s_region_and_a_recipient_whole_drops_it():
-    """The whole holds every choice the part settled, less one setting the role the whole
-    sets: a donor whole keeps the recipient region's reading, and a recipient whole, which
-    replaces the recipients, leaves it to its default."""
     facts = dataclasses.replace(
         provider_fixture._facts(),
         part=PartFacts(
@@ -422,9 +380,9 @@ def test_a_donor_whole_keeps_the_part_s_region_and_a_recipient_whole_drops_it():
 
 
 def test_the_whole_s_entries_are_the_part_s_own_plus_its_switch(monkeypatch):
-    """The pins serve the whole's compile alone: the whole's entries are the part's own and
-    the switch on its axis, so a choice the part took by default stays a default, which a
-    later switch moves with the provider."""
+    """A choice the part took by default stays a default, which a later switch moves with the
+    provider.
+    """
     total, _ = _total_base(monkeypatch)
     part = _part(total, [switch("provider:bilateral")], facts=_facts())
 
@@ -441,8 +399,6 @@ def test_the_whole_s_entries_are_the_part_s_own_plus_its_switch(monkeypatch):
 
 
 def _reposted(whole: PartScope, facts: ScopeFacts) -> PartScope:
-    """`whole`'s base and entries posted again with no `whole`, as a same-shape merge
-    compiles them."""
     scope = build_part_scope(
         base=whole.base.identity, entries=whole.entries, records={}, facts=facts, refuse=False
     )
@@ -451,9 +407,6 @@ def _reposted(whole: PartScope, facts: ScopeFacts) -> PartScope:
 
 
 def test_a_rebinding_whole_reposts_as_the_figure_it_serves():
-    """France's provider whole at the developing countries rebinds the recipient side. Its
-    scope states the identity it serves as its base and holds no side entry, so its base
-    and entries posted again without `whole` compile the same Spec with nothing dropped."""
     facts = _dac2a_facts()
     part = _dac2a_part(provider_fixture._DEVELOPING)
 
@@ -469,9 +422,6 @@ def test_a_rebinding_whole_reposts_as_the_figure_it_serves():
 
 @pytest.mark.parametrize("option", [None, "donor:members"], ids=["total", "members"])
 def test_a_donor_whole_reposts_as_the_figure_it_serves(monkeypatch, option: str | None):
-    """US bilateral ODA's donor whole, the DAC countries' total or every donor summed, states
-    the identity it serves as its base and no donor entry, so its base and entries posted
-    again compile the same Spec with nothing dropped."""
     total, _ = _total_base(monkeypatch)
     facts = _facts()
     part = _part(total, [switch("provider:bilateral")], facts=facts)
@@ -485,8 +435,6 @@ def test_a_donor_whole_reposts_as_the_figure_it_serves(monkeypatch, option: str 
 
 
 def test_the_whole_carries_the_entries_its_part_dropped(monkeypatch):
-    """A part built without refusing reports the entries it could not apply; its whole
-    reports the same."""
     total, _ = _total_base(monkeypatch)
     part = build_part_scope(
         base=total,
@@ -504,10 +452,7 @@ def test_the_whole_carries_the_entries_its_part_dropped(monkeypatch):
 
 
 def test_a_whole_moving_an_axis_the_part_holds_refuses(monkeypatch):
-    """A part holds an option no longer served, kept because no option serves, which the
-    whole cannot pin. Where the whole's compile then settles another option on that axis,
-    the whole refuses `whole_moves_<axis>` in place of answering a figure the part does not
-    count beside."""
+    """A part can keep an option no longer served, which the whole cannot pin."""
     (sector, _region, _basis) = axes_tables()
     served = {"now": False}
 
@@ -541,9 +486,7 @@ def test_a_whole_moving_an_axis_the_part_holds_refuses(monkeypatch):
 
 
 def test_a_merge_build_reads_no_whole_from_the_scope_entries(monkeypatch):
-    """The whole is asked in its own field, so a build that drops what it cannot apply in
-    place of refusing reads `provider:whole` as an option no table offers: dropped, and the
-    part answered as itself, bilateral ODA, with no pair."""
+    """A build that drops what it cannot apply reads `provider:whole` as an option no table offers."""
     total, _ = _total_base(monkeypatch)
     part = _switched(total, "provider:bilateral")
 
@@ -562,8 +505,6 @@ def test_a_merge_build_reads_no_whole_from_the_scope_entries(monkeypatch):
 
 
 def test_no_fresh_scope_offers_a_side_axis(monkeypatch):
-    """The side axes are read only for a whole request, so a part's choices list none of
-    them."""
     total, _ = _total_base(monkeypatch)
 
     scope = _part(total, facts=_facts())
@@ -573,8 +514,6 @@ def test_no_fresh_scope_offers_a_side_axis(monkeypatch):
 
 
 def _dac2a_part(destination: str | None, option: str = "provider:bilateral") -> PartScope:
-    """France's DAC2a ODA to `destination`, an open destination where it is None, switched
-    to `option`."""
     facts = _dac2a_facts()
     base = provider_fixture._dac2a_identity(
         "Gross", donor=provider_fixture._FRA, destination=destination
@@ -607,9 +546,6 @@ _AFRICA = "DACAfrica"
 def test_a_dac2a_part_naming_a_country_or_region_takes_the_inclusive_scope_as_its_whole(
     destination: str, option: str
 ):
-    """Below the population's total DAC2a's total ODA counts the bilateral flows alone, so
-    the provider whole of a part naming a country or region is the inclusive scope, with no
-    alternative, and the recipient held."""
     part = _dac2a_part(destination, option)
 
     scope = _whole(part, "provider", facts=_dac2a_facts())
@@ -622,8 +558,6 @@ def test_a_dac2a_part_naming_a_country_or_region_takes_the_inclusive_scope_as_it
 
 
 def test_dac2a_total_oda_and_bilateral_read_one_row_for_a_named_country():
-    """Over a named country DAC2a's total ODA and its bilateral composite read the same
-    series: the composite's one component is the total ODA identity itself."""
     bilateral = _dac2a_part(provider_fixture._KEN)
     total = _dac2a_part(provider_fixture._KEN, "provider:contributions")
 
@@ -645,12 +579,6 @@ def test_dac2a_total_oda_and_bilateral_read_one_row_for_a_named_country():
 def test_a_dac2a_part_over_the_whole_population_takes_total_oda_to_all_recipients(
     destination: str | None, option: str
 ):
-    """DAC2a declares that the provider whole of a part over the whole recipient population
-    rebinds the recipient side (`ProviderWhole.recipient`): a part totalling or listing
-    every recipient, naming the developing countries' total, or naming an agency, on the
-    bilateral composite or on total ODA itself, takes total ODA to all recipients, one
-    figure, so a listing's every recipient divides by it. `derived` states the rebind, and
-    the inclusive scope is offered in its place where it serves the part."""
     facts = _dac2a_facts()
     part = _dac2a_part(None if destination == "listed" else destination, option)
     if destination is None:
@@ -674,8 +602,6 @@ def test_a_dac2a_part_over_the_whole_population_takes_total_oda_to_all_recipient
 
 
 def test_a_listing_s_plain_switch_to_total_oda_keeps_its_listing():
-    """The rebind belongs to the whole: a plain switch to total ODA from a part listing every
-    recipient keeps the recipients the part names, with no pair."""
     facts = _dac2a_facts()
     part = _dac2a_part(None)
 
@@ -687,8 +613,6 @@ def test_a_listing_s_plain_switch_to_total_oda_keeps_its_listing():
 
 
 def test_a_part_holding_total_oda_to_all_recipients_is_its_own_whole():
-    """A part already reading total ODA to all recipients compiles to its own whole, which
-    refuses `part_is_whole`, offering the inclusive scope in its place."""
     part = _dac2a_part(provider_fixture._ALL_RECIPIENTS, "provider:contributions")
 
     refused = _whole(part, "provider", facts=_dac2a_facts())
@@ -701,9 +625,6 @@ def test_a_part_holding_total_oda_to_all_recipients_is_its_own_whole():
 
 
 def test_the_developing_countries_part_reads_the_total_of_the_population_the_open_part_sums():
-    """France's ODA to developing countries names the published total of the destinations
-    the composite reads when no destination is named, and a narrower part's recipient whole
-    compiles to that named total."""
     population = destination_population(get_index(), provider_fixture._DAC2A)
     named = _dac2a_part(provider_fixture._DEVELOPING)
     unnamed = _dac2a_part(None)
@@ -722,8 +643,6 @@ def test_the_developing_countries_part_reads_the_total_of_the_population_the_ope
 
 
 def test_a_part_naming_its_side_whole_refuses_as_the_whole_itself(monkeypatch):
-    """A part naming the DAC countries' total already is its donor whole, which refuses
-    once, as a provider whole of total ODA does."""
     total, _ = _total_base(monkeypatch)
     base = total.model_copy(update={"entities": {"origin": [provider_fixture._DAC_COUNTRIES]}})
 
@@ -734,8 +653,6 @@ def test_a_part_naming_its_side_whole_refuses_as_the_whole_itself(monkeypatch):
 
 
 def test_a_side_left_open_is_its_own_whole():
-    """A part listing every recipient already is its recipient whole, which refuses
-    `part_is_whole`."""
     part = _dac2a_part(None)
     assert part.compiled.identity.open_roles == ["destination"]
 
@@ -746,19 +663,15 @@ def test_a_side_left_open_is_its_own_whole():
 
 
 def test_a_donor_outside_the_dac_over_the_part_s_years_has_no_dac_total_whole(monkeypatch):
-    """A containing total holds a donor only over the years it is a member. With Korea in
-    the DAC from 2010, in two rows that meet in 2015, over 2000-2005 Korea's donor whole
-    refuses `part_outside_whole`; over 2012-2019 the merged rows hold it; and over every
-    year the window reads the years Korea's own series hold (2016-2019), so the total holds
-    it. The membership policy dates no DAC membership, so the test dates Korea's."""
+    """The membership policy dates no DAC membership, so the test dates Korea's, in two rows that
+    meet in 2015. Over every year the window reads the years Korea's series cover.
+    """
     policy = region.shared_membership_policy()
     group = get_index().parties[provider_fixture._DAC_COUNTRIES].totals
     assert group is not None
 
     class Dated:
-        """The policy, with Korea's DAC membership dated. Every read but `get` answers as the
-        policy does, among them `members`, which `region.policy_members` reads when no earlier
-        test cached the group."""
+        """`region.policy_members` reads `members` when no earlier test cached the group."""
 
         def __contains__(self, ref: str) -> bool:
             return ref in policy
@@ -800,9 +713,6 @@ _KOR = "country/KOR"
 
 
 def test_a_whole_serving_fewer_years_than_the_part_refuses():
-    """The CRS inclusive scope serving fewer years than the part asks for would compile the
-    whole over its own shorter window, so the provider whole refuses with the option's own
-    reason."""
     rows, extra = provider_fixture._coverage_rows(range(2018, 2025))
     facts = ScopeFacts(
         identity_version="spec1",
@@ -825,9 +735,6 @@ def test_a_whole_serving_fewer_years_than_the_part_refuses():
 
 
 def test_an_option_offered_in_place_of_the_whole_is_asked_by_its_id():
-    """The inclusive scope a DAC2a whole offers in its place is asked for as the whole's
-    `option_id`, which answers the pair with total ODA as the other whole, while a plain
-    switch to `provider:inclusive` answers the same figure with no pair."""
     part = _dac2a_part(None)
 
     whole = _whole(part, "provider", "provider:inclusive", facts=_dac2a_facts())
@@ -844,9 +751,6 @@ def test_an_option_offered_in_place_of_the_whole_is_asked_by_its_id():
 
 
 def test_a_side_named_by_a_total_whose_dcid_makes_no_option_id_is_its_own_whole(monkeypatch):
-    """A total whose dcid cannot form an option id (a `/` in it) still names the side the
-    part holds as its whole: the side states it as `<axis>:named`, and a whole request
-    refuses `part_is_whole`."""
     facts = _dac2a_facts()
     part = _dac2a_part(provider_fixture._KEN, "provider:contributions")
     monkeypatch.setattr(side, "_marked", lambda *_: (provider_fixture._KEN,))

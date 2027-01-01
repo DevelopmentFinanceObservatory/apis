@@ -1,16 +1,8 @@
-"""Build the deployment's capabilities document, which `capability_version` hashes. No route
-serves it.
+"""Build the deployment's capabilities document, which `capability_version` hashes. No route serves
+it.
 
-Published caps come from enforced constants. Mint input kinds and formats report dispatch
-liveness. Revision provenance is disabled. An unbound facet axis takes the default its `StatVar`
-declares in the graph, and otherwise this deployment's fallback policy when candidates exist.
-
-Callers supply `capability_version`, `build`, `code_index_stamp`, `exported_at`, and
-`declarations` to avoid a self-referential version hash and keep this module independent of the
-code-index loader. `exported_at` is the serving release's read time
-(`dfo_data_tools.release.serving.service.Release.exported_at`), the code index's lineage.
-`decode_code_systems` comes from `code_index_stamp.code_counts`. Decoding is always enabled for
-those systems, while `enrichment_fields` reflects the separately configurable field gate.
+Callers pass in the version, build and code-index facts, which avoids a self-referential hash and
+keeps this module independent of the code-index loader.
 """
 
 from __future__ import annotations
@@ -36,27 +28,17 @@ from dfo_data_tools.materialise.facets.candidates import (
 )
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_CLASSES
 
-# The two mint input `kind`s the capability document lists, and whether it states each as live.
 _LIVE_MINT_INPUT_KINDS: frozenset[str] = frozenset({"statvar_set", "spec_id"})
 _MINT_INPUT_KINDS: tuple[str, ...] = ("spec_id", "statvar_set")
 
-# The mint door renders CSV, XLSX, and Parquet. Bundle is a Frictionless Data Package delivery
-# mode published beside those formats.
 LIVE_RENDERING_FORMATS: frozenset[str] = frozenset({"csv", "xlsx", "parquet"})
 _RENDERING_FORMATS: tuple[str, ...] = ("csv", "xlsx", "parquet")
 
-# The subset of `dfo_data_tools.materialise.output.reshape.SUPPORTED_ENRICHMENTS` enabled here.
-# `dfo_apis.datasets.render.reshape.reshape_frame` maps a qualified
-# `{entity_column}_{field}` token whose `field` falls in
-# `SUPPORTED_ENRICHMENTS - ENABLED_ENRICHMENTS` to `capability_unavailable`
-# once `dfo_data_tools.materialise.output.pivot.parse_column_tokens` has parsed it as an
-# enrichment request against the materialised frame's entity columns.
+# A supported enrichment left out here is refused as `capability_unavailable`.
 ENABLED_ENRICHMENTS: frozenset[str] = frozenset(
     {"iso2", "iso3", "label", "party_kind", "party_class", "party_whole", "type"}
 )
 
-# `groupby` reads summability from the packaged code index, loaded for the process lifetime.
-# This capability is always live because the index is available whenever this module is used.
 SUMMABILITY_DECLARATIONS_LIVE: bool = True
 
 
@@ -164,7 +146,7 @@ class DeploymentFacetPolicy(BaseModel):
     """This deployment's own default-facet policy: what an unbound facet
     axis falls back to when the graph declares no default for that StatVar
     and axis, or declares one no candidate carries (`default_facet_policies_live`).
-    See `docs/datasets-facet-policy.md`.
+    See "Which source a dataset uses" in `src/dfo_apis/datasets/README.md`.
     """
 
     policy: str = Field(description="the deployment default policy's own id")
@@ -292,12 +274,8 @@ def build_capabilities(
     declarations: Mapping[str, CodeSystemDeclaration],
     settings: DatasetsBuildSettings,
 ) -> DatasetsCapabilities:
-    """Assemble capabilities from caller-supplied settings and code-index data.
-
-    The exported `code_counts` keys equal the declared code systems, including zero-count
-    systems, so `decode_code_systems` does not need any separate input. `summable_axes` and
-    `groupby_level_axes` use `declarations`, since counts encode neither summability nor
-    hierarchy.
+    """`summable_axes` and `groupby_level_axes` come from `declarations`, since counts encode
+    neither summability nor hierarchy.
     """
     return DatasetsCapabilities(
         capability_version=capability_version,

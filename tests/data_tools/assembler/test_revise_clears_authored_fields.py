@@ -1,8 +1,5 @@
-"""Clearing an authored field restores its default.
-
-Scalar `title` and `scale` values are disclosed in `changed`; object fields `range` and `change`
-are withheld. The scale case uses `line_chart`, since `bar_chart` rejects `log` under
-`bar_zero_in_domain`.
+"""Clearing an authored field restores its default. The scale case uses `line_chart`, since
+`bar_chart` rejects `log` under `bar_zero_in_domain`.
 """
 
 from __future__ import annotations

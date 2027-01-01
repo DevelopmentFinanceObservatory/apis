@@ -1,5 +1,5 @@
-"""Tests of a described dataset end to end (`entry.described_dataset`), and of described
-datasets answered together. Requests use offline fixtures and fake model clients.
+"""A described dataset end to end (`entry.described_dataset`), and described datasets answered
+together.
 """
 
 from __future__ import annotations
@@ -49,8 +49,8 @@ from tests.data_tools.indexes.code_index.aid_identity import education_aid_ident
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph, fixture_provenance_names
 
-# Some answers here read several parts concurrently, so the parts' reads interleave and
-# repeat in an order that varies between runs; the distinct reads are compared.
+# Parts read concurrently here, so reads interleave in varying order; the distinct reads are
+# compared.
 pytestmark = [
     pytest.mark.usefixtures(
         "_held_families_read_off_the_loop",
@@ -87,13 +87,10 @@ def _listed_catalogue(bind_catalogue, serve_catalogue) -> None:
 
 
 def gdp_identity(entity_dcid: str) -> BaseIdentity:
-    """The identity of one place's GDP; its StatVar declares `activitySource`."""
     return make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=[subject_entity(entity_dcid)])
 
 
 def test_a_mixed_answer_composes_one_sentence_over_every_part():
-    """A definite part, a part with no data and a candidates part state one sentence, each
-    token under its part."""
     result = offline_resolve(
         make_request(MIDDLE_FAILS_QUERY),
         llm=KeyedBindReplyLLM(
@@ -110,8 +107,7 @@ def test_a_mixed_answer_composes_one_sentence_over_every_part():
 
 
 def test_a_resubmit_drops_a_label_only_group():
-    """A group naming no graph node drops from the Spec, since nothing ties its label to the
-    role's entities."""
+    """Nothing ties a label naming no graph node to the role's entities, so the group drops."""
     graph = FakeGraph()
     region = resolve_definition(
         identity_version="spec1",
@@ -131,8 +127,6 @@ def test_a_resubmit_drops_a_label_only_group():
 
 
 def test_a_described_dataset_states_a_spec_sentence_without_departures():
-    """The spec sentence holds heading and byline tokens only, the same sentence a fresh
-    render of the spec states, and the answer's sentence opens with it."""
     result = offline_resolve(describe_request(gdp_identity(_INDIA)))
 
     (part,) = result.parts
@@ -145,17 +139,14 @@ def test_a_described_dataset_states_a_spec_sentence_without_departures():
     assert result.rendered_sentence.startswith(part.spec.resolved.rendered_sentence)
 
 
-# Two identities sharing one shape and differing in gender, a single "value" slot, fold where
-# their windows agree and stand apart where they do not.
+# Identities differing in gender fold where their windows agree.
 _GENDER_ENTITY = "country/IND"
 FEMALE_SV = "Count_Person_Female"
 MALE_SV = "Count_Person_Male"
 
 
 def gender_fold_graph() -> FakeGraph:
-    """Build female and synthetic male population nodes.
-    Both carry India observations for 2001-2021.
-    """
+    """The male population nodes are synthetic."""
     fixtures_dir = Path(__file__).parents[2] / "fixtures"
     nodes = json.loads((fixtures_dir / "graph_nodes.json").read_text())
     obs = json.loads((fixtures_dir / "graph_obs.json").read_text())
@@ -247,8 +238,6 @@ def test_a_described_dataset_resolves_definite():
 
 
 def test_an_outcome_leaves_the_other_parts_unaffected():
-    """A valid place with no GDP observations answers no_data, and the part beside it stays
-    definite."""
     result = answered_together([gdp_identity(_INDIA), gdp_identity(_USA)])
     assert result.status == "mixed"
     india_part, usa_part = result.parts
@@ -279,8 +268,7 @@ SOURCE_B = "sector:2"
 
 
 def activity_source_rule(base, record, facts) -> AxisTable:
-    """A synthetic axis over the GDP identity's activitySource slot, which the base holds
-    on its first option."""
+    """The base has its first option on the GDP identity's `activitySource` slot."""
     return AxisTable(
         axis="sector",
         options=tuple(
@@ -300,8 +288,6 @@ def activity_source_rule(base, record, facts) -> AxisTable:
 
 @pytest.mark.parametrize("live_axis", [False, True], ids=["no-live-axis", "synthetic-axis"])
 def test_a_described_dataset_states_its_own_scope_under_its_own_id(live_axis, monkeypatch):
-    """A describe compiles its identity with no entry: the scope's base and compiled ids are
-    the dataset's own, and each live axis reads the option the definition selects."""
     if live_axis:
         monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": activity_source_rule})
     identity = gdp_identity(_INDIA)
@@ -322,10 +308,9 @@ class _Captured(Exception):
 
 @pytest.mark.parametrize("composite", [True, False], ids=["composite", "table"])
 def test_a_region_s_members_are_posted_as_the_graph_region(monkeypatch, composite):
-    """A definition listing a graph region's members is resolved with the region as its group,
-    whether it is a provider-inclusive composite, read as its bilateral table identity, or the
-    table itself. A group naming the OECD's registry group over those members is restated as
-    the graph region alike."""
+    """A group naming the OECD's registry group over the members is restated as the graph region
+    too.
+    """
     row = next(row for row in REGION_READINGS if row.region == "SubSaharanAfrica")
     total = get_index().parties[row.total]
     assert total.totals is not None

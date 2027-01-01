@@ -1,11 +1,3 @@
-"""Streaming writes abort without recording an artifact when rendering fails mid-write.
-
-Tests use `LiveArtifactStore` with fake GCS and inventory, and set the spill threshold to
-8 bytes to exercise staged uploads. Failures come from the chunk iterator, during the long
-output's period-grain pass or partway through its write, the CSV writer, or a deferred
-`no_summable_axis` refusal.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -36,10 +28,6 @@ _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
 def _live_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[LiveArtifactStore, FakeGCSClient, RecordingArtifactInventory]:
-    """A `LiveArtifactStore` wired to fresh fakes, with `SPILL_THRESHOLD_BYTES`
-    patched down so every write here crosses it -- see this module's own
-    docstring.
-    """
     monkeypatch.setattr("dfo_apis.stores.artifacts.store.SPILL_THRESHOLD_BYTES", 8)
     client = FakeGCSClient()
     inventory = RecordingArtifactInventory()
@@ -55,7 +43,6 @@ def _assert_nothing_landed(client: FakeGCSClient, inventory: RecordingArtifactIn
 
 
 def _rows(count: int) -> list[tuple[object, ...]]:
-    """`count` rows, one a recipient."""
     return [
         ("dcid:MalariaGrantDisbursements", f"country/R{index:04d}", "2020", 1.0, "USD")
         for index in range(count)
@@ -65,8 +52,8 @@ def _rows(count: int) -> list[tuple[object, ...]]:
 @pytest.mark.parametrize(
     ("failing_pass", "rows", "staged"),
     [
-        # Enough rows to pass `TextIOWrapper`'s buffer, so the write pass opens a staging writer
-        # and writes to it before the iterator raises.
+        # Enough rows to pass `TextIOWrapper`'s buffer, so the write pass opens a staging writer and
+        # writes to it before the iterator raises.
         pytest.param(2, 2_000, True, id="write-pass"),
         # Long output reads the frame once for its period grain before writing anything.
         pytest.param(1, 1, False, id="grain-pre-pass"),

@@ -1,6 +1,6 @@
-"""The bound-unit gate adds `currency_unmapped_omitted` to a definite answer whose
-conversion omits entities no currency names, on a fresh request and a resubmit alike, from the
-coverage grounding recorded (`convertibility.convertible_answer`)."""
+"""The bound-unit gate adds `currency_unmapped_omitted` when a conversion omits entities no currency
+names, on fresh requests and resubmits.
+"""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ _OMITTED = UnitCoverage(
     omitted=frozenset(("sv", "financingRecipient", e) for e in ("africaRegion", "southOfSahara"))
 )
 
-# The gate reads the recorded coverage, so none of these is read.
+# The gate reads the recorded coverage, so this is never read.
 _GRAPH = cast(EngineGraphClient, object())
 _MATERIALISE_GRAPH = cast(GraphReader, object())
 _MATERIALISE_SDMX = cast(MaterialiseSdmxClient, object())
@@ -101,7 +101,7 @@ def _fresh() -> tuple[object, list]:
         flat_probe_entities=[],
         role_axis_facts=[],
         preview=cast(PreviewRead, None),
-        # The gate reads only `obs_entities` of the setup.
+        # The gate reads only `obs_entities`.
         entity_task=cast(asyncio.Task, None),
         facet_probe=cast(FacetProbe, None),
         t0=0,
@@ -144,10 +144,9 @@ def test_a_passing_gate_that_omits_entities_warns_once(monkeypatch, module, gate
 
 
 def test_a_bulk_latest_gate_reads_the_plan_its_read_serves(monkeypatch, search_settings):
-    """Two flows read in bulk under `latest`: the first gives Kenya 2020 and a region 2021,
-    the second Kenya 2020. The region's rows are omitted before the latest year is taken, so
-    the gate reads 2020, where both flows serve Kenya, and the conversion runs, as Datasets
-    serves Kenya 2020 for each flow."""
+    """The region's rows are omitted before the latest year is taken, so the gate reads 2020, not
+    2021.
+    """
     search_settings(obs_preview_max_pairs=1)
     plan, mat = two_flow_bulk_plan(
         {SV: {KEN: (2020,), REGIONS[0]: (2021,)}, SECOND_FLOW: {KEN: (2020,)}}

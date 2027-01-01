@@ -1,6 +1,3 @@
-"""`Principals` reads a request's service token into the grants of the account it proves, and
-grants nothing to a token that is missing, repeated, malformed or of an unlisted account."""
-
 from __future__ import annotations
 
 import logging
@@ -73,7 +70,7 @@ def test_a_caller_holds_the_grants_of_its_verified_account_alone(verify_accounts
     assert principal.grants == {Grant.refresh, Grant.pin}
     assert principal.label == f"account:{_ACCOUNT}"
     assert _TOKEN not in repr(principal)
-    # A second resolver reads the account the request has already proved.
+    # A second resolver reads the account already proved on the request.
     assert Principals.resolve(settings=_settings()).parse(request) == principal
     assert verify_accounts == [(_TOKEN, _AUDIENCE)]
 
@@ -129,7 +126,6 @@ def test_an_empty_audience_grants_nothing_and_checks_no_token(verify_accounts):
 
 
 def test_the_test_verifier_reaches_only_the_principals_it_is_given():
-    """Without the stand-in, a test token is one Google never signed."""
     request = _with_service_token(_TOKEN)
     held = granting({"test": Grant.refresh})
     assert not Principals(accounts=held.accounts, audience=held.audience).parse(request).grants

@@ -12,7 +12,7 @@ from dfo_data_tools.assembler.catalogue.limits import chart_limits
 def release_document(
     release: CatalogueRelease, *, retry_modes: Mapping[str, str] = CODE_RETRY_MODE
 ) -> dict[str, object]:
-    """Build the release response from the resolved release, avoiding a second registry call."""
+    """Takes the resolved release, avoiding a second registry call."""
     return {
         "catalog_version": release.catalog_version,
         "schema_version": release.schema_version,

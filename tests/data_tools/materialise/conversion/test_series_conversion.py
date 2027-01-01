@@ -1,5 +1,3 @@
-"""Stores per-series conversion records as one entry a series and reads both stored forms."""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +31,6 @@ _FALLBACK = SeriesConversion(
     projected_examples=("2024",),
 )
 
-# 40 StatVars x 2 providers x 25 recipients, all on one record but one series.
 _CONVERSIONS = {
     series_key(
         f"Amount_{stat_var}",
@@ -48,7 +45,6 @@ _CONVERSIONS[series_key("Amount_0", ("financingRecipient",), ("country/KEN",))] 
 
 
 def _stored(value: object) -> object:
-    """`value` as a jsonb column returns it."""
     return json.loads(json.dumps(value))
 
 

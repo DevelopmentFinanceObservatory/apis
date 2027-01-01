@@ -1,5 +1,3 @@
-"""Checks date and source tokens derived from resolved answer fields."""
-
 from __future__ import annotations
 
 import pytest
@@ -28,11 +26,6 @@ from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from tests.apis.search.render._helpers import _ref, _spec, _unbound_source_slot, assert_round_trip
 
-# ---------------------------------------------------------------------------
-# Case 20: Resolved when/source tokens once the answer's own facet
-# dates and provenance are known, for a query that left when/source unbound.
-# ---------------------------------------------------------------------------
-
 
 def _unbound_when_slot() -> Slot:
     return Slot(
@@ -51,7 +44,6 @@ def _sv_with_range(dcid: str, label: str, start: str | None, end: str | None) ->
 
 
 def test_when_token_resolves_to_the_single_served_year():
-    """A single served year reads "in" that year."""
     spec = _spec(
         slots=[_unbound_when_slot()],
         stat_vars=[_sv_with_range("sv1", "SV1", "2024", "2024")],
@@ -74,7 +66,6 @@ def test_when_token_resolves_to_the_single_served_year():
     ],
 )
 def test_when_token_formats_two_bound_ranges(start: str, end: str, expected: str):
-    """Format confirmed date bounds at their supplied precision."""
     spec = _spec(
         slots=[_unbound_when_slot()],
         stat_vars=[_sv_with_range("sv1", "SV1", start, end)],
@@ -93,7 +84,6 @@ def test_when_token_formats_two_bound_ranges(start: str, end: str, expected: str
     ],
 )
 def test_when_token_formats_equal_date_as_one_period(date: str, expected: str):
-    """Equal bounds read "in" that date at its precision."""
     spec = _spec(
         slots=[_unbound_when_slot()],
         stat_vars=[_sv_with_range("sv1", "SV1", date, date)],
@@ -105,7 +95,6 @@ def test_when_token_formats_equal_date_as_one_period(date: str, expected: str):
 
 
 def test_when_token_resolves_to_since_form_when_only_start_confirmed():
-    """A start without an end is reported as `since`."""
     spec = _spec(
         slots=[_unbound_when_slot()],
         stat_vars=[_sv_with_range("sv1", "SV1", "2015", None)],
@@ -118,7 +107,6 @@ def test_when_token_resolves_to_since_form_when_only_start_confirmed():
 
 
 def test_when_token_resolves_to_until_form_when_only_end_confirmed():
-    """An end without a start is reported as `until`."""
     spec = _spec(
         slots=[_unbound_when_slot()],
         stat_vars=[_sv_with_range("sv1", "SV1", None, "2020")],
@@ -130,7 +118,6 @@ def test_when_token_resolves_to_until_form_when_only_end_confirmed():
 
 
 def test_when_token_spans_every_stat_var_range():
-    """Different StatVar date ranges read as one span, earliest start to latest end."""
     spec = _spec(
         slots=[_unbound_when_slot()],
         stat_vars=[
@@ -145,7 +132,6 @@ def test_when_token_spans_every_stat_var_range():
 
 
 def test_when_token_stays_empty_with_no_confirmed_date_range():
-    """Without confirmed dates, the when token stays empty."""
     spec = _spec(slots=[_unbound_when_slot()])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -154,8 +140,6 @@ def test_when_token_stays_empty_with_no_confirmed_date_range():
 
 
 def test_when_token_reads_the_served_range_before_the_coverage_window():
-    """The StatVars' served ranges state the period; the coverage window, in years only,
-    states it when no StatVar has a range."""
     served = _spec(
         slots=[_unbound_when_slot()],
         window=TimeWindow(start_year=2020, end_year=2020),
@@ -171,7 +155,6 @@ def test_when_token_reads_the_served_range_before_the_coverage_window():
 
 
 def test_source_token_resolves_single_confirmed_provenance():
-    """Resolved provenance renders without editable slot metadata."""
     spec = _spec(
         slots=[_unbound_source_slot()],
         resolved_sources=[_ref("worldBank/WDI", "World Bank WDI")],
@@ -187,7 +170,6 @@ def test_source_token_resolves_single_confirmed_provenance():
 
 
 def test_source_token_names_two_resolved_sources():
-    """Join two resolved provenance labels with `and`."""
     spec = _spec(
         slots=[_unbound_source_slot()],
         resolved_sources=[
@@ -205,7 +187,6 @@ def test_source_token_names_two_resolved_sources():
 
 
 def test_source_token_names_three_resolved_sources():
-    """Join three resolved provenance labels with an Oxford comma."""
     spec = _spec(
         slots=[_unbound_source_slot()],
         resolved_sources=[
@@ -221,7 +202,6 @@ def test_source_token_names_three_resolved_sources():
 
 
 def test_source_token_collapses_four_resolved_sources_to_a_count():
-    """Four or more provenances render as a count."""
     spec = _spec(
         slots=[_unbound_source_slot()],
         resolved_sources=[
@@ -239,7 +219,6 @@ def test_source_token_collapses_four_resolved_sources_to_a_count():
 
 
 def test_source_token_stays_empty_with_no_resolved_sources():
-    """Without resolved sources, the source token stays empty."""
     spec = _spec(slots=[_unbound_source_slot()])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -248,7 +227,6 @@ def test_source_token_stays_empty_with_no_resolved_sources():
 
 
 def test_source_token_bound_slot_wins_over_resolved_fallback():
-    """A bound source slot takes precedence and retains its binding reference."""
     source_slot = Slot(
         key=SlotKey(axis="source", property=None, label="source"),
         binding=BindingValue(value=SlotValue(ref=_ref("OECDsrc", "OECD"), value_kind="source")),
@@ -265,7 +243,6 @@ def test_source_token_bound_slot_wins_over_resolved_fallback():
 
 
 def test_resolved_when_and_source_tokens_never_carry_the_observation_value():
-    """Resolved date and source tokens omit observation values."""
     distinctive_value = 24_014_716.0
     spec = _spec(
         slots=[_unbound_when_slot(), _unbound_source_slot()],
@@ -320,8 +297,6 @@ def _served(dates: list[str], *, truncated: bool = False) -> SpecObservations:
     ids=["delivered-part", "truncated"],
 )
 def test_when_token_reads_the_served_range_whatever_the_preview_delivers(observations):
-    """The StatVar's range is the dates its read plan serves, 1970 to 2032. A preview that
-    delivers part of them, or a truncated one, leaves the text as it reads without one."""
     spec = _spec(
         slots=[_unbound_when_slot()],
         stat_vars=[_sv_with_range("sv1", "SV1", "1970", "2032")],

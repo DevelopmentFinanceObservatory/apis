@@ -1,7 +1,3 @@
-"""An interpreted part refuses to exist when it breaks the reading's invariants
-(`InterpretedPart.__post_init__`, `parsed._check_phrase_partition`). Every recorded
-reading keeps them (`test_reader_closure.py`)."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -49,8 +45,6 @@ def test_a_read_part_keeps_the_invariants() -> None:
     ids=["axis-open-and-bound", "forecast-keeps-its-target"],
 )
 def test_a_part_breaking_an_invariant_is_refused(change: dict) -> None:
-    """A side open while an entity's role binds it, and a forecast whose target year stays
-    among the dates, are faults of the code that built the part."""
     with pytest.raises(AssertionError, match="/input/parts/0"):
         dataclasses.replace(_part(), **change)
 
@@ -67,8 +61,6 @@ def test_a_part_breaking_an_invariant_is_refused(change: dict) -> None:
 def test_each_posted_phrase_lands_in_exactly_one_place(
     reading: QualifierReading, consumed: tuple[str, ...], bind: tuple[str, ...], lands: bool
 ) -> None:
-    """A phrase an operation states and the bind reads as well, or one no place holds, is
-    refused."""
     part = ParsedPart(variable_text="aid", qualifiers=["top 5"])
 
     def check() -> None:
@@ -100,7 +92,6 @@ def test_each_posted_phrase_lands_in_exactly_one_place(
     ids=["code", "name-and-its-code", "rank-in-two-cases", "rank-and-breakdown"],
 )
 def test_a_phrase_posted_twice_is_read_once(fields: dict, reader: str | None) -> None:
-    """A purpose code or a rank owns the phrase, so the bind does not read it again and warn."""
     (part,) = interpret_parts(
         [ParsedPart.model_validate({"variable_text": "aid", **fields})],
         pointer_prefixes=["/input/parts/0"],

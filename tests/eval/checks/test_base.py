@@ -1,5 +1,3 @@
-"""Tests for the wire schema, path reads, verdict combination and the check registry."""
-
 from __future__ import annotations
 
 import pytest
@@ -34,7 +32,7 @@ UNREACHED = Result(Verdict.UNREACHED)
         ("parts[].refusal.code", True),
         ("parts[].steps[].period", True),
         ("parts[].candidates[].dataset.id", True),
-        # A free-form object declares no key of its own.
+        # A free-form object declares no key.
         ("parts[].warnings[].params", True),
         ("parts[].warnings[].params.organisations", False),
         ("parts[].refusal.codes", False),
@@ -213,8 +211,9 @@ def test_score_reports_every_registered_check_in_check_name_order(ctx: ScoreCont
 
 
 def test_a_renamed_field_scores_unverifiable_and_leaves_other_checks_alone():
-    """The schema renames a part's `warnings`: the code cannot be verified there, though the
-    body holds the old key, and the entities check still passes."""
+    """The schema renames `warnings`, so the code is unverifiable there though the body has the old
+    key.
+    """
     renamed = answer_contract()
     for status in ("Definite", "Candidates", "NoData", "Unsupported"):
         part = renamed["components"]["schemas"][f"Part{status}"]["properties"]

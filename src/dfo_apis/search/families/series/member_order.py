@@ -12,11 +12,6 @@ def bind_aware_order(
     member_facts: Mapping[str, MemberFacts],
     bound_values: dict[str, list[str]],
 ) -> list[str]:
-    """Rank explicit bound-property matches first, preserving order within ties.
-
-    Shared by probe ordering and representative selection. Reads constraints
-    through ``MemberFacts`` so recall- and index-sourced members rank alike.
-    """
     if not bound_values:
         return list(svs)
     return sorted(

@@ -1,7 +1,3 @@
-"""Wire tests for `ResolvedSpec.equivalent_readings`: default omission,
-serialization, recursion limits, and resubmit-ready entries.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -66,7 +62,6 @@ def test_recursion_guard_allows_a_twin_with_no_equivalent_readings_of_its_own() 
     twin = _twin_spec()
     spec = conjoin_spec(_SHAPE, "Val", equivalent_readings=[twin])
 
-    # No error: a single level of nesting is the supported shape.
     ResolvedSpec.model_validate(spec.resolved.model_dump())
 
 

@@ -34,7 +34,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 
 _NODES: dict[str, dict[str, tuple[str, ...]]] = {
-    # Class chains converge on Place or Thing.
     "Country": {"subClassOf": ("AdministrativeArea",)},
     "State": {"subClassOf": ("AdministrativeArea",)},
     "AdministrativeArea": {"subClassOf": ("Place",)},
@@ -45,7 +44,6 @@ _NODES: dict[str, dict[str, tuple[str, ...]]] = {
     "GeoRegion": {"subClassOf": ("Place",)},
     "Organization": {"subClassOf": ("Thing",)},
     "DACRecipientUnallocatedByCountry": {"subClassOf": ("Thing",)},
-    # Role ranges.
     "observationAbout": {"rangeIncludes": ("Place",)},
     "financingProvider": {
         "rangeIncludes": ("Country", "DACRecipientUnallocatedByCountry", "Organization")
@@ -147,10 +145,6 @@ def test_each_distinct_node_read_from_graph_once_across_repeated_calls():
 
 
 def test_stale_write_race_lands_under_the_stamp_its_own_call_captured():
-    """A blocked gen-a read writes under its captured key after another call advances to gen-b.
-
-    Restoring gen-a then serves the same role lookup from cache without another graph read.
-    """
     release_first_read = threading.Event()
     first_read_started = threading.Event()
 
@@ -198,9 +192,8 @@ def test_stale_write_race_lands_under_the_stamp_its_own_call_captured():
 
 
 def test_generation_flip_mid_await_does_not_raise_keyerror_on_a_mixed_frontier():
-    """A mixed BranchA/BranchB frontier keeps its cached value while BranchB is read.
-
-    Advancing the generation during that read must not raise KeyError for BranchA.
+    """Advancing the generation while a mixed frontier is read must not raise KeyError for the
+    cached half.
     """
     release_second_read = threading.Event()
     second_read_started = threading.Event()
@@ -215,7 +208,7 @@ def test_generation_flip_mid_await_does_not_raise_keyerror_on_a_mixed_frontier()
 
     class BlockingGraph(FakeGraphLookup):
         def node_arcs_many(self, dcids, *, properties, deadline=None):
-            # `uncached` is a list, so compare tuples to match this read.
+            # `uncached` is a list, so compare tuples.
             if tuple(dcids) == ("BranchB",) and tuple(properties) == ("subClassOf",):
                 second_read_started.set()
                 assert release_second_read.wait(timeout=5), "test deadlocked"
@@ -225,7 +218,6 @@ def test_generation_flip_mid_await_does_not_raise_keyerror_on_a_mixed_frontier()
     generation = FakeGeneration(token="gen-a")
     admission = Admission(graph, generation=generation)
 
-    # Cache BranchA and Place under gen-a before building the mixed frontier.
     assert _run(admission.admits("observationAbout", "BranchA")) is False
 
     async def walk_sub():
@@ -314,8 +306,6 @@ def test_ttu_uses_the_unknown_lifetime_for_the_unknown_key():
 
 
 class _LockAssertingCache(TLRUCache):
-    """A TLRUCache that asserts Admission holds `_cache_lock` for each cache operation."""
-
     def __init__(self, *, owner: Admission, maxsize: int, ttu: Callable[..., float]) -> None:
         super().__init__(maxsize=maxsize, ttu=ttu)
         self._owner = owner
@@ -349,7 +339,6 @@ class _LockAssertingCache(TLRUCache):
 
 
 def test_every_cache_access_holds_the_lock():
-    """Miss, hit, stats, and clear all exercise cache operations while the lock assertion is active."""
     admission = Admission(_graph())
     admission._range_cache = _LockAssertingCache(
         owner=admission, maxsize=RANGE_CACHE_MAXSIZE, ttu=ttu
@@ -373,7 +362,6 @@ class _SelfClearingParentsCache(TLRUCache):
 
 
 def test_parents_cache_cleared_from_inside_its_own_write_still_returns_the_right_answer():
-    """`admits()` returns from fetched values when its cache clears inside `__setitem__`."""
     graph = _graph()
     admission = Admission(graph)
     admission._parents_cache = _SelfClearingParentsCache(maxsize=PARENTS_CACHE_MAXSIZE, ttu=ttu)
@@ -382,7 +370,6 @@ def test_parents_cache_cleared_from_inside_its_own_write_still_returns_the_right
 
 
 def test_tiny_maxsize_that_evicts_its_own_batch_writes_still_returns_correct_parents():
-    """A two-dcid frontier exceeds this one-entry cache; the answer uses fetched values."""
     nodes: dict[str, dict[str, tuple[str, ...]]] = {
         "Multi": {"subClassOf": ("BranchA", "BranchB")},
         "BranchA": {"subClassOf": ("Place",)},
@@ -397,8 +384,6 @@ def test_tiny_maxsize_that_evicts_its_own_batch_writes_still_returns_correct_par
 
 
 def test_admission_reads_a_held_role_and_its_class_chain_from_the_catalogue(bind_catalogue):
-    """Through the origin client, a role and the classes its range reaches that the arc
-    tables hold cost no graph read; a class outside them reads live."""
     sent: list[tuple[str, ...]] = []
 
     def mixer(request: httpx.Request) -> httpx.Response:

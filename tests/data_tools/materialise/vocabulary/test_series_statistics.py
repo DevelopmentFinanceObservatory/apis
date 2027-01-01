@@ -1,6 +1,5 @@
-"""Tests series statistics on frame-level fixtures, including sparse and mixed facets.
-
-Frame-level fixtures cover shapes that facet selection cannot produce in the materialisation path.
+"""Series statistics on built frames, including sparse and mixed facets that facet selection cannot
+produce.
 """
 
 from __future__ import annotations
@@ -109,11 +108,7 @@ def test_multi_series_frame_computes_each_series_independently():
 
 
 def test_interleaved_bound_facet_frame_groups_by_full_grain_tuple():
-    # Two facet combos over the SAME stat_var+recipient. `row_sort_key`
-    # orders rows by time_period BEFORE the facet columns, so the two
-    # combos' rows interleave in `frame.rows` (EUR/2015, USD/2015,
-    # EUR/2016, USD/2016) rather than sitting contiguously -- grouping must
-    # still recover each series correctly.
+    # `row_sort_key` orders by period before the facet columns, so the two series interleave.
     frame = build_frame(
         role_keys=("recipient",),
         rows=[
@@ -147,8 +142,6 @@ def test_interleaved_bound_facet_frame_groups_by_full_grain_tuple():
             },
         ],
     )
-    # Pin the interleaving this test relies on -- if `Frame.build`'s own
-    # collation ever changed, this fixture would stop exercising the case.
     assert [row[frame.columns.index("unit")] for row in frame.rows] == [
         "EUR",
         "USD",
@@ -321,8 +314,7 @@ def test_change_absolute_is_decimal_clean_not_a_binary_float_artifact():
     )
 
     (row,) = _rows(frame)
-    # A plain binary-float subtraction gives -2.5999999999999996; the
-    # decimal-clean computation must land on exactly -2.6.
+    # Float subtraction gives -2.5999999999999996; the result must be exactly -2.6.
     assert row["change_absolute"] == -2.6
     assert 9.8 - 12.4 != -2.6  # pins the artifact this computation avoids
 
@@ -521,8 +513,7 @@ def test_negative_zero_value_emits_positive_zero():
     )
 
     (row,) = _rows(frame)
-    # `-0.0 == 0.0` is `True` in Python, so the sign has to be checked
-    # explicitly rather than with a plain equality assertion.
+    # `-0.0 == 0.0`, so the sign is checked explicitly.
     assert math.copysign(1.0, row["first_value"]) == 1.0
     assert math.copysign(1.0, row["minimum_value"]) == 1.0
 
@@ -547,9 +538,7 @@ def test_mixed_granularity_within_one_series_orders_lexicographically():
     )
 
     (row,) = _rows(frame)
-    # "2024" < "2024-03" lexicographically (a prefix sorts first), so
-    # despite the input order above, "2024" is first and "2024-03" is
-    # latest.
+    # "2024" sorts before "2024-03", so it is first.
     assert (row["first_value"], row["first_period"]) == (100.0, "2024")
     assert (row["latest_value"], row["latest_period"]) == (200.0, "2024-03")
 
@@ -634,9 +623,7 @@ def test_overflowed_change_rows_still_serialise_only_finite_floats():
     )
 
     (row,) = _rows(frame)
-    # `allow_nan=False` raises on the first `inf`/`nan` it hits, so a clean
-    # round trip over every non-null numeric field is proof each one is
-    # finite.
+    # `allow_nan=False` raises on any `inf` or `nan`.
     numeric_fields = {
         k: v for k, v in row.items() if k not in {"entities", "facet"} and v is not None
     }
@@ -877,7 +864,6 @@ def test_each_roles_entities_count_the_distinct_variables_holding_them_across_ch
     for rows in (
         [
             row("dcid:A", "dcid:P1", "dcid:country/TGO"),
-            # A second series of the same variable and entities counts the variable once.
             row("dcid:A", "dcid:P1", "dcid:country/TGO", measurementMethod="Estimated"),
             row("dcid:A", "dcid:P2", "dcid:country/KEN"),
         ],
@@ -912,7 +898,7 @@ def test_fold_frees_each_table_before_the_next_slice_is_read():
 
     def slices():
         for rows in chunks:
-            # The previous slice is already folded, so nothing should still hold it.
+            # The previous slice is folded, so nothing should still refer to it.
             gc.collect()
             alive_when_read.extend(ref() is not None for ref in folded)
             table = compute_series_statistics_table(
@@ -954,9 +940,6 @@ _METHODS = (None, "Estimated", "Modelled", "Survey")
 def _generated_case(
     seed: int,
 ) -> tuple[list[list[dict[str, object]]], list[tuple[ContinuedSeries, ...]]]:
-    """Frames cut at identity boundaries and continuation sets, scoped and unscoped, drawn
-    from `seed`. Each identity holds one to three methods, each method's rows ending in its
-    own year, and a few identities end in a month so grains mix."""
     rng = random.Random(seed)
     identities = [
         (f"dcid:Var{stat_var}", f"dcid:country/C{recipient}", source, unit)
@@ -1029,8 +1012,6 @@ def test_a_series_summary_counts_what_the_fold_counts_under_any_continuations(se
 
 
 def _continued_rows() -> list[dict[str, object]]:
-    """A reported series to 2024 under a null method, continued by estimates to 2026, beside
-    a second recipient reported only to 2024."""
     return [
         {
             "stat_var": "dcid:Var0",

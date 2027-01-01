@@ -1,5 +1,3 @@
-"""Test shared-pool caching, connector lifecycle, and borrower counting."""
-
 from __future__ import annotations
 
 import pytest
@@ -9,8 +7,6 @@ from dfo_apis.stores.database.pool import ConnectionPool
 
 
 class _RecordingConnector:
-    """Count calls to `close()` on a connector double."""
-
     def __init__(self) -> None:
         self.close_calls = 0
 
@@ -149,10 +145,6 @@ def test_rebuild_after_close_constructs_a_fresh_connector(monkeypatch):
 
 
 def _spy_on_close_all(monkeypatch: pytest.MonkeyPatch) -> list[ConnectionPool]:
-    """Record real `close_all()` calls to check exactly-once closure.
-
-    Pool state alone cannot reveal extra no-op close calls.
-    """
     calls: list[ConnectionPool] = []
     original_close_all = ConnectionPool.close_all
 
@@ -191,7 +183,6 @@ def test_borrow_count_resets_after_a_real_close_so_reopen_needs_only_one_close(
     provider.close_shared_pool()
     assert len(close_calls) == 1
 
-    # A reopened pool starts with a fresh borrow count, so one close shuts it down.
     provider.shared_pool()
     provider.close_shared_pool()
     assert len(close_calls) == 2

@@ -1,5 +1,3 @@
-"""Component reservation and release interleavings on PostgreSQL."""
-
 from __future__ import annotations
 
 import hashlib
@@ -189,8 +187,6 @@ def test_a_saved_source_is_held_without_an_input_that_cannot_be_copied(store, co
 def test_a_refused_spend_costs_only_the_version_it_was_refused_for(
     store, copies, paid_before, budget, kept, asked
 ):
-    """The page keeps every version already paid for. A refused source is left out with its input,
-    for which nothing is asked, and a refused input is left out alone."""
     for version in paid_before:
         keeping.keep(
             store, copies, version_id=version, holder=keeping.Holder("component", "comp_b")
@@ -371,8 +367,7 @@ def test_an_old_settlement_cannot_release_new_draws_or_pending_attempts(store, c
 
 @pytest.mark.parametrize("order", [(2, 3, 4), (3, 2, 4), (4, 3, 2), (3, 4, 2)])
 def test_a_page_draw_catches_up_with_unchecked_writes_that_settled_before_it(store, copies, order):
-    """Whatever order a page's edit and the two unchecked writes after it settle in, the edit's
-    draw stands with its `hold` rows, and a later takedown still finds it at the last sequence."""
+    """The edit's draw must stand with its `hold` rows, so a later takedown still finds it."""
     page = replace(_WRITE, versions=(_OTHER, _DERIVED))
     edit = replace(page, intent_key="edit 2", state_seq=2)
     unchecked = [

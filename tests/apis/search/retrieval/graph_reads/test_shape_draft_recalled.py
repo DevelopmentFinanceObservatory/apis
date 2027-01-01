@@ -1,5 +1,3 @@
-"""Tests recall status on derived shapes and collapsed measure-family survivors."""
-
 from __future__ import annotations
 
 import pytest
@@ -21,10 +19,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# derive_shapes: recalled vs. topic-expanded-only vs. mixed
-# ---------------------------------------------------------------------------
-
 _TOPIC = "dc/topic/Whatever"
 _RECALLED_SV = "Recalled_Person_Count"
 _TOPIC_MEMBER = "Topic_Member_Person_Count"
@@ -40,7 +34,6 @@ def _graph_with_topic(*, member_arcs: dict) -> FakeGraph:
 
 
 def test_recalled_member_shape_reads_true_and_topic_only_shape_reads_false():
-    """Only the directly recalled member's shape is marked recalled."""
     graph = _graph_with_topic(member_arcs=std_sv_arcs("Person", "count"))
 
     shapes = derive_shapes(
@@ -58,9 +51,6 @@ def test_recalled_member_shape_reads_true_and_topic_only_shape_reads_false():
 
 
 def test_mixed_group_with_a_recalled_and_a_topic_expanded_member_reads_true():
-    """A mixed group is recalled when one member was directly recalled."""
-    # The topic member shares the recalled SV's own five-tuple (Household/
-    # income) so both land in the same derive_shapes group.
     graph = _graph_with_topic(member_arcs=std_sv_arcs("Household", "income"))
 
     shapes = derive_shapes(
@@ -75,11 +65,6 @@ def test_mixed_group_with_a_recalled_and_a_topic_expanded_member_reads_true():
     assert {_RECALLED_SV, _TOPIC_MEMBER} <= set(shape.sv_arc_facts or {})
     assert shape.recalled is True
 
-
-# ---------------------------------------------------------------------------
-# collapse_measure_families: a topic-only survivor inherits a recalled
-# sibling's own recall status.
-# ---------------------------------------------------------------------------
 
 _ROLES = ("financingProvider", "financingRecipient")
 
@@ -138,7 +123,6 @@ def _shape(shape_id: str, *, meas_qual: str, recalled: bool) -> ShapeDraft:
 
 
 def test_collapse_survivor_inherits_a_recalled_siblings_recall_status():
-    """The Nominal survivor inherits recall status from its recalled sibling."""
     t1_topic_only = _shape("t1_nominal", meas_qual="Nominal", recalled=False)
     t2_recalled = _shape("t2_real", meas_qual="RealValue", recalled=True)
     index = _index(_MEASURE_ROWS)
@@ -150,8 +134,6 @@ def test_collapse_survivor_inherits_a_recalled_siblings_recall_status():
 
 
 def test_collapse_survivor_stays_unrecalled_when_no_sibling_was_recalled():
-    """The mirror case: neither family member was recalled, so the survivor
-    stays recalled=False."""
     t1_topic_only = _shape("t1_nominal", meas_qual="Nominal", recalled=False)
     t2_topic_only = _shape("t2_real", meas_qual="RealValue", recalled=False)
     index = _index(_MEASURE_ROWS)

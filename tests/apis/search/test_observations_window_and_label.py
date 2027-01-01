@@ -1,5 +1,3 @@
-"""Tests observation window filtering, facet selection, and entity labels."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -64,14 +62,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# region/observations/fetch.py: _build_observations -- window filtering (the spec's own
-# resolved requested window, e.g. Spec.resolved.coverage.window for "since 2015").
-# ---------------------------------------------------------------------------
-
-
 def test_build_observations_window_filters_points_before_start_year():
-    """The 2015 window filters earlier points from both series and `total_obs`."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -106,17 +97,13 @@ def test_build_observations_window_filters_points_before_start_year():
 
 
 def test_build_observations_window_years_decide_between_facets_that_both_reach_the_window():
-    """The 2018 to 2020 facet wins, although the 2005 to 2015 one holds more observations.
-
-    Both facets reach 2015+, so the window keeps both, and the one whose span covers more
-    of the window's years leads: three against one. Selection ranks graph metadata before
-    filtering points."""
+    """Both facets reach 2015+, so the one covering more of the window's years leads, although the
+    other has more observations.
+    """
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
                 {
-                    # obsCount=3 is the highest, but its span covers one year of the
-                    # 2015+ window.
                     "earliestDate": "2005",
                     "latestDate": "2015",
                     "obsCount": 3,
@@ -152,13 +139,11 @@ def test_build_observations_window_years_decide_between_facets_that_both_reach_t
     assert warn is None
     assert observations is not None
     series = observations.series[0]
-    # The dispatched 2018 to 2020 facet contributes both of its points.
     assert [p.date for p in series.points] == ["2018", "2020"]
     assert observations.total_obs == 2
 
 
 def _old_and_new_obs() -> dict:
-    """A 2005 to 2015 facet of eleven points and a 2016 to 2020 facet of five."""
     return {
         "Count_Person|country/IND": [
             {
@@ -180,8 +165,6 @@ def _old_and_new_obs() -> dict:
 
 
 def _dates_read(window: TimeWindow | None, years: frozenset[int] | None) -> tuple[list[str], int]:
-    """The dates `_old_and_new_obs` previews under `window`, read in `years`, and its
-    `total_obs`."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_old_and_new_obs())
     observations, warn = build_observations_planned(
         ["Count_Person"],
@@ -199,9 +182,6 @@ def _dates_read(window: TimeWindow | None, years: frozenset[int] | None) -> tupl
 
 
 def test_a_read_in_given_years_keeps_the_facet_its_own_window_elects():
-    """Over every date the eleven-point facet leads; over 2015 to 2017 alone the five-point
-    one covers more years and leads. Read in those years, the preview keeps the facet its
-    own window elects and shows its points there."""
     span = TimeWindow(start_year=2015, end_year=2017)
     assert _dates_read(span, None) == (["2016", "2017"], 2)
 
@@ -209,10 +189,9 @@ def test_a_read_in_given_years_keeps_the_facet_its_own_window_elects():
 
 
 def test_a_read_in_given_years_collapses_its_facets_as_a_mint_of_its_window_does():
-    """`fA` and `fB`, one source, contest 2020. Over every date `fA`'s seven points outrank
-    `fB`'s two; over 2019 and 2020 alone `fB`'s two outrank `fA`'s one. A mint collapses
-    under its window and keeps the served years afterwards, so read in those years the
-    preview serves `fA`'s 2020 value, as its read of every date does there."""
+    """A mint collapses under its window and keeps the served years afterwards, so this read does
+    too.
+    """
     obs = {
         "Count_Person|country/IND": [
             {
@@ -254,7 +233,6 @@ def test_a_read_in_given_years_collapses_its_facets_as_a_mint_of_its_window_does
     ("years", "max_rows", "dates"),
     [
         pytest.param(frozenset({2018, 2019, 2020}), None, ["2018", "2019", "2020"], id="tail"),
-        # The read's row limit takes the latest rows of the years read, not of the window.
         pytest.param(frozenset({2016, 2017}), 2, ["2016", "2017"], id="row-limit"),
         # 2017 and 2018 lie inside the span the read takes and outside the years.
         pytest.param(frozenset({2016, 2019, 2020}), None, ["2016", "2019", "2020"], id="gap"),
@@ -272,11 +250,8 @@ def test_a_read_in_given_years_shows_and_counts_their_points_alone(
 @pytest.mark.parametrize(
     ("window", "years", "served"),
     [
-        # A plan over 2016 onwards read in 2010 alone holds no year to read.
         pytest.param(TimeWindow(start_year=2016), frozenset({2010}), None, id="outside-window"),
-        # Every date holds 2022, and no series holds a point in it.
         pytest.param(None, frozenset({2022}), frozenset({2022}), id="no-series-in-years"),
-        # The plan holds 2022 of the two years alone, and no series holds a point in it.
         pytest.param(
             TimeWindow(start_year=2016),
             frozenset({2010, 2022}),
@@ -286,10 +261,6 @@ def test_a_read_in_given_years_shows_and_counts_their_points_alone(
     ],
 )
 def test_a_read_in_years_no_series_holds_omits_with_no_points_and_no_read(window, years, served):
-    """A preview whose plan's own years hold none of the years asked omits as holding none
-    of them (`fetch._no_points_in_years`). One whose series hold no point in the years its
-    plan serves omits as every read holding none in them does
-    (`served_years.no_points_in_served_years`), counting those years."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_old_and_new_obs())
     observations, warn = build_observations_planned(
         ["Count_Person"],
@@ -312,9 +283,6 @@ def test_a_read_in_years_no_series_holds_omits_with_no_points_and_no_read(window
 
 
 def _continued_in_years(estimated_years: list[int], years: frozenset[int]):
-    """A read of Kenya in `years` under a 2010 to 2027 window, where a recorded facet holds
-    2010 to 2016 and 2019 and an `Estimated` facet of one source continues it in
-    `estimated_years`: the observations and the warning."""
     preview, _reader = _continued_preview_and_reader(estimated_years, years)
     return preview
 
@@ -322,9 +290,6 @@ def _continued_in_years(estimated_years: list[int], years: frozenset[int]):
 def _continued_preview_and_reader(
     estimated_years: list[int], years: frozenset[int], *, empty_beside: bool = False
 ):
-    """`_continued_in_years`' preview and the graph double it read the facets from. With
-    `empty_beside`, India is read beside Kenya under a facet whose dates span 2010 to 2020."""
-
     def facet(dates: list[int], value: float, **method: str) -> dict:
         return {
             "earliestDate": str(dates[0]),
@@ -365,9 +330,6 @@ def _continued_preview_and_reader(
 
 
 def test_a_read_in_years_states_estimates_only_where_a_served_point_is_one():
-    """The estimates continue the recorded series in 2020 and from 2022. Read in 2019 and
-    2021, the span holds the 2020 estimate, which 2021's absence leaves out, so the series
-    serves the recorded 2019 alone and holds no estimate."""
     observations, warn = _continued_in_years([2020, *range(2022, 2030)], frozenset({2019, 2021}))
 
     assert warn is None
@@ -384,11 +346,6 @@ def test_a_read_in_years_states_estimates_only_where_a_served_point_is_one():
     ],
 )
 def test_a_plan_read_in_years_states_a_continuation_only_in_a_served_year(years, continued):
-    """The estimates continue the recorded series in 2020 and from 2022, so the plan over
-    its 2010 to 2027 window, its facets carrying their dates, serves them. Narrowed to the
-    served years, it states the continuation only where an estimate falls in one of them,
-    as the preview shows it, so a part reading the recorded 2019 alone states no modelled
-    values."""
     (observations, _warn), materialise_graph = _continued_preview_and_reader(
         [2020, *range(2022, 2030)], years
     )
@@ -442,16 +399,10 @@ def test_a_plan_read_in_years_states_a_continuation_only_in_a_served_year(years,
         (None, False, False, "asked"),
         ("table", False, False, "asked"),
         ("grant-equivalent", False, False, "asked"),
-        # The same read, its plan narrowed by the request's own facet filter.
         ("grant-equivalent", True, False, "asked"),
-        # The same read, its plan elected under a window its identity does not request, as
-        # a trailing answer's plan is once it settles.
         ("grant-equivalent", False, True, "asked"),
-        # The read asks for no end, which its role read ends at the current year.
         ("grant-equivalent", False, False, "open"),
-        # The read asks for an end past the coverage horizon, which its role read ends at.
         ("grant-equivalent", False, False, "past-horizon"),
-        # Either window, its plan elected again elsewhere.
         ("grant-equivalent", False, True, "open"),
         ("grant-equivalent", False, True, "past-horizon"),
     ],
@@ -459,22 +410,10 @@ def test_a_plan_read_in_years_states_a_continuation_only_in_a_served_year(years,
 def test_a_spliced_composite_states_no_continuation_from_its_table_plan(
     read, filtered, rewindowed, end
 ):
-    """The spliced headline serves net flows to 2017 and grant equivalents from 2018. Its
-    table identity's plan, the net reading of the whole window, continues the recorded
-    series with estimates in 2020, a year the composite serves through the other component.
-    The composite's Spec states no continuation, and with no component read stating one
-    the part names no modelled values.
-
-    The Spec states the plan's continuation for a component only where the answer's rows
-    were read for the identity that component's preview resolves (`CompositeMint.read`).
-    The table identity is the net component's definition over the whole window, not the
-    net component's own years, so it states none; read for the grant-equivalent component,
-    it states the 2020 estimates in that component's years, unless the request's own facet
-    filter narrowed the plan (`ReadPlan.request_filtered`), an input the hash does not hold,
-    or the plan was elected under years other than the window the read requests. The plan
-    is elected under the read identity's window as a role read clamps it, an open end to
-    the current year and an end past the coverage horizon to its last year, or 2010 to 2027
-    where none is read or the plan was elected again elsewhere."""
+    """A composite's Spec states a plan's continuation for a component only where the answer's rows
+    were read for the identity that component's preview resolves. The table identity is the net
+    definition over the whole window, so it states none.
+    """
     (_observations, _warn), materialise_graph = _continued_preview_and_reader(
         [2020, *range(2022, 2030)], frozenset({2020})
     )
@@ -490,7 +429,6 @@ def test_a_spliced_composite_states_no_continuation_from_its_table_plan(
     net, grant_equivalent = served
     horizon = facts.coverage.index.horizon
     if end != "asked":
-        # The composite asked over 2018 with no end, or one past the horizon.
         asked_end = None if end == "open" else horizon.max_year + 10
         component = grant_equivalent.component
         grant_equivalent = replace(
@@ -594,18 +532,12 @@ def test_a_spliced_composite_states_no_continuation_from_its_table_plan(
     ("empty_beside", "dispatched"),
     [
         pytest.param(False, 1, id="cut"),
-        # India's read finds no facet to serve, beside Kenya's the served year cuts.
         pytest.param(True, 2, id="cut-beside-a-read-finding-no-facet"),
     ],
 )
 def test_a_series_the_continuation_cuts_from_its_years_is_served_empty(
     monkeypatch, empty_beside, dispatched
 ):
-    """The estimates hold 2017 to 2029, so the series holds a point in 2018. A mint of the
-    window cuts the estimates up to the recorded 2019, so read in 2018 the series serves
-    nothing, and the preview counts it fetched and empty, with no warning, stating that no
-    series holds a point in the year it serves, whether or not another read came back
-    empty for want of a facet (`served_years.no_points_in_served_years`)."""
     preview_one = fetch._preview_one
 
     def no_facet_for_india(dispatch, **kwargs):
@@ -636,9 +568,6 @@ def test_served_years_are_counted_with_their_noun(years, counted):
 
 
 def recorded_and_estimated_obs() -> dict:
-    """Recorded values to 2024 with no method, and projections from 2024 to 2032 in an
-    `Estimated` facet. Each projection is its year plus 0.5, so a point shows which facet
-    served it, and both facets hold 2024."""
     recorded_years = range(1970, 2025)
     estimated_years = range(2024, 2033)
     return {
@@ -663,7 +592,6 @@ def recorded_and_estimated_obs() -> dict:
 
 
 def test_build_observations_window_reaching_only_projections_serves_the_estimated_facet():
-    """A 2027 window reaches only the `Estimated` facet, so its 2027 point is served."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(recorded_and_estimated_obs())
 
     observations, warn = build_observations_planned(
@@ -684,9 +612,6 @@ def test_build_observations_window_reaching_only_projections_serves_the_estimate
 
 
 def test_build_observations_window_past_the_recorded_years_continues_with_the_estimates():
-    """A 2020-2027 window runs past the recorded series' last year, so the recorded facet
-    serves 2020 to 2024 and the `Estimated` facet continuing it serves 2025 to 2027. The
-    recorded value wins 2024, which both hold, and the series carries the recorded facet."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(recorded_and_estimated_obs())
 
     observations, warn = build_observations_planned(
@@ -716,7 +641,6 @@ def test_build_observations_window_past_the_recorded_years_continues_with_the_es
 
 
 def test_build_observations_facet_selection_deterministic_under_full_tie():
-    """Equal counts and dates choose the lower provenance id on repeated calls."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -748,21 +672,11 @@ def test_build_observations_facet_selection_deterministic_under_full_tie():
         )
         assert warn is None
         assert observations is not None
-        # "aaa" sorts before "zzz" lexicographically -- rank_candidates'
-        # own ascending provenance_id tie-break makes it the winner every
-        # time.
+        # "aaa" sorts before "zzz", the ascending `provenance_id` tie-break.
         assert observations.series[0].points[0].value == 100.0
 
 
-# ---------------------------------------------------------------------------
-# region/observations/fetch.py: _build_observations -- entity_label (label-self-contained
-# payload, needed because dev-finance series are donor-keyed and the donor is
-# otherwise unnamed).
-# ---------------------------------------------------------------------------
-
-
 def test_build_observations_populates_entity_label_when_in_scope():
-    """The entity label comes from the batched `node_labels_batch` read."""
     graph = FakeGraph(nodes={"country/USA": {"label": "United States"}})
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
@@ -793,7 +707,6 @@ def test_build_observations_populates_entity_label_when_in_scope():
 
 
 def test_build_observations_entity_label_none_when_not_in_scope():
-    """An entity without a graph label keeps `label=None` for the frontend fallback."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -821,7 +734,6 @@ def test_build_observations_entity_label_none_when_not_in_scope():
 
 
 def test_build_observations_entity_label_survives_truncation(search_settings):
-    """The truncation rebuild preserves the entity label."""
     search_settings(obs_inline_max=2)
     search_settings(obs_preview_points=2)
     graph = FakeGraph(nodes={"country/IND": {"label": "India"}})

@@ -1,5 +1,4 @@
-"""How roots that read one record or need one rendering merge, and the render formats a recipe's
-root can name."""
+"""How roots of one record or one rendering merge, and the render formats a root can name."""
 
 from __future__ import annotations
 
@@ -38,8 +37,7 @@ def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
 
 @pytest.mark.parametrize("named_first", [True, False], ids=["file-first", "no-file-first"])
 def test_two_records_of_one_rendering_stay_two_when_one_names_a_file(named_first: bool) -> None:
-    """Archived replay locates a root by the file its record names, so a record naming one is
-    never folded into the same record naming none, whichever comes first."""
+    """Archived replay locates a root by the file its record names."""
     plain, working = _one_record_twice()
     named = replace(plain, record={**plain.record, "artifact_digest": "sha256:" + "c" * 64})
     roots = [named, plain] if named_first else [plain, named]
@@ -50,8 +48,7 @@ def test_two_records_of_one_rendering_stay_two_when_one_names_a_file(named_first
 
 
 def test_two_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
-    """Two spellings of one root whose rendering a verification makes in memory read one
-    frame once merged, so the row bound counts it once and the rendering is made once."""
+    """The 60 rows would pass the cap of 100 if each spelling of the root counted them."""
     spec_id, content_version = f"spec_{'a' * 32}", f"cv_{'b' * 32}"
     pair = EngineFrameRef(spec_id=spec_id, content_version=content_version)
     made = ResolvedRoot(
@@ -101,9 +98,9 @@ def test_two_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
 
 
 def test_every_render_format_a_recipe_root_can_name_is_known() -> None:
-    """A stored recipe's root names the format of the file it read, from `axis_dcid` on, so
-    `KNOWN_RENDER_FORMATS` holds `RENDER_FORMAT` and every earlier format since then, newest
-    first: a format left out reports every recipe recorded under it unreadable."""
+    """A stored recipe's root names the format of the file it read, so a format left out of
+    `KNOWN_RENDER_FORMATS` reports every recipe recorded under it unreadable.
+    """
     assert (versions_module.RENDER_FORMAT, versions_module.KNOWN_RENDER_FORMATS) == (
         "axis_dcid_party_kind_series_filer",
         ("axis_dcid_party_kind_series_filer", "axis_dcid_party_kind", "axis_dcid"),

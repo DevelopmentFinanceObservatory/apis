@@ -1,6 +1,3 @@
-"""Resolve plans an answer's preview read once, from the members and entities the preview
-reads, and coverage follows that plan."""
-
 from __future__ import annotations
 
 import functools
@@ -107,9 +104,6 @@ _CONSTRAINTS = {_TOTAL: {}, _HEALTH: {"sector": "Health"}}
 
 @dataclass(frozen=True)
 class _Constraints:
-    """Member facts that read only what the plan and the role-class election need: resolved
-    constraints, one declared role and an elected dataset, none by default."""
-
     constraints: dict[str, str] = field(default_factory=dict)
     dataset: ElectedDataset | None = None
 
@@ -153,16 +147,12 @@ def _plan(sv_dcids, entity_lists) -> ReadPlan:
 
 
 def _elected(sv_dcids: list[str]) -> list[str]:
-    """The members the role path's one reducer, the role-class election, hands the plan."""
     elected = elect_admitted_role_class(sv_dcids, _FAMILY_FACTS, ["destination"], ())
     assert elected is not None
     return elected
 
 
 def test_the_plan_reads_the_members_the_role_class_election_keeps() -> None:
-    """A total and its health part at 70 recipients are 140 pairs. The election keeps the
-    total, so the preview reads 70 pairs, within the 120-pair cap. The plan reduces nothing
-    itself: handed both members it counts 140 pairs and reads in bulk."""
     recipients = _recipients(70)
     assert 2 * len(recipients) > observation_settings().obs_preview_max_pairs
 
@@ -176,15 +166,11 @@ def test_the_plan_reads_the_members_the_role_class_election_keeps() -> None:
 
 
 def test_the_pair_count_multiplies_each_bound_roles_entities() -> None:
-    """One member at 11 donors and 11 recipients is 121 pairs, over the cap."""
     assert isinstance(_plan(["sv"], [_recipients(11), _recipients(11)]), BulkPlan)
     assert isinstance(_plan(["sv"], [_recipients(11)]), PairPlan)
 
 
 def test_an_open_role_reads_in_bulk_when_its_series_pass_the_cap() -> None:
-    """One debtor bound and the creditors open is one bound pair, but the preview reads one
-    series per creditor: 121 creditors with data send it to the bulk read, decided from the
-    series count before any series is built."""
     debtor = ("debtor", "country/D")
     built: list[int] = []
 
@@ -222,9 +208,6 @@ def test_an_open_role_reads_in_bulk_when_its_series_pass_the_cap() -> None:
 
 
 def test_named_destinations_plan_on_the_members_the_preview_reads() -> None:
-    """Resolve records the per-pair plan for a total and part at 70 recipients: the
-    election keeps the total alone, so the plan reads 70 pairs where both members would send
-    it to bulk."""
     recipients = _recipients(70)
     index = build_coverage_index(
         [
@@ -253,9 +236,9 @@ def test_named_destinations_plan_on_the_members_the_preview_reads() -> None:
 
 
 def test_a_named_destination_plan_reads_a_member_whose_constraints_are_unknown_beside_the_total():
-    """The election keeps a member whose constraints are unknown beside the total, as the
-    mint's walk does, and the plan reads both. Reduced again by resolved constraints alone,
-    the unread member would read as asserting nothing and displace the total."""
+    """The mint keeps a member with unknown constraints beside the total; reducing again by resolved
+    constraints alone would let it displace the total.
+    """
     unread = "TEST/PreviewRoute_Unread"
     total_arcs = {
         "constraintProperties": {"nodes": [{"dcid": "flowType"}]},
@@ -293,7 +276,6 @@ def test_a_named_destination_plan_reads_a_member_whose_constraints_are_unknown_b
     ) == [unread]
 
 
-# Kenya's pair holds `f-a` from one import to 2024, Norway's `f-b` from another to 2022.
 _DISCOVERY_ROWS = [
     ("V", "f-a", ABSENT_ENTITY, "country/KEN", list(range(2010, 2025))),
     ("V", "f-b", ABSENT_ENTITY, "country/NOR", list(range(2010, 2023))),
@@ -335,10 +317,7 @@ def _sources(result: Materialised) -> int:
 
 
 def test_discovery_within_the_cap_serves_one_group_across_its_pairs(search_settings) -> None:
-    """Two discovered recipients fit the cap, and the variable serves one group at every
-    pair: each import covers one recipient, so the one holding more observations leads.
-    Kenya's `f-a` serves, Norway's `f-b` does not, and the answer cites one source and
-    dates its latest values 2024."""
+    """Each import covers one recipient, so the one with more observations serves at every pair."""
     result = _discover(120, search_settings)
 
     plan = result.read_plan
@@ -352,8 +331,6 @@ def test_discovery_within_the_cap_serves_one_group_across_its_pairs(search_setti
 
 
 def test_discovery_above_the_cap_covers_the_one_elected_facet(search_settings) -> None:
-    """Above the cap one facet serves every pair: `f-a` leads on observations, so one
-    source counts and the window is its latest year."""
     result = _discover(1, search_settings)
 
     plan = result.read_plan
@@ -363,8 +340,6 @@ def test_discovery_above_the_cap_covers_the_one_elected_facet(search_settings) -
     assert result.coverage.window == TimeWindow(start_year=2024, end_year=2024)
 
 
-# A one-role variable at three named debtors, read 2015 to 2020. `fA` holds AAA through the
-# window but BBB and CCC only before it; `fB` holds AAA and BBB inside it. Both are in USD.
 _FLOW = "TEST/PreviewRoute_Flow"
 _AAA, _BBB, _CCC = "country/AAA", "country/BBB", "country/CCC"
 _BULK_ROWS = [
@@ -400,7 +375,6 @@ def _bulk_named_answer(search_settings, metadata: dict[str, FacetMetadata]):
 
 
 def _read_facets(plan: BulkPlan, sv_dcids: list[str]) -> set[str]:
-    """The facet ids the bulk read requests for `plan`, the same in each of its reads."""
     sdmx = FakeSdmxClient(observations={})
     _bulk_role_series(
         plan, sv_dcids, sdmx=sdmx, graph=FakeGraph(), facet_filter=None, stated_units={}
@@ -417,17 +391,12 @@ def _preview_facet(index, plan, unit: str) -> str | None:
 
 
 def _filtered_coverage(plan, unit: str):
-    """Coverage under a unit filter, as `filter_answer` builds it: the plan narrows to the
-    admitted facets and coverage states the narrowed plan."""
     return answer_coverage(
         plan.narrowed(lambda _sv, candidate: candidate.unit == unit), CoverageForm()
     )
 
 
 def test_named_bulk_election_ranks_the_window_the_preview_reads(search_settings) -> None:
-    """Inside 2015 to 2020 `fB` covers two debtors and `fA` one, so resolve elects `fB` as
-    the preview does, where lifetime series would elect `fA` over three. A unit filter that
-    keeps both leaves coverage and the preview on `fB` and its 12 points."""
     metadata = {
         "fA": FacetMetadata(provenance_id="dc/base/A", unit="USD"),
         "fB": FacetMetadata(provenance_id="dc/base/B", unit="USD"),
@@ -443,8 +412,6 @@ def test_named_bulk_election_ranks_the_window_the_preview_reads(search_settings)
 
 
 def test_a_filter_that_drops_the_elected_facet_reelects_alike(search_settings) -> None:
-    """A EUR filter removes `fB`, so coverage and the preview both fall back to `fA`, the
-    only EUR facet, and coverage counts its one pair's six points in the window."""
     metadata = {
         "fA": FacetMetadata(provenance_id="dc/base/A", unit="EUR"),
         "fB": FacetMetadata(provenance_id="dc/base/B", unit="USD"),
@@ -459,16 +426,12 @@ def test_a_filter_that_drops_the_elected_facet_reelects_alike(search_settings) -
     assert coverage.observation_count == 6
 
 
-# A total and its health part at three debtors. The preview reads the total alone.
 _DEBTORS = ["country/AAA", "country/BBB", "country/CCC"]
 _LATEST = DateRequest(window=None, latest=True)
 _FAMILY_ROLES = {sv: RoleNames(donor=None, recipient="debtor") for sv in _CONSTRAINTS}
 
 
 def test_named_family_coverage_dates_the_total_the_preview_reads() -> None:
-    """The total reaches 2022 at every debtor and its health part 2024. The preview reads the
-    total alone, so coverage names 2022 with three points and the headline 2022 with three
-    series, where counting the part would say 2022 to 2024 and six."""
     index = build_coverage_index(
         [(_TOTAL, "f1", ABSENT_ENTITY, r, list(range(2015, 2023))) for r in _DEBTORS]
         + [(_HEALTH, "f1", ABSENT_ENTITY, r, list(range(2015, 2025))) for r in _DEBTORS],
@@ -506,10 +469,6 @@ def test_named_family_coverage_dates_the_total_the_preview_reads() -> None:
 def test_a_trailing_request_keeping_its_years_heads_its_answer_inside_them(
     newest: int, year: int | None
 ) -> None:
-    """ "The last five years" read in 2025 names 2021 to 2025 and reads every span it may
-    settle on, back to 2014. An answer that keeps that request is headed by the latest year
-    its rows reach inside 2021 to 2025, naming those years; rows that end in 2019 head
-    nothing."""
     index = build_coverage_index(
         [(_TOTAL, "f1", ABSENT_ENTITY, r, list(range(2015, newest + 1))) for r in _DEBTORS],
         role_names=_FAMILY_ROLES,
@@ -548,7 +507,6 @@ _ELECTION_DEBTORS = [f"country/E{i:02d}" for i in range(11)]
 
 
 def _election_rows(sv: str, series_by_year: dict[int, int]) -> list:
-    """One series per debtor, the first `series_by_year[year]` debtors holding `year`."""
     return [
         (sv, "f1", ABSENT_ENTITY, debtor, [y for y, held in series_by_year.items() if i < held])
         for i, debtor in enumerate(_ELECTION_DEBTORS[: max(series_by_year.values())])
@@ -570,8 +528,6 @@ def _election_plan(index, sv_dcids: list[str], date_request: DateRequest) -> Rea
 
 
 def _bulk_reads(plan: BulkPlan) -> list[tuple[list[str], str | list[str]]]:
-    """The `(variables, time_period)` of each `role_series` call a bulk preview of `plan`
-    makes, in order, against an SDMX that agrees with coverage (`plan_observations`)."""
     sdmx = FakeSdmxClient(observations=plan_observations(plan))
     _bulk_role_series(
         plan,
@@ -585,7 +541,6 @@ def _bulk_reads(plan: BulkPlan) -> list[tuple[list[str], str | list[str]]]:
 
 
 def _bulk_pairs(plan: BulkPlan) -> dict[str, int]:
-    """The pairs a bulk preview of `plan` dispatches for each member."""
     fetch = _plan_role_bulk_fetch(plan)
     return {
         sv: sum(1 for member, _role_tuple in fetch.to_fetch if member == sv)
@@ -594,9 +549,6 @@ def _bulk_pairs(plan: BulkPlan) -> dict[str, int]:
 
 
 def _latest_read(plan: PairPlan) -> dict[str, tuple[int | None, int]]:
-    """What a per-pair `latest` preview of `plan` reads for each member: the year it names
-    beside `LATEST` (`_Dispatch.elected_year`), None for `LATEST` alone, and the series it
-    dispatches."""
     read: dict[str, tuple[int | None, int]] = {}
     for dispatch in _dispatches(
         _dispatched_series(plan, plan.members),
@@ -625,12 +577,9 @@ def _latest_read(plan: PairPlan) -> dict[str, tuple[int | None, int]]:
 def test_a_latest_headline_and_download_count_the_year_the_held_series_elect(
     monkeypatch, search_settings, bulk: bool, date_request: DateRequest, year: int, series: int
 ) -> None:
-    """Five debtors hold 2025, nine 2024 and eleven 2023. A `latest` answer heads 2024 with
-    the nine holding it, its preview reads 2024, in bulk for those nine and per pair beside
-    the `LATEST` row of all eleven, and its file and an option's served test count them, on
-    both routes, from one election. The series at the newest
-    period, or the nine alone, would elect 2025, and the headline keeps the raw counts of
-    all three years. A request naming 2025 heads it with five and elects nothing."""
+    """Five debtors have 2025, nine 2024 and eleven 2023: the series at the newest period would
+    elect 2025, but `latest` elects 2024.
+    """
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
@@ -666,7 +615,6 @@ def test_a_latest_headline_and_download_count_the_year_the_held_series_elect(
     if date_request.latest:
         if isinstance(plan, BulkPlan):
             assert _bulk_pairs(plan) == {_TOTAL: 9}
-            # Five pairs end after 2024, so the year is read once more.
             assert _bulk_reads(plan) == [([_TOTAL], "LATEST"), ([_TOTAL], ["2024"])]
         else:
             assert _latest_read(plan) == {_TOTAL: (2024, 11)}
@@ -739,13 +687,12 @@ _COUNT_CUT = LeftOutTotals.of_identity({"entities": {"destination": [_COUNT_KENY
             (4, True),
             id="range-opt-in",
         ),
-        # One group has 2022 and two have 2021, so 2022 has enough of them to be elected.
+        # One group has 2022 and two have 2021, which is enough of them to elect 2022.
         pytest.param([_AID, _GRANTS], {"years": "latest"}, None, (1, True), id="latest"),
         pytest.param([_AID], {"facets_pinned": True}, None, (4, False), id="pinned-facet"),
         pytest.param([_AID, _GRANTS], {"bulk_read": True}, None, (5, True), id="bulk-one-facet"),
         pytest.param([_AID, _LOANS], {"bulk_read": True}, None, (5, False), id="bulk-two-facets"),
         pytest.param([_AID, _LOANS], {}, None, (5, True), id="pairs-two-facets"),
-        # The conversion's target role leaves out the total, which no single currency names.
         pytest.param([_AID], {"conversion": _COUNT_CONVERSION}, None, (2, True), id="converted"),
         pytest.param(
             [_AID, _LOANS], {"conversion": _COUNT_CONVERSION}, None, (3, False), id="other-unit"
@@ -762,8 +709,6 @@ _COUNT_CUT = LeftOutTotals.of_identity({"entities": {"destination": [_COUNT_KENY
 def test_a_count_from_arrays_states_what_the_served_groups_sum_to(
     monkeypatch, members, read, cut_rows, counted
 ) -> None:
-    """`RoleServedFilter.count` states the rows and exactness `served_rows` sums from the
-    groups `RoleServedFilter.served_picks` lists for one pick of every member, and builds none of those groups."""
     parties = {
         _COUNT_TOTAL: PartyRow(
             dcid=_COUNT_TOTAL, kind="total", published=((_COUNT_DATASET, "origin"),)
@@ -824,12 +769,9 @@ def test_a_count_from_arrays_states_what_the_served_groups_sum_to(
 def test_a_two_member_latest_read_serves_the_year_elected_over_both_members(
     search_settings, bulk: bool
 ) -> None:
-    """The total holds 2025 at four of five debtors and would elect it alone. Its health
-    part holds 2025 at one of six. Pooled, 2025 is held by five of eleven series and 2024
-    by all eleven, so the read elects 2024 for both, as a mint of the two does. The
-    headline names 2024 with the eleven series, the preview reads both members in 2024,
-    per pair at all eleven series and in bulk in one read naming both, and the file holds
-    those eleven rows, on both routes."""
+    """The total alone would elect 2025. Pooled with its health part, 2025 is in five of eleven
+    series and 2024 in all eleven, so 2024 is elected for both.
+    """
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
@@ -839,11 +781,9 @@ def test_a_two_member_latest_read_serves_the_year_elected_over_both_members(
     plan = _election_plan(index, [_TOTAL, _HEALTH], _LATEST)
     assert isinstance(plan, BulkPlan if bulk else PairPlan)
     assert plan.elected_years == {_TOTAL: 2024, _HEALTH: 2024}
-    # A plan narrowed by a facet filter elects for itself, here over the same rows.
     assert plan.narrowed(lambda _sv, _candidate: True).elected_years == plan.elected_years
     if isinstance(plan, BulkPlan):
         assert _bulk_pairs(plan) == {_TOTAL: 5, _HEALTH: 6}
-        # Both members hold a pair ending after 2024, and one read names both that year.
         assert _bulk_reads(plan) == [
             ([_TOTAL, _HEALTH], "LATEST"),
             ([_TOTAL, _HEALTH], ["2024"]),
@@ -851,7 +791,6 @@ def test_a_two_member_latest_read_serves_the_year_elected_over_both_members(
     else:
         assert _latest_read(plan) == {_TOTAL: (2024, 5), _HEALTH: (2024, 6)}
     assert served_dates(plan) == {_TOTAL: ("2024", "2024"), _HEALTH: ("2024", "2024")}
-    # A conversion checks each member's rows in the year the read serves.
     assert {
         sv: {block.year for rows in keys.values() for block in rows()}
         for sv, keys in _served_keys(plan).items()
@@ -876,11 +815,9 @@ def test_a_two_member_latest_read_serves_the_year_elected_over_both_members(
 def test_a_member_the_index_cannot_elect_for_serves_its_newest_year(
     search_settings, bulk: bool
 ) -> None:
-    """Five debtors hold 2025, nine 2024 and eleven 2023, counts that elect 2024. An index
-    built in 2022, before every year held, elects no year. The
-    preview reads `LATEST` and the answer serves, heads and counts the five series at 2025,
-    on both routes. A per-pair read fetches the latest row of all eleven to find that
-    period, and a bulk read the five pairs coverage dates in it."""
+    """An index built before every year held elects no year, so the preview reads `LATEST` and
+    serves the five series at 2025.
+    """
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
@@ -910,7 +847,6 @@ def test_a_member_the_index_cannot_elect_for_serves_its_newest_year(
         5,
         TimeWindow(start_year=2025, end_year=2025),
     )
-    # A plan holding no election elects nothing too, and its file holds the same rows.
     assert (
         download_facts(
             replace(plan, elect=None),
@@ -924,8 +860,6 @@ def test_a_member_the_index_cannot_elect_for_serves_its_newest_year(
 
 
 def _lagging_plan(search_settings) -> BulkPlan:
-    """A bulk plan whose total and health part elect 2024 together, the total with debtors
-    ending after it, so a `latest` read asks `LATEST` and then 2024."""
     search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
         _election_rows(_TOTAL, {2025: 5, 2024: 9, 2023: 11})
@@ -950,10 +884,6 @@ def _lagging_plan(search_settings) -> BulkPlan:
 def test_a_failed_year_read_of_a_bulk_preview_serves_no_series(
     search_settings, failure: BaseException, reason: str
 ) -> None:
-    """The bulk read asks `LATEST` and then 2024. When the read of 2024 fails or crosses
-    the deadline the preview is omitted for that reason with no series, as when the first
-    read fails: no member is served from `LATEST` rows alone, and no `LATEST` row stands in
-    for the year that could not be read."""
     plan = _lagging_plan(search_settings)
     sdmx = FakeSdmxClient(
         observations=plan_observations(plan), raise_series=lambda i: failure if i == 1 else None
@@ -976,8 +906,6 @@ def test_a_failed_year_read_of_a_bulk_preview_serves_no_series(
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["per_pair", "bulk"])
 def test_a_dateless_role_plan_runs_no_election(monkeypatch, search_settings, bulk: bool) -> None:
-    """A read of every date serves no elected year, so its plan never asks the index for
-    one."""
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
@@ -1007,11 +935,9 @@ def test_a_dateless_role_plan_runs_no_election(monkeypatch, search_settings, bul
 def test_a_plan_less_omitted_rows_elects_again_over_the_rows_it_keeps(
     monkeypatch, search_settings, bulk: bool
 ) -> None:
-    """Five debtors hold 2025, nine 2024 and eleven 2023, which elects 2024. Without one
-    debtor that holds 2025 and the four that stop at 2024 the counts are four, four and
-    six, and the plan less their rows elects 2025 and serves its four series there. A
-    per-pair preview reads every series the plan holds, eleven and six. Each plan elects
-    once, however many counts read it."""
+    """The counts elect 2024; without the omitted rows they are four, four and six, which elects
+    2025.
+    """
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
@@ -1033,7 +959,6 @@ def test_a_plan_less_omitted_rows_elects_again_over_the_rows_it_keeps(
         )
         if isinstance(read, BulkPlan):
             assert _bulk_pairs(read) == {_TOTAL: series}
-            # No pair the plan keeps ends after 2025, so that plan reads `LATEST` alone.
             assert (
                 _bulk_reads(read)
                 == [([_TOTAL], "LATEST"), ([_TOTAL], ["2024"])][: 2 if year == 2024 else 1]
@@ -1047,10 +972,6 @@ def test_a_plan_less_omitted_rows_elects_again_over_the_rows_it_keeps(
 
 
 def test_discovered_family_elects_over_the_total_the_preview_reads(search_settings) -> None:
-    """`f-a` holds the total at two debtors to 2020; `f-b` holds only the health part, at
-    three debtors to 2024. The election keeps the total, and discovery elects among its
-    facets, as the bulk preview reads it, so it plans `f-a` and names 2020; electing over
-    the part would name 2024."""
     search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
         [(_TOTAL, "f-a", ABSENT_ENTITY, r, list(range(2010, 2021))) for r in _DEBTORS[:2]]
@@ -1090,10 +1011,9 @@ _SPAN_ROWS = [
 
 
 def test_a_bulk_election_ranks_the_span_and_count_a_mint_ranks(search_settings) -> None:
-    """Two facets hold two pairs each inside 2015 to 2020. `fShort` runs 2018 to 2020 and
-    `fLong` 2015 to 2019, so `fLong`'s span covers more of the window. The bulk plan ranks
-    each facet's span and count over every year, the values the mint's coverage probe
-    holds, and both elect `fLong`."""
+    """`fLong`'s span covers more of the window. Both bulk plan and mint rank span and count over
+    every year, so both elect `fLong`.
+    """
     search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
         _SPAN_ROWS,
@@ -1145,12 +1065,9 @@ _GROUP_ROWS = [
 def test_a_plan_of_several_members_serves_the_group_a_mint_elects(
     search_settings, max_pairs: int
 ) -> None:
-    """`fWide` holds three of `_FLOW`'s pairs, `fShared` one pair each of `_FLOW` and
-    `_FLOW_B`, and `fOwn` one of `_FLOW_C`'s. The members serve one group, the facet held
-    by the most of them, `fShared`, as the mint's election over the same probes does,
-    though `fWide` holds the most pairs. `_FLOW_C` holds none of it and serves nothing, so
-    its series and the debtors only it and `fWide` hold go unserved, and the plan names it as
-    a member the group leaves out (`unserved_members`)."""
+    """The members serve the facet most of them have, `fShared`, though `fWide` has the most pairs,
+    so `_FLOW_C` serves nothing and is named in `unserved_members`.
+    """
     search_settings(obs_preview_max_pairs=max_pairs)
     members = [_FLOW, _FLOW_B, _FLOW_C]
     index = build_coverage_index(
@@ -1196,15 +1113,10 @@ def test_a_plan_of_several_members_serves_the_group_a_mint_elects(
             (_FLOW_C, _BBB),
         }
     assert read_plan.unserved_entities(plan) == {("destination", _BBB), ("destination", _CCC)}
-    # The mint names `_FLOW_C` in `coverage_below_scope`'s `unserved_members`, on both routes.
     assert read_plan.unserved_members(plan) == (_FLOW_C,)
 
 
 def test_a_member_whose_candidates_carry_no_facet_id_is_not_populated() -> None:
-    """A member is populated by the test its mint applies (`group_facets.is_populated`): a
-    candidate carrying a facet id. `_FLOW_B`'s one candidate carries none, so the mint
-    dispatches it no rows and names it nowhere, and the plan names it in no unit
-    departure."""
     series = tuple(
         PlanSeries(
             stat_var=sv,
@@ -1245,12 +1157,6 @@ _METHOD_ROWS = [
 def test_a_bulk_plan_serves_every_member_holding_the_group_s_source_and_unit(
     search_settings, index_sourced: bool, served: tuple[str, ...], unserved: tuple[str, ...]
 ) -> None:
-    """`_FLOW` holds `fM1` and `_FLOW_B` `fM2`, one source, unit and annual cadence under
-    two methods. An
-    index-resolved family's group is that source and unit, so its bulk read serves each
-    member the facet it holds them under, as its mint dispatches, in its one read, and
-    names no member left out. A family grouped by facet id serves `fM1`'s holder alone and
-    names `_FLOW_B`."""
     search_settings(obs_preview_max_pairs=1)
     members = [_FLOW, _FLOW_B]
     index = build_coverage_index(
@@ -1291,8 +1197,6 @@ _ONE_CLIMATE = "provenance/ONEClimateFinance"
 _ONE_WEIGHTING = "ONEClimateFinanceWeighting"
 _FULL_VALUE = "OECDClimateFinanceFullValue"
 
-# `_FLOW` holds each pair under both methods, and `fFull` reaches back further, so the
-# ranking alone elects it.
 _TWO_METHOD_ROWS = [
     (_FLOW, facet_id, ABSENT_ENTITY, recipient, list(range(first, 2021)))
     for facet_id, first in (("fFull", 2010), ("fWeighting", 2015))
@@ -1325,10 +1229,6 @@ _TWO_METHOD_ROWS = [
 def test_a_plan_serves_the_method_its_member_declares_in_the_graph(
     search_settings, bulk: bool, facts: _Constraints, declared: str, served: str, basis: str
 ) -> None:
-    """`_FLOW` declares `declared` its default method in the graph. The per-pair and the bulk
-    plan, recalled or index-resolved, serve the declared method alone and the answer's facets
-    say so; a declared method no pair holds serves the ranking's one method, as a mint
-    does."""
     search_settings(obs_preview_max_pairs=1 if bulk else 1_000)
     index = build_coverage_index(
         _TWO_METHOD_ROWS,
@@ -1374,9 +1274,6 @@ def test_a_plan_serves_the_method_its_member_declares_in_the_graph(
 
 @dataclass(frozen=True)
 class _Qualified(_Constraints):
-    """Member facts whose graph arcs declare `qualifier` as the member's
-    `measurementQualifier`."""
-
     qualifier: str | None = None
 
     def read_five_tuple(self) -> FiveTuple:
@@ -1387,10 +1284,8 @@ class _Qualified(_Constraints):
 @pytest.mark.parametrize(
     ("qualifiers", "prices", "stated"),
     [
-        # Each StatVar's own qualifier prices its series, so one unit serves both bases.
         pytest.param(("Nominal", "RealValue"), ["current", "constant"], None, id="both"),
         pytest.param(("Nominal", "Nominal"), ["current"], None, id="nominal"),
-        # Members no qualifier prices are in current prices the rule infers.
         pytest.param((None, None), ["current"], [], id="unqualified"),
     ],
 )
@@ -1401,9 +1296,6 @@ def test_a_unit_served_under_each_member_s_qualifier_states_each_basis(
     prices: list[str],
     stated: list[str] | None,
 ) -> None:
-    """`_FLOW` and `_FLOW_B` serve one US-dollar facet. Their graph arcs, the members of a
-    walked family the code index does not list, declare each one's qualifier, and the unit
-    facet reads each series' basis under its own member's qualifier."""
     search_settings(obs_preview_max_pairs=max_pairs)
     members = [_FLOW, _FLOW_B]
     index = build_coverage_index(
@@ -1442,13 +1334,9 @@ def test_a_unit_served_under_each_member_s_qualifier_states_each_basis(
 def test_a_latest_bulk_plan_reads_the_member_s_year_under_every_facet_it_selects(
     search_settings,
 ) -> None:
-    """`_FLOW` holds `fM1` at `_AAA` and `_CCC` to 2019, so `fM1` leads, and `fM2`, one
-    source, unit and method, at `_BBB` to 2021. The member's election selects both, so
-    under `latest` the member's year is the newest either reaches,
-    2021, its dates are that year, and the facets its series state are those holding a pair
-    there: `fM2` alone. The index is built in 2014, before every year held, so coverage
-    elects the member no year (`CoverageIndex.elected_family_year`) and it serves its own latest
-    period."""
+    """`fM2` reaches 2021 and `fM1` 2019, so under `latest` the member's year is 2021 and only
+    `fM2`'s facets are stated. An index built before every year held elects no year.
+    """
     search_settings(obs_preview_max_pairs=1)
     rows = [
         *((_FLOW, "fM1", ABSENT_ENTITY, place, list(range(2015, 2020))) for place in (_AAA, _CCC)),
@@ -1492,13 +1380,9 @@ def test_a_latest_bulk_plan_reads_the_member_s_year_under_every_facet_it_selects
 def test_a_continuation_counted_in_given_years_cuts_after_the_selection_s_last_year_in_them(
     search_settings,
 ) -> None:
-    """`_FLOW` holds `fM1` at `_AAA` and `_BBB` to 2020 and at `_CCC` in 2020 alone, and
-    `fE`, an estimate of one source and unit reaching 2022, at `_AAA` to 2022 and at `_CCC`
-    in 2019, so over 2015 to 2022 `fE` continues `fM1` at `_AAA` after 2020 alone. Counted
-    in 2018 and 2019, as a
-    member falling back to an earlier year ranks, the continuation keeps `fE`'s rows after
-    `fM1`'s last year in those years: none at `_AAA`, and 2019 at `_CCC`, where `fM1`
-    holds none, as a mint cuts its rows to that year before it masks them."""
+    """Counted in 2018 and 2019, `fE` keeps only the rows after `fM1`'s last year in those years:
+    2019 at `_CCC`, as a mint cuts rows to the year before masking them.
+    """
     search_settings(obs_preview_max_pairs=1)
     rows = [
         *((_FLOW, "fM1", ABSENT_ENTITY, place, list(range(2015, 2021))) for place in (_AAA, _BBB)),
@@ -1555,10 +1439,6 @@ def test_a_continuation_counted_in_given_years_cuts_after_the_selection_s_last_y
 def test_a_bulk_plan_read_in_years_states_a_continuation_only_in_a_served_year(
     search_settings, years, continued
 ) -> None:
-    """`_FLOW` holds `fM1` at `_AAA` and `_BBB` to 2020, and `fE`, an estimate of one source
-    and unit, at `_AAA` in 2021 alone, so over 2015 to 2022 `fE` continues `fM1` there in
-    2021. Narrowed to served years whose span holds 2021, the plan states the continuation
-    only when 2021 is one of them, as its read lists the served years alone to SDMX."""
     search_settings(obs_preview_max_pairs=1)
     rows = [
         *((_FLOW, "fM1", ABSENT_ENTITY, place, list(range(2015, 2021))) for place in (_AAA, _BBB)),
@@ -1603,8 +1483,6 @@ def test_a_bulk_plan_read_in_years_states_a_continuation_only_in_a_served_year(
 def _facet_dated(
     facet_id: str, dates: list[str], *, complete: bool, first_series_end: str | None = None
 ) -> Facet:
-    """An annual facet of `dc/base/P` from its first to its last date, listing `dates`, the
-    whole of its dates where `complete`."""
     return Facet(
         facet_id=facet_id,
         provenance_id="dc/base/P",
@@ -1621,15 +1499,13 @@ def _facet_dated(
 @pytest.mark.parametrize(
     ("recorded", "continued"),
     [
-        # The recorded facet's dates end in 2019, so the June 2020 estimate continues it.
         pytest.param(
             _facet_dated("fR", [str(y) for y in range(2010, 2020)], complete=True),
             True,
             id="recorded-ends-the-year-before",
         ),
-        # The recorded facet runs to June 2021 at this place, another of its series ending
-        # in 2019, without complete dates, so under the window its last date clips to the
-        # bare 2020, the year the estimate falls in.
+        # The recorded facet has no complete dates, so under the window its last date clips to the
+        # bare 2020, the year of the estimate.
         pytest.param(
             _facet_dated("fR", ["2010", "2021-06"], complete=False, first_series_end="2019"),
             False,
@@ -1640,10 +1516,6 @@ def _facet_dated(
 def test_a_pair_plan_read_in_years_states_a_continuation_only_past_the_selection_s_year(
     recorded, continued
 ) -> None:
-    """An `Estimated` facet of the recorded facet's source holds June 2020. Over the 2010 to
-    2020 window, and read in 2020 alone, the plan states a continuation only when the
-    estimate follows the recorded facet's last date under the window, compared by year
-    where that date clipped to a bare year."""
     estimate = replace(
         _facet_dated("fE", ["2020-06"], complete=True), measurement_method="Estimated"
     )
@@ -1671,10 +1543,6 @@ def test_a_pair_plan_read_in_years_states_a_continuation_only_past_the_selection
 def test_a_plan_names_the_entities_it_was_asked_for_and_serves_no_point_at(
     search_settings,
 ) -> None:
-    """A standard plan asked for three places serves the one group: Ghana holds another
-    source alone and Togo holds nothing, so neither is served. A scope read names no place.
-    A bulk plan serves the bound recipients its elected facet holds a pair for in its
-    years."""
     wide = _facet("fWide", range(2010, 2021), provenance="dc/base/Wide")
     other = _facet("fOther", range(2015, 2021), provenance="dc/base/Other")
     places = ["country/KEN", "country/UGA", "country/GHA", "country/TGO"]
@@ -1741,9 +1609,9 @@ _NOR = "country/NOR"
 
 
 def test_a_bulk_plan_states_each_entity_unserved_on_its_own_role(search_settings) -> None:
-    """mls-026 "How much does Norway give to the UN?": Norway is the donor and one of the
-    recipients the group binds. It gives to AAA and BBB and never to itself, so it is
-    unserved as a recipient and served as the donor."""
+    """mls-026: Norway gives to AAA and BBB and never to itself, so it is unserved as a recipient
+    and served as the donor.
+    """
     search_settings(obs_preview_max_pairs=1)
     index = build_coverage_index(
         [(_FLOW, "fA", _NOR, recipient, list(range(2015, 2021))) for recipient in (_AAA, _BBB)],
@@ -1763,11 +1631,6 @@ def test_a_bulk_plan_states_each_entity_unserved_on_its_own_role(search_settings
 
     assert isinstance(plan, BulkPlan)
     assert unserved_entities(plan) == {("destination", _NOR)}
-
-
-# ---------------------------------------------------------------------------
-# The plan's years, groups and narrowing.
-# ---------------------------------------------------------------------------
 
 
 def _facet(
@@ -1793,7 +1656,6 @@ def _facet(
 
 
 def _dateless(facets: list[Facet]) -> PairPlan:
-    """The plan a one-place answer holding `facets` builds with no window."""
     return plan_standard(
         {("sv", "country/KEN"): facets},
         share_latest_year=False,
@@ -1804,9 +1666,6 @@ def _dateless(facets: list[Facet]) -> PairPlan:
 
 
 def test_a_window_gap_spans_the_group_an_every_date_read_serves() -> None:
-    """Facets sharing one provenance, method and unit serve together, so the gap's span runs
-    across all of them, reading a facet's dates when it states no bound and skipping a facet
-    with no data."""
     years = TimeWindow(start_year=2021, end_year=2026)
     early, late = (
         replace(_facet(fid, span), earliest_date=None, latest_date=None)
@@ -1820,8 +1679,6 @@ def test_a_window_gap_spans_the_group_an_every_date_read_serves() -> None:
 
 
 def test_a_window_gap_leaves_out_a_facet_the_election_passes_over() -> None:
-    """`fA` from one source outranks `fB` from another, so the span is `fA`'s 2010 to 2020:
-    the years a dateless answer serving `fA` names, not `fB`'s 2000 start."""
     years = TimeWindow(start_year=2023, end_year=2025)
     facets = [
         _facet("fA", range(2010, 2021)),
@@ -1832,8 +1689,6 @@ def test_a_window_gap_leaves_out_a_facet_the_election_passes_over() -> None:
 
 @pytest.mark.parametrize("scope", [False, True], ids=["named", "scope"])
 def test_a_window_gap_is_the_span_the_dateless_plan_of_the_same_series_serves(scope: bool) -> None:
-    """Whatever the places hold, the gap names the first and last dates the dateless plan
-    of the same series serves, so the note states the years a dateless answer states."""
     years = TimeWindow(start_year=2028, end_year=2030)
     alpha = {"provenance": "dc/base/Alpha"}
     beta = {"provenance": "dc/base/Beta"}
@@ -1886,17 +1741,12 @@ def test_a_window_gap_is_the_span_the_dateless_plan_of_the_same_series_serves(sc
 def test_the_years_asked_keep_no_coverage_floor_or_cap(
     asked: TimeWindow, years: TimeWindow
 ) -> None:
-    """The years a window answer names are the standard route's read of the request: an
-    open start stays open, an open end runs to the pinned 2026 unless the request starts
-    after it, and no coverage horizon bounds them."""
     assert asked_years(DateRequest(window=asked, latest=False)) == years
     assert asked_years(DateRequest(window=None, latest=True)) is None
     assert asked_years(None) is None
 
 
 def test_an_open_end_stops_at_the_current_year_and_an_explicit_end_is_kept() -> None:
-    """The pinned clock reads 2026: "since 2020" reads 2020 to 2026 on every route, a
-    coverage horizon ending earlier stops it there, and "2028 to 2030" keeps its end."""
     since = DateRequest(window=TimeWindow(start_year=2020, end_year=None), latest=False)
     ahead = DateRequest(window=TimeWindow(start_year=2028, end_year=2030), latest=False)
 
@@ -1908,9 +1758,6 @@ def test_an_open_end_stops_at_the_current_year_and_an_explicit_end_is_kept() -> 
 
 
 def test_an_open_end_starting_in_the_future_reads_to_the_horizon() -> None:
-    """ "Since 2028" under the 2026 clock asks about the future: it reads to the coverage
-    horizon's last year, or every later year without one. A range with no year left once
-    floored and capped raises `NoYearsToRead`, never an inverted window."""
     future = DateRequest(window=TimeWindow(start_year=2028, end_year=None), latest=False)
     this_year = DateRequest(window=TimeWindow(start_year=2026, end_year=None), latest=False)
 
@@ -1927,7 +1774,7 @@ def test_an_open_end_starting_in_the_future_reads_to_the_horizon() -> None:
             plan_years(DateRequest(window=window, latest=False), first_year=first, last_year=last)
 
 
-# A horizon whose last year is 2032 and whose first, 1969, sits above `scope_min_year`.
+# The horizon's first year, 1969, is above `scope_min_year`.
 _HORIZON = YearHorizon(epoch_year=1969, mask_words=1)
 
 
@@ -1937,9 +1784,6 @@ def _role_years(window: TimeWindow | None, *, latest: bool = False) -> read_plan
 
 
 def test_role_years_confirm_plan_and_list_one_range() -> None:
-    """A role read confirms on, plans and lists the same years: floored at the horizon's
-    first year, capped at its last, and an open end stopping at the 2026 clock unless the
-    window starts after it."""
     cases = [
         (TimeWindow(start_year=2020, end_year=2020), (2020, 2020)),
         (TimeWindow(end_year=1972), (1969, 1972)),
@@ -1955,8 +1799,6 @@ def test_role_years_confirm_plan_and_list_one_range() -> None:
 
 
 def test_role_years_refuse_a_range_longer_than_the_cap(search_settings) -> None:
-    """A range whose year list passes `scope_max_window_years` raises `WindowTooLong`, which
-    every role route refuses as `scope_too_broad`."""
     search_settings(scope_max_window_years=5)
     with pytest.raises(WindowTooLong):
         _role_years(TimeWindow(start_year=2000, end_year=2020))
@@ -1983,11 +1825,6 @@ def test_role_years_with_no_year_left_raise() -> None:
 
 
 def test_each_series_serves_its_joint_dispatch_group() -> None:
-    """Kenya's `f-a` and `f-b` share a provenance, method and unit, so its series holds both.
-    Norway's `f-c` comes from another source and is passed over. Under `latest` the preview
-    dispatches Kenya's series alone, since Norway's ends in 2022, before the variable's 2024.
-    A place-keyed variable lies outside the coverage index, elects no year and serves its
-    newest period."""
     plan = plan_standard(
         {
             ("sv", "country/KEN"): [
@@ -2015,7 +1852,6 @@ def test_each_series_serves_its_joint_dispatch_group() -> None:
 
 
 def test_a_series_whose_group_misses_the_window_is_not_served() -> None:
-    """Inside 2020 to 2022 Norway's group ends in 2005, so the preview reads Kenya alone."""
     plan = plan_standard(
         {
             ("sv", "country/KEN"): [_facet("f-a", range(2010, 2025))],
@@ -2032,8 +1868,6 @@ def test_a_series_whose_group_misses_the_window_is_not_served() -> None:
 
 
 def test_a_scope_read_serves_one_facet_at_every_place() -> None:
-    """`f-wide` covers three places and `f-deep` one with more observations; a scope read
-    leads with places covered, so every place serves `f-wide`."""
     places = ["country/A", "country/B", "country/C"]
     series = {("sv", p): [_facet("f-wide", range(2015, 2021))] for p in places}
     series[("sv", "country/A")].append(_facet("f-deep", range(1950, 2021), provenance="dc/base/Q"))
@@ -2062,9 +1896,6 @@ _UNIT_SERIES = {
 
 @pytest.mark.parametrize("scope", [False, True])
 def test_narrowing_a_pair_plan_equals_planning_the_admitted_candidates(scope: bool) -> None:
-    """A USD filter drops `f-eur`: the narrowed plan elects Kenya's `f-usd` and serves no
-    Norway series, as a plan built from the USD facets alone does."""
-
     def usd(_sv: str, candidate) -> bool:
         return candidate.unit == "USD"
 
@@ -2094,8 +1925,6 @@ def test_narrowing_a_pair_plan_equals_planning_the_admitted_candidates(scope: bo
 
 
 def test_narrowing_a_bulk_plan_equals_planning_the_admitted_candidates(search_settings) -> None:
-    """Above the cap `fB` covers two debtors inside 2015 to 2020 and is elected; a EUR filter
-    leaves `fA`, which a plan built from the EUR rows alone also elects."""
     metadata = {
         "fA": FacetMetadata(provenance_id="dc/base/A", unit="EUR"),
         "fB": FacetMetadata(provenance_id="dc/base/B", unit="USD"),
@@ -2127,10 +1956,6 @@ def test_narrowing_a_bulk_plan_equals_planning_the_admitted_candidates(search_se
 
 
 def test_named_and_discovered_pairs_elect_over_the_same_in_window_counts(search_settings) -> None:
-    """Kenya holds `f-long` 1970-2021 and `f-short` 2020-2022. Inside 2020 to 2022 a named
-    Kenya and a discovered Kenya plan the same group, elected over the points each facet
-    holds in those years (`dfo_data_tools.materialise.facets.selection.rank_pool`): `f-short` holds three, `f-long`
-    two, though `f-long` holds 52 over its lifetime."""
     index = build_coverage_index(
         [
             ("V", "f-long", ABSENT_ENTITY, "country/KEN", list(range(1970, 2022))),
@@ -2177,17 +2002,14 @@ def test_named_and_discovered_pairs_elect_over_the_same_in_window_counts(search_
     ]
 
 
-# A scope read whose places hold one facet's dates in part: a dated graph read can return
-# fewer dates than its observation count (`dates_complete=False`).
+# A dated graph read can return fewer dates than its observation count (`dates_complete=False`).
 _SCOPE_WINDOW = TimeWindow(start_year=2021, end_year=2026)
 
 
 def test_a_scope_facet_with_a_short_read_spanning_the_window_stays_elected() -> None:
-    """`fX` (p1) covers both places: complete dates 2010 to 2012 at A, and at B a short
-    read, one date of twenty, spanning 2004 to 2023. `fY` (p2) holds 2022 and 2023 at B.
-    B's `fX` cannot be ruled out of 2021 to 2026, so `fX` keeps its place in the election
-    and leads it on places covered, and the answer cites p1, stating the most B's points
-    can reach, 2021 to 2023."""
+    """B's short read cannot be ruled out of 2021 to 2026, so `fX` stays in the election and leads
+    on places covered.
+    """
     fx_a = _facet("fX", range(2010, 2013), provenance="p1")
     fx_b = replace(
         _facet("fX", range(2004, 2024), provenance="p1"),
@@ -2213,9 +2035,6 @@ def test_a_scope_facet_with_a_short_read_spanning_the_window_stays_elected() -> 
 
 
 def test_a_scope_place_whose_short_read_ends_before_the_window_is_not_served() -> None:
-    """`fX` at A is a short read spanning 2004 to 2012; at B it holds 2022 and 2023. Under
-    2021 to 2026, A's span proves it holds no point, so the plan serves B alone, and
-    coverage counts one place, B's two points and states 2022 to 2023."""
     fx_a = replace(
         _facet("fX", range(2004, 2013), provenance="p1"),
         obs_count=20,
@@ -2241,9 +2060,6 @@ def test_a_scope_place_whose_short_read_ends_before_the_window_is_not_served() -
 
 
 def test_a_filtered_latest_bulk_plan_serves_the_latest_year_its_pairs_keep(search_settings):
-    """`latest` in bulk over flow A (to 2018) and flow B (to 2024) serves the one year
-    elected over both, 2024, so flow A serves nothing and the read one series. A filter
-    keeping flow A alone elects over its series and keeps A's 2018, with one series."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TEST/FlowA", "TEST/FlowB"
     index = build_coverage_index(
@@ -2279,10 +2095,6 @@ def test_a_filtered_latest_bulk_plan_serves_the_latest_year_its_pairs_keep(searc
 def test_a_bulk_plan_narrowed_per_statvar_serves_one_set_of_members(
     monkeypatch, search_settings
 ) -> None:
-    """Health and Education both carry `fU` (USD) at three debtors; Education also carries
-    `fE` (EUR) at one. Electing USD for Health and EUR for Education keeps `fU` elected for
-    Health alone, so coverage, the population, the bulk read and the headline all serve
-    Health's three series and count Education's none."""
     monkeypatch.setattr(read_plan, "absent_readings", lambda: {})
     search_settings(obs_preview_max_pairs=1)
     health, education = "TEST/Flow_Health", "TEST/Flow_Education"
@@ -2349,10 +2161,7 @@ def test_a_bulk_plan_narrowed_per_statvar_serves_one_set_of_members(
 
 
 def test_a_plan_lists_its_served_facets_by_points_served_whatever_its_series_order() -> None:
-    """A plan whose four series each serve one source: `fp` (Projections, ten points), `fw`
-    (WDI, eleven) and two of ten. The plan lists WDI first whatever its series' order, and
-    sources tied on points by dcid. The series' groups are set, since an election serves
-    one source per Spec."""
+    """The series' groups are set by hand, since an election serves one source per Spec."""
     by_series = {
         "V1": _facet("fp", range(2021, 2031), provenance="dc/base/Proj"),
         "V2": _facet("fw", range(2010, 2021), provenance="dc/base/Wdi"),
@@ -2390,8 +2199,6 @@ def test_a_plan_lists_its_served_facets_by_points_served_whatever_its_series_ord
 
 
 def test_a_series_elects_the_facet_holding_the_most_points_in_the_years_read() -> None:
-    """`f-long` holds 52 points from 1970 to 2021 and `f-short` three from 2020 to 2022.
-    Inside 2020 to 2022 `f-short` holds more, so it serves; over every year `f-long` does."""
     candidates = [
         _facet("f-long", range(1970, 2022), provenance="dc/base/Long"),
         _facet("f-short", range(2020, 2023), provenance="dc/base/Short"),
@@ -2425,9 +2232,6 @@ _IDS = "provenance/WorldBankInternationalDebtStatistics"
     ],
 )
 def test_a_projection_pair_counts_no_point_a_read_without_its_opt_in_serves(years) -> None:
-    """IDS's `Estimated` facet holds only projected points, which a read opting in to none
-    serves nothing of, so option coverage counts none under any window. Its reported facet
-    keeps every point in the years."""
     reported = _facet("f-reported", range(2020, 2026), provenance=_IDS)
     projected = _facet("f-estimated", range(2026, 2031), provenance=_IDS, method="Estimated")
 
@@ -2436,8 +2240,6 @@ def test_a_projection_pair_counts_no_point_a_read_without_its_opt_in_serves(year
 
 
 def test_a_plan_holding_only_unservable_series_still_answers() -> None:
-    """A series holding points in the years but no facet id the preview can dispatch is
-    unservable: the plan serves nothing yet keeps its answer, whose preview says why."""
     undispatchable = replace(_facet("f", range(2010, 2021)), facet_id=None)
     plan = plan_standard(
         {("V", "country/KEN"): [undispatchable]},
@@ -2453,9 +2255,9 @@ def test_a_plan_holding_only_unservable_series_still_answers() -> None:
 
 
 def test_a_pair_series_role_tuple_is_the_minted_series_key() -> None:
-    """A two-role pair keys its series as a mint keys it (`series_key`, roles sorted by
-    name), whatever order the plan's role names come in. Destination comes first here, which
-    unsorted would put `financingRecipient` before `financingProvider`."""
+    """Destination comes first here, which unsorted would put `financingRecipient` before
+    `financingProvider`.
+    """
     index = build_coverage_index(
         [("V", "f-a", "country/DEU", "country/KEN", [2020, 2021])],
         role_names={"V": RoleNames(donor="financingProvider", recipient="financingRecipient")},
@@ -2480,7 +2282,6 @@ def test_a_pair_series_role_tuple_is_the_minted_series_key() -> None:
     ("places", "usd_count", "group", "reads"),
     [
         pytest.param(("country/FRA",), 46, {"fUSD"}, [("sv",)], id="one-place-broader-serves"),
-        # The dollars hold more observations, so nothing ties and no breadth is read.
         pytest.param(("country/FRA",), 47, {"fUSD"}, [], id="one-place-no-tie-reads-none"),
         pytest.param(("country/FRA", "country/DEU"), 46, {"fEUR"}, [], id="two-places-read-none"),
     ],
@@ -2488,10 +2289,9 @@ def test_a_pair_series_role_tuple_is_the_minted_series_key() -> None:
 def test_a_plan_at_one_place_breaks_a_tie_on_the_variable_s_whole_breadth(
     places, usd_count, group, reads
 ) -> None:
-    """At one place the dollar and euro facets tie on years, count and latest date, so the
-    facet broader across the whole variable serves, as a mint of the answer's Spec elects.
-    Without a tie the breadth is never read. A plan naming several places reads no breadth
-    and elects as before; here euros, which hold both places and lead on the unit's name."""
+    """A plan naming several places reads no breadth; here euros cover both places and lead on the
+    unit's name.
+    """
     eur = Facet(
         facet_id="fEUR",
         provenance_id="P",
@@ -2523,9 +2323,6 @@ def test_a_plan_at_one_place_breaks_a_tie_on_the_variable_s_whole_breadth(
 
 @pytest.mark.parametrize("narrowed_by", ["source-scope", "unit-filter"])
 def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) -> None:
-    """Two parts of one request read one variable under different sources, or one under a unit
-    filter. The dollars are the broader facet under one and the euros under the other, so each
-    part's tie reads its own breadth, and a third read under the first finds it kept."""
     from dfo_data_tools.indexes.binding.catalogue import (
         bound_catalogue,
         current_source_scope,
@@ -2573,7 +2370,6 @@ def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) 
     hold = UnitRefHold(units=frozenset({"CurrencyEUR"}), stat_vars=frozenset({"sv"}))
     with bound_catalogue(FakeCatalogue()), bound_variable_breadth(reader, refuse_unread=False):
         whole = elected()
-        # Built here: `scoped_reads` narrows the catalogue bound when it is called.
         narrowed = (
             scoped_reads(frozenset({"P"}))
             if narrowed_by == "source-scope"
@@ -2588,7 +2384,6 @@ def test_a_tie_reads_the_breadth_of_the_facets_its_own_part_admits(narrowed_by) 
         mixed = joined_breadth([kept, whole_breadth])
 
     assert (whole, narrow, again) == ({"fUSD"}, {"fEUR"}, {"fUSD"})
-    # What was probed under the narrower catalogue keeps its counts once that has ended.
     assert later == ({"fUSD": 3, "fEUR": 25}, {"fUSD": 3, "fEUR": 25}, {"fUSD": 6, "fEUR": 50})
     assert mixed is BreadthUnread.FALLBACK
     assert reads == 2
@@ -2626,11 +2421,6 @@ def test_a_breadth_s_catalogue_is_freed_with_its_request() -> None:
 def test_search_falls_back_on_an_unread_breadth_and_notes_a_degraded_read(
     profiled, usd_count, group, degraded
 ) -> None:
-    """At one place the euro and dollar facets tie on every key before breadth. Search stores
-    no election, so a failed breadth read leaves the tie to the unit's name and notes a
-    degraded read, which marks the answer degraded and keeps it out of the cache. When the
-    dollars hold more observations there is no tie, so the failed read changes nothing and
-    the answer stays cacheable."""
     eur = Facet(
         facet_id="fEUR",
         provenance_id="P",
@@ -2663,10 +2453,7 @@ def test_search_falls_back_on_an_unread_breadth_and_notes_a_degraded_read(
 
 
 def test_a_one_role_continuation_counts_the_observations_of_every_row_of_a_member():
-    """A one-role read of a two-role variable sums the rows each debtor holds under every
-    creditor. Kenya's reported rows end in 2022 and both creditors' estimates run to 2025,
-    so each later year adds two observations: the count a year-by-year read of the same
-    pairs gives."""
+    """Each year after 2022 adds two observations, one per creditor's estimate."""
     from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
     from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
     from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
@@ -2723,9 +2510,6 @@ def test_a_one_role_continuation_counts_the_observations_of_every_row_of_a_membe
 
 
 def test_a_bulk_plan_reads_its_pairs_once_for_its_scope_and_population(monkeypatch) -> None:
-    """A bulk plan's scope members and population each read its pairs once, however many
-    readers ask: coverage, the stated scope and each served-nothing gate read the same
-    plan, which over a CRS family's hundreds of members cost a coverage scan apiece."""
     from dfo_apis.search.retrieval.materialise.role_scope import role_index_for_named_entities
     from dfo_apis.search.retrieval.plans.coverage import scope_members
     from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
@@ -2772,12 +2556,9 @@ def test_a_bulk_plan_reads_its_pairs_once_for_its_scope_and_population(monkeypat
 
 
 def test_a_plan_read_in_years_keeps_a_series_by_its_group_or_its_filtered_candidates() -> None:
-    """Read in 2016 and 2018, the span 2016 to 2018. "group-gap" elects a group holding 2017
-    alone, a gap year, beside a candidate outside the group holding 2016: it serves no point
-    in those years and leaves the plan, since the span would read it and find nothing.
-    "filtered" lost every candidate to the facet filter and stays, so the read counts it as
-    rejected. "group" holds 2018 in its group, and "unservable" holds 2016 in a candidate
-    with no facet id, which the read counts as failed: both stay."""
+    """ "group-gap" serves no point in 2016 or 2018 and leaves the plan; "filtered" and "unservable"
+    stay so the read counts them as rejected or failed.
+    """
     in_group = _facet("g", range(2017, 2018))
     unservable = replace(_facet("u", range(2016, 2017)), facet_id=None)
     series = {
@@ -2811,9 +2592,6 @@ def test_a_plan_read_in_years_keeps_a_series_by_its_group_or_its_filtered_candid
 
 @pytest.mark.parametrize("complete", [True, False], ids=["complete-dates", "span-only"])
 def test_a_monthly_facet_is_cut_at_its_source_partial_month(complete):
-    """A monthly source marked partial from June 2025 serves its facet through May 2025, as a
-    mint judging each row keeps 2025-01 to 2025-05 of a range and serves 2025-05 under
-    `latest`, whether the facet lists every date or only its span."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 
@@ -2840,11 +2618,6 @@ def test_a_monthly_facet_is_cut_at_its_source_partial_month(complete):
 
 
 def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monkeypatch) -> None:
-    """South marks 2025 partial and North marks nothing. A read admitting both ends the ledger's
-    series in 2024 beside the plain one, and a read of the same plan admitting North alone, or
-    under a build with no mark, serves the ledger's 2025. A second read under the same scope and
-    build finds the groups and dates of the first, and a facet's source is judged once for all
-    its dates."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
     from dfo_data_tools.indexes.source_facts import served_periods
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
@@ -2909,9 +2682,6 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
 
 
 def test_an_answer_reads_each_group_s_dates_once_per_window(monkeypatch) -> None:
-    """The served dates, the download extent, the data's years and the continuation check of one
-    plan, and of a plan derived from it, read each facet once under the plan's window and once
-    under every date."""
     reads: list[tuple[str | None, object]] = []
     facet_dates = plan_series.facet_dates
 
@@ -2974,8 +2744,6 @@ _QUARTERS = ("2023-Q3", "2023-Q4", "2024-Q1")
     ],
 )
 def test_a_facet_s_dates_in_a_window(dates, span, years, mark, expected) -> None:
-    """Years, months, quarters, dates with no year and unknown bounds, under ranges, `latest` and
-    every date, with a source's partial mark and the opt-in to it."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 
@@ -3023,10 +2791,9 @@ def test_no_dates_need_no_catalogue() -> None:
 def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_keeps(
     search_settings,
 ) -> None:
-    """`_FLOW` holds `fM1` at `_AAA` to 2025, a year CRS marks partial, and at `_BBB` to
-    2020, and `fE`, an estimate of CRS in the same unit, to 2026. A mint over 2015 to 2026
-    cuts `fM1`'s 2025 and every `fE` row from 2025, so `fM1` ends at `_AAA` in 2024 and `fE`
-    continues it with no row, and no continuation year is counted."""
+    """CRS marks 2025 partial, so `fM1` ends at `_AAA` in 2024 and `fE`, cut from 2025, continues it
+    with no row.
+    """
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
         dev_provenance_nodes,
@@ -3076,8 +2843,6 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
 
 
 def test_a_download_counting_kept_years_leaves_out_the_partial_year():
-    """A CRS series to 2025, a year CRS marks partial, read from 2020 with a conversion
-    keeping 2020 to 2025 writes the five rows to 2024 a mint keeps, and serves those years."""
     from dfo_apis.search.retrieval.download import series_rows, series_years
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

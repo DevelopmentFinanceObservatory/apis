@@ -1,6 +1,5 @@
-"""A request that binds no entity is fetched at the places its probe resolved, and a fetched
-row serves only where that probe admitted its facet for the row's own StatVar. Pins the two
-together on every fetch path: one member, a preview, a collection chunk and a group.
+"""A request binding no entity is fetched at the probe's places, and a row serves only where the
+probe admitted its facet for that `StatVar`.
 """
 
 from __future__ import annotations
@@ -37,7 +36,6 @@ _HEADER = (
 )
 _SERVICE = {"materialiser_build": "build-123", "capability_version": "cap-v1"}
 
-# The facet admission passes at Togo for `_BARE_B`, where it withholds `_SHARED_FACET`.
 _OTHER_FACET = Facet(
     facet_id="facetOther",
     provenance_id="PROV2",
@@ -48,15 +46,14 @@ _OTHER_FACET = Facet(
     latest_date="2020",
 )
 
-# What the probe admits: `_SHARED_FACET` for `_BARE_B` at Kenya and for `_BARE_C` at Togo.
 _ADMITTED = {
     (BARE_B, _KEN): [SHARED_FACET],
     (BARE_B, _TGO): [_OTHER_FACET],
     (BARE_C, _TGO): [SHARED_FACET],
 }
 
-# What the row read returns under `c[facetId]=facet1`: the admitted rows in 2015, and a 2020
-# row of `_SHARED_FACET` for `_BARE_B` at Togo, where its probe did not admit that facet.
+# The read also returns a 2020 row of `_SHARED_FACET` for `_BARE_B` at Togo, where it was not
+# admitted.
 _SERVED = {(BARE_B, _KEN): "2015", (BARE_B, _TGO): "2020", (BARE_C, _TGO): "2015"}
 
 
@@ -101,7 +98,6 @@ def _sdmx() -> tuple[SdmxClient, list[httpx.Request]]:
 
 
 def _fetched(recorded: list[httpx.Request]) -> dict[str, str]:
-    """The `c[observationAbout]` filter each StatVar was read under."""
     return {
         bare: str(r.url.params[f"c[{_ABOUT}]"])
         for r in recorded
@@ -110,7 +106,6 @@ def _fetched(recorded: list[httpx.Request]) -> dict[str, str]:
 
 
 def _rows(frames) -> list[tuple[str, str, str]]:
-    """Each served row's StatVar, place and period."""
     table = pa.concat_tables([frame.table for frame in frames])
     return sorted(
         zip(
@@ -134,8 +129,7 @@ def test_a_member_binding_no_entity_serves_a_facet_only_at_the_default_places_ad
         **_SERVICE,
     )
 
-    # Both countries hold data, so the fetch names both. Togo's row is withheld, and under a
-    # latest window its later period does not displace Kenya's.
+    # Togo's row is withheld, and under a latest window its later period must not displace Kenya's.
     assert _fetched(recorded) == {BARE_B: f"{_KEN},{_TGO}"}
     assert _rows(result.frame_chunks()) == [(BARE_B, _KEN, "2015")]
 

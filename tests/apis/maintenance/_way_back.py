@@ -1,5 +1,3 @@
-"""A store that answers one read, the count of its version 2 definitions."""
-
 from __future__ import annotations
 
 from contextlib import nullcontext

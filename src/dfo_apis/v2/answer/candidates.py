@@ -1,11 +1,7 @@
-"""Give every candidate of a part a dataset and a sentence no other candidate shares.
+"""Give every candidate of a part a dataset and a sentence no other shares.
 
-A reader chooses between candidates by their sentences, so every candidate needs a sentence
-that no other candidate has. `distinct_sentences` collapses candidates that name one
-dataset, and re-renders candidates whose sentences are equal with the facts that tell them
-apart in words: the entity's kind for a name ("Georgia (country)"), the value or the
-breakdown that differs for a measure ("by sex"). Only readings with no such words take the
-dataset id, which is unique once equal ids are collapsed. It always returns a result.
+A reader chooses by sentence, so equal ones are told apart in words, and by dataset id only when
+there are no such words. It always returns a result.
 """
 
 from __future__ import annotations
@@ -21,9 +17,7 @@ from dfo_apis.search.models.response import DefinitePart, ResolveResponse
 
 @dataclass(frozen=True, slots=True)
 class Mark:
-    """One fact a reading's sentence can be told apart by. `text` is a token's text in the sentence
-    (empty when the sentence does not state it), `node` is the node it reads, and `qualifier`
-    names it for a reader."""
+    """`text` is empty when the sentence does not state the fact."""
 
     text: str
     node: str
@@ -32,11 +26,6 @@ class Mark:
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """One candidate of a part, its v2 form in `candidate` (with `dataset` and `sentence`),
-    the marks that can tell its sentence apart from another reading's, whether its place
-    check did not settle (`ResolvedScope.unsettled`), and the words of `sentence` before its
-    source, which a mark the sentence does not state follows."""
-
     candidate: dict[str, Any]
     marks: tuple[Mark, ...] = field(default=())
     unsettled: bool = False
@@ -49,12 +38,7 @@ class Reading:
 
 @dataclass(frozen=True, slots=True)
 class PartReadings:
-    """The readings of one part's ambiguous names, run as separate questions.
-
-    `definite` lists the readings that answered, in resolver order. `total` is the number of
-    readings the names have, run or not, and `partial` is true when the deadline or a
-    failed run left a reading unread.
-    """
+    """`partial` means the deadline or a failed run left a reading unread."""
 
     definite: tuple[DefinitePart, ...]
     total: int
@@ -63,14 +47,12 @@ class PartReadings:
 
 @dataclass(frozen=True, slots=True)
 class Expanded:
-    """An engine answer with the readings of its ambiguous parts, keyed by part index."""
-
     response: ResolveResponse
     readings: Mapping[int, PartReadings] = field(default_factory=dict)
 
 
 def distinct_sentences(readings: Sequence[Reading]) -> list[dict[str, Any]]:
-    """The candidates of `readings`, in order, one per dataset id, no two with one sentence."""
+    """One candidate per dataset id."""
     kept: list[Reading] = []
     seen: set[str] = set()
     for reading in readings:
@@ -97,7 +79,6 @@ def distinct_sentences(readings: Sequence[Reading]) -> list[dict[str, Any]]:
 
 
 def _equal(sentences: Sequence[str | None]) -> list[list[int]]:
-    """The positions of every sentence two or more readings share."""
     positions: dict[str, list[int]] = defaultdict(list)
     for i, sentence in enumerate(sentences):
         if sentence is not None:
@@ -106,7 +87,6 @@ def _equal(sentences: Sequence[str | None]) -> list[list[int]]:
 
 
 def _telling(marks: Sequence[Sequence[Mark]]) -> list[list[Mark]]:
-    """Of each reading's `marks`, those whose words and node some other reading lacks."""
     nodes = set.intersection(*({m.node for m in own} for own in marks))
     words = set.intersection(*({m.qualifier for m in own} for own in marks))
     return [
@@ -116,8 +96,6 @@ def _telling(marks: Sequence[Sequence[Mark]]) -> list[list[Mark]]:
 
 
 def _qualified(reading: Reading, marks: Sequence[Mark]) -> str:
-    """The sentence of `reading` with `marks` named in it: each after its words where the
-    sentence states them as whole words, else at the end of its heading."""
     sentence: str = reading.candidate["sentence"]
     stated: dict[str, list[str]] = defaultdict(list)
     for mark in marks:
@@ -134,11 +112,9 @@ def _qualified(reading: Reading, marks: Sequence[Mark]) -> str:
 
 
 def _whole_word(text: str) -> re.Pattern[str]:
-    """`text` where no letter or digit adjoins it on either side."""
     return re.compile(rf"(?<!\w){re.escape(text)}(?!\w)")
 
 
 def _bracketed(sentence: str, words: Sequence[str]) -> str:
-    """`sentence` with `words` in brackets before its closing full stop."""
     stop = "." if sentence.endswith(".") else ""
     return f"{sentence.removesuffix('.')} ({', '.join(words)}){stop}"

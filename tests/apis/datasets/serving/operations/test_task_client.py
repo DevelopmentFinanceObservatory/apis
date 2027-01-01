@@ -1,5 +1,3 @@
-"""Tests task naming, deduplication, queue choice and call timeouts with a Cloud Tasks stub."""
-
 from __future__ import annotations
 
 import json
@@ -57,7 +55,6 @@ def test_a_task_is_named_per_submission_and_carries_its_submission_count() -> No
 
 
 def test_a_recovered_create_whose_first_create_landed_dedups_to_one_task() -> None:
-    """A second create after a landed timeout gets `AlreadyExists` and leaves one task."""
     cloud_tasks = _DedupingCloudTasks()
     client = _client(cloud_tasks)
     client.enqueue(operation_id="op_abc", submission_count=0)
@@ -110,9 +107,6 @@ def test_a_background_task_takes_the_background_queue_and_another_the_default(
 
 
 class _FirstAttemptFails:
-    """A gRPC method whose first attempt raises `failure` and whose later attempts answer, and
-    which records each attempt's method path and timeout in `attempts`."""
-
     def __init__(self, path: str, *, failure: type[Exception], attempts: list) -> None:
         self._path = path
         self._failure = failure
@@ -129,9 +123,6 @@ class _FirstAttemptFails:
 
 
 class _StubChannel(grpc.Channel):
-    """A channel whose unary methods are `_FirstAttemptFails`, so the installed GAPIC client
-    and its retry wrapper run unchanged above it."""
-
     def __init__(self, *, failure: type[Exception]) -> None:
         self.attempts: list[tuple[str, float | None]] = []
         self._failure = failure
@@ -185,9 +176,7 @@ class _StubChannel(grpc.Channel):
     ids=["unavailable", "deadline"],
 )
 def test_task_calls_make_one_attempt_inside_their_timeout(method, call, failure, raised) -> None:
-    """Through the installed Cloud Tasks client, whose default retry repeats `get_task` on
-    both failures, a first attempt that fails retryably is the only attempt, under
-    `ENQUEUE_TIMEOUT_SECONDS`, and a deadline surfaces as `TaskCallTimedOut`."""
+    """The installed client's default retry would repeat `get_task` on both failures."""
     channel = _StubChannel(failure=failure)
     client = LiveTaskClient(
         client=tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=channel)),

@@ -1,12 +1,5 @@
-"""``exclusions``: the sources a part leaves out and the organisation warnings it includes.
-
-Reads ``parts[].names[].{node,kind,origin}`` and ``parts[].warnings[].{code,params}``. The
-part leaves out each ``source`` it names with the origin ``excluded``, and the set must equal
-``sources``. An organisation warning is a ``query_qualifier_dropped``
-warning whose ``params`` name ``organisations``; the part's, by ``organisations``,
-``roles`` and ``evidence``, must equal ``organisation_warnings`` in order, ``[]`` asserting
-none. ``not_applied`` lists the phrases the part's ``measure_not_applied`` departures
-quote (``parts[].departures[].{code,asked}``), in order.
+"""`exclusions`: the sources a part leaves out, its organisation warnings and the phrases its
+`measure_not_applied` departures quote.
 """
 
 from __future__ import annotations
@@ -32,7 +25,6 @@ _PARAMS = ("organisations", "roles", "evidence")
 
 
 def _left_out(part: PartView, ctx: ScoreContext) -> set[str]:
-    """The references the part leaves out."""
     names = answer_view.names(part.body, ctx, at=PartView.path) or []
     return {
         name["node"]
@@ -45,7 +37,6 @@ def _left_out(part: PartView, ctx: ScoreContext) -> set[str]:
 
 
 def _organisation_warnings(part: PartView, ctx: ScoreContext) -> list[dict[str, Any]]:
-    """The params of the part's warnings that name an excluded organisation as a party."""
     at = f"{PartView.path}.warnings[]"
     found: list[dict[str, Any]] = []
     for warning in answer_view.warnings(part.body, ctx, at=PartView.path) or []:
@@ -60,7 +51,6 @@ def _organisation_warnings(part: PartView, ctx: ScoreContext) -> list[dict[str, 
 
 
 def _not_applied(part: PartView, ctx: ScoreContext) -> list[Any]:
-    """The phrases the part's `measure_not_applied` departures quote, in order."""
     at = f"{PartView.path}.departures[]"
     return [
         answer_view.asked(departure, ctx, at=at)
@@ -73,8 +63,6 @@ def _not_applied(part: PartView, ctx: ScoreContext) -> list[Any]:
 def exclusions(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part leaves out exactly the expected sources and includes exactly the expected
-    organisation warnings."""
     expected = block.exclusions
     if expected is None:
         return NA

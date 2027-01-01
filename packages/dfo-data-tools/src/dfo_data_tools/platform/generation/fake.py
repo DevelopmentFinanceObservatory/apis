@@ -1,4 +1,4 @@
-"""Settable `GenerationProvider` test double. Defaults to unknown. Pass `token` to start known."""
+"""Settable `GenerationProvider` test double."""
 
 from __future__ import annotations
 
@@ -9,11 +9,7 @@ from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 
 class FakeGeneration:
-    """Settable generation provider with cache invalidation on token changes.
-
-    `advance()` clears caches on changes to a known token. First assignment and same-token
-    recovery leave caches intact. `set_unknown()` retains the last known token, and
-    `refresh_if_stale()` is a no-op."""
+    """First assignment and same-token recovery leave caches intact."""
 
     def __init__(self, *, token: str | None = None) -> None:
         self._token = token
@@ -39,7 +35,6 @@ class FakeGeneration:
         return None
 
     def advance(self, new_token: str) -> None:
-        """Set the token and clear caches when it differs from the last known token."""
         changed = self._last_known_token is not None and self._last_known_token != new_token
         self._token = new_token
         self._last_known_token = new_token
@@ -47,7 +42,4 @@ class FakeGeneration:
             self._registry.clear_all()
 
     def set_unknown(self) -> None:
-        """Set the current token to unknown without clearing caches.
-
-        Retain the last known token for same-token recovery."""
         self._token = None

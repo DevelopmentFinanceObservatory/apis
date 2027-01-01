@@ -1,13 +1,7 @@
-"""The arc tables answer node reads with the values the graph gives.
+"""Arc tables and a live mixer answer node reads alike, over recorded base Data Commons answers.
 
-`tests/fixtures/recorded_base_arcs.jsonl` holds 34 base nodes' `->*` answers
-as base Data Commons gave them, drawn from a 1,000-variable sample: 30
-variables the build lists (`"table": "base"`), three with no node, three
-whose answers repeat a target and four with a denominator, and the four
-denominators as schema nodes (`"table": "schema"`). One origin client reads
-them live from a mixer serving those answers; another reads them from arc
-tables built from the same answers and passed through the artifact's
-encoding. Every read agrees, as value sets per property.
+The fixture has variables listed in the build, some with no node, repeated targets or a denominator,
+and the denominators as schema nodes.
 """
 
 from __future__ import annotations
@@ -40,7 +34,6 @@ _HOST = "graph.example.org"
 
 
 def _recorded() -> dict[str, dict[str, dict[str, dict[str, list[dict]]]]]:
-    """Each recorded node's `->*` answer in the wire shape of `/v2/node`, by arc table."""
     tables: dict[str, dict[str, dict[str, dict[str, list[dict]]]]] = {"base": {}, "schema": {}}
     for line in _RECORDED.read_text().splitlines():
         row = json.loads(line)
@@ -57,9 +50,6 @@ _NODES = sorted(_ANSWERS)
 
 
 class _Mixer:
-    """Our mixer serving the recorded answers to `->*`, `->prop` and `->[a,b]` reads,
-    and `_UNLISTED` as a variable named for itself. It records every dcid it is sent."""
-
     def __init__(self) -> None:
         self.sent: list[str] = []
         self.answers = {
@@ -98,8 +88,6 @@ def _client(mixer: _Mixer) -> OriginGraphClient:
 
 
 def _catalogue(arcs: ArcTables | None) -> CatalogueSnapshot:
-    """Lists every recorded variable as base, with `arcs` as its arc tables once encoded
-    and decoded, or lists none and holds no arc table."""
     if arcs is None:
         return restrictive_catalogue(provenances=[provenance_row(_PROVENANCE, BASE)])
     listed = restrictive_catalogue(
@@ -123,8 +111,6 @@ def _catalogue(arcs: ArcTables | None) -> CatalogueSnapshot:
 
 
 def _read_all(client: OriginGraphClient, dcids: list[str]) -> dict[str, object]:
-    """Every node read the client answers from tables, over `dcids`, with arcs as value
-    sets per property."""
     properties = sorted({prop for arcs in _ANSWERS.values() for prop in arcs})
     arcs = client.node_arcs_batch(dcids)
     return {
@@ -171,8 +157,6 @@ def test_the_tables_answer_every_recorded_node_as_the_graph_does(bind_catalogue)
 
 
 def test_a_variable_absent_from_the_build_resolves_live(bind_catalogue) -> None:
-    """A dcid outside the tables is out of their scope, so it reads from the graph,
-    alone in a batch with held variables."""
     arcs = _arcs()
     mixer = _Mixer()
     bind_catalogue(_catalogue(arcs))

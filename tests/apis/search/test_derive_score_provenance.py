@@ -1,6 +1,6 @@
-"""Tests recall-score provenance in grouping, prompts, and confidence.
-
-Topic-expanded members carry no measured score, including in mixed groups."""
+"""Recall-score provenance in grouping, prompts and confidence. Topic-expanded members have no
+measured score.
+"""
 
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ _RECALLED = "Recalled_SV"
 
 
 def _graph() -> FakeGraph:
-    """Builds one topic member and one scored recall candidate."""
     nodes: dict = {
         _TOPIC: {"arcs": {"relevantVariable": {"nodes": [{"dcid": _EXPANDED}]}}},
         _EXPANDED: {
@@ -56,7 +55,6 @@ def _by_member(shapes: list[ShapeDraft], member: str) -> ShapeDraft:
 
 
 def test_expansion_only_group_has_no_representative_score():
-    """Expansion members carry neither the Topic's 0.90 nor the sibling's 0.5615 score."""
     shapes = _derive()
     expanded = _by_member(shapes, _EXPANDED)
     assert expanded.recalled is False
@@ -64,7 +62,6 @@ def test_expansion_only_group_has_no_representative_score():
 
 
 def test_recalled_group_keeps_its_measured_score():
-    """A recalled group keeps its measured cosine."""
     shapes = _derive()
     recalled = _by_member(shapes, _RECALLED)
     assert recalled.recalled is True
@@ -72,7 +69,6 @@ def test_recalled_group_keeps_its_measured_score():
 
 
 def test_mixed_group_takes_its_scored_members_score():
-    """A mixed group uses the recalled member's score."""
     graph = FakeGraph(
         nodes={
             _TOPIC: {"arcs": {"relevantVariable": {"nodes": [{"dcid": _EXPANDED}]}}},
@@ -116,7 +112,6 @@ def _shape(shape_id: str, *, meas_prop: str, score: float | None, label: str = "
 
 
 def test_representative_score_is_weak_false_for_an_unscored_shape():
-    """An absent score yields ``False`` for weakness."""
     assert _representative_score_is_weak(None) is False
 
 
@@ -179,7 +174,6 @@ def _family_axis():
 
 
 def test_collapse_raises_an_unscored_survivor_to_the_familys_scored_member():
-    """A collapsed family uses its scored member's value when the survivor lacks a score."""
     from dfo_apis.search.families.values.measure_families import collapse_measure_families
 
     shapes = (
@@ -192,7 +186,6 @@ def test_collapse_raises_an_unscored_survivor_to_the_familys_scored_member():
 
 
 def test_collapse_leaves_an_all_unscored_family_unscored():
-    """An all-unscored family keeps an unscored survivor."""
     from dfo_apis.search.families.values.measure_families import collapse_measure_families
 
     shapes = (
@@ -205,7 +198,6 @@ def test_collapse_leaves_an_all_unscored_family_unscored():
 
 
 def test_unscored_expansion_shape_still_grades_medium():
-    """An unscored retrieved shape grades medium despite available data."""
     from search.engine.region.grounding import _place_confidence
 
     available, confidence = _place_confidence(
@@ -218,7 +210,6 @@ def test_unscored_expansion_shape_still_grades_medium():
 
 
 def test_not_retrieved_shape_with_data_grades_high():
-    """A posted identity with data grades high despite its absent retrieval score."""
     from search.engine.region.grounding import _place_confidence
 
     available, confidence = _place_confidence(
@@ -231,7 +222,6 @@ def test_not_retrieved_shape_with_data_grades_high():
 
 
 def test_not_retrieved_shape_without_data_still_grades_medium():
-    """A shape without data grades medium, even when it bypassed retrieval."""
     from search.engine.region.grounding import _grade_confidence
 
     assert (
@@ -241,7 +231,6 @@ def test_not_retrieved_shape_without_data_still_grades_medium():
 
 
 def test_a_scored_shape_is_unaffected_by_the_provenance_bit():
-    """Measured scores set the band regardless of retrieval provenance."""
     from dfo_apis.search.runtime.config import settings
     from search.engine.region.grounding import _grade_confidence
 
@@ -254,7 +243,6 @@ def test_a_scored_shape_is_unaffected_by_the_provenance_bit():
 
 
 def test_candidate_branch_caps_an_unscored_retrieved_shape_at_medium():
-    """An unscored retrieved candidate caps at medium confidence."""
     from search.engine.region.grounding import _place_confidence
 
     available, confidence = _place_confidence(
@@ -277,7 +265,6 @@ def test_candidate_branch_caps_an_unscored_retrieved_shape_at_medium():
     ],
 )
 def test_candidate_branch_grades_each_provenance_case(score, retrieved, expected):
-    """Candidate confidence follows score strength, retrieval status, and availability."""
     from search.engine.region.grounding import _place_confidence
 
     _available, confidence = _place_confidence(
@@ -300,8 +287,6 @@ def test_candidate_branch_grades_each_provenance_case(score, retrieved, expected
     ],
 )
 def test_a_rival_lowers_and_a_sole_reading_raises_confidence(score, rival, sole, expected):
-    """Scores set no status and reach confidence only: a weak score beside a rival is low,
-    and the only admissible reading with data is high whatever its score."""
     from search.engine.region.grounding import _place_confidence
 
     _available, confidence = _place_confidence(

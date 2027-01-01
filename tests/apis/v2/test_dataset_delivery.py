@@ -1,5 +1,3 @@
-"""The mounted dataset reads emit the delivery fields analytics consumes."""
-
 from __future__ import annotations
 
 import asyncio
@@ -65,7 +63,6 @@ def _mounted_app(
     turn: asyncio.Lock | None = None,
     caller: Callable[[Request], str] = lambda _: "test",
 ):
-    """`lost` bytes of the recorded CSV are not in storage."""
     for flag in (
         "DFO_WORKER_SURFACE",
         "DFO_WARM_BEFORE_READY",
@@ -88,7 +85,7 @@ def _mounted_app(
         classify=lambda exc: None,
     )
     monkeypatch.setattr(entrypoint, "deployed_surfaces", lambda **_: [surface])
-    # The search group's startup needs the Search surface, which the line above leaves out.
+    # The search group's startup needs the Search surface, left out above.
     monkeypatch.setattr(entrypoint, "v2_route_groups", lambda: ("datasets",))
 
     parquet = BytesIO()
@@ -221,7 +218,6 @@ def test_public_delivery_counts_and_caller(monkeypatch, caplog):
         )
         for path in (definition, version, rows):
             assert client.head(path, headers=_HEADERS).status_code == 200
-        # Storage refuses a link signed for the other method.
         assert client.head(file, headers=_HEADERS).headers["location"].endswith("csv?head")
         assert client.get(f"{definition}/versions/{_ALIAS}/data").status_code == 308
         assert client.get(f"{definition}/versions/{_WITHDRAWN}").status_code == 410
@@ -375,7 +371,7 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
         _, busy = _get(port, path)
         assert busy.status == 503 and int(busy.headers["retry-after"]) > 0
         assert json.load(busy)["code"] == "capacity_exhausted"
-        # The names are checked first, and a stream nobody reads keeps no other from its turn.
+        # The names are checked first, and an unread stream keeps no other from its turn.
         assert _get(port, f"{path},nonesuch")[1].status == 400
         with pytest.raises(IncompleteRead):
             _get(port, path, "b")[1].read()
@@ -403,7 +399,7 @@ def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkey
     path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
 
     with _served(app) as port:
-        # Nothing else takes the turn, and only an awaited lock belongs to a loop.
+        # Nothing else takes the turn, and only an awaited lock binds to a loop.
         asyncio.run(turn.acquire())
         connection = HTTPConnection("127.0.0.1", port, timeout=30)
         connection.request("GET", path)

@@ -1,29 +1,9 @@
-"""Compose the envelope's sentence plan from the response parts.
+"""Compose the envelope's sentence plan from the response parts, with no I/O.
 
-Definite parts join their headings into one sentence (`render.join.join_headings`).
-Headings that cannot join, among them two that would join one noun to itself, stay one
-sentence each. The byline follows once when every part's byline reads the same, and each
-part's departures close the sentence in part order. Otherwise the envelope writes one
-sentence per part, each followed by its departures. A sentence two parts state alike
-(a heading, a byline) is stated once, with no part index, and so is a departure two parts
-state after the same sentence.
-
-The parts' assumptions close the sentence as one clause (`"Assumed: official development
-assistance; every provider."`). A joined sentence has one clause naming every part's items
-in part order, each item under its part and an item two parts share under none. A sentence
-written part by part closes each part's sentence with its clause after its departures.
-A mixed answer with a definite part opens "Answered N of M parts." as `coverage` tokens
-with no part index.
-
-A part folded into an earlier part's Spec (`binding_folded`) states that part's heading and
-byline, so their tokens have no part index. Its assumptions, built from its request,
-can differ from that part's, so the clause names the items of both: an item every one of
-them includes is unowned, and an item one alone includes is that part's.
-
-A definite part's heading and byline come from its Spec (`heading_for`), with the
-declared how-axis names its sentence plan was rendered with (`declared_axis_names`).
-Tokens include their owning part while the sentence is built and receive their part index
-once, at the end. The module has no I/O and adds only fixed connective text.
+Definite parts join their headings into one sentence, else each part has its sentence. Anything two
+parts state alike is stated once with no part index. A part folded into an earlier part's Spec
+states that part's heading and byline, but its assumptions, built from its request, can differ.
+Tokens get their part index once, at the end.
 """
 
 from __future__ import annotations
@@ -60,14 +40,10 @@ from dfo_apis.search.render.tokens import (
 
 
 def compose_envelope_sentence(parts: Sequence[Part]) -> tuple[str, list[SentenceToken]] | None:
-    """Return the envelope sentence and plan, or None when no part has a sentence.
+    """The envelope sentence and plan, or None when no part has a sentence.
 
-    Omit parts folded into an earlier Spec, whose assumptions join that part's clause
-    (`_fold_groups`). A lone part that is not definite is mirrored verbatim. Definite
-    parts use general composition, even when alone, so shared tokens have no part index.
-    Token indices always refer to the original ``parts`` list, including gaps from folded
-    parts. A mixed answer opens with how many parts it answered
-    (`_opener`).
+    A lone part that is not definite is mirrored verbatim. Token indices refer to the original
+    `parts`, including gaps left by folded parts.
     """
     contributing = [(index, part) for index, part in enumerate(parts) if not _is_folded(part)]
     if not contributing or not any(_has_own_sentence(part) for _, part in contributing):
@@ -96,10 +72,7 @@ def compose_envelope_sentence(parts: Sequence[Part]) -> tuple[str, list[Sentence
 def part_sentence_plan(
     heading: Sequence[SentenceToken], departures: Sequence[str], assumptions: Sequence[str]
 ) -> list[SentenceToken]:
-    """A definite part's sentence: its heading and byline tokens ``heading``, then every
-    departure text once, then the clause naming its assumption texts once apiece. A lone
-    definite part's envelope sentence is this plan, written by the same pieces
-    (`_departure_sentence`, `_clause`, `_stated_once`, `_joined_sentences`)."""
+    """A definite part's sentence: heading and byline, then departures, then the assumptions clause."""
     chunks = _stated_once([_departure_sentence(text, 0) for text in departures])
     clause = _clause([(0, text) for text in dict.fromkeys(assumptions)])
     composed = _joined_sentences([*chunks, *([clause] if clause else [])], before=owned(0, heading))
@@ -107,9 +80,9 @@ def part_sentence_plan(
 
 
 def _opener(parts: Sequence[Part]) -> list[Owned]:
-    """ "Answered N of M parts." and a space, unowned `coverage` tokens, when the parts'
-    statuses differ and N, the definite parts with folded ones, is at least one. M is every
-    part. Otherwise none, since each part's sentence states its outcome."""
+    """ "Answered N of M parts." when statuses differ and at least one part is definite, else
+    nothing.
+    """
     answered = sum(isinstance(part, DefinitePart) for part in parts)
     if len({part.status for part in parts}) < 2 or not answered:
         return []
@@ -124,15 +97,10 @@ def _opener(parts: Sequence[Part]) -> list[Owned]:
 
 
 def _is_folded(part: Part) -> bool:
-    """Return whether a binding_folded warning marks the part as folded."""
     return any(warning.code == "binding_folded" for warning in part.warnings)
 
 
 def _has_own_sentence(part: Part) -> bool:
-    """Return whether the part's sentence plan is present.
-
-    Definite parts store it under ``spec.resolved``. Other statuses store it on the part.
-    """
     if isinstance(part, DefinitePart):
         return part.spec.resolved.sentence_plan is not None
     return part.sentence_plan is not None
@@ -141,10 +109,9 @@ def _has_own_sentence(part: Part) -> bool:
 def _fold_groups(
     parts: Sequence[Part], contributing: list[tuple[int, Part]]
 ) -> dict[int, list[tuple[int, Part]]]:
-    """Each contributing part by index, with itself first and then, for a definite part,
-    every later part folded into it, in part order. A folded part includes the Spec of the
-    part it folded into, the first part of its fold group, which is never separate. A
-    separate part can include the same spec_id and does not take any folds."""
+    """Each contributing part by index, with itself first and then the later parts folded into it. A
+    separate part can have the same spec_id and takes no folds.
+    """
     groups = {index: [(index, part)] for index, part in contributing}
     folded_into: dict[str, int] = {}
     for index, part in contributing:
@@ -162,9 +129,6 @@ def _fold_groups(
 
 
 def _assumption_items(parts: Sequence[tuple[int, Part]]) -> list[tuple[int | None, str]]:
-    """Each assumption text `parts` include, in part order, under the one part that includes
-    it, or under none when several do. A part and the parts folded into it state one
-    sentence, so an item every one of them includes is stated once for all."""
     holders: dict[str, set[int]] = {}
     for index, part in parts:
         for item in part.assumptions:
@@ -175,9 +139,6 @@ def _assumption_items(parts: Sequence[tuple[int, Part]]) -> list[tuple[int | Non
 
 
 def _unowned_by_folds(composed: list[Owned], folded_into: frozenset[int]) -> list[Owned]:
-    """`composed` with the heading and byline tokens of each part in ``folded_into``
-    unowned, since every part folded into it states them. Departures keep their part, and
-    an assumption keeps the owner `_assumption_items` gave it."""
     return [
         (None, token) if owner in folded_into and token.segment not in _TRAILING else (owner, token)
         for owner, token in composed
@@ -189,10 +150,6 @@ def _compose_general(
     plans: Mapping[int, HeadingPlan],
     groups: Mapping[int, list[tuple[int, Part]]],
 ) -> list[Owned]:
-    """One joined sentence when every part is definite and it can be written, else one
-    sentence per part. A lone definite part takes this path so shared-token provenance
-    stays clear. ``groups`` has each contributing part with the parts folded into it
-    (`_fold_groups`), whose assumptions its sentence states."""
     if len(plans) == len(contributing):
         joined = _compose_joined(contributing, plans, groups)
         if joined is not None:
@@ -205,20 +162,11 @@ def _compose_joined(
     plans: Mapping[int, HeadingPlan],
     groups: Mapping[int, list[tuple[int, Part]]],
 ) -> list[Owned] | None:
-    """The definite parts' headings, then the byline they share, then their departures,
-    then one assumptions clause (`_clause`) naming every part's items in part order.
-    Return None when the bylines differ, since one byline after the headings could not
-    say which part each item is for. Bylines agree when their tokens with text are equal,
-    refs included: two units that read alike but state different refs (one
-    ``how:measurementQualifier``, the other ``axis:measurementQualifier``) differ, so
-    the one byline stated for every part states refs that are right for each.
+    """One joined sentence for the definite parts, or None when the bylines differ, since one byline
+    could not say which part each item is for.
 
-    The headings join into one (`join_headings`) or, when they cannot, follow one another
-    as separate sentences when two parts state a heading alike. Then comes the
-    byline once, unowned. An empty source placeholder every part shares is written once,
-    unowned, and otherwise each stays with its part. Each part's departures follow
-    under its part, a text two parts include stated once, unowned. An assumption two
-    parts include alike, a folded part among them, is named once, unowned.
+    Bylines agree when their tokens are equal, refs included: units that read alike can state
+    different refs.
     """
     headings = {index: heading_tokens(plans[index].heading) for index, _part in contributing}
     after_heading = {
@@ -258,7 +206,6 @@ def _compose_joined(
 
 
 def _placeholder_key(byline: Byline) -> Hashable:
-    """The empty source slot a byline keeps in place, keyed by its slot, or () when none."""
     source = byline.source
     if source is None or source.text:
         return ()
@@ -270,17 +217,7 @@ def _compose_per_part(
     plans: Mapping[int, HeadingPlan],
     groups: Mapping[int, list[tuple[int, Part]]],
 ) -> list[Owned]:
-    """Write one sentence per part in part order, each followed by its departures and its
-    assumptions clause.
-
-    A definite part's sentence is its heading and byline, and its clause names the
-    assumptions of the parts folded into it too (`_assumption_items`). A part that is not
-    definite contributes `_unresolved_sentence`, and no-data parts refused for the same
-    reason name their variables in one sentence (`_shared_refusals`), written where the
-    first of them stands. A sentence two parts state alike with the same clause is stated
-    once, unowned, followed by each part's departures. A part whose sentence repeats
-    another's beside a different clause keeps its sentence (`_statements_stated_once`).
-    """
+    """One sentence per part in part order, each followed by its departures and clause."""
     refusals = _shared_refusals(contributing)
     chunks: list[list[Owned]] = []
     for index, part in contributing:
@@ -307,13 +244,10 @@ def _compose_per_part(
 
 
 def _statements_stated_once(chunks: list[list[Owned]]) -> list[list[Owned]]:
-    """`chunks` in order as statements, each a sentence followed by its departures, then
-    its clauses. A sentence equal to an earlier statement's, with the same clauses, is
-    dropped, and the earlier statement loses its owners and takes the dropped statement's
-    departures afterwards. A sentence whose clauses differ keeps its statement, so each clause
-    follows the sentence of its part. A departure or clause equal to one already in its
-    statement is dropped and that one loses its owner. A departure stated after another
-    part's sentence is kept, so the reader sees which part each limit belongs to."""
+    """State each repeated sentence once. A sentence with a different clause is kept, so each clause
+    follows its part's sentence. A departure after another part's sentence is kept, so the reader
+    sees which part each limit belongs to.
+    """
     statements: list[_Statement] = []
     for chunk in chunks:
         if _is_trailing(chunk) and statements:
@@ -331,8 +265,7 @@ def _statements_stated_once(chunks: list[list[Owned]]) -> list[list[Owned]]:
 
 
 class _Statement:
-    """A sentence with the departures and clauses that follow it. A statement opened by a
-    departure or clause has no sentence."""
+    """A statement opened by a departure or clause has no sentence."""
 
     def __init__(self, chunk: list[Owned]) -> None:
         self.sentence: list[Owned] = []
@@ -344,7 +277,6 @@ class _Statement:
             self.sentence = chunk
 
     def add(self, chunk: list[Owned]) -> None:
-        """Append a departure or clause, or unown an equal one already here."""
         run = self.clauses if chunk[0][1].segment == "assumption" else self.departures
         earlier = next((i for i, seen in enumerate(run) if _same_text(seen, chunk)), None)
         if earlier is None:
@@ -353,7 +285,6 @@ class _Statement:
             run[earlier] = owned(None, _tokens(chunk))
 
     def repeated_by(self, other: _Statement) -> bool:
-        """Whether `other` states this sentence again with the same clauses."""
         return (
             bool(self.sentence)
             and _same_text(self.sentence, other.sentence)
@@ -362,8 +293,6 @@ class _Statement:
         )
 
     def absorb(self, other: _Statement) -> None:
-        """Take `other`, a repeat of this statement. The sentence and clauses lose their
-        owners, and `other`'s departures follow this one's."""
         self.sentence = owned(None, _tokens(self.sentence))
         self.clauses = [owned(None, _tokens(clause)) for clause in self.clauses]
         for departure in other.departures:
@@ -374,11 +303,10 @@ class _Statement:
 
 
 def _shared_refusals(contributing: list[tuple[int, Part]]) -> dict[int, list[Owned]]:
-    """The sentence of each no-data part whose refusal identifies its variable in a frame
-    (`composed_variable_outcome`) shared with another part, keyed by part index. The
-    first such part's sentence names every variable ("No data for debt share and debt as
-    a flow ..."), each slot owned by its part and the frame unowned. The others have
-    none. A part whose plan continues past its refusal keeps its sentence."""
+    """The sentence of each no-data part whose refusal shares its frame with another, keyed by part
+    index: the first names every variable. A part whose plan continues past its refusal keeps its
+    sentence.
+    """
     framed: dict[tuple[str, str], list[tuple[int, NoDataPart]]] = {}
     for index, part in contributing:
         if not isinstance(part, NoDataPart) or not part.variable_text:
@@ -401,14 +329,7 @@ def _shared_refusals(contributing: list[tuple[int, Part]]) -> dict[int, list[Own
 
 
 def _unresolved_sentence(part: Part) -> list[SentenceToken]:
-    """The sentence a part that is not definite contributes beside other parts.
-
-    A candidates part names its variable as a ``what`` slot before its sentence
-    ("GDP has 3 readings. ..."). A no-data part whose reason quotes the variable frames
-    the variable as that slot (`composed_variable_outcome`). Any other no-data plan
-    names what was checked itself and is mirrored. An unsupported part follows the
-    variable slot with its detail.
-    """
+    """The sentence a part that is not definite contributes beside other parts."""
     plan = _own_plan(part)
     variable_text = part.variable_text or ""
     if isinstance(part, CandidatesPart):
@@ -444,7 +365,6 @@ def _variable_slot(part: Part) -> SentenceToken:
 
 
 def _own_plan(part: Part) -> list[SentenceToken]:
-    """A part's sentence plan, its tokens not yet owned by any part."""
     return [token.model_copy(update={"part_index": None}) for token in part.sentence_plan or []]
 
 
@@ -453,9 +373,9 @@ def _departure_sentence(text: str, index: int) -> list[Owned]:
 
 
 def _clause(items: list[tuple[int | None, str]]) -> list[Owned]:
-    """The assumptions clause naming each item's text, each under its owner. Its lead,
-    separators and period belong to the one owner every item shares, else to none. []
-    when there are no items."""
+    """The assumptions clause. Its lead, separators and period belong to the owner every item
+    shares, else to none.
+    """
     owners = {owner for owner, _text in items}
     frame = owners.pop() if len(owners) == 1 else None
     item_owners = iter(owner for owner, _text in items)
@@ -468,15 +388,11 @@ def _clause(items: list[tuple[int | None, str]]) -> list[Owned]:
 
 
 def _own_clause(tokens: list[SentenceToken]) -> list[SentenceToken]:
-    """The assumptions clause that closes a part's plan, without the space before
-    it."""
     clause = [token for token in tokens if token.segment == "assumption"]
     return clause[1:] if clause and clause[0].text == " " else clause
 
 
 def _stated_once(chunks: list[list[Owned]]) -> list[list[Owned]]:
-    """`chunks` in order, each sentence once. A chunk with the same tokens as an earlier
-    one is dropped, and the earlier one loses its owner."""
     kept: list[list[Owned]] = []
     for chunk in chunks:
         earlier = next((i for i, seen in enumerate(kept) if _same_text(seen, chunk)), None)
@@ -490,9 +406,6 @@ def _stated_once(chunks: list[list[Owned]]) -> list[list[Owned]]:
 def _joined_sentences(
     chunks: list[list[Owned]], *, before: list[Owned] | None = None
 ) -> list[Owned]:
-    """`before` followed by `chunks`, a space before each chunk that follows text. The space
-    before a departure or a clause takes its segment and the owner of its first token. Any
-    other space is unowned."""
     composed = list(before or [])
     for chunk in chunks:
         if _is_trailing(chunk):
@@ -505,17 +418,14 @@ def _joined_sentences(
     return composed
 
 
-# The segments that close a sentence after its heading and byline.
 _TRAILING: frozenset[SentenceSegment] = frozenset({"departure", "assumption"})
 
 
 def _is_trailing(chunk: list[Owned]) -> bool:
-    """Whether `chunk` is a departure or an assumptions clause."""
     return chunk[0][1].segment in _TRAILING
 
 
 def _same_text(a: list[Owned], b: list[Owned]) -> bool:
-    """Whether two chunks have the same tokens, whichever parts contain them."""
     return _tokens(a) == _tokens(b)
 
 

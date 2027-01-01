@@ -1,5 +1,3 @@
-"""Register the local fixture readings through the native v2 definition route."""
-
 from __future__ import annotations
 
 import json
@@ -22,7 +20,6 @@ _ROLE_NAMES = {
 
 
 def definition_for(reading: Reading) -> dict:
-    """The native definition of a fixture reading, preserving its exact bindings."""
     if reading.identity is not None:
         return public_definition(import_search_query(dict(reading.identity), sources=[]))
     if len(reading.stat_vars) != 1 or set(reading.scope) != {"entities"}:
@@ -39,7 +36,6 @@ def definition_for(reading: Reading) -> dict:
 
 
 def seed(client: httpx.Client, readings: Sequence[Reading]) -> list[dict[str, object]]:
-    """Register each fixture definition without building or substituting a version."""
     seeded = []
     for reading in readings:
         definition = definition_for(reading)

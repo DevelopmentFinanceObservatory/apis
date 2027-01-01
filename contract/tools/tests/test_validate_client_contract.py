@@ -1,17 +1,3 @@
-"""Tests for tools/validate_client_contract.py.
-
-The real contract must validate, and each fault the schemas cannot catch
-must be reported: an action row out of step with the code registry, a client,
-proxy or warning code out of step with another table, a retired route whose
-recovery request matches no v2 operation, a rule vector its rule does not
-give, and a ref, saved-file or provenance example with the wrong verdict.
-
-Each case validates a whole copy of the contract. The copy hard-links the
-package's files, so it writes no data where the file system allows.
-
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
-"""
-
 from __future__ import annotations
 
 import copy
@@ -34,8 +20,6 @@ _spec.loader.exec_module(validator)
 
 
 def _link_or_copy(source: str, target: str) -> None:
-    """Hard-links `source` at `target`, or copies it where the two paths are
-    on different file systems."""
     try:
         os.link(source, target)
     except OSError:
@@ -44,10 +28,10 @@ def _link_or_copy(source: str, target: str) -> None:
 
 @pytest.fixture
 def package_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A copy of the real contract and registry the test may break. The
-    package's files are hard links, so the copy writes no data; a test
-    changes a file only through `_edit`, which replaces it, or adds, renames
-    or removes files, none of which reaches the real package."""
+    """A copy of the real contract and registry the test may break. Package files are hard links, so
+    a test changes one only through `_edit`, which replaces it, or adds, renames or removes
+    files.
+    """
     copy = tmp_path / "dfo_client_contract"
     shutil.copytree(validator.PACKAGE_DIR, copy, copy_function=_link_or_copy)
     registry = tmp_path / "codes.json"
@@ -66,13 +50,11 @@ def _edit(path: Path, change: Callable[[Any], None]) -> None:
 
 
 def _comparison_member(document: Any, name: str, side: str, index: int) -> Any:
-    """A member of the output-comparison vector `name` on `side`."""
     vector = next(vector for vector in document["vectors"] if vector["name"] == name)
     return vector[side]["members"][index]
 
 
 def _digest_vector(document: Any, name: str) -> Any:
-    """The output-digest vector `name`."""
     return next(vector for vector in document["vectors"] if vector["name"] == name)
 
 
@@ -122,7 +104,6 @@ def test_route_tombstones_refuse_invalid_patterns_and_recovery_requests(
 def test_route_tombstones_are_checked_against_the_v2_document(
     package_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """In an apis checkout every recovery request is matched with a v2 operation."""
     assert validator.IN_APIS
     validator._v2_recovery_routes.cache_clear()
     assert validator.validate() == []
@@ -145,9 +126,9 @@ def test_route_tombstones_refuse_overlapping_graph_uses(package_dir: Path) -> No
 def test_a_second_validation_checks_only_what_changed(
     package_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A document and schema checked once are not checked again, and a
-    changed record is: the cases of `test_a_broken_contract_is_reported`
-    each validate the whole contract with one file edited."""
+    """The cases of `test_a_broken_contract_is_reported` rely on this: each validates the whole
+    contract with one file edited.
+    """
     assert validator.validate() == []
     checked: list[str] = []
     real = validator._schema_findings
@@ -197,8 +178,7 @@ _SAVED = "saved-files/saved-answer-party-totals-left-out.json"
 
 
 def _saved_key(key: str, change: Callable[[Any], Any]) -> Callable[[Any], None]:
-    """Replaces a saved-file example's JSON text at `key` with the JSON of
-    what `change` makes of its decoded value."""
+    """`change` works on the decoded value of the JSON text at `key`."""
 
     def edit(doc: Any) -> None:
         value = json.loads(doc["metadata"][key])
@@ -208,8 +188,7 @@ def _saved_key(key: str, change: Callable[[Any], Any]) -> Callable[[Any], None]:
 
 
 def _time_period_written_as_text(vector: Any) -> None:
-    """The second member serves its years as text, a valid Arrow column of
-    its own that mixes types with the first member's in the stacked table."""
+    """Years served as text mix types with the first member's in the stacked table."""
     member = vector["members"][1]
     at = member["columns"].index("time_period")
     for row in member["rows"]:
@@ -221,9 +200,7 @@ def _vector(name: str, change: Callable[[Any], None]) -> Callable[[Any], None]:
 
 
 def _served_order_after_reading_columns(holder: Any) -> None:
-    """Moves the varying co-operation modality pair back to its served place,
-    just before `crsPurpose`, an order that ignores whether a column
-    varies."""
+    """An order that ignores whether a column varies."""
     columns = holder["dataset"]["columns"] if "dataset" in holder else holder["columns"]
     varying = ["crsCooperationModality", "crsCooperationModality_label"]
     for name in varying:
@@ -704,7 +681,6 @@ def test_a_broken_contract_is_reported(
 
 @pytest.mark.parametrize(
     ("left", "right", "same"),
-    # The same cases as packages/client-contract/tests/test_rules.py.
     [
         (1, 1.0, True),
         (True, 1, False),
@@ -774,13 +750,11 @@ _TOTALS = {"role": "financingProvider", "entities": ["DACCountriesTotal"]}
 
 
 def _kept(*periods: str, **series: Any) -> dict[str, Any]:
-    """A `kept_in` item of the series `series` kept in `periods`."""
     return {"series": series, "time_periods": list(periods)}
 
 
 _UNIT = {"base_year": 2021, "currency": "USD", "prices": "constant"}
-# In order: by the series cells in column-name order, null before a string
-# before an object, and objects by their JCS text.
+# By the series cells in column-name order, null before string before object, objects by JCS text.
 _KEPT_IN = [
     _kept("1968", "1970", stat_var="sv", unit=None),
     _kept("1968", stat_var="sv", unit="CurrencyUSD"),
@@ -789,7 +763,6 @@ _KEPT_IN = [
     _kept("1970", stat_var="sw", unit=None),
 ]
 
-# Each breaks `kept_in`'s shape or order.
 _BAD_KEPT_IN = {
     "kept-in-not-a-list": _kept("1968"),
     "kept-in-empty": [],
@@ -925,7 +898,7 @@ _ROOT_TOTALS = {"role": "financingProvider", "entities": ["DACCountriesTotal"]}
 def test_saved_party_totals_of_a_derived_member_name_its_roots(
     named: list[str], change: dict[str, Any], broken: str | None
 ) -> None:
-    """The second of two entries takes `change`, so the first stays well formed."""
+    """Only the second entry is changed, so the first stays well formed."""
     decoded = _saved_derived_member()
     member = decoded["dfo.ref"]["members"][0]
     spec_ids = {
@@ -967,8 +940,9 @@ def test_saved_party_totals_of_a_derived_member_name_its_roots(
     ],
 )
 def test_kept_in_objects_order_by_their_jcs_text(value: Any, text: str) -> None:
-    """RFC 8785 orders names by UTF-16 code units, so U+1F600 precedes U+FB01,
-    and writes numbers as ECMAScript does."""
+    """RFC 8785 orders names by UTF-16 code units (U+1F600 before U+FB01) and writes numbers as
+    ECMAScript does.
+    """
     assert validator.jcs_text(value) == text
 
 
@@ -979,8 +953,7 @@ def test_a_value_that_is_no_json_value_has_no_jcs_text(value: Any) -> None:
 
 
 def test_saved_party_totals_follow_member_order() -> None:
-    """The example's entries break the rule out of member order and break
-    none in it."""
+    """The example's entries break the rule only out of member order."""
     path = validator.PACKAGE_DIR / "saved-files"
     metadata = json.loads((path / "saved-party-totals-member-order-rejected.json").read_text())[
         "metadata"
@@ -1056,6 +1029,5 @@ def test_a_saved_file_with_an_impossible_date_breaks_format_invalid(name: str) -
         and key not in ("dfo.sentence", "dfo.licence")
     }
     assert validator._saved_file_rule("1", decoded) == "format_invalid"
-    # the same file with a real date breaks no rule
     fixed = json.loads(json.dumps(decoded).replace("2026-02-30", "2026-02-28"))
     assert validator._saved_file_rule("1", fixed) is None

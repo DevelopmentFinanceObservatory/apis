@@ -1,9 +1,8 @@
-"""Each role-bearing `dataset_resubmit` case has a complete StatVar family
-in the offline slice, or none of it.
+"""Each role-bearing `dataset_resubmit` case has a complete StatVar family in the slice, or none of
+it.
 
-`graph_confirm_resolve` confirms family members against coverage only, so a missing sibling reads
-as no data and drops out of `resolved.stat_vars`. The slice is frozen, so a case that needs a
-family the slice holds in part names StatVars the slice holds whole instead.
+`graph_confirm_resolve` confirms family members against coverage only, so a missing sibling reads as
+no data.
 """
 
 from __future__ import annotations
@@ -15,8 +14,6 @@ from tests.data_tools.indexes.series_coverage.support import slice_index
 
 
 def _family_cases() -> list[tuple[str, tuple[str, ...]]]:
-    """(id, stat_vars) for every `dataset_resubmit` case whose definite answer names its
-    StatVars, one row per measure form, sorted by id."""
     rows = []
     for case in load_cases():
         block = case.expect.for_status("definite")

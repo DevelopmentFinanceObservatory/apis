@@ -1,15 +1,9 @@
 """Read a boolean app setting from a Cloud Run revision's environment, as the app reads it.
 
-The app's surface flags (`dfo_apis.app._SurfaceFlags`) are pydantic settings: the variable's
-name matches in any case, and a value is on when, stripped and lowercased, it is `1` or `true`.
-Any other value, an empty one, and an unset variable are off. `flag_is_on` applies the same
-rule to the revision's serving container, the only container or the one that declares
-`ports`. It raises `Unresolved` for what the app's own reading cannot be known from: a value
-taken from a secret or a file (`valueFrom`), matching entries that disagree, or no single
-serving container.
+The rule must match pydantic's reading of `dfo_apis.app._SurfaceFlags`: the name matches in any
+case, and `1` or `true` is on. Raises `Unresolved` when the app's value cannot be known.
 
-Usage: `revision_flag.py NAME < revision.json`, with the JSON that `gcloud run revisions
-describe --format=json` prints. Prints `true` or `false`, or exits 1 with the reason on stderr.
+Usage: `revision_flag.py NAME < revision.json` (`gcloud run revisions describe --format=json`).
 """
 
 from __future__ import annotations
@@ -38,7 +32,6 @@ def _serving_container(revision: dict) -> dict:
 
 
 def flag_is_on(revision: dict, name: str) -> bool:
-    """Whether the app in `revision` reads the boolean setting `name` as on."""
     for container in (revision.get("spec") or {}).get("containers") or []:
         for entry in container.get("env") or []:
             if (entry.get("name") or "").lower() == name.lower() and "valueFrom" in entry:

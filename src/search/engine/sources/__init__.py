@@ -1,2 +1,1 @@
-"""The other sources an answer offers: its quantity read from each other dataset that
-publishes it (`mint.mint_sources`)."""
+"""The other datasets that publish an answer's quantity, offered beside it."""

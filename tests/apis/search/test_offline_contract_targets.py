@@ -1,5 +1,3 @@
-"""Checks that `_LIVE_CLIENT_TARGETS` covers every live fallback in core and app."""
-
 from __future__ import annotations
 
 import inspect
@@ -34,10 +32,7 @@ def _live_fallback_symbols(module: ModuleType) -> set[str]:
     return found
 
 
-# Computed at import time, before `_guard_live_client_construction` (an
-# autouse fixture) has patched any of these symbols away for a running test
-# -- computing this inside the test body would see the guard's own `_refuse`
-# stand-ins instead of the real classes it is patching.
+# Computed at import time, before `_guard_live_client_construction` patches these symbols away.
 _EXPECTED_LIVE_FALLBACK_SYMBOLS = _live_fallback_symbols(core_module) | _live_fallback_symbols(
     app_module
 )
@@ -56,5 +51,4 @@ def test_every_target_lives_in_a_guarded_module():
 
 
 def test_the_guard_is_fully_armed_wherever_the_engine_tests_run():
-    """Both modules import here, so the guard must skip none of its targets."""
     assert _UNIMPORTABLE_GUARDED_MODULES == ()

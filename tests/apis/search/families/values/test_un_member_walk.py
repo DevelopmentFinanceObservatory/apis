@@ -1,10 +1,3 @@
-"""The member walk of a UN shape reads the catalogue's UN tables at both doors.
-
-Search's walk (`RoleClassWalks.family`) and the Datasets mint's walk
-(`MemberEnumerator.enumerate` under a subject ceiling) run through one
-`OriginGraphClient` whose transport refuses every request to the UN deployment.
-"""
-
 from __future__ import annotations
 
 import time
@@ -69,7 +62,7 @@ _OCCUPATION = "undataOccupation"
 _TEACHERS = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_23"
 _NURSES = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_222"
 # More siblings lacking the occupation constraint than the walk re-reads for a dropped arc
-# (`dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET`).
+# (`REPROBE_BUDGET`).
 _AGE_SIBLINGS = 40
 
 _TOTAL = "undata/who/MORT_U5_RATE"
@@ -146,8 +139,6 @@ def _query(slots: Mapping[str, SlotBinding], *, series: str = _SERIES) -> Family
 
 
 def _mint_family(graph: OriginGraphClient, query: FamilyQuery) -> tuple[set[str], set[str]]:
-    """The members and family the mint's walk settles, as `resolve_definition_members`
-    asks for them."""
     group = MemberEnumerator().enumerate(
         graph=graph,
         stamp_key=graph.generation_stamp().key,
@@ -214,9 +205,6 @@ def test_both_doors_settle_a_un_shapes_members_from_the_tables(
 def test_both_doors_settle_a_set_bound_slot_whose_siblings_lack_it(
     graph: OriginGraphClient, requests: list[httpx.Request]
 ) -> None:
-    """The series' age breakdowns lack the set-bound occupation constraint, more of them than
-    the walk re-reads for a dropped arc. The tables hold every arc, so each absence is a
-    verdict and the walk settles the occupation members at both doors."""
     slots: dict[str, SlotBinding] = {
         _OCCUPATION: ("set", ("undata/ISCO08_23", "undata/ISCO08_222")),
         _AGE: ("unbound",),

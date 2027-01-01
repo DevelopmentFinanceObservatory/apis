@@ -1,8 +1,4 @@
-"""How a part was counted: its scope choices, their options and the identity they compile to.
-
-`PartScope` is `ResolvedSpec.scope_choices`. Its `entries` are the explicit and included
-entries applied to `base.identity`. The rest of the record states what they compile to.
-"""
+"""A part's scope choices, their options and the identity they compile to."""
 
 from __future__ import annotations
 
@@ -26,10 +22,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 
 OptionId = Annotated[str, Field(pattern=SCOPE_OPTION_ID_PATTERN, max_length=128)]
-"""An option id (`vocab.SCOPE_OPTION_ID_PATTERN`)."""
-
 YearSpan = tuple[int, int]
-"""A closed span of years, first and last."""
 
 
 class TextOrigin(StrictModel):
@@ -85,12 +78,10 @@ class Entry(StrictModel):
 
     @property
     def read_from_text(self) -> bool:
-        """Whether the request's words stated the entry, so its origin is text."""
         return isinstance(self.origin, TextOrigin)
 
     @property
     def switched(self) -> bool:
-        """Whether the entry was switched on a scope choice, so its origin is a choice."""
         return isinstance(self.origin, ChoiceOrigin)
 
 

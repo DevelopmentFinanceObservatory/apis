@@ -1,7 +1,4 @@
-"""Tests for per-series and resolved facet maps, plus facet-option coverage.
-Multi-axis selection tests use the 18-candidate fixture in
-`tests.apis.search.support._observations_doubles`.
-"""
+"""Per-series and resolved facet maps, plus facet-option coverage."""
 
 from __future__ import annotations
 
@@ -65,7 +62,6 @@ _NO_COVERAGE = empty_coverage_snapshot().index
 
 
 def test_observation_series_facet_map_omits_an_axis_with_no_data():
-    """With no unit value, the series omits the unit axis."""
     materialise_graph, materialise_sdmx = facet_axis_materialise_double(
         MATERIALISE_SINGLE_FACET_OBS
     )
@@ -85,8 +81,6 @@ def test_observation_series_facet_map_omits_an_axis_with_no_data():
 
 
 def test_observation_series_facet_map_provenance_agrees_with_source_refs():
-    """The facet map and `source_refs` use the same provenance precedence, and both carry
-    the route of the provenance's document; other axes carry none."""
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
         [MULTI_AXIS_SV],
@@ -109,8 +103,6 @@ def test_observation_series_facet_map_provenance_agrees_with_source_refs():
 
 
 def test_open_axis_with_differing_data_serves_one_group():
-    """Each StatVar has one open-axis candidate, under its own source and method. The two
-    serve one group, the one holding more points, so the other StatVar serves nothing."""
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
         [PER_SERIES_SV_A, PER_SERIES_SV_B],
@@ -127,7 +119,6 @@ def test_open_axis_with_differing_data_serves_one_group():
 
 
 def test_resolved_facets_single_ref_shape():
-    """One distinct ref yields `ref` and `label`, without `selection`."""
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
         [MULTI_AXIS_SV],
@@ -149,10 +140,7 @@ def test_resolved_facets_single_ref_shape():
 
 
 def test_resolved_facets_per_series_shape():
-    """Different method values yield `per_series`; an unbound axis has
-    `fallback` basis. Each StatVar is read alone, since one read's members serve one
-    group.
-    """
+    """Each StatVar is read alone, since one read's members serve one group."""
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     series = []
     for stat_var in (PER_SERIES_SV_A, PER_SERIES_SV_B):
@@ -176,9 +164,6 @@ def test_resolved_facets_per_series_shape():
 
 
 def test_resolved_facets_request_basis_carrying_shape():
-    """A USD/current request carries `request_basis` on the unit facet. The
-    unconstrained winner is USD, so the request matches its native unit.
-    """
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="USD", prices="current")
@@ -204,14 +189,10 @@ def test_resolved_facets_request_basis_carrying_shape():
     assert facets["unit"].ref == "USD"
     assert facets["unit"].basis == "bound"
     assert facets["unit"].request_basis == {"currency": "bound", "prices": "bound"}
-    # request_basis is scoped to the unit axis only.
     assert facets["measurementMethod"].request_basis is None
 
 
 def test_resolved_facets_absent_axis_shape():
-    """The series carry method and provenance but no unit, so `unit` is
-    omitted from the resolved facet map.
-    """
     materialise_graph, materialise_sdmx = facet_axis_materialise_double(
         MATERIALISE_SINGLE_FACET_OBS
     )
@@ -231,9 +212,6 @@ def test_resolved_facets_absent_axis_shape():
 
 
 def test_resolved_facets_series_missing_axis_forces_per_series():
-    """A missing unit on one series forces `per_series`, even when the other
-    series agree on USD.
-    """
     usd_series = {"unit": SeriesFacetRef(ref="USD", label="US dollars")}
     axisless_series = {"measurementMethod": SeriesFacetRef(ref="GrossDisbursement", label=None)}
     facets = _resolved_facets([usd_series, axisless_series], {})
@@ -244,7 +222,6 @@ def test_resolved_facets_series_missing_axis_forces_per_series():
 
 
 def test_resolved_facets_series_all_carrying_the_same_value_stays_single_ref():
-    """All series carry the same unit, so one `ref` represents them."""
     s1 = {"unit": SeriesFacetRef(ref="USD", label="US dollars")}
     s2 = {"unit": SeriesFacetRef(ref="USD", label="US dollars")}
     facets = _resolved_facets([s1, s2], {})
@@ -255,7 +232,6 @@ def test_resolved_facets_series_all_carrying_the_same_value_stays_single_ref():
 
 
 def test_resolved_facets_no_series_carries_axis_stays_omitted():
-    """An axis absent from every series is omitted."""
     s1 = {"measurementMethod": SeriesFacetRef(ref="GrossDisbursement", label=None)}
     s2 = {"measurementMethod": SeriesFacetRef(ref="GrossDisbursement", label=None)}
     facets = _resolved_facets([s1, s2], {})
@@ -263,7 +239,6 @@ def test_resolved_facets_no_series_carries_axis_stays_omitted():
 
 
 def test_resolved_facets_key_order_follows_facet_axis_order():
-    """Facet keys follow the declared axis order, regardless of input order."""
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
         [TWO_ENTITY_SV],
@@ -280,9 +255,6 @@ def test_resolved_facets_key_order_follows_facet_axis_order():
 
 
 def test_facet_options_ranks_by_in_window_count_desc_then_ref_asc():
-    """Options sort by summed in-window count, then ref. Expected counts come
-    directly from the graph facets.
-    """
     graph = facet_axis_graph()
     facets_batch = graph.observation_facets_batch(
         [MULTI_AXIS_SV], ["country/USA"], needs_dates=True
@@ -308,7 +280,6 @@ def test_facet_options_ranks_by_in_window_count_desc_then_ref_asc():
     assert unit_refs == expected_unit_order
 
 
-# The graph names some methods as sentences; units keep their label as the graph has it.
 _SENTENCE_LABELS = {"Commitment": "Commitment reporting.", "USD": "US dollars."}
 
 
@@ -348,7 +319,6 @@ def test_a_method_option_label_drops_its_trailing_full_stop():
 
 
 def test_facet_options_deterministic_across_repeated_calls():
-    """Repeated calls with the same graph return identical option order."""
     graph = facet_axis_graph()
     first = _facet_options(
         [MULTI_AXIS_SV],
@@ -370,7 +340,6 @@ def test_facet_options_deterministic_across_repeated_calls():
 
 
 def test_facet_options_omits_axis_with_no_data():
-    """A facet with only `measurementMethod` yields no unit or provenance options."""
     graph = facet_axis_graph()
     options = _facet_options(
         [SINGLE_FACET_SV],
@@ -398,9 +367,6 @@ def test_facet_options_source_is_always_observed():
 
 
 def test_facet_options_unaffected_by_a_narrowing_binding():
-    """The preview serves the facet the binding admits, while facet options list every
-    method value from the raw candidates.
-    """
     sv, entity = [MULTI_AXIS_SV], ["country/USA"]
     graph = facet_axis_graph()
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
@@ -452,9 +418,7 @@ def test_facet_options_caps_at_search_max_options(search_settings):
 
 
 def test_facet_options_excludes_zero_obs_facets():
-    """Live graph reads contain observed facets. This synthetic zero-count
-    facet checks that axis refs alone do not create options.
-    """
+    """Live graph reads contain only observed facets; this zero-count one is synthetic."""
     graph = FakeGraph()
     zero_obs_facet = Facet(
         earliest_date=None,
@@ -523,9 +487,6 @@ def _ids_like_facet_graph(monkeypatch: pytest.MonkeyPatch) -> FakeGraph:
 def test_facet_options_list_only_values_with_observations_in_the_window(
     monkeypatch, window, expected_methods
 ):
-    """A facet value with no observation inside the window is not offered. The recorded
-    facet declares no method, so it is the ref-less option (`None` here), listed only beside
-    a declared method."""
     graph = _ids_like_facet_graph(monkeypatch)
     options = _facet_options(
         ["sv"],
@@ -546,8 +507,7 @@ def test_facet_options_list_only_values_with_observations_in_the_window(
 
 
 def test_facet_options_offer_a_facet_whose_dates_came_back_short(monkeypatch):
-    """A dated read that returned fewer dates than `obs_count` may omit in-window points, so
-    the facet is offered though none of its returned dates falls in the window."""
+    """A short dated read may omit in-window points, so the facet is still offered."""
     short = Facet(
         earliest_date="1970",
         latest_date="2024",
@@ -609,7 +569,6 @@ def test_maybe_build_facet_options_builds():
     ids=["failed", "graph-deadline", "deadline"],
 )
 def test_maybe_build_facet_options_fails_open_on_a_lost_read(error, code):
-    """A lost read returns no options and says why."""
     graph = facet_axis_graph()
 
     def _boom(*a, **k):
@@ -628,7 +587,6 @@ def test_maybe_build_facet_options_fails_open_on_a_lost_read(error, code):
 
 
 def test_maybe_build_facet_options_non_infra_error_propagates():
-    """A programming error propagates without an option-coverage warning."""
     graph = facet_axis_graph()
 
     def _boom(*a, **k):
@@ -647,9 +605,9 @@ def test_maybe_build_facet_options_non_infra_error_propagates():
 
 
 def test_facet_options_skip_a_short_read_whose_span_ends_before_the_window(monkeypatch):
-    """A short read spanning 1970 to 2012 holds no point from 2020 to 2024 by its span, the
-    point rule every plan reads, so its method is not offered: picking it would answer
-    `no_observations`."""
+    """A short read spanning 1970 to 2012 has no point from 2020 by its span, the rule every plan
+    reads.
+    """
     short = Facet(
         earliest_date="1970",
         latest_date="2012",

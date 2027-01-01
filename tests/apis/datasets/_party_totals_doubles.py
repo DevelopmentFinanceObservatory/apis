@@ -1,5 +1,3 @@
-"""Shared test data and doubles for Dataset readers."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -83,7 +81,6 @@ def _sdmx_transport() -> httpx.MockTransport:
 
 
 def _coverage_service(ended: Mapping[str, int] = MappingProxyType({})) -> FakeCoverageService:
-    """The coverage of the rows, and of the providers `ended`, each with one year before them."""
     years = {_DAC_TOTAL: 2020, _FRANCE: 2020, **ended}
     return FakeCoverageService(
         build_coverage_index(

@@ -1,10 +1,5 @@
-"""Replays every case in `engine_cases.jsonl` through each engine
-`harness.IMPLEMENTATIONS` lists for its verb, and requires the serialised
-outcome to match the recorded one exactly: every float bit, row, exclusion,
-warning and refusal payload.
-
-Outcomes are compared as JSON text, so `-0.0` and `0.0`, or `1` and `1.0`,
-count as different.
+"""Replays `engine_cases.jsonl` and compares outcomes as JSON text, so `-0.0` and `0.0`, or `1` and
+`1.0`, count as different.
 """
 
 from __future__ import annotations
@@ -46,8 +41,7 @@ def test_engine_reproduces_recorded_outcome(record: dict[str, Any], engine: Any)
 
 
 def test_input_frames_rebuild_to_recorded_hashes() -> None:
-    """Every stored input frame still builds to the frame it was recorded
-    from, so a replay failure points at the engine, not the frame grammar."""
+    """So that a replay failure points at the engine, not the frame grammar."""
     mismatched = [
         record["id"]
         for record in RECORDS
@@ -58,8 +52,7 @@ def test_input_frames_rebuild_to_recorded_hashes() -> None:
 
 
 def test_generator_reproduces_fixture_inputs() -> None:
-    """`generate_cases()` still yields the fixture's inputs, so recording the
-    fixture again changes outcomes only."""
+    """So that recording the fixture again changes outcomes only."""
     generated = generate_cases()
     recorded = [
         {key: record[key] for key in ("id", "verb", "frames", "params")} for record in RECORDS

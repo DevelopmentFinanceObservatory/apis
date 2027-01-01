@@ -1,5 +1,3 @@
-"""The role word a question asks for the places on the giving side by (`role_sets`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -59,7 +57,6 @@ def test_a_closed_form_names_the_role_the_question_uses(query, role):
     ],
 )
 def test_a_word_for_givers_is_read_outside_the_closed_forms(query, role):
-    """The word is enough for the note, and none of these refuses or leaves the measure."""
     assert giver_word(query) == role
     assert not asks_for_givers(query)
     assert not asks_for_each(query)
@@ -110,7 +107,6 @@ def test_a_phrase_for_all_givers_is_met_by_their_total(phrase, for_all):
         ("aid from all donors, by donor", None, False),
         ("aid from every recipient", None, False),
         ("loans of each lender", None, False),
-        # The phrase leaves out the word before it, which the question holds.
         ("GDP and aid from all donors", "all donors", False),
         ("GDP of all donors and aid from all donors", "all donors", False),
         ("GDP of all donors and aid from all donors", "of all donors", True),
@@ -134,7 +130,6 @@ def test_only_a_figure_of_each_giver_is_asked_for_alone(query, phrase, each):
         ("number of donors", False),
         ("aid across the donors", True),
         ("aid given by the donor", False),
-        # One amount: the plural names who gave it only after a verb of giving.
         ("total aid to Kenya by donors", True),
         ("total aid in 2022 by year and donors", True),
         ("total assistance to Kenya by donors", True),
@@ -168,12 +163,10 @@ def test_a_lone_measure_is_asked_for_giver_by_giver(query, lists):
         ("aid per donor and GDP", ["aid per donor", "GDP"], [True, False]),
         ("aid from every donor and GDP", ["aid", "GDP"], [True, False]),
         ("aid from each of the donors and GDP", ["aid", "GDP"], [False, False]),
-        # Each part has its own words, the longest measure first.
         ("food aid by donor and total aid", ["food aid", "aid"], [True, False]),
         ("food aid by donor and total aid", ["aid", "food aid"], [False, True]),
         ("aid by donor and aid by recipient", ["aid", "aid"], [True, False]),
         ("aid by donor", ["aid", "assistance"], [True, False]),
-        # "Total" is said of the part it stands before.
         ("total GDP and aid given by donors", ["GDP", "aid given"], [False, True]),
     ],
 )
@@ -234,14 +227,12 @@ def test_every_place_is_named_apart_from_the_givers(query, named):
         ("aid to every country", "country"),
         ("aid by country", "country"),
         ("aid received by country", "country"),
-        # These ask for a total, or say who received it.
         ("aid to all recipients", None),
         ("aid to all countries", None),
         ("aid received by recipient countries", None),
         ("aid received by countries", None),
         ("aid provided annually by countries", None),
         ("aid across recipients", None),
-        # The noun for places is the givers'.
         ("aid by donor country", None),
         ("aid by country of origin", None),
         ("total aid not by recipient", None),

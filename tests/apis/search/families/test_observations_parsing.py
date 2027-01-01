@@ -1,5 +1,3 @@
-"""Pins facet parsing and entity selection against a synthetic graph."""
-
 from __future__ import annotations
 
 import pytest
@@ -18,7 +16,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_parse_ordered_facets_aligns_dates_and_values_missing_value_is_none():
-    """A dated observation without a value contributes `None` at the matching index."""
     facets_raw = [
         {
             "facetId": "f1",
@@ -39,7 +36,6 @@ def test_parse_ordered_facets_aligns_dates_and_values_missing_value_is_none():
 
 
 def test_parse_ordered_facets_skips_observations_without_a_date():
-    """An observation without a date is dropped from both aligned lists."""
     facets_raw = [
         {
             "obsCount": 1,
@@ -62,8 +58,6 @@ def test_parse_ordered_facets_empty_observations_yields_empty_dates_and_values()
 
 
 def test_parse_ordered_facets_reads_measurement_method_and_unit_from_facet_meta():
-    """measurementMethod/unit come from the top-level facets map, keyed by facetId,
-    the same lookup provenanceId already uses."""
     facets_raw = [{"facetId": "f1", "obsCount": 1}]
     top_facets_map = {
         "f1": {
@@ -112,8 +106,6 @@ def test_parse_ordered_facets_missing_facet_metadata(facets_raw, top_facets_map,
 
 
 def test_parse_ordered_facets_reads_scaling_factor_from_facet_meta():
-    """scalingFactor comes from the top-level facets map, the same lookup
-    measurementMethod/unit already use."""
     facets_raw = [{"facetId": "f1", "obsCount": 1}]
     top_facets_map = {"f1": {"unit": "USD", "scalingFactor": "100"}}
     result = parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
@@ -121,7 +113,6 @@ def test_parse_ordered_facets_reads_scaling_factor_from_facet_meta():
 
 
 def test_parse_ordered_facets_distinguishes_measurement_method_per_facet_id():
-    """Each facet ID resolves to its own metadata entry."""
     facets_raw = [
         {"facetId": "f1", "obsCount": 29},
         {"facetId": "f2", "obsCount": 23},
@@ -138,7 +129,6 @@ def test_parse_ordered_facets_distinguishes_measurement_method_per_facet_id():
 
 
 def test_parse_ordered_facets_merges_blocks_sharing_a_facet_id():
-    """Blocks sharing an ID sum counts, preserve observation order, and widen the date span."""
     facets_raw = [
         {
             "facetId": "A",
@@ -185,7 +175,6 @@ def test_parse_ordered_facets_merges_blocks_sharing_a_facet_id():
 
 
 def test_parse_ordered_facets_no_repeated_facet_id_in_result():
-    """A facet list from `parse_ordered_facets` carries each facetId at most once."""
     facets_raw = [
         {"facetId": "A", "obsCount": 1},
         {"facetId": "A", "obsCount": 1},
@@ -199,7 +188,6 @@ def test_parse_ordered_facets_no_repeated_facet_id_in_result():
 
 
 def test_parse_ordered_facets_id_less_blocks_never_merge_with_each_other():
-    """Blocks without `facetId` stay separate; `probe_facets` merges them across entities."""
     facets_raw = [
         {"obsCount": 1, "earliestDate": "2020", "latestDate": "2020"},
         {"obsCount": 1, "earliestDate": "2021", "latestDate": "2021"},
@@ -222,10 +210,6 @@ def test_parse_ordered_facets_merge_is_a_no_op_when_facet_ids_already_distinct()
     assert [f.obs_count for f in result] == [5, 7]
 
 
-# ---------------------------------------------------------------------------
-# region/observations/entities.py: _observation_entities (the chosen entity-set selection)
-# ---------------------------------------------------------------------------
-
 _SUBJECT_SHAPE = ShapeDraft(
     shape_id="test_subject_shape",
     label="test flow",
@@ -239,8 +223,6 @@ _SUBJECT_SHAPE = ShapeDraft(
 
 
 def test_observation_entities_standard_prefers_destination_dcids():
-    """Region expansion (e.g. 'Africa' -> member countries) wins over the
-    single destination_dcid when both are present."""
     result, warn = _observation_entities(
         _SUBJECT_SHAPE,
         destination_dcids=["a", "b"],
@@ -261,7 +243,6 @@ def test_observation_entities_standard_falls_back_to_destination_dcid():
 
 
 def test_observation_entities_standard_empty_when_no_entity():
-    """Variable disambiguation returns no entities without probing observations."""
     result, warn = _observation_entities(
         _SUBJECT_SHAPE,
         destination_dcids=None,

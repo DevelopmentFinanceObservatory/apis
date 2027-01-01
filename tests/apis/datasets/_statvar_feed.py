@@ -1,5 +1,3 @@
-"""A shared statvar feed for dataset build tests."""
-
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 
 _STAT_VAR = "MalariaGrantDisbursements"

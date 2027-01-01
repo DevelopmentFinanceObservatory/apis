@@ -1,9 +1,5 @@
-"""A StatVar's `defaultMeasurementMethod` arc decides the method `select_facet` serves.
-
-The graph is a real `GraphClient` with its transport monkeypatched, so the policy comes
-from the arc read rather than a fake reader. The StatVar, provenance and methods are ONE Data
-Climate Finance's: its pipeline declares `ONEClimateFinanceWeighting` on a received StatVar,
-which also carries a full-value facet.
+"""A real `GraphClient` with a patched transport, so the policy comes from the arc read. The data is
+ONE Data Climate Finance's.
 """
 
 from __future__ import annotations
@@ -104,8 +100,6 @@ def test_declared_method_decides_the_unbound_axis(monkeypatch, declared, ref, ba
 
 
 def test_a_bound_provenance_without_the_declared_method_serves_the_ranking_under_it(monkeypatch):
-    """The declared method is held only under another provenance than the bound one, so the
-    bound provenance governs and the ranking chooses among its candidates."""
     other = dataclasses.replace(_BROAD, facet_id="otherFull", provenance_id="provenance/Other")
     bindings = {
         _AXIS: FacetBinding(state="unbound"),
@@ -134,9 +128,6 @@ def test_a_bound_provenance_without_the_declared_method_serves_the_ranking_under
 def test_a_declared_method_no_candidate_carries_serves_the_ranking_and_logs_it_once(
     monkeypatch, caplog
 ):
-    """A declared method the probe did not find serves the ranking's one method with a
-    fallback basis, and one log line names the StatVar and the declared method however often
-    the StatVar is elected."""
     monkeypatch.setattr(facets_selection, "DECLARED_MISSES_LOGGED", LruMemo(16))
     graph = _graph(monkeypatch, _ONE_WEIGHTING)
     with caplog.at_level(logging.INFO, logger="dfo_data_tools.materialise.facets.facets"):

@@ -1,8 +1,6 @@
-"""`datasets-maintenance admin prove-ops` (`dfo_apis.maintenance.prove_ops.prove_ops_command`):
-the snapshot is an object of a bucket pinned by its SHA-256, refused before the database opens
-when the bucket lacks it or it has other bytes, a failure of the run, past reading the
-snapshot, exits 1 with one `datasets_maintenance_failed` line and no report, and `--map` exits 1
-while a bare `ops_` id is left unproven."""
+"""`admin prove-ops`: the snapshot is an object pinned by its SHA-256, and `--map` exits 1 while a
+bare `ops_` id is left unproven.
+"""
 
 from __future__ import annotations
 
@@ -26,8 +24,6 @@ from tests.apis.maintenance._way_back import store_of_version_2_definitions
 
 
 def _bucket(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
-    """Serve the files under `root` as the bucket `inputs` (`conversation_export.bucket_reads`)."""
-
     @contextmanager
     def reads(bucket: str) -> Generator[DirectoryObjects]:
         assert bucket == "inputs"

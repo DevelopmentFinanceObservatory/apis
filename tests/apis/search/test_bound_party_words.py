@@ -1,6 +1,3 @@
-"""`party_aliases.bound_party_spans` reads the ranges of the variable phrase that name a party
-the part binds, from the committed export of its names (`pack.geo_names`)."""
-
 from __future__ import annotations
 
 import json
@@ -73,8 +70,6 @@ def test_bound_party_spans(variable, bound, read):
 
 
 def test_each_listed_abbreviation_names_one_dcid():
-    """Each reviewed abbreviation is a name, in the committed export, of the dcid it is
-    listed for and of no other."""
     exported = json.loads(pack.geo_names_path().read_text(encoding="utf-8"))
     for abbreviation, dcid in pack.geo_abbreviations().items():
         owners = [

@@ -1,5 +1,3 @@
-"""Visitor tokens verify against the configured environment and their tier's claim rules."""
-
 import time
 from itertools import count
 

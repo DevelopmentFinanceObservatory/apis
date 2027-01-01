@@ -6,17 +6,9 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate registries/units.json against schemas/registry/unit-registry.schema.json.
+"""Check registries/units.json against its schema, ordering, prefix rules and packaged mirror.
 
-Run with: uv run contract/tools/validate_unit_registry.py
-
-Beyond schema conformance (closed rows per kind, member types, the
-`format_version` pin), this checks what the schema cannot express: rows are
-sorted by `ref` and each `ref` appears once, `currency_codes` is sorted,
-`currency_nouns` is sorted by code and names only codes `currency_codes`
-lists, no row also matches a currency prefix rule, and the packaged mirror
-(`packages/spec-kit/src/dfo_spec_kit/units/units.json`) is byte-identical to
-the canonical file. It does not import `dfo_spec_kit`.
+Usage: `uv run contract/tools/validate_unit_registry.py`
 """
 
 from __future__ import annotations
@@ -60,9 +52,9 @@ def _is_code_shape(value: str) -> bool:
 
 
 def matches_prefix_rule(ref: str, prefixes: list[str], codes: frozenset[str]) -> bool:
-    """Whether `ref` is a prefix plus a currency code, by the rule
-    `dfo_spec_kit.units` applies: after the empty prefix the code must be one
-    of `codes`, after any other prefix it need only have the shape."""
+    """Must match `dfo_spec_kit.units`: a code after the empty prefix must be in `codes`, after any
+    other prefix it need only have the shape.
+    """
     for prefix in prefixes:
         code = ref[len(prefix) :]
         if ref.startswith(prefix) and _is_code_shape(code) and (prefix or code in codes):
@@ -71,7 +63,6 @@ def matches_prefix_rule(ref: str, prefixes: list[str], codes: frozenset[str]) ->
 
 
 def check_rows(registry: dict[str, Any]) -> list[str]:
-    """The rules a schema-valid registry must also meet."""
     problems: list[str] = []
     codes = registry["currency_codes"]
     if codes != sorted(codes):

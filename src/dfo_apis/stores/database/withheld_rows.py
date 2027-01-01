@@ -1,13 +1,7 @@
-"""Rows of `datasets.withheld_rows` (`1040_v2_withheld_rows.sql`): the source rows that no build may
-read while the version they were taken down with is blocked.
+"""Source rows that no build may read while the version they were taken down with is blocked.
 
-A block refuses the builds of one dataset and of its content. The same wrong source row is in every
-other dataset that covers its place and year, so an operator also names the row
-(`admin takedown --rows`), and each build compares the rows it read with those named here
-(`datasets.frames.withheld`). They count while a block of their version stands, and for a
-build that began reading before the lift, the rule of `dataset_blocks.refusing_block`.
-
-Every function runs inside a caller's `Transaction`."""
+A block covers one dataset, but the same wrong row is in every dataset covering its place and year.
+"""
 
 from __future__ import annotations
 
@@ -24,9 +18,7 @@ _PERIOD = re.compile(r"[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?")
 
 @dataclass(frozen=True)
 class WithheldRows:
-    """The rows of the variable `stat_var`, a bare dcid, that have every one of `nodes` in their role
-    columns, in the periods from `first_period` to `last_period`, read from `source`. `version_id`
-    is the version taken down that showed them. An empty `nodes` or a `None` leaves that open."""
+    """An empty `nodes` or a None period leaves that open."""
 
     version_id: str
     stat_var: str
@@ -37,13 +29,11 @@ class WithheldRows:
 
     @classmethod
     def of(cls, stored: Mapping[str, Any]) -> WithheldRows:
-        """The rows of a table row or of a `document`."""
         fields: dict[str, Any] = {**stored, "nodes": frozenset(stored["nodes"])}
         return cls(**fields)
 
     @property
     def document(self) -> dict[str, object]:
-        """These rows as JSON holds them."""
         return {**asdict(self), "nodes": sorted(self.nodes)}
 
     def __post_init__(self) -> None:
@@ -55,9 +45,7 @@ class WithheldRows:
             raise ValueError(f"{first} is after {last}")
 
     def covers(self, period: object) -> bool:
-        """Whether a figure for `period`, a date or a span of two joined by `/`, can be one of
-        these. A year covers its months, and a month its year, since a figure for the year is made
-        from it."""
+        """A year covers its months and a month its year, since a year's figure is made from them."""
         if period is None:
             return True
         start, _, end = str(period).partition("/")
@@ -70,19 +58,17 @@ class WithheldRows:
 
 @dataclass(frozen=True)
 class RowsChecked:
-    """What a build compared: the `entries` it knew, and the `variables` of the rows it read, `None`
-    where it cannot tell. Publication compares the entries set since (`set_since`)."""
+    """What a build compared. `variables` is None where it cannot tell."""
 
     entries: frozenset[WithheldRows] = frozenset()
     variables: frozenset[str] | None = None
 
 
 NOT_CHECKED = RowsChecked()
-"""Of a build that compared nothing, which any entry refuses."""
+"""Any entry refuses a build that compared nothing."""
 
 
 def refusing(tx: Transaction, *, read_at: datetime | None) -> frozenset[WithheldRows]:
-    """The rows that a build which began reading at `read_at` may not have read."""
     return _read(
         tx,
         "EXISTS (SELECT 1 FROM datasets.dataset_block b WHERE b.version_id = w.version_id "
@@ -92,8 +78,7 @@ def refusing(tx: Transaction, *, read_at: datetime | None) -> frozenset[Withheld
 
 
 def standing(tx: Transaction) -> frozenset[WithheldRows]:
-    """The rows that no answer may show, those of a block that stands, and none in a database
-    without the table."""
+    """Rows of standing blocks, none in a database without the table."""
     table = tx.fetch_one("SELECT to_regclass('datasets.withheld_rows') IS NOT NULL AS present")
     if table is None or not table["present"]:
         return frozenset()
@@ -103,9 +88,10 @@ def standing(tx: Transaction) -> frozenset[WithheldRows]:
 def set_since(
     tx: Transaction, checked: RowsChecked, *, read_at: datetime | None
 ) -> WithheldRows | None:
-    """Rows named since a build made `checked` that it can have read, `None` where there are none.
-    Its own rows are freed by then, so one of the same variable counts, and the next build compares
-    them. A publication calls it under the retention lock (`v2_versions.lock_retention`)."""
+    """Rows named since a build checked that it can have read.
+
+    A publication calls it under the retention lock.
+    """
     since = refusing(tx, read_at=read_at) - checked.entries
     return next(
         (
@@ -118,15 +104,13 @@ def set_since(
 
 
 def of_version(tx: Transaction, version_id: str) -> frozenset[WithheldRows]:
-    """The rows named for `version_id`, whether or not its block stands."""
     return _read(tx, "w.version_id = %s", version_id)
 
 
 def replace_rows(
     tx: Transaction, version_id: str, rows: Collection[WithheldRows], *, set_by: str
 ) -> None:
-    """Make `rows` those named for `version_id`, in place of any named before. The caller holds the
-    retention lock exclusive, so a build publishes before it or reads them."""
+    """Replace the rows named for the version. The caller has the exclusive retention lock."""
     if any(each.version_id != version_id for each in rows):
         raise ValueError(f"every entry has to name {version_id}")
     tx.execute("DELETE FROM datasets.withheld_rows WHERE version_id = %s", (version_id,))

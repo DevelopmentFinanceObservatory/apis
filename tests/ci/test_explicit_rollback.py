@@ -1,4 +1,4 @@
-"""The dispatch inputs and the one compatibility check every forward deploy and rollback runs."""
+"""The dispatch inputs and the compatibility check of every deploy and rollback."""
 
 import re
 from pathlib import Path
@@ -36,9 +36,6 @@ def test_every_caller_offers_one_typed_override_and_passes_it_on(caller):
 
 
 def test_the_check_runs_in_the_newer_image_on_every_path():
-    """A forward deploy checks in the incoming image before either migration runs; a rollback
-    names no image, so the script takes the newest one deployed, three times. No check continues on error, so exits 3, 4 and 5
-    all stop the job."""
     steps = _steps()
     checks = [step for step in steps if step.get("run") == _CHECK]
     assert [step["id"] for step in checks] == [
@@ -67,10 +64,6 @@ def test_the_check_runs_in_the_newer_image_on_every_path():
 
 
 def test_no_step_runs_the_older_images_migrate_cli():
-    """The target's migrate CLI never runs: no step or script names the commands only an older
-    image's check answered, and the migration jobs execute only on a forward deploy. The held id
-    check is the one step that starts a migration job through cloud_run_job.sh. The step
-    starts no migration job on a rollback (test_deploy_workflows.py runs it)."""
     texts = [(_WORKFLOWS / "deploy.yml").read_text()]
     scripts = (_ROOT / ".github" / "scripts").iterdir()
     texts += [p.read_text() for p in scripts if p.is_file() and p.suffix in {".sh", ".py"}]
@@ -95,8 +88,6 @@ def test_no_step_runs_the_older_images_migrate_cli():
 
 
 def test_the_first_deploy_over_a_pre_v2_serving_image_needs_no_override():
-    """A push deploys with an empty override. test_rollback_route.py runs the forward check
-    over a pre-v2 serving commit."""
     forward = next(step for step in _steps() if step.get("id") == "forward_check")
     assert forward["env"]["OVERRIDE"] == (
         "${{ github.event_name == 'workflow_dispatch' && inputs.override_compatibility || '' }}"

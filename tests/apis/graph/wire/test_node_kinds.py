@@ -1,5 +1,3 @@
-"""`dfo_data_tools.indexes.entity_resolution.kinds.classify` gives every node one kind from the closed list."""
-
 from __future__ import annotations
 
 from typing import get_args
@@ -29,7 +27,6 @@ _AUTHORITY = Authority(name="test", version="1")
 
 
 def _membership(ref: str, region_class: RegionClass | None = None) -> Membership:
-    """A group, or a region of `region_class`."""
     return Membership(
         ref=ref,
         entity_id=ref,
@@ -62,7 +59,6 @@ def test_the_list_holds_sixteen_kinds_and_every_resolver_kind():
 @pytest.mark.parametrize(
     ("dcid", "types", "kind"),
     [
-        # A curated group opens with no graph node, and outranks the place type its node has.
         ("groups/G20", (), "group"),
         ("EuropeanUnion", ("ContinentalUnion",), "group"),
         ("Count_Person", ("StatisticalVariable",), "stat_var"),
@@ -74,12 +70,11 @@ def test_the_list_holds_sixteen_kinds_and_every_resolver_kind():
         ("CRSPurposeCode122", ("CRSPurposeCodeEnum",), "code"),
         ("africa", ("Continent",), "continent"),
         ("WesternAfrica", ("UNGeoRegion",), "subregion"),
-        # A held region takes its authority's class, whatever the graph types its node: the
-        # Americas is a `GeoRegion` node and a resolvekit continent.
+        # A region takes its authority's class, whatever the graph types its node: the Americas is a
+        # `GeoRegion` node and a resolvekit continent.
         ("undata-geo/G00134000", ("GeoRegion",), "continent"),
         ("CurrencyUSD", ("CurrencyUnit",), "unit"),
         ("ChainedUSDollarBaseYr2017", ("UnitOfMeasure",), "unit"),
-        # A total and a residual party of a declared dataset hold other parties' figures.
         ("DACAfrica", ("DACGroup",), "aggregate"),
         ("DACAfricaUnallocated", ("DACRecipientUnallocatedByCountry",), "aggregate"),
         ("country/IND", ("Country", "Place"), "country"),
@@ -122,7 +117,6 @@ _DONOR: tuple[tuple[str, RoleAxis], ...] = (("provenance/P", "origin"),)
     ids=["private", "total", "whole-total", "residual"],
 )
 def test_a_private_party_is_an_organisation_and_every_total_an_aggregate(row, kind):
-    """The index's party kind outranks the graph type, which types all of these `Organization`."""
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://example.test/core/api",

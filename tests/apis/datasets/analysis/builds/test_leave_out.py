@@ -1,6 +1,3 @@
-"""A sum of a derived build that leaves members out: what each name covered is kept with the
-version, a rebuild sums the same rows by it, and a new version reads it again."""
-
 from __future__ import annotations
 
 from contextlib import nullcontext
@@ -76,8 +73,6 @@ def _run(
     index: CodeIndex = _TWO_BODIES,
     recorded: Recorded | None = None,
 ) -> tuple[Any, StoredVersions, dict[str, Any]]:
-    """`steps` over `flows` as a derived build computes them, the source it read, and their
-    definition."""
     definition = canonical_definition(
         {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
     )
@@ -113,7 +108,6 @@ def _version_id(evaluation: Any, source: StoredVersions) -> str:
 
 
 def _stored(evaluation: Any, source: StoredVersions) -> Recorded:
-    """What a rebuild reads of the version, from its facts as a row holds them."""
     row = SimpleNamespace(
         version_id=_version_id(evaluation, source),
         facts=facts_of(build=BuildFacts(left_out=source.left_out)),
@@ -125,8 +119,6 @@ def _stored(evaluation: Any, source: StoredVersions) -> Recorded:
 def _computed_again(
     evaluation: Any, source: StoredVersions, definition: dict[str, Any]
 ) -> dict[str, float]:
-    """The values of the version of `definition` as a build that reads it as an input computes it
-    again, once `_ONE_BODY` is the index."""
     calculated = InputVersion(
         dataset_id="spec_" + "f" * 32, version_id=_version_id(evaluation, source)
     )
@@ -159,7 +151,6 @@ def test_a_rebuild_reads_the_stored_coverage_and_a_new_version_reads_the_index()
     assert _version_id(again, reread) == recorded.version_id
     assert _values(later) == {"2023": 12.0}
     assert _version_id(later, newly) != recorded.version_id
-    # A calculation over the version computes it again by the coverage it stored.
     assert _computed_again(built, read, definition) == {"2023": 8.0}
 
 
@@ -178,8 +169,7 @@ def test_a_rebuild_of_a_version_that_recorded_no_coverage_is_unreadable():
 
 
 def test_a_group_listed_in_one_step_and_summed_in_another_is_rebuilt_in_both():
-    """The list has the group's own total go with it. The total adds it up nowhere, since it stands
-    beside its members, so the two sums record what the one name covers apart."""
+    """The list has the group's total go with it, and the total adds it nowhere."""
     dac = "groups/OECD.DAC"
     flows: list[_Row] = [
         ("country/DEU", "2023", 6.0),
@@ -236,7 +226,7 @@ _TOTAL_ALONE_IN_2025: list[_Row] = [
 
 
 def test_a_member_inside_a_total_of_another_year_is_not_left_out():
-    """The members stand for the total in 2024, and it stays in 2025, where it includes Germany."""
+    """The total stays in 2025, where it includes Germany."""
     whole, _, _ = _run(_TOTAL_ALONE_IN_2025, _sum())
     assert _values(whole) == {"2024": 10.0, "2025": 12.0}
 
@@ -326,7 +316,6 @@ def test_a_refused_sum_is_a_problem_of_the_step(members, code, named, at):
     ids=["an-earlier-step", "the-last-before-it", "an-input", "a-step-it-does-not-read"],
 )
 def test_a_member_that_an_earlier_step_left_out_has_its_place_there(reads, leaves_out, pointer):
-    """The same party is a recipient that the steps leave out too."""
     values = ["country/AAA", "country/BBB", "said by a caller"]
     entries = [
         {"column": "recipient", "values": values[2:]},
@@ -343,7 +332,6 @@ def test_a_member_that_an_earlier_step_left_out_has_its_place_there(reads, leave
         earlier=True,
     )
 
-    # The step `c` is refused, which `d` reads.
     problem = step_refused_problem(
         AnalysisRefused(refusal, verb="aggregate", path=(SLOTS["aggregate"][0],)),
         definition={"steps": steps},
@@ -357,8 +345,6 @@ def test_a_member_that_an_earlier_step_left_out_has_its_place_there(reads, leave
 
 
 def test_a_sum_without_a_name_that_has_no_row_is_rebuilt_as_it_was():
-    """Japan has no row beside Germany, so it takes nothing out. A total that stays may include it,
-    in another year too."""
     flows = _TOTAL_ALONE_IN_2025[:2]
     step = _without("country/DEU", "country/JPN")
     built, read, _ = _run(flows, step)
@@ -411,9 +397,6 @@ def test_a_change_states_the_members_of_one_year_by_the_step_of_the_totals():
 def _over_version(
     flows: list[_Row], listed: dict, *steps: dict, changed: bool = False, strict: bool = False
 ) -> Any:
-    """The evaluation of `steps` over the version that `listed` gives of `flows`, as a derived build
-    reads it, or, `strict`, as a replay that proves stored rows does. `changed` has other rules make
-    the version, so that it cannot be computed again."""
     built, read, below = _run(flows, listed)
     calculated = InputVersion(dataset_id="spec_" + "f" * 32, version_id=_version_id(built, read))
     build = BuildFacts(left_out=read.left_out)
@@ -428,8 +411,6 @@ def _over_version(
     )
 
     class Listed(type(held)):
-        """The source with the version of the list, which each copy of it holds too."""
-
         def version(self, version_id: str) -> Any:
             return row if version_id == calculated.version_id else super().version(version_id)
 
@@ -477,7 +458,7 @@ def test_a_strict_replay_of_a_filter_does_not_compute_its_list_again():
 
 @pytest.mark.parametrize("changed", [False, True], ids=["computed-again", "by-what-it-recorded"])
 def test_a_sum_over_a_stored_list_is_judged_by_who_the_list_leaves_out(changed):
-    """The total of 2025 includes Germany, which the rows of the list do not say went."""
+    """The total of 2025 includes Germany, which the list's rows do not say went."""
     listed = {**_without("country/DEU"), "by": ["period", "provider"]}
 
     with pytest.raises(AnalysisRefused) as refused:
@@ -507,7 +488,6 @@ _DAC_AND_ITS_TOTAL: list[_Row] = [
     ids=["a-total", "a-list-without-a-group-and-its-total"],
 )
 def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today(flows, by, left_out):
-    """The recipe was stored when one body of the United Kingdom was not known."""
     step = {**_without(left_out), "by": [*by, "period"]}
     evaluation, source, definition = _run(flows, step, index=_ONE_BODY)
     dataset = {"spec_id": _A.dataset_id, "content_version": "cv_" + "0" * 32}
@@ -545,7 +525,6 @@ def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today(flows, by, 
     ids=["places-added-up", "providers", "places-listed"],
 )
 def test_a_sum_without_places_ends_for_a_retry_where_the_regions_were_not_read(column, by, ends):
-    """Another pair is a certain double count, which without a `leave_out` needs no other read."""
     step = {**_sum(*by), "leave_out": [{"column": column, "values": ["country/KEN"]}]}
     unread = GraphReadError("the graph did not answer")
     build: Any = SimpleNamespace(

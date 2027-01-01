@@ -1,11 +1,8 @@
-"""Check that a `latest` request serves the recorded facet's latest point when a projection
-facet runs past it, and that the answer names the served point before any observation is
-read, so a streamed `response` event and a buffered response agree.
+"""A `latest` request serves the recorded facet's latest point when a projection facet runs past it,
+and names that point before any observation is read.
 
-Kenya's fertility rate holds recorded values to 2024 and an `Estimated` facet to 2032, both
-from one provenance. Ethiopia's recorded values end in 2019. The SDMX double honours
-`c[facetId]` and `c[TIME_PERIOD]=LATEST` as the service does, returning one latest row per
-dispatched facet.
+Kenya has recorded values to 2024 and an `Estimated` facet to 2032 from one provenance; Ethiopia's
+recorded values end in 2019. The SDMX double honours `LATEST` per facet, as the service does.
 """
 
 from __future__ import annotations
@@ -98,8 +95,6 @@ def _graph_facet(fixture: ObsFacetFixture) -> dict:
 
 
 def _sdmx() -> MaterialiseSdmxClient:
-    """Serve each dispatched facet's rows, or its latest row under `LATEST`."""
-
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
         body = csv_header(["observationAbout"])
@@ -202,9 +197,6 @@ def test_buffered_latest_serves_the_recorded_point_and_names_its_year():
 
 
 def test_latest_across_places_serves_the_variables_latest_period():
-    """Ethiopia's latest recorded point is 2019 and Kenya's 2024, so the variable's latest
-    period is 2024 and Kenya alone serves it. Coverage names 2024, and the sentence names it
-    and Ethiopia's departure says it holds no data in it."""
     part = _resolve_part("Kenya", "Ethiopia")
     spec = part.spec
 

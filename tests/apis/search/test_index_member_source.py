@@ -1,9 +1,3 @@
-"""Tests when `shape_member_facts` reads a shape's members from the fixture index.
-
-Only incomplete recall facts widen, and only for a query whose membership the index decides. A
-separate test checks that indexed five-tuples cannot form availability-sibling pairs.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -89,7 +83,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# A real CRS five-tuple this deployment's index carries hundreds of members for.
+# A real CRS five-tuple with hundreds of members in the index.
 _POP_TYPE = "FinancialFlow"
 _MEAS_PROP = "grantEquivalent"
 _STAT_TYPE = "measuredValue"
@@ -98,8 +92,6 @@ _MEAS_DENOM = None
 
 
 def _crs_shape(shape_id: str, sv_arc_facts: dict[str, dict], *, complete: bool) -> ShapeDraft:
-    """A shape of the five-tuple, with a slot key for every constraint property its index
-    rows carry, as `derive_shapes` builds it."""
     properties = sorted({prop for row in _crs_rows() for prop in row.constraint_properties})
     return ShapeDraft(
         shape_id=shape_id,
@@ -118,7 +110,6 @@ def _crs_shape(shape_id: str, sv_arc_facts: dict[str, dict], *, complete: bool) 
 
 
 def _crs_population() -> list[str]:
-    """List this five-tuple's index dcids independently for cross-checks."""
     return [row.dcid for row in _crs_rows()]
 
 
@@ -141,15 +132,12 @@ def _crs_rows() -> list[StatVarRow]:
 
 
 def test_a_broad_ask_sources_the_full_index_population_not_the_recall_pool():
-    """One incomplete recall member widens to the full indexed population,
-    regardless of sample size."""
     population = _crs_population()
     assert len(population) > 100, "expected a genuinely broad CRS five-tuple group"
 
     recalled_sv = population[0]
     shape = _crs_shape("test_broad_crs_ask", {recalled_sv: {}}, complete=False)
 
-    # A broad ask: nothing bound on any axis.
     member_facts, index_sourced = shape_member_facts(shape, query_for(shape, {}))
 
     assert index_sourced is True
@@ -157,9 +145,6 @@ def test_a_broad_ask_sources_the_full_index_population_not_the_recall_pool():
     assert len(member_facts) == len(population)
     assert len(member_facts) > 1
 
-    # Injected, not fetched: every member's facts are an IndexMemberFacts
-    # built straight from its own StatVarRow -- shape_member_facts takes no
-    # graph/reader argument at all, so there is no second fetch to make.
     extra_sv = next(sv for sv in population if sv != recalled_sv)
     assert isinstance(member_facts[extra_sv], IndexMemberFacts)
 
@@ -186,7 +171,6 @@ def test_bound_value_narrows_the_index_population():
 
 
 def test_a_precise_small_posted_set_stays_on_the_recall_path():
-    """A complete posted set stays exact even when its five-tuple exists in the index."""
     population = _crs_population()
     one_posted_sv = population[0]
     shape = _crs_shape("test_resubmit_promote_shape", {one_posted_sv: {}}, complete=True)
@@ -199,7 +183,6 @@ def test_a_precise_small_posted_set_stays_on_the_recall_path():
 
 
 def test_a_large_precise_posted_set_still_stays_on_the_recall_path():
-    """A complete posted set of 40 members, short of the whole population, remains exact."""
     population = _crs_population()
     assert len(population) > 40
     posted_set = {key: {} for key in population[:40]}
@@ -213,8 +196,6 @@ def test_a_large_precise_posted_set_still_stays_on_the_recall_path():
 
 
 def test_a_shape_the_index_does_not_carry_keeps_the_recall_pool_unchanged():
-    """A demographic-shaped five-tuple: no row in the fixture index (CRS
-    code systems alone) matches it, so the swap never fires."""
     arcs_a = {
         "populationType": {"nodes": [{"dcid": "Person"}]},
         "measuredProperty": {"nodes": [{"dcid": "unemploymentRate"}]},
@@ -244,13 +225,11 @@ def test_a_shape_the_index_does_not_carry_keeps_the_recall_pool_unchanged():
 
 
 def test_standard_resolve_confirms_an_index_sourced_member_never_in_the_recall_pool():
-    """Materialise confirms an indexed member absent from the recall sample."""
     population = _crs_population()
     recalled_sv = population[0]
     extra_sv = next(sv for sv in population if sv != recalled_sv)
-    # The recall pool confirmed only recalled_sv; it carries no observations
-    # below, so the resolve can only succeed by reaching extra_sv through the
-    # index-sourced population instead.
+    # `recalled_sv` has no observations, so the resolve succeeds only by reaching `extra_sv` through
+    # the index.
     shape = _crs_shape("test_broad_crs_resolve", {recalled_sv: {}}, complete=False)
     recipient = "country/KEN"
     graph = FakeGraph(
@@ -280,15 +259,7 @@ def test_standard_resolve_confirms_an_index_sourced_member_never_in_the_recall_p
     assert result.sv_dcids == [extra_sv]
 
 
-# ---------------------------------------------------------------------------
-# The education-aid identities: Search and the mint resolve one family, of one
-# dataset's members. The CRS publishes the `amount` five-tuple and the imputed
-# multilateral table the `attributedAmount` one.
-# ---------------------------------------------------------------------------
-
-
 def _education_shape(identity: dict) -> tuple[ShapeDraft, FamilyQuery]:
-    """The shape Search resolves `identity` through, and the identity's query."""
     _, definition = mint_identity(identity)
     assert isinstance(definition.shape, IdentityShapeSchema)
     shape = dataclasses.replace(
@@ -298,14 +269,12 @@ def _education_shape(identity: dict) -> tuple[ShapeDraft, FamilyQuery]:
 
 
 def _search_family(identity: dict) -> set[str]:
-    """The members Search resolves for `identity` from the fixture index."""
     member_facts, index_sourced = shape_member_facts(*_education_shape(identity))
     assert index_sourced is True
     return set(member_facts)
 
 
 def _mint_family(identity: dict) -> set[str]:
-    """The members the Datasets mint resolves for `identity`, as bare dcids."""
     graph = FakeMintGraphReader(arcs={})
     resolved = resolve_definition_members(
         MemberQuery(identity),
@@ -354,8 +323,6 @@ def test_shape_member_facts_matches_the_mint_family_for_a_named_source():
     ids=["crs", "imputed", "imputed-source-named"],
 )
 def test_standard_election_keeps_the_members_the_mint_serves(identity: dict, member_count: int):
-    """`elect_family` reduces the elected dataset's rows with the mint's reducer, so the
-    members Search elects among are the mint's shapes."""
     member_facts, _ = shape_member_facts(*_education_shape(identity))
     stated = {
         slot["property"]: [slot["binding"]["ref"]]
@@ -370,8 +337,6 @@ def test_standard_election_keeps_the_members_the_mint_serves(identity: dict, mem
 
 
 def test_a_shape_query_names_the_dataset_a_source_binding_binds():
-    """A source-axis value binding carries the dataset in a bindings list, and the query it
-    yields equals the query of the identity that names the same dataset."""
     identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     shape, query = _education_shape(identity)
     shape = dataclasses.replace(
@@ -407,8 +372,6 @@ def test_a_shape_query_names_the_dataset_a_source_binding_binds():
 
 
 def test_the_resolver_reads_the_dataset_a_source_binding_names():
-    """`retrieve.materialise` receives bindings and no identity. A source binding among them
-    makes the resolver admit the family the mint resolves for the identity naming it."""
     identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     family = _mint_family(identity)
     shape, _ = _education_shape(identity)
@@ -522,9 +485,6 @@ def test_the_measure_family_holds_one_datasets_rows():
 
 
 def test_five_tuple_member_facts_reads_every_row_of_the_shapes_family(monkeypatch):
-    """A shape with the CRS slot keys reads every CRS row of its five-tuple, and no DAC1 row
-    of the same five-tuple. The index builds each row's facts once, whichever reader and
-    dataset selection asks, and no caller can change them."""
     index = copy.copy(get_index())
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
     built: list[str] = []
@@ -580,21 +540,13 @@ def test_slot_taxonomy_offers_the_one_value_of_a_slot_the_five_tuple_pins():
 
 
 def test_the_plain_aid_identity_declares_no_aid_type_slot():
-    """CRS rows declare no aid type, so the plain CRS identity has no slot for it."""
     spec_id, definition = mint_identity(education_aid_identity())
 
     assert spec_id == EDUCATION_AID_SPEC_ID
     assert AID_TYPE not in {slot.property for slot in definition.slots}
 
 
-# ---------------------------------------------------------------------------
-# The recall pool of a sample leaves out members of a dataset the query did
-# not ask for.
-# ---------------------------------------------------------------------------
-
-
 def _arcs_carrying(constraints: dict[str, str]) -> dict:
-    """Recall arcs for a demographic StatVar the fixture index does not carry."""
     return {
         "populationType": {"nodes": [{"dcid": "Person"}]},
         "measuredProperty": {"nodes": [{"dcid": "unemploymentRate"}]},
@@ -644,8 +596,6 @@ def test_the_recall_pool_keeps_members_of_a_dataset_the_query_asks_for(
 
 
 def test_a_familys_elected_variables_are_its_elected_members():
-    """Bindings that bind no value elect every index row of a shape the index includes, and
-    every recalled member of any other. A bound value drops the members contradicting it."""
     indexed = _crs_shape("test_elected_variables", {_crs_population()[0]: {}}, complete=False)
     recalled = _recall_only_shape(_RECALL_POOL, complete=False)
     prop, value = next(iter(_crs_rows()[0].constraint_properties.items()))
@@ -660,8 +610,6 @@ def test_a_familys_elected_variables_are_its_elected_members():
 
 
 def test_an_empty_index_match_reads_no_recall_member():
-    """The index decides the query's membership and matches no row, so the population is
-    empty, as the mint's is for the same identity."""
     population = _crs_population()
     shape = _crs_shape("test_empty_index_match", {population[0]: {}}, complete=False)
 
@@ -694,13 +642,7 @@ def test_an_exact_posted_set_is_returned_as_posted():
     assert set(member_facts) == {"sv_plain", "sv_imputed"}
 
 
-# ---------------------------------------------------------------------------
-# The trace's declaration version follows the dataset declarations.
-# ---------------------------------------------------------------------------
-
-
 def _plain_aid_identity() -> BaseIdentity:
-    """The aid identity with every code-system slot unbound: a plain CRS family."""
     document = education_aid_identity()
     for slot in document["slots"]:
         if slot["property"] in get_index().declarations:
@@ -741,8 +683,6 @@ def test_declaration_version_moves_with_a_dataset_declaration(monkeypatch: pytes
 def test_a_plain_identity_the_index_resolves_carries_the_declaration_version(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The dataset declarations elect the family of an identity that binds no code-system
-    property, so its trace carries their version and the version moves with them."""
     identity = _plain_aid_identity()
     assert index_decides_membership(identity)
 

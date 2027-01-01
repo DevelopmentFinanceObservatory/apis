@@ -1,9 +1,7 @@
-"""Every exception class a `/v2` build can meet, with the `/v2` problem route 8 answers for it, the
-action the failed job stores, and the line the worker logs.
-
-`build_refusals.json` holds the expected values, and `python -m tests.apis.v2.test_build_refusals`
-writes them again from the code. Its diff is a change of what a client reads. `_NO_V2_CODE` has the
-refusals whose code `/v2` does not have, which no build raises."""
+"""Every exception a `/v2` build can meet, with the problem, job action and log line it gives.
+`python -m tests.apis.v2.test_build_refusals` rewrites `build_refusals.json`, whose diff is a
+change of what a client reads.
+"""
 
 from __future__ import annotations
 
@@ -127,7 +125,6 @@ def _pointed() -> OverCeilingError:
 
 
 CASES: Mapping[str, Callable[[], BaseException]] = {
-    # Size ceilings.
     "OverCeilingError": lambda: OverCeilingError("too many", detail="Too many rows.", **_ROWS),
     "OverCeilingError-pointer": _pointed,
     "CapacityOverCeiling": lambda: CapacityOverCeiling("too many bytes", ceiling_kind="bytes"),
@@ -139,12 +136,10 @@ CASES: Mapping[str, Callable[[], BaseException]] = {
     ),
     "ParquetSizeBoundError": lambda: ParquetSizeBoundError("past its 10-byte bound"),
     "CollectionProbeCeilingExceededError": lambda: CollectionProbeCeilingExceededError("pairs"),
-    # Reads out of time.
     "GraphDeadlineExceededError": lambda: GraphDeadlineExceededError("late"),
     "MemberReadDeadline": lambda: MemberReadDeadline(
         five_tuple=_FIVE, candidates_considered=0, candidate_cap=1
     ),
-    # The definition and its members.
     "IdentityError": lambda: IdentityError("schema_violation", "no such axis"),
     "IdentityCollision": lambda: IdentityCollision(subject_id="spec_1"),
     "IdentityQuarantined": lambda: IdentityQuarantined(subject_id="spec_1", id_kind="spec"),
@@ -171,14 +166,12 @@ CASES: Mapping[str, Callable[[], BaseException]] = {
     "RollupNotSummableError": lambda: RollupNotSummableError(
         "not summable", axis="sex", precondition="not_declared_summable"
     ),
-    # Facets.
     "DefaultFacetUndefinedError": lambda: DefaultFacetUndefinedError("no default"),
     "FacetNotAvailableError": lambda: FacetNotAvailableError("no such facet"),
     "FacetBindingUnsupportedError": lambda: FacetBindingUnsupportedError("no such binding"),
     "ExcludedByRegistry": lambda: ExcludedByRegistry(variables=("A",), provenances=("p",)),
     "FiguresKnownWrong": lambda: FiguresKnownWrong(variables=("A",), refused={}, fields={}),
     "UnSystemUnavailable": lambda: UnSystemUnavailable(variable="A", places=("country/KEN",)),
-    # Conversion.
     "RecipeNotDeclaredError": lambda: RecipeNotDeclaredError("none", cause="recipe_undeclared"),
     "RoleAxisNotDeclaredError": lambda: RoleAxisNotDeclaredError("none"),
     "RoleAxisConflictError": lambda: RoleAxisConflictError("two"),
@@ -187,7 +180,6 @@ CASES: Mapping[str, Callable[[], BaseException]] = {
     ),
     "NonCurrencyUnitError": lambda: NonCurrencyUnitError("not a currency", unit="Percent"),
     "RateTableInvalidError": lambda: RateTableInvalidError("no USD anchor"),
-    # Upstream.
     "UpstreamVersionChangedError": lambda: UpstreamVersionChangedError("moved"),
     "PinnedPeriodGoneError": lambda: PinnedPeriodGoneError("gone"),
     "UpstreamResponseError": lambda: UpstreamResponseError("another variable"),
@@ -205,7 +197,6 @@ CASES: Mapping[str, Callable[[], BaseException]] = {
     ),
     "VariableBreadthUnreadError": lambda: VariableBreadthUnreadError(["f"]),
     "VariableBreadthUnreadError-defect": lambda: VariableBreadthUnreadError(["f"], transient=False),
-    # Capacity, stores and faults of this side.
     "MintBackpressure": MintBackpressure,
     "MintBackgroundDeclined": MintBackgroundDeclined,
     "SpecRegistryUnavailable": lambda: SpecRegistryUnavailable("full"),
@@ -232,7 +223,6 @@ CASES: Mapping[str, Callable[[], BaseException]] = {
 
 
 def _answer(exc: BaseException) -> dict[str, Any]:
-    """What a client and the log read of a build that raised `exc`."""
     spec = classify_definition_exception(exc)
     assert spec is not None
     assert isinstance(exc, Exception)
@@ -266,7 +256,7 @@ def test_a_refusal_states_a_code_with_one_v2_problem_status(name: str) -> None:
 
 
 _NO_V2_CODE = {
-    # A build reads no pivot, no choice of columns and no option of a request for a file.
+    # A build reads no pivot, column choice or file request option.
     "CapabilityUnavailable",
     "ColumnNotDroppableError",
     "ColumnUnknownError",
@@ -277,14 +267,13 @@ _NO_V2_CODE = {
     # `later_files.xlsx_refused` answers for the first, and the writer strips the characters.
     "ExcelIllegalCharacterError",
     "ExcelLimitError",
-    # `classify_conversion_exception` gives it the code of a build. Search answers its own.
+    # `classify_conversion_exception` gives it the code of a build.
     "RateTableInvalidError",
-    # What a saved chart's analysis raises of a version that was taken down. `/v2` reads the
-    # withdrawal of a version before its rows.
+    # `/v2` reads a version's withdrawal before its rows.
     "SnapshotRevoked",
-    # Of an id that a caller sends with a definition, or that only a saved chart names.
+    # Of an id a caller sends with a definition, or that only a saved chart names.
     "SpecIdMismatch",
-    # Of a stored version, its files and its roots, which a job or another route reads.
+    # Of a stored version's files and roots, which a job or another route reads.
     "ArtifactExpired",
     "ArtifactNotFound",
     "RenderingNotRecorded",
@@ -294,7 +283,7 @@ _NO_V2_CODE = {
     "RootRenderingUnreadable",
     "SnapshotInputsUnknown",
     "SnapshotNotFound",
-    # Of the stored recipe of an analysis, which the runner reads.
+    # The runner reads an analysis's stored recipe.
     "RecipeFrozen",
 }
 

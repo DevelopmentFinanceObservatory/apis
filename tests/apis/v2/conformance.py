@@ -1,22 +1,5 @@
-"""Served-answer conformance: whether one response matches its operation in the strict contract.
-
-`check` finds the operation by path template (the template with the most literal segments wins),
-then checks the status against the operation's declared responses, the content type against
-that status's `content`, a JSON body (`application/json` or any `+json` type) against the
-declared schema under JSON Schema 2020-12 with its `format`s (`_FORMATS`), and the declared response headers: present when the
-document marks them `required`, and matching their schema when present. A header the response does
-not declare is a violation too, but for those of `_ANY_RESPONSE_HEADERS`. Bodies of other media
-types (event streams, CSV, PNG, HTML) are left unvalidated. A `default` response covers only
-statuses of 400 and above, since every operation's `default` is a problem.
-
-A problem body's `status` equals the HTTP status, and its `code` is one the operation lists in
-`x-problem-codes` or one of the document's `x-common-problem-codes`. A response from the
-composed app (`composed=True`, see `is_composed`) also carries each of `COMPOSED_HEADERS` its
-response declares, since the composed app's outer layer sets them and the `/v2` app alone does
-not. That layer leaves `x-dfo-trace-id` off a response a shared cache may store, one whose
-`Cache-Control` holds `public`.
-
-The conftest beside this module applies `check` to every response a test receives.
+"""Whether one served response matches its operation in the strict contract. The conftest beside
+this applies `check` to every response a test receives.
 """
 
 from __future__ import annotations
@@ -41,11 +24,9 @@ _METHODS = frozenset({"get", "put", "post", "delete", "patch", "head", "options"
 _MAX_SCHEMA_ERRORS = 5
 COMPOSED_HEADERS = frozenset({"x-dfo-commit", "x-dfo-trace-id"})
 _TRACE_ID = "x-dfo-trace-id"
-# Headers any response can have undeclared: those of HTTP and CORS, the three whose component in the
-# document says every origin response has them, `Cache-Tag` and
-# `X-Accel-Buffering`, which the edge and a proxy read, `Allow`, which the document's description
-# gives every 405, and `X-Robots-Tag`, which every response at a public address has
-# (`dfo_apis.public_edge`).
+# Headers any response can have undeclared: HTTP and CORS ones, those the document says every origin
+# response has, `Cache-Tag` and `X-Accel-Buffering` for the edge and proxy, `Allow` on a 405 and
+# `X-Robots-Tag` at a public address.
 _ANY_RESPONSE_HEADERS = COMPOSED_HEADERS | {
     "allow",
     "cache-tag",
@@ -59,14 +40,12 @@ _ANY_RESPONSE_HEADERS = COMPOSED_HEADERS | {
     "x-accel-buffering",
     "x-robots-tag",
 }
-# `create_app` replaces the app's `build_middleware_stack` with this function's closure, which
-# adds the layer that sets `COMPOSED_HEADERS`.
+# `create_app` replaces `build_middleware_stack` with this closure, which adds the layer setting
+# `COMPOSED_HEADERS`.
 _COMPOSED_STACK = f"{web_app._install_trace_id_outermost_middleware_stack.__qualname__}.<locals>."
 
 
 def is_composed(app: object) -> bool:
-    """Whether `app` is an app `create_app` composed, whose outer layer sets
-    `COMPOSED_HEADERS`."""
     stack = getattr(app, "build_middleware_stack", None)
     return getattr(stack, "__qualname__", "").startswith(_COMPOSED_STACK)
 
@@ -75,11 +54,6 @@ MODES = frozenset({"off", "report", "enforce"})
 
 
 def mode(environ: Mapping[str, str]) -> str:
-    """The check's mode, `DFO_V2_CONFORMANCE` in `environ`: `enforce` when it is unset.
-
-    Raises:
-        ValueError: the variable holds a value outside `MODES`.
-    """
     value = environ.get("DFO_V2_CONFORMANCE", "enforce")
     if value not in MODES:
         raise ValueError(f"DFO_V2_CONFORMANCE must be off, report or enforce, not {value!r}")
@@ -105,8 +79,6 @@ def _strict_document() -> dict[str, Any]:
 
 
 _FORMATS = jsonschema.FormatChecker()
-"""The formats `jsonschema` checks with no further package, and `date-time`, which it leaves
-unchecked without one."""
 _RFC_3339 = re.compile(
     r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})", re.ASCII
 )
@@ -114,7 +86,6 @@ _RFC_3339 = re.compile(
 
 @_FORMATS.checks("date-time", raises=ValueError)
 def _is_date_time(value: object) -> bool:
-    """Whether a string is an RFC 3339 date-time. Any other value is the type's to refuse."""
     if not isinstance(value, str):
         return True
     if not _RFC_3339.fullmatch(value):
@@ -124,8 +95,6 @@ def _is_date_time(value: object) -> bool:
 
 
 class _Contract:
-    """One document's compiled path templates and cached validators."""
-
     def __init__(self, document: Mapping[str, Any]) -> None:
         self.document = document
         templates = []
@@ -188,8 +157,6 @@ def _contract(document: Mapping[str, Any] | None) -> _Contract:
 
 
 def in_scope(path: str, *, document: Mapping[str, Any] | None = None) -> bool:
-    """Whether a response to `path` is checked: the path matches a template or sits under one of
-    `SCOPED_PREFIXES`."""
     contract = _contract(document)
     root = path.split("/", 2)[1] if path.startswith("/") else ""
     if root not in contract.roots:
@@ -207,8 +174,6 @@ def check(
     document: Mapping[str, Any] | None = None,
     composed: bool = False,
 ) -> list[Violation]:
-    """Every way `response` to `method path` breaks the contract `document`, by default the
-    strict one. The body is validated only when `response` has been read."""
     try:
         body: bytes | None = response.content
     except httpx.ResponseNotRead:
@@ -234,8 +199,6 @@ def check_parts(
     document: Mapping[str, Any] | None = None,
     composed: bool = False,
 ) -> list[Violation]:
-    """`check` over a response's parts; `body` is None when it was not read. `composed` says
-    the response came from the composed app, which sets `COMPOSED_HEADERS`."""
     contract = _contract(document)
     method = method.lower()
     headers = httpx.Headers(headers)
@@ -313,8 +276,6 @@ def _header_violations(
 
 
 def _explain(error: jsonschema.ValidationError) -> str:
-    """The failing keyword and its expectation, with each `oneOf` or `anyOf` alternative's
-    closest error, kept short where the message would quote a large instance."""
     if error.context:
         branches: dict[int, list[jsonschema.ValidationError]] = {}
         for sub in error.context:
@@ -389,8 +350,6 @@ def _content_violations(
 def _problem_violations(
     contract: _Contract, operation: Mapping[str, Any], status: int, problem: Mapping[str, Any]
 ) -> list[tuple[str, str]]:
-    """A problem whose `status` is not the HTTP status, or whose `code` the operation does not
-    list in `x-problem-codes` and the document does not list as common."""
     found: list[tuple[str, str]] = []
     if problem.get("status") != status:
         found.append(("problem_status", f"body status {problem.get('status')!r}"))

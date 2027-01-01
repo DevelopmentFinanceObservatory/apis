@@ -1,5 +1,3 @@
-"""Checks humanization of raw, camelCase, and mixed provenance labels."""
-
 from __future__ import annotations
 
 import pytest
@@ -14,8 +12,6 @@ from tests.apis.search.render._helpers import (
     _unbound_source_slot,
     assert_round_trip,
 )
-
-# Humanize raw provenance names.
 
 
 @pytest.mark.parametrize(
@@ -125,7 +121,6 @@ def test_bound_source_slot_label_is_humanized_same_as_resolved_fallback(
     ],
 )
 def test_resolved_source_identifier_humanization(dcid: str, label: str, expected: str):
-    """Humanize supported acronym, digit, and word boundaries."""
     spec = _spec(
         slots=[_unbound_source_slot()],
         resolved_sources=[_ref(dcid, label)],

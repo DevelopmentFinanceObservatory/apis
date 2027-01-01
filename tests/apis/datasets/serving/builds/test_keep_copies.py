@@ -1,5 +1,6 @@
 """The copies of a keep (`keeping._copy_files`): side by side, all that ran ended before one failure
-is raised, with a taken name ahead of the other failures."""
+is raised, a taken name first.
+"""
 
 from __future__ import annotations
 
@@ -26,9 +27,6 @@ _TAKEN = ObjectNameTaken(bucket="pinned", object_name="data")
 
 
 class _Copies:
-    """Copies that call `on_copy` with a file's name, which is its format, and list the ones
-    that ended."""
-
     def __init__(self, on_copy: Callable[[str], object]) -> None:
         self._on_copy = on_copy
         self.ended: list[str] = []
@@ -122,7 +120,6 @@ def test_a_failed_copy_lets_none_start_after_it_and_the_prepared_files_come_last
         nonlocal done
         with lock:
             done += 1
-            # The failed copy and the two files queued behind it. The other three are held.
             if done == 3:
                 queue_taken.set()
 

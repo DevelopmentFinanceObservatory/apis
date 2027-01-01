@@ -1,5 +1,3 @@
-"""The names of the variables that the steps of a calculation wrote."""
-
 from __future__ import annotations
 
 import json
@@ -82,7 +80,6 @@ def _version(dataset: str, inputs: dict[str, str] | None = None, **facts: object
 
 
 def _wrote(steps: dict[str, str] | None) -> dict[str, BuildFacts]:
-    """The fact of a version that records the step that wrote each variable of `steps`."""
     return {
         "build": BuildFacts(
             variables={ref: VariableFacts(step=step) for ref, step in (steps or {}).items()}
@@ -136,8 +133,6 @@ _POSITIONS = {"period": "all", "per_period": True, "limit": "all", "output": "po
 
 @pytest.fixture
 def named(monkeypatch: pytest.MonkeyPatch):
-    """The labels of `refs` in a version of `steps`, over what a stored version of `under` wrote."""
-
     def labels(
         steps,
         refs=(_REF,),
@@ -238,7 +233,7 @@ def test_a_calculation_is_described_from_its_definitions_down_to_the_base_datase
 
 
 def test_a_comparison_of_two_datasets_states_both_sides(named):
-    """`check_steps` refuses the steps of a comparison that lacks one."""
+    """`check_steps` refuses a comparison's steps lacking one."""
     read = named([_step("d", "compare", "aid", "gni", operation="difference")], words=True)
 
     check_steps([step.model_dump(mode="json") for step in read.steps])
@@ -257,7 +252,6 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
     read = named([_step("g", "growth", "aid", operation="percent", period=period)], words=True)
 
     assert read.steps is None and read.titles[_AID] == "Gross ODA"
-    # The sentence of the version says the start in words.
     assert f"from {said} to 2020" in read.texts({})["g"]
 
 
@@ -288,7 +282,7 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
             ],
             "Difference in gross ODA",
         ),
-        # A total of each donor has no column that tells the sides apart.
+        # A total per donor has no column telling the sides apart.
         (
             [
                 _FRANCE,
@@ -299,7 +293,7 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
             ],
             "Difference in gross ODA",
         ),
-        # Each side of a share, a quotient or a sum states what its filters keep.
+        # Each side states what its filters keep.
         *(
             (
                 [
@@ -327,7 +321,7 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
                 ),
             ]
         ),
-        # The parties alone would hide that the codes, the years or the members differ too.
+        # The parties alone would hide that codes, years or members differ too.
         *(
             (
                 [
@@ -410,7 +404,7 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
                 ("aid", "Rank by gross ODA (France) minus gross ODA (Germany)"),
             ]
         ),
-        # The title is shortened, and no member. The year of its prices is no filter.
+        # The title is shortened and no member is; the year of its prices is no filter.
         (
             [
                 _step("a", "filter", "long", where={**_DONOR, "in": ["country/GNB"]}),
@@ -433,7 +427,7 @@ def test_no_step_is_stated_for_a_growth_whose_start_only_a_build_knows(named, st
             [_WITHOUT_FRANCE, _step("s", "share", "rest", "gni", operation="share")],
             "Gross ODA excluding France as a share of gross national income",
         ),
-        # A dataset of several variables that has no name of its own takes none of theirs.
+        # A dataset of several variables with no name takes none of theirs.
         (
             [_step("s", "share", "many", "gni", operation="share")],
             "The data as a share of gross national income",
@@ -474,7 +468,7 @@ def test_a_join_gives_each_variable_the_name_of_the_step_that_wrote_it(named) ->
     assert named(steps, (_REF, _OTHER), written=ids) == expected
     over = [_step("r", "rank", "made")]
     assert named(over, (_REF, _OTHER), under=steps, under_written=ids) == expected
-    # Without the record either name could be the wrong one.
+    # Without the record either name could be wrong.
     assert named(steps) == {_REF: f"{share} or gross ODA per gross national income"}
 
 
@@ -559,8 +553,6 @@ def test_amounts_recorded_on_a_code_with_others_below_it_are_named_apart_from_it
 
 
 def _over(named, monkeypatch, steps, *refs, codes=None):
-    """The file of a version of `steps` with a row under each of `refs`, and the version, which
-    records the names of its variables and `codes`."""
     names = named(steps, refs, codes=codes)
     stream, version = source((_ETH, "2020", 10), variables=tuple(f"dcid:{ref}" for ref in refs))
     lineage, definitions = variable_names._read_lineage(None, None, also=())
@@ -669,7 +661,6 @@ _GROWN = _step("g", "growth", "aid")
             "Gross ODA, France minus Germany",
             True,
         ),
-        # V1 named the changes under a step of two sides.
         (
             [_GROWN, _step("s", "share", "g", "gni", operation="quotient")],
             _REF,
@@ -741,7 +732,7 @@ def test_a_series_the_graph_misnames_has_its_publishers_name_on_a_card(monkeypat
     assert payload["component"]["y_axis"]["label"] == _GDP_NAME
     assert drawn.names[_GDP] == _GDP_NAME
     assert set(picker["labels"].values()) == {_GDP_NAME}
-    # A card saved by v1 has the graph's name, and is still the same card.
+    # A card saved by v1 has the graph's name and is the same card.
     payload["component"]["y_axis"]["label"] = _GDP_IN_GRAPH
     monkeypatch.setattr(_Labels, "lookup", lambda _self, refs, **_: labels.lookup(refs, deadline=0))
     assert _card_check(monkeypatch, stream, version, payload)() == frozenset()
@@ -769,7 +760,6 @@ def test_a_calculation_is_named_by_the_publishers_name_of_its_series(
 
 
 def _card_check(monkeypatch, stream, version, payload, *, kind="line"):
-    """The check of a saved card of `kind` with `payload` over the version in `stream`."""
     frame = {"spec_id": version.dataset_id, "content_version": version.version_id}
     record = SimpleNamespace(
         component_id="cmp_card",
@@ -832,7 +822,6 @@ def test_a_build_records_the_step_of_each_id_only_for_its_own_steps() -> None:
 
 
 def _shares(first, second, denominators=("aid", "aid")):
-    """A join of two shares of the filters `first` and `second`."""
     return [
         _step("a", "filter", "aid", where=first),
         _step("b", "filter", "aid", where=second),
@@ -846,7 +835,6 @@ _UNNAMED = {"column": "purpose", "in": ["code/x"]}
 
 
 def _differences(*pairs):
-    """A join of the differences of each pair of filters."""
     steps = []
     for at, (first, second) in zip(("one", "two"), pairs, strict=True):
         steps += [
@@ -868,12 +856,12 @@ def _differences(*pairs):
             _shares(_YEAR, {**_YEAR, "comparison": ">="}),
             [f"Gross ODA ({year}) as a share of gross ODA" for year in ("2020", "from 2020")],
         ),
-        # Both sides keep the same, so the name of each has no filter.
+        # Both sides keep the same, so neither name has a filter.
         (
             _shares(_HEALTH, _EDUCATION, ("a", "b")),
             ["Share of gross ODA (Health)", "Share of gross ODA (Education)"],
         ),
-        # One filter has no words, so neither side states any, and what they share is left out.
+        # One filter has no words, so neither side states any.
         (
             [
                 _step("x", "filter", "aid", where=_UNNAMED),
@@ -903,7 +891,6 @@ def test_two_variables_of_one_version_never_have_one_name(named, steps, names) -
     ids = {_REF: "one", _OTHER: "two"}
     expected = dict(zip((_REF, _OTHER), names, strict=True))
     assert named(steps, (_REF, _OTHER), written=ids) == expected
-    # One of them read alone has the same name.
     assert named(steps, (_REF,), written=ids) == {_REF: expected[_REF]}
     grown = [*steps, _step("g", "growth", "both")]
     assert named(grown, (_REF, _OTHER), written=ids) == {
@@ -971,7 +958,7 @@ def test_changes_of_a_variable_the_graph_names_say_so(named) -> None:
     refs = {"A": "Aid", _AID: None, "B": None}
     assert named(grown, refs) == {"A": "Change in aid", _AID: "Change in gross ODA"}
     assert named([_step("t", "rank", "aid")], refs) == {_AID: "Gross ODA"}
-    # Both sides of the join have the variables, so neither word is certain.
+    # Both sides have the variables, so neither word is certain.
     mixed = [_step("g", "growth", "aid"), _step("j", "join", "g", "gni", by="recipient")]
     assert named(mixed, {"A": "Aid"}) == {}
 
@@ -1003,13 +990,12 @@ _REAL = {"shape": {"measurement_qualifier": "RealValue"}}
             True,
             "Change in gross ODA (current prices) minus change in gross ODA (constant prices)",
         ),
-        # Nothing says what prices the other is at.
+        # Nothing says the other's prices.
         (
             {_AID: _CONSTANT, _LOANS: {"shape": {}}},
             True,
             "Change in gross ODA (constant 2024 US dollars) minus change in gross ODA",
         ),
-        # A card saved without such words has the name it was saved with.
         ({_AID: _CONSTANT, _LOANS: _DOLLARS}, False, "Difference in change in gross ODA"),
         *(
             (priced, True, "Difference in change in gross ODA")
@@ -1024,7 +1010,7 @@ _REAL = {"shape": {"measurement_qualifier": "RealValue"}}
     ],
 )
 def test_sides_that_differ_in_prices_alone_state_them(named, priced, led, name) -> None:
-    """A growth has no unit of money, so only the name can say what prices it was taken in."""
+    """A growth has no money unit, so only the name states the prices."""
     steps = [
         _step("g", "growth", "aid", operation="relative"),
         _step("h", "growth", "loans", operation="relative"),
@@ -1070,19 +1056,19 @@ def test_a_failed_read_of_the_graph_fails_a_build_and_costs_a_reader_only_its_na
     held, _ = variable_names._read_lineage(None, None, also=())
     version = _version(_OVER, {"aid": _AID, "gni": _GNI, "many": _MANY, "loans": _LOANS})
     reads = {"datasets": _STORE, "enrichment": Unread(), "deadline": None}
-    # The code index names the two providers without the graph.
+    # The code index names both providers without the graph.
     names = {_REF: "Gross ODA, France minus Germany"}
     assert plain_labels({_REF: None}, version=version, **reads) == names
     top = held[_cv(_OVER)]
     lineage = stored_lineage(_STORE, deadline=None)
-    # A build reads the labels before it computes its rows, and fails where a name needs one.
+    # A build reads labels before rows and fails where a name needs one.
     unread = labels_under(top, lineage=lineage, enrichment=Unread(), deadline=None)
     with pytest.raises(GraphReadError):
         written_labels({_REF: None}, version=top, lineage=lineage, enrichment=unread, deadline=None)
 
 
 def test_a_build_reads_the_name_of_every_member_that_a_sum_leaves_out(named) -> None:
-    # A text can name any of them, such as one with core contributions, wherever it is in the list.
+    # A text can name any of them, wherever it is in the list.
     members = [f"country/X{number:02}" for number in range(12)]
     out = [{"column": "provider", "values": members}]
     named([_step("rest", "aggregate", "aid", by="recipient", leave_out=out)])
@@ -1140,7 +1126,6 @@ _ID = re.compile(r"(?:ops|spec|cv|mv)_[0-9a-f]")
             "Gross national income minus gross ODA",
         ),
         ([_SUM], _AID, "Gross ODA"),
-        # No step of the version writes an id, and no dataset under it has the one it names.
         ([_SUM], _REF, CALCULATED),
         ([_SUM], "spec_" + "f" * 32, CALCULATED),
     ],

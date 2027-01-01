@@ -1,5 +1,3 @@
-"""Deployment verification compares Terraform's preflight with the candidate image."""
-
 import json
 
 import pytest

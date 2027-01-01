@@ -1,32 +1,7 @@
 """What an answer assumed: each value it filled that its request did not ask for.
 
-`assumptions_for` reads a resolved Spec's records, and the names the request's door
-corrected, with no graph or model call:
-
-- an entity whose name corrects the words the request typed for it ("Germny" read as
-  Germany), recorded by the raw-text door as a `NameCorrection`, stated while the Spec
-  binds the entity, named by the Spec's label for it. Words that are a listed name or alias
-  of the entity ("Kenia" for Kenya), and a translation the request writes no words of, are
-  no correction (`surface_resolution.corrected_surfaces`).
-- a slot whose trace records `declared_default` provenance, a value its code system's or
-  shape's declared default fixed, named by the code's full label in the code index
-  ("official development assistance" for `CRSTypeOfFlow10`, whose short name is "ODA").
-  A part a same-shape merge serves reads the provenance from its request's Spec.
-- the base year of a constant-price request that names none, where the year the conversion
-  tables declare does not convert and the answer takes the nearest that does
-  (`conversion.settled_base_year`), with the table that lacks the declared year.
-- a flow role no request word asked for, read across every entity on it with data
-  ("every provider", "every creditor"): one the engine's role scope default filled
-  (`resolved.scope` on that axis), whatever its member count, or one the heading states
-  with no entity. An axis the identity binds in `entities` or lists in
-  `open_roles`, that an operation runs over (`"top 5 donors"`), or that the request's words
-  asked every member of (`"all donors"`), is asked;
-- the place scope of a request that named no place (`resolved.scope` on
-  `observationAbout`), named by its members ("the world as a whole", "every country with
-  data", "every place").
-
-The sentence closes with the items as one clause (`clause_tokens`), for example `"Assumed:
-official development assistance; every provider."`
+Read from a resolved Spec's records and the names the request's door corrected, with no graph or
+model call.
 """
 
 from __future__ import annotations
@@ -71,10 +46,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 CLAUSE_LEAD = "Assumed: "
-"""The text that opens the assumptions clause."""
 CLAUSE_SEPARATOR = "; "
-"""The text between two items of the clause."""
-
 # The members of a place scope that reads the world as one total.
 _WORLD = "Earth"
 _COUNTRY_DCID = "country/"
@@ -82,11 +54,8 @@ _COUNTRY_DCID = "country/"
 
 @dataclass(frozen=True)
 class NameCorrection:
-    """An entity name the extraction wrote in place of the request's words for it, when
-    those words do not list any name or alias of the entity it settles on
-    (`surface_resolution.corrected_surfaces`).
-
-    `asked` is the request's words ("Germny") and `ref` the entity's dcid ("country/DEU").
+    """An entity name the extraction wrote in place of the request's words for it, when those words
+    are no name or alias of the entity. `asked` is the request's words, `ref` the entity's dcid.
     """
 
     asked: str
@@ -101,20 +70,13 @@ def assumptions_for(
     operations: Sequence[Operation] = (),
     own_spec: Spec | None = None,
 ) -> list[Assumption]:
-    """The values `spec` filled that its request did not ask for, in clause order: name
-    corrections in `resolved.entities` order, then declared defaults in
-    `trace.slot_filters` order, then a base year (`_base_year`), then open roles, then the place scope. ``corrections`` are
-    the names the request's door corrected (`RegionResult.name_corrections`). Each states
-    a `name_corrected` item while `spec` binds its entity.
-    ``own_spec`` is the Spec the part's request resolved to before a same-shape merge
-    gave it `spec`, None when `spec` is the original. A merge ranks the group's slot provenance
-    (`same_shape._merge_slot_filter_properties`), so a slot one member's request left open
-    and another's named reads `text_recognized` on the merged Spec. The declared defaults
-    are read from ``own_spec``. Each states the values its slot fixed there that the same
-    slot of `spec` still binds, worded from `spec`. The open roles are those the heading of
-    a definite part answering `spec` states. ``asked_axes`` are the flow axes the request's
-    words asked every member of (`RegionResult.every_member_axes`), and ``operations`` the
-    part's operations, each asking the flow axis it runs over. Neither states an open role."""
+    """The values `spec` filled that its request did not ask for, in clause order.
+
+    `own_spec` is the Spec the request resolved to before a same-shape merge, None when `spec` is
+    the original. Declared defaults are read from it, since a merge can rank a slot one member left
+    open as `text_recognized`. `asked_axes` and the axes `operations` run over count as asked, so
+    they state no open role.
+    """
     heading = heading_for(spec).heading
     slots = (own_spec or spec).resolved.trace.slot_filters
     fixed = {
@@ -138,9 +100,6 @@ def assumptions_for(
 
 
 def _name_corrections(spec: Spec, corrections: Sequence[NameCorrection]) -> list[Assumption]:
-    """A `name_corrected` assumption for each entity of `spec` one of ``corrections``
-    names, in `resolved.entities` order (`_name_corrected`), once for an entity on two
-    roles."""
     asked = {correction.ref: correction.asked for correction in corrections}
     items: list[Assumption] = []
     for entity in spec.resolved.entities:
@@ -151,11 +110,7 @@ def _name_corrections(spec: Spec, corrections: Sequence[NameCorrection]) -> list
 
 
 def _name_corrected(entity: ResolvedEntity, *, asked: str) -> Assumption | None:
-    """The `name_corrected` assumption of `entity` read for the typed words ``asked``, bound
-    on its role and worded '"Germny" read as Germany' from the entity's label. None when the
-    words would pass the bound of `Assumption.text`: they are the request's, and the
-    parsed door refuses an entity text past `request._PARSED_MAX_ENTITY_TEXT_CHARS`, well
-    under it."""
+    """None when the words would exceed `Assumption.text`, since they are the request's."""
     text = f'"{asked}" read as {_entity_label(entity)}'
     if len(text) > MAX_ASSUMPTION_TEXT_CHARS:
         return None
@@ -169,15 +124,13 @@ def _name_corrected(entity: ResolvedEntity, *, asked: str) -> Assumption | None:
 
 
 def _entity_label(entity: ResolvedEntity) -> str:
-    """The name the answer shows for `entity`: its label, else its dcid's readable tail."""
     return humanize_ref(entity.ref, entity.label)
 
 
 def _defaulted_values(slot_filter: ResolvedFilter) -> set[str]:
-    """The values a declared-default slot's default fixed: its code system's declared codes
-    (`CodeSystemDeclaration.defaults`) where the slot binds one beside the codes a measure
-    basis reads it as (ODA's flow 10 beside flow 60 on grant equivalents), else every value
-    the slot binds."""
+    """The values a declared default fixed: the code system's declared codes where the slot binds
+    one, which excludes codes a measure basis reads beside them, else every bound value.
+    """
     refs = {value.ref for value in slot_filter.refs}
     prop = slot_filter.key.property
     declaration = get_index().declarations.get(prop.ref) if prop is not None else None
@@ -187,8 +140,6 @@ def _defaulted_values(slot_filter: ResolvedFilter) -> set[str]:
 
 
 def _declared_default(slot_filter: ResolvedFilter, *, refs: set[str]) -> Assumption:
-    """The `declared_default` assumption of the values ``refs`` among those `slot_filter`
-    binds, in its order, named by their labels (`declared_default_text`)."""
     stated = slot_filter.model_copy(
         update={"refs": [value for value in slot_filter.refs if value.ref in refs]}
     )
@@ -204,9 +155,9 @@ _LACKS = {"exchange_rates": "no exchange rate", "deflators": "no deflator"}
 
 
 def _base_year(spec: Spec) -> list[Assumption]:
-    """The base year `spec`'s constant prices take where its request named none and the
-    declared one does not convert: "constant 2023 prices, since 2024 has no exchange rate".
-    An answer at the declared year states none, since its unit names the year."""
+    """The base year taken where the request named none and the declared one does not convert. At
+    the declared year the unit already names it.
+    """
     unit = (spec.definition.identity.facets or {}).get("unit")
     resolved, conversion = spec.resolved.facets.get("unit"), spec.resolved.unit_conversion
     if (
@@ -230,10 +181,7 @@ def _base_year(spec: Spec) -> list[Assumption]:
 
 
 def common_assumptions(lists: Sequence[Sequence[Assumption]]) -> list[Assumption]:
-    """The items every one of `lists` has in common, compared on the whole item, in the first
-    one's order: what a candidates part assumed whichever reading is chosen, from each
-    shown reading's list (`CandidatesPart.reading_assumptions`). [] when there are no
-    lists."""
+    """The items every list has, compared whole, in the first one's order."""
     if not lists:
         return []
     first, *rest = lists
@@ -241,10 +189,9 @@ def common_assumptions(lists: Sequence[Sequence[Assumption]]) -> list[Assumption
 
 
 def declared_default_text(slot_filter: ResolvedFilter) -> str:
-    """The words for a declared default: each bound value's full label in the code index
-    (`CodeRow.label`, "official development assistance" where the short name is "ODA"),
-    or, for a value the index has no row for (a shape's slot default), its graph label
-    without the property suffix the graph adds, joined as one list."""
+    """The words for a declared default: each bound value's full code-index label, else its graph
+    label without the property suffix.
+    """
     index = get_index()
     prop = slot_filter.key.property
     property_label = prop.label if prop is not None else None
@@ -265,17 +212,10 @@ def _open_roles(
     asked_axes: frozenset[RoleAxis],
     operations: Sequence[Operation],
 ) -> list[Assumption]:
-    """An `open_role` assumption for each flow role the heading states that no request word
-    asked for, in the heading's role order: the role the role scope default filled
-    (`resolved.scope` on a flow axis), named or counted ("to Norway", "to 2 recipients"),
-    and a role stated with no entity ("from 164 providers", "owed to all
-    creditors"). A role is asked when the identity binds it in `entities`, or when
-    `dfo_apis.search.models.request.asked_open_axes` contains it: the identity lists it in `open_roles`, it is
-    in ``asked_axes``, or one of ``operations`` runs over it. The noun is the role's in the
-    answer's flow family (`role_wording`). A role a spoken how value narrows ("owed to bondholders")
-    states no open role, so it assumes none. The destination shares the where slot, so a
-    place scope (`_place_scope`) is that slot's one statement and the destination states no
-    open role beside it."""
+    """An `open_role` assumption for each stated flow role no request word asked for.
+
+    The destination shares the where slot, so beside a place scope it states no open role.
+    """
     identity = spec.definition.identity
     asked = {role_key_axis(key) for key in identity.entities} | asked_open_axes(
         {*(identity.open_roles or ()), *asked_axes}, operations
@@ -299,8 +239,6 @@ def _open_roles(
 
 
 def _place_scope(spec: Spec) -> list[Assumption]:
-    """The `place_scope` assumption of an answer read across every place because its
-    request named none, named by its members (`_place_scope_text`)."""
     scope = spec.resolved.scope
     if scope is None or scope.axis != "observationAbout":
         return []
@@ -308,12 +246,9 @@ def _place_scope(spec: Spec) -> list[Assumption]:
 
 
 def _place_scope_text(spec: Spec) -> str:
-    """The place scope's words from its members: the world as a whole for Earth alone,
-    every country with data when every member is a country. Otherwise every place that could be
-    checked where a statistical variable's places fell back to its countries for this request
-    (`ResolvedScope.unsettled`), since the answer does not cover every place for all of them,
-    else every place. A `country/` dcid is a country whatever its type, since the graph
-    types some, Hong Kong and the Cayman Islands among them, as administrative areas."""
+    """The place scope's words from its members. A `country/` dcid counts as a country whatever its
+    type, since the graph types some (Hong Kong, Cayman Islands) as administrative areas.
+    """
     scope = spec.resolved.scope
     members = scope.members if scope is not None else []
     if [member.ref for member in members] == [_WORLD]:
@@ -329,9 +264,7 @@ def _place_scope_text(spec: Spec) -> str:
 
 
 def clause_tokens(texts: Sequence[str], *, after_text: bool) -> list[SentenceToken]:
-    """The assumptions clause naming ``texts`` in order, as assumption-segment text tokens:
-    a space when it follows text (``after_text``), "Assumed: ", each text with "; " between
-    two, and ".". [] when ``texts`` is empty."""
+    """The assumptions clause naming `texts`, [] when empty. `after_text` adds the leading space."""
     if not texts:
         return []
     words: list[str] = [" "] if after_text else []

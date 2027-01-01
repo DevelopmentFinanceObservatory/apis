@@ -1,8 +1,3 @@
-"""Roles that share a flow axis return `no_data(role_signature_incompatible)`.
-
-The pipeline catches `RoleSignatureError` before bind runs.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,9 +30,6 @@ def _person_arcs(*, observation_properties: list[str] | None = None) -> dict:
 
 
 class _UnreachableLLM:
-    """Fails the test loudly if bind ever calls it. The group refusal must
-    short-circuit the pipeline before bind runs."""
-
     async def generate_structured(self, *, prompt, system, schema):
         raise AssertionError("bind must not run when derive_shapes refuses the group")
 
@@ -77,7 +69,6 @@ def test_roles_sharing_a_flow_axis_yield_no_data_role_signature_incompatible():
 
 
 def test_mixed_role_signature_marks_later_pipeline_steps_not_run():
-    """Only `shape` ran, so later steps have no timing entries."""
     response = _run()
 
     by_step = response.parts[0].timing_ms.by_step or {}

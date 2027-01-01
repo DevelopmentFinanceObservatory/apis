@@ -1,9 +1,3 @@
-"""Tests for tools/validate_limit_registry.py: each mutation of the real
-registry is one rule the schema or the entry checks must refuse.
-
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
-"""
-
 from __future__ import annotations
 
 import copy

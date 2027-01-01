@@ -1,41 +1,11 @@
-"""`compile`: a base identity, its scope entries and the axis tables to one selection.
+"""Compile a base identity, its scope entries and the axis tables to one selection, with no I/O.
 
-It reads its arguments and the bound code index, and does no I/O. The rules it follows:
-
-- An explicit entry is applied or refused as posted. One naming an absent axis, an
-  option the axis does not offer, or an unavailable option refuses
-  `requested_option_unavailable`; two that are incompatible cause refusal
-  `conflicting_requested_options`.
-- Entries are weighed in three tiers: explicit entries read from the request's words,
-  then included entries, then switches (explicit entries whose origin is a choice). A
-  included entry yields to every explicit entry: one the part cannot take (its axis absent,
-  its option unknown or unavailable, its axis settled by an explicit or earlier included
-  entry, or in conflict with an entry read from the words) is dropped and reported as
-  `carried_choice_not_applied`. A switch that conflicts with an applied entry is refused,
-  so a switch leaves every explicit or included entry where it is. Included entries are
-  weighed in axis order, then by option id, so posting order has no effect.
-- A partial option (one serving fewer years than the part asks for, with its shorter
-  window) applies to an explicit entry, a switch or the request's words, over that entry's
-  window. A included entry asking for it is dropped, since only the user may change the
-  period asked for.
-- A stored entry (`HeldEntry`) states the option a stored dataset has on one axis. Stored
-  entries rank below every explicit and included entry and above defaults. One whose axis an
-  entry settles, whose axis is absent or whose option the axis does not offer is left out.
-  One that conflicts with an applied entry on another axis is left out too, so its axis
-  is re-elected as a default would be. Any other stored entry settles its axis on its option,
-  whatever its availability, with default provenance, so a stored dataset compiled with its
-  stored entries and no other compiles to itself.
-- Every other axis takes its derived default: the first option of its preference that is
-  available and that no entry, stored option, or default derived before it, conflicts with.
-- An option that would conflict with an entry on another axis is unavailable, with
-  `conflicts_with` naming the entry, which is the switch compile refuses. One that
-  conflicts only with a stored option or a default stays available, since that option moves.
-- The identity is edited only on axes whose active option differs from the one the base
-  is available, and takes its canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), as the
-  identity a resubmit of it serves does (`walked_members.canonicalise_identity`). A selection
-  the base already selects, a switch to the active option among them, compiles to the base's
-  canonical form, the base itself and its spec_id when the base is canonical. A stored
-  base with no edit compiles to itself, canonical or not, since it is read under its own id.
+An explicit entry is applied or refused as posted. Entries are weighed as explicit words, then
+included entries, then switches; an included entry yields by being dropped, and a switch that
+conflicts is refused. A partial option applies only to explicit entries, since only the user may
+change the period. Stored options rank below every entry and above defaults, and a stored dataset
+compiled with its stored options alone compiles to itself. The remaining axes take the first
+preferred option that is available.
 """
 
 from __future__ import annotations
@@ -72,14 +42,10 @@ RefusalCode = Literal["requested_option_unavailable", "conflicting_requested_opt
 class Compiled:
     """A compiled selection.
 
-    `entries` are the entries applied, in axis order, and `dropped` the included entries
-    left out. `choices` have one choice per axis with every option's availability.
-    `identity` is what the active options compile to, and `spec_id` its id. It is in
-    canonical form, except that a stored base no option edits keeps the form it is stored
-    in. `base_spec_id` is the base identity's as posted. Each choice's id, and the scope's
-    id (`PartScope.id`), name that posted base, so a base posted without its table's
-    invariants keys its choices on its spec_id while `spec_id` names the canonical
-    identity the part serves."""
+    `identity` is canonical, except that a stored base no option edits keeps its stored form. Choice
+    ids and the scope id name `base_spec_id`, the base as posted, which may differ from the
+    canonical `spec_id`.
+    """
 
     entries: tuple[Entry, ...]
     dropped: tuple[DroppedEntry, ...]
@@ -103,9 +69,6 @@ class Refusal:
 
 @dataclass(frozen=True)
 class HeldEntry:
-    """The option `option_id` a stored dataset has on `axis` (`AxisTable.held` of the
-    table read off it)."""
-
     axis: ScopeAxis
     option_id: str
 
@@ -122,7 +85,6 @@ def _conflicts(conflicts: Sequence[Conflict]) -> Mapping[frozenset[str], str]:
 
 
 def _unavailable(tables: Mapping[ScopeAxis, AxisTable], entry: Entry) -> str | None:
-    """Why `entry` cannot apply independently, None when it can."""
     table = tables.get(entry.axis)
     if table is None:
         return "axis_absent"
@@ -143,7 +105,6 @@ def _first_conflict(
     *,
     axis: ScopeAxis,
 ) -> tuple[_Settled, str] | None:
-    """The first option settled on another axis that `option_id` conflicts with, and why."""
     for other_axis, other in settled.items():
         if other_axis == axis:
             continue
@@ -162,10 +123,10 @@ def compile(
     held: Sequence[HeldEntry] = (),
     stored: bool = False,
 ) -> Compiled | Refusal:
-    """The selection `entries` make over `base`, under `facts`, or the refusal of it.
-    `held` are the options a stored `base` has, which settle every axis no entry settles
-    and no entry conflicts with. `stored` says `base` is a stored dataset, which keeps its
-    own spelling where nothing edits it (`_compiled_identity`)."""
+    """The selection `entries` make over `base`, or the refusal of it.
+
+    `stored` keeps a base's spelling where nothing edits it.
+    """
     tables = {table.axis: table for table in facts.axes}
     order = [table.axis for table in facts.axes]
     conflicts = _conflicts(facts.conflicts)
@@ -261,8 +222,6 @@ def _admit_explicit(
     tables: Mapping[ScopeAxis, AxisTable],
     conflicts: Mapping[frozenset[str], str],
 ) -> Refusal | None:
-    """Settle explicit `entry` into `fixed`, or the refusal of it. A repeat of a settled
-    entry is a no-op."""
     if (prior := fixed.get(entry.axis)) is not None:
         if prior.option_id == entry.option_id:
             return None
@@ -290,8 +249,6 @@ def _kept(
     fixed: Mapping[ScopeAxis, _Settled],
     conflicts: Mapping[frozenset[str], str],
 ) -> dict[ScopeAxis, _Settled]:
-    """The stored entries that settle their axis: those on an axis no entry settles, whose
-    table offers their option, and that conflict with no applied entry."""
     kept: dict[ScopeAxis, _Settled] = {}
     for entry in held:
         table = tables.get(entry.axis)
@@ -315,13 +272,12 @@ def _derived_default(
     derived: Mapping[ScopeAxis, _Settled],
     conflicts: Mapping[frozenset[str], str],
 ) -> _Settled | Refusal:
-    """The default of `table`'s axis: the first preferred option that is available and
-    that no settled option conflicts with. A default yields to an entry, then to a stored
-    option (`kept`), and not to another default derived earlier. When only defaults block
-    every option, the first one the entries and stored options allow is taken. When stored
-    options block every option too, the first one the entries allow. When entries block
-    every option, the first blocking entry is refused. An axis whose every preferred option
-    is unavailable keeps the option already selected by the base."""
+    """The first preferred option that is available and conflicts with nothing settled.
+
+    Where every option is blocked, defaults give way first, then stored options; where entries block
+    them all, the first blocking entry is refused. An axis with no available preferred option keeps
+    the base's.
+    """
     servable = [
         option_id
         for option_id in table.preference
@@ -358,9 +314,7 @@ def _compiled_identity(
     identity_version: IdentityVersion,
     stored: bool,
 ) -> tuple[BaseIdentity, str]:
-    """`base` edited on every axis whose active option differs from its current value, in its
-    canonical form (`canonical_identity`) and minted. `base` itself when there is no edit
-    and `base` is canonical or `stored`."""
+    """`base` with every changed option applied, canonical and minted."""
     identity = base
     edited = False
     for axis in order:
@@ -378,9 +332,8 @@ def _compiled_identity(
         edited = True
     if stored and not edited:
         return base, base_spec_id
-    # Every other base is read, edited or not: a merge's posted base may lack its
-    # table's invariants, and compile cannot tell it from a fresh answer's canonical one.
-    # The family query `canonical_identity` reads is memoised per index.
+    # A merge's posted base may not be canonical and cannot be told apart from a fresh answer's, so
+    # every non-stored base is canonicalised.
     document = identity.model_dump(mode="json", exclude_none=True)
     canonical = (
         document
@@ -401,8 +354,6 @@ def _offered(
     fixed: Mapping[ScopeAxis, _Settled],
     conflicts: Mapping[frozenset[str], str],
 ) -> Option:
-    """`option` as the part offers it: unavailable with `conflicts_with` when an entry on
-    another axis blocks it, else as its table states it."""
     if option.availability.status == "unavailable" or option.option_id == active.option_id:
         return option
     hit = _first_conflict(option.option_id, fixed, conflicts, axis=axis)

@@ -1,11 +1,7 @@
-"""Validates minted components and envelopes against catalogue JSON Schemas.
+"""Validate minted components and envelopes against catalogue JSON Schemas.
 
-A refusal points into the envelope a write or render mints, from the envelope's root. A
-pointer with a segment below `/component`, `/description` or `/provenance`
-(`/component/title/text`) names a member of minted output, since intent validation refuses an
-unknown intent key at the key itself. A bare `/component`, `/description` or `/provenance`, an
-envelope scalar such as `/revision`, or `/` (the envelope's root, for a missing or extra
-envelope field) can come from either the intent or the minted envelope.
+A pointer is from the envelope's root. One below `/component`, `/description` or `/provenance` names
+minted output, since intent validation refuses unknown keys itself.
 """
 
 from __future__ import annotations
@@ -19,12 +15,10 @@ from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.core.errors import SchemaInvalid, pointer_from_path
 
 COMPONENT_PATH: Final[tuple[str, ...]] = ("component",)
-"""The path of a minted component in the envelope, which roots every pointer into it."""
 
 
 def component_registry(release: CatalogueRelease):
-    """Resolves the envelope's `$ref`s by `$id`, to the member schemas and the release's
-    referenced schemas."""
+    """Resolves the envelope's `$ref`s by `$id`."""
     from referencing import Registry, Resource
     from referencing.jsonschema import DRAFT202012
 
@@ -49,11 +43,7 @@ def validate(
     legal_fields: tuple[str, ...],
     registry: object | None = None,
 ) -> None:
-    """Validates minted output. `at` is the path of `instance` in the envelope: `("component",)`
-    for a minted component, `()` for the envelope itself. A failure's pointer is the failing
-    member's path from the envelope's root, `/` for a failure at that root. Failures include the
-    schema's field names as `legal_fields` because the payload has no submitted-intent field
-    for a precise pointer."""
+    """Validate minted output. `at` is the path of `instance` in the envelope, `()` for the root."""
     validator = (
         jsonschema.Draft202012Validator(schema, registry=registry)
         if registry is not None

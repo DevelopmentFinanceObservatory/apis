@@ -1,8 +1,3 @@
-"""Deadline timeouts inside preview reads yield an `observations_timed_out`
-omission instead of the builtin `TimeoutError` escaping `_build_observations`. Pipeline checkpoint timeouts propagate outside these catches; the
-bulk `subject_observations` API has no deadline parameter.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,7 +36,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The deadline guard's `TimeoutError` matches the pipeline synthesis type.
 _BUILTIN_TIMEOUT = TimeoutError
 
 _SV = "TEST/DeadlineOmission_Flow"
@@ -89,9 +83,6 @@ def _role_tuple() -> tuple[tuple[str, str], ...]:
 
 
 def _patch_role_coverage(monkeypatch, *, facet_id: str = "F1") -> CoverageSnapshot:
-    """Build coverage rows for `_SV`'s donor-recipient pair. The role index is
-    local; `role_series` performs the branch's network read.
-    """
     index = patch_coverage(
         monkeypatch,
         [(_SV, facet_id, _DONOR, _RECIPIENT, [2020])],
@@ -101,12 +92,10 @@ def _patch_role_coverage(monkeypatch, *, facet_id: str = "F1") -> CoverageSnapsh
 
 
 def test_deadline_synthesis_uses_the_same_builtin_type() -> None:
-    """The deadline guard uses this Python's `asyncio.TimeoutError` type."""
     assert asyncio.TimeoutError is _BUILTIN_TIMEOUT
 
 
 def test_per_pair_index_read_timeout_degrades_to_timed_out_omission(monkeypatch) -> None:
-    """If the only pair times out, the preview returns a timed-out omission."""
     import search.engine.region.observations.fetch as region_fetch
 
     def _boom(*_args, **_kwargs):
@@ -128,7 +117,6 @@ def test_per_pair_index_read_timeout_degrades_to_timed_out_omission(monkeypatch)
     assert observations.omitted.reason == OBSERVATIONS_TIMED_OUT
     assert warn is not None
     assert warn.code == OBSERVATIONS_TIMED_OUT
-    # One pair timed out; no pair failed transport.
     assert observations.omitted.dispatched == 1
     assert observations.omitted.hard_failed is None
 
@@ -136,9 +124,6 @@ def test_per_pair_index_read_timeout_degrades_to_timed_out_omission(monkeypatch)
 def test_per_pair_all_fail_mixed_timeout_and_hard_failure_reports_probe_failed(
     monkeypatch,
 ) -> None:
-    """When one pair times out and another fails transport, the omission is
-    `observations_probe_failed` and reports 2 dispatched, 1 hard failure.
-    """
     import search.engine.region.observations.fetch as region_fetch
     from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
@@ -175,7 +160,6 @@ def test_per_pair_all_fail_mixed_timeout_and_hard_failure_reports_probe_failed(
 
 
 def test_per_pair_partial_timeout_warns_beside_delivered_series(monkeypatch) -> None:
-    """A timed-out pair yields a warning beside the successful series."""
     import search.engine.region.observations.fetch as region_fetch
 
     first_entity = _RECIPIENT
@@ -215,9 +199,6 @@ def test_per_pair_partial_timeout_warns_beside_delivered_series(monkeypatch) -> 
 
 
 def test_bulk_role_series_narrowed_read_timeout_degrades_to_timed_out_omission(monkeypatch) -> None:
-    """A timeout in the narrowed `role_series` read returns a timed-out
-    omission. The coverage-built role index is a local lookup.
-    """
     coverage = _patch_role_coverage(monkeypatch)
     sdmx = FakeSdmxClient(
         observations={_SV: {_role_tuple(): [_facet()]}},
@@ -235,7 +216,6 @@ def test_bulk_role_series_narrowed_read_timeout_degrades_to_timed_out_omission(m
 
 
 def test_bulk_role_series_generic_failure_still_uses_bulk_fetch_failed(monkeypatch) -> None:
-    """A transport error in `role_series` remains a bulk-fetch failure."""
     from dfo_apis.search.runtime.errors import GraphInfraError
 
     coverage = _patch_role_coverage(monkeypatch)

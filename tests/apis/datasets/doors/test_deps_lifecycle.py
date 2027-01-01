@@ -1,6 +1,3 @@
-"""Tests `open_deps`: live construction, ownership of what it builds, one pool borrow, and the
-shutdown drain. Recording clients expose token wiring, close calls, and shutdown order."""
-
 from __future__ import annotations
 
 import asyncio
@@ -45,9 +42,6 @@ _SETTINGS_ENV = {
 
 
 class _RecordingClient:
-    """Recording stand-in for the SDMX client. Accepts `timeout`, `hedge_after` and
-    `total_concurrency` as `SdmxClient` does."""
-
     created: ClassVar[list[_RecordingClient]] = []
 
     def __init__(
@@ -74,8 +68,6 @@ class _RecordingClient:
 
 
 class _RecordingGraphReader(_RecordingClient):
-    """Stands in for `build_graph_client`, which also takes the UN backend's settings."""
-
     created: ClassVar[list[_RecordingGraphReader]] = []
 
     def __init__(
@@ -105,8 +97,6 @@ class _RecordingSdmxClient(_RecordingClient):
 
 
 class _RecordingTaskClient(LiveTaskClient):
-    """`LiveTaskClient` stand-in that records `close()` without a Cloud Tasks client."""
-
     created: ClassVar[list[_RecordingTaskClient]] = []
 
     def __init__(self) -> None:
@@ -124,8 +114,6 @@ class _RecordingTaskClient(LiveTaskClient):
 
 
 class _RecordingPool:
-    """Counts pool borrows and releases and the stores built over them."""
-
     def __init__(self) -> None:
         self.open_calls = 0
         self.close_calls = 0
@@ -179,7 +167,6 @@ def _overrides(*, code_index: CodeIndex | None = None, **injected: object) -> De
 
 
 def _every_store_injected() -> dict[str, object]:
-    """Store doubles for every store field, so `open_deps` borrows no pool."""
     return {
         name: object()
         for name in (
@@ -209,7 +196,6 @@ def _open_and_close(
 
 
 def _ours_sdmx() -> _RecordingSdmxClient:
-    """The SDMX client on our mixer, beside the one the graph client holds for the UN."""
     (ours,) = [
         client
         for client in _RecordingSdmxClient.created
@@ -244,8 +230,7 @@ def test_live_clients_take_the_sdmx_timeout_and_searchs_graph_cache_sizes(
     )
 
     assert [client.timeout for client in _RecordingSdmxClient.created] == [42, 42]
-    # Only the mint's client on our mixer hedges its data reads, and it allows as many GETs
-    # in flight as a mint has fetch workers.
+    # Only the mint's client on our mixer hedges its data reads.
     assert {
         client.base_url: (client.hedge_after, client.total_concurrency)
         for client in _RecordingSdmxClient.created
@@ -319,9 +304,6 @@ def test_the_live_clients_built_here_are_closed_and_injected_ones_are_not(
 def test_a_build_failure_closes_what_was_built_and_leaves_injected_clients_open(
     monkeypatch: pytest.MonkeyPatch, pool: _RecordingPool
 ) -> None:
-    """The artifact store is built after the pool, the graph, the SDMX client, and the task
-    client. Its failure closes every one of those before the exception propagates."""
-
     def _explode(**_kwargs: object) -> object:
         raise RuntimeError("artifact store exploded")
 
@@ -383,8 +365,7 @@ def test_a_surface_with_every_store_injected_borrows_no_pool(pool: _RecordingPoo
 def test_an_omitted_code_index_is_read_per_request_and_a_given_one_serves_every_request(
     pool: _RecordingPool,
 ) -> None:
-    """The index `get_index()` returns can change between requests, as a graph release swap
-    replaces it, so the deps read it on each access."""
+    """A graph release swap can change what `get_index()` returns between requests."""
     given, replacement = load_index(FIXTURE_PATH), load_index(FIXTURE_PATH)
     injected = {**_every_store_injected(), "task_client": FakeTaskClient()}
     live = _open_and_close(_overrides(**injected))

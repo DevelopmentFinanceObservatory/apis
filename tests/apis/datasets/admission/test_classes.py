@@ -1,5 +1,3 @@
-"""Class admission shares the expected capacities and leases across request work."""
-
 import asyncio
 import logging
 import threading
@@ -134,8 +132,7 @@ def test_a_page_read_waits_for_a_seat_that_comes_free():
 
 
 def test_a_failed_startup_drains_every_class_and_raises_its_own_error(monkeypatch):
-    """The platform's pool is shut down before the classes close, so their drains do not run
-    on it."""
+    """The platform's pool is shut down first, so the drains do not run on it."""
     drained: list[str] = []
     monkeypatch.setattr(ClassExecutor, "drain", lambda self, _budget: drained.append(self.name))
 
@@ -163,10 +160,9 @@ def test_a_failed_startup_drains_every_class_and_raises_its_own_error(monkeypatc
 def _shut_down_over_a_running_job(
     monkeypatch: pytest.MonkeyPatch, *, release_when_draining: bool
 ) -> tuple[list[str], set[int], int]:
-    """Shut an app down while a build job runs. With `release_when_draining` each drain asks the
-    event loop to release the job, so it ends only if the loop runs while the drain waits.
-    Returns the job's end and the surface's close in the order they came, the threads the drains
-    ran on, and the event loop's thread."""
+    """With `release_when_draining` each drain asks the event loop to release the job, so it ends
+    only if the loop runs while the drain waits.
+    """
     order: list[str] = []
     drained_on: set[int] = set()
     entered, release = threading.Event(), threading.Event()

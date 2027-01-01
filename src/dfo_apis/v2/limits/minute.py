@@ -1,18 +1,8 @@
 """The per-minute rate of a metered class, a token bucket kept in every instance.
 
-A caller's bucket for a class starts with the tier's per-minute limit in tokens (`x-limits` in
-the contract) and refills at that many tokens a minute. A request takes one token of its class,
-and a version request that starts a build one of `build` too, given back when it writes no job
-(`admission.Admission.take_build`). With none
-left it answers `429 rate_limited`, with `Retry-After` until a token is back. The
-`X-RateLimit-*` headers report a bucket: the limit, the whole tokens left, and the
-whole seconds until the bucket is full again. During a scale-out a caller can briefly pass the
-limit, since every instance keeps separate buckets.
-
-Buckets are keyed by the keys of `ledger.caller_limits`, class, tier and limit. A request takes a
-token of each of its caller's buckets or none, and the headers report the one with the least left.
-A subject that calls in two tiers has the limit of each, and neither reads the other's bucket. Every
-anonymous caller the service cannot name by address shares the `unresolved` bucket.
+A request takes a token of each of its caller's buckets or none, and the headers report the one with
+the least left. Every instance keeps separate buckets, so a caller can briefly pass the limit during
+a scale-out.
 """
 
 from __future__ import annotations
@@ -30,10 +20,9 @@ from dfo_apis.v2.problems import ProblemError
 _MINUTE_NS = 60 * 10**9
 _SECOND_NS = 10**9
 RATE_BUCKETS_MAX = 50_000
-"""Buckets one instance keeps, evicting the least recently used beyond it. A bucket untouched
-for a minute is full again, the same as no bucket, so an eviction loses a count only when
-50,000 other buckets are used within one minute, a flood the edge guard meets
-first. A bucket and its key take about 290 bytes, so the map stays under 15 MiB."""
+"""A bucket untouched for a minute is full again, the same as none, so an eviction loses a count
+only when this many other buckets are used within one minute.
+"""
 
 
 class _Bucket(NamedTuple):
@@ -57,12 +46,9 @@ class RateLimited(ProblemError):
 
 
 class MinuteBuckets:
-    """Every caller's bucket of every metered class in this instance, at most `max_buckets`.
-    `clock` reads integer nanoseconds on a monotonic clock.
-
-    A bucket counts in nanoseconds scaled by its limit, so its key includes the limit. So a refill
-    interval of a minute over the limit is exact and the boundary of a full bucket does not
-    depend on the clock's origin."""
+    """A bucket counts in nanoseconds scaled by its limit, which its key includes, so that a refill
+    interval is exact.
+    """
 
     def __init__(
         self,
@@ -76,30 +62,19 @@ class MinuteBuckets:
         self._lock = threading.Lock()
 
     def take(self, caller: V2Caller, metered_class: str) -> Window:
-        """Take one token from the caller's bucket of `metered_class` and return the bucket's
-        window after it.
-
-        Raises:
-            RateLimited: the bucket is empty.
-        """
+        """Raises `RateLimited`."""
         return self._window(caller, metered_class, take=True)
 
     def check(self, caller: V2Caller, metered_class: str) -> Window:
-        """The caller's window of `metered_class` as it stands, refusing as `take` would but
-        taking no token, so a route can refuse an empty bucket before it takes anything else.
-
-        Raises:
-            RateLimited: the bucket is empty.
-        """
+        """Refuses as `take` would but takes no token. Raises `RateLimited`."""
         return self._window(caller, metered_class, take=False)
 
     def give_back(self, caller: V2Caller, metered_class: str) -> None:
-        """Return a token `take` took to each of the caller's buckets of `metered_class`. A
-        bucket that has refilled meanwhile stays full, and an evicted one is full already."""
+        """A bucket that has refilled meanwhile stays full, and an evicted one is full already."""
         with self._lock:
             for bucket in _buckets(caller, metered_class):
-                # A time already past reads as a full bucket (`_window`), so no token is added
-                # above the limit.
+                # A time already past reads as a full bucket (`_window`), so no token is added above
+                # the limit.
                 if (full_at := self._buckets.get(bucket)) is not None:
                     self._buckets[bucket] = full_at - _MINUTE_NS
 
@@ -144,7 +119,6 @@ class MinuteBuckets:
 
 
 def _buckets(caller: V2Caller, metered_class: str) -> list[_Bucket]:
-    """The buckets that must each have a token for `caller`'s request of `metered_class`."""
     return [
         _Bucket(key, metered_class, caller.tier, limit)
         for key, limit in caller_limits(caller, metered_class, "minute")
@@ -153,7 +127,6 @@ def _buckets(caller: V2Caller, metered_class: str) -> list[_Bucket]:
 
 
 def _counted(bucket: _Bucket, filling: int) -> Window:
-    """The window of `bucket`, full again after `filling` scaled nanoseconds."""
     remaining = bucket.limit - -(-filling // _MINUTE_NS)
     return Window(
         limit=bucket.limit,
@@ -163,7 +136,7 @@ def _counted(bucket: _Bucket, filling: int) -> Window:
 
 
 def _whole_seconds(scaled: int, limit: int) -> int:
-    """`scaled`, nanoseconds times `limit`, in whole seconds, rounded up."""
+    """Rounded up."""
     return -(-scaled // (limit * _SECOND_NS))
 
 

@@ -1,6 +1,3 @@
-"""`TaskClientSettings` and `WorkerSettings` reject missing and empty `DFO_*` values, and read
-the optional background queue."""
-
 from __future__ import annotations
 
 from traceback import format_exception

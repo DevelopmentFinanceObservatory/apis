@@ -1,5 +1,3 @@
-"""Tests for the facet maps shared by the scope and role bulk observation builders."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,8 +24,6 @@ pytestmark = pytest.mark.usefixtures(
 
 @dataclass
 class _Candidate:
-    """Provide the three attributes shared by bulk facet candidates."""
-
     provenance_id: str | None
     measurement_method: str | None
     unit: str | None
@@ -45,7 +41,7 @@ def test_facet_map_covers_all_three_axes_in_facet_axis_order():
 
     facet_map = _bulk_candidate_facet_map(candidate, labels)
 
-    # Preserve `FacetAxis` order in the serialized payload.
+    # Preserve `FacetAxis` order in the serialised payload.
     assert list(facet_map) == ["provenance", "measurementMethod", "unit"]
     assert facet_map == {
         "provenance": SeriesFacetRef(

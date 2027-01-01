@@ -1,10 +1,5 @@
-"""A registered twin is equivalent only in its cluster's currency.
-
-IMF WEO GDP reports each country's national currency beside US dollars, with equal counts
-and spans, so an unbound unit elects the national currency on the unit tiebreak. The
-registry declares the GDP cluster in US dollars, so the twin serves and lists its US dollar
-facets and binds them in its identity. A twin that reads another currency in the answer is
-dropped.
+"""A registered twin is equivalent only in its cluster's currency. IMF WEO GDP reports national
+currency beside US dollars, so an unbound unit would elect the national one on the tiebreak.
 """
 
 from __future__ import annotations
@@ -83,8 +78,7 @@ _INDIA = {"India": "country/IND"}
 
 
 def _imf(place: str, *, usd: bool) -> list[dict]:
-    """The IMF facets at `place`, as dev serves them: one national-currency facet per
-    country, and one US dollar facet shared by every country."""
+    """As dev serves them: one US dollar facet is shared by every country."""
     national = _NATIONAL[place]
     facets = [
         {
@@ -116,8 +110,6 @@ _SDMX_CSV = "application/vnd.sdmx.data+csv;version=2.0.0"
 
 
 def _converting_options() -> EngineOptions:
-    """Materialise clients that convert World Bank GDP at Kenya into Kenyan shillings and
-    serve the IMF series in its native shilling facet."""
     wb = ObsFacetFixture(
         facet_id="wb-usd",
         points=(("2024", 100.0),),
@@ -200,9 +192,7 @@ def _resolve(
     imf_facets=None,
     wb_facets: Sequence[dict] = (_WB,),
 ):
-    """`wb_national` adds a World Bank facet in each place's national currency, as WDI
-    reports at India. `imf_facets` stands in for `_imf` and `wb_facets` for the World Bank
-    US dollar facet."""
+    """`wb_national` adds a World Bank facet in national currency, as WDI reports at India."""
     imf_facets = imf_facets or _imf
     query = "GDP of " + " and ".join(places)
     obs = {
@@ -249,7 +239,6 @@ def _resolve(
 
 
 def _reading(spec) -> tuple[str, str | None, object]:
-    """A spec's StatVar, served unit and identity unit binding."""
     (stat_var,) = [sv.ref.ref for sv in spec.resolved.members]
     unit = spec.resolved.facets.get("unit")
     return (
@@ -289,8 +278,7 @@ _WB_IN_USD = (NOMINAL_GDP_SV, "USDollar", None)
     ],
 )
 def test_the_imf_twin_reads_us_dollars(svs, bindings, places, wb_absent, served, listed, binder):
-    """Each twin serves US dollars. The engine binds the IMF twin's unit, which has other
-    currencies, and only a dump for `/v2` says so."""
+    """Only a dump for `/v2` says the engine bound the unit."""
     result = _resolve(svs, bindings, places, wb_absent=wb_absent, binder=binder)
 
     assert result.status == "definite", result
@@ -307,8 +295,9 @@ def test_the_imf_twin_reads_us_dollars(svs, bindings, places, wb_absent, served,
 
 @pytest.mark.parametrize("version", ["spec1", 2])
 def test_a_latest_answer_elected_among_twins_merges_by_its_plan_on_v2(version):
-    """A same-shape merge rebuilds the plan of a region with a `coverage_form`, and so elects one
-    latest year over the places of its parts. An answer of version 1 keeps its parts' years."""
+    """A merge rebuilds the plan of a region with a `coverage_form` and elects one latest year;
+    version 1 keeps its parts' years.
+    """
     latest = DateRequest(window=None, latest=True)
     with admitting(version):
         result = _resolve(
@@ -344,10 +333,6 @@ def test_a_latest_answer_elected_among_twins_merges_by_its_plan_on_v2(version):
 def test_a_cluster_member_serves_the_cluster_currency_with_no_twin_beside_it(
     svs, places, imf_absent, served
 ):
-    """A member of the GDP cluster serves US dollars whatever else is on the menu. World
-    Bank GDP answering for an IMF election with no data at India serves its US dollar facet
-    beside the rupee one, and a lone IMF candidate serves its US dollar facet beside the
-    shilling one."""
     result = _resolve(svs, IMF_BINDINGS, places, imf_absent=imf_absent, wb_national=True)
 
     assert result.status == "definite", result
@@ -364,10 +349,9 @@ def test_a_cluster_member_serves_the_cluster_currency_with_no_twin_beside_it(
     ],
 )
 def test_a_twin_read_outside_the_cluster_currency_is_dropped(imf_usd, unit_text, unit):
-    """Where the IMF series serves Kenyan shillings, because it has no US dollar facet or
-    the query asks for shillings, it is not World Bank GDP's reading. It was admitted as the
-    same concept, so it is dropped rather than offered, and World Bank GDP answers in the
-    served unit."""
+    """The twin was admitted as the same concept, so one outside the cluster currency is dropped,
+    not offered.
+    """
     result = _resolve(
         {**WB_NOMINAL_GDP_NODES, IMF_GDP_SV: IMF_GDP_NODE},
         GDP_SOLE_OPTION,
@@ -383,7 +367,6 @@ def test_a_twin_read_outside_the_cluster_currency_is_dropped(imf_usd, unit_text,
 
 
 def _dated(facet: dict, first: int, last: int) -> dict:
-    """`facet` holding a point in every year from `first` to `last`, its dates listed."""
     years = [str(year) for year in range(first, last + 1)]
     return {
         **facet,
@@ -405,10 +388,7 @@ def _dated(facet: dict, first: int, last: int) -> dict:
 def test_the_preferred_twin_answers_only_where_it_holds_every_requested_year(
     wb_last, served, listed, binder
 ):
-    """ "GDP of Kenya from 2010 to 2025" elects IMF GDP, which holds all 16 years. World Bank
-    GDP is the registry's preferred member and answers in its place only when it holds
-    them all; holding 2010 to 2023 it is listed beside the IMF answer, which keeps its 16
-    observations."""
+    """IMF holds all 16 years and World Bank GDP, the preferred member, only 2010 to 2023."""
     result = _resolve(
         {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
         IMF_BINDINGS,
@@ -429,8 +409,6 @@ def test_the_preferred_twin_answers_only_where_it_holds_every_requested_year(
 
 
 def _imf_with_unitless(place: str, *, usd: bool) -> list[dict]:
-    """The IMF facets at `place`, and one stating no unit that holds more observations than
-    either."""
     return [
         *_imf(place, usd=usd),
         {
@@ -456,9 +434,6 @@ def _imf_with_unitless(place: str, *, usd: bool) -> list[dict]:
     ],
 )
 def test_a_cluster_currency_answer_serves_what_its_resubmit_serves(svs, bindings, wb_absent):
-    """IMF GDP at Kenya reports shillings, US dollars and a facet stating no unit. The
-    answer binds US dollars in its identity, so it serves the US dollar facet alone, and an
-    unchanged resubmit of that identity serves the same facets and observations."""
     result = _resolve(svs, bindings, KENYA, wb_absent=wb_absent, imf_facets=_imf_with_unitless)
 
     assert result.status == "definite", result
@@ -492,17 +467,14 @@ def test_a_cluster_currency_answer_serves_what_its_resubmit_serves(svs, bindings
 
 
 def _imf_split(place: str, *, usd: bool) -> list[dict]:
-    """The IMF facets at `place`, US dollars from 2017 to 2019 and the national currency from
-    2020 to 2022."""
     usd_facet, national_facet = _imf(place, usd=True)[::-1]
     return [_dated(usd_facet, 2017, 2019), _dated(national_facet, 2020, 2022)]
 
 
 def test_a_cluster_answer_states_its_own_currency_s_years_for_a_window_outside_them():
-    """IMF GDP at Kenya runs 2017 to 2019 in US dollars, the GDP cluster's currency, and
-    2020 to 2022 in shillings. The part reads only the US dollar series
-    (`phase_place_materialise._cluster_hold`), so 2021 answers the window gap, naming the
-    years the US dollar series runs, though the shilling series holds 2021."""
+    """The part reads only the US dollar series (`_cluster_hold`), so 2021 is a window gap though
+    the shilling series has it.
+    """
     result = _resolve(
         {IMF_GDP_SV: IMF_GDP_NODE},
         IMF_BINDINGS,
@@ -519,9 +491,6 @@ def test_a_cluster_answer_states_its_own_currency_s_years_for_a_window_outside_t
 
 
 def test_a_cluster_hold_reads_its_probe_within_the_request_deadline():
-    """The facet read that decides a twin cluster's hold (`_cluster_hold`) runs within the
-    part's deadline, as every other read of the part does, and holds IMF GDP at Kenya to US
-    dollars."""
     from types import SimpleNamespace
     from typing import Any, cast
 

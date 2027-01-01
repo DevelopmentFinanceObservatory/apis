@@ -1,49 +1,9 @@
-"""Create-only writes under names the caller chooses, beside the content-addressed store.
+"""Create-only writes under caller-chosen names, beside the content-addressed store.
 
-A v2 build writes its files under names that include the job id and the attempt number
-(`dfo_apis.datasets.serving.builds.files`), so no attempt overwrites another's bytes, and its
-version row records the names. `NamedObjects` is that write: `create` opens a sink for one
-new object, uploads it on a clean exit with `if_generation_match=0`, and raises
-`ObjectNameTaken` when the name already has an object. A block that raises stores nothing.
-GCS checks the precondition when the upload finalises, so a tombstone written while an upload
-runs makes it fail too.
-
-An object of up to `_ONE_REQUEST_BYTES` is held in memory and sent in one request on the exit; a
-larger one streams through a resumable upload in chunks of `_CHUNK_BYTES`, the last sent on the
-exit. An open sink holds less than one chunk between writes, and its exit a second copy of that
-as the request body. The client sends a one-request upload again when its response is lost, and
-the repeat meets the object the first send stored: a refusal whose stored object has the size and
-CRC32C sent, and is no tombstone, is that object, and the create succeeds. Where that object cannot
-be read, the name is taken (`ObjectNameTaken`), with the read's error as the cause.
-
-Every create and copy names a `WriteGrant`, which only `write_grants.register` issues, and the
-store refuses a name or a bucket tier the grant does not list (`write_grants.WriteNotGranted`),
-before any byte moves. A name the writer did not register cannot be written, so takedown, which
-takes the same lock as the registration, knows every name a withdrawn version can have.
-`NamedReads.read` returns one object's bytes, for a read that renders from a recorded file, and
-raises `ObjectMissing` when the bucket has no object under the name (`GcsNamedObjects.read`).
-`GcsNamedObjects.open_reader` opens a seekable reader that downloads byte ranges, so a reader
-of a Parquet file fetches the footer and the row groups it needs. Every read treats a tombstone
-as no object: `exists` answers `False`, and `read` and `open_reader` raise `ObjectMissing`. Each
-reads the object's metadata first and downloads only the generation it found, so a tombstone
-written between the two reads makes the download miss too. A caller that knows an object's
-recorded `size` passes it to `open_reader`, which downloads an object of up to
-`_READ_CHUNK_BYTES` whole in one request, with no metadata read. The bytes are served only when
-their length is `size`. A tombstone has none, so it is read again with its metadata and refused.
-`GcsNamedObjects` writes through the artefact store's GCS client to one bucket
-(`LiveArtifactStore.named_objects`).
-
-`NamedCopies` copies an object named that way from one bucket to another under the same name,
-create-only, and stamps the copy with the SHA-256 its version row records, so a repeat finds
-the copy and compares it without reading its bytes (`GcsNamedCopies`,
-`LiveArtifactStore.named_copies`).
-
-`NamedDeletes` lists the objects under a name prefix, deletes one object, and writes and reads
-tombstones, for a takedown (`dfo_apis.datasets.serving.builds.takedown`). A tombstone is a
-zero-byte object whose metadata has `TOMBSTONE_METADATA_KEY`: it takes a name, so every later
-create-only write of the name fails with `ObjectNameTaken`. Overwriting an object with one,
-like a delete, needs `storage.objects.delete` on the bucket. Nothing here reads or writes the
-artefact inventory.
+Every create and copy names a `WriteGrant`, so takedown, which takes the registration's lock, knows
+every name a withdrawn version can have. A takedown leaves a zero-byte tombstone under a name: it
+blocks later creates, and every read treats it as no object. Nothing here touches the artefact
+inventory.
 """
 
 from __future__ import annotations
@@ -62,13 +22,12 @@ from google.cloud.storage.exceptions import InvalidResponse
 
 from dfo_apis.stores.database.write_grants import WriteGrant, WriteNotGranted
 
-# The chunk size of a resumable upload, a multiple of GCS's required 256 KiB.
+# GCS requires a multiple of 256 KiB.
 _CHUNK_BYTES = 16 * 1024 * 1024
 # The largest object the storage client sends in one request.
 _ONE_REQUEST_BYTES = 8 * 1024 * 1024
-# The least a ranged read downloads at once, and the largest recorded size read in one request.
+# The least a ranged read downloads, and the largest recorded size read in one request.
 _READ_CHUNK_BYTES = 1024 * 1024
-# The custom metadata key that marks a tombstone, a withdrawn version's placeholder object.
 TOMBSTONE_METADATA_KEY = "dfo-withdrawn"
 
 
@@ -77,10 +36,10 @@ class ObjectSink(Protocol):
 
 
 class ObjectNameTaken(RuntimeError):
-    """The create-only write was refused, since the name already has an object. That object is
-    another write's or a tombstone, or, where it could not be read back, one an earlier send of
-    this same write stored. A caller that meets it re-reads the version's withdrawal, since a
-    tombstone may have taken the name."""
+    """The name already has an object: another write's, a tombstone, or an unreadable earlier send.
+
+    A caller re-reads the version's withdrawal, since a tombstone may have taken the name.
+    """
 
     def __init__(self, *, bucket: str, object_name: str) -> None:
         super().__init__(f"gs://{bucket}/{object_name} already exists")
@@ -89,8 +48,6 @@ class ObjectNameTaken(RuntimeError):
 
 
 class ObjectMissing(LookupError):
-    """The bucket has no object under the name."""
-
     def __init__(self, *, bucket: str, object_name: str) -> None:
         super().__init__(f"gs://{bucket}/{object_name} does not exist")
         self.bucket = bucket
@@ -102,26 +59,20 @@ class NamedReads(Protocol):
     def bucket(self) -> str: ...
 
     def exists(self, object_name: str) -> bool:
-        """Whether the bucket has an object under `object_name` that is not a tombstone."""
+        """False for a tombstone."""
         ...
 
     def read(self, object_name: str) -> bytes:
-        """The bytes of the object `object_name`.
-
-        Raises:
-            ObjectMissing: The bucket has no object under the name, or a tombstone.
-        """
+        """Raises `ObjectMissing` for no object or a tombstone."""
         ...
 
     def open_reader(
         self, object_name: str, *, size: int | None = None
     ) -> AbstractContextManager[BinaryIO]:
-        """A seekable reader of the object `object_name`, which downloads the byte ranges its
-        reads ask for. `size` is the size recorded for the object, by which a small one is
-        downloaded whole at once.
+        """A seekable reader that downloads byte ranges. A small recorded `size` is downloaded
+        whole.
 
-        Raises:
-            ObjectMissing: The bucket has no object under the name, or a tombstone.
+        Raises `ObjectMissing` for no object or a tombstone.
         """
         ...
 
@@ -133,12 +84,9 @@ class NamedObjects(Protocol):
     def create(
         self, object_name: str, *, grant: WriteGrant, content_type: str
     ) -> AbstractContextManager[ObjectSink]:
-        """A sink for the new object `object_name`, stored when the block exits cleanly.
+        """A sink whose object is stored when the block exits cleanly.
 
-        Raises:
-            WriteNotGranted: `grant` does not list the name in this bucket's tier, before
-                anything is opened.
-            ObjectNameTaken: On that exit, the name has an object.
+        Raises `WriteNotGranted` before anything is opened, and `ObjectNameTaken` on exit.
         """
         ...
 
@@ -147,29 +95,20 @@ class NamedDeletes(Protocol):
     @property
     def bucket(self) -> str: ...
 
-    def names(self, prefix: str) -> list[str]:
-        """The names of the objects whose name starts with `prefix`, sorted."""
-        ...
+    def names(self, prefix: str) -> list[str]: ...
 
     def delete(self, object_name: str) -> bool:
-        """Delete the object `object_name`. Return whether the bucket had it."""
+        """Returns whether the bucket had it."""
         ...
 
     def tombstone(self, object_name: str) -> bool:
-        """Put a tombstone under `object_name`, create-only where the name is free and over
-        the object where it is not. Return whether this call wrote it: `False` when the name
-        has a tombstone already."""
+        """Put a tombstone, over any object. Returns False when one is already there."""
         ...
 
-    def is_tombstone(self, object_name: str) -> bool:
-        """Whether the object under `object_name` is a tombstone."""
-        ...
+    def is_tombstone(self, object_name: str) -> bool: ...
 
 
 class _Upload:
-    """The sink of one create-only upload of `blob`: it holds the first `_ONE_REQUEST_BYTES`
-    written, and opens a resumable upload once a write passes them."""
-
     def __init__(self, blob: storage.Blob, *, content_type: str) -> None:
         self._blob = blob
         self._content_type = content_type
@@ -196,7 +135,6 @@ class _Upload:
         return len(data)
 
     def finish(self) -> None:
-        """Send what is not sent yet, which stores the object."""
         if self._writer is not None:
             self._writer.close()
             return
@@ -205,13 +143,15 @@ class _Upload:
         )
 
     def terminate(self) -> None:
-        """Drop the upload, which stores nothing under the name."""
         if self._writer is not None:
             self._writer.terminate()
 
     def stored_as(self, found: storage.Blob | None) -> bool:
-        """Whether `found`, the object under the name after a refusal, is what an earlier send of
-        this one-request upload stored. A streamed upload's is not checked."""
+        """Whether `found` is this one-request upload's earlier send.
+
+        The client resends when a response is lost, and the repeat meets the object the first send
+        stored.
+        """
         if self._writer is not None or found is None or _is_tombstone(found):
             return False
         data = self._held.getvalue()
@@ -220,8 +160,7 @@ class _Upload:
 
 
 class GcsNamedObjects:
-    """`NamedObjects`, `NamedReads` and `NamedDeletes` on one GCS bucket, the bucket of `tier`.
-    With no `tier` the bucket does not take a create."""
+    """With no `tier` the bucket does not take a create."""
 
     def __init__(self, *, client: storage.Client, bucket: str, tier: str | None = None) -> None:
         self._client = client
@@ -234,7 +173,6 @@ class GcsNamedObjects:
 
     @property
     def tier(self) -> str | None:
-        """The tier whose grants this bucket takes, `None` for a bucket that does not take a create."""
         return self._tier
 
     @contextmanager
@@ -269,18 +207,13 @@ class GcsNamedObjects:
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
 
     def exists(self, object_name: str) -> bool:
-        """Whether the bucket has an object under `object_name` that is not a tombstone, by one
-        metadata read."""
         found = self._client.bucket(self._bucket).get_blob(object_name)
         return found is not None and not _is_tombstone(found)
 
     def read(self, object_name: str) -> bytes:
-        """The bytes of the object `object_name`: one metadata read, then a download of the
-        generation it found.
+        """Reads only the generation the metadata read found, so a tombstone written between misses.
 
-        Raises:
-            ObjectMissing: The bucket has no object under the name, a tombstone, or the
-                generation found went before the download.
+        Raises `ObjectMissing`.
         """
         bucket = self._client.bucket(self._bucket)
         try:
@@ -293,14 +226,10 @@ class GcsNamedObjects:
 
     @contextmanager
     def open_reader(self, object_name: str, *, size: int | None = None) -> Generator[BinaryIO]:
-        """A seekable reader of the object `object_name` for the block, which downloads only
-        the byte ranges its reads ask for, in chunks of `_READ_CHUNK_BYTES`, from the
-        generation it found. With a recorded `size` of at most `_READ_CHUNK_BYTES` it first
-        downloads the live object whole, and reads from memory when the length is `size`.
+        """A small recorded `size` is read whole and served only at that length, else read by
+        ranges.
 
-        Raises:
-            ObjectMissing: The bucket has no object under the name, a tombstone, or the object
-                went in the block.
+        Raises `ObjectMissing`.
         """
         bucket = self._client.bucket(self._bucket)
         try:
@@ -358,8 +287,6 @@ def _is_tombstone(blob: storage.Blob | None) -> bool:
 
 
 def _precondition_failed(exc: BaseException) -> bool:
-    """Whether `exc` is GCS refusing a create-only write: `PreconditionFailed` from a single
-    request or a rewrite, or a resumable upload's `InvalidResponse` with status 412."""
     if isinstance(exc, PreconditionFailed):
         return True
     if isinstance(exc, InvalidResponse):
@@ -368,12 +295,11 @@ def _precondition_failed(exc: BaseException) -> bool:
     return False
 
 
-# The custom metadata key of a copy's SHA-256, as lowercase hex.
 SHA256_METADATA_KEY = "sha256"
 
 
 class SourceObjectMissing(LookupError):
-    """The source bucket has no object under the name, and the target has no copy of it."""
+    """Neither bucket has the object."""
 
     def __init__(self, *, bucket: str, object_name: str) -> None:
         super().__init__(f"gs://{bucket}/{object_name} does not exist")
@@ -382,8 +308,7 @@ class SourceObjectMissing(LookupError):
 
 
 class CopyDiffers(RuntimeError):
-    """An object under the name has other bytes than the copy expects: the target's copy, or
-    the source, has another size or SHA-256."""
+    """The target's object, or the source, has another size or SHA-256."""
 
     def __init__(self, *, bucket: str, object_name: str) -> None:
         super().__init__(f"gs://{bucket}/{object_name} differs from its recorded size or SHA-256")
@@ -393,28 +318,20 @@ class CopyDiffers(RuntimeError):
 
 class NamedCopies(Protocol):
     def copy(self, object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        """Copy `object_name` from the source bucket to the target bucket under the same name,
-        create-only, unless the target has it already. Return whether this call created the
-        copy. A copy found in the target counts only when its size and SHA-256 are `size` and
-        `sha256`.
+        """Copy `object_name` to the target, create-only. Returns False when an identical copy is
+        there.
 
-        Raises:
-            WriteNotGranted: `grant` does not list the name in the target's tier, before
-                anything is read.
-            ObjectNameTaken: The target has a tombstone under the name.
-            SourceObjectMissing: Neither bucket has the object.
-            CopyDiffers: The target's object, or the source, has another size or SHA-256.
+        Raises `WriteNotGranted`, `ObjectNameTaken` (a tombstone), `SourceObjectMissing` or
+        `CopyDiffers`.
         """
         ...
 
 
 class GcsNamedCopies:
-    """`NamedCopies` between two GCS buckets. A copy is a server-side rewrite with
-    `if_generation_match=0` that keeps the source's content type and metadata and adds the
-    SHA-256 under `SHA256_METADATA_KEY`. A copy found in the target is judged by its size and
-    that key, one metadata read, so a repeat moves no bytes. GCS checks the precondition on the
-    rewrite call that completes the copy, so a tombstone written during a multi-call rewrite
-    makes it fail. `target_tier` is the tier the target bucket serves, which the grant names."""
+    """Server-side rewrite, create-only, stamping the SHA-256 so a repeat moves no bytes.
+
+    GCS checks the precondition on the completing call, so a tombstone written mid-rewrite wins.
+    """
 
     def __init__(
         self, *, client: storage.Client, source: str, target: str, target_tier: str

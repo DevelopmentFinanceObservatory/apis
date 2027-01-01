@@ -1,7 +1,3 @@
-"""The live slot pass (`slot_pass`) against a migrated dataset store clone and Presentation's
-database, with directory buckets, a fake frame store and a draw that fails on request; and the
-reads of a live slot."""
-
 from __future__ import annotations
 
 import hashlib
@@ -146,9 +142,6 @@ def _connect_presentation():
 
 @dataclass
 class World:
-    """One dataset, `_DATASET`, with versions published through `publish_version`, and live
-    shares over it in Presentation's database."""
-
     store: LiveDatasetStore
     jobs: LiveJobStore
     working: DirectoryObjects
@@ -207,7 +200,6 @@ class World:
         return ShareCard(component_id=reply.component_id, revision=1, frame=STORED)
 
     def live_slots(self, count: int) -> list[str]:
-        """`count` live one-card shares on `_O`, each settled, and their holders."""
         for index in range(count):
             card = self.card(f"Malaria grants {index}")
             share = self.shares.create_share(
@@ -223,9 +215,9 @@ class World:
         return list(self.holders)
 
     def holds(self) -> dict[str, list[str]]:
-        """The versions each of this world's holders has a live `hold` row on, in `hold` id
-        order. Presentation's database outlives the test, so other tests' shares may hold
-        versions in this clone too."""
+        """Presentation's database outlives the test, so other tests' shares may hold versions in
+        this clone too.
+        """
         with self.store.transaction() as tx:
             rows = tx.fetch_all(
                 "SELECT holder_id, version_id FROM datasets.hold WHERE holder_kind = 'share' "
@@ -238,7 +230,6 @@ class World:
         return found
 
     def component(self, holder: str) -> str:
-        """The component of the card the slot `holder` shows."""
         share_id, _, slot = holder.rpartition(":")
         card = self.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
         assert card is not None
@@ -267,7 +258,6 @@ class World:
         return cast("int | None", row["pass_cursor"])
 
     def run(self, job: Job) -> PassRun:
-        """Claim `job`, after recovering it when an attempt died running it, and run it."""
         current = self.jobs.get(job.id)
         assert current is not None
         if current.state == "running":
@@ -285,7 +275,6 @@ class World:
         return run_pass_job(job=claimed, job_store=self.jobs, deps=self.deps)
 
     def run_killed_after_one_batch(self, job: Job, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Run `job` until the attempt has finished its first batch, then kill it."""
         reads = 0
         real = slot_pass.pass_batch
 
@@ -353,8 +342,6 @@ def world(tmp_path: Path, release_registry: FakeReleaseRegistry) -> Iterator[Wor
 
 
 def _all_on(world: World, version: str) -> None:
-    """Every slot's check is `current` on `version`, the one version it has a live `hold`
-    row on."""
     assert world.holds() == {holder: [version] for holder in world.holders}
     assert world.checks() == dict.fromkeys(world.holders, (version, "current"))
 
@@ -367,7 +354,6 @@ def test_a_settled_slot_keeps_its_cards_version_and_checks_it_current(world):
 
 @pytest.mark.parametrize("freshness", ["stale", "pending"])
 def test_settling_a_slot_on_the_head_checks_it_current_whatever_was_left(world, freshness):
-    """A failed switch, or a read of an earlier image, left its word on the slot."""
     (holder,) = world.live_slots(1)
     share_id, _, slot = holder.rpartition(":")
     card = world.shares.read_share(share_id=share_id).slots[0].card
@@ -454,9 +440,9 @@ def test_a_late_b_writes_no_pass_and_a_pass_to_it_by_hand_moves_no_slot(world):
 def test_a_b_switch_paused_while_the_head_returns_to_a_leaves_the_slot_on_a(
     world, monkeypatch, pause
 ):
-    """A switch to B paused while the head returns to A ends with the slot on A and one hold:
-    paused after its head read, A's pass finds no slot off A and completes first; paused after
-    its keep, A's pass waits on the slot's lock."""
+    """Paused after its head read, A's pass finds no slot off A and completes first; paused after
+    its keep, A's pass waits on the slot's lock.
+    """
     [holder] = world.live_slots(1)
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None and world.run(pass_a).completed
@@ -519,9 +505,6 @@ def test_a_b_switch_paused_while_the_head_returns_to_a_leaves_the_slot_on_a(
 def test_a_publication_after_the_keep_and_before_the_write_leaves_the_slot_on_its_hold(
     world, monkeypatch
 ):
-    """C published after the switch to B kept B and read the head, and before its
-    Presentation write: the switch returns `MOVED`, and the slot stays on A, held, with no
-    hold on B."""
     [holder] = world.live_slots(1)
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None and world.run(pass_a).completed
@@ -530,7 +513,6 @@ def test_a_publication_after_the_keep_and_before_the_write_leaves_the_slot_on_it
     published: list[Published] = []
 
     def publish_first(**kwargs):
-        # The switch reads the card's stored revision for its write once B is kept.
         if not published:
             published.append(world.publish(_C, minutes=3))
         return real(**kwargs)
@@ -547,8 +529,6 @@ def test_a_publication_after_the_keep_and_before_the_write_leaves_the_slot_on_it
 def test_a_publication_racing_the_switchs_write_waits_for_it_and_its_pass_moves_the_slot(
     world, monkeypatch
 ):
-    """C published while the switch to B writes the slot's check waits until the write
-    commits, so C's pass, inserted after it, moves the slot on to C."""
     [holder] = world.live_slots(1)
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None and world.run(pass_a).completed
@@ -579,8 +559,6 @@ def test_a_publication_racing_the_switchs_write_waits_for_it_and_its_pass_moves_
 
 
 def test_a_slot_settled_as_the_pass_finishes_reaches_the_target(world, monkeypatch):
-    """A slot settled after the pass read its last, empty batch and before the job completed is
-    not left behind: its settle waits for the completion and inserts a new pass job."""
     world.live_slots(1)
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None
@@ -653,7 +631,6 @@ def test_a_card_that_cannot_draw_on_c_stays_stale_on_its_frame_and_the_job_succe
 
 
 def _refusals_without_1008() -> list[tuple[str, str, int | None]]:
-    # The image before 1008 has none of the migrations after it either.
     other = {
         name: digest
         for name, digest in migration_manifest(MIGRATIONS_DIR).items()
@@ -682,14 +659,8 @@ def test_a_rollback_past_1008_waits_for_every_live_pass_job(world, monkeypatch):
     assert _refusals_without_1008() == []
 
 
-# Reads of a live slot over a fake share store, with the slot pass's dependencies over the
-# dataset store clone.
-
-
 @dataclass
 class _Calls:
-    """The share store calls one read made, in order."""
-
     names: list[str] = field(default_factory=list)
 
     def wrap(self, monkeypatch: pytest.MonkeyPatch, target: object, name: str) -> None:
@@ -704,9 +675,9 @@ class _Calls:
 
 @pytest.fixture
 def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[ShareOperations]:
-    """Share operations with the slot pass's deps over the dataset store clone, and a v2
-    version of another dataset in it. The pool has room for a write's slot locks, its keep or
-    its fence, a read beside the fence and a racing settle."""
+    """The pool has room for a write's slot locks, its keep or fence, a read beside the fence and a
+    racing settle.
+    """
     datasets = ConnectionPool(connect=connect_live, size=4)
     try:
         store = LiveDatasetStore(connections=datasets)
@@ -724,8 +695,6 @@ def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[ShareO
 
 
 def test_a_block_ends_the_pass_and_leaves_each_slot_on_its_version(world: World):
-    """The head is taken down with a pass to it queued, which blocks the dataset. The pass ends
-    with every slot still on the version it showed, and that version still held."""
     holders = world.live_slots(2)
     published = world.publish(_A, minutes=1)
     assert published.pass_job is not None
@@ -760,8 +729,6 @@ def test_a_blocked_dataset_leaves_a_share_s_card_slot_and_rows_as_they_were(read
 
 
 def _take_down_head(store: LiveDatasetStore, version_id: str) -> None:
-    """What a takedown of `version_id` writes in its transaction: the withdrawal, the block and
-    the stale mark."""
     with store.transaction() as tx:
         v2.insert_withdrawal(tx, version_id=version_id, reason="licence", withdrawn_by="ops")
         tx.execute(
@@ -830,8 +797,6 @@ def test_a_v2_slot_with_the_setting_on_serves_its_stored_check_and_writes_nothin
 
 
 def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_ended(reads, monkeypatch):
-    """Nothing moves a slot over a v1 frame. It serves its card's frame, or the frame of the last check
-    stored for it, states it ended with the date of that check, and a read starts no check."""
     deps = reads.deps
     store = deps.slot_pass.keeping.store
     share = reads.share(reads.card(), latest=True)
@@ -864,18 +829,15 @@ def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_ended(reads
     assert ended(**pair(MOVED)) == (MOVED.content_version, at)
     named = reads.slot_card(share["id"], **pair(MOVED))
     assert (named.json()["freshness"], named.headers["x-dfo-checked-at"]) == ("ended", at)
-    # The slot has shown something since.
     assert stated(reads.data(share["id"], **pair(card.frame))) == ("stale", _O, "live")
     assert reads.slot_card(share["id"]).status_code == 200
     assert deps.share_store.slot_check(share_id=share["id"], slot=1, card=card) == checked
-    # A check frame that cannot be drawn leaves the card's own, whose time no check gives.
     reads.frame_store.refusals[MOVED] = FrameUnavailable(reason="revoked", detail="withdrawn")
     assert ended() == (_O, None)
     assert ended(**pair(card.frame)) == (_O, None)
     # The last check's frame has ended also once the slot has served the card's.
     del reads.frame_store.refusals[MOVED]
     assert ended(**pair(MOVED)) == (MOVED.content_version, at)
-    # A check that knew of newer data does not date the figures.
     deps.share_store.set_slot_check(
         share_id=share["id"],
         slot=1,
@@ -889,7 +851,6 @@ def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_ended(reads
 
 
 def _withdrawn_later(reads: ShareOperations) -> LiveDatasetStore:
-    """The dataset store, with the card's version in it and each frame checked against it."""
     store = reads.deps.slot_pass.keeping.store
     _insert_version(store, dataset_id=_DATASET, version_id=_O)
     reads.deps.check_frame = refusing_withdrawn(store)
@@ -941,7 +902,6 @@ def test_a_slot_card_whose_retention_says_it_was_taken_down_refuses_a_reader_tha
 def test_a_slot_that_moved_off_a_withdrawn_version_drops_its_title_for_a_reader_that_cached_it(
     reads, route
 ):
-    """The author can have stated a figure of the withdrawn version in the title."""
     store = _withdrawn_later(reads)
     share = reads.share(reads.card(), latest=True)
     card = reads.deps.share_store.read_share(share_id=share["id"]).slots[0].card
@@ -971,7 +931,6 @@ def test_a_slot_that_moved_off_a_withdrawn_version_drops_its_title_for_a_reader_
 
 
 def _age_holds(world: World) -> None:
-    """Date every `hold` row an hour back, past `KEEP_RETRY_AFTER`."""
     with world.store.transaction() as tx:
         tx.execute("UPDATE datasets.hold SET created_at = created_at - interval '1 hour'")
 
@@ -1008,10 +967,9 @@ def test_a_switch_killed_part_way_keeps_its_checks_version_and_recover_repairs_i
         switch_slot(share_id, 1, _A, world.deps)
     monkeypatch.undo()
 
-    # The version the check names keeps a live `hold` row from the slot.
     assert world.check(killed).frame.content_version == check_on
     assert world.holds()[killed] == [_O, _A]
-    # A live pass job keeps the repair away. With it gone, the repair ends the other row.
+    # A live pass job keeps the repair away.
     with world.store.transaction() as tx:
         tx.execute("UPDATE datasets.operation SET state = 'failed' WHERE id = %s", (pass_a.id,))
     _age_holds(world)
@@ -1026,7 +984,6 @@ def test_a_switch_killed_part_way_keeps_its_checks_version_and_recover_repairs_i
 
 def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_read(world):
     settled, taken_down = world.live_slots(2)
-    # A share taken down with no settle after it keeps its `hold` row until the task runs.
     world.shares.delete_share(share_id=taken_down.rpartition(":")[0])
     card = world.card("Unsettled")
     unsettled = world.shares.create_share(
@@ -1068,7 +1025,6 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
             )
         return [tuple(row.values()) for row in found]
 
-    # A second run finds nothing left to do for these slots.
     before = rows()
     assert reconcile().passes == 0
     assert rows() == before
@@ -1089,8 +1045,6 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
 def test_a_failed_share_read_logs_the_shares_digest_and_not_its_id(
     world, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
 ):
-    """The answer-keep release and the slot pass, each over a share whose read Postgres
-    refuses."""
     [holder] = world.live_slots(1)
     slot_share = holder.partition(":")[0]
     answer_share = "MADEUPshareid0000"
@@ -1117,9 +1071,6 @@ def test_a_failed_share_read_logs_the_shares_digest_and_not_its_id(
 
 
 def test_reconcile_ends_the_answer_keeps_of_a_share_that_is_gone_and_past_the_grace(world):
-    """A snapshot answer share's keep (`answer_holder`) outlives no share: a run ends the keeps
-    whose share was never stored or was taken down, and leaves a standing share's and one
-    placed within `ANSWER_HOLD_GRACE`."""
     card = world.card("Answer")
     standing = world.shares.create_share(
         kind="card",
@@ -1155,7 +1106,6 @@ def test_reconcile_ends_the_answer_keeps_of_a_share_that_is_gone_and_past_the_gr
             "WHERE holder_kind = 'pin'",
             ((slot_holds.ANSWER_HOLD_GRACE + timedelta(minutes=1)).total_seconds(),),
         )
-        # A create still keeping its versions placed this one a moment ago.
         recent = answer_holder(world.shares.mint_share_id()).id
         v2.insert_hold(tx, version_id=_O, holder_kind="pin", holder_id=recent)
     holders["recent"] = recent
@@ -1186,8 +1136,6 @@ class _AnswerVersion(NamedTuple):
 
 
 class _AnswerPins:
-    """Keeps each version for the holder it is given, as `LiveFrameStore.pin` does."""
-
     def __init__(self, world: World) -> None:
         self.world = world
 
@@ -1205,8 +1153,6 @@ class _AnswerPins:
 def test_a_create_of_an_answer_share_that_fails_ends_only_the_keeps_no_stored_share_needs(
     world, monkeypatch, fails
 ):
-    """The keeps go by the share stored under the id: another share that took the id keeps its
-    versions, and so does a share whose create raised once it had committed."""
     world.publish(_A, minutes=1)
 
     def payload(*versions: str) -> dict[str, object]:
@@ -1288,8 +1234,6 @@ def test_a_create_of_an_answer_share_that_fails_ends_only_the_keeps_no_stored_sh
 
 
 def _stale_share_only_datasets(world: World, heads: dict[str, int]) -> None:
-    """A stale dataset per id in `heads`, whose head a live `share` hold keeps, observed the
-    given number of minutes after `_T0`."""
     for index, (dataset_id, minutes) in enumerate(heads.items()):
         version_id = f"cv_{index:032x}"
         _insert_version(world.store, dataset_id=dataset_id, version_id=version_id)
@@ -1313,7 +1257,6 @@ def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it
     # Datasets in id order have the newest heads, so an id-order visit starves the oldest.
     heads = {"spec_a": 30, "spec_b": 20, "spec_c": 10}
     _stale_share_only_datasets(world, heads)
-    # The slots settle elsewhere; these holds have no share behind them.
     monkeypatch.setattr(slot_holds, "_slots", lambda store, presentation: [])
     jobs = LiveJobStore(
         store=world.store,
@@ -1426,7 +1369,6 @@ def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_th
 
 
 def _all_holds(store: LiveDatasetStore) -> list[tuple[str, str, str]]:
-    """Every live `hold` row: its holder kind, holder id and version, in id order."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT holder_kind, holder_id, version_id FROM datasets.hold "
@@ -1437,9 +1379,6 @@ def _all_holds(store: LiveDatasetStore) -> list[tuple[str, str, str]]:
 
 @pytest.fixture
 def slot_pins(reads: ShareOperations, monkeypatch) -> LiveFrameStore:
-    """`reads` with `STORED` the head v2 version of its dataset, and the
-    door's slot pins a live frame store over the clone that records no v1 version, so a slot
-    the pass keeps is kept for its holder there."""
     deps = reads.deps
     store = deps.slot_pass.keeping.store
     _insert_version(store, dataset_id=_DATASET, version_id=_O)
@@ -1505,9 +1444,6 @@ def test_a_create_that_does_not_commit_ends_the_holds_it_kept(reads, slot_pins, 
 def test_a_create_whose_frame_is_withdrawn_after_its_keep_stores_no_share_and_ends_the_hold(
     reads, slot_pins, monkeypatch
 ):
-    """The card's version is taken down once the create has kept it for the slot and before
-    the fence reads it: the create refuses `revoked` without reaching the share store's write,
-    and the settle that follows ends the slot's hold."""
     deps = reads.deps
     store = deps.slot_pass.keeping.store
     card = reads.card()
@@ -1552,8 +1488,6 @@ def test_a_minted_id_already_taken_is_minted_again_and_the_taken_share_keeps_its
 
 
 def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins, monkeypatch):
-    """A settle of a slot whose share the create has kept for and not yet written, as
-    `reconcile-slot-holds` runs it, waits for the write and leaves the slot its hold."""
     deps = reads.deps
     card = reads.card()
     real = deps.share_store.create_share
@@ -1566,7 +1500,6 @@ def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins
         thread.start()
         wait_for_a_lock(thread)
         written = real(**kwargs)
-        # The kept write runs this inside its fence transaction on the keeping store.
         beside = LiveDatasetStore(connections=deps.slot_pass.keeping.store.connections)
         at_commit.extend(_all_holds(beside))
         return written
@@ -1584,9 +1517,9 @@ def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins
 
 
 def test_a_hold_committed_below_the_batch_after_its_read_is_still_switched(world, monkeypatch):
-    """A slot's `hold` row whose id is below the batch's last but that commits after the pass
-    read the batch, so the settle's rewind leaves the cursor where it was, is switched before
-    the pass completes."""
+    """The `hold` row's id is below the batch's last but commits after the read, so the settle's
+    rewind does not move the cursor.
+    """
     world.live_slots(1)
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None
@@ -1624,7 +1557,6 @@ def test_a_hold_committed_below_the_batch_after_its_read_is_still_switched(world
     switched: list[str] = []
 
     def commit_at_the_first_switch(share_id, slot, target, deps):
-        # The first switch runs once the pass has read its first batch.
         if not switched:
             pending.commit()
             with world.store.transaction() as tx:

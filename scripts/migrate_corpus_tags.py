@@ -45,7 +45,7 @@ log = logging.getLogger("migrate_corpus_tags")
 
 
 class MigrationError(Exception):
-    """A tags mapping the script cannot migrate without losing a value."""
+    """A mapping that cannot migrate without losing a value."""
 
 
 def _indent(line: str) -> int:
@@ -53,8 +53,6 @@ def _indent(line: str) -> int:
 
 
 def tag_regions(lines: list[str]) -> list[tuple[int, int]]:
-    """The ``[start, end)`` line ranges of every ``tags`` mapping: its header line and the
-    non-blank lines indented deeper than it."""
     regions = []
     index = 0
     while index < len(lines):
@@ -109,14 +107,12 @@ def _rename(text: str) -> str:
 
 
 def migrate_tags(text: str) -> str:
-    """Return one ``tags`` mapping's text on the closed vocabulary."""
     for axis, folds in FOLDS.items():
         text = _fold(axis, folds, text)
     return _rename(_drop(text))
 
 
 def migrate_file(text: str) -> tuple[str, int]:
-    """Return the file's text with every ``tags`` mapping migrated, and how many changed."""
     lines = text.splitlines(keepends=True)
     changed = 0
     for start, end in reversed(tag_regions(lines)):
@@ -129,7 +125,6 @@ def migrate_file(text: str) -> tuple[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Migrate the named files, or every case file under ``corpus/``."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("paths", nargs="*", type=Path)

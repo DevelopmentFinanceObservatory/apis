@@ -1,11 +1,4 @@
-"""The sources a part lists (`DefinitePart.sources`, `NoDataPart.sources`).
-
-Each part's rows mint from its answer (`mint.mint_sources`), and a definite part adds the
-other publishers of its statistical variables, those its Spec lists in its provenance
-`facet_options`. The entry doors list them on the assembled response, off the event loop
-(`response_with_sources`). A row states the identity a switch to it reads
-(`PartSource.identity`), from which the public answer builds the edit.
-"""
+"""The sources a part lists: rows minted from its answer and the other publishers of its variables."""
 
 from __future__ import annotations
 
@@ -50,7 +43,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 SOURCES_STEP = "sources"
-"""The `timing_ms.by_step` key booking the time a response's sources took to mint."""
 
 
 def response_with_sources(
@@ -60,10 +52,7 @@ def response_with_sources(
     identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
 ) -> Resolution:
-    """`response` with each part's `sources` (`with_sources`), read from what its region in
-    `regions`, given in part order, gives (`part_reading`), and the time the mint took
-    booked under `sources` in `diagnostics.timing_ms.by_step`. Reads coverage and scans the
-    code index's rows, so callers run it off the event loop."""
+    """Reads coverage and scans the code index's rows, so callers run it off the event loop."""
     started = now_ms()
     readings = part_readings(regions, response.parts)
     parts = with_sources(
@@ -78,14 +67,7 @@ def response_with_sources(
 
 @dataclass(frozen=True, slots=True)
 class PartReading:
-    """What a part's rows read, built once per response from the part and its region
-    (`part_reading`).
-
-    `origin` is the answer its rows mint from, None for a part that lists none. `excluded` are
-    the provenances the part's source mentions exclude that a composite reads as a component
-    table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`). `publishers`
-    are those a definite part's answer Spec lists (`_publishers`), the merged Spec where a
-    same-shape merge built the answer."""
+    """What a part's rows read. `origin` is None for a part that lists none."""
 
     origin: PartOrigin | None
     excluded: frozenset[str] = frozenset()
@@ -101,10 +83,10 @@ async def listed_sources(
     deadline: float,
     timed_out: bool = False,
 ) -> Resolution:
-    """`response` with its sources (`response_with_sources`), listed off the event loop and
-    bounded by `deadline`, the request's monotonic deadline. A run that timed out, a
-    deadline already passed and a listing still running at the deadline leave `response`
-    unchanged, its parts listing none, since no work runs past the request's deadline."""
+    """`response_with_sources` off the event loop, bounded by the request's monotonic `deadline`.
+
+    A timed-out or late run returns `response` unchanged, since no work runs past the deadline.
+    """
     if timed_out or time.monotonic() >= deadline:
         return response
     try:
@@ -123,8 +105,7 @@ async def listed_sources(
 
 
 def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> list[PartReading]:
-    """Each of `parts`' readings (`part_reading`), from its region in `regions`, both in part
-    order. A part whose reading raises is logged with its index and lists no sources."""
+    """A part whose reading raises is logged and lists no sources."""
     readings: list[PartReading] = []
     for index, (region, part) in enumerate(zip(regions, parts, strict=True)):
         try:
@@ -136,14 +117,10 @@ def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> lis
 
 
 def part_reading(region: RegionResult, part: Part) -> PartReading:
-    """What `part`'s rows read (`PartReading`), from `part` and `region`, the part's region
-    before any same-shape merge.
+    """What `part`'s rows read. `region` is the part's region before any same-shape merge.
 
-    Its origin is a definite part's answer, its region's Spec, since a merge gives the part
-    the merged one, or a `no_observations` refusal's flagged spec, with the part's assumptions
-    and what its request specified (`asked.part_asked`), so an open role the refusal filled
-    reads as filled (`mint._asked_open_roles`). None for every other part and for a definite
-    one that states no `asked`."""
+    Only a definite part with `asked` and a `no_observations` refusal have an origin.
+    """
     return PartReading(
         origin=_origin(region, part),
         excluded=_excluded(region, part),
@@ -152,7 +129,6 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
 
 
 def _publishers(spec: Spec) -> tuple[GraphRef, ...]:
-    """The publishers `spec`'s provenance facet options list, in their order."""
     return tuple(
         option.value.ref
         for options in spec.resolved.facet_options
@@ -163,15 +139,12 @@ def _publishers(spec: Spec) -> tuple[GraphRef, ...]:
 
 
 def _excluded(region: RegionResult, part: Part) -> frozenset[str]:
-    """The provenances `part`'s source mentions exclude that a composite reads as a
-    component table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`)."""
     if isinstance(part, DefinitePart):
         return frozenset(part.excluded_sources)
     return frozenset(composite_exclusions(region.excluded_sources, get_index()))
 
 
 def _origin(region: RegionResult, part: Part) -> PartOrigin | None:
-    """The answer `part`'s rows mint from (`part_reading`)."""
     if isinstance(part, DefinitePart):
         if part.asked is None:
             return None
@@ -202,9 +175,9 @@ def _origin(region: RegionResult, part: Part) -> PartOrigin | None:
 
 
 def _asked_identity(identity: BaseIdentity, asked: PartAsked | None) -> BaseIdentity:
-    """`identity` with the window its question asked for: a latest window where it asked for
-    the latest year and the identity has the one year a provider composite elected
-    (`scope.provider.elect_latest_window`). Else `identity` itself."""
+    """Restore a `latest` window where the question asked for the latest year and a provider
+    composite elected a single year.
+    """
     window = identity.requested_window
     if asked is None or asked.window != "latest" or window.kind != "range":
         return identity
@@ -220,9 +193,6 @@ def with_sources(
     identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
 ) -> list[Part]:
-    """`parts` with each definite or no_data part's `sources`, minted from its reading in
-    `readings`, given in part order, against `coverage`, the request's snapshot
-    (`sources_of`). Set on every such part, [] where it lists none."""
     built: list[Part] = []
     for index, part in enumerate(parts):
         if not isinstance(part, DefinitePart | NoDataPart):
@@ -243,9 +213,7 @@ def sources_of(
     identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
-    """The `sources` of the part at `index` among `parts`, minted from its origin in
-    `readings` against `coverage` (`_sources`). Any exception while listing is logged with the
-    part's index and its origin's spec_id, and the part lists none; the answer stands."""
+    """Any exception while listing is logged and the part lists none, so the answer stands."""
     if len(readings) != len(parts):
         raise ValueError(f"{len(readings)} readings for {len(parts)} parts")
     part, reading = parts[index], readings[index]
@@ -277,8 +245,6 @@ def _sources(
     identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
-    """The rows of `part`, whose answer is `origin`: the minted rows, then the other publishers
-    of its statistical variables that no minted row names (`_same_series`)."""
     minted = mint_sources(
         origin, identity_version=identity_version, excluded=reading.excluded, coverage=coverage
     )
@@ -297,9 +263,6 @@ def _sources(
 
 
 def _minted_row(row: MintedSource) -> PartSource:
-    """The wire row of a minted row. The origin's row is the current one. An offer has its
-    minted identity (`PartSource.identity`) with the id and the identity of the Spec it
-    answers."""
     label = get_index().datasets[row.dataset].label
     if isinstance(row, GreyedSource):
         return PartSource(
@@ -336,12 +299,7 @@ def _same_series(
     *,
     mark_current: bool,
 ) -> list[PartSource]:
-    """One row per publisher in `publishers` of `part`'s statistical variables
-    (`PartReading.publishers`) whose dataset (`CodeIndex.dataset_of`) `named`, the minted rows' keys, leaves out, so a member publisher of a minted dataset adds
-    none. Each has the identity the part's question asked for (`_asked_identity`), or, on a part
-    with no words, a described dataset, the stored definition, with that provenance pinned.
-    Where `mark_current`, no minted row being current, the row on the answer's provenance is
-    current."""
+    """With `mark_current`, the row on the answer's provenance is current."""
     spec = part.spec
     shown = spec.resolved.facets.get("provenance")
     answered = (
@@ -369,12 +327,9 @@ def _same_series(
 
 
 def _pinned(identity: BaseIdentity, provenance: str) -> BaseIdentity:
-    """`identity` with its provenance facet bound to `provenance`."""
     facets = {**(identity.facets or {}), "provenance": IdentityBindingValue(ref=provenance)}
     return identity.model_copy(update={"facets": facets})
 
 
 def _entity_groups(spec: Spec) -> dict[EntityRoleKey, EntityGroup] | None:
-    """The groups `spec`'s roles were asked for as, by the role keys of the identity's
-    entities."""
     return cast("dict[EntityRoleKey, EntityGroup] | None", spec.resolved.entity_groups)

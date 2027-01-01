@@ -1,11 +1,5 @@
-"""The plural English noun the byline's unit token gives each currency: "euros", "Guatemalan
-quetzales", "Japanese yen".
-
-The graph gives a currency label in the singular and in title case ("Quetzal", "Brazilian Real"),
-which reads wrong after an amount's price basis ("constant 2024 Quetzal"), so the nouns are
-authored here for every ISO 4217 code the unit binder accepts
-(`dfo_data_tools.indexes.unit_words.currency_codes.ISO_4217_CODES`). A code outside the table reads as the
-graph's label, then as the code itself (`currency_noun`).
+"""The plural noun the byline's unit token gives each currency. The graph's labels are singular and
+title-cased, which reads wrong after a price basis.
 """
 
 from __future__ import annotations
@@ -175,8 +169,6 @@ CURRENCY_NOUNS: Final[Mapping[str, str]] = MappingProxyType(
         "ZWL": "Zimbabwean dollars",
     }
 )
-"""The plural noun of each ISO 4217 code, lower case but for proper adjectives and names."""
-
 
 CURRENCY_SINGULAR_NOUNS: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -337,10 +329,7 @@ CURRENCY_SINGULAR_NOUNS: Final[Mapping[str, str]] = MappingProxyType(
         "ZWL": "Zimbabwean dollar",
     }
 )
-"""The singular noun of each `CURRENCY_NOUNS` code ("Malawian kwacha"), cased the same way."""
 
 
 def currency_noun(currency: str, *, label: str | None) -> str:
-    """The noun the unit token names `currency` by: its `CURRENCY_NOUNS` entry, else the
-    graph's ``label`` for the unit, else the ISO code."""
     return CURRENCY_NOUNS.get(currency) or label or currency

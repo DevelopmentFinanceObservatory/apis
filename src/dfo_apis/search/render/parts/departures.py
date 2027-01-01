@@ -1,22 +1,7 @@
-"""Departure text: one or two short sentences per way a part's answer differs from its
-request, in the form "You asked for X. This shows Y." Every text but `modelled_values`,
-which states a fact about the values, and `entity_unavailable` on a group, whose
-`group_read_as_members` departure states the ask, is in the second person.
+"""Departure text: one or two sentences per way a part's answer differs from its request.
 
-`departures_from_facts` turns a part's `DepartureFact`s into its `Departure`s. A part that
-does not show any data (a no-data answer) gets text that claims nothing is shown: "This checked
-..." or "This check left it out." in place of "This shows ...".
-
-Use the query's wording (`DepartureFact.asked`), with these
-exceptions. An operation is named by its verb ("a share") and a breakdown by the role noun
-of the answer's flow family ("a breakdown by creditor"), since their recorded wording is a
-fragment of the question ("share of ODA going to Kenya out of"). A price basis is stated
-without its leading preposition ("constant 2022 dollars" for "in constant 2022 dollars").
-A measure phrase the answer does not apply is the user's words and is quoted
-("You asked for "gross"."). `Departure.asked` keeps the recorded wording in every case.
-
-A fact missing a value its code's text states raises `ValueError`. Every constructor in
-`dfo_apis.search.retrieval.units.departures` sets them.
+A part that shows no data must get text that claims nothing is shown. A fact missing a value its
+code's text states raises `ValueError`.
 """
 
 from __future__ import annotations
@@ -64,20 +49,15 @@ _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyT
         "report": ("a report", "reports"),
     }
 )
-"""Each operation verb as an article noun and its plural."""
-
 type _TextWriter = Callable[[DepartureFact, FlowFamily | None, bool], str]
-"""A departure code's text writer: the fact, the flow family of the part's answer, and
-whether the part shows data."""
 
 
 def departures_from_facts(
     facts: Iterable[DepartureFact], *, family: FlowFamily | None, shows_data: bool
 ) -> list[Departure]:
-    """The part's `departures`: one per distinct fact, in `DEPARTURE_ORDER`, each with its
-    text. `family` is the flow family of the part's answer, which names the roles a
-    breakdown is over. `shows_data` is whether the part shows data, false on a no-data
-    part."""
+    """The part's `departures`: one per distinct fact, in `DEPARTURE_ORDER`. `shows_data` is False
+    on a no-data part.
+    """
     return [
         Departure(
             code=fact.code,
@@ -93,15 +73,12 @@ def departures_from_facts(
 
 
 def departure_text(fact: DepartureFact, *, family: FlowFamily | None, shows_data: bool) -> str:
-    """The text a person reads for `fact` on a part that shows data (`shows_data`) or on
-    one that shows none."""
     return _TEXT_BY_CODE[fact.code](fact, family, shows_data)
 
 
 def no_data_limit_text(limits: Sequence[str]) -> str:
-    """The departure of a no-data answer whose check covered only `limits`, the values
-    the engine bound without the request naming them ("the education sector", "ODA"):
-    "This check covered only the education sector and ODA."
+    """The departure of a no-data answer whose check covered only `limits`, values the engine bound
+    without the request naming them.
     """
     if not limits:
         raise ValueError("a no-data limit names at least one value")
@@ -114,9 +91,9 @@ class _OtherDataset(TypedDict, total=False):
 
 
 def _other_dataset(fact: DepartureFact, *, shows_data: bool) -> _OtherDataset:
-    """What a departure holds for the engine where its text states a year of another dataset
-    than the part's, as the year at which a side's total stops is the total's own: the text
-    without the year, and the total. Empty where it states none."""
+    """Set where the text states a year of another dataset: that year is the total's, so the result
+    has the text without it and the total.
+    """
     if fact.limited_by != "whole_total" or (stop := _total_stop(fact)) is None:
         return {}
     text = _asked_years(fact) + _whole_total_years(fact, shows_data=shows_data, dated=False)
@@ -127,9 +104,6 @@ def _other_dataset(fact: DepartureFact, *, shows_data: bool) -> _OtherDataset:
 
 
 def departure_tokens(texts: Sequence[str], *, after_text: bool) -> list[SentenceToken]:
-    """Each departure sentence in ``texts`` as a ``departure``-segment text token, in
-    order, with a space token before each one that follows text (``after_text`` for the
-    first)."""
     tokens: list[SentenceToken] = []
     for position, text in enumerate(texts):
         if position or after_text:
@@ -139,10 +113,9 @@ def departure_tokens(texts: Sequence[str], *, after_text: bool) -> list[Sentence
 
 
 def _closest_match(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """The closest measure shown or checked. A part offering several readings in place of
-    the measure asked (`DepartureFact.readings`) says each is available in the data. A door
-    without query words for the measure (a resubmit, `asked` is `None`) states only the
-    measure shown, or that the readings are the closest measures."""
+    """A door without query words for the measure (a resubmit, `asked` is None) states only what is
+    shown.
+    """
     verb = "shows" if shows_data else "checked"
     if fact.asked is None:
         if fact.readings:
@@ -171,13 +144,9 @@ def _answer_unconfirmed(fact: DepartureFact, _family: FlowFamily | None, _shows_
 
 
 def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """A price basis (the unit token's ref) is stated without its leading preposition. Any
-    other dropped phrase is the user's words, quoted; one that asked to leave something
-    out (`DepartureFact.left_out`) says the search did not apply it, or names the
-    organisations the figure still includes (`DepartureFact.values`). With no words (`asked`
-    `None`: a resubmit, or a value no name exists for) it names what was left out
-    (`DepartureFact.values`), or with `shown` the measure the answer shows in place of the
-    default's (`departures.measure_shown_instead`)."""
+    """The user's dropped words are quoted, except a price basis. With `asked` None, name what was
+    left out.
+    """
     if fact.binding_ref == UNIT_REF:
         if fact.shown is None:
             raise ValueError("a price basis departure needs the price basis shown")
@@ -205,12 +174,9 @@ def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_
 
 
 def _codes_summed(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """The children of a bound parent code the numbers add, by short name with their
-    codes: `"These figures add type 3 disbursements and expenditure (transaction types 3
-    and 4)."` For one child, name it as the sole child with values and name the absent child
-    the parent would normally imply (`DepartureFact.absent`): `"These figures are
-    expenditure (transaction type 4) alone, with no type 3 disbursements."` A check that
-    does not show any data names what it covered."""
+    """The children of a bound parent code that the numbers add. A sole child is named with the
+    absent one the parent implies.
+    """
     if not fact.summed:
         raise ValueError("codes_summed needs the codes the figures add")
     names = join_labels([code.name for code in fact.summed])
@@ -229,7 +195,6 @@ def _codes_summed(fact: DepartureFact, _family: FlowFamily | None, shows_data: b
 
 
 def _without_preposition(phrase: str) -> str:
-    """`phrase` without one leading preposition ("in constant 2022 dollars")."""
     first, _, rest = phrase.partition(" ")
     return rest if rest and first.lower() in HOW_PHRASE_LEADS_WITH_PREPOSITION else phrase
 
@@ -261,16 +226,13 @@ def _breakdown_not_applied(fact: DepartureFact, family: FlowFamily | None, shows
 
 
 def givers_not_marked_text(fact: DepartureFact) -> str:
-    """What the answer's series does not record of the donors or creditors `fact` was asked
-    for."""
     return f"You asked for {fact.asked}. This data doesn't mark which places are {fact.asked}."
 
 
 def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
-    """`givers_not_marked_text`, and what the figures cover. An answer whose question names no
-    place states its places in its assumptions ("Assumed: every country with data." or "every
-    place"), so here it says nothing of them, and an asker who named donors is offered a group to
-    name."""
+    """An answer whose question names no place states its places in its assumptions, so none are
+    stated here.
+    """
     text = givers_not_marked_text(fact)
     if fact.places != "none":
         figures = "The figures cover" if shows_data else "The check covers"
@@ -282,25 +244,18 @@ def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
 
 
 def _set_text(size: int, group: EntityGroup, noun: str | None) -> str:
-    """Count the members of a set asked for (`labels.group_text`), a party read through its
-    agencies by their `noun`: "the 7 United States agencies"."""
     if noun is None:
         return group_text(size, group)
     return f"the {size} {group.label} {noun if size == 1 else plural_noun(noun)}"
 
 
 def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:
-    """The entities the data has no values for, by name. On a role the request named as
-    a group, a count of the group as the heading names it (`labels.group_text`), since the
-    request named none of its members. The group's `group_read_as_members` departure
-    states the ask, so this one does not repeat it. On a role that binds the members of
-    sets the request named beside other places (`DepartureFact.sets`), the places named
-    one by one are named and each set's members are counted. When no place is named, the
-    sentence opens with the sets asked for. On a `latest` request it names the latest
-    period the answer serves (`_latest_period`). Sources that report values for the entities
-    but that Search does not read (`DepartureFact.sources`) close it."""
-    # The closing sentence's pronoun counts places, and a place named one by one can also
-    # be counted under its set.
+    """The entities the data has no values for.
+
+    A group the request named is counted, since the request named none of its members, and its
+    `group_read_as_members` departure already states the ask.
+    """
+    # The pronoun counts places, and a place named singly can also be counted under its set.
     unserved = len({*fact.entities, *(e for members in fact.sets for e in members.entities)})
     if not unserved:
         raise ValueError("entity_unavailable needs the entities the data holds no values for")
@@ -342,11 +297,9 @@ def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
 
 
 def _member_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:
-    """The variables a reading's one group leaves out, by name. A group is one source, unit
-    and method, so the text says the source read (`shown`) has no values for them under
-    the unit and method read, naming the unit if present (`DepartureFact.unit`). Naming
-    the source ties the text to its reading on a part showing several. It names
-    what the reading reads and does not give any reason for the choice."""
+    """The variables a reading's group leaves out. Naming the source read ties the text to its
+    reading on a part showing several. It gives no reason for the choice.
+    """
     if not fact.members:
         raise ValueError("member_unavailable needs the variables the answer leaves out")
     one = len(fact.members) == 1
@@ -367,9 +320,9 @@ def _member_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_
 
 
 def _latest_period(years: tuple[int, int] | None) -> str:
-    """The phrase naming a latest period, with its leading space: "in 2024" for one year,
-    "in the latest period" for a span (observation groups whose latest points fall in
-    different years), and nothing without one."""
+    """The phrase naming a latest period, with its leading space. A span of years reads "in the
+    latest period", since groups end in different years.
+    """
     if years is None:
         return ""
     first, last = years
@@ -377,15 +330,7 @@ def _latest_period(years: tuple[int, int] | None) -> str:
 
 
 def _year_unavailable(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """The years asked against the years with data. An answer that does not show any years
-    (a no-data part, or `shown` is `None`) states the available years. With no query words
-    for the years (a resubmit, `asked` is `None`), state only the available and served years.
-    For a unit conversion that covers fewer years than the source data, name the table
-    that leaves the rest out (`_conversion_years`). A span counted back
-    from now that shows fewer years than requested explains that an earlier start would
-    choose a different reading (`_passed_over_years`). Name entities whose rows lack
-    deflators (`_omitted_years`). If the answer lists members because their total has no
-    data in the requested years, explain the total's available years (`_whole_total_years`)."""
+    """The years asked against the years with data, with the reason for any gap the fact records."""
     if fact.omitted_years or fact.omitted_unnamed or fact.omission_undecided:
         return _omitted_years(fact)
     lead = _asked_years(fact)
@@ -421,9 +366,6 @@ def _year_unavailable(fact: DepartureFact, _family: FlowFamily | None, shows_dat
 
 
 def _passed_over_years(fact: DepartureFact) -> str:
-    """The years a span counted back from now shows where an earlier start would read
-    a different reading (`DepartureFact.limited_by` `passed_over`), naming the year the data
-    ends in when it is stale (`data_years`)."""
     if fact.shown is None:
         raise ValueError("year_unavailable on a shortened span needs the years shown")
     newest = (
@@ -440,8 +382,6 @@ _CONVERSION_TABLES: Final[Mapping[str, str]] = MappingProxyType(
 
 
 def _conversion_years(fact: DepartureFact) -> str:
-    """ "Exchange rates start in 1980, so this shows 1980 to 2024.": the table that leaves
-    out the data's other years, and where its years stop."""
     if (
         fact.limited_by is None
         or fact.converted_years is None
@@ -462,13 +402,13 @@ def _conversion_years(fact: DepartureFact) -> str:
 
 
 def _asked_years(fact: DepartureFact) -> str:
-    """The sentence repeating the years the request's words ask for, empty without any."""
     return f"You asked for {_asked(fact)}. " if fact.asked is not None else ""
 
 
 def _total_stop(fact: DepartureFact) -> tuple[Literal["ends", "starts"], int] | None:
-    """Whether the total of `fact` ends before the years asked or starts after them, and the
-    year it does. None where they fall in a gap of its years."""
+    """Whether the total ends before the years asked or starts after them, and in which year. None
+    for a gap inside its years.
+    """
     if fact.data_years is None or fact.requested_years is None:
         raise ValueError("year_unavailable on a side's total needs both spans")
     first, last = fact.data_years
@@ -481,15 +421,7 @@ def _total_stop(fact: DepartureFact) -> tuple[Literal["ends", "starts"], int] | 
 
 
 def _whole_total_years(fact: DepartureFact, *, shows_data: bool, dated: bool = True) -> str:
-    """The sentence saying where the years of the total the side would read stop, on the
-    side of the years asked, and that the answer reads the side's members in its place:
-    `"The source's total for every official donor ends in 2024, so this covers each donor
-    with data."` The total has its span's first and last years and none of the years
-    asked, so those fall after its span, before it, or inside it where the total skips
-    years: `"... holds no figure for that year, so ..."`. Where the members' data misses
-    some of the years asked too (`departures.merged_year_facts`), it adds the years the
-    answer shows: `"..., so this covers each donor with data and shows 2025"`. Not `dated`,
-    it leaves out the total's year: `"... ends earlier, so ..."`."""
+    """Where the years of the total stop, and that the side's members are read in its place."""
     if fact.over is None:
         raise ValueError("year_unavailable on a side's total needs the side")
     stop = _total_stop(fact)
@@ -514,9 +446,6 @@ _SCOPE_LIMITS: Final[Mapping[str, str]] = MappingProxyType(
 
 
 def _scope_years(fact: DepartureFact) -> str:
-    """The sentence for a scope option the request's words asked for ("Imputed multilateral
-    aid covers only 2011 to 2024, so this shows those years."). It names what leaves out the
-    other years, the runs of years the option covers, and the run the answer shows."""
     if fact.shown is None:
         raise ValueError("year_unavailable on a scope option needs the years shown")
     runs = [str(a) if a == b else f"{a} to {b}" for a, b in fact.covered_years]
@@ -531,11 +460,6 @@ _MAX_OMITTED_NAMED: Final = 3
 
 
 def _omitted_years(fact: DepartureFact) -> str:
-    """ "Constant prices leave out Taiwan before 2023, Azerbaijan before 2022, and Cyprus
-    before 2018, which the price deflators do not cover.": the first entities the fact
-    names, each with the years it loses, then a count of the rest, those it has no name
-    for included. With no name, "some years of 2 entities"; for a conversion the tables
-    cannot read, "Constant prices may leave out years the price deflators do not cover."."""
     if fact.omission_undecided:
         return "Constant prices may leave out years the price deflators do not cover."
     named = [
@@ -557,8 +481,6 @@ def _omitted_years(fact: DepartureFact) -> str:
 
 
 def _entity_years(name: str, lost: Sequence[int], kept: Sequence[int]) -> str:
-    """ "Taiwan before 2023", "Taiwan after 2010", "Taiwan in 1995 to 1999 and 2003", or
-    "Taiwan" when it does not keep any year."""
     if not kept:
         return name
     if max(lost) < min(kept):
@@ -576,8 +498,6 @@ def _entity_years(name: str, lost: Sequence[int], kept: Sequence[int]) -> str:
 
 
 def _those_years(fact: DepartureFact) -> str:
-    """ "that year" for one requested year, else "those years". When no text names them
-    first (`asked` is `None`), "the year requested" and "the years requested"."""
     assert fact.requested_years is not None
     start, end = fact.requested_years
     one = start is not None and start == end
@@ -603,14 +523,9 @@ def _modelled_values(fact: DepartureFact, _family: FlowFamily | None, _shows_dat
 def _group_read_as_members(
     fact: DepartureFact, _family: FlowFamily | None, shows_data: bool
 ) -> str:
-    """The group asked for, read as its members, which a region group names as the places
-    in it (`labels.group_members_text`), the residuals the answer counts beside them
-    (`DepartureFact.included`), and the residuals its total counts that the members leave
-    out (`DepartureFact.excluded`). Separate labels with semicolons because labels contain
-    commas. A source may publish a total that differs from one built from its members
-    (`DepartureFact.sum_differs`). A door without query words for the
-    group (a resubmit, `asked` is `None`) states only the members shown, as the heading names
-    them (`labels.group_text`)."""
+    """The group asked for, read as its members, with residuals counted or left out. Labels are
+    joined by semicolons because they contain commas.
+    """
     verb = "shows" if shows_data else "checked"
     left_out = (
         f", with what the data allocates to no single country: {'; '.join(fact.included)}"
@@ -642,16 +557,10 @@ def _group_read_as_members(
 
 
 CLOSURE_PARTIES_NAMED: Final = 3
-"""The most parties a closure's `group_read_as_members` text names; past it, it counts them."""
 
 
 def _closure_read(fact: DepartureFact, verb: str) -> str:
-    """A group read through its `parentEntity` closure (`DepartureFact.parties`): the
-    datasets record the country's aid by agency, so the answer shows its agencies. "You
-    asked for the UK. IATI records its aid by agency, so this shows its agency: Foreign,
-    Commonwealth and Development Office." Up to `CLOSURE_PARTIES_NAMED` parties are named
-    after a colon without articles. For larger groups, give the count. A door without query words for
-    the group names it by its label."""
+    """A country whose aid the datasets record by agency is shown as its agencies."""
     noun = fact.party_noun or UNKNOWN_ROLE_NOUN
     asked = _asked(fact) if fact.asked is not None else fact.group
     sources = join_labels(list(fact.sources)) or "The data"
@@ -670,51 +579,38 @@ def _closure_read(fact: DepartureFact, verb: str) -> str:
 WHOLE_MEMBER_NOUNS: Final[Mapping[RoleAxis, str]] = MappingProxyType(
     {"origin": "donor", "destination": "recipient"}
 )
-"""The `open_roles` word naming the members of each side a whole population is read on."""
 
 
 def private_outside(
     axis: RoleAxis, whole_of: Collection[PartyClass], side_classes: Collection[PartyClass]
 ) -> bool:
-    """Whether private providers in a dataset's provider side (`side_classes`) are
-    outside a whole population covering the `whole_of` classes there."""
+    """Whether the dataset's private providers fall outside a whole population of `whole_of`
+    classes.
+    """
     return axis == "origin" and "private" in side_classes and "private" not in whole_of
 
 
 def whole_population_text(axis: RoleAxis, whole_of: Collection[PartyClass]) -> str:
-    """Name the members of a whole population covering `whole_of` classes on `axis`:
-    `"every official donor"` for a provider side covering no private provider, else `"every donor"`
-    or "every recipient"."""
     return f"every {_whole_member(axis, whole_of)}"
 
 
 def all_population_text(axis: RoleAxis, whole_of: Collection[PartyClass]) -> str:
-    """`whole_population_text` in the plural: `"all official donors"`, `"all donors"` or
-    `"all recipients"`."""
     return f"all {_whole_member(axis, whole_of)}s"
 
 
 def _whole_member(axis: RoleAxis, whole_of: Collection[PartyClass]) -> str:
-    """One member of a whole population covering `whole_of` classes on `axis`: `"official
-    donor"` for a provider side covering no private provider, else the side's noun."""
     noun = WHOLE_MEMBER_NOUNS.get(axis, "member")
     return f"official {noun}" if axis == "origin" and "private" not in whole_of else noun
 
 
 def whole_residual_text(whole_of: Collection[PartyClass]) -> str:
-    """The clause saying a whole population covering `whole_of` classes includes aid
-    allocated to no country, empty when it covers no residual."""
     return ", which includes aid not allocated to a country" if "residual" in whole_of else ""
 
 
 def _whole_total_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """Name the whole population (`DepartureFact.group`), its members, and the
-    way back to the side's members. A request that named nothing on the side reads `"No donor was named, so this shows ..."`; one that named it (`"all donors"`) is asked in its words,
-    and its way back replaces those words. A union of totals names each
-    (`DepartureFact.entities`). A provider total that has no private provider says they are
-    outside it if the dataset reports private providers on that side
-    (`DepartureFact.side_classes`). For a total with residuals, state that it includes aid
-    allocated to no country. The way back takes the door's form (`_members_way_back`)."""
+    """Name the whole population read as a total, its members, and the way back to them in the
+    door's form.
+    """
     if fact.over is None or fact.group is None:
         raise ValueError("whole_total_read needs the side and the population it shows")
     noun = WHOLE_MEMBER_NOUNS.get(fact.over, "member")
@@ -747,8 +643,9 @@ _USE_THE_EDIT = "use the edit offered with this note"
 
 
 def with_edit_way_back(text: str, *, offered: bool) -> str:
-    """The `text` of a `whole_total_read` for a door whose answer offers an edit in place of
-    `open_roles`: its last sentence names that edit, or is left out where none is `offered`. A way back in the question's words stays."""
+    """Replace the last sentence, a way back by `open_roles`, with the door's edit, or drop it when
+    none is offered. A way back in the question's words stays.
+    """
     shown, _, way_back = text.rpartition(_TO_LIST_EACH)
     noun, _, does = way_back.partition(", ")
     if not shown or not does.startswith(_OPEN_ROLES):
@@ -757,13 +654,9 @@ def with_edit_way_back(text: str, *, offered: bool) -> str:
 
 
 def _members_way_back(fact: DepartureFact, noun: str) -> str:
-    """How the request lists each member of a side read whole, in its door's form: on a
-    door that asks in the question's words (`members_in_words`), an each phrase, which the
-    raw-text door reads as the breakdown under any verb
-    (`role_text.every_member_breakdown_axis`), else `open_roles`. The each phrase takes the
-    place of the request's words for the population, where it gave some, so "ODA from
-    Germany to all recipients" becomes "ODA from Germany to each recipient". Otherwise
-    "for each recipient" joins the question. `open_roles` replaces those words likewise."""
+    """How the request lists each member of a side read whole. A door that asks in words uses an
+    "each" phrase, which the raw-text door reads as a breakdown under any verb.
+    """
     if fact.members_in_words:
         if fact.asked is not None:
             return f'write "each {noun}" in place of "{_asked(fact)}"'
@@ -775,12 +668,6 @@ def _members_way_back(fact: DepartureFact, noun: str) -> str:
 def _whole_total_unpublished(
     fact: DepartureFact, _family: FlowFamily | None, shows_data: bool
 ) -> str:
-    """The whole population asked for, on a side the dataset (`DepartureFact.shown`)
-    publishes no total of, which the answer leaves unnamed: it covers every party the
-    dataset reports there, including private providers and aid allocated to no country if
-    applicable (`DepartureFact.whole_of`). A no-data part states this for its closest match
-    with data
-    (`only_alternate_has_data`)."""
     if fact.over is None or fact.shown is None:
         raise ValueError("whole_total_unpublished needs the side and the dataset")
     noun = WHOLE_MEMBER_NOUNS.get(fact.over, "member")
@@ -794,14 +681,9 @@ def _whole_total_unpublished(
 
 
 def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """A provider side read as the official providers its dataset (`DepartureFact.shown`) reports,
-    since ODA counts official finance: listed where the side is open, summed where it is not
-    (`totalled`), in place of the request's words for a population containing private providers
-    where it named one (`asked`). A private provider the request named (`named`) has no ODA
-    there. The text counts the private providers the dataset leaves out (`group_size`) in the
-    sentence Datasets' warning states (`dfo_data_tools.indexes.code_index.views.donor_classes.private_donors_left_out`), or
-    says where their flows are, private development finance, when it has no count. A no-data
-    part states this for its closest match with data."""
+    """A provider side read as its official providers, since ODA counts official finance, so a
+    private provider the request named has none.
+    """
     if fact.shown is None:
         raise ValueError("official_donors_read needs the dataset")
     if fact.named:
@@ -903,10 +785,7 @@ def _organisation_read_as_party(
 def _core_contribution_read(
     fact: DepartureFact, _family: FlowFamily | None, shows_data: bool
 ) -> str:
-    """The multilateral recipient the answer reads (`shown`), whose numbers are the provider's
-    core contributions to it, worded by what it is (`recipient`): a multilateral
-    organisation, the DAC's total over multilateral agencies, or the DAC's line for the
-    agencies it does not name."""
+    """A multilateral recipient's numbers are the provider's core contributions to it."""
     if fact.shown is None:
         raise ValueError("core_contribution_read needs the recipient the answer reads")
     figures = "these figures are" if shows_data else "its figures would be"
@@ -929,8 +808,6 @@ def _core_contribution_read(
 
 
 def _dataset_defaulted(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """The dataset the part reads by default (`defaulted_from`), the last year it
-    publishes, and the dataset that answers in its place (`shown`)."""
     if not fact.shown or not fact.defaulted_from or fact.last_year is None:
         raise ValueError("dataset_defaulted needs both datasets and the default's last year")
     publishes = "publishes" if len(fact.defaulted_from) == 1 else "publish"
@@ -946,7 +823,6 @@ def _scope_limited(fact: DepartureFact, _family: FlowFamily | None, _shows_data:
 
 
 def _asked(fact: DepartureFact) -> str:
-    """What the request named, as it worded it."""
     if fact.asked is None:
         raise ValueError(f"{fact.code} needs what the request asked")
     return fact.asked.strip()
@@ -977,4 +853,3 @@ _TEXT_BY_CODE: Final[Mapping[DepartureCode, _TextWriter]] = MappingProxyType(
         "scope_limited": _scope_limited,
     }
 )
-"""The text writer of each departure code."""

@@ -1,9 +1,5 @@
-"""The departures an answer states from what its question gave it.
-
-The parts are answered over `test_whole_total_bind_e2e`'s DAC2a, CRS and DAC1 ODA through
-the parsed door: Ethiopia's receipts from France, the official and the private donors'
-totals, France's to every recipient, and Korea's ODA as a donor and, until 1999, as a
-recipient.
+"""The departures an answer states from what its question gave it, over
+`test_whole_total_bind_e2e`'s ODA.
 """
 
 from __future__ import annotations
@@ -34,12 +30,10 @@ _KOREA_MEMBERS = (*world.DAC2A_PAIR, *world.DAC1_ODA)
 
 
 def _departures(part: Part) -> list[tuple[str, str | None]]:
-    """The code and the question's words of each departure `part` states."""
     return [(d.code, d.asked) for d in getattr(part, "departures", ())]
 
 
 def _ask(*parts: dict[str, Any], members: tuple[str, ...] | None = None) -> list[Part]:
-    """The parts the parsed door answers for `parts`, in the world's part form."""
     request = ResolveRequest(
         input=ParsedInput(parts=[part for spec in parts for part in world.parsed(spec).input.parts])
     )
@@ -145,8 +139,6 @@ def test_an_answer_states_its_departures_from_the_question(
     departures: list[tuple[str, str | None]],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The donors read whole where the question named none, a place it named without a
-    direction, under each rule, and a whole population the dataset publishes no total of."""
     coverage(monkeypatch)
 
     (part,) = _ask(question, members=members)
@@ -155,10 +147,6 @@ def test_an_answer_states_its_departures_from_the_question(
 
 
 def test_each_part_states_its_own_departures(monkeypatch: pytest.MonkeyPatch):
-    """ "ODA to Ethiopia" and "ODA from France to Ethiopia", Ethiopia named without a
-    direction in the second, in 2021: the donors read whole with no donor named, which on
-    ODA are the official donors, and Ethiopia read as the recipient because the part names
-    the provider."""
     world.coverage(monkeypatch)
     parts = _ask(_oda(world.TO_ETHIOPIA), _oda(_UNDIRECTED_ETHIOPIA, world.FROM_FRANCE))
 
@@ -178,9 +166,7 @@ def test_each_part_states_its_own_departures(monkeypatch: pytest.MonkeyPatch):
 def test_a_part_cites_the_dataset_it_reads_for_the_direction_it_infers(
     year: str, provider: str | None, monkeypatch: pytest.MonkeyPatch
 ):
-    """ "ODA in Korea" answered from DAC2a alone reads Korea as a provider: in 1995 because
-    DAC2a lists Korea among its providers, which its departure cites, and in 2005 because
-    only the provider side holds data."""
+    """In 1995 DAC2a lists Korea among its providers; in 2005 only the provider side holds data."""
     world.korea_coverage(monkeypatch)
 
     (part,) = _ask(_oda(_KOREA, time=year), members=world.DAC2A_PAIR)
@@ -192,8 +178,6 @@ def test_a_part_cites_the_dataset_it_reads_for_the_direction_it_infers(
 
 
 def _ethiopia_and_germany(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The world's coverage of Ethiopia's receipts, with DAC2a's series to Germany from
-    France and the official donors' total."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     years = [2019, 2020, 2021]
     patch_coverage(
@@ -231,8 +215,6 @@ _GERMANY = {"text": "Germany"}
 def test_a_folded_part_warns_that_it_folded(
     parts: tuple[dict[str, Any], ...], monkeypatch: pytest.MonkeyPatch
 ):
-    """Two parts naming Ethiopia and Germany without a direction merge into one answer,
-    and the second folds into it, stating no direction of its own."""
     _ethiopia_and_germany(monkeypatch)
 
     first, folded = _ask(*parts)

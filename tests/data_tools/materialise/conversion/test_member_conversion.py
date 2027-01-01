@@ -1,5 +1,3 @@
-"""Tests member conversion planning and application with graph and SDMX fixtures."""
-
 from __future__ import annotations
 
 import pyarrow as pa
@@ -77,10 +75,7 @@ def _rate_row(*, stat_var: str, entity: str, year: str, value: str, facet_id: st
 
 
 def _multi_sdmx(bodies_by_stat_var: dict[str, str]) -> tuple[SdmxClient, RateTableServer]:
-    """One client serving each table StatVar's own rows over `/availability`
-    and `/data`, so a constant-prices conversion's two loads stay apart the
-    way the two real StatVars would.
-    """
+    """Keeps a constant-prices conversion's two loads apart, as the two real StatVars would."""
     server = RateTableServer(bodies_by_stat_var)
     return server.client(), server
 
@@ -167,8 +162,6 @@ def _member_rows(records) -> pa.Table:
 
 
 def _convert(plan: MemberConversionPlan | None, rows: pa.Table):
-    """`rows` converted as a read converts them: `omit_unmapped_rows` over every row, then
-    `apply_member_conversion` into the currencies it resolved."""
     kept, currencies = omit_unmapped_rows(plan, rows, served=rows)
     return apply_member_conversion(plan, kept, declared_roles=_ROLES, currencies=currencies)
 
@@ -235,7 +228,7 @@ def test_native_usd_current_converts_nothing_and_writes_struct_cells():
 
 
 def test_native_satisfaction_plans_and_applies_with_no_recipe_declared():
-    # Native satisfaction skips recipe resolution and succeeds under a provenance without a recipe.
+    # Native satisfaction skips recipe resolution, so a provenance without a recipe succeeds.
     unit_request = UnitRequest(currency="USD", prices="current")
     selections = _selections(
         native_unit="CurrencyUSD", provenance="provenance/Orphan", request=unit_request
@@ -262,7 +255,6 @@ def test_native_satisfaction_plans_and_applies_with_no_recipe_declared():
 
 
 def test_native_satisfaction_plans_with_no_measurement_qualifier_arc():
-    # A native request needs no arithmetic or qualifier arc.
     unit_request = UnitRequest(currency="USD", prices="current")
     selections = _selections(native_unit="CurrencyUSD", request=unit_request)
     arcs = _base_arcs(measurementQualifier=())
@@ -353,7 +345,6 @@ def test_eur_from_native_usd_loads_one_rate_table_and_converts():
 
 
 def test_a_us_dollar_native_unit_satisfies_a_usd_request_as_currency_usd():
-    """`USDollar` resolves through its pinned ISO code to `CurrencyUSD`: no conversion runs."""
     unit_request = UnitRequest(currency="USD", prices="current")
     selections = _selections(native_unit="USDollar", request=unit_request)
     sdmx, server = _multi_sdmx({})
@@ -542,7 +533,7 @@ def test_a_uniform_and_a_role_shaped_plan_share_one_cached_table():
 
 
 def test_current_price_conversion_needs_no_deflator_role_match():
-    # Current-price conversion needs no deflator role. `financingRecipient` is outside the DAC set.
+    # `financingRecipient` is outside the DAC set.
     unit_request = UnitRequest(currency="EUR", prices="current")
     selections = _selections(native_unit="CurrencyUSD", request=unit_request)
     sdmx, server = _multi_sdmx(
@@ -571,7 +562,6 @@ def test_current_price_conversion_needs_no_deflator_role_match():
 
 
 def test_constant_price_conversion_refuses_when_no_deflator_role_matches():
-    # Constant prices require a declared deflator role.
     unit_request = UnitRequest(currency="EUR", prices="constant", base_year=2015)
     selections = _selections(native_unit="CurrencyUSD", request=unit_request)
     with pytest.raises(RecipeNotDeclaredError) as exc_info:
@@ -586,7 +576,7 @@ def test_constant_price_conversion_refuses_when_no_deflator_role_matches():
 
 
 def test_eur_native_converts_to_gbp_current_without_refusal():
-    # The loader adds the USD anchor for non-USD native and target currencies.
+    # The loader adds the USD anchor for non-USD currencies.
     unit_request = UnitRequest(currency="GBP", prices="current")
     selections = _selections(native_unit="CurrencyEUR", request=unit_request)
     sdmx, server = _multi_sdmx(
@@ -620,7 +610,6 @@ def test_eur_native_converts_to_gbp_current_without_refusal():
 
 
 def test_role_shaped_destination_currency_resolves_served_entities_only():
-    # Role-shaped currency uses a spec role key such as `destination`.
     unit_request = UnitRequest(currency="destination", prices="current")
     selections = _selections(native_unit="CurrencyUSD", request=unit_request)
     sdmx, server = _multi_sdmx(
@@ -692,7 +681,7 @@ def test_role_shaped_constant_prices_uses_the_recipe_fallback_for_a_missing_defl
     assert plan is not None
     assert server.requests == []  # role-shaped tables load lazily, inside apply
 
-    # The member row for ZAF has no deflator; conversion uses the recipe fallback.
+    # ZAF has no deflator, so the recipe fallback applies.
     rows = _member_rows(
         [
             _row(provider="country/FRA", recipient="country/KEN", year="2020", value="100"),
@@ -777,7 +766,6 @@ def test_role_shaped_target_keeps_struct_type_on_a_zero_row_table():
 
 
 def test_role_shaped_eur_native_converts_to_a_destination_currency_without_refusal():
-    # The exchange-rate load includes the USD anchor for EUR-to-KES conversion.
     unit_request = UnitRequest(currency="destination", prices="current")
     selections = _selections(native_unit="CurrencyEUR", request=unit_request)
     arcs = _with_entity_currency("country/KEN", "CurrencyKES")
@@ -814,8 +802,6 @@ def test_role_shaped_eur_native_converts_to_a_destination_currency_without_refus
 
 
 def test_withdrawn_native_currency_refuses_rate_missing_at_conversion():
-    """A withdrawn currency is still a `CurrencyUnit`. The rate table has no
-    row for it, so conversion refuses naming the currency-year."""
     unit_request = UnitRequest(currency="EUR", prices="current")
     selections = _selections(native_unit="CurrencyFRF", request=unit_request)
     sdmx, _ = _multi_sdmx(
@@ -860,9 +846,9 @@ def test_withdrawn_native_currency_refuses_rate_missing_at_conversion():
 def test_role_shaped_target_omits_the_rows_of_unmapped_served_entities(
     recipients: list[str], served: list[str], omitted: tuple[str, ...]
 ):
-    """Regional recipients have no national currency: their rows are dropped before
-    conversion and the record names them in dcid order. Kenya's row converts. Whether a
-    request left with no row refuses is the read's decision, not this one's."""
+    """Regional recipients have no national currency. Refusing a request left with no row is the
+    read's decision.
+    """
     unit_request = UnitRequest(currency="destination", prices="current")
     sdmx, _server = _multi_sdmx(
         {
@@ -949,7 +935,6 @@ def test_non_currency_native_or_target_unit_refuses(native_unit: str, target: st
 
 
 def test_role_shaped_undeclared_axis_refuses_at_plan_time_before_any_fetch():
-    # The shape declares only `observationAbout`; `origin` is unsupported.
     unit_request = UnitRequest(currency="origin", prices="current")
     selections = _selections(native_unit="CurrencyUSD", request=unit_request)
     sdmx, server = _multi_sdmx({})
@@ -966,8 +951,8 @@ def test_role_shaped_undeclared_axis_refuses_at_plan_time_before_any_fetch():
 
 
 def test_role_shaped_constant_price_undeclared_deflator_role_refuses_on_both_decision_paths():
-    # `financingRecipient` is declared, so axis resolution succeeds. The DAC recipe requires
-    # `financingProvider` or `observationAbout` for deflation, so both paths refuse before fetching.
+    # The DAC recipe deflates by `financingProvider` or `observationAbout`, so both paths refuse
+    # before fetching.
     unit_request = UnitRequest(currency="destination", prices="constant", base_year=2020)
     graph = _graph()
 
@@ -1020,7 +1005,6 @@ def test_role_shaped_constant_price_undeclared_deflator_role_refuses_on_both_dec
 
 
 def test_role_shaped_constant_price_undeclared_deflator_role_wins_over_an_unmapped_served_currency():
-    # Deflator-role validation precedes currency mapping during conversion.
     unit_request = UnitRequest(currency="destination", prices="constant", base_year=2020)
     selections = _selections(native_unit="CurrencyUSD", request=unit_request)
     sdmx, server = _multi_sdmx({})
@@ -1082,9 +1066,6 @@ def test_apply_refuses_when_declared_roles_disagrees_with_the_plans_own():
     ],
 )
 def test_the_coverage_check_refuses_as_the_conversion_of_the_same_rows(unit_request, years):
-    """`require_decision_coverage` over the rows' entities and years, under the member's
-    `coverage_decision`, raises the refusal `apply_member_conversion` raises converting those
-    rows: the same lookup, before a read."""
     tables = {
         _EXCHANGE_VAR: RATE_CSV_HEADER
         + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year="2020", value="1.0")
@@ -1142,9 +1123,7 @@ _FALLBACK_PROVIDERS = tuple(f"country/P{index:02d}" for index in range(12))
 
 
 def _many_series_plan(unit_request: UnitRequest) -> MemberConversionPlan:
-    """A DAC plan whose tables project France's deflator in every year, and the DAC total's
-    deflator and the euro and shilling rates in 2022, and hold no deflator for
-    `_FALLBACK_PROVIDERS`."""
+    """No deflator for `_FALLBACK_PROVIDERS`."""
     rates = {"CurrencyUSD": 1.0, "CurrencyEUR": 0.9, "CurrencyKES": 112.0, "CurrencyUGX": 3700.0}
     sdmx, _server = _multi_sdmx(
         recipe_table_bodies(
@@ -1176,10 +1155,9 @@ def _many_series_plan(unit_request: UnitRequest) -> MemberConversionPlan:
 
 
 def _many_series_rows() -> pa.Table:
-    """France to Kenya in every year under facet f2, with one contested 2010 row under f1;
-    Germany to Uganda once; France to the region `southOfSahara`, which no single currency
-    names, once; each fallback provider to Kenya in 2016 and 2017, the first also in 2022.
-    Facet f1 holds more of the member's rows and f2 more of France's series."""
+    """Facet f1 has more of the member's rows and f2 more of France's series. `southOfSahara` has no
+    single currency.
+    """
     rows = [{**_row(year=str(year), value="100"), "facetId": "f2"} for year in _SERIES_YEARS]
     rows.append({**_row(year="2010", value="999"), "facetId": "f1"})
     rows.append({**_row(provider="country/DEU", recipient="country/UGA", year="2016", value="7")})
@@ -1208,12 +1186,7 @@ def _by_series_and_period(table: pa.Table) -> pa.Table:
     ids=repr,
 )
 def test_a_mint_converts_a_member_as_each_series_converts_alone(unit_request: UnitRequest):
-    """`convert_by_series` returns the rows, member record and per-series records that
-    converting each series on its own gives, `apply_member_conversion` over each
-    `split_by_roles` part: facets rank within a series, and fallback and projected markers,
-    their counts, sorted capped examples and zeros stay with their own series. A
-    role-shaped target names the region it omitted on the member's and every series'
-    record."""
+    """Facets rank within a series, and fallback and projected markers stay with their series."""
     plan = _many_series_plan(unit_request)
     rows, currencies = omit_unmapped_rows(plan, _many_series_rows(), served=_many_series_rows())
 
@@ -1254,8 +1227,6 @@ def test_a_mint_converts_a_member_as_each_series_converts_alone(unit_request: Un
 
 
 def test_a_mint_converts_a_many_series_member_in_one_call(monkeypatch: pytest.MonkeyPatch):
-    """A member of 200 single-row series is collapsed and converted in one pass over its
-    rows, where splitting it applies the conversion once per series."""
     calls: list[int] = []
     conversions: list[int] = []
     collapse = member_conversion.collapse_duplicate_identity_facets_table

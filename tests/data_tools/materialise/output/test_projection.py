@@ -1,5 +1,3 @@
-"""Tests the long-output layout `dfo_data_tools.materialise.output.projection` puts on a reshaped table."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -78,7 +76,7 @@ def _parties(kinds: Mapping[str, PartyKind]) -> dict[str, PartyRow]:
 
 _PARTY_KINDS = _parties({"country/USA": "party", "country/KEN": "party"})
 
-# Reshape's own order: frame columns, then decoded axes, then enrichments.
+# Reshape's order: frame columns, then decoded axes, then enrichments.
 _SOURCE = Table(
     columns=(
         "stat_var",
@@ -257,8 +255,7 @@ def test_two_codes_sharing_a_label_keep_their_own_code_cells():
 
 
 def test_a_label_cell_reads_the_code_one_code_holds_and_a_shared_label_counts_a_miss():
-    """A version summed when decoded cells held labels: a label one code of the axis holds
-    gives that code, and one two codes share gives none, counted unavailable."""
+    """A label shared by two codes gives none and counts as unavailable."""
     shared = {
         **_AXIS_LABELS,
         "crsTypeOfFinance": {
@@ -294,7 +291,7 @@ def test_a_value_without_a_name_or_kind_leaves_its_cell_empty_and_counts_a_miss(
         for row in (_row(projected.table, i) for i in (0, 1))
     ] == [(None, None), (None, None)]
     assert _row(projected.table, 0)["financingProvider_kind"] == "total"
-    # `m1` has no name either, and an unnamed method is not a miss.
+    # An unnamed method is not a miss.
     assert projected.unavailable == {
         "financingRecipient_label": 2,
         "financingRecipient_kind": 2,
@@ -302,8 +299,8 @@ def test_a_value_without_a_name_or_kind_leaves_its_cell_empty_and_counts_a_miss(
 
 
 def test_a_party_role_gets_one_kind_column_in_words_and_a_subject_role_none():
-    # The long layout reads the party cells itself; the render drops every party-field token
-    # before reshape, so no machine party column reaches a long table.
+    # The render drops party-field tokens before reshape, so no machine party column reaches a long
+    # table.
     source = Table(
         columns=("observationAbout", "financingRecipient", "value"),
         rows=(("country/USA", "country/KEN", 1.0),),
@@ -582,8 +579,7 @@ _RECIPIENT_COLUMNS = ("stat_var", "financingRecipient", "time_period", "provenan
 
 
 def test_one_frame_reads_an_all_recipients_total_by_dataset_and_year():
-    """DAC2A holds the total from 1984; DAC2B carries no marker, so every DAC2B row reads
-    `total`."""
+    """DAC2B has no marker, so every DAC2B row reads `total`."""
     rows = (
         ("dcid:SV_A", "DACAllRecipients", "2021", _DAC2A, 1.0),
         ("dcid:SV_A", "DACAllRecipients", "1984", _DAC2A, 2.0),

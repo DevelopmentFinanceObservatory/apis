@@ -1,15 +1,8 @@
-"""Join several parts' headings into one heading.
+"""Join several parts' headings into one.
 
-A qualifier every heading states once and alike (the counterpart, the subject place, the
-period) is stated once after the joined phrases, a possessive lead every heading shares
-opens the sentence once, and headings that differ only in their lead share one noun
-("USA's and Britain's health ODA to Ethiopia"). Headings are compared by their typed
-phrases: a role or subject by its axis, preposition, text, entity dcids and slot key, the
-period by its `Period` and when slot key. `render.tokens.heading_pieces` lays each heading
-out, so this module adds only the Oxford connectives and the closing period.
-
-Every token is returned with its owner: the index of the part it belongs to, or None for
-text the parts share. The caller stamps owners as part indices once.
+A qualifier every heading states once and alike is stated once after the joined phrases, and a
+shared possessive lead or noun once. Every token is returned with the index of the part it belongs
+to, or None for shared text. The caller stamps owners once.
 """
 
 from __future__ import annotations
@@ -31,14 +24,13 @@ from dfo_apis.search.render.tokens import (
 )
 
 type Owned = tuple[int | None, SentenceToken]
-"""A token and the index of the part it belongs to, None when the parts share it."""
 
 
 @dataclass(frozen=True, slots=True)
 class _Qualifier:
-    """A piece after the noun phrase. ``axis`` is the qualifier axis it hoists under
-    ("origin", "where", "when"), None for a how value that stays in its phrase. ``key``
-    is the typed value two parts must share to state it once."""
+    """A piece after the noun phrase. `axis` is the qualifier axis it hoists under, None for a how
+    value that stays in its phrase. Two parts state it once when `key` agrees.
+    """
 
     axis: str | None
     key: Hashable
@@ -51,9 +43,6 @@ class _Qualifier:
 
 @dataclass(frozen=True, slots=True)
 class _Split:
-    """One part's heading pieces: the possessive lead, the noun phrase up to the first
-    role, subject or period, and the pieces after it."""
-
     owner: int
     lead: HeadingPiece | None
     noun: tuple[HeadingPiece, ...]
@@ -62,15 +51,9 @@ class _Split:
 
 
 def join_headings(headings: Sequence[tuple[int, Heading]]) -> list[Owned] | None:
-    """The headings joined into one, closed by its period, or None when the join cannot
-    be written. ``headings`` pairs each heading with the index of its part.
-
-    A qualifier hoists when every heading states it once and alike (`_shared_axes`) and
-    after every value it does not share (`_trailing_axes`). It is written once after the
-    joined phrases, in the first heading's order. The rest stay in their phrase, in
-    its order, so a lone heading reads as itself. The join is refused when a period span
-    stays inside a phrase, where its comma would read as a list separator, and when two
-    phrases would state the same noun (`_joined_phrases`).
+    """The headings joined into one, or None when the join cannot be written: a period span stays
+    inside a phrase, where its comma would read as a list separator, or two phrases would state
+    the same noun.
     """
     splits = [_split(owner, heading) for owner, heading in headings]
     shared = _trailing_axes(splits, _shared_axes(splits))
@@ -138,8 +121,7 @@ def _qualifier(piece: HeadingPiece, heading: Heading) -> _Qualifier:
 
 
 def _phrase_key(phrase: RolePhrase) -> Hashable:
-    """What a role, subject or lead states: two parts state it alike only when every
-    field agrees, since equal labels can stand for other entities or relations."""
+    """Every field must agree, since equal labels can stand for other entities or relations."""
     return (
         phrase.axis,
         phrase.preposition,
@@ -154,7 +136,6 @@ def _slot_ref(slot: Slot | None) -> str | None:
 
 
 def _shared_axes(splits: list[_Split]) -> frozenset[str]:
-    """The qualifier axes every heading states once and alike."""
     shared: set[str] = set()
     for item in splits[0].tail:
         if item.axis is None:
@@ -168,9 +149,9 @@ def _shared_axes(splits: list[_Split]) -> frozenset[str]:
 
 
 def _trailing_axes(splits: list[_Split], axes: frozenset[str]) -> frozenset[str]:
-    """The `axes` every heading states after each piece outside them, so that moving such
-    a qualifier past the joined phrases keeps every phrase's order. A piece with no
-    text (an empty placeholder) has no place in the reading order."""
+    """The `axes` every heading states after each piece outside them, so moving such a qualifier
+    keeps every phrase's order.
+    """
     trailing = axes
     while True:
         narrowed = trailing
@@ -188,13 +169,6 @@ def _trailing_axes(splits: list[_Split], axes: frozenset[str]) -> frozenset[str]
 
 
 def _joined_phrases(splits: list[_Split], inline: list[list[_Qualifier]]) -> list[Owned] | None:
-    """The parts' phrases joined, a lead or noun they all share stated once, or None when
-    two phrases would state the same noun.
-
-    With two or more parts, a possessive lead every part shares opens the phrases once
-    ("Brazil's GDP and population"), and parts whose phrases differ only in their lead
-    join the leads before one shared noun ("USA's and Britain's health ODA").
-    """
     bodies = [
         [*split.noun, *(item.piece for item in items)]
         for split, items in zip(splits, inline, strict=True)
@@ -205,8 +179,7 @@ def _joined_phrases(splits: list[_Split], inline: list[list[_Qualifier]]) -> lis
     several_leads = len(splits) > 1 and all(leads)
 
     if several_leads and len(lead_keys) > 1 and all(t == body_tokens[0] for t in body_tokens):
-        # Each lead keeps its entity token and possessive suffix. The space before the
-        # shared noun is the first lead's.
+        # Each lead keeps its entity token and possessive suffix.
         possessives = [
             owned(split.owner, lead.tokens[:-1])
             for split, lead in zip(splits, leads, strict=True)
@@ -241,7 +214,6 @@ def _joined_phrases(splits: list[_Split], inline: list[list[_Qualifier]]) -> lis
 
 
 def _oxford_connectives(count: int) -> list[str]:
-    """The separators `join_labels` puts between ``count`` items."""
     if count < 2:
         return []
     sentinels = [f"\x00{i}\x00" for i in range(count)]
@@ -250,7 +222,6 @@ def _oxford_connectives(count: int) -> list[str]:
 
 
 def capitalised(owned: list[Owned]) -> list[Owned]:
-    """The tokens with the first word of the first one with text capitalised."""
     tokens = [token for _owner, token in owned]
     capitalize_first_token(tokens)
     return [(owner, token) for (owner, _old), token in zip(owned, tokens, strict=True)]

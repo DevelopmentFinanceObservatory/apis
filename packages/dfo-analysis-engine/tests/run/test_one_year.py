@@ -1,5 +1,3 @@
-"""The members a change over a sum has a figure for in one of its two years, through `evaluate`."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -25,7 +23,6 @@ type _Row = tuple[str, str, str, float]
 
 
 def _flows(*rows: _Row, kinds: dict[str, str] | None = None) -> Frame:
-    """A frame of `(donor, recipient, year, value)` rows, each party of the kind `kinds` gives."""
     kinds = kinds or {}
     return Frame.build(
         role_keys=[
@@ -98,7 +95,6 @@ def _entries(
 
 
 def _stated(entry: OneYearMembers) -> dict[tuple[str, ...], tuple[Any, ...]]:
-    """Each group's start-only and end-only members, as `(count, amount, names)`."""
     return {
         tuple(group.key.values()): tuple(
             (year.count, year.amount, [one.member for one in year.largest])
@@ -415,7 +411,7 @@ def test_the_end_is_latest_by_the_years_the_source_reports_not_those_read(
 def test_a_year_that_may_be_that_of_a_variable_not_read_is_not_stated(
     purposes: list[str], stated: bool | None
 ) -> None:
-    """The sources report 2026 for one of the two purposes, which only the caller knows."""
+    """Only the caller knows that 2026 is reported for one of the two purposes."""
     kind = f"{_DONOR}_party_kind"
     frame = Frame.build(
         role_keys=["stat_var_purpose", _DONOR, kind],
@@ -457,7 +453,7 @@ def test_a_year_that_may_be_that_of_a_variable_not_read_is_not_stated(
     ],
 )
 def test_a_one_year_amount_past_the_float_range_is_refused(rows: tuple[_Row, ...]) -> None:
-    """The totals compared are finite, since the donor of both years offsets the others."""
+    """The compared totals are finite, since another donor offsets them."""
     steady = (("dcid:USA", "dcid:KEN", "2024", -1e308), ("dcid:USA", "dcid:KEN", "2025", 1.0))
 
     with pytest.raises(AnalysisRefused) as refused:

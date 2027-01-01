@@ -1,8 +1,5 @@
-"""Platform refusal policy shared by `dfo_data_tools.platform.web.app` and `dfo_data_tools.platform.web.version`.
-
-`classify_default` maps exceptions to `ProblemSpec`. Renderers build fixed outcomes. The
-version hashes policy data and representative rendered responses. This module stays below
-`app` and `version` in the import graph.
+"""Platform refusal policy. The platform version hashes it, so this module stays below `app` and
+`version` in the import graph.
 """
 
 from __future__ import annotations
@@ -22,13 +19,11 @@ if TYPE_CHECKING:
     from fastapi.responses import JSONResponse
 
 
-# Routing-generated 404s and 405s have dedicated codes.
 STATUS_CODE_MAP: dict[int, str] = {
     404: "not_found",
     405: "method_not_allowed",
 }
 
-# Unmapped 4xx statuses use the client fallback. All others use the server fallback.
 CLIENT_ERROR_FALLBACK_CODE = "request_invalid"
 SERVER_ERROR_FALLBACK_CODE = "internal_error"
 CLIENT_ERROR_STATUS_LOW = 400
@@ -36,11 +31,6 @@ CLIENT_SERVER_BOUNDARY = 500
 
 
 def code_for_status(status: int) -> str:
-    """The refusal code for a hand-raised or routing-generated
-    StarletteHTTPException at `status`: `STATUS_CODE_MAP`'s entry when
-    one exists, else the client/server fallback split at
-    `CLIENT_SERVER_BOUNDARY`.
-    """
     if status in STATUS_CODE_MAP:
         return STATUS_CODE_MAP[status]
     if CLIENT_ERROR_STATUS_LOW <= status < CLIENT_SERVER_BOUNDARY:
@@ -50,8 +40,6 @@ def code_for_status(status: int) -> str:
 
 @dataclass(frozen=True)
 class RefusalDefault:
-    """Fixed status, code, and retryability for a platform-default refusal."""
-
     status: int
     code: str
     retryable: bool
@@ -60,17 +48,12 @@ class RefusalDefault:
 TIMEOUT_DEFAULT = RefusalDefault(status=504, code="timeout", retryable=True)
 UNHANDLED_DEFAULT = RefusalDefault(status=500, code="internal_error", retryable=False)
 
-# HTTPException status and code come from the raise site.
-# Its retryable value is false.
 HTTP_EXCEPTION_DEFAULT_RETRYABLE = False
 
 
 @dataclass(frozen=True)
 class CodeNotFoundDefault:
-    """Fixed outcome for an unknown `GET /codes/{code}` request.
-
-    `detail_template` is formatted with the requested code when rendered. This response includes
-    `PLATFORM_CAPABILITY_VERSION`, so every field here, template included, feeds that hash."""
+    """Every field feeds `PLATFORM_CAPABILITY_VERSION`, the template included."""
 
     status: int
     code: str
@@ -87,9 +70,6 @@ CODE_NOT_FOUND_DEFAULT = CodeNotFoundDefault(
 
 
 def as_canonical_data() -> dict[str, object]:
-    """Return JSON-safe policy data for `PLATFORM_CAPABILITY_VERSION` hashing.
-
-    Integer status keys are converted to strings for JSON."""
     return {
         "status_code_map": {str(status): code for status, code in STATUS_CODE_MAP.items()},
         "client_error_fallback_code": CLIENT_ERROR_FALLBACK_CODE,
@@ -117,7 +97,6 @@ def as_canonical_data() -> dict[str, object]:
 
 
 def render_timeout_refusal() -> ProblemSpec:
-    """Return the platform's default timeout refusal."""
     return ProblemSpec(
         status=TIMEOUT_DEFAULT.status,
         code=TIMEOUT_DEFAULT.code,
@@ -126,8 +105,6 @@ def render_timeout_refusal() -> ProblemSpec:
 
 
 def render_unhandled_refusal() -> ProblemSpec:
-    """Return the catch-all refusal. `classify_default` names the line that logs the
-    exception."""
     return ProblemSpec(
         status=UNHANDLED_DEFAULT.status,
         code=UNHANDLED_DEFAULT.code,
@@ -136,7 +113,6 @@ def render_unhandled_refusal() -> ProblemSpec:
 
 
 def render_code_not_found_refusal(envelope: Envelope, *, code: str) -> JSONResponse:
-    """Render the unknown-code refusal, inserting `code` into its detail."""
     return envelope.response(
         status=CODE_NOT_FOUND_DEFAULT.status,
         code=CODE_NOT_FOUND_DEFAULT.code,
@@ -151,11 +127,9 @@ def render_http_exception_refusal(
     detail: object,
     headers: Mapping[str, str] | None,
 ) -> ProblemSpec:
-    """Map an HTTP exception to `ProblemSpec`, preserving its headers.
-
-    Only a string detail distinct from the HTTP reason phrase reaches the wire. FastAPI
-    permits structured details, but `ProblemDetails.detail` is a string, so other values
-    use the catalogue default."""
+    """Only a string detail other than the HTTP reason phrase reaches the wire, since
+    `ProblemDetails.detail` is a string.
+    """
     code = code_for_status(status)
     rendered_detail = (
         detail if isinstance(detail, str) and detail != title_for_status(status) else None
@@ -165,14 +139,11 @@ def render_http_exception_refusal(
         code=code,
         detail=rendered_detail,
         retryable=HTTP_EXCEPTION_DEFAULT_RETRYABLE,
-        # Routing supplies `Allow` for 405s. Raised exceptions may supply other headers.
         headers=headers,
     )
 
 
 def default_problem(exc: BaseException) -> ProblemSpec:
-    """The refusal for validation, timeout, and HTTP errors, and the catch-all for any other.
-    It logs nothing."""
     if isinstance(exc, RequestValidationError):
         return validation_problem(exc)
     if isinstance(exc, asyncio.TimeoutError):
@@ -185,10 +156,7 @@ def default_problem(exc: BaseException) -> ProblemSpec:
 
 
 def classify_default(exc: BaseException) -> ProblemSpec:
-    """`default_problem`, naming the line a timeout logs and the line, with its traceback, any
-    exception the catch-all takes logs (`problem.log_problem`). It logs nothing itself.
-
-    The platform answers with this when a surface classifier returns `None`."""
+    """`default_problem`, naming what to log. It logs nothing itself."""
     problem = default_problem(exc)
     if isinstance(exc, asyncio.TimeoutError):
         return problem._replace(log="Request timed out")
@@ -203,7 +171,6 @@ DEFAULT_EXCEPTION_TYPES: tuple[type[BaseException], ...] = (
     StarletteHTTPException,
 )
 
-# One exemplar per classification branch, plus one for the catch-all.
 DEFAULT_EXEMPLARS: tuple[BaseException, ...] = (
     RequestValidationError(
         errors=[

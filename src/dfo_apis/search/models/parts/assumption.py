@@ -7,19 +7,11 @@ from pydantic import Field
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.vocab import AssumptionKind
 
-# A string is bounded as the identity's is: a value dcid is an identity string (1,024 code points).
 _MAX_REF_CHARS = 1024
-# A declared default fixes one code (`DeclaredDefault.code`, `ShapeSlotDefault.value_dcid`), and
-# a name correction reads one entity.
 _MAX_REFS = 1
-# A binding ref is "how:" and a property dcid, or a role's "origin:" or "where:". The bound
-# is a dcid after the longest role-key prefix, "destination:", a cap above every ref the
-# server emits that clients validate against.
+# A dcid after the longest role-key prefix, a cap above every ref the server emits.
 _MAX_BINDING_REF_CHARS = len("destination:") + _MAX_REF_CHARS
-# The words for a declared default are one code's full label. The longest label in the
-# packaged index runs 126 characters, within the bound of a variable text
-# (`request.PARSED_MAX_VARIABLE_TEXT_CHARS`). A name correction past it is not stated
-# (`render.assumptions`).
+# Above the longest code label in the packaged index.
 MAX_ASSUMPTION_TEXT_CHARS = 200
 
 

@@ -1,9 +1,3 @@
-"""A materialisation reads a pinned identity under its pinned provenances
-(`adapter.pinned_provenance_scope`), and `serve.prewrite_definition` runs its facet probe in that
-scope. Admission keeps every admitted provenance at every place (#1271), so a base pin serves at
-a place where a DFO table also holds data, and inside the scope DFO's facet leads when it is at
-least as broad as the best base facet."""
-
 from __future__ import annotations
 
 import json
@@ -51,8 +45,7 @@ _VARIABLE = "Amount_Debt_Service"
 
 
 def _three_facets(request: httpx.Request) -> httpx.Response:
-    """Every observation read finds one facet under each of CRS (DFO), WDI and IMF (base) at
-    every named entity. A node read finds no arcs."""
+    """Every observation read finds one facet under each of CRS (DFO), WDI and IMF (base)."""
     payload = json.loads(request.content)
     if request.url.path.endswith("/v2/node"):
         return httpx.Response(200, json={"data": {node: {"arcs": {}} for node in payload["nodes"]}})
@@ -80,10 +73,9 @@ def _sdmx_never_read() -> SdmxClient:
     [
         pytest.param(None, [_CRS, _WDI, _IMF], _CRS, id="unpinned"),
         pytest.param({"state": "value", "ref": _WDI}, [_WDI], _WDI, id="base-value"),
-        # Equal breadth, count and dates: the provenance id breaks the tie.
         pytest.param({"state": "set", "refs": [_WDI, _IMF]}, [_WDI, _IMF], _IMF, id="base-set"),
-        # A pin holding the DFO table keeps every pinned provenance, and DFO's facet, as broad
-        # as WDI's at the one place, leads inside the pin.
+        # A pin that includes the DFO table keeps every pinned provenance, and DFO's facet, as broad
+        # as WDI's, leads inside the pin.
         pytest.param({"state": "set", "refs": [_CRS, _WDI]}, [_CRS, _WDI], _CRS, id="dfo-in-set"),
     ],
 )
@@ -135,8 +127,7 @@ def test_the_materialisation_probe_reads_under_the_pinned_provenances(
     [
         pytest.param({"state": "value", "ref": LEDGER}, {NORTH, SOUTH}, id="dataset"),
         pytest.param({"state": "set", "refs": [SOLO]}, {SOLO_MEMBER}, id="one-member-dataset"),
-        # A member pin scopes to that member alone, as Search scopes it
-        # (`source_scope.read_provenances`).
+        # A member pin scopes to that member alone, as Search scopes it.
         pytest.param({"state": "value", "ref": NORTH}, {NORTH}, id="member"),
         pytest.param({"state": "set", "refs": [NORTH, SOUTH]}, {NORTH, SOUTH}, id="members"),
         pytest.param({"state": "value", "ref": PLAIN}, {PLAIN}, id="plain"),

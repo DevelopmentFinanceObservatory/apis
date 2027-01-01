@@ -1,15 +1,5 @@
-"""The upstreams of the local stack, answered from `fixtures/readings.json`.
-
-The Datasets surface reads a graph, an SDMX endpoint and a coverage index. The local stack
-reaches none of the live ones, so `local_app.py` hands the surface these doubles, built from
-one fixture: they serve each reading's StatVar arcs, labels, facets and points. The mint and
-observations doors then read the fixture as they would read the live graph. `seed.py` mints
-each reading through the running server.
-
-The Presentation surface builds its own graph client from `DATASETS_GRAPH_BASE_URL`, which
-`local.env` points at the server's own `/local-stack/graph` route. `node_reply` answers that
-client's `/v2/node` reads from the same fixture: each node's out-arcs, a labelled node's
-`name`, and no in-arcs.
+"""Test doubles for the local stack's graph, SDMX and coverage upstreams, built from
+`fixtures/readings.json`.
 """
 
 from __future__ import annotations
@@ -67,10 +57,7 @@ class Series:
 
 @dataclass(frozen=True)
 class Reading:
-    """A reading: its StatVars and each of their series. A reading of one StatVar names it once
-    as `stat_var` and mints as a `statvar_set` with its `scope`. A reading of several names
-    each series' StatVar and the Spec identity (`identity`) whose members they are, and mints
-    as that Spec."""
+    """A reading of one StatVar mints as a `statvar_set`, and of several as the Spec `identity`."""
 
     name: str
     stat_vars: tuple[str, ...]
@@ -86,7 +73,6 @@ class StatVar:
     roles: RoleNames | None
 
     def role_columns(self) -> tuple[str, ...]:
-        """The SDMX entity columns of this StatVar's rows, sorted by role name."""
         if self.roles is None:
             return (PLACE_ROLE,)
         return tuple(sorted((self.roles.donor or "", self.roles.recipient or "")))
@@ -141,13 +127,10 @@ def load_fixture(path: Path = READINGS) -> Fixture:
 
 
 def series_key(stat_var: str, refs: Sequence[str]) -> tuple[str, ...]:
-    """A series of an observations answer or of the fixture: its StatVar and its sorted
-    entity refs."""
     return (stat_var, *sorted(refs))
 
 
 def _anchor(stat_var: StatVar, series: Series) -> str:
-    """The entity a graph facet read keys the series under: its place, or its recipient."""
     if stat_var.roles is None:
         return series.entities[PLACE_ROLE]
     assert stat_var.roles.recipient is not None
@@ -155,8 +138,6 @@ def _anchor(stat_var: StatVar, series: Series) -> str:
 
 
 def graph_reader(fixture: Fixture) -> FakeMintGraphReader:
-    """The graph the mint reads: each StatVar's arcs and label, each place as a `Country`
-    node, and each series' facet under its StatVar and anchor entity."""
     arcs: dict[str, Mapping[str, tuple[str, ...]]] = {
         dcid: stat_var.arcs for dcid, stat_var in fixture.stat_vars.items()
     }
@@ -179,8 +160,6 @@ def graph_reader(fixture: Fixture) -> FakeMintGraphReader:
 
 
 def graph_nodes(fixture: Fixture) -> dict[str, dict[str, tuple[str, ...]]]:
-    """Every node the fixture names, by dcid, with its out-arcs: a StatVar's arcs, each place
-    as a `Country` node, and a `name` for each labelled node."""
     nodes: dict[str, dict[str, tuple[str, ...]]] = {
         dcid: dict(stat_var.arcs) for dcid, stat_var in fixture.stat_vars.items()
     }
@@ -192,9 +171,7 @@ def graph_nodes(fixture: Fixture) -> dict[str, dict[str, tuple[str, ...]]]:
 
 
 def node_reply(nodes: Mapping[str, Mapping[str, tuple[str, ...]]], payload: Mapping) -> dict:
-    """The `/v2/node` reply to `payload`: for an out-arc read (`->p`, `->[p,q]` or `->*`) each
-    node's arcs among those named, `{}` for a node holding none, and for an in-arc read (`<-p`)
-    no subjects, since the local stack reads none. One page holds every node."""
+    """In-arc reads answer no subjects, and one page contains every node."""
     spec = cast(str, payload["property"])
     requested = cast("list[str]", payload["nodes"])
     if spec.startswith("<-"):
@@ -216,8 +193,6 @@ def node_reply(nodes: Mapping[str, Mapping[str, tuple[str, ...]]], payload: Mapp
 
 
 def _all_series(fixture: Fixture) -> dict[tuple[str, tuple[tuple[str, str], ...]], Series]:
-    """Every series once, keyed by StatVar and sorted role bindings; two readings may share
-    one."""
     held: dict[tuple[str, tuple[tuple[str, str], ...]], Series] = {}
     for reading in fixture.readings:
         for series in reading.series:
@@ -226,8 +201,6 @@ def _all_series(fixture: Fixture) -> dict[tuple[str, tuple[tuple[str, str], ...]
 
 
 def sdmx_rows(fixture: Fixture, params: Mapping[str, str]) -> str:
-    """The SDMX CSV body a data read with `params` filters receives: one StatVar's rows, the
-    filters on its role columns and facet id applied."""
     stat_var_filter = params.get("c[variableMeasured]")
     if stat_var_filter is None:
         raise ValueError(f"local-stack SDMX double: a data read without a StatVar filter: {params}")
@@ -290,8 +263,6 @@ def sdmx_client(fixture: Fixture) -> SdmxClient:
 
 
 def coverage(fixture: Fixture) -> FakeCoverageService:
-    """Pair coverage for each role-bearing StatVar's series, which the mint reads to bind
-    donor and recipient; place-keyed StatVars need none."""
     rows = []
     metadata: dict[str, FacetMetadata] = {}
     role_names: dict[str, RoleNames] = {}

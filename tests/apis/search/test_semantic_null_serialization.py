@@ -1,9 +1,3 @@
-"""Serialization tests distinguish meaningful nulls from absent optional fields.
-
-Unconfirmed option coverage is omitted when unrequested; assertions inspect the serialized
-payloads.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -26,7 +20,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_entity_options_coverage_omitted_on_buffered_when_never_probed():
-    """Direct serialization covers omission because the fixture has no unconfirmed donor option."""
+    """The fixture has no unconfirmed donor option, so serialisation is tested directly."""
     eo = EntityOptions(
         entity_ref="country/FRA",
         role="origin",

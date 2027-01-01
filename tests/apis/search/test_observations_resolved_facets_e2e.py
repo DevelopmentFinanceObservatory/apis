@@ -1,5 +1,3 @@
-"""End-to-end tests for resolved.facets in buffered, SSE, and resubmit responses."""
-
 from __future__ import annotations
 
 import pytest
@@ -29,11 +27,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-# ---------------------------------------------------------------------------
-# Preview-enabled definite responses publish resolved facets on every transport.
-# ---------------------------------------------------------------------------
 
 
 _PERSON_ETH_OBS: dict = {
@@ -69,12 +62,10 @@ _PERSON_ETH_OBS: dict = {
 
 
 def _person_eth_materialise_double():
-    """Builds materialise facets from graph summaries without point rows."""
     return materialise_double_from_obs(_PERSON_ETH_OBS)
 
 
 def test_preview_enabled_buffered_definite_populates_resolved_facets_with_fallback_basis():
-    """A describe with no facet bound aggregates fallback facets from its series data."""
     materialise_graph, materialise_sdmx = _person_eth_materialise_double()
     result = run_pinned(
         resolve_async(

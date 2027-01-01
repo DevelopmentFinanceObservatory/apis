@@ -1,5 +1,3 @@
-"""`scripts/migrate_corpus_tags.py`: text edits of every tags style, idempotent."""
-
 from __future__ import annotations
 
 from pathlib import Path

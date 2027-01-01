@@ -1,5 +1,3 @@
-"""Shared fixtures and builders for `materialise_group` tests."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -21,9 +19,7 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.search.support._fake_coverage import build_coverage_index
 
 ENTITY = "country/XYZ"
-# A second entity, distinct from `_ENTITY`, for a test that needs two
-# members to land in separate `_ShapeChunk`s (`facets.entity_filter_key`
-# differs) rather than sharing one combined SDMX request.
+# A second entity, so two members land in separate requests.
 OTHER_ENTITY = "country/OTHER"
 ROLE = "recipient"
 _ALL_WINDOW = RequestedWindow(kind="all")
@@ -70,7 +66,6 @@ def csv_row(
 
 
 def _data_rows(body: str) -> str:
-    """Remove the shared CSV header before combining member rows."""
     return body.removeprefix(CSV_HEADER)
 
 
@@ -79,11 +74,7 @@ def sdmx_client_for(
     *,
     probe_bodies_by_bare_stat_var: dict[str, str] | None = None,
 ) -> tuple[SdmxClient, list[httpx.Request]]:
-    """Route requests by `c[variableMeasured]` and combine comma-joined members
-    under one CSV header. Role-bearing requests also issue `LATEST` facet
-    probes. `probe_bodies_by_bare_stat_var` can give those probes separate
-    responses, such as a populated probe and an empty data fetch.
-    """
+    """`probe_bodies_by_bare_stat_var` gives the `LATEST` facet probes separate responses."""
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -137,10 +128,8 @@ def coverage_for(
     unit: str = "UNIT1",
     year: int = 2015,
 ) -> CoverageIndex:
-    """Build coverage for each stat-var/facet pair and bind `entity` as the
-    recipient. Default facet metadata matches `_BOUND_FACETS`. Each facet states `P1Y`, as
-    every DFO import does, since a coverage facet stating no period is a cadence of its own
-    (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
+    """Each facet states `P1Y`, as every DFO import does, since a coverage facet stating no period
+    is a separate cadence.
     """
     role_names = {bare: RoleNames(donor="donor", recipient=ROLE) for bare, _ in entries}
     facet_metadata = {
@@ -166,8 +155,6 @@ def served_alone(
     window: RequestedWindow | None,
     breadth: dict[str, int] | None = None,
 ) -> tuple[Facet, ...]:
-    """The facets `group_served` serves `stat_var` alone holding `candidates`, its series
-    counted by `breadth` under every window, or uncounted with None."""
     probe = MemberProbe(
         candidates=tuple(candidates),
         admission=CoverageAdmission(),

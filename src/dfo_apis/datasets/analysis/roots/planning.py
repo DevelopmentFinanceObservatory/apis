@@ -1,4 +1,4 @@
-"""The plan of an analysis root from records (`RootPlanner`)."""
+"""Plans an analysis root from records, without rendering or writing."""
 
 from __future__ import annotations
 
@@ -27,9 +27,6 @@ from dfo_apis.stores.database.version_facts import ManifestFacts
 
 
 class RootPlanner:
-    """Plans each root of one source from records (`RootPlan`): the version a root reads and
-    the rendering its records name. Planning renders nothing and writes nothing."""
-
     def __init__(
         self,
         *,
@@ -42,11 +39,10 @@ class RootPlanner:
         self._recorded = recorded
 
     def resolution(self, root: DatasetRoot) -> RootPlan:
-        """What the records say of `root`: the dataset version it names, read in the rendering it
-        names (`at_version`).
+        """The plan of the dataset version `root` names.
 
         Raises:
-            QueryOptionsInvalid: As `check_options_supported` refuses its rendering.
+            QueryOptionsInvalid: Its rendering is not supported.
             RootNotStored: No such version is stored.
             SnapshotRevoked: The version is taken down under the id the root posts.
         """
@@ -65,11 +61,8 @@ class RootPlanner:
         return self.at_version(root)
 
     def at_version(self, named: DatasetRoot) -> RootPlan:
-        """The version `named` names, read in the rendering it names, from records: its
-        manifest (`load_stored`) and the rendering looked up (`read_of`, or `stated` for a
-        groupby). A version a `StatVar` sum recorded from a stored `latest` frame whose window
-        spans several years refuses in any rendering (`refuse_summed_version`). A sum over
-        a party-totals cut is read from the cut's base.
+        """The plan of a named version in the rendering it names. A sum over a party-totals cut is
+        read from the cut's base.
 
         Raises:
             RollupNotSummableError: As `refuse_summed_version`.
@@ -85,8 +78,8 @@ class RootPlanner:
         options = mint_options(named.rendering)
         plan = RootPlan(named=named, stored=stored, options=options)
         if "groupby" in options and (base := self.cut_base(spec_id, content_version)) is not None:
-            # The sum is read from the base with the cut in one rendering, the rendering that
-            # version's frame would give, so it needs no file of the cut version.
+            # One rendering of the base makes the cut and the sum, so no file of the cut version
+            # is needed.
             rendering = named.rendering.model_copy(update={"without_party_totals": True})
             return self.at_version(
                 DatasetRoot(spec_id=spec_id, content_version=base, rendering=rendering)
@@ -94,10 +87,7 @@ class RootPlanner:
         return self.stated(plan) if "groupby" in options else self.read_of(plan)
 
     def stated(self, resolution: RootPlan) -> RootPlan:
-        """`resolution`, a root stated with a groupby, with its rendering looked up (`read_of`)
-        and the version's statistical variables (`VersionFacts.contributing`), which count what it
-        summed, unless a stored rendering serves it whose `stat_vars_summed` warning counts them.
-        A version whose statistical variables only its stored frame names resolves `count`."""
+        """The plan of a root with a stated groupby."""
         spec_id, content_version = resolution.named.spec_id, resolution.named.content_version
         stated = self.read_of(resolution)
         if (
@@ -114,18 +104,12 @@ class RootPlanner:
         return replace(stated, stat_vars=tuple(stat_vars))
 
     def read_of(self, resolution: RootPlan) -> RootPlan:
-        """`resolution` with what its records serve for its options: the stored frame for the
-        bare options. Else a version a minting of them records as made from the version
-        (`RecordedRenderings.read`). Else the rendering the version links
-        (`frame_rendering.linked_rendering`). A rendering none of them serves
-        resolves `render`. Each
-        lookup answers only a rendering that lists its file.
+        """`resolution` with what its records serve for its options, else `render`. Only a rendering
+        that lists its file is served.
 
         Raises:
-            RootExpired: The rendering the version links does not list any file of it.
-            RollupNotSummableError: The root sums the statistical variables of a stored `latest` frame
-                whose window spans several years through a groupby
-                (`groupby.refuse_stored_mixed_latest_sum`).
+            RootExpired: The rendering the version links lists no file of it.
+            RollupNotSummableError: The sum is over a stored `latest` frame spanning several years.
         """
         named, stored, options = resolution.named, resolution.stored, resolution.options
         spec_id, content_version = named.spec_id, named.content_version
@@ -144,10 +128,6 @@ class RootPlanner:
         mint: MintOptions,
         stored: Manifest,
     ) -> Manifest | None:
-        """The stored rendering of `mint` the records of the version `content_version`, whose
-        manifest is `stored`, name: the version a minting of them recorded
-        (`RecordedRenderings.read`), else the version's link
-        (`frame_rendering.linked_rendering`), else `None`."""
         recorded = self._recorded.read(
             self._recorded.lookup(spec_id, content_version, mint, base=stored)
         )
@@ -161,18 +141,15 @@ class RootPlanner:
         )
 
     def cut_base(self, spec_id: str, content_version: str) -> str | None:
-        """The base version of `content_version` when a party-totals cut minted it (its record
-        has a base and `frame_summed` false), else `None`."""
+        """The base version of a version a party-totals cut minted, else `None`."""
         version = self._deps.snapshot_reader.read_version(spec_id, content_version)
         if version is None or version.base_content_version is None:
             return None
         return version.base_content_version if version.frame_summed is False else None
 
     def refuse_summed_version(self, spec_id: str, content_version: str, stored: Manifest) -> None:
-        """Refuse a root naming a version a `StatVar` sum recorded from a stored `latest` frame
-        whose window spans several years, whatever rendering the root names
-        (`recorded_rendering.refuse_summed_version`). A derived version's coverage is its
-        base's, so only a version storing such a window reads its record and links.
+        """Refuse, in any rendering, a version a `StatVar` sum recorded from a stored `latest` frame
+        spanning several years.
 
         Raises:
             RollupNotSummableError: `content_version` is such a version.
@@ -191,13 +168,9 @@ class RootPlanner:
         )
 
     def fewest_rows(self, resolution: RootPlan) -> int:
-        """The fewest rows the root `resolution`, waiting on its version's statistical variables (`count`),
-        can be read with once they are known, from records: the fewest any version records
-        that a recorded minting with a groupby made from its version, under the serving code
-        index and render format, leaving party totals out as the root does. The rows the
-        version records when no such version is recorded. A bound taken from it before the
-        column is read refuses no tree the run computes, and the root, once read, is bounded
-        again with what it reads (`verification._computed_again`)."""
+        """A lower bound, from records, on the rows of a root still waiting for its statistical
+        variables. It must never exceed what the run computes, so no tree is refused wrongly.
+        """
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
         rows = stored.coverage.rows

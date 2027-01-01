@@ -1,5 +1,3 @@
-"""A small fake graph shaped like the dev graph's schema, and a code index naming it."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -14,8 +12,9 @@ DFO = "provenance/DFOOntology"
 SCHEMA = "dc/base/Schema"
 
 CATALOGUE = FakeCatalogue()
-"""A catalogue whose provenance table lists none of the fixture's provenances, as the served
-catalogue lists none of the ontology's, so each takes its origin from its prefix."""
+"""Lists none of the fixture's provenances, as the served catalogue lists none of the ontology's, so
+each takes its origin from its prefix.
+"""
 
 # Each term: (kind, declaring provenances).
 TERMS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -42,8 +41,6 @@ TERMS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 NAMES = {"crsPurpose": "CRS purpose", "educationalAttainment": "Educational attainment"}
-"""Listing names; every other term's listing name is its own dcid."""
-
 NODES: dict[str, dict[str, tuple[str, ...]]] = {
     "FinancingEvent": {"typeOf": ("Class",), "subClassOf": ("EconomicActivity",)},
     "FinancialFlow": {"typeOf": ("Class",), "subClassOf": ("FinancingEvent",)},
@@ -112,9 +109,6 @@ TYPE_PROVENANCES: dict[str, tuple[str, ...]] = {
     "CRSPurposeCode12220": (DFO,),
     "Female": ("dc/base/Census",),
 }
-"""The provenances declaring a node's `typeOf` arcs where they differ from its term listing's,
-or from `SCHEMA` for a node that is not a term."""
-
 STAMP = IndexStamp(
     graph_endpoint="test",
     code_counts={},
@@ -161,7 +155,6 @@ def arc_subjects(
     terms: Mapping[str, tuple[str, tuple[str, ...]]] = TERMS,
     members: Sequence[ArcSubject] = CRS_MEMBERS,
 ) -> dict[tuple[str, str], Sequence[ArcSubject]]:
-    """The reverse `typeOf` subjects of the two listings and the two enumerations."""
     return {
         ("Class", "typeOf"): listing("Class", terms),
         ("Property", "typeOf"): listing("Property", terms),
@@ -174,8 +167,6 @@ def subclass_subjects(
     nodes: Mapping[str, Mapping[str, tuple[str, ...]]],
     terms: Mapping[str, tuple[str, tuple[str, ...]]] = TERMS,
 ) -> dict[tuple[str, str], list[ArcSubject]]:
-    """The reverse `subClassOf` subjects of every class `nodes` names as a parent, each declared
-    by its term listing's provenances or `SCHEMA`."""
     subjects: dict[tuple[str, str], list[ArcSubject]] = {}
     for dcid, arcs in nodes.items():
         provenances = terms[dcid][1] if dcid in terms else (SCHEMA,)
@@ -190,10 +181,9 @@ def node_targets(
     nodes: Mapping[str, Mapping[str, tuple[str, ...]]],
     terms: Mapping[str, tuple[str, tuple[str, ...]]] = TERMS,
 ) -> dict[str, dict[str, tuple[ArcTarget, ...]]]:
-    """Each node's arcs as `node_all_arc_targets_many` reads them: every `typeOf` target declared by
-    the node's `TYPE_PROVENANCES`, its term listing's provenances or `SCHEMA`, in that order,
-    and every other value with no provenance. A node holding no value is left out, as the graph
-    answers it."""
+    """Each node's arcs as `node_all_arc_targets_many` reads them: only `typeOf` targets have
+    provenances, and a node with no value is left out, as the graph answers it.
+    """
     targets: dict[str, dict[str, tuple[ArcTarget, ...]]] = {}
     for dcid, arcs in nodes.items():
         if not any(arcs.values()):
@@ -216,9 +206,6 @@ def schema_graph(
     members: Sequence[ArcSubject] = CRS_MEMBERS,
     arc_targets: Mapping[str, Mapping[str, Sequence[ArcTarget]]] = {},
 ) -> FakeGraphNodeReader:
-    """The fake graph over `nodes`, whose node reads `node_targets` answers, with `arc_targets`
-    replacing a node's read where it names the node, and whose `<-subClassOf` listings
-    `subclass_subjects` answers."""
     return FakeGraphNodeReader(
         nodes=nodes,
         arc_subjects={
@@ -248,8 +235,6 @@ _SIMPLE_TARGETS = node_targets(_SIMPLE_NODES)
 
 
 class SimpleSchemaReader(FakeGraphNodeReader):
-    """A small mixed-origin schema graph, counting the builds in `builds` by their one `Class` listing."""
-
     def __init__(self) -> None:
         super().__init__(
             nodes=_SIMPLE_NODES, arc_subjects=_SIMPLE_SUBJECTS, arc_targets=_SIMPLE_TARGETS

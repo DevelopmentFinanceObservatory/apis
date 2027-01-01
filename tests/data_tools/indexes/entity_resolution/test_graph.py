@@ -1,5 +1,3 @@
-"""Tests for fallback-ladder order, name checks, and rejected normalisations."""
-
 from __future__ import annotations
 
 import json
@@ -15,12 +13,10 @@ from tests.data_tools.indexes.entity_resolution.conftest import FakeGraphLookup
 
 
 def _normalize(text: str) -> str:
-    """Casefold and collapse whitespace while preserving punctuation."""
     return " ".join(text.split()).casefold()
 
 
 def _geo_normalize(shared_resolver):
-    """Return the composed resolver's geo-pack normaliser."""
     return shared_resolver.resolver.pack_normalizers["geo"].normalize
 
 
@@ -58,7 +54,6 @@ def test_ladder_makes_no_calls_when_there_are_no_misses():
 
 
 def test_ladder_batches_one_call_per_arc_across_every_miss():
-    """Each of four rungs gets both misses in one call. Only the bare rung reads names."""
     graph = FakeGraphLookup(
         nodes={"dcid/nl": {"name": ("Never Land",)}},
         arcs={("<-description->dcid", "Neverland"): ["dcid/nl"]},
@@ -125,7 +120,6 @@ def test_ladder_dedupes_identical_texts_across_indices_in_one_call():
 
 
 def test_ladder_admits_a_text_the_answering_node_lists_as_a_name_or_an_alternate_name():
-    """Canonical and alternate names resolve. Canonical Cty is unlisted."""
     graph = FakeGraphLookup(
         nodes={
             "geoId/canonical": {"name": ("Canonical City",)},
@@ -144,7 +138,6 @@ def test_ladder_admits_a_text_the_answering_node_lists_as_a_name_or_an_alternate
 
 
 def test_ladder_drops_a_fuzzy_description_match_the_answering_node_does_not_list():
-    """The description arc answers Nigria, but the node lists only Nigeria."""
     graph = FakeGraphLookup(
         nodes={"country/NGA": {"typeOf": ("Country",), "name": ("Nigeria",)}},
         arcs={("<-description->dcid", "Nigria"): ["country/NGA"]},
@@ -191,8 +184,7 @@ def test_ladder_folds_a_hyphen_to_a_space_when_no_node_lists_the_text_exactly():
 def test_ladder_folds_dashes_whitespace_soft_hyphens_and_apostrophes(
     shared_resolver, text, listed, listed_as, matches
 ):
-    """The first four rows are Kenyan county names as the graph lists them, and the fifth is a
-    spelling the graph does not list. A dash at either end of a text stays as written."""
+    """The first four rows are Kenyan county names as the graph lists them."""
     graph = FakeGraphLookup(
         nodes={"wikidataId/Q1": {listed_as: (listed,)}},
         arcs={("<-description->dcid", text): ["wikidataId/Q1"]},
@@ -279,8 +271,6 @@ _DASHES_AHEAD_OF_UNICODE = {"\U00010d6e"}
 
 
 def test_the_dash_set_covers_every_dash_punctuation_character_this_python_knows():
-    """`DASHES` holds the minus sign U+2212 and every category-Pd character this Python's Unicode
-    data knows, and each member is category Pd, U+2212, or a character newer than that data."""
     pd = {chr(c) for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) == "Pd"}
     assert pd | {"\u2212"} <= set(DASHES)
     strays = {
@@ -339,7 +329,6 @@ def test_ladder_reads_node_names_once_per_rung_that_answered_and_never_for_an_em
 
 
 def test_ladder_refuses_a_text_it_cannot_normalise_and_answers_the_rest(shared_resolver):
-    """The normaliser refuses ">" without raising or suppressing Nigeria's result."""
     graph = FakeGraphLookup(
         nodes={"country/NGA": {"typeOf": ("Country",), "name": ("Nigeria",)}},
         arcs={
@@ -356,7 +345,6 @@ def test_ladder_refuses_a_text_it_cannot_normalise_and_answers_the_rest(shared_r
 
 
 def test_ladder_refuses_a_listed_name_it_cannot_normalise_without_raising(shared_resolver):
-    """Nigeria resolves when the normaliser rejects another listed name."""
     graph = FakeGraphLookup(
         nodes={"country/NGA": {"typeOf": ("Country",), "name": (">", "Nigeria")}},
         arcs={("<-description->dcid", "Nigeria"): ["country/NGA"]},

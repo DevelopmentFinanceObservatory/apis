@@ -1,6 +1,3 @@
-"""`jev_split.split_questions`: a request over the budget splits into chunks that each fit
-with the state and together hold every question once, in the original order."""
-
 from __future__ import annotations
 
 import pytest

@@ -1,5 +1,3 @@
-"""Tests for interpret.recall — SV detection and entity resolution."""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,7 +34,6 @@ def run(coro):
 
 
 def _resolved_dcids(result: Recall) -> dict[str, str]:
-    """The dcid of each name recall resolved to one entity."""
     return {
         name: resolution.entity.dcid
         for name, resolution in result.resolutions.items()
@@ -46,7 +43,6 @@ def _resolved_dcids(result: Recall) -> dict[str, str]:
 
 class TestRecall:
     def test_candidates_carry_score_type_of_sentence(self):
-        """Candidates retain dcid, score, type, and sentence; legacy lists derive from them."""
         graph = FakeGraph()
         result = run(
             recall(
@@ -61,12 +57,10 @@ class TestRecall:
         for c in result.candidates:
             assert isinstance(c.dcid, str) and c.dcid
             assert isinstance(c.score, float)
-            # type_of/sentence are optional (None allowed) on this fixture entry.
         assert [c.dcid for c in result.candidates] == result.candidate_svs
         assert [c.score for c in result.candidates] == result.candidate_sv_scores
 
     def test_recall_preserves_detect_order(self):
-        """Recall preserves score order because `derive_shapes` trims the list before confirming."""
         graph = FakeGraph(
             nodes={},
             obs={},
@@ -133,7 +127,6 @@ class TestRecall:
             )
 
     def test_graph_error_propagates_two_entities(self):
-        """Plain gather must still raise loud with two entities (detect + 2 resolves)."""
         from dfo_apis.search.runtime.errors import GraphInfraError
 
         graph = FakeGraph(raise_on_call=True)
@@ -149,8 +142,6 @@ class TestRecall:
 
 
 class _CountingGraph(FakeGraph):
-    """FakeGraph wrapper that counts detect_svs calls, for call-count assertions."""
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.detect_calls: list[str] = []
@@ -161,9 +152,6 @@ class _CountingGraph(FakeGraph):
 
 
 class TestAcronymCanonicalization:
-    """GNI, U5MR, IMR, and PPG expand only for bare-variable detection; other fields stay unchanged.
-    GDP is excluded."""
-
     def test_bare_acronym_query_is_expanded(self):
         graph = _CountingGraph(
             nodes={},
@@ -176,8 +164,6 @@ class TestAcronymCanonicalization:
         assert result.candidate_svs == ["sv/GNI"]
 
     def test_acronym_within_a_longer_phrase_keeps_the_rest(self):
-        """A qualifier phrase like "GNI per capita" must keep "per capita" --
-        only the acronym token itself is replaced."""
         graph = _CountingGraph(
             nodes={},
             obs={},
@@ -255,9 +241,9 @@ class TestAcronymCanonicalization:
 
 
 class TestRelevanceFloor:
-    """The 0.30 default sits 0.27 points below the 0.5738 minimum across 57 goldens.
-
-    Topic candidates bypass the floor because they seed expansion from the recall pool."""
+    """The 0.30 default sits 0.27 points below the 0.5738 minimum across 57 goldens. Topics bypass
+    the floor because they seed expansion.
+    """
 
     @pytest.mark.parametrize(
         "floor",
@@ -267,7 +253,6 @@ class TestRelevanceFloor:
         ],
     )
     def test_floor_drops_candidates_below_it(self, search_settings, floor):
-        """The default and explicit 0.30 floor drop the same weak candidate."""
         if floor is not None:
             search_settings(recall_score_floor=floor)
         graph = FakeGraph(
@@ -298,7 +283,6 @@ class TestRelevanceFloor:
         ],
     )
     def test_topic_candidate_survives_floor(self, search_settings, types):
-        """Topic classification and the dcid fallback retain the low-score root."""
         search_settings(recall_score_floor=0.3)
         graph = FakeGraph(
             nodes={},
@@ -334,8 +318,6 @@ _IDS = "provenance/WorldBankInternationalDebtStatistics"
 
 
 def _dcid_of(provenance: str, measured_property: str) -> str:
-    """The first fixture index row of `provenance` with `measured_property`, StatVars the
-    index lists included."""
     index = get_index()
     return next(
         row.dcid
@@ -452,8 +434,6 @@ class TestStatesAWord:
     def test_a_row_joins_when_its_table_states_the_word_of_its_measured_property(
         self, provenance, measured_property, words, party_words, expected
     ):
-        """A row joins when its table states the word of the row's measured property, or
-        names a party for it on an axis the request leaves unnamed (`party_words`)."""
         dcid = _dcid_of(provenance, measured_property)
 
         assert states_a_word(dcid, words, get_index(), frozenset(party_words)) is expected
@@ -550,8 +530,6 @@ class TestPooled:
 
 
 class _FailingGraph(_CountingGraph):
-    """A counting graph whose `detect_svs` raises on one text."""
-
     def __init__(self, fails_on: str):
         super().__init__()
         self._fails_on = fails_on
@@ -597,8 +575,6 @@ class TestStatedWordSearch:
     def test_a_party_word_is_searched_without_only_where_its_axis_is_unnamed(
         self, party_words, searched
     ):
-        """Intake passes the words that name a party on an axis the request leaves unnamed
-        (`place_roles.stated_party_words`); recall searches without those alone."""
         dac2a = _dcid_of(_DAC2A, "amount")
         crs = _dcid_of(_CRS, "amount")
         text = "multilateral ODA to Kenya"

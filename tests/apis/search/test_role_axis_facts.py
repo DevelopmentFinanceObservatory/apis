@@ -1,5 +1,3 @@
-"""Test open-role facts and coverage-backed origin discovery (#664, #880)."""
-
 from __future__ import annotations
 
 import pytest
@@ -33,7 +31,6 @@ _FINANCING_ROLE_NAMES = RoleNames(donor="financingProvider", recipient="financin
 
 
 def _role_arcs() -> dict:
-    """Return the observationProperties arcs required for both declared roles."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -45,7 +42,6 @@ def _role_arcs() -> dict:
 
 
 def _financing_shape(*, sv_dcids: tuple[str, ...] = (_SV,)) -> ShapeDraft:
-    """Build a neutral-namespace shape declaring both financing roles."""
     return ShapeDraft(
         shape_id="test_role_axis_facts_shape",
         label="test flow",
@@ -59,11 +55,6 @@ def _financing_shape(*, sv_dcids: tuple[str, ...] = (_SV,)) -> ShapeDraft:
         slot_taxonomy={},
         declared_roles=("financingProvider", "financingRecipient"),
     )
-
-
-# ---------------------------------------------------------------------------
-# #664 covers a bound destination and open origin.
-# ---------------------------------------------------------------------------
 
 
 def _bound_destination_open_origin_result(monkeypatch) -> Materialised:
@@ -92,10 +83,6 @@ def _bound_destination_open_origin_result(monkeypatch) -> Materialised:
 
 
 def test_bound_destination_open_origin_derives_open_origin_dcids(monkeypatch):
-    """Two providers behind one bound recipient, no origin named: the third
-    detection arm's derivation reads both provider dcids back out of the
-    same coverage lookup that confirms the destination, at zero extra read
-    cost."""
     result = _bound_destination_open_origin_result(monkeypatch)
 
     assert result.open_origin_dcids == frozenset({"country/FRA", "country/DEU"})
@@ -119,7 +106,6 @@ def test_bound_destination_open_origin_publishes_a_role_axis_fact(monkeypatch):
 
 
 def test_bound_destination_open_origin_regression_nothing_else_changes(monkeypatch):
-    """Destination-only confirmation returns CoverageExact without scope discovery."""
     result = _bound_destination_open_origin_result(monkeypatch)
 
     assert result.discovered_scope is None
@@ -153,21 +139,12 @@ def test_bound_destination_open_origin_makes_no_extra_sdmx_call(monkeypatch):
 
     assert isinstance(result, Materialised)
     assert result.open_origin_dcids == frozenset({"country/FRA"})
-    # Confirmation and origin discovery reuse the same coverage lookup.
+    # Confirmation and origin discovery reuse one coverage lookup.
     assert sdmx.series_calls == []
     assert sdmx.availability_calls == []
 
 
-# ---------------------------------------------------------------------------
-# Both axes open
-# ---------------------------------------------------------------------------
-
-
 def test_both_axes_open_derives_the_same_fact_from_role_index_by_sv(monkeypatch):
-    """With both axes open, coverage supplies members for each role.
-
-    financingRecipient is discovered. Origin is also defaulted.
-    """
     shape = _financing_shape()
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -212,9 +189,6 @@ def test_both_axes_open_derives_the_same_fact_from_role_index_by_sv(monkeypatch)
     ]
 
 
-# Role-axis facts adapter.
-
-
 def test_role_axis_facts_none_when_empty():
     assert _role_axis_facts([], parties={}, datasets=()) is None
 
@@ -255,15 +229,11 @@ _PARTIES = {
 @pytest.mark.parametrize(
     ("members", "datasets", "count"),
     [
-        # A total beside its members is left out, as the default download leaves it out.
+        # A total beside its members is left out, as in the default download.
         ({"country/FRA", "country/DEU", "DACGroup/DAC"}, (), 2),
-        # A party the index does not list stays.
         ({"country/FRA", "TESTFIXTURE/Unlisted"}, (), 2),
-        # A total in the served dataset alone is left out there.
         ({"country/FRA", "DACGroup/EU"}, (_DAC,), 1),
-        # A party of differing kinds across the served datasets has no one kind and stays.
         ({"country/FRA", "DACGroup/EU"}, (_DAC, _CRS), 2),
-        # A side holding totals alone keeps them all.
         ({"DACGroup/DAC"}, (), 1),
     ],
 )

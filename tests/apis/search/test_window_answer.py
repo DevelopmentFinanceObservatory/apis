@@ -1,8 +1,6 @@
-"""The window answer on every route: a population holding data at the place with no point in
-the years read answers `no_observations`, and its part departs as `year_unavailable`, naming
-the years read and the span the series runs (`read_plan.window_gap`,
-`engine.departures.window_gap_fact`). Engine tests
-pin today to 2026, so an open end reads to 2026."""
+"""A population with no point in the years read answers `no_observations` and departs
+`year_unavailable`. Engine tests pin today to 2026.
+"""
 
 from __future__ import annotations
 
@@ -101,8 +99,6 @@ def _sentence(result: RegionResult) -> str:
 
 
 def _assert_window_answer(result: RegionResult, asked: str, data_years: tuple[int, int]) -> None:
-    """The answer is `no_observations` for the window, and its part's one departure is the
-    `year_unavailable` fact naming the years asked and the span the series runs."""
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
     assert result.gate is None
@@ -117,8 +113,6 @@ def _assert_window_answer(result: RegionResult, asked: str, data_years: tuple[in
 
 
 class _BindLLM:
-    """Elects shape 0 with no bindings, naming `also` as also plausible."""
-
     def __init__(self, also: list[int] | None = None) -> None:
         self.also = also
 
@@ -157,8 +151,6 @@ def _standard_answer(
     household: list[dict] | None = None,
     also: list[int] | None = None,
 ) -> RegionResult:
-    """Resolve "population of zeta" over the Count_Person shape, and the Count_Household
-    shape too when `household` is given."""
     nodes = {
         _PERSON: {
             "label": "Population",
@@ -208,9 +200,6 @@ def _standard_answer(
     ids=["since", "closed"],
 )
 def test_standard_years_inside_the_span_name_the_span(date_request: DateRequest, years: str):
-    """Recorded to 2019 and projected from 2028, the place holds no point in the years read.
-    The note names the span of the series a dateless answer serves, the recorded facet's
-    2010 to 2019, which outranks the projection."""
     projected = [_facet("fA", range(2010, 2020)), _facet("fC", range(2028, 2031), "Estimated")]
     result = _standard_answer(projected, date_request)
     _assert_window_answer(result, years, (2010, 2019))
@@ -220,9 +209,6 @@ def test_standard_years_inside_the_span_name_the_span(date_request: DateRequest,
 
 @pytest.mark.parametrize("also", [None, [1]], ids=["tie", "also_plausible"])
 def test_a_second_shape_with_no_data_leaves_the_window_answer_standing(also: list[int] | None):
-    """Two shapes recalled: Households, elected, holds 2000 to 2004 at Zeta and Population
-    holds nothing there, so no alternate survives and the elected shape answers for the
-    window."""
     result = _standard_answer(
         [], _since(2025), household=[_facet("fH", range(2000, 2005))], also=also
     )
@@ -230,10 +216,6 @@ def test_a_second_shape_with_no_data_leaves_the_window_answer_standing(also: lis
 
 
 def test_a_window_answer_showing_an_alternate_with_data_states_no_year_departure():
-    """Households, elected, holds 2000 to 2004 at Zeta and Population, nominated, holds 2025
-    and 2026: the answer shows Population as the reading riding on the refusal, which holds
-    the years asked, so the part carries no `year_unavailable` departure for the elected
-    series."""
     result = _standard_answer(
         [_facet("fP", range(2025, 2027))],
         _since(2025),
@@ -269,9 +251,6 @@ def _role_answer(
     discovered: bool,
     other_creditor: range = range(0),
 ) -> RegionResult:
-    """Resolve a creditor's flows to Aland, named or discovered, per pair or bulk, over
-    coverage rows holding each facet in `held` for its years, and a second creditor's
-    flows under `f1` in `other_creditor`."""
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
     rows = [(_FLOW, fid, _CREDITOR, _ALAND, list(years)) for fid, years in held.items()]
     if other_creditor:
@@ -310,9 +289,6 @@ def _role_answer(
 def test_role_years_inside_the_span_name_the_span(
     monkeypatch, search_settings, date_request: DateRequest, years: str, bulk, discovered
 ):
-    """A creditor's flows to Aland are recorded 2010 to 2020 and projected 2028 to 2030.
-    Named or discovered, per pair or bulk, the years read hold no point. The note names the
-    span of the series a dateless answer serves, the recorded facet's 2010 to 2020."""
     held = {"f1": range(2010, 2021), "f3": range(2028, 2031)}
     result = _role_answer(
         monkeypatch, search_settings, held, date_request, bulk=bulk, discovered=discovered
@@ -326,7 +302,7 @@ def test_role_years_inside_the_span_name_the_span(
 
 _BLAND = "country/BBB"
 _ALPHA, _BETA = "dc/base/Alphaware", "dc/base/Betaware"
-# What Aland and Bland hold from two sources, as (source, years) per place.
+# Per place, as (source, years).
 _TWO_PLACE_HOLDINGS = {
     "overlap": {
         _ALAND: [(_ALPHA, range(2010, 2021)), (_BETA, range(2015, 2025))],
@@ -343,8 +319,6 @@ _TWO_PLACE_HOLDINGS = {
 def _two_place_answer(
     monkeypatch, search_settings, holdings: str, date_request: DateRequest | None, *, route: str
 ) -> RegionResult:
-    """Aland and Bland on the standard route, or as a creditor's debtors, named or
-    discovered, each read per pair."""
     held = _TWO_PLACE_HOLDINGS[holdings]
     if route == "standard":
         graph = FakeGraph(
@@ -418,9 +392,6 @@ def _two_place_answer(
 def test_at_two_places_the_window_note_names_the_span_the_dateless_answer_states(
     monkeypatch, search_settings, route: str, holdings: str
 ):
-    """Whatever two places hold from two sources, on every route, a window past all their
-    data answers `no_observations` naming the span the same answer states with the window
-    removed: the years of the one source the variable serves across both places."""
     dateless = _two_place_answer(monkeypatch, search_settings, holdings, None, route=route)
     assert dateless.status == "definite", dateless.no_data_reason
     (stat_var,) = dateless.specs[0].resolved.members
@@ -446,9 +417,6 @@ _ASKED_PAST_THE_HORIZON = {
 def test_every_route_names_the_years_asked_not_the_coverage_horizon(
     monkeypatch, search_settings, asked: str, route: str
 ):
-    """A series running 2010 to 2030: the note names the years asked, open bounds open, on
-    every route. A role read's years are floored and capped at the coverage horizon, which
-    the note never states, and years wholly outside it still answer for the window."""
     date_request, years = _ASKED_PAST_THE_HORIZON[asked]
     if route == "standard":
         result = _standard_answer([_facet("fA", range(2010, 2031))], date_request)
@@ -509,9 +477,6 @@ def test_held_data_under_a_latest_or_dateless_read_makes_no_window_answer(
 
 
 def test_a_scope_defaulted_answer_names_the_span_its_places_run():
-    """With no place named, the scope defaults to every country. Two countries hold data to
-    2019 and 2015, so 2022 to 2024 holds no point at any of them."""
-
     def facet(years: range) -> dict:
         return {
             "facetId": "fW",
@@ -537,7 +502,6 @@ def test_a_scope_defaulted_answer_names_the_span_its_places_run():
 
 
 def _trailing(text: str) -> DateRequest:
-    """The request a span counted back from 2026 reads as (`time_bind`, `dates_to_request`)."""
     dates, _warning = parse_time_text(text, current_year=2026)
     request = dates_to_request(dates)
     assert request is not None and request.trailing is not None
@@ -545,8 +509,6 @@ def _trailing(text: str) -> DateRequest:
 
 
 def _trailing_answer(monkeypatch, search_settings, route: str, years: range, text: str):
-    """Resolve `text` over a series holding `years`, on the standard route or a named
-    creditor's flows per pair or in bulk."""
     if route == "standard":
         return _standard_answer([_facet("fA", years)], _trailing(text))
     return _role_answer(
@@ -560,7 +522,6 @@ def _trailing_answer(monkeypatch, search_settings, route: str, years: range, tex
 
 
 def _read_years(result: RegionResult) -> tuple[int | None, int | None]:
-    """The range the answer's Spec states and the years its StatVar serves."""
     window = result.specs[0].definition.identity.requested_window
     assert window.kind == "range"
     served = result.specs[0].resolved.members[0].data_date_range
@@ -581,9 +542,6 @@ def _read_years(result: RegionResult) -> tuple[int | None, int | None]:
 def test_a_trailing_span_reads_the_newest_years_the_data_holds(
     monkeypatch, search_settings, route: str, text: str, years: tuple[int, int]
 ):
-    """A series ending in 2024 answers "the last five years" with 2020 to 2024, and "the
-    past year" and "the last 12 months" with 2024: the Spec states the years read as a plain
-    range its sentence names, and the part departs nothing."""
     result = _trailing_answer(monkeypatch, search_settings, route, range(2000, 2025), text)
     assert result.status == "definite"
     assert _read_years(result) == years
@@ -597,8 +555,6 @@ def test_a_trailing_span_reads_the_newest_years_the_data_holds(
 def test_a_stale_series_answers_a_trailing_span_with_a_departure_naming_its_newest_year(
     monkeypatch, search_settings, route: str
 ):
-    """A series ending in 2022, four years before 2026, answers "the last five years" with
-    its newest five years and departs `year_unavailable`, naming 2022."""
     result = _trailing_answer(
         monkeypatch, search_settings, route, range(2000, 2023), "the last five years"
     )
@@ -616,10 +572,9 @@ def test_a_stale_series_answers_a_trailing_span_with_a_departure_naming_its_newe
 def test_a_series_that_ended_long_ago_holds_no_trailing_span(
     monkeypatch, search_settings, route: str, last: int
 ):
-    """A series whose newest year lies before 2019 holds no point in "the last five years" or
-    the three years before them, so the answer is the window answer, naming the years the
-    words cover. One ending in 2016 or 2018 lies inside the wider years the request reads to
-    confirm its members, and answers as one ending in 2010 does."""
+    """A series whose newest year lies before 2019 has no point in "the last five years" or the
+    three years before them.
+    """
     result = _trailing_answer(
         monkeypatch, search_settings, route, range(2000, last + 1), "the last five years"
     )
@@ -630,8 +585,6 @@ def test_a_series_that_ended_long_ago_holds_no_trailing_span(
 def test_the_year_cap_counts_the_years_a_trailing_span_asks_for(
     monkeypatch, search_settings, route: str
 ):
-    """Under a five-year cap, "the last five years" reads eight years before the answer
-    settles and answers its five newest."""
     monkeypatch.setattr(
         dfo_apis.search.models.terms.scope_window,
         "SETTINGS",
@@ -715,8 +668,6 @@ def test_a_trailing_span_reaching_below_the_role_read_floor_starts_at_it(
 
 
 def test_a_trailing_answer_reads_its_related_measures_over_its_settled_years(monkeypatch):
-    """The answer's related measures are read once, over the five years it settles on, and
-    never over the wider years it read before settling."""
     windows: list[object] = []
     read = related_read_module.read_related
 
@@ -792,8 +743,6 @@ def test_a_trailing_role_answer_keeps_a_member_its_unit_admission_empties():
 
 
 def test_a_trailing_span_settles_on_the_newest_year_before_a_partial_period():
-    """A CRS flow held 2000 to 2025, with CRS marking 2025 partial, settles "the last two
-    years" on 2023 to 2024, as a mint of the range holds back 2025's rows."""
     crs = "provenance/OECDCreditorReportingSystem"
     facet = dataclasses.replace(_yearly(range(2000, 2026)), provenance_id=crs)
     plan = PairPlan(
@@ -850,11 +799,6 @@ def test_a_conversion_narrowing_a_named_window_settles_its_opt_in_again(
     include: list[str] | None,
     served: bool,
 ):
-    """ "Aid 2010 to 2025 in constant prices" over a CRS flow held 2000 to 2025, with CRS
-    marking 2025 partial. Deflators from 2012 narrow the answer, and the narrowed request
-    and plan state the same opt-in, so the identity and the plan both serve 2025. Deflators
-    ending in 2024 narrow it past the partial year, and the identity carries no opt-in. A
-    resubmitted identity whose `include` leaves out `partial` keeps 2025 held back."""
     crs = "provenance/OECDCreditorReportingSystem"
     facet = dataclasses.replace(_yearly(range(2000, 2026)), provenance_id=crs)
     request = DateRequest(
@@ -941,13 +885,6 @@ def test_a_trailing_span_a_passed_over_member_shortens_says_so(
     limited_by: str | None,
     data_years: tuple[int, int] | None,
 ):
-    """Flows held 2000 to 2022 answer "the last five years" with 2018 to 2022, past a member
-    passed over in election that holds 2016 at the latest; in 2026 that newest year is
-    stale, and the year fact names the data's years. One that holds 2018 floors the range at
-    2019, so it shows four years, and the year fact says an earlier start would read another
-    series. It names no data years, which 2018 holds, unless the newest year is stale. A
-    plan whose years start in 2019 floors the range there with or without the member, so
-    the range is not the member's doing and only the stale fact departs."""
     monkeypatch.setattr(trailing_module, "current_year", lambda: now)
     flows = _two_flows(range(2000, 2023))
     assert flows.read_plan is not None
@@ -1013,17 +950,12 @@ def test_a_trailing_span_a_passed_over_member_shortens_says_so(
 def test_the_newest_year_a_passed_over_member_holds_before_the_judged_years(
     facet: Facet, newest: int | None
 ):
-    """The floor a member passed over in election sets for a span whose judged years start
-    in 2019 (`standard.newest_year_ahead`): its newest year before 2019 where its dates
-    are complete or its last year lies before 2019, else 2018, the latest such a year can
-    be, unless its first year lies after them."""
     data = {"AHEAD": ("AHEAD", [facet], None), "WINNER": ("WINNER", [], None)}
 
     assert newest_year_ahead(["AHEAD", "WINNER"], "WINNER", data, before=2019) == newest
 
 
 def _two_flows(years: range) -> Materialised:
-    """Two flows from a creditor to Aland, each held in `years`, read over 2000 to 2026."""
     roles = (("creditor", _CREDITOR), ("debtor", _ALAND))
     plan = PairPlan(
         share_latest_year=False,
@@ -1077,14 +1009,6 @@ def test_a_trailing_answer_states_the_years_its_words_cover_once(
     deflators: int | tuple[int, int] | None,
     facts: list[tuple[str, str | None]],
 ):
-    """ "The last five years" in constant dollars, in 2026, settles on the newest five years
-    the flows hold. Deflators ending before them narrow the answer again, and its one year
-    fact names 2022 to 2026, the years the words cover, as asked: for flows to 2024 and
-    deflators to 2023, and for stale flows to 2021 and deflators to 2020, whose fact the
-    conversion's replaces. Stale flows the deflators cover keep the stale fact alone. A span
-    a member passed over in election shortened to 2021 to 2024 keeps saying so beside the
-    conversion's fact, over the years the narrowed answer shows, while the deflators still
-    start in 2021; deflators from 2022 set the first year, and only their fact stands."""
     monkeypatch.setattr(trailing_module, "current_year", lambda: 2026)
     mat = dataclasses.replace(_two_flows(held), passed_over_newest_year=passed_over)
     assert mat.read_plan is not None
@@ -1130,9 +1054,6 @@ def test_a_trailing_answer_states_the_years_its_words_cover_once(
 
 
 def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypatch):
-    """ "The last five years" in constant dollars, in 2026, settles on 2020 to 2024, and
-    deflators ending in 2023 narrow it to 2020 to 2023. The answer starts its one
-    related-measures read once, over 2020 to 2023."""
     monkeypatch.setattr(trailing_module, "current_year", lambda: 2026)
     mat = _two_flows(range(2000, 2025))
     assert mat.read_plan is not None
@@ -1181,9 +1102,6 @@ def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypa
 def test_an_answer_with_fixed_years_starts_its_related_read_before_the_unit_decision(
     monkeypatch, request_text: str, order: list[str]
 ):
-    """An answer whose years no trailing span settles starts its related-measures read
-    before the bound-unit decision reads the graph, so the two run side by side. A trailing
-    answer starts it only once its years have settled (`_over_answer_years`)."""
     calls: list[str] = []
     stop = cast(RegionResult, object())
 
@@ -1212,8 +1130,6 @@ def test_an_answer_with_fixed_years_starts_its_related_read_before_the_unit_deci
 
 
 class _HeldTask:
-    """A related read's task that records whether it was cancelled."""
-
     def __init__(self) -> None:
         self.cancelled = False
 

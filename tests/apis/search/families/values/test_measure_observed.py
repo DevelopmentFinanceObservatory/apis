@@ -1,8 +1,3 @@
-"""Tests observed measure partitions for resolved members against the fixture CRS index.
-
-The FinancialFlow/amount/measuredValue/Nominal family has four populated partitions.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -49,7 +44,6 @@ def members_for(dcids: tuple[str, ...]) -> list[IndexMemberFacts]:
 
 
 def _arcs_from_real_row(dcid: str) -> dict:
-    """Build node arcs from a fixture row to compare arcs and index member facts."""
     index = get_index()
     row = next(r for r in index.statvars if r.dcid == dcid)
     arcs: dict = {
@@ -94,7 +88,6 @@ def test_observed_measure_family_finds_the_family_partition_object_and_its_sibli
         assert dict(observed.values) == dict(partition.values)
         expected_siblings = sibling_partitions(partition, partitions, axes)
         assert {s.values for s in siblings} == {s.values for s in expected_siblings}
-        # observed's own siblings never include a partition equal to itself.
         assert observed.values not in {s.values for s in siblings}
 
 
@@ -102,8 +95,6 @@ def test_disagreeing_members_publish_none_for_both():
     index = get_index()
     axes = get_measure_index().axes
     partitions = measure_family_partitions(_crs_shape(), index, axes, query_for(_crs_shape(), {}))
-    # Members drawn from two distinct partitions: they cannot share every
-    # axis value, so there is no single partition to observe.
     a, b = partitions[0], partitions[1]
     members = members_for((a.members[0], b.members[0]))
 
@@ -122,7 +113,6 @@ def test_empty_members_publish_none():
 
 
 def test_a_shape_absent_from_the_index_publishes_none_regardless_of_members():
-    """An unindexed shape has no measure family, even when its members share axis values."""
     index = get_index()
     axes = get_measure_index().axes
     partitions = measure_family_partitions(_crs_shape(), index, axes, query_for(_crs_shape(), {}))
@@ -144,7 +134,6 @@ def test_a_shape_absent_from_the_index_publishes_none_regardless_of_members():
 
 
 def test_arcs_member_facts_and_index_member_facts_observe_the_same_partition():
-    """Arcs and index facts for one StatVar must observe identical axis values."""
     index = get_index()
     axes = get_measure_index().axes
     partitions = measure_family_partitions(_crs_shape(), index, axes, query_for(_crs_shape(), {}))

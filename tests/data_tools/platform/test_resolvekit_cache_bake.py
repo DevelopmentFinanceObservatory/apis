@@ -1,5 +1,3 @@
-"""Checks Dockerfile cache paths and warm-script postconditions for ResolveKit."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -16,13 +14,8 @@ _WARM_SCRIPT = _REPO_ROOT / "scripts" / "warm_resolvekit_cache.py"
 
 
 def _warm_module():
-    """Load the warm script as a module so its helpers can be tested directly.
-
-    `scripts/` is not a package, so this goes through the file path. Importing
-    runs no work of its own: everything the script does lives under `main()`,
-    behind the `__main__` guard. That matters here, because `main()` rewrites
-    mtimes inside the installed resolvekit package, which is a side effect the
-    test suite must not have on a developer's own environment.
+    """`scripts/` is not a package, so load by path. Only the `__main__` guard runs `main()`, which
+    rewrites mtimes inside the installed resolvekit package.
     """
     spec = importlib.util.spec_from_file_location("warm_resolvekit_cache", _WARM_SCRIPT)
     assert spec is not None and spec.loader is not None
@@ -33,11 +26,7 @@ def _warm_module():
 
 _ENV_CACHE_DIR_RE = re.compile(r"RESOLVEKIT_CACHE_DIR=(\S+)")
 _WARM_RUN_RE = re.compile(r"RUN\s+\S*python\S*\s+scripts/warm_resolvekit_cache\.py")
-# The build stage's second `uv sync` -- the one that installs the project
-# itself, after `COPY . ./` -- is the only `RUN uv sync` with `--no-editable`.
-# A `RUN` step's `--mount=...` flags sit between `RUN` and the command on
-# their own continuation lines, so this allows any number of them ahead of
-# `uv sync`, and lets the command itself span lines up to `--no-editable`.
+# The `uv sync` with `--no-editable`, allowing `--mount` flags and line continuations.
 _FINAL_UV_SYNC_RE = re.compile(
     r"RUN(?:\s*--mount=\S+\s*\\\n)*\s*uv sync\b.*?--no-editable", re.DOTALL
 )
@@ -49,15 +38,7 @@ def _dockerfile_text() -> str:
 
 
 def _dockerfile_stages(text: str) -> dict[str, str]:
-    """Split the Dockerfile into per-stage text, keyed by stage name.
-
-    A regex scanning the whole file cannot tell which stage a match landed
-    in, so a Dockerfile that sets `RESOLVEKIT_CACHE_DIR` twice in the build
-    stage and never in the runtime stage would still produce two matches
-    and pass a check that only counts occurrences. Splitting on `FROM ...
-    AS <stage>` boundaries first keeps every subsequent check scoped to the
-    stage it claims to test.
-    """
+    """Split by stage, so a setting made twice in one stage cannot pass for one in each."""
     matches = list(_STAGE_RE.finditer(text))
     assert matches, "no `FROM ... AS <stage>` line found"
     stages = {}
@@ -142,8 +123,8 @@ def test_stray_artifact_sweep_catches_every_sidecar_that_must_not_be_baked(tmp_p
 
     found = {p.name for p in warm._stray_sqlite_artifacts(tmp_path)}
 
-    # `-journal` is the sidecar of the mode the script converts *to*, so it is
-    # the one a reader would otherwise treat as hot and try to roll back.
+    # `-journal` is the sidecar of the mode the script converts to, so a reader could take it as hot
+    # and roll it back.
     assert found == {
         "store.sqlite-wal",
         "store.sqlite-shm",
@@ -161,10 +142,7 @@ def test_stray_artifact_sweep_passes_on_a_clean_cache(tmp_path):
 
 
 def test_warm_script_composes_over_entity_resolutions_own_geo_module_list():
-    """The bake script must compose the geo modules the runtime resolver loads --
-    `dfo_data_tools.indexes.entity_resolution.shared.GEO_MODULE_IDS` -- not a hand-duplicated list, so the two can
-    never drift apart.
-    """
+    """The bake must compose the runtime's `GEO_MODULE_IDS`, not a copy."""
     warm = _warm_module()
     source = inspect.getsource(warm.main)
     assert "from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS" in source

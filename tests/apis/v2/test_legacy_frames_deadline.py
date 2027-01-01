@@ -1,7 +1,3 @@
-"""A `/v2` component read of a saved legacy card (`component_render.open_legacy_frames`) borrows
-each connection within the request's time left, through the saved-card store and the shared
-version and spec readers."""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,8 +19,8 @@ from dfo_apis.v2 import component_render, components
 from dfo_data_tools.assembler.core.ports import FrameRef
 
 _TIMEOUT_S = 5.0
-"""Below each store's borrow timeout, and long enough that a busy machine does not end the read. No
-test waits for it, since an exhausted pool refuses at once."""
+"""Below each store's borrow timeout. No test waits for it, since an exhausted pool refuses at once.
+"""
 
 _FRAME = FrameRef(spec_id="spec_" + "a" * 64, content_version="cv_" + "b" * 32)
 _DATASETS_ENV = {
@@ -37,8 +33,6 @@ _CARD = SimpleNamespace(editing_state={"legacy_component_id": "cmp_x", "legacy_r
 
 
 class _ExhaustedSource:
-    """Record each borrow timeout and refuse the borrow, as an exhausted pool does."""
-
     connect_timeout = 30.0
 
     def __init__(self) -> None:
@@ -71,7 +65,6 @@ def datasets_pool(monkeypatch) -> _ExhaustedSource:
 
 @pytest.fixture
 def readers(monkeypatch) -> dict[str, list[Any]]:
-    """The version and spec readers each frame store is built with, by class name."""
     built: dict[str, list[Any]] = {}
     for name in ("LiveSnapshotReader", "LiveSpecReader"):
         real = getattr(live_module, name)
@@ -86,8 +79,6 @@ def readers(monkeypatch) -> dict[str, list[Any]]:
 
 
 def _within_the_read(read) -> None:
-    """Run `read` as a `/v2` component read runs (`components.run_read`)."""
-
     def call() -> None:
         with pytest.raises(Exception):  # noqa: B017 - each read fails on the exhausted pool
             read()
@@ -158,7 +149,6 @@ def test_a_spec_read_borrows_within_the_request(datasets_pool, readers):
 
 
 def test_a_read_outside_a_request_keeps_the_configured_borrow_timeout(datasets_pool):
-    """The same frame store read with no request deadline bound, as a maintenance job reads it."""
     from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS
 
     live = live_module.build_live_frame_store(

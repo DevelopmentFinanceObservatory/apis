@@ -1,7 +1,6 @@
-"""Pins how a reader's part keeps a sector the query names in words
-(`sector_words.with_sector_words`): a purpose code that the query neither writes nor names is
-dropped, and the words it stood for are back in the part they are sure to belong to, or in a
-warning."""
+"""A purpose code the query neither writes nor names is dropped, and the words it stood for return
+to their part or a warning.
+"""
 
 from __future__ import annotations
 
@@ -29,13 +28,12 @@ from search.engine.entry.sector_words import (
     with_written_codes,
 )
 
-# The fallback's reading of "Aid to Kenya for <name>" for the OECD's name of each CRS sector.
 _OFFICIAL = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "sector_name_readings.json").read_text()
 )
 
-# "Industry" is posted as a place, which claims the word. "Government & Civil Society-general" and
-# "Disaster Prevention & Preparedness" are no sector's name in the index.
+# "Industry" is posted as a place, which claims the word. Two others are no sector's name in the
+# index.
 _LEFT_AS_READ = {"321"}
 _UNNAMED = {"151", "740"}
 
@@ -90,7 +88,6 @@ _EDUCATION = "education, level unspecified"
         ("Aid to Kenya for energy policy (23110)", _part("aid", "23110"), "aid", ["23110"], []),
         ("Aid to Kenya for 99999", _part("aid", "99999"), "aid", ["99999"], []),
         ("Energy aid (230) to Kenya", _part("energy aid", "230"), "energy aid", ["230"], []),
-        # So does the code of a whole name that no field holds, wherever the name stands.
         (
             "Education aid to Kenya for basic education",
             _part("education aid", "112"),
@@ -109,16 +106,13 @@ _EDUCATION = "education, level unspecified"
         ("Aid to Kenya for Transport & Storage", _part("aid", "210"), "aid", ["210"], []),
         (f"Which donors lead aid to Kenya for {_CPS}?", _part("aid", "152"), "aid", ["152"], []),
         ("Basic nutrition aid to Kenya", _part("aid", "12240"), "aid", ["12240"], []),
-        # A name that stands for a group of codes is in the measure.
         ("Aid to Kenya for health", _part("aid", "120"), "aid for health", [], []),
         # Digits of another number, and an amount, write no code.
         ("aid for 15110 in Kenya", _part("aid", "151"), "aid", [], ["15110"]),
         ("Aid to Kenya of 1,120 shillings", _part("aid", "120"), "aid", [], ["shillings"]),
         ("Aid of 430,000 to Kenya", _part("aid", "430"), "aid", [], []),
         ("Aid to Kenya over 120 million", _part("aid", "120"), "aid", [], ["million"]),
-        # A name that a sector and a purpose within it have is the sector's.
         ("Energy policy aid to Kenya", _part("aid", "23110"), "aid", ["231"], []),
-        # The longest name at a place alone states a code.
         (
             "Aid to Kenya for Agriculture, Forestry, Fishing",
             _part("aid", "311"),
@@ -126,7 +120,6 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
-        # A word that says what kind of thing the name is of is read with it.
         ("Aid to Kenya for the education sector", _part("aid", "110"), "aid", ["110"], []),
         ("Aid to Kenya for education projects", _part("aid", "110"), "aid", ["110"], []),
         (
@@ -144,7 +137,6 @@ _EDUCATION = "education, level unspecified"
             ["reform"],
         ),
         ("Aid to Kenya for the health sector", _part("aid", "120"), "aid for health", [], []),
-        # So is a group's name beside a measure that has no room for it, and its code.
         (
             "Disbursements to Kenya for health",
             _part("disbursements", "120"),
@@ -152,7 +144,6 @@ _EDUCATION = "education, level unspecified"
             ["120"],
             ["health"],
         ),
-        # Another sector beside the one a code states is of its list.
         (
             "Aid to Kenya for energy and tourism",
             _part("aid", "230"),
@@ -160,7 +151,6 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
-        # A name stands before the measure or after "for", "in" or "on".
         ("Health aid to Kenya", _part("aid", "998"), "Health aid", [], []),
         (
             "Aid to Kenya for basic nutrition",
@@ -169,7 +159,6 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
-        # A purpose within a sector counts only after a preposition.
         ("Basic nutrition aid to Kenya", _part("aid", "998"), "aid", [], ["Basic nutrition"]),
         (
             f"According to official statistics, aid to Kenya for {_CPS}",
@@ -178,8 +167,7 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
-        # The words beside a name, and another sector, are its qualifiers. A time is none, nor is
-        # a word that may be the place under another name.
+        # A time is no qualifier, nor is a word that may be the place under another name.
         (
             "aid to Kenya for rural water supply and sanitation",
             _part("aid", "998"),
@@ -202,9 +190,7 @@ _EDUCATION = "education, level unspecified"
             [],
         ),
         ("Kenyan energy aid", _part("aid", "998"), "energy aid", [], []),
-        # Words that are no purpose's name are qualifiers.
         ("aid to Kenya for widgets", _part("aid", "998"), "aid", [], ["widgets"]),
-        # The measure has the sector, so its code adds nothing.
         (
             "French health aid to Kenya",
             _part("health aid", "120", places=("France", "Kenya")),
@@ -219,7 +205,6 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
-        # Unless the query says more of its name.
         (
             "Education aid to Kenya, secondary level",
             _part("education aid", "113"),
@@ -227,21 +212,16 @@ _EDUCATION = "education, level unspecified"
             [],
             ["secondary level"],
         ),
-        # With no code lost, a sector's name counts alone.
         ("aid to Kenya for tourism", _part("aid"), "aid for tourism", [], []),
-        # A purpose within one is left to the search.
         ("aid to Kenya for basic nutrition", _part("aid"), "aid", [], ["basic nutrition"]),
         ("Unallocated aid to Kenya in 1998", _part("aid", "998"), "aid", ["998"], []),
         ("aid to Kenya for my report", _part("aid"), "aid", [], []),
         ("aid to Kenya for 330 million people", _part("aid"), "aid", [], []),
         # "AIDS" is a name of 13040.
         ("aids to Kenya", _part("aid"), "aid", [], []),
-        # A measure that is no aid has no sector to lose.
         ("GDP of Kenya for my essay on education", _part("GDP"), "GDP", [], []),
         ("Population of Kenya for a project on forests", _part("population"), "population", [], []),
         ("GDP of Kenya in PPP dollars", _part("GDP"), "GDP", [], []),
-        # A word that names a sector before "sector" alone is written with it, wherever the
-        # reader put it.
         ("Agricultural aid to Kenya", _part("agricultural aid"), "agricultural sector aid", [], []),
         ("Transport aid to Kenya", _part("aid"), "Transport sector aid", [], []),
         (
@@ -251,8 +231,6 @@ _EDUCATION = "education, level unspecified"
             [],
             ["Trade sector"],
         ),
-        # A part of a sector's name that the reader left out is in the measure, and so is a name
-        # of `SECTOR_CHOICES` with the words beside it, a lost code or none.
         ("Water supply aid to Kenya", _part("aid"), "aid for Water supply", [], []),
         (
             "Vaccination campaign aid to Kenya",
@@ -268,7 +246,6 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
-        # A qualifier has them, or a place does.
         (
             "democracy promotion aid to Kenya",
             _part("aid", qualifiers=["democracy promotion"]),
@@ -284,7 +261,6 @@ _EDUCATION = "education, level unspecified"
             [],
         ),
         ("Foreign aid to Kenya", _part("aid"), "aid", [], []),
-        # Not one that other codes' names hold, nor one within a longer name.
         ("Financial aid to Kenya", _part("financial aid"), "financial aid", [], []),
         (
             "Capacity building aid to Kenya",
@@ -306,7 +282,6 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
 @pytest.mark.parametrize(
     ("query", "parts", "expected"),
     [
-        # A part has the name of its own code, and one that lost none is as the reader read it.
         (
             "Aid to Uganda for tourism and total aid to Kenya",
             [_part("aid", "332", places=("Uganda",)), _part("total aid")],
@@ -339,19 +314,16 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid", "231"), _part("aid", "332")],
             [("aid", ["231"], [], ()), ("aid", ["332"], [], ())],
         ),
-        # So does one whose name another part's measure holds.
         (
             "Aid to Kenya for tourism versus aid to Uganda for tourism",
             [_part("aid for tourism"), _part("aid", "332", places=("Uganda",))],
             [("aid for tourism", [], [], ()), ("aid", ["332"], [], ())],
         ),
-        # Unless a name no field holds has a word of it.
         (
             f"Aid to Kenya for {_EDUCATION} and aid to Uganda for education",
             [_part("aid", "110"), _part("aid for education", places=("Uganda",))],
             [("aid", [], [], ("level unspecified",)), ("aid for education", [], [], ())],
         ),
-        # The name of a lost code settles whose the words are.
         (
             "Aid to Kenya for Agriculture, Forestry, Fishing and aid to Uganda for tourism",
             [_part("aid", "311"), _part("aid", "332", places=("Uganda",))],
@@ -375,13 +347,11 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("disbursements", "113"), _part("aid", "998", places=("Uganda",))],
             [("disbursements", [], ["secondary education"], ()), ("aid", [], [], ("forests",))],
         ),
-        # A part takes the place of its name that has no other part's words beside it.
         (
             "Aid to Kenya for secondary education and aid to Uganda for education",
             [_part("aid", "113"), _part("aid", "110", places=("Uganda",))],
             [("aid for education", [], ["secondary"], ()), ("aid", ["110"], [], ())],
         ),
-        # Words that could be either part's, or that no lost code has, are said.
         (
             "Aid to Kenya for secondary education and aid to Uganda for technical education",
             [_part("aid", "113"), _part("aid", "112", places=("Uganda",))],
@@ -397,7 +367,6 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid", places=("Uganda",)), _part("total aid", "998")],
             [("aid", [], [], ("tourism",)), ("total aid", [], [], ("tourism",))],
         ),
-        # A name written for each of two parts is read twice.
         (
             "Aid to Kenya for energy, aid to Uganda for energy, and total aid to Mali",
             [
@@ -412,7 +381,6 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("aid", "230"), _part("aid", "230", places=("Uganda",))],
             [("aid", ["230"], ["rural"], ()), ("aid", ["230"], ["urban"], ())],
         ),
-        # Of one whose sector a part reads and one it does not, both are asked for.
         (
             "Aid to Kenya for energy and tourism, and GDP of Kenya",
             [_part("aid", "230"), _part("GDP")],
@@ -423,13 +391,11 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
             [_part("disbursements", "120"), _part("GDP")],
             [("disbursements", ["120"], ["health"], ()), ("GDP", [], [], ())],
         ),
-        # A group's name keeps the words beside it when it replaces the code.
         (
             "Aid to Kenya for the health sector reform and GDP of Kenya",
             [_part("aid", "120"), _part("GDP")],
             [("aid for health", [], ["reform"], ()), ("GDP", [], [], ())],
         ),
-        # A sector no part reads is said by each part that asks for aid and names none.
         (
             "GDP and aid to Kenya for communications",
             [_part("GDP"), _part("aid")],
@@ -457,9 +423,6 @@ def test_among_several_parts_a_lost_code_settles_whose_the_words_are(
 )
 @pytest.mark.parametrize("lost", ["own", "998", None])
 def test_no_official_name_reaches_the_part_for_all_aid(query, lost) -> None:
-    """Whichever code the reader posts for the sector, the total stays as read, and the
-    sector's part has its code, its name, or a warning. The total has a warning only where
-    the sector's part does not read the sector."""
     total = _part("total aid")
     for row in _OFFICIAL:
         codes = [row["code"] if lost == "own" else lost] if lost else []
@@ -598,7 +561,6 @@ _FAO = "Food and Agriculture Organization"
             [("aid", ["311"]), ("aid", ["332"])],
         ),
         (f"{_WHO} aid to Kenya", [_part("aid", places=(_WHO, "Kenya"))], [("aid", [])]),
-        # A code the reader takes from the organisation's name is no sector asked for.
         (f"{_WHO} aid to Kenya", [_part("aid", "120", places=(_WHO, "Kenya"))], [("aid", [])]),
         ("WHO aid for health", [_part("aid", places=("WHO",))], [("aid for health", [])]),
         ("WHO aid for health", [_part("aid", "120", places=(_WHO,))], [("aid for health", [])]),
@@ -668,12 +630,10 @@ def test_compared_codes_stay_one_part_past_the_cap() -> None:
             (("health",), ()),
         ),
         ("Funding to Kenya for tourism", [_part("funding")], (("tourism",),)),
-        # A name in a measure's own words is read.
         ("Health expenditure of Kenya", [_part("health expenditure")], ((),)),
         ("Spending on education in Kenya", [_part("spending on education")], ((),)),
         ("Disbursements to Kenya for health", [_part("disbursements", "120")], ((),)),
         ("Disbursements to Kenya for 120", [_part("disbursements")], (("purpose code 120",),)),
-        # A part that asks for aid posts or says the name itself.
         ("Aid to Kenya for health and GDP", [_part("aid"), _part("GDP")], ((), ())),
     ],
 )
@@ -688,7 +648,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
 @pytest.mark.parametrize(
     ("query", "parts", "codes", "unapplied"),
     [
-        # A code the reader leaves out is on the part it stands with.
         (f"GDP of Kenya and {_WHO} aid to Kenya for 120", _LEFT_OUT, [[], ["120"]], [(), ()]),
         (f"{_WHO} aid to Kenya for 120, and the GDP of Kenya", _LEFT_OUT, [[], ["120"]], [(), ()]),
         ("Aid to Kenya for 120 and 110", [_part("aid", "120")], [["120", "110"]], [()]),
@@ -701,7 +660,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [["120"], []],
             [(), ()],
         ),
-        # One in a qualifier is a code of that part.
         ("Aid to Kenya for 120", [_part("aid", qualifiers=["120"])], [["120"]], [()]),
         (
             "Aid to Kenya and GDP of Kenya, for 120",
@@ -709,7 +667,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [["120"], []],
             [(), ()],
         ),
-        # Another part keeps a sector that the query writes for it too, or for both.
         (
             "Employment in tourism and aid for tourism in Kenya",
             [_part("employment", qualifiers=["tourism"]), _part("aid", qualifiers=["tourism"])],
@@ -734,7 +691,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [["311"], []],
             [(), ()],
         ),
-        # So is a sector's name in one.
         (
             "Aid to Uganda for tourism and total aid to Kenya",
             [_part("aid", places=("Uganda",), qualifiers=["tourism"]), _part("total aid")],
@@ -753,7 +709,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [[]],
             [()],
         ),
-        # One that could be another part's is said.
         (
             "Aid to Kenya for 120 and aid to Uganda for 110",
             [_part("aid"), _part("aid", "110", places=("Uganda",))],
@@ -772,7 +727,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [[], []],
             [("purpose code 120",)] * 2,
         ),
-        # So is one that may be no code.
         *(
             (query, [_part("aid", places=(place,))], [[]], [(f"purpose code {code}",)])
             for query, place, code in (
@@ -784,18 +738,15 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 ("Aid to Algeria (130) in 2020", "Algeria", "130"),
             )
         ),
-        # So is another system's number, which the reader's own code does not make a sector.
         *(
             (query, [_part("aid", *codes, places=("Algeria",))], [kept], [said])
             for query, codes, kept, said in (
                 ("Aid to Algeria (130) in 2020", ["130"], [], ("purpose code 130",)),
-                # A recipient's code is a place of the part, which refuses it by its words.
                 ("Aid to recipient code 236", ["236"], [], ()),
                 ("Aid to recipient code 236", [], [], ()),
                 ("Aid to the recipient with code 236", [], [], ()),
                 ("Aid by donor 110 to Algeria", ["110"], [], ("donor 110",)),
                 ("Aid through channel code 41000 for 110", ["110"], ["110"], ()),
-                # The query writes the number, or its name, for a sector too.
                 ("Aid to Algeria (130) for 130", ["130"], ["130"], ()),
                 ("Education aid to Algeria (110)", ["110"], ["110"], ()),
                 ("Aid to Algeria for health code 120", ["120"], ["120"], ()),
@@ -803,7 +754,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 ("Aid to 151 in Algeria", ["151"], ["151"], ()),
             )
         ),
-        # The number of a sector's name is the code, for a name that alone stands for several.
         *(
             (query, [_part(measure, *codes, qualifiers=qualifiers)], [["120"]], [()])
             for query, measure, codes, qualifiers in (
@@ -821,10 +771,8 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
             [["120"], []],
             [(), ()],
         ),
-        # By its name alone, and beside a number that counts, it keeps the group.
         ("Aid to Kenya for health", [_part("health aid", "120")], [[]], [()]),
         ("Aid to Kenya for health 120 projects", [_part("health aid")], [[]], [()]),
-        # A number that counts is no code.
         (
             "How much aid went to Kenya in 110 World Bank projects?",
             [_part("aid", places=("Kenya", "World Bank"))],
@@ -857,7 +805,6 @@ _LEFT_OUT = [_part("GDP"), _part("aid", places=(_WHO, "Kenya"))]
                 "The 120 aid projects of Kenya",
             )
         ),
-        # So is one beside a measure that is no aid, or whose sector it is.
         ("GDP of Kenya for 120", [_part("GDP")], [[]], [()]),
         ("Energy aid (230) to Kenya", [_part("energy aid")], [[]], [()]),
     ],
@@ -867,11 +814,10 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
     reading = read_parser_query(posted, query=query)
     assert [part.purpose_codes for part in reading.parts] == codes
     assert list(reading.unapplied) == unapplied
-    # A part with the code has no name of the group beside it, which would read the group too.
+    # A name of the group beside a part with the code would read the group too.
     if codes == [["120"]] and "health" in query.casefold():
         said = [(part.variable_text, part.qualifiers) for part in reading.parts]
         assert said == [("aid", [])]
-    # A sector posted for one part leaves another's own words to it.
     for part, own in zip(reading.parts, parts, strict=True):
         if own.variable_text in {"employment", "exports"}:
             assert part.qualifiers == own.qualifiers
@@ -888,15 +834,13 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
         ),
         ("GDP of country code 404", [("GDP", ())], [[("country code 404", None)]]),
         ("Aid to partner code 248", [("aid", ())], [[("partner code 248", None)]]),
-        # It is one of the part that it stands with.
         (
             "World population and aid to recipient code 236",
             [("population", ()), ("aid", ())],
             [[], [("recipient code 236", "destination")]],
         ),
-        # A place that the reader states stands.
         ("Aid to Kenya, recipient code 248", [("aid", ("Kenya",))], [[("Kenya", None)]]),
-        # The code explains a place that stands before it, or in brackets after it.
+        # The code explains a place before it, or in brackets after it.
         *(
             (query, [("aid", ("Kenya",))], [[("Kenya", None)]])
             for query in (
@@ -905,20 +849,17 @@ def test_a_code_the_reader_leaves_out_is_posted_or_said(query, parts, codes, una
                 "Aid to recipient code 248 (Kenya)",
             )
         ),
-        # It does not explain another party, on whichever side the reader has it.
         *(
             (query, [("aid", (place,))], [[(place, None), (code, "destination")]])
             for query, place, code in (
                 ("US aid to recipient code 248", "US", "recipient code 248"),
                 ("US aid, recipient code 248", "US", "recipient code 248"),
-                # The query does not write the place that the reader has.
                 ("Aid to recipient code 236", "Algeria", "recipient code 236"),
                 ("Aid to the recipient with code 236", "Algeria", "recipient with code 236"),
                 ("Aid from Norway to recipient code 625", "Norway", "recipient code 625"),
                 ("Aid from donor code 5 to recipient code 5", "donor code 5", "recipient code 5"),
             )
         ),
-        # Neither the code of something else, nor a number without the word "code".
         *(
             (query, [("aid", ())], [[]])
             for query in (
@@ -958,13 +899,11 @@ def test_the_code_of_a_party_the_reader_leaves_out_is_a_place(query, parts, enti
             {"Germany": "origin", "Kenya": "destination"},
             "recipient code 236",
         ),
-        # A second code, after the one the reader states.
         (
             "Aid from donor code 5 to recipient code 236",
             {"donor code 5": "origin"},
             "recipient code 236",
         ),
-        # The code of the place beside it, one the reader states, and no party's.
         (
             "Aid from Germany to Kenya (recipient code 248)",
             {"Germany": "origin", "Kenya": "destination"},

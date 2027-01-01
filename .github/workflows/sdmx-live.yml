@@ -1,51 +1,22 @@
-# Runs tests/data_tools/datacommons/sdmx/test_live.py against the dev Data Commons Cloud Run
-# service, the deployment that serves the mixer's SDMX routes. Everything else
-# under tests/data_tools/datacommons/sdmx/ runs offline against recorded wire fixtures, so a change
-# in what the deployment actually puts on the wire is invisible to ci.yml.
+# Runs the SDMX and implied-value live tests against the dev Data Commons service, since the
+# offline suite cannot see a change in what the deployment answers.
 #
-# It also runs tests/data_tools/indexes/code_index/model/test_implied_values_live.py against the same
-# service's mixer: each dfo_data_tools.indexes.code_index.model.declared_words.IMPLIED_VALUES row names a
-# catalogue measure the code index holds no row of, so only the live graph can
-# show that some StatVar of the measure still states the value.
+# The service admits only callers with roles/run.invoker, and the account mints ID tokens, for
+# which it needs roles/iam.serviceAccountOpenIdTokenCreator on itself. A fork PR receives no
+# secrets, so the job skips on one.
 #
-# Credentials are the pair eval-gate.yml already uses: the repo variable
-# SEARCH_GRAPH_BASE (the service root) and the repo secret SEARCH_GRAPH_TOKEN
-# (the x-graph-token WAF bypass -- runner IPs are datacenter ranges the service
-# challenges). SdmxClient appends its own /sdmx/v3/... paths to the API root,
-# so the live base is SEARCH_GRAPH_BASE plus the service's /core/api prefix.
+# DFO_SDMX_LIVE_REQUIRED makes a missing live base an error and not a skip. The preflight step
+# covers what it cannot see: an unset SEARCH_GRAPH_BASE composes to "/core/api".
 #
-# The service admits only callers holding roles/run.invoker. The job signs in
-# through eval-gate.yml's workload identity pair (EVAL_WIF_PROVIDER and the
-# EVAL_WIF_SA service account). For each *.run.app host,
-# dfo_data_tools.platform.cloud_run_auth mints an ID token from those credentials, which
-# needs roles/iam.serviceAccountOpenIdTokenCreator for the account on itself.
-#
-# DFO_SDMX_LIVE_REQUIRED makes a missing live base a collection error rather
-# than a skip, so the job cannot report green over a suite that skipped every
-# test. The preflight step covers the one case that guard cannot see: an unset
-# SEARCH_GRAPH_BASE composes to the non-empty string "/core/api".
-#
-# Pull requests touching dfo_data_tools.datacommons.sdmx, once out of draft, catch a wire regression
-# at review time. The weekday schedule catches drift in the deployment itself
-# and on dev, so a push runs nothing. workflow_dispatch covers a manual check.
-# The job runs only for same-repo branches -- a fork PR receives no secrets and
-# would fail on an empty token with nothing the author could do about it.
-#
-# Do NOT add this workflow to branch protection's required checks: it is
-# path-filtered and skipped on fork PRs, and a required check reports nothing
-# in either case, hanging as "Expected" forever.
+# Do NOT add this workflow to branch protection's required checks: it is path-filtered and skips
+# on fork PRs, and a required check that reports nothing stays "Expected" forever.
 name: SDMX live
 
 on:
   pull_request:
     branches: [dev, main]
-    # `edited` covers a stacked PR whose base is retargeted automatically when
-    # the PR beneath it merges, which emits no other activity type. See the
-    # matching note in ci.yml. `ready_for_review` covers a draft PR marked
-    # ready without a new commit, which otherwise leaves this check with no
-    # run at all.
-    # The job skips while the PR is a draft, and `ready_for_review` starts
-    # the run then.
+    # `edited` covers a stacked PR whose base is retargeted when the PR beneath it merges.
+    # `ready_for_review` covers a draft marked ready without a new commit.
     types: [opened, synchronize, reopened, edited, ready_for_review]
     paths:
       - packages/dfo-data-tools/src/dfo_data_tools/datacommons/sdmx/**
@@ -65,9 +36,7 @@ on:
       - packages/client-contract/**
       - packages/dfo-spec-kit-components/**
   schedule:
-    # 06:17 UTC, weekdays. GitHub cron is always UTC and never shifts for DST,
-    # and a scheduled run can be delayed or dropped under load, so this bounds
-    # how stale a wire regression gets rather than guaranteeing a daily run.
+    # 06:17 UTC on weekdays. A scheduled run can be delayed or dropped under load.
     - cron: "17 6 * * 1-5"
   workflow_dispatch:
 
@@ -75,15 +44,13 @@ permissions:
   contents: read
 
 concurrency:
-  # Keyed on the PR number for pull_request events: a run on a closed PR
-  # resolves `github.ref` to the base branch, which would otherwise share a
-  # group with that branch's scheduled and dispatched runs and cancel them
-  # mid-suite.
+  # Keyed on the PR number, because a run on a closed PR resolves `github.ref` to the base branch
+  # and would cancel that branch's runs.
   group: sdmx-live-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
-  # See ci.yml: `uv run` runs in exactly what the job's `uv sync` installed.
+  # `uv run` must not sync over what the job's `uv sync` installed.
   UV_NO_SYNC: "1"
 
 jobs:
@@ -110,11 +77,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      # The `sdmx` extra carries only dfo_data_tools.datacommons.sdmx's own dependency
-      # (httpx, pyarrow, google-auth), with no FastAPI and no engine extras, which holds
-      # dfo_data_tools.datacommons.sdmx to the independence contract tests/data_tools/datacommons/sdmx/test_independence.py
-      # asserts. The `coverage` extra (numpy, also free of FastAPI) serves the
-      # session release tests/conftest.py binds.
+      # These extras bring no FastAPI and no engine, which holds the SDMX package to the contract
+      # test_independence.py asserts. `coverage` serves the session release tests/conftest.py
+      # binds.
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group test --extra sdmx --extra coverage
 

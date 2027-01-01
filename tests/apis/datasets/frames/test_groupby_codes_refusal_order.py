@@ -1,17 +1,6 @@
-"""Refusal order of the collapse folded over integer codes: every pair of refusal classes in one
-frame, in one group and in two, at the `stat_var` stage and the sector stage after it, refuses
-as the whole-table row engine does, and so do the estimated-method rows.
-
-The base frame passes: five sectors rolled up to one parent (`levels`) beside one sector of
-its own, five instruments, two providers, two recipients and two years. A fault breaks one
-check in one group: group A (France to Kenya, 2021) or group B (the United States to Ghana,
-2022). Each fault touches rows no other fault touches, so any two compose. Every case runs
-with a level roll-up, with `groupby.codes` keeping the faulted sector or another one, and with
-no roll-up. A spliced composite's own checks have cases of their own over the headline frame.
-
-Each case fails when the kernel check its first refusal comes from is disabled
-(`test_a_case_fails_when_its_check_is_disabled`), so no case passes by accident of a later
-check."""
+"""Every pair of refusal classes in one frame refuses as the whole-table row engine does. Each fault
+breaks one check and touches rows no other fault touches, so any two compose.
+"""
 
 from __future__ import annotations
 
@@ -98,9 +87,9 @@ _BARE = _stat_var("SV_bare", {})
 
 
 def _index(*, extra: Sequence[StatVarRow], bare: bool, absent_zero: bool) -> CodeIndex:
-    """The corpus index. With `bare` an undeclared code reads as the empty cell a row with no
-    `stat_var` decodes to, so that row's group is one the population describes. With
-    `absent_zero` the CRS dataset reads an absent member as zero."""
+    """With `bare` an undeclared code reads as the empty cell a row with no `stat_var` decodes to,
+    so that row's group is one the population describes.
+    """
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://example.test/core/api",
@@ -153,14 +142,10 @@ def _index(*, extra: Sequence[StatVarRow], bare: bool, absent_zero: bool) -> Cod
 
 
 type Cell = tuple[str, str, str, str]
-"""A row's StatVar dcid, provider, recipient and year."""
 
 
 @dataclass
 class _Case:
-    """A frame under construction: its rows by cell, rows to repeat and rows with no
-    `stat_var`, and the index, members and provenances it is read with."""
-
     rows: dict[Cell, dict[str, object]]
     repeated: list[Cell] = field(default_factory=list)
     no_stat_var: list[dict[str, object]] = field(default_factory=list)
@@ -228,8 +213,7 @@ def _overflow_in_sector_stage(case: _Case, group: str) -> None:
 
 
 def _add_undescribed_row(case: _Case, group: str) -> None:
-    """A row with no `stat_var`, whose group no member describes, under a source that reads an
-    absent member as zero, so no null or absent member check reaches it."""
+    """The source reads an absent member as zero, so no null or absent member check reaches the row."""
     case.absent_zero = True
     _add_no_stat_var_row(case, group)
 
@@ -250,9 +234,7 @@ def _add_no_stat_var_row(case: _Case, group: str) -> None:
 
 
 def _add_null_member(case: _Case, group: str) -> None:
-    """A row with no `stat_var` in the group of `SV_bare`, which decodes to the empty cells
-    that row reads, so the population describes the group and `SV_bare`'s own row leaves no
-    member absent: only the null member check reaches it."""
+    """`SV_bare`'s row leaves no member absent, so only the null member check reaches this one."""
     case.bare = True
     case.extra.append(_BARE)
     case.resolved.append("dcid:SV_bare")
@@ -310,7 +292,7 @@ _FAULTS = (
     _Fault("finite-stat-var", _overflow_in_stat_var_stage),
     _Fault("finite-sector", _overflow_in_sector_stage),
 )
-# A row with no `stat_var` either decodes to a described key or not, so these two exclude each other.
+# A row with no `stat_var` either decodes to a described key or not, so the two exclude each other.
 _APART = frozenset({frozenset({"population-key", "null-member"})})
 
 _VARIANTS: Mapping[str, MintOptions] = {
@@ -345,8 +327,6 @@ _VARIANTS: Mapping[str, MintOptions] = {
 
 
 def _table(case: _Case) -> pa.Table:
-    """The case's canonical frame table: its frame in grammar order, each repeated row again
-    after itself, and the rows with no `stat_var` first."""
     frame = Frame.build(
         role_keys=_ROLES,
         rows=[{k: v for k, v in row.items() if v is not None} for row in case.rows.values()],
@@ -451,8 +431,6 @@ def test_a_frame_with_faults_refuses_as_the_whole_table_does(
 def test_the_base_frame_and_every_fault_alone_take_the_expected_paths(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Each fault alone, rolled up, refuses with its own precondition, at its own axis, so the
-    pairs above compose the classes they name."""
     expected = {
         "provenance": ("stat_var", "provenance_disagreement"),
         "index-gap": ("stat_var", "index_gap"),
@@ -481,16 +459,15 @@ def test_the_base_frame_and_every_fault_alone_take_the_expected_paths(
 
 
 _METHOD_ROWS: Mapping[str, Mapping[str, str]] = {
-    # SV_<sector>_110 in group A: one estimated method beside the series' method passes.
     "one-estimated": {"201": "Estimated"},
     "two-estimated": {"201": "Estimated", "202": "Modelled", _PARENT: "Estimated"},
     "three-methods": {"201": "Estimated", "202": "Reported"},
     "estimated-then-other-estimated": {"201": "Estimated"},
     "estimated-then-series": {"201": "Estimated"},
 }
-"""Method changes of rows in group A, by case. The last two also give the parent sector's
-instrument 421 rows a method of their own, which the sector stage meets beside the estimated
-total of instrument 110: another estimated method refuses, the series' method passes."""
+"""The last two also give the parent sector's instrument 421 rows a separate method, which the
+sector stage meets beside the estimated total of instrument 110.
+"""
 
 
 def _method_case(name: str) -> _Case:
@@ -537,9 +514,9 @@ _VALUE_ROWS: Mapping[str, Mapping[str, float]] = {
     "negative-zero": dict.fromkeys(_PURPOSES, -0.0),
     "cancelling": {"201": 1e16, "202": 1.0, "203": -1e16},
 }
-"""Values of the instrument 110 rows of group A, by sector, by case: rolled up, the parent's
-group adds them at the `stat_var` stage, and unrolled each sector's group adds them at the
-instrument stage."""
+"""Rolled up, the parent's group adds these at the `stat_var` stage; unrolled, each sector's group
+adds them at the instrument stage.
+"""
 
 
 def _value_case(name: str) -> _Case:
@@ -560,9 +537,7 @@ def test_a_sum_of_edge_values_takes_or_refuses_as_the_whole_table_does(
 
 
 def test_the_edge_value_rows_take_the_expected_paths(monkeypatch: pytest.MonkeyPatch):
-    """Rolled up, `inf` beside `-inf` and a total past the float range refuse `finite_total`;
-    a running sum past the range on the way, which the exact total is not, a group of
-    negative zeros and a cancelling group sum."""
+    """A running sum past the float range on the way, which the exact total is not, must still sum."""
     outcomes = {name: _run(monkeypatch, _value_case(name), "levels")[0] for name in _VALUE_ROWS}
 
     assert {name: whole[0] for name, whole in outcomes.items()} == {
@@ -575,8 +550,6 @@ def test_the_edge_value_rows_take_the_expected_paths(monkeypatch: pytest.MonkeyP
     assert {outcomes[name][3] for name in ("inf-beside-minus-inf", "overflow")} == {"finite_total"}
 
 
-# A spliced composite's checks, over the headline frame whose net flows hold two sectors and
-# grant equivalents one.
 _HEADLINE_COLUMNS = ("stat_var", "financingProvider", "time_period", "value", "unit", "provenance")
 
 
@@ -718,7 +691,6 @@ def _disable(monkeypatch: pytest.MonkeyPatch, target: object, name: str) -> Call
 
 
 def _wrong_estimated_total(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
-    """Give a total that takes an estimate the other of its two methods."""
     estimated_codes = groupby_codes.estimated_codes
 
     def mutated(codes: object, stats: pa.Table) -> pa.Array:
@@ -734,7 +706,6 @@ def _wrong_estimated_total(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None
     return disable
 
 
-# The kernel check behind each class, and the faults whose first refusal it gives.
 _CHECKS: Mapping[str, tuple[str, tuple[str, ...]]] = {
     "_repeated_grain": ("unique_input_grain", ("unique-grain",)),
     "_facet_mix": ("facet_homogeneity", ("facet-stat-var", "facet-sector")),
@@ -747,8 +718,6 @@ _CHECKS: Mapping[str, tuple[str, tuple[str, ...]]] = {
 
 @pytest.mark.parametrize("check", list(_CHECKS))
 def test_a_case_fails_when_its_check_is_disabled(monkeypatch: pytest.MonkeyPatch, check: str):
-    """Every single-fault case whose first refusal comes from `check`, in every variant where
-    it refuses, is answered otherwise with `check` disabled."""
     _precondition, names = _CHECKS[check]
     caught = 0
     for fault in _FAULTS:
@@ -782,8 +751,6 @@ def test_a_sequenced_check_case_fails_when_the_kernel_skips_it(
     name: str,
     disable: Callable[[pytest.MonkeyPatch], Callable[[], None]],
 ):
-    """The checks the kernel calls from outside: the StatVar collision check and a
-    splice's two checks."""
     if name == "refuse_stat_vars":
         for group in ("A", "B"):
             whole, folded = _run(
@@ -812,9 +779,6 @@ def test_a_sequenced_check_case_fails_when_the_kernel_skips_it(
 def test_an_estimated_method_case_fails_with_its_check_disabled(
     monkeypatch: pytest.MonkeyPatch, name: str, variant: str
 ):
-    """A method case that takes an estimated total is answered otherwise when the total takes
-    the other method (`_wrong_estimated_total`), and one that refuses is answered otherwise
-    with the facet check disabled, wherever its rows reach a sum."""
     with monkeypatch.context() as patch:
         whole, _ = _run(patch, _method_case(name), variant)
     if variant in ("levels-codes-elsewhere", "plain-codes"):

@@ -1,5 +1,3 @@
-"""Check that a refusal's wire `detail` names its values plainly and within the cap."""
-
 from __future__ import annotations
 
 import re
@@ -11,11 +9,9 @@ _WRAPPERS = frozenset("'\"[]()")
 
 
 def assert_names_plainly(detail: str, values: Sequence[str], *, always: Sequence[str] = ()) -> None:
-    """`detail` names the first `MAX_NAMED` of `values`, none of the rest, and the count
-    of the rest. `always` are names the message names in full.
-
-    A value is plain when no quote, bracket or parenthesis touches it, the shape of a list
-    or tuple repr, and the detail carries no square bracket anywhere."""
+    """A value is plain when no quote, bracket or parenthesis touches it, as a list or tuple repr
+    would, and `detail` has no square bracket. `always` are names the message names in full.
+    """
     listed, withheld = values[:MAX_NAMED], values[MAX_NAMED:]
     for value in (*listed, *always):
         found = list(re.finditer(re.escape(value), detail))
@@ -35,8 +31,6 @@ def assert_names_plainly(detail: str, values: Sequence[str], *, always: Sequence
 
 
 def assert_cut(response, oversized: str) -> None:
-    """The body holds at most `MAX_VALUE_CHARS` characters of `oversized` in a row, and no
-    pointer segment runs past `MAX_VALUE_CHARS`."""
     assert oversized[: MAX_VALUE_CHARS + 1] not in response.text
     segments = response.json()["pointer"].split("/")
     assert max(map(len, segments)) <= MAX_VALUE_CHARS

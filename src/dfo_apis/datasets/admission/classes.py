@@ -47,7 +47,6 @@ class WorkClass(StrEnum):
 
 
 def instance_vcpus() -> int:
-    """The process's available vCPUs, using affinity where the platform exposes it."""
     affinity = getattr(os, "sched_getaffinity", None)
     if affinity is not None:
         return len(affinity(0))
@@ -55,7 +54,6 @@ def instance_vcpus() -> int:
 
 
 def build_class_executors() -> Mapping[WorkClass, ClassExecutor]:
-    """Build one executor for each work class."""
     background = build_class_executor(BACKGROUND_LIMIT, "background", surface="class", no_wait=True)
     vcpus = instance_vcpus()
     return {
@@ -71,7 +69,6 @@ def build_class_executors() -> Mapping[WorkClass, ClassExecutor]:
 
 
 def class_for_work(work: WorkClass, tier: Tier | None) -> CallerClass:
-    """Map a work class and verified tier to the byte ledger's charging classes."""
     if work is WorkClass.background:
         return CallerClass.background
     return caller_class() if tier is None else class_for_tier(tier)
@@ -104,29 +101,23 @@ class WorkClaims:
 
 
 class ClassAdmission:
-    """Async request seats and bounded workers of one app."""
-
     def __init__(self, executors: Mapping[WorkClass, ClassExecutor]) -> None:
         self.executors = executors
         self._waits: Counter[str] = Counter()
         self._wait_lock = threading.Lock()
 
     def take(self, work: WorkClass, tier: Tier | None = None) -> Seat | None:
-        """Take a seat without waiting. The caller owns its eventual release."""
+        """The caller owns the seat's release."""
         return self.executors[work].take_seat(class_for_work(work, tier))
 
     def has_seat(self, work: WorkClass, tier: Tier | None = None) -> bool:
-        """Whether `take` would find a seat now. It takes none, so another request may have the
-        seat first."""
         return self.executors[work].has_thread(class_for_work(work, tier))
 
     def busy(self, work: WorkClass) -> int:
-        """The seats of `work` taken now."""
         return self.executors[work].busy
 
     @contextmanager
     def waiting(self, key: str, tier: Tier) -> Generator[bool]:
-        """Take one instance wait seat while the caller has fewer than three."""
         with self._wait_lock:
             seat = self.take(WorkClass.wait, tier) if self._waits[key] < WAIT_CALLER_LIMIT else None
             if seat is not None:
@@ -142,9 +133,9 @@ class ClassAdmission:
                 seat.release()
 
     async def close(self) -> None:
-        """Cancel queued work and drain every class within a shared shutdown budget. The drains
-        wait on a thread of their own, since the loop's default executor is shut down by the
-        time a failed startup closes the classes."""
+        """The drains wait on a separate thread, since the loop's default executor is shut down by
+        the time a failed startup closes the classes.
+        """
         budget = ShutdownBudget()
         for executor in self.executors.values():
             executor.executor.shutdown(wait=False, cancel_futures=True)
@@ -160,11 +151,6 @@ _current: ContextVar[ClassAdmission] = ContextVar("class_admission")
 
 
 def current_classes() -> ClassAdmission:
-    """The class admission bound in the current app's lifespan or request scope.
-
-    Raises:
-        RuntimeError: None is bound, as outside an app that `install_class_admission` ran on.
-    """
     admission = _current.get(None)
     if admission is None:
         raise RuntimeError("no class admission is bound: install_class_admission binds one")
@@ -173,7 +159,6 @@ def current_classes() -> ClassAdmission:
 
 @contextmanager
 def using_classes(admission: ClassAdmission) -> Generator[None]:
-    """Bind class admission to a lifespan or request and its child work."""
     token = _current.set(admission)
     try:
         with class_seating():
@@ -197,7 +182,6 @@ class _BindAdmission:
 
 
 def install_class_admission(app: FastAPI) -> None:
-    """Run the executors around the app's lifespan and bind them to each request."""
     outer = app.router.lifespan_context
     app.state.class_admission = None
 

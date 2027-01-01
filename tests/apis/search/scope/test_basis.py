@@ -1,14 +1,5 @@
-"""The measure-basis axis: a part is counted on the basis the declared conventions give its shape
-and window, whatever its words call the measure and whichever menu shape the binder picks;
-an explicit basis wins and elects the dataset that publishes it; the axis's options are the
-bases the part's dataset publishes; and a switch moves the basis and back.
-
-The parts resolve through the parsed door over a fixture graph holding OECD DAC1's donor
-totals of ODA (gross, net and grant equivalents), DAC2a's ODA receipts (gross and net) and CRS
-health members under CRS 120 and 130 (gross, net and grant equivalents of flows 10 and 60),
-each with a series from the United States, to Kenya where the table has recipients. The
-binder picks one menu shape and nominates every other, so the house policies, not the pick,
-elect the basis.
+"""The measure-basis axis: declared conventions, not the words or the menu shape picked, set the
+basis a part is counted on, unless the request states one.
 """
 
 from __future__ import annotations
@@ -149,7 +140,6 @@ _DAC1_MEMBERS = (
     "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal",
     "GrantEquivalent_FinancialFlow_Disbursement_DAC1AidType1010_Nominal",
 )
-# DAC1's bilateral ODA, aid type 1015, beside its total ODA, aid type 1010.
 _DAC1_BILATERAL = (
     "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType1015_Nominal",
     "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1015_Nominal",
@@ -166,8 +156,6 @@ _DAC2A_MEMBERS = (
 def _crs_member(
     code: str, *, measured_property: str, netting: str | None, flow: str, modality: str
 ) -> str:
-    """A CRS member measuring `measured_property` at `netting` of type of flow `flow` and
-    co-operation modality `modality`, whose purpose is `code` or a code below it."""
     index = get_index()
     return next(
         row.dcid
@@ -181,9 +169,8 @@ def _crs_member(
     )
 
 
-# Gross and net disbursements of budget support (A01) and grant equivalents of project-type
-# interventions (C01), the modalities the fixture index holds both health codes under; the
-# private sector instruments of flow 60 only under CRS 120.
+# Only these modalities have both health codes in the fixture index, and the private sector
+# instruments of flow 60 only CRS 120.
 _CRS_MEMBERS = (
     *(
         _crs_member(
@@ -239,8 +226,6 @@ def _member_node(dcid: str) -> dict:
 
 
 def _graph(variable: str, members: tuple[str, ...]) -> FakeGraph:
-    """The United States, Kenya, the G7 and `members`, which recall returns for
-    `variable`."""
     return FakeGraph(
         nodes={
             _USA: {"label": "United States", "type": "Country"},
@@ -258,10 +243,9 @@ _WORD_LINE = re.compile(r"^  (\d+): ", re.MULTILINE)
 
 
 class _PickingLLM:
-    """Picks menu shape `pick` (the last when the menu holds fewer) and nominates every other
-    shape, so the whole menu is the house policies' pool; rates no word, or with `unstated`
-    every word it is asked about as one the series does not state. It drafts `bindings` on
-    its pick."""
+    """Picks menu shape `pick` and nominates every other, so the house policies, not the pick,
+    elect.
+    """
 
     def __init__(
         self,
@@ -302,9 +286,6 @@ def _cover(
     unit: str = "USD",
     donors: tuple[str, ...] = (_USA,),
 ) -> None:
-    """Series for the United States over 2005 to 2024 in every DAC2a and CRS member, and
-    for `donors` in the DAC1 members `dac1`, which may hold members of other DAC1 aid
-    types, all in `unit`."""
     donor_only = RoleNames(donor="financingProvider", recipient=None)
     flow = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
@@ -400,7 +381,6 @@ class _Basis(NamedTuple):
 
 
 def _served_basis(spec: Spec) -> _Basis:
-    """The measured property, netting basis and dataset of the spec's identity."""
     identity = spec.definition.identity
     assert isinstance(identity.shape, IdentityShapeSchema)
     netting = next(
@@ -417,8 +397,6 @@ def _served_basis(spec: Spec) -> _Basis:
 
 
 def _basis_choice(spec: Spec) -> tuple[str, str, str | None]:
-    """The spec's measure-basis choice: its active option, provenance and the text of the
-    entry that settled it, None for a default."""
     scope = spec.resolved.scope_choices
     assert scope is not None
     (choice,) = (c for c in scope.choices if c.axis == "measure_basis")
@@ -462,7 +440,6 @@ def test_the_conventions_elect_the_basis_by_shape_and_window(cell: str):
     assert _basis_choice(spec) == (row.option, "default", None)
 
 
-# The phrasings of one measure that moved the basis before the conventions decided it.
 _DONOR_WORDINGS = ("aid", "ODA", "official development assistance", "assistance", "total aid")
 _SECTOR_WORDINGS = (
     "health aid",
@@ -486,8 +463,8 @@ def test_neither_the_wording_nor_the_binders_pick_moves_the_basis(
     cell: str, wordings: tuple[str, ...], search_settings
 ):
     row = _CELLS[cell]
-    # The scripted binder rates no word, so a word no code reads ("assistance") is only
-    # logged rather than refused.
+    # The scripted binder rates no word, so a word no code reads ("assistance") is logged, not
+    # refused.
     search_settings(qualifier_coverage="log")
 
     served = {
@@ -522,8 +499,6 @@ def _drafted(prop: str, value: str) -> tuple[SlotBindingDraft, ...]:
 
 
 def _bound(spec: Spec, prop: str) -> tuple[str, str] | None:
-    """The value the spec binds on `prop` and the provenance of the binding, None when it
-    binds none."""
     return next(
         (
             (ref.ref, slot_filter.provenance)
@@ -615,13 +590,6 @@ def test_a_donor_total_recalling_only_amounts_is_counted_on_the_convention_basis
     monkeypatch: pytest.MonkeyPatch,
     search_settings,
 ):
-    """Recall finds DAC1's ODA amounts and none of its grant equivalents for these words;
-    recall adds the grant-equivalent family (`clients.graph.with_rival_families`), which
-    the binder does not read and which joins the house policies' pool beside the amounts,
-    so the convention still elects the headline basis for a window from 2018, a stated
-    basis still wins, and a code the words name stays bound on the grant equivalents. A
-    value the binder drafts on the amounts that the grant equivalents have no slot for
-    keeps them out of the pool, as it keeps out a menu shape lacking it."""
     search_settings(qualifier_coverage="log")
     members = (
         *_DAC1_MEMBERS,
@@ -673,10 +641,6 @@ def test_a_donor_total_recalling_only_amounts_is_counted_on_the_convention_basis
 
 
 class _JevRatingBinder(MenuRecordingBinder):
-    """The menu-recording binder whose bind rates every nominated word of each menu shape at
-    0.95, as Jev's bind does (`BindResult.stated_words`), and whose stated-words read is
-    Jev's over `ask`, recording each request with the ratings it gave."""
-
     def __init__(self, ask: FakeAsk) -> None:
         super().__init__()
         self.jev = JevBinder(ask=ask)
@@ -696,9 +660,7 @@ class _JevRatingBinder(MenuRecordingBinder):
 def test_jev_rates_the_words_afresh_on_a_basis_sibling_the_policies_move_to(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ):
-    """The bind rated "foreign" on the amounts, the menu's one shape. The house policies move
-    the election to the grant equivalents, which take the seat after the menu, so Jev rates
-    the word on them in a request of its own: the amounts' rating does not carry over."""
+    """The amounts' rating does not carry over to the grant equivalents the policies elect."""
     search_settings(qualifier_coverage="log")
     variable = "foreign assistance"
     graph = FakeGraph(
@@ -760,9 +722,6 @@ def _emissions_node(dcid: str) -> dict:
 
 
 def test_a_low_scoring_dac1_hit_puts_no_grant_equivalent_family_on_the_bind_menu():
-    """ "Greenhouse gas emissions" recalls DAC1's ODA amounts at the tail of its cut. Recall
-    adds their grant-equivalent family for the basis conventions, which the binder does not
-    read beside the amounts, so the menu the binder reads is the one recall gave."""
     emissions = "Annual_Emissions_GreenhouseGas"
     variable = "greenhouse gas emissions"
     graph = FakeGraph(
@@ -858,8 +817,6 @@ def test_a_basis_the_message_states_in_another_language_wins_over_the_convention
 
 
 def test_a_stated_grant_equivalent_for_a_recipient_elects_the_crs_that_publishes_it():
-    """DAC2a, the recipient convention's dataset, publishes no grant equivalents, so the
-    stated basis elects the CRS's, ODA's flows 10 and 60 together."""
     spec = _ask(
         "aid",
         time="2019",
@@ -891,8 +848,6 @@ def test_a_carried_basis_wins_over_the_convention():
     assert _basis_choice(spec) == ("measure_basis:gross", "carried", None)
 
 
-# The broadest CRS and DAC1 commitment rows the fixture index holds, which recall adds for a
-# carried commitments entry (`clients.graph.with_entry_basis_siblings`).
 _CRS_COMMITMENTS = (
     "Amount_FinancialObligation_Commitment_CRSTypeOfFlow10_CRSTypeOfFinance110"
     "_CRSPurposeCode11110_Nominal"
@@ -908,11 +863,6 @@ _DAC1_COMMITMENTS = "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nomin
 def test_a_carried_basis_no_recalled_family_serves_brings_in_the_one_that_does(
     recalled: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
 ):
-    """A follow-up asking for "aid" with commitments carried recalls DAC2a's receipts,
-    which publish no commitments, and may recall DAC1's donor totals of them, which name
-    no recipient. The CRS family measuring the carried basis joins the part's hits, and the
-    house policies elect the CRS commitments the entry asks for, so the carried entry
-    applies."""
     patch_coverage(
         monkeypatch,
         [
@@ -1085,17 +1035,12 @@ def _net_identity(
 def test_a_basis_label_states_the_prices_and_currency_the_part_is_served_in(
     qualifier: str | None, unit: dict | None, denominator: str | None, expected: str
 ):
-    """A unit request converts the part, so its prices and currency name every basis option
-    over the shape's own price basis. A national-currency unit keeps the shape's prices in
-    each place's own currency."""
     net = next(row for row in BASIS_MEASURES if row.basis == "net")
 
     assert basis_label(net, _net_identity(qualifier, unit, denominator=denominator)) == expected
 
 
 def _tables() -> RecipeTables:
-    """Naira and dollar rates and the DAC countries' and the United States' deflators over
-    2000 to 2026."""
     years = frozenset(range(2000, 2027))
     return RecipeTables(
         rate_years={"NGN": years, "USD": years},
@@ -1105,15 +1050,10 @@ def _tables() -> RecipeTables:
     )
 
 
-# A dataset the part is served from beside DAC1, naming another recipe.
 _IMF_SERVED = "provenance/IMF_WEO"
 
 
 def _ngn_answer(datasets: tuple[str, ...], prices: dict) -> Spec:
-    """The 2016 United States donor total, a DAC1 answer counted on net flows in US dollars,
-    served from `datasets` and offered conversion under the bound catalogue's recipes for
-    them by members declaring the donor role, then stating a request for naira at
-    `prices`."""
     spec = _ask("aid", time="2016", recipient=False)
     facets = {
         **spec.resolved.facets,
@@ -1124,7 +1064,6 @@ def _ngn_answer(datasets: tuple[str, ...], prices: dict) -> Spec:
         update={
             "facets": {key: value for key, value in facets.items() if key != "provenance"},
             "trace": spec.resolved.trace.model_copy(update={"resolved_sources": sources}),
-            # The conversion is stated afresh below, from these datasets.
             "unit_conversion": None,
         }
     )
@@ -1165,8 +1104,6 @@ _CONSTANT_2024 = {"prices": "constant", "base_year": 2024}
             "net disbursements, current NGN",
             id="current-names-none",
         ),
-        # The answer's conversion takes one recipe over every dataset the part is served
-        # from, and two recipes give it none, so neither the label nor the byline names one.
         pytest.param(
             {DAC1: "ConversionRecipeDAC", _IMF_SERVED: "ConversionRecipeIMF"},
             (DAC1, _IMF_SERVED),
@@ -1179,9 +1116,6 @@ _CONSTANT_2024 = {"prices": "constant", "base_year": 2024}
 def test_the_basis_labels_name_the_basis_the_answers_conversion_states(
     recipes: dict[str, str], datasets: tuple[str, ...], prices: dict, expected: str
 ):
-    """The scope attaching to an answer (`assemble.with_scope_choices`) restates its
-    measure-basis labels from the answer's `UnitConversion.deflation_basis`, which its byline
-    reads too, so the two name the same basis at constant prices and none otherwise."""
     catalogue = ConversionCatalogue(
         recipes=recipes,
         tables={"ConversionRecipeDAC": _tables(), "ConversionRecipeIMF": _tables()},
@@ -1213,8 +1147,6 @@ def test_the_basis_labels_name_the_basis_the_answers_conversion_states(
 def test_restating_the_basis_replaces_a_stale_label(
     stale: DeflationBasis, deflated_by: DeflationBasis | None, expected: str
 ):
-    """A scope whose labels name a stale deflation basis is relabelled from its base
-    (`with_deflation_basis`), so the labels name `deflated_by` alone, or no basis."""
     catalogue = ConversionCatalogue(
         recipes={DAC1: "ConversionRecipeDAC"},
         tables={"ConversionRecipeDAC": _tables()},
@@ -1246,8 +1178,6 @@ def _net_label(spec: Spec) -> str:
     return next(o.label for o in choice.options if o.option_id == "measure_basis:net")
 
 
-# A series a candidates answer is offered beside the DAC1 total, which reads no data in the
-# asked unit, so the DAC1 total survives alone (`candidate_collapse`).
 _RIVAL = "Test_RivalAidSeries"
 
 
@@ -1270,10 +1200,6 @@ def _rival_node() -> dict:
 def _materialise(
     years: range, *, rival_in_dollars: bool = False
 ) -> tuple[FakeGraphReader, MaterialiseSdmxClient]:
-    """The DAC1 members' US dollar series for the United States as donor in `years`, under
-    the DAC recipe, and the rival's in euros under none, or with `rival_in_dollars` in US
-    dollars under the DAC recipe too; the DAC recipe's rates and deflators over 2000 to
-    2026."""
     fixture = ObsFacetFixture(
         facet_id="dac1",
         points=tuple((str(year), 1.0) for year in years),
@@ -1329,8 +1255,6 @@ def _resolved(
     binder: Binder | None = None,
     rival_in_dollars: bool = False,
 ) -> Resolution:
-    """`request` answered under the DAC recipe's conversion catalogue, over the series
-    `_materialise` serves. `binder` replaces the configured binder."""
     catalogue = ConversionCatalogue(
         recipes={_DAC1: "ConversionRecipeDAC"},
         tables={"ConversionRecipeDAC": _tables()},
@@ -1368,12 +1292,9 @@ def _resolved(
 def _converted(
     request: ResolveRequest, years: range, *, binder: Binder | None = None
 ) -> tuple[DefinitePart, str]:
-    """`request` answered in constant 2024 US dollars under the DAC recipe: its first part,
-    and its byline's unit words. `binder` replaces the configured binder."""
     response = _resolved(request, years, binder=binder)
     part = response.parts[0]
     assert isinstance(part, DefinitePart), part
-    # Parts folded into one answer share its Spec, whose byline the unit words are.
     assert {p.spec.spec_id for p in response.parts if isinstance(p, DefinitePart)} == {
         part.spec.spec_id
     }
@@ -1384,8 +1305,6 @@ def _converted(
 
 
 def _asked(time: str, *, words: tuple[str, ...] = ("aid",)) -> ResolveRequest:
-    """The United States' aid in `time` in constant 2024 US dollars, one part for each of
-    `words`."""
     return ResolveRequest(
         input=ParsedInput(
             parts=[
@@ -1402,7 +1321,6 @@ def _asked(time: str, *, words: tuple[str, ...] = ("aid",)) -> ResolveRequest:
 
 
 def _switched_request(fresh: Spec) -> DescribeRequest:
-    """The request to describe `fresh`'s base identity switched to the basis it holds."""
     scope = fresh.resolved.scope_choices
     assert scope is not None
     switch = Entry(
@@ -1420,11 +1338,9 @@ def _switched_request(fresh: Spec) -> DescribeRequest:
     "door", ["fresh", "described", "candidates", "candidates-merged", "composite"]
 )
 def test_one_answer_states_one_deflation_basis(monkeypatch: pytest.MonkeyPatch, door: str):
-    """Every door's answer in constant prices names whose prices deflate it once, in its
-    `UnitConversion.deflation_basis`, and its measure-basis labels and byline both read it:
-    a fresh search, a describe of a switched option, a candidates answer whose rival reads no
-    data in the asked unit (`candidate_collapse`), two such answers a same-shape merge folds
-    into one, and the OECD headline composite over 2015 to 2020."""
+    """Every door's answer in constant prices takes one `UnitConversion.deflation_basis`, which its
+    measure-basis labels and byline both read.
+    """
     # The bound-unit decision reads the coverage's facets in the graph's unit dcids.
     _cover(monkeypatch, _DAC1_MEMBERS, unit="CurrencyUSD")
     fresh, fresh_unit = _converted(_asked("2016"), range(2016, 2017))
@@ -1437,9 +1353,6 @@ def test_one_answer_states_one_deflation_basis(monkeypatch: pytest.MonkeyPatch, 
             nominated = FixedBinder(elected_reply(0, also_plausible=[1]))
             part, unit = _converted(_asked("2016"), range(2016, 2017), binder=nominated)
         case "candidates-merged":
-            # Net and gross aid, each a candidates answer, merge into one answer over both
-            # bases (`same_shape`), which offers conversions over both legs' members and
-            # states no measure-basis choice.
             nominated = FixedBinder(elected_reply(0, also_plausible=[1]))
             part, unit = _converted(
                 _asked("2016", words=("net aid", "gross aid")),
@@ -1463,7 +1376,6 @@ def test_one_answer_states_one_deflation_basis(monkeypatch: pytest.MonkeyPatch, 
     assert conversion.deflation_basis == "donor"
     assert unit == "Constant 2024 US dollars, donor prices"
     if door == "candidates-merged":
-        # The merged identity holds both bases, so its scope offers no basis to switch to.
         scope = part.spec.resolved.scope_choices
         assert scope is None or all(c.axis != "measure_basis" for c in scope.choices)
         return
@@ -1475,9 +1387,6 @@ def test_one_answer_states_one_deflation_basis(monkeypatch: pytest.MonkeyPatch, 
 def test_each_spec_of_a_constant_price_candidate_set_names_its_deflation_basis(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A candidates answer whose rival also reads in US dollars under the DAC recipe keeps
-    both readings, and each Spec of the set states its own conversion offer, so its byline
-    names whose prices deflate it."""
     _cover(monkeypatch, (*_DAC1_MEMBERS, _RIVAL), unit="CurrencyUSD")
     nominated = FixedBinder(elected_reply(0, also_plausible=[1]))
 
@@ -1498,8 +1407,6 @@ def test_each_spec_of_a_constant_price_candidate_set_names_its_deflation_basis(
 
 
 class _Roleless:
-    """`facts`, a served member's facts, declaring no role."""
-
     def __init__(self, facts: Any) -> None:
         self._facts = facts
 
@@ -1522,12 +1429,10 @@ class _Roleless:
 def test_candidates_sharing_a_spec_id_offer_the_conversion_of_the_kept_one(
     monkeypatch: pytest.MonkeyPatch, flag: dict[str, Any], code: str
 ):
-    """A second candidate grounding to the survivor's own Spec, its members declaring no
-    role and one of its reads left unsettled (`flag`), adds no Spec: its Spec is not
-    assembled, and the answer's conversion and the members and plan a same-shape merge
-    offers conversions over (`RegionResult.served_members`) are the first candidate's,
-    whose donor role names the deflation basis, so a merge restates the offer the answer
-    shows. Its own reads still speak for the answer, so the flag it raises warns."""
+    """A second candidate grounding to the survivor's Spec is not assembled, so the answer's
+    conversion stays the first one's, whose donor role names the deflation basis. Its reads still
+    raise warnings.
+    """
     _cover(monkeypatch, _DAC1_MEMBERS, unit="CurrencyUSD")
     ground = candidate_grounding.ground_candidates
     finish = candidate_grounding._finish_candidate
@@ -1553,7 +1458,6 @@ def test_candidates_sharing_a_spec_id_offer_the_conversion_of_the_kept_one(
 
     def captured(result: RegionResult) -> RegionResult:
         assert result.status == "definite", result.status
-        # The offer a merge restates, read under the request's conversion catalogue.
         bare = result.spec.resolved.model_copy(update={"unit_conversion": None})
         restated = with_unit_conversion(
             result.spec.model_copy(update={"resolved": bare}),
@@ -1591,8 +1495,6 @@ def test_candidates_sharing_a_spec_id_offer_the_conversion_of_the_kept_one(
 
 @pytest.mark.parametrize("cell", ["sector", "donor-only-2016"])
 def test_a_convention_settled_part_offers_no_basis_sibling_as_an_alternative_measure(cell: str):
-    """The netting basis and the measured property belong to the scope choice, so no
-    alternative measure differs from the answer on either."""
     row = _CELLS[cell]
 
     spec = _ask(row.variable, time=row.time, recipient=row.recipient)
@@ -1618,7 +1520,6 @@ def _served_basis_of(identity: BaseIdentity) -> tuple[str | None, str | None]:
 
 
 def _switched_scope(identity: BaseIdentity, option_id: str, choice_id: str) -> PartScope:
-    """The scope of `identity` switched to the basis `option_id`."""
     entry = Entry(
         axis="measure_basis",
         option_id=option_id,
@@ -1637,7 +1538,6 @@ def _switch(
     *,
     members: tuple[str, ...] = _ALL_MEMBERS,
 ) -> Spec:
-    """The Spec a describe answers for `identity` switched to the basis `option_id`."""
     edited = _switched_scope(identity, option_id, choice_id)
     return _resolve(describe_request(edited.compiled.identity), "aid", members=members)
 
@@ -1679,8 +1579,6 @@ def test_a_switch_moves_the_basis_and_back_to_the_first_spec_id(
 
 
 def test_a_donor_window_crossing_2018_is_counted_on_the_oecd_headline_per_year():
-    """2015 to 2020 for a donor: net flows to 2017 and grant equivalents from 2018, one
-    composite of two disjoint periods, and a switch to net removes the composite."""
     spec = _ask("aid", time="2015-2020", recipient=False)
     scope = spec.resolved.scope_choices
     assert scope is not None
@@ -1724,10 +1622,6 @@ def test_a_donor_window_crossing_2018_is_counted_on_the_oecd_headline_per_year()
 def test_a_donor_window_crossing_2018_from_dac1_is_counted_on_the_headline_it_splices(
     bind_catalogue, mention: SourceMention
 ):
-    """A part that names DAC1, or the DAC collection holding it, is served the OECD headline
-    per year, since the headline composite splices only DAC1's own series, so the composite
-    takes the place of the source the part named and serves it: no warning says the source
-    was not served."""
     bind_catalogue(
         FakeCatalogue(provenances={ref: provenance_row(ref, BASE) for ref in (_DAC1, _DAC2A)})
     )
@@ -1757,10 +1651,6 @@ def test_a_donor_window_crossing_2018_from_dac1_is_counted_on_the_headline_it_sp
 
 
 def test_a_donor_with_no_grant_equivalent_series_keeps_net_flows(monkeypatch):
-    """The headline splices grant equivalents from 2018, so a donor whose DAC1 rows hold no
-    grant-equivalent series is served net flows over 2015 to 2020 under the rule that says
-    the served basis differs from the convention, and the headline is offered unavailable
-    with the basis it lacks."""
     _cover(monkeypatch, tuple(m for m in _DAC1_MEMBERS if not m.startswith("GrantEquivalent")))
 
     spec = _ask("aid", time="2015-2020", recipient=False)
@@ -1795,7 +1685,6 @@ def test_a_donor_with_no_grant_equivalent_series_keeps_net_flows(monkeypatch):
     ("variable", "quantity", "aid_type"),
     [
         pytest.param("share of aid", None, _TOTAL_ODA, id="worded-share"),
-        # A share_of whose phrase repeats a variable naming an aid type.
         pytest.param("share of bilateral ODA", None, _BILATERAL_ODA, id="planner-payload"),
         # A posted base quoting the measure, or a word of it, leaves it the measure.
         pytest.param(
@@ -1835,12 +1724,9 @@ def test_a_share_of_a_donor_total_is_counted_on_the_basis_of_the_total(
     quantity: ParsedQuantity | None,
     aid_type: str,
 ):
-    """A `share_of` whose phrase is the whole variable reads the variable as the share's
-    numerator measure: the share its words or its posted quantity name, and any base the part
-    posts, are the operation's, so the part's series is the aid, a level, and no shape is
-    refused for holding no share. A donor's window crossing 2018 is then counted on the
-    OECD headline per year, or on the basis a carried entry asks for, and the answer
-    departs only in leaving the share to its client."""
+    """A `share_of` whose phrase is the whole variable reads it as the numerator measure, so the
+    part's series is a level and no shape is refused for lacking a share.
+    """
     _cover(monkeypatch, (*_DAC1_MEMBERS, *_DAC1_BILATERAL), donors=covered)
     entries = (
         [
@@ -1893,9 +1779,7 @@ def test_a_share_of_a_donor_total_is_counted_on_the_basis_of_the_total(
 def test_a_share_of_spanning_a_variable_that_names_its_source_reads_the_measure(
     monkeypatch: pytest.MonkeyPatch, bind_catalogue
 ):
-    """A `share_of` phrase quotes the part's words, its source among them, while the leg
-    resolves the variable less the source's words: the phrase still spans the variable, so
-    the share the read states is the operation's and the bilateral level answers."""
+    """The `share_of` phrase quotes the source's words, which the leg's variable leaves out."""
     bind_catalogue(
         FakeCatalogue(provenances={ref: provenance_row(ref, BASE) for ref in (_DAC1, _DAC2A)})
     )
@@ -1943,9 +1827,6 @@ def test_the_window_class_of_a_window_with_no_years(window, expected):
 
 
 def test_a_commitments_edit_moves_the_population_and_flow_type_and_back():
-    """The commitments option sets the obligation population and its commitment flow type in
-    place of the disbursed flow's netting basis and flow type, and gross disbursements set
-    them back."""
     base = _ask("health aid", time="2019", recipient=True).definition.identity
     bindings = [basis_binding(row) for row in BASIS_MEASURES]
     commitments, gross = (
@@ -1966,8 +1847,6 @@ def test_a_commitments_edit_moves_the_population_and_flow_type_and_back():
 
 
 def test_a_stated_basis_the_dataset_does_not_publish_is_reported_as_not_applied():
-    """No series of the menu commits, so a recipient's stated commitments leave the answer
-    on the convention's net receipts and the entry is reported as not applied."""
     spec = _ask(
         "aid", time="2019", recipient=True, message="aid commitments from the US to Kenya in 2019"
     )
@@ -1991,12 +1870,9 @@ def _flows(spec: Spec) -> object:
 
 
 def test_a_part_served_on_grant_equivalents_unelected_binds_what_a_switch_binds():
-    """A pool holding only the CRS's grant equivalents serves a health part, whose
-    convention is gross disbursements, on grant equivalents. The answer reads ODA as flows
-    10 and 60, as a switch to grant equivalents does, so gross and back, twice, returns the
-    same two spec_ids; its choice states that the convention did not settle the basis, and
-    so does a describe of the answer. A switched scope's choice names the
-    convention's rule, since its entry settled the basis."""
+    """The convention for health is gross disbursements, so serving grant equivalents must read
+    flows 10 and 60, as a switch does, or switching back and forth changes the spec_id.
+    """
     first = _ask("health aid", time="2019", recipient=True, members=_CRS_GRANT_EQUIVALENTS)
     described = _resolve(describe_request(first.definition.identity), "aid", members=_CRS_MEMBERS)
     rules = []
@@ -2027,9 +1903,6 @@ def test_a_part_served_on_grant_equivalents_unelected_binds_what_a_switch_binds(
 
 
 def test_a_stated_basis_the_pool_cannot_serve_is_reported_and_not_stated_as_served():
-    """The CRS publishes covered grant equivalents for health, but the pool holds only gross
-    and net disbursements, so the stated basis is served on the convention's gross: the
-    choice states gross and the entry is reported as not applied."""
     spec = _ask(
         "health aid",
         time="2019",
@@ -2070,10 +1943,7 @@ def test_a_stated_basis_the_pool_cannot_serve_is_reported_and_not_stated_as_serv
 def test_an_identity_reads_the_basis_rule_its_search_recorded(
     window: int, entries: list[Entry], expected: str | None
 ):
-    """A merge or resubmit, where no binder runs, reads the rule from the identity: a donor's
-    net flows in 2019, where the convention counts grant equivalents, were served on a basis
-    the convention did not settle; before 2018, or under an entry asking for net, they were
-    not."""
+    """A merge or resubmit runs no binder, so the rule is read from the identity."""
     identity = _net_identity("Nominal", None).model_copy(
         update={
             "requested_window": IdentityWindowRange(start_year=window, end_year=window),
@@ -2095,8 +1965,6 @@ def test_an_identity_reads_the_basis_rule_its_search_recorded(
     ],
 )
 def test_a_donor_window_crossing_2018_reads_the_headline_from_dac1_or_its_composite(datasets):
-    """The headline convention reads DAC1, so it applies to a shape read from DAC1 and to one
-    read from the composite whose components read DAC1."""
     row = applicable_convention("donor_only", "crossing_2018", datasets)
 
     assert row is not None
@@ -2121,8 +1989,6 @@ _HEADLINE_HELD_AS = {
     "before-2018": "measure_basis:net",
     "open-start-before-2018": "measure_basis:net",
 }
-"""The option a part bound to the headline composite holds over each window on one side of
-2018. Over the other windows it holds the headline's own."""
 
 
 def _stored(identity: BaseIdentity) -> PartScope:
@@ -2139,8 +2005,6 @@ def _stored(identity: BaseIdentity) -> PartScope:
     ids=["donor-only", "recipient-all-sectors", "sector"],
 )
 def test_a_part_lists_the_basis_it_holds_over_every_window(cell: str, headline: bool, window: str):
-    """Every option a part can switch to, held over every window: the dataset lists the option
-    it holds as active and available, compiles to itself, and names no option twice."""
     row = _CELLS[cell]
     asked = _ask(row.variable, time=row.time, recipient=row.recipient).resolved.scope_choices
     assert asked is not None
@@ -2170,9 +2034,6 @@ def test_a_part_lists_the_basis_it_holds_over_every_window(cell: str, headline: 
 
 
 def test_the_headline_of_recent_years_is_counted_on_grant_equivalents():
-    """The OECD headline of 2000 to 2025 cut to 2021 to 2025 reads grant equivalents alone. Its
-    options are those of a donor's ODA asked for the same years, under the same labels, and a
-    switch to net flows leaves the headline composite."""
     crossing = _ask("aid", time="2000-2025", recipient=False).resolved.scope_choices
     fresh = _ask("aid", time="2021-2025", recipient=False).resolved.scope_choices
     assert crossing is not None and fresh is not None
@@ -2197,8 +2058,6 @@ def test_the_headline_of_recent_years_is_counted_on_grant_equivalents():
 
 
 def test_an_excluded_source_withholds_the_headline_of_recent_years():
-    """A part whose source mentions exclude DAC1 is not offered the basis it reads from the
-    headline composite, on either side of 2018 as across it."""
     base = _ask("aid", time="2000-2025", recipient=False).resolved.scope_choices
     assert base is not None
     for name, window in _WINDOWS.items():

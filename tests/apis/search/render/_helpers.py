@@ -1,14 +1,4 @@
-"""Shared builders for tests/apis/search/render: minimal Spec/Slot/Entity construction and
-the round-trip assertion every rendered sentence must satisfy.
-
-``_spec`` is the minimal valid Spec every test in the package builds from, and
-``recorded_spec`` rebuilds one recorded on the wire;
-``_what_slot``/``_how_slot``/`_where_slot``/``_source_slot``/``_where_place_slot``
-and the entity/gender/residence-type builders cover the slot and entity shapes
-its tests bind. ``_gender_slot``, ``_residence_type_slot``, and
-``_unbound_source_slot`` live here rather than beside a single test file
-because more than one behaviour file constructs specs against them.
-"""
+"""Builders for minimal Specs and the round-trip assertion every rendered sentence must satisfy."""
 
 from __future__ import annotations
 
@@ -75,15 +65,12 @@ def assert_round_trip(plan: list[SentenceToken], rendered: str) -> None:
 
 
 def _rendered(spec: Spec) -> str:
-    """Render a spec and assert the result matches its sentence plan."""
     rendered = render_sentence(spec)
     assert_round_trip(render_sentence_plan(spec), rendered)
     return rendered
 
 
 def recorded_spec(raw: Mapping[str, Any]) -> Spec:
-    """A Spec recorded on the wire, stating the sentence facts stored beside it
-    (`sentence_facts`), as the engine stated them when it answered."""
     spec = Spec.model_validate(
         {key: value for key, value in raw.items() if key != "sentence_facts"}
     )
@@ -122,11 +109,6 @@ def _spec(
     measure_label_axes: list[str] | None = None,
     identity_facets: dict[str, IdentityFacetBinding] | None = None,
 ) -> Spec:
-    """Build a minimal valid Spec for sentence-rendering tests.
-
-    Optional arguments set resolved fields, slots, coverage, identity window and facets,
-    and labels.
-    """
     shape = Shape(
         shape_id="test-shape",
         label="Test Shape",
@@ -154,10 +136,8 @@ def _spec(
         ],
         slot_filters=[],
     )
-    # test-spec-id is a readable placeholder; render tests exercise only the
-    # rendered text. definition must still be a genuine, hashable projection of
-    # the SAME slots/entities the Spec carries, mirroring spec_build.build_spec's
-    # own keystone (definition and spec_id minted from one projection).
+    # `definition` must be a hashable projection of the same slots and entities the Spec has, as
+    # `spec_build.build_spec` mints `spec_id` from it.
     identity_shape = {"kind": "statvar_schema", "population_type": "test-shape"}
     _, identity_doc = build_spec_identity(
         identity_shape,
@@ -237,7 +217,6 @@ def _source_slot(dcid: str, label: str) -> Slot:
 
 
 def _where_place_slot(dcid: str, label: str) -> Slot:
-    """Build a where slot for a subject place without a constraint property."""
     return Slot(
         key=SlotKey(axis="where", property=None, label="place"),
         binding=BindingValue(value=SlotValue(ref=_ref(dcid, label), value_kind="entity")),
@@ -295,7 +274,6 @@ def _unbound_source_slot() -> Slot:
 
 
 def _unbound_how_slot() -> Slot:
-    """Build an unbound purpose slot for open-axis rendering tests."""
     return Slot(
         key=_slot_key("how", "DevelopmentFinancePurpose", "Purpose", "purpose"),
         binding=BindingUnbound(),

@@ -1,5 +1,3 @@
-"""End-to-end tests for role-bearing scope discovery through resolve and resubmit."""
-
 from __future__ import annotations
 
 import asyncio
@@ -96,9 +94,7 @@ def coverage_seed_for(
     time_period: list[str] | None = None,
     facet_id: str = "f1",
 ) -> tuple[list[CoverageRow], dict[str, RoleNames]]:
-    """Seed rows for each SV/member pair and opposite-role filter.
-
-    Unbound axes use a placeholder dcid; years default to 2020."""
+    """Unbound axes use a placeholder dcid; years default to 2020."""
     discover_axis = axis_for_role(role_name)
     assert discover_axis is not None, f"{role_name!r} has no flow axis"
     opposite_role_name, opposite_dcids = next(iter(filters.items())) if filters else (None, None)
@@ -124,8 +120,6 @@ def coverage_seed_for(
 
 
 class FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -222,11 +216,6 @@ def run(
     )
 
 
-# ---------------------------------------------------------------------------
-# Discovery on the destination axis: neither entity named at all
-# ---------------------------------------------------------------------------
-
-
 def test_no_entity_named_discovers_the_recipient_scope(monkeypatch):
     rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID])
     observations = {
@@ -260,13 +249,12 @@ def test_no_entity_named_discovers_the_recipient_scope(monkeypatch):
     assert isinstance(spec.resolved.coverage, CoverageBreadth)
     dims = {d.label: d.count for d in spec.resolved.coverage.dimensions}
     assert dims["recipients"] == 2
-    # Discovery enumerates destination; the unbound origin also gets a default warning (#577).
+    # The unbound origin also gets a default warning (#577).
     role_scope_warnings = [w for w in result.warnings if w.code == "role_scope_defaulted"]
     assert len(role_scope_warnings) == 2
     messages = {w.message for w in role_scope_warnings}
     assert "No debtor was named, so the answer covers both debtors with data." in messages
     assert "No creditor was named, so the answer covers every creditor with data." in (messages)
-    # The plan serves each pair's 2020 point, so the StatVar is dated 2020 to 2020.
     assert spec.resolved.members[0].data_date_range == DateRange(start="2020", end="2020")
 
 
@@ -300,9 +288,8 @@ def test_origin_bound_and_recipient_open_discovers_the_recipient_scope(monkeypat
     assert [fact.model_dump(mode="json") for fact in spec.resolved.role_axis_facts] == [
         {"role": "destination", "member_count": 1, "members_available": True}
     ]
-    # This is the exact buffered wire fragment consumed by the where editor:
-    # no entity_ref key means the recipient axis is open, while role names the
-    # identity.entities key a selected recipient must populate on resubmit.
+    # No `entity_ref` key means the recipient axis is open; `role` names the `identity.entities` key
+    # a picked recipient fills on resubmit.
     entity_options = spec.model_dump(mode="json", exclude_none=True)["resolved"]["entity_options"]
     assert entity_options == [
         {"role": "destination", "options": [], "truncated": True, "source": "observed"}
@@ -316,21 +303,8 @@ def test_origin_bound_and_recipient_open_discovers_the_recipient_scope(monkeypat
 
 
 def test_resubmit_selected_open_destination_uses_destination_identity_role(monkeypatch):
-    """A recipient selected from an origin-bound/open-destination result is
-    promoted under identity.entities.destination, not observationAbout.
-
-    This exercises the API-produced wire role through the real resubmit
-    promotion path. A role-incompatible failure here would reproduce the
-    client-routing regression this contract guards.
-
-    The fresh call below reaches discover_role_scope (destination open),
-    still role_facet_index-backed (its own observations fixture), and now
-    also seeds its own coverage row for the discovery reads
-    (open_axis/filter_candidates). The resubmit call re-patches coverage
-    with the [2015, 2020] row below before binding the destination role
-    explicitly (identity.entities.destination = [_KEN]), reaching
-    graph_confirm_resolve's coverage-backed named-destination confirmation
-    instead.
+    """A picked recipient must be promoted under `identity.entities.destination`, not
+    `observationAbout`, or clients hit a role-incompatible failure.
     """
     filters = {"creditor": [_FRA]}
     rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID], filters=filters)
@@ -408,8 +382,7 @@ def test_discovered_scope_warning_preserves_the_accepted_origin_name(monkeypatch
     assert "from French Republic." in role_scope_warnings[0].message
 
 
-# (origins in query order, footnote naming them). Both doors name origins sorted by dcid,
-# the order the identity stores them in, whatever order the query named them in.
+# Both doors name origins sorted by dcid, the order the identity stores, whatever the query order.
 _MULTI_ORIGIN_CASES = [
     pytest.param([("France", _FRA), ("Germany", _DEU)], "Germany or France", id="two-origins"),
     pytest.param(
@@ -426,13 +399,7 @@ _MULTI_ORIGIN_CASES = [
 
 
 def _multi_origin_fixture(origins: list[tuple[str, str]]):
-    """(role_query, resolve, coverage_rows, coverage_role_names, observations)
-    for a query naming every origin in `origins` and no recipient. Discovery
-    enumerates the one recipient (Kenya) that has data from the whole origin
-    union. `bound`'s own frozenset makes the coverage lookup order-invariant
-    (unlike the deleted availability fixture, which needed a second entry
-    for the resubmit path's own dcid-sorted filter), so one seed answers the
-    fresh path and the resubmit path alike."""
+    """Discovery finds the one recipient, Kenya, with data from the whole origin union."""
     origin_dcids = [dcid for _, dcid in origins]
     resolve = {**dict(origins), "Kenya": _KEN}
     role_query = f"aid from {', '.join(name for name, _ in origins)}"
@@ -450,9 +417,7 @@ def _multi_origin_fixture(origins: list[tuple[str, str]]):
 def test_several_bound_origins_are_all_named_in_the_role_scope_warning(
     origins: list[tuple[str, str]], expected_named: str, reverse: bool, monkeypatch
 ):
-    """Every bound origin reaches the footnote, in dcid order whatever order the query
-    named them in. Two and three names are spelled out, and four or more collapse to a
-    count."""
+    """Four or more names collapse to a count."""
     if reverse:
         origins = origins[::-1]
     role_query, resolve, rows, role_names, observations = _multi_origin_fixture(origins)
@@ -482,7 +447,6 @@ def test_several_bound_origins_are_all_named_in_the_role_scope_warning(
 def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
     origins: list[tuple[str, str]], expected_named: str, monkeypatch
 ):
-    """Resubmission names all bound origins in dcid-sorted order."""
     role_query, resolve, rows, role_names, observations = _multi_origin_fixture(origins)
     sv_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     fresh = run(
@@ -501,12 +465,7 @@ def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
     spec = fresh.specs[0]
     assert spec.definition.identity.entities == {"origin": sorted(dcid for _, dcid in origins)}
 
-    # Same coverage seed still active (monkeypatch reverts at test teardown,
-    # not between these two calls): the resubmit's own destination axis is
-    # still open, reaching discover_role_scope again over the same rows --
-    # re-wrapped as its own CoverageSnapshot, since resolve_definition
-    # takes one as a required parameter now rather than reading the patched
-    # get_coverage_service singleton itself.
+    # `resolve_definition` takes a `CoverageSnapshot` rather than reading the patched service.
     coverage_snapshot = FakeCoverageService(
         patch_coverage(monkeypatch, rows, role_names=role_names)
     ).snapshot()
@@ -543,12 +502,9 @@ def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
 
 
 def _record_footnote_label_lookups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """Every dcid list the fresh and resubmit paths' role_scope_defaulted
-    footnote asks its label_of to label, in call order. The graph is read for
-    origin labels on other steps as well, so the footnote's own lookup is
-    observed at the label_of the one builder
-    (grounding.role_scope_defaulted_warnings, which both doors call) is
-    handed."""
+    """The graph is read for origin labels on other steps too, so the footnote's lookup is observed
+    at its `label_of`.
+    """
     lookups: list[list[str]] = []
 
     def spying(build):
@@ -561,10 +517,7 @@ def _record_footnote_label_lookups(monkeypatch: pytest.MonkeyPatch) -> list[list
 
         return wrapper
 
-    # Both region doors' own _phase_materialise call the same
-    # interpret_materialised (region/materialise_step.py), which is the one
-    # place that reads this name -- patching it there covers the fresh and
-    # resubmit paths alike, with no separate patch per door.
+    # Both doors reach this name through `interpret_materialised`, so one patch covers them.
     monkeypatch.setattr(
         materialise_step_module,
         "role_scope_defaulted_warnings",
@@ -589,7 +542,6 @@ def _record_footnote_label_lookups(monkeypatch: pytest.MonkeyPatch) -> list[list
 def test_role_scope_footnote_looks_up_labels_only_for_the_named_origins(
     monkeypatch: pytest.MonkeyPatch, origins: list[tuple[str, str]], expects_lookup: bool
 ):
-    """Three origins get labels; four are represented by a count without label reads."""
     role_query, resolve, rows, role_names, observations = _multi_origin_fixture(origins)
     sv_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     lookups = _record_footnote_label_lookups(monkeypatch)
@@ -729,10 +681,9 @@ def test_origin_only_signature_discovers_the_provider_scope(monkeypatch):
 def test_a_dropped_phrase_asking_for_every_member_of_a_role_is_met_by_an_answer_leaving_it_unbound(
     monkeypatch, role_query, phrase, observation_properties, admitted, assumed
 ):
-    """The phrase is admitted, so its `query_qualifier_dropped` warning and departure go,
-    when the role-bearing answer binds no place on the axis the phrase names. An admitted
-    phrase asks for its axis, so the part assumes no open role there. The recipients the
-    scope default fills are assumed while no phrase asks for them."""
+    """An admitted phrase asks for its axis, so no open role is assumed there. Recipients the scope
+    default fills are assumed while no phrase asks for them.
+    """
     sv_dcid = SV_DCID if "debtor" in observation_properties else _ORIGIN_ONLY_SV_DCID
     if "debtor" in observation_properties:
         rows, role_names = coverage_seed_for(
@@ -778,8 +729,6 @@ def test_a_dropped_phrase_asking_for_every_member_of_a_role_is_met_by_an_answer_
 def test_a_candidate_set_meets_an_every_member_phrase_only_when_every_candidate_does(
     monkeypatch, rival_roles, admitted
 ):
-    """A role-bearing first candidate does not speak for a rival that would not meet the
-    phrase on its own (`RegionResult.candidate_answered_roles`)."""
     rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID], filters={"creditor": [_FRA]})
     role_query = "aid from France to every recipient"
     result = run(
@@ -812,9 +761,6 @@ _TWO_PART_GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 
 class _TwoPartExtractLLM:
-    """Extracts a role-bearing "aid" and a subject-only "GDP" variable, both at Kenya, with
-    "from all donors" dropped, and elects the first shape with no bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is Target:
             return Target.model_validate(
@@ -832,10 +778,9 @@ class _TwoPartExtractLLM:
 def test_an_every_member_phrase_one_part_meets_still_departs_on_a_subject_only_sibling(
     monkeypatch,
 ):
-    """The role-bearing aid part leaves the origin unbound and so meets "from all donors";
-    the subject-only GDP part has no donors to meet it with, and notes them. The request-wide warning goes,
-    as any part's admission clears it, but each part's `breakdown_not_applied` departure reads
-    its own region's admission."""
+    """The request-wide warning clears on any part's admission, but each part's
+    `breakdown_not_applied` reads its own.
+    """
     rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID])
     patch_coverage(monkeypatch, rows, role_names=role_names)
     graph = FakeGraph(
@@ -893,17 +838,10 @@ def test_an_every_member_phrase_one_part_meets_still_departs_on_a_subject_only_s
     ] == [[], [("breakdown_not_applied", "donors")]]
 
 
-# ---------------------------------------------------------------------------
-# Windowed / latest requests
-# ---------------------------------------------------------------------------
-
-
 def test_windowed_request_narrows_availability_and_reuses_the_facet_index(
     monkeypatch, search_settings
 ):
-    """The 2018-2020 window filters discovery and the bulk preview to those years.
-
-    The pair cap of 1 forces the bulk branch; later-only facets must be excluded."""
+    """A pair cap of 1 forces the bulk branch."""
     search_settings(obs_preview_max_pairs=1)
     time_period = ["2018", "2019", "2020"]
     rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID], time_period=time_period)
@@ -948,11 +886,6 @@ def test_windowed_request_narrows_availability_and_reuses_the_facet_index(
 
 
 def test_dateless_request_narrows_the_preview_to_full_history(monkeypatch, search_settings):
-    """A dateless discovered-scope request (no date_request at all, not even
-    a latest ask) resolves no window at discovery time, so the observation
-    preview's role_series read narrows to no year at all -- full history --
-    over the reused (coverage-built, never SDMX-read) role index's own
-    surviving pairs."""
     search_settings(obs_preview_max_pairs=1)
     rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID])
     observations = {
@@ -1029,10 +962,7 @@ def _served_points(spec) -> list[tuple[str, list[str]]]:
 
 
 def test_bulk_latest_request_serves_only_the_facets_latest_year(monkeypatch, search_settings):
-    """Above the pair cap the preview reads the latest point of the elected facet's pairs
-    in the year the variable elects, in one read, and serves that year only. That is the
-    headline's year, Norway's 2021, and Kenya's 2020 point is left out. Coverage and the
-    `when` slot name that one year."""
+    """The variable elects Norway's 2021, so Kenya's 2020 point is left out."""
     search_settings(obs_preview_max_pairs=1)
     sdmx = FakeSdmxClient(observations=_KENYA_2020_NORWAY_2021, availability={})
 
@@ -1051,11 +981,9 @@ def test_bulk_latest_request_serves_only_the_facets_latest_year(monkeypatch, sea
 def test_latest_request_reads_the_recorded_facets_year_past_a_projection_facet(
     monkeypatch, search_settings
 ):
-    """Recorded `f-rec` runs 2010-2024 and the `Estimated` projection `f-est` runs 2025-2032,
-    both at Kenya and Norway. Equal pair counts leave the observation count to elect `f-rec`,
-    so the preview reads `f-rec` alone, whose pairs end in 2024, the year they elect, and
-    serves each pair's 2024 point, and coverage, the `when` slot and the headline name
-    2024, the last recorded year."""
+    """Equal pair counts leave the observation count to elect `f-rec`, so the `Estimated` projection
+    years are not served.
+    """
     search_settings(obs_preview_max_pairs=1)
     recorded = list(range(2010, 2025))
     projected = list(range(2025, 2033))
@@ -1124,11 +1052,6 @@ def test_latest_request_reads_the_recorded_facets_year_past_a_projection_facet(
     assert spec.resolved.headline.year == 2024
 
 
-# ---------------------------------------------------------------------------
-# Refusal and degradation
-# ---------------------------------------------------------------------------
-
-
 def test_window_too_long_refuses_scope_too_broad(search_settings):
     search_settings(scope_max_window_years=5)
     sdmx = FakeSdmxClient(observations={}, availability={})
@@ -1152,8 +1075,7 @@ def test_window_too_long_refuses_scope_too_broad(search_settings):
 
 
 def test_a_named_destination_refuses_a_window_too_long_alike(search_settings):
-    """The window cap is one rule on every role route (`read_plan.role_years`): a named
-    destination refuses the same window as discovery does, before any lookup."""
+    """`read_plan.role_years` applies one window cap on every role route."""
     search_settings(scope_max_window_years=5)
     sdmx = FakeSdmxClient(observations={}, availability={})
 
@@ -1193,8 +1115,7 @@ def test_empty_discovery_reports_no_observations_naming_the_recipient_axis():
 
 
 class _StrayBindLLM:
-    """Elects shape index 0 and drafts `gender` Female, a property the shape has no slot
-    for."""
+    """`gender` is a property the shape has no slot for."""
 
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
@@ -1205,13 +1126,9 @@ class _StrayBindLLM:
 
 
 def test_empty_discovery_with_a_stray_value_refuses_naming_it(monkeypatch):
-    """Discovery finds no recipient with data, which refuses `no_observations` before any
-    answer is judged. The bind drafted Female, which the words name, on a slot the elected
-    shape lacks, which the elected answer leaves unmet, and `qualifier_not_bound` ranks
-    first, so the part refuses
-    naming it (`phase_shared.settle_unjudged_refusal`), with the elected answer as its
-    flagged match, whose trace records the term, and keeps the recipient axis discovery
-    left open. Nothing departs."""
+    """`no_observations` refuses before any answer is judged, but `qualifier_not_bound` on the unmet
+    Female ranks first (`settle_unjudged_refusal`).
+    """
     monkeypatch.setattr(sys.modules[__name__], "FixedBindLLM", _StrayBindLLM)
 
     result = run(
@@ -1232,11 +1149,6 @@ def test_empty_discovery_with_a_stray_value_refuses_naming_it(monkeypatch):
     assert list(flagged.resolved.trace.query_qualifiers) == list(result.unbound_qualifiers)
     assert result.no_data_role_axis == "destination"
     assert result.departure_facts == {}
-
-
-# ---------------------------------------------------------------------------
-# resubmit round trip
-# ---------------------------------------------------------------------------
 
 
 def test_resubmit_of_a_discovered_scope_definite_rediscovers_with_the_same_spec_id(monkeypatch):
@@ -1301,17 +1213,11 @@ def test_resubmit_of_a_discovered_scope_definite_rediscovers_with_the_same_spec_
     )
 
 
-# ---------------------------------------------------------------------------
-# The also_plausible candidates path (region/candidates.py)
-# ---------------------------------------------------------------------------
-
 _ALT_STD_SV = "TESTFIXTURE/RoleScopePipelineE2E/AltStandard"
 
 
 def _alt_std_arcs() -> dict:
-    """A plain standard aggregate SV's arcs -- no observationProperties, so
-    is_role_bearing is False; no constraint properties, so bind_universal's
-    own bindings are legitimately empty for it."""
+    """No `observationProperties`, so not role-bearing."""
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": "Alt standard"}]},
@@ -1322,11 +1228,6 @@ def _alt_std_arcs() -> dict:
 
 
 class _RoleBearingCandidateBindLLM:
-    """Elects the role-bearing discovered-scope shape (index 0) and flags a
-    plain standard shape as also_plausible -- the same also_plausible signal
-    test_observations_candidates_fanout.py's _CandidateUnitBindLLM uses,
-    applied here to a role-bearing elected shape."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
@@ -1335,9 +1236,7 @@ class _RoleBearingCandidateBindLLM:
 def test_candidates_path_buffered_discovered_scope_single_survivor_reuses_the_index(
     monkeypatch, search_settings
 ):
-    """A single surviving candidate reuses its discovered index for the buffered preview.
-
-    Without it, a windowed bulk fetch emits OBSERVATIONS_PROBE_FAILED."""
+    """Without the reuse, a windowed bulk fetch emits `OBSERVATIONS_PROBE_FAILED`."""
     search_settings(obs_preview_max_pairs=1)
     time_period = ["2018", "2019", "2020"]
     rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID], time_period=time_period)
@@ -1362,10 +1261,8 @@ def test_candidates_path_buffered_discovered_scope_single_survivor_reuses_the_in
         detect={
             "aid disbursed": {
                 "svs": [SV_DCID, _ALT_STD_SV],
-                # The alt SV's own score must clear SEARCH_UNKNOWN_SCORE_THRESHOLD
-                # (0.65): _phase_prune_and_rank drops a non-role-bearing shape
-                # scoring below it from eligible_shapes before also_plausible
-                # ever gets a chance to nominate it.
+                # The alt score must clear `SEARCH_UNKNOWN_SCORE_THRESHOLD` (0.65), or the shape is
+                # pruned before `also_plausible` can name it.
                 "cosine_scores": [0.9, 0.75],
             }
         },
@@ -1405,8 +1302,7 @@ def test_candidates_path_buffered_discovered_scope_single_survivor_reuses_the_in
 
 
 def test_a_discovered_recipient_scope_counts_its_parties_alike_everywhere(monkeypatch):
-    """DAC Africa is a group total, so the heading, the warning, the breadth dimension and the
-    role fact count two recipients, while the scope still lists all three."""
+    """DAC Africa is a group total, so counts say two recipients while the scope lists all three."""
     filters = {"creditor": [_FRA]}
     rows, role_names = coverage_seed_for(
         "debtor", [_KEN, _UGA, "DACAfrica"], [SV_DCID], filters=filters

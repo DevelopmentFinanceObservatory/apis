@@ -1,17 +1,8 @@
-"""A per-variable facet summary of a coverage build, built once when the index loads.
+"""A per-variable facet summary built once when the coverage index loads, so a variable card does
+not need a scan.
 
-`CoverageIndex` builds a `CoverageSummary` in its constructor, so a reload swaps the
-summary with the rows it folds. A variable card reads one variable's facets from it
-(`CoverageSummary.variable`) with no scan over coverage rows: each facet's metadata,
-first and last years, observation count, and the parties it covers in each role.
-
-The summary covers every row of the build. Source admission and DFO precedence are a
-request's concern (`CoverageIndex.filter_candidates`), and the summary applies neither.
-
-Parties are kept per facet as dictionary codes, sorted, in one array per role with an
-offset per facet, and decode to dcids only for the variable a reader asks for. A
-party's kind comes from the code index (`CodeIndex.parties`), which a coverage build
-does not include, so `VariableSummary.party_counts` takes it at read time.
+It covers every row: source admission and DFO precedence are a request's concern. Party kinds come
+from the code index at read time, since a coverage build does not include them.
 """
 
 from __future__ import annotations
@@ -41,27 +32,17 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 _NO_METADATA = FacetMetadata()
 _KIND_PRECEDENCE: tuple[PartyKind, ...] = ("party", "residual", "total")
-"""The kind a party counts under when it takes several across datasets: a kind with figures of
-its own before one holding other parties' figures."""
+"""A kind with direct figures comes before one aggregating other parties' figures."""
 _ROLE_COLUMNS: dict[Role, str] = {"donor": DONOR_COLUMN, "recipient": RECIPIENT_COLUMN}
 
 
 @dataclass(frozen=True, slots=True)
 class PartyCounts:
-    """The distinct parties in one role, split by their kind in the code index.
+    """Distinct parties in one role by code index kind, each counted once under the first of
+    `party`, `residual` and `total` it takes, so the kinds sum.
 
-    `parties` counts parties with numbers attributed to them (a country, an organisation),
-    `private` those of them whose class is private (a foundation), a subset of `parties`,
-    `totals` parties representing totals for other parties ("Africa, Total" or a whole total such as
-    `"Official Donors, Total"` is one), and `residual` parties with numbers no other party
-    does ("Africa, unallocated by country"). `unclassified` counts parties the code index
-    does not list or publishes on no dataset on the role's axis. Each party counts once, under
-    the first of `party`, `residual` and `total` it takes on the role's axis
-    (`coverage_types.COVERAGE_ROLE_AXES`) in the datasets of the facets that have it
-    (`PartyRow.kinds_over`, every dataset that publishes it there for a facet with no
-    provenance), so the kinds sum to the distinct parties.
-    One that is a total in DAC2A and a party in the CRS has numbers of its in the CRS and
-    counts in `parties` across both.
+    `private` is a subset of `parties`. `unclassified` parties are not listed or published on no
+    dataset on the role's axis.
     """
 
     parties: int = 0
@@ -73,14 +54,8 @@ class PartyCounts:
 
 @dataclass(frozen=True, slots=True)
 class FacetSummary:
-    """One facet of one variable across the build.
-
-    `metadata` has the facet's provenance, measurement method, unit, scaling factor
-    and observation period, all `None` for a facet the build does not give any metadata.
-    `first_year` and `last_year` bound its years with data, a union over its observation group that
-    claims no continuity at any one party. `observations` sums its observation group's observations.
-    `parties` maps each role the variable declares to the dcids the facet's observation groups include
-    in it. A role the variable lacks has no entry.
+    """One facet of one variable. Its years are a union over its series and claim no continuity. A
+    role the variable lacks has no `parties` entry.
     """
 
     facet_id: str
@@ -93,29 +68,23 @@ class FacetSummary:
 
 @dataclass(frozen=True, slots=True)
 class VariableSummary:
-    """One variable's facets across the build, ordered by facet id."""
-
     variable: str
     facets: tuple[FacetSummary, ...]
 
     @property
     def first_year(self) -> int:
-        """The first year any facet has data."""
         return min(facet.first_year for facet in self.facets)
 
     @property
     def last_year(self) -> int:
-        """The last year any facet has data."""
         return max(facet.last_year for facet in self.facets)
 
     @property
     def observations(self) -> int:
-        """The sum of observation counts across facets."""
         return sum(facet.observations for facet in self.facets)
 
     @property
     def provenances(self) -> frozenset[str]:
-        """The provenances the facets include. A facet without one adds none."""
         return frozenset(
             facet.metadata.provenance_id
             for facet in self.facets
@@ -125,11 +94,7 @@ class VariableSummary:
     def party_counts(
         self, *, parties: Mapping[str, PartyRow], facet_ids: Collection[str] | None = None
     ) -> dict[Role, PartyCounts]:
-        """The distinct parties of each declared role across `facet_ids` (every facet when
-        `None`), split by kind through `parties`, the code index's party rows
-        (`CodeIndex.parties`), each read for the provenances of the facets that have it. A party
-        that sits in several facets counts once, under the kind `PartyCounts` names for it.
-        """
+        """Each party's kind is read for the provenances of the facets that have it."""
         selected = [
             facet for facet in self.facets if facet_ids is None or facet.facet_id in facet_ids
         ]
@@ -151,10 +116,6 @@ class VariableSummary:
 def _split_by_kind(
     held: Mapping[str, Collection[str]], parties: Mapping[str, PartyRow], *, axis: RoleAxis
 ) -> PartyCounts:
-    """`held`'s parties, each mapped to the provenances of the facets that include it, counted once
-    under the first kind of `_KIND_PRECEDENCE` it takes there on the role's `axis`, and as
-    unclassified where it takes none there. A party counted as a `party` is private when its
-    class as a `party` is (`PartyRow.class_of`)."""
     kinds: Counter[PartyKind | None] = Counter()
     private = 0
     for dcid, datasets in held.items():
@@ -178,8 +139,7 @@ def _split_by_kind(
 
 @dataclass(frozen=True, slots=True)
 class _RoleParties:
-    """One role's parties per facet block: block `b` has `codes[offsets[b]:offsets[b+1]]`,
-    sorted codes into `names`."""
+    """Block `b` has sorted codes `codes[offsets[b]:offsets[b+1]]` into `names`."""
 
     names: tuple[str, ...]
     offsets: np.ndarray
@@ -187,12 +147,7 @@ class _RoleParties:
 
 
 class CoverageSummary:
-    """Every variable's facets across one coverage build, from one pass at load.
-
-    Has one entry per `(variable, facet_id)` block of the index's sorted rows in numpy
-    arrays. For the 4.2 million rows of build `20261008T090650Z-7bcfc92c` that is 24,253
-    blocks and 1,010,900 party entries in 2.8 MiB, built in 0.04 s.
-    """
+    """Has one entry per `(variable, facet_id)` block of the index's sorted rows."""
 
     def __init__(
         self,
@@ -201,9 +156,9 @@ class CoverageSummary:
         variable_codes: Mapping[str, int],
         facet_metadata: Mapping[str, FacetMetadata],
     ) -> None:
-        """Folds `table`, the index's rows: one chunk, key columns dictionary-encoded, rows
-        grouped by `(variable, facet_id)` (`dfo_data_tools.indexes.series_coverage.kernels.key_codes.group_rows`).
-        `variable_codes` maps each variable to its code in the variable column."""
+        """`table` must be one chunk with dictionary-encoded key columns, rows grouped by
+        `(variable, facet_id)`.
+        """
         self._variable_codes = variable_codes
         self._facet_metadata = facet_metadata
         variables = _codes(table, VARIABLE_COLUMN)
@@ -226,7 +181,6 @@ class CoverageSummary:
         }
 
     def _blocks(self, variable: str) -> range:
-        """The positions of `variable`'s facets, none when the build has no row of it."""
         code = self._variable_codes.get(variable)
         if code is None:
             return range(0)
@@ -235,13 +189,11 @@ class CoverageSummary:
         return range(start, int(np.searchsorted(self._block_variables, needle, side="right")))
 
     def facet_ids(self, variable: str) -> tuple[str, ...]:
-        """The ids of `variable`'s facets, without decoding their parties."""
         return tuple(
             self._facet_names[int(self._block_facets[block])] for block in self._blocks(variable)
         )
 
     def variable(self, variable: str) -> VariableSummary | None:
-        """`variable`'s facets, or `None` when the build has no row of it."""
         facets = [self._facet(block) for block in self._blocks(variable)]
         if not facets:
             return None
@@ -280,12 +232,8 @@ def _dictionary(table: pa.Table, column: str) -> tuple[str, ...]:
 
 
 def _role_parties(table: pa.Table, column: str, starts: np.ndarray) -> _RoleParties:
-    """Each block's distinct parties in `column`, without `ABSENT_ENTITY`.
-
-    Marks `block * parties + code` in one boolean array of blocks times parties, whose
-    set positions read back in block order, then code order. For the 24,253 blocks and
-    340 providers of build `20261008T090650Z-7bcfc92c` that array takes 8 MiB while it
-    builds, and `np.unique` over the 4.2 million keys would take 0.15 s per role.
+    """Each block's distinct parties, without `ABSENT_ENTITY`. A boolean array of blocks by parties
+    is faster than `np.unique` over the keys.
     """
     names = _dictionary(table, column)
     width = max(len(names), 1)

@@ -1,7 +1,3 @@
-"""A part's source scope through the region pipeline: the scoped read, the provenance pin,
-the restatement, the UN gate, the source slot's narrowing, recall's completion under a scope,
-and the no-data part a source refusal answers."""
-
 from __future__ import annotations
 
 import asyncio
@@ -141,8 +137,9 @@ def _row(provenance: str, *, data_commons=BASE) -> ProvenanceRow:
 
 
 class _ScopedFakeGraph(FakeGraph):
-    """`FakeGraph` whose facet reads keep only the provenances the bound catalogue's source
-    scope allows, as the origin graph client's admission does (`Catalogue.admit_series`)."""
+    """Facet reads keep only what the catalogue's source scope allows, as `Catalogue.admit_series`
+    does.
+    """
 
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
@@ -156,16 +153,11 @@ class _ScopedFakeGraph(FakeGraph):
 
 @pytest.fixture
 def fertility_sources(bind_catalogue: Callable[[Catalogue], None]) -> _ScopedFakeGraph:
-    """Kenya's fertility rate under two base provenances, World Development Indicators,
-    which the plain question serves, and the Kenya census, both admitted by name, beside
-    the CRS, which publishes no fertility rate."""
     bind_catalogue(FakeCatalogue(provenances={p: _row(p) for p in (_WDI, _CENSUS, _CRS)}))
     return _ScopedFakeGraph(obs=_load_json("graph_obs.json"))
 
 
 class _FirstShapeLLM:
-    """A bind model that elects the first shape of its menu and binds nothing."""
-
     async def generate_structured(self, *, prompt, system, schema):
         return schema(
             chosen_shape_index=0,
@@ -214,10 +206,6 @@ def _pin(answered) -> object:
 def test_a_part_reads_its_scope_and_pins_the_provenance_that_served(
     fertility_sources, sources, served, pinned
 ):
-    """A part naming or excluding a source reads only the provenances its scope allows, and
-    its identity binds the one that served, even where the plain question would serve the
-    same one. A part naming none keeps the plain identity. The restatement echoes the
-    mentions with their references, and posting it back mints the same spec_id."""
     answered = _answer(fertility_sources, sources)
 
     provenance_facet = answered.spec.resolved.facets["provenance"]
@@ -234,9 +222,7 @@ def test_a_part_reads_its_scope_and_pins_the_provenance_that_served(
 def test_a_variable_repeating_its_source_s_words_reads_the_measure_s_words_alone(
     fertility_sources,
 ):
-    """ "Kenya Census fertility rate" naming the source "Kenya Census" reads "fertility rate"
-    under that source: the words read as the source are not the measure's too. The part
-    answers, restates and mints as the part posting the measure's words alone."""
+    """The words read as the source are not the measure's too."""
     census = [SourceMention(text="Kenya Census")]
     worded = fertility_kenya_part().model_copy(
         update={"variable_text": "Kenya Census fertility rate", "sources": census}
@@ -250,8 +236,7 @@ def test_a_variable_repeating_its_source_s_words_reads_the_measure_s_words_alone
 
 
 def test_the_deprecated_provenance_field_mints_the_spec_id_of_its_mention(fertility_sources):
-    """`provenance` folds into one included mention with that ref, so a part posting it and
-    one posting the mention answer under one spec_id, and both restate `sources` alone."""
+    """`provenance` folds into one included mention."""
     posted = fertility_kenya_part().model_copy(update={"provenance": _CENSUS})
     by_field = _resolve([ParsedPart.model_validate(posted.model_dump())], fertility_sources)
     by_mention = _answer(fertility_sources, [SourceMention(ref=_CENSUS)])
@@ -263,8 +248,6 @@ def test_the_deprecated_provenance_field_mints_the_spec_id_of_its_mention(fertil
 
 
 def test_a_mention_of_the_same_source_dedupes_with_the_deprecated_field():
-    """The dedupe key reads the folded mentions, so a part posting `provenance` and one
-    posting the same ref as a mention run one leg; an exclusion of it is another part."""
     plain = ParsedPart(variable_text="aid", provenance=_CENSUS)
     mention = ParsedPart(variable_text="aid", sources=[SourceMention(ref=_CENSUS)])
     excluded = ParsedPart(
@@ -277,8 +260,6 @@ def test_a_mention_of_the_same_source_dedupes_with_the_deprecated_field():
 
 
 def test_restated_sources_echo_the_mentions_else_the_answered_table():
-    """A part with mentions restates them, refused or not; one with none restates the table
-    its answer binds, and nothing without one."""
     pinned = (SourceMention(text="crs", ref="provenance/OECDCreditorReportingSystem"),)
     scope = SourceScope(allowed=frozenset({"x"}), named=True, mentions=pinned)
     refusal = SourceRefusal(
@@ -289,11 +270,6 @@ def test_restated_sources_echo_the_mentions_else_the_answered_table():
     assert restated_sources(refusal, None) == list(pinned)
     assert restated_sources(None, "provenance/Other") == [SourceMention(ref="provenance/Other")]
     assert restated_sources(None, None) == []
-
-
-# ---------------------------------------------------------------------------
-# The pin rule
-# ---------------------------------------------------------------------------
 
 
 _SOURCE_SLOT = Slot(
@@ -313,9 +289,7 @@ _SOURCE_SLOT = Slot(
 def test_the_pin_binds_a_value_for_one_served_provenance_and_a_set_for_several(
     slots, provenances, facet
 ):
-    """The identity binds `facets.provenance` to the provenances the read plan serves: one as
-    a value, several as a set, so a mint of the spec_id reads every one of them and no
-    other. A shape with no source slot gains one."""
+    """A mint of the `spec_id` must read every served provenance and no other."""
     shape = {
         "kind": "statvar_schema",
         "population_type": "Person",
@@ -336,7 +310,7 @@ _GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 
 def _gdp_shape() -> ShapeDraft:
-    """GDP at current prices, a five-tuple the code index holds no row of."""
+    """A five-tuple the code index has no row of."""
     return derive_one(
         {
             _GDP: {
@@ -361,10 +335,9 @@ def _gdp_shape() -> ShapeDraft:
 def test_a_part_scoped_to_a_source_the_index_holds_no_rows_of_elects_its_pin_s_query(
     shape_of, provenance
 ):
-    """A part naming a source whose rows the code index does not hold (IDS lists rows,
-    WEO has none) binds no source in the bindings its members are elected from, as its
-    pinned identity names no dataset (`dfo_data_tools.indexes.code_index.views.members.named_dataset`), so the query
-    built after election equals the identity's."""
+    """A part naming a source the index has no rows of binds no source, as its pinned identity names
+    no dataset (`named_dataset`).
+    """
     shape = shape_for_part(shape_of(), SourceScope(allowed=frozenset({provenance}), named=True))
     rep_sv = next(iter(shape.sv_arc_facts or {}))
     bindings = with_named_source(
@@ -400,11 +373,6 @@ def test_a_part_scoped_to_a_source_the_index_holds_no_rows_of_elects_its_pin_s_q
     assert shape_query(shape, bindings, ()) == identity_query(identity)
 
 
-# ---------------------------------------------------------------------------
-# The UN gate and the source slot
-# ---------------------------------------------------------------------------
-
-
 def test_the_un_pass_runs_only_under_a_scope_allowing_a_un_provenance(bind_catalogue):
     bind_catalogue(
         FakeCatalogue(
@@ -417,15 +385,7 @@ def test_the_un_pass_runs_only_under_a_scope_allowing_a_un_provenance(bind_catal
     assert not allows_un_system(SourceScope(allowed=frozenset({_WDI}), named=True))
 
 
-# ---------------------------------------------------------------------------
-# Recall's completion under a scope
-# ---------------------------------------------------------------------------
-
-
 def test_recall_adds_the_scoped_family_of_a_recalled_five_tuple():
-    """With no scope, a hit on one family of a five-tuple stands alone where no family on
-    fewer roles exists. Under a scope that allows another family's dataset, that family
-    gains a row, so a part naming that dataset has a shape to answer from."""
     index = get_index()
     five_tuple, family, other = next(
         (five_tuple, families[0], candidate)
@@ -455,8 +415,7 @@ _DAC_TABLES = frozenset({_CRS, "provenance/OECDDAC1", _DAC2A, "provenance/OECDDA
 
 
 def _flow_amount_hit(provenance: str) -> DetectedSV:
-    """A hit on the `provenance` family of the nominal FinancialFlow amount five-tuple, which
-    the CRS, DAC1, DAC2a and DAC2b each publish on the same roles."""
+    """The CRS, DAC1, DAC2a and DAC2b each publish this five-tuple on the same roles."""
     family = next(
         family
         for families in get_index().families_by_five_tuple.values()
@@ -482,9 +441,6 @@ def _flow_amount_hit(provenance: str) -> DetectedSV:
 def test_recall_under_a_scope_its_recalled_family_meets_is_the_unscoped_recall(
     recalled: str, allowed: Callable[[frozenset[str]], frozenset[str]]
 ):
-    """A scope that allows a family recall found adds no family of that five-tuple: an
-    exclusion of a table publishing nothing there, and a part naming the DAC tables whose
-    recall holds DAC2a, recall what the unscoped question recalls."""
     index = get_index()
     hit = _flow_amount_hit(recalled)
     every = frozenset(
@@ -505,7 +461,6 @@ _DAC1 = "provenance/OECDDAC1"
 
 
 def _family_hit(population_type: str, provenance: str) -> DetectedSV:
-    """A hit on the `provenance` family of the nominal `population_type` amount five-tuple."""
     family = next(
         family
         for families in get_index().families_by_five_tuple.values()
@@ -523,7 +478,7 @@ def _family_hit(population_type: str, provenance: str) -> DetectedSV:
 @pytest.mark.parametrize(
     ("hits", "basis", "added"),
     [
-        # DAC2a publishes no commitments, so they come from the tables that do.
+        # DAC2a publishes no commitments.
         (
             (("FinancialFlow", _DAC2A),),
             "commitments",
@@ -537,16 +492,14 @@ def _family_hit(population_type: str, provenance: str) -> DetectedSV:
                 ("FinancialFlow", "grantEquivalent", _DAC1),
             },
         ),
-        # Net and gross differ from the hit only on its netting slot.
         ((("FinancialFlow", _DAC2A),), "net", set()),
         ((("FinancialFlow", _DAC2A),), "gross", set()),
-        # A table whose family recall found adds none; the other tables still add theirs.
         (
             (("FinancialFlow", _DAC2A), ("FinancialObligation", _CRS)),
             "commitments",
             {("FinancialObligation", "amount", _DAC1)},
         ),
-        # A table no convention reads keeps its own family.
+        # A table no convention reads keeps its family.
         ((("FinancialFlow", "provenance/OECDDAC2B"),), "commitments", set()),
     ],
     ids=[
@@ -559,8 +512,6 @@ def _family_hit(population_type: str, provenance: str) -> DetectedSV:
     ],
 )
 def test_a_stated_or_carried_basis_adds_the_families_measuring_it(hits, basis, added):
-    """The part's hits gain a row of each family measuring the basis its entry names that
-    a convention table publishes, marked as a basis sibling of the recalled family."""
     index = get_index()
     recalled = [_family_hit(population_type, provenance) for population_type, provenance in hits]
     measure = next(row for row in BASIS_MEASURES if row.basis == basis)
@@ -599,8 +550,6 @@ _EMPTY = "dc/base/EmptySource"
     ids=["include-empty", "exclude-both"],
 )
 def test_a_scoped_part_the_read_leaves_empty_names_its_sources(bind_catalogue, sources, closing):
-    """A part whose scope leaves the read no series answers no data naming the sources it
-    names, or those it leaves out: the outcome says the source limited the answer."""
     bind_catalogue(FakeCatalogue(provenances={p: _row(p) for p in (_WDI, _CENSUS, _EMPTY)}))
     graph = _ScopedFakeGraph(obs=_load_json("graph_obs.json"))
 
@@ -609,11 +558,6 @@ def test_a_scoped_part_the_read_leaves_empty_names_its_sources(bind_catalogue, s
     assert answered.status == "no_data"
     assert answered.no_data.message.endswith(closing)
     assert answered.rendered_sentence.endswith(closing)
-
-
-# ---------------------------------------------------------------------------
-# A source refusal as a no-data part
-# ---------------------------------------------------------------------------
 
 
 def _part_for(region: RegionResult):
@@ -723,9 +667,6 @@ def _ids_scope(polarity: Literal["include", "exclude"]) -> SourceScope:
 def test_a_no_data_outcome_under_a_scope_names_its_sources(
     polarity, reason, terms, message, unbound
 ):
-    """A no-data outcome read under a source scope names the sources that limited it, in its
-    sentence and, for a qualifier it could not bind, among its unbound qualifiers, each
-    source once with its references."""
     region = RegionResult(
         variable_text="debt service",
         status="no_data",
@@ -753,10 +694,6 @@ def test_a_no_data_outcome_under_a_scope_names_its_sources(
 def test_an_ambiguous_source_answers_no_data_with_an_option_per_candidate(
     bind_catalogue, polarity, prefix
 ):
-    """The part names each candidate by ref, label and kind, and offers one option per
-    candidate: the part with the ambiguous mention carrying that candidate's ref, keeping
-    its words and polarity, and every resolved mention carrying its own ref. An excluded
-    mention's label says so. The bound catalogue admits every ref an option posts."""
     bind_catalogue(
         FakeCatalogue(
             provenances={
@@ -813,14 +750,10 @@ def test_an_ambiguous_source_answers_no_data_with_an_option_per_candidate(
     ]
 
 
-# ---------------------------------------------------------------------------
-# The options door reads a provenance pin as a scope
-# ---------------------------------------------------------------------------
-
-
 def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
-    """A pinned provenance scopes every read of the options door before DFO precedence, as
-    a resubmit reads it, so a base pin answers at a place a DFO table also holds."""
+    """The pin scopes reads before DFO precedence, so a base pin answers where a DFO table also has
+    data.
+    """
     from dfo_apis.search.models.terms.identity import IdentityBindingSet
 
     seen: list[frozenset[str] | None] = []
@@ -852,11 +785,6 @@ def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
     assert seen == [frozenset({_WDI, _CENSUS})]
 
 
-# ---------------------------------------------------------------------------
-# Served facts
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("provenance", "account"),
     [
@@ -867,9 +795,6 @@ def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
     ids=["declared-dataset", "composite", "base-provenance"],
 )
 def test_the_provenance_facet_states_the_account_of_a_declared_dataset(provenance, account):
-    """A client reads whose account of a flow the answer gives from the served provenance:
-    the code index's declaration for a dataset it declares, the one account a composite's
-    component tables share, none for any other."""
     facets = _resolved_facets(
         [{"provenance": SeriesFacetRef(ref=provenance, label=provenance)}], {}
     )
@@ -888,11 +813,6 @@ def test_a_composite_provenance_facet_takes_its_declared_label():
         composite.label,
         None,
     )
-
-
-# ---------------------------------------------------------------------------
-# An exclusion that removes nothing
-# ---------------------------------------------------------------------------
 
 
 _IMPUTED = "provenance/ONEImputedMultilateralSectors"
@@ -925,22 +845,13 @@ _EXCLUSION_CATALOGUE = FakeCatalogue(
 
 
 def _index_shape(provenance: str) -> ShapeDraft:
-    """A shape derived from three code-index rows of the dataset `provenance` publishes."""
     rows = [row for row in get_index().statvars if provenance in row.datasets][:3]
     return derive_one({row.dcid: crs_arcs(row) for row in rows})
 
 
-# Each row: the excluded words, the provenances publishing the recalled shapes (an index
-# dataset, or `None` for a shape whose publishers neither the index nor the catalogue
-# knows), and whether the part warns. The first four are the probes the rule was settled
-# on: "aid to Uganda, excluding the World Bank" and "health aid to Malawi not counting the
-# Global Fund" recall OECD tables alone; "ODA to Kenya excluding the CRS" recalls a CRS
-# shape; "education aid to Kenya excluding ONE Imputed Multilateral Sectors" recalls CRS
-# shapes and a base shape of unknown publishers, and no imputed shape. Each row then says
-# whether the answer's scope choices offered a composite the exclusion withheld: the same
-# question asked of a named donor's total is offered the CRS inclusive composite, which
-# reads the imputed table, so the exclusion is applied there and silent
-# (`source_choice.with_withheld_composites`).
+# Each row: excluded words, publishers of the recalled shapes (`None` where unknown), and whether
+# the answer offered a composite the exclusion withheld (`with_withheld_composites`), then whether
+# the part warns.
 _EXCLUSIONS = [
     ("World Bank", [_CRS, _DAC2A], False, True),
     ("Global Fund", [_CRS], False, True),
@@ -948,15 +859,14 @@ _EXCLUSIONS = [
     ("Imputed multilateral sectors", [_CRS, None], False, True),
     ("Imputed multilateral sectors", [_CRS, None], True, False),
     ("Imputed multilateral sectors", [_CRS, _IMPUTED], False, False),
-    # The World Bank may publish a base shape whose publishers are unknown.
+    # The World Bank may publish a shape of unknown publishers.
     ("World Bank", [_CRS, None], False, False),
-    # Words naming no admitted source stand for no provenance, so they always warn.
+    # Words naming no admitted source always warn.
     ("Gavi", [_CRS, None], False, True),
 ]
 
 
 def _withholding(table: str) -> PartScope:
-    """Scope choices whose provider option is withheld as reading the excluded `table`."""
     availability = SimpleNamespace(code="source_excluded", detail={"source": table})
     option = SimpleNamespace(availability=availability)
     return cast(PartScope, SimpleNamespace(choices=[SimpleNamespace(options=[option])]))
@@ -973,11 +883,6 @@ def _withholding(table: str) -> PartScope:
 def test_an_exclusion_publishing_none_of_the_recalled_shapes_warns_and_is_never_named(
     bind_catalogue, words, publishers, withheld, warns
 ):
-    """An excluding mention whose provenances publish none of the part's recalled shapes
-    removes nothing, so the part warns `query_qualifier_dropped` quoting its words, and no
-    refusal names it as a source that limited the answer. One that publishes a recalled
-    shape, or may publish a shape of unknown publishers, is silent and named, and so is one
-    that withheld a composite the answer's scope choices offer."""
     bind_catalogue(_EXCLUSION_CATALOGUE)
     scope = compile_sources(
         [SourceMention(text=words, polarity="exclude")],
@@ -1022,9 +927,6 @@ def test_an_exclusion_publishing_none_of_the_recalled_shapes_warns_and_is_never_
 def test_a_part_excluding_a_source_that_publishes_none_of_its_shapes_answers_and_warns(
     fertility_sources, excluded
 ):
-    """Excluding the CRS, which publishes only code-index rows, or words that name no
-    admitted source leaves Kenya's fertility rate as it was, so the part answers and warns
-    that the exclusion removed nothing; the restatement keeps the mention as posted."""
     answered = _answer(fertility_sources, [excluded])
 
     assert answered.spec.resolved.facets["provenance"].ref == _WDI
@@ -1055,8 +957,8 @@ _NIGERIA = ("destination", "country/NGA")
         pytest.param(
             _DAC2A, [("origin", "country/FRA"), _NIGERIA], (), None, (), (), id="another-donor"
         ),
-        # An axis bound to nothing, or left open, reads every party the dataset publishes,
-        # which makes them eligible and shows none of them counted.
+        # An unbound or open axis reads every party the dataset publishes: eligible, none shown
+        # counted.
         pytest.param(_DAC2A, [_NIGERIA], (), None, (), ("origin",), id="no-donor-bound"),
         pytest.param(
             _DAC2A,
@@ -1085,8 +987,7 @@ _NIGERIA = ("destination", "country/NGA")
             (),
             id="the-party-unserved",
         ),
-        # A donor bound with no data served for it leaves the donor axis bound, to nothing
-        # the data count.
+        # A donor bound with no data served leaves the donor axis bound.
         pytest.param(
             _DAC2A,
             [("origin", _IDA), _NIGERIA],
@@ -1101,13 +1002,10 @@ _NIGERIA = ("destination", "country/NGA")
 def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     monkeypatch, served, bound, unserved, open_roles, counted, eligible
 ):
-    """ "ODA to Nigeria excluding the World Bank" leaves out the World Bank's datasets, and
-    the World Bank's donor rows, IDA and IBRD, stay in DAC2a. An answer counts them where it
-    binds one of them that its read plan serves, or a whole total whose marker in its dataset
-    covers them, and may count them where it binds no donor or leaves the donor axis open,
-    so that it reads every donor the dataset publishes, on the axis the dataset publishes
-    them on. Either way it warns `query_qualifier_dropped`, saying which in `evidence`. An answer that binds another donor, or only IDA with
-    no data served for it, counts neither and says nothing."""
+    """The World Bank's datasets are excluded but its donor rows stay in DAC2a. An answer counts
+    them where a bound donor or total covers them, may count them on an open axis, and otherwise
+    says nothing.
+    """
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({served}))
     monkeypatch.setattr(
         source_choice_module,
@@ -1158,8 +1056,6 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
     ],
 )
 def test_a_party_takes_the_role_noun_of_its_answers_flow_family(monkeypatch, family, nouns):
-    """A party counted on an axis is named by the role of the answer's flow family, as its
-    `open_role` assumptions are: a creditor in a debt answer, else a provider."""
     monkeypatch.setattr(
         source_choice_module,
         "heading_for",
@@ -1172,8 +1068,6 @@ def test_a_party_takes_the_role_noun_of_its_answers_flow_family(monkeypatch, fam
 
 
 def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeypatch):
-    """A warning about two organisations names each with the role the reading counts it in,
-    and none in a role it is not counted in."""
     axes = {"World Bank": ("origin",), "IMF": ("destination",)}
     monkeypatch.setattr(
         source_choice_module, "parties_counted", lambda _spec, parties: axes[min(parties)]
@@ -1221,8 +1115,6 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
 def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_for_each(
     monkeypatch,
 ):
-    """A reading that counts the IMF among its providers and whose recipients may include it
-    names the IMF twice, once with each role and its evidence."""
     monkeypatch.setattr(
         source_choice_module, "parties_counted", lambda _spec, _parties: ("origin",)
     )
@@ -1261,7 +1153,6 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
 
 
 def _excluding_scope(words: str, *, idle: bool = False) -> SourceScope:
-    """A source scope whose one mention leaves out `words` and resolved, idle where `idle`."""
     return SourceScope(
         allowed=frozenset({_DAC2A}),
         named=True,
@@ -1281,8 +1172,7 @@ def _excluding_scope(words: str, *, idle: bool = False) -> SourceScope:
     ],
 )
 def test_a_windowed_whole_total_counts_a_party_only_in_its_years(monkeypatch, served, counted):
-    """All Recipients, Total holds every official recipient in DAC2a from 1984 alone, so an
-    answer binding it counts Nigeria only where the years its data serve meet that window."""
+    """All Recipients, Total covers every official recipient in DAC2a from 1984 alone."""
     monkeypatch.setattr(source_choice_module, "served_datasets", lambda _spec: frozenset({_DAC2A}))
     date_range = None if served is None else SimpleNamespace(start=served[0], end=served[1])
     spec = SimpleNamespace(
@@ -1302,8 +1192,6 @@ _NUMERATE = "Percent_Person_Numerate"
 
 
 class _NominatingLLM(pools.ElectLLM):
-    """Elects the literacy rate and nominates the numeracy rate beside it."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -1331,12 +1219,7 @@ class _NominatingLLM(pools.ElectLLM):
 def test_a_reading_whose_only_data_is_an_excluded_source_has_none_where_asked(
     bind_catalogue, sources, elected
 ):
-    """The literacy rate holds Kenya's data under the census and the nominated numeracy
-    rate under the World Development Indicators alone; the index declares neither table.
-    Unscoped, both have data, so the part offers both. Excluding the World Development
-    Indicators, both tables stay, and the availability read through the scoped catalogue
-    finds no numeracy data at Kenya, so the status rule leaves it out and the literacy
-    rate answers alone."""
+    """The availability read through the scoped catalogue finds no numeracy data at Kenya."""
     catalogue = FakeCatalogue(provenances={p: _row(p) for p in (_WDI, _CENSUS)})
     bind_catalogue(catalogue)
     scope = compile_sources(
@@ -1360,18 +1243,12 @@ def test_a_reading_whose_only_data_is_an_excluded_source_has_none_where_asked(
     assert pools.elected_stat_vars(result) == elected
 
 
-# ---------------------------------------------------------------------------
-# An exclusion chooses among the unscoped menu
-# ---------------------------------------------------------------------------
-
-
 _KEN = "country/KEN"
 _UN_EDUCATION = "undata/sdg/SERIES-SD_XPD_ESED"
 _FLOW_FACET = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
 
 
 def _family_member(provenance: str, measured_property: str = "amount") -> str:
-    """The first member of the nominal FinancialFlow family `provenance` alone publishes."""
     return next(
         family.rows[0].dcid
         for families in get_index().families_by_five_tuple.values()
@@ -1384,8 +1261,7 @@ def _family_member(provenance: str, measured_property: str = "amount") -> str:
 
 
 def _excluding_crs(bind_catalogue: Callable[[Catalogue], None]) -> SourceScope:
-    """The scope of a part excluding the CRS over the code index's datasets and one UN
-    System provenance, so the UN pass may run unless the scope settles the answer."""
+    """The UN provenance lets the UN pass run unless the scope settles the answer."""
     un_row = _row(_UN_ROW, data_commons=UN_SYSTEM)
     bind_catalogue(FakeCatalogue(provenances={_UN_ROW: un_row}))
     mention = SourceMention(text="CRS", ref=_CRS, polarity="exclude")
@@ -1401,9 +1277,7 @@ def _excluding_crs(bind_catalogue: Callable[[Catalogue], None]) -> SourceScope:
 def _resolve_flow(
     scope: SourceScope, recalled: dict[str, float], llm: _MenuLLM, query: str
 ) -> RegionResult:
-    """Resolve `query` to Kenya under `scope`, recalling the code-index rows `recalled` at
-    their scores and a UN education series just over the score floor, every series with
-    data at Kenya."""
+    """The UN series scores just over the floor."""
     rows = {row.dcid: row for row in get_index().statvars}
     nodes: dict = {_KEN: {"label": "Kenya", "type": "Country"}}
     nodes |= {
@@ -1451,8 +1325,6 @@ def _resolve_flow(
 
 
 class _MenuLLM:
-    """A bind model that elects the first shape of its menu and records each menu."""
-
     def __init__(self) -> None:
         self.prompts: list[str] = []
 
@@ -1472,10 +1344,7 @@ class _MenuLLM:
 def test_an_exclusion_of_every_publisher_the_question_reaches_refuses_naming_it(
     bind_catalogue,
 ):
-    """ "education aid to Kenya excluding the CRS" reaches only CRS series in our catalogue,
-    so the part refuses `qualifier_not_bound` naming the CRS before bind. The UN pass, which
-    fills gaps in our catalogue, does not run, so a UN series just over the floor never
-    answers."""
+    """The UN pass only fills gaps in our catalogue, so it must not run after this refusal."""
     llm = _MenuLLM()
 
     result = _resolve_flow(
@@ -1507,11 +1376,9 @@ _REAL_GDP = "RealGdpScoped"
 def test_an_exclusion_ranks_on_the_evidence_the_unscoped_question_reaches(
     bind_catalogue, caplog, nominal_publishers, excluded, served
 ):
-    """ "GDP of Kenya" answers nominal GDP, which covers real GDP at Kenya, so the default
-    reading removes real GDP before bind. Excluding nominal GDP's only publisher refuses
-    `qualifier_not_bound` naming it, without the UN pass, and never serves the real GDP the
-    unscoped ranking discarded. Excluding one of two publishers serves nominal GDP from the
-    other."""
+    """Excluding nominal GDP's only publisher must not serve the real GDP the unscoped ranking
+    discarded.
+    """
     rows = {p: _row(p) for p in (_WEO, _WDI, _CENSUS)}
     catalogue = FakeCatalogue(provenances={**rows, _UN_ROW: _row(_UN_ROW, data_commons=UN_SYSTEM)})
     bind_catalogue(catalogue)
@@ -1545,10 +1412,7 @@ def test_an_exclusion_ranks_on_the_evidence_the_unscoped_question_reaches(
 
 
 def test_an_exclusion_whose_prunes_leave_no_reading_refuses_the_variable(bind_catalogue):
-    """ "GDP of Kenya" excluding the CRS recalls nominal and real GDP under the score floor.
-    The prunes run unscoped and leave no reading, so the exclusion removed none and the
-    part refuses `variable_not_resolved`. The scope allows only code-index datasets, so
-    both shapes lie outside it, and the refusal still does not blame it."""
+    """The prunes run unscoped, so the refusal does not blame the exclusion."""
     bind_catalogue(FakeCatalogue(provenances={_WEO: _row(_WEO), _WDI: _row(_WDI)}))
     mention = SourceMention(text="CRS", ref=_CRS, polarity="exclude")
     scope = SourceScope(
@@ -1569,8 +1433,6 @@ def test_an_exclusion_whose_prunes_leave_no_reading_refuses_the_variable(bind_ca
 def _gdp_graph(
     nominal_publishers: tuple[str, ...], *, scores: tuple[float, float]
 ) -> _ScopedFakeGraph:
-    """Nominal GDP from `nominal_publishers` and real GDP from the WDI at Kenya, recalled
-    for "GDP of Kenya" at `scores`."""
     publishers = {_NOMINAL_GDP: nominal_publishers, _REAL_GDP: (_WDI,)}
     return _ScopedFakeGraph(
         nodes={
@@ -1619,8 +1481,6 @@ def _resolve_gdp(graph: _ScopedFakeGraph, scope: SourceScope | None) -> RegionRe
 
 
 class _AskLLM(_MenuLLM):
-    """A bind model that declines its menu."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -1654,14 +1514,9 @@ def test_a_bind_declining_a_part_whose_scope_removed_shapes_refuses_naming_its_s
     un_allowed: bool,
     un_pass_skipped: bool,
 ):
-    """Recall reaches CRS and DAC2a flows. Naming DAC2a removes the CRS shape at candidacy;
-    excluding the CRS removes it from the ranked menu. Bind declines the DAC2a shape left.
-    Readings exist outside the scope and none inside is accepted, so the part refuses
-    `qualifier_not_bound` naming the source it mentions.
-
-    The refusal of the part that excludes the CRS settles its answer: the UN pass does not
-    run though the scope allows a UN System Data Commons source. The part that names a UN
-    source beside DAC2a is not settled by its refusal, so the UN pass runs for it."""
+    """The refusal of a part excluding the CRS settles it, so the UN pass does not run; a part
+    naming a UN source is not settled.
+    """
     if un_allowed:
         bind_catalogue(FakeCatalogue(provenances={_UN_ROW: _row(_UN_ROW, data_commons=UN_SYSTEM)}))
         allowed |= {_UN_ROW}

@@ -1,5 +1,3 @@
-"""Tests role-series filtering, stub handling, availability keys, and deadline recording."""
-
 from __future__ import annotations
 
 import pytest
@@ -44,9 +42,6 @@ def _client() -> FakeSdmxClient:
     return FakeSdmxClient(observations={"Count_Person": {_ROLE_TUPLE: [_FACET_1, _FACET_2]}})
 
 
-# role_series: honours facet_id and time_period, rejects malformed calls
-
-
 def test_role_series_filters_to_requested_facet_id():
     client = _client()
     result = client.role_series(
@@ -59,9 +54,7 @@ def test_role_series_filters_to_requested_facet_id():
     facets = result["Count_Person"][_ROLE_TUPLE]
     assert len(facets) == 1
     assert facets[0].facet_id == "facet1"
-    # facet2 (a real, distinct facet on the same role tuple) never appears --
-    # a fake that ignored facet_id would return both and let a caller relying
-    # on narrowing pass against a client that never narrowed.
+    # A fake that ignored facet_id would return facet2 too and let a client that never narrows pass.
     assert all(f.facet_id != "facet2" for f in facets)
 
 
@@ -141,8 +134,6 @@ def test_role_series_call_recorded_with_facet_ids_and_time_period():
     assert client.series_calls[0]["time_period"] == ["2020"]
 
 
-# stub_keys: role_series refuses a stub row
-
 _STUB_FACET = Facet(
     earliest_date="2021",
     latest_date="2021",
@@ -161,7 +152,6 @@ def _client_with_a_stub() -> FakeSdmxClient:
 
 
 def test_role_series_raises_on_a_stub_row():
-    """A requested stub key raises `StubSeriesReadError`."""
     client = _client_with_a_stub()
     with pytest.raises(StubSeriesReadError) as exc_info:
         client.role_series(
@@ -176,7 +166,6 @@ def test_role_series_raises_on_a_stub_row():
 
 
 def test_role_series_unaffected_by_a_stub_row_for_a_different_facet_id():
-    """A stub row does not block a different facet id on the same role tuple."""
     real_facet = Facet(
         earliest_date="2019",
         latest_date="2021",
@@ -202,7 +191,6 @@ def test_role_series_unaffected_by_a_stub_row_for_a_different_facet_id():
 
 
 def test_stub_keys_defaults_to_empty_for_an_explicit_observations_override():
-    """Explicit observations have no stub keys unless the caller supplies them."""
     client = FakeSdmxClient(observations={"Count_Person": {_ROLE_TUPLE: [_STUB_FACET]}})
     result = client.role_series(
         variables=["Count_Person"],
@@ -215,8 +203,6 @@ def test_stub_keys_defaults_to_empty_for_an_explicit_observations_override():
 
 
 def test_default_clients_share_no_outer_mapping():
-    """Default clients load one cached fixture, so a test that edits its client's mappings
-    must not reach another client."""
     first, second = FakeSdmxClient(), FakeSdmxClient()
     assert first._observations is not second._observations
     assert first._stub_keys is not second._stub_keys
@@ -232,9 +218,6 @@ def test_load_json_returns_a_new_object_on_every_call():
     assert first[variable] is not second[variable]
 
 
-# availability_values: keying on component, variables, filters, and time_period
-
-
 def test_availability_values_keys_on_component_variables_filters_and_time_period():
     client = FakeSdmxClient(
         observations={},
@@ -247,22 +230,18 @@ def test_availability_values_keys_on_component_variables_filters_and_time_period
             ],
         },
     )
-    # Base key returns the full member set.
     assert client.availability_values(variables=["Count_Person"], component="recipient") == [
         "country/KEN",
         "country/NGA",
     ]
-    # A provider filter selects a separate fixture key.
     assert client.availability_values(
         variables=["Count_Person"],
         component="recipient",
         filters={"provider": ["country/USA"]},
     ) == ["country/KEN"]
-    # A time period selects another fixture key.
     assert client.availability_values(
         variables=["Count_Person"], component="recipient", time_period="2020"
     ) == ["country/NGA"]
-    # Filters and period combine in the lookup key.
     assert client.availability_values(
         variables=["Count_Person"],
         component="recipient",

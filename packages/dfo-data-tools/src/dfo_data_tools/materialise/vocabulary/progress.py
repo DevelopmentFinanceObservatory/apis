@@ -1,7 +1,7 @@
-"""A thread-safe row counter for materialisation progress and cancellation.
-Callers increment it when rows enter the result frame. A cancelled run raises
-`MaterialisationCancelled` on its next increment. This package must not import
-`datasets_api`, keeping materialisation independent of the operation store.
+"""A thread-safe row counter for progress and cancellation.
+
+This package must not import the Datasets service, so materialisation stays independent of the
+operation store.
 """
 
 from __future__ import annotations
@@ -10,14 +10,11 @@ import threading
 
 
 class MaterialisationCancelled(Exception):
-    """Raised by `RowProgress.add` once `RowProgress.cancel` has been
-    called: the caller that owns the counter has cancelled the run."""
+    """Raised by the next `RowProgress.add` after `cancel`."""
 
 
 class RowProgress:
-    """A lock-guarded total shared by fetch workers and the heartbeat thread.
-    Increment once per completed chunk that survives into the result frame.
-    """
+    """Shared by fetch workers and the heartbeat thread."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

@@ -3,8 +3,8 @@
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
-# Builds with the standard limits already use this key. A change to a public
-# request schema alone must never start another build.
+# Builds with the standard limits already use this key. A change to a public request schema alone
+# must never start another build.
 _DEFAULT_RULE = "dset_e9b13290142c8b50"
 _LIMITS = (
     "member_subject_ceiling",

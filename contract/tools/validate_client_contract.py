@@ -7,72 +7,13 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate the client contract under
-`packages/client-contract/src/dfo_client_contract/`.
+"""Validate the client contract under `packages/client-contract/src/dfo_client_contract/`.
 
-Usage:
-    uv run contract/tools/validate_client_contract.py
+Checks every packaged document against its schema, then what the schemas cannot express: cross-table
+code meanings, ordering, route patterns, examples and rule vectors. It does not import
+`dfo_client_contract`, whose tests replay the rule vectors.
 
-Checks that every packaged schema is valid draft 2020-12 and that every
-document validates against its schema, then what the schemas cannot express:
-
-- `actions.json` lists codes in order, each once. Every refusal code in
-  `registries/codes.json` with a `problem_details` or `answer_refusal` mapping
-  has a row, and no row names another code. An `answer_refusal` row carries
-  `gap_kind`, unless `_REFUSALS_WITHOUT_GAP` names its code. The `choose` action goes with
-  the `choice` gap kind and only with it. A code with a `problem_details`
-  mapping takes an action a problem document can carry.
-- `client-codes.json` lists codes in order, each once. A code it shares with
-  `registries/codes.json` means the same there (`meaning_differs`). Each row's
-  class is one of `client-codes.schema.json`'s error classes, other than a
-  warning's, and only
-  `refusal_without_code` takes the class its status maps to, and its
-  retryable flag `by_status`. Each reason the key-lookup rule raises is a
-  row of class `AuthenticationError`.
-- `proxy-codes.json` and `warning-codes.json` list codes in order, each once.
-  No warning code is a code another table or `registries/codes.json` holds,
-  and no proxy code a client code. A proxy code it shares with
-  `registries/codes.json` means the same there: every problem document the
-  registry code reaches carries the proxy row's status, the statuses are
-  retryable exactly when the proxy row is, and the code's `actions.json`
-  action raises the class the proxy row's status gives. The warning codes are those the client rules issue:
-  `ref_digest_changed`, `name_deprecated`,
-  `route_deprecated`, `server_warning`, and one `key_<reason>` per key-format
-  reason.
-- `route-tombstones.json` holds patterns of its groups that no two rows share
-  on one method, and each recovery request names a local `/v2` request the
-  path's parameters fill and, in an apis checkout, an operation of the
-  packaged v2 document.
-- Each ref example's file name matches its `name` and gets the verdict it
-  states: from `dataset-ref.schema.json`, then from the rules that each
-  dataset member's definition carries its own `spec_id` and that members hold
-  distinct `spec_id`s.
-- Each saved-file example's file name matches its `name` and gets the verdict
-  it states: from `saved-file.schema.json`, each key's JSON text included,
-  then from the rules of `_saved_file_rule`.
-- Each provenance example's file name matches its `name` and gets the
-  verdict it states: from `provenance.schema.json`, then from the rules that
-  `fetched_at` and every `held_until` name a time and a date that exist, that
-  `ref` follows the ref rules, that `members` holds one entry per member
-  of `ref`, none when it is null, each naming its ref member's `spec_id`,
-  `content_version`, artifact digest, `parts` and `sentence`, that the
-  record's `pinned` and `held_until` are what its members' give, members or
-  none (`_retention_agrees`), and that its `complete` is true exactly when
-  `missing` is empty.
-- The derived members of the ref examples the schema accepts and of the
-  output-comparison vectors agree wherever DERIVED_IDENTITY_RULES says one
-  identity fixes another, so one `ocv_` names one op-spec and one output.
-- Each rule file under `rules/` validates against `rules.schema.json`, names
-  the rule its file name names, and names each vector once, each
-  reading-order vector's `columns` and `rows` are what `presented_rows`
-  gives, each output-digest vector's document holds its frame's rows, each
-  operation's variable read as the name its `variables` give it, and
-  its digest hashes that document, each minted name hashes its name
-  document and each name it or a name document holds has one, and each
-  growth vector's window starts before it ends. A missing or unreadable
-  `rules/reading-order.json` is a problem.
-
-It does not import `dfo_client_contract`, whose tests replay the rule vectors.
+Usage: `uv run contract/tools/validate_client_contract.py`
 """
 
 from __future__ import annotations
@@ -104,7 +45,6 @@ PACKAGE_DIR = (
 REGISTRY_PATH = REPO_ROOT / "registries" / "codes.json"
 V2_OPENAPI_PATH = REPO_ROOT.parent / "src" / "dfo_apis" / "v2" / "openapi.json"
 _ACTION_CHANNELS = {"problem_details", "answer_refusal"}
-# The answer refusals that tell a caller of no gap it could fill.
 _REFUSALS_WITHOUT_GAP = {
     "catalogue_question",
     "description_unavailable",
@@ -130,33 +70,18 @@ def _where(error: jsonschema.ValidationError) -> str:
     return "/".join(str(part) for part in error.absolute_path) or "<root>"
 
 
-# --- remembered schema findings ----------------------------------------------
-#
-# What a schema finds in a document depends only on the schema, the schemas
-# its `$ref`s reach, and the document. This module keeps each list of
-# findings under a digest of those inputs for the life of the process, so a
-# second `validate()` checks again only the documents and schemas that
-# changed. The tests run `validate()` hundreds of times over a contract with
-# one file edited, and each run would otherwise spend about 3 s in
-# jsonschema. A run from the command line validates once and pays about
-# 0.1 s for the digests. The maps grow with every distinct input a process
-# meets, which for the tests is one entry per edited file.
+# Schema findings are remembered by a digest of the schemas and the document, since the tests run
+# `validate()` hundreds of times over one edited file.
 
 
 def _digest(value: Any) -> str:
-    """A digest of `value`'s `repr`. For values read from JSON, `repr` keeps
-    key order and tells `1`, `1.0`, `True` and `"1"` apart, so two values
-    with one digest have the same structure, types and order, and a schema
-    reports the same errors on both, in the same order."""
+    """A digest of `repr`, which keeps key order and tells `1`, `1.0`, `True` and `"1"` apart."""
     return hashlib.sha256(repr(value).encode()).hexdigest()
 
 
-# The validators built for each set of contract schemas, by the digest of the
-# set. Each one stays referenced from this map, so no other object can take
-# its `id()`, and `_VALIDATOR_KEYS` maps that `id()` to its set and name.
+# The map keeps each validator alive, so no other object can take its `id()`.
 _CONTRACT_VALIDATORS: dict[str, dict[str, jsonschema.Draft202012Validator]] = {}
 _VALIDATOR_KEYS: dict[int, str] = {}
-# `_schema_problems` findings by validator key and document digest.
 _SCHEMA_FINDINGS: dict[tuple[str, str], tuple[str, ...]] = {}
 
 _CONTRACT_SCHEMAS = (
@@ -183,9 +108,6 @@ def _schema_findings(validator: jsonschema.Draft202012Validator, document: Any) 
 def _schema_problems(
     label: str, validator: jsonschema.Draft202012Validator, document: Any
 ) -> list[str]:
-    """`validator`'s errors in `document`, sorted by where they occur. The
-    findings of a validator `_contract_validators` remembers are kept; any
-    other validator runs every time."""
     validator_key = _VALIDATOR_KEYS.get(id(validator))
     if validator_key is None:
         findings = _schema_findings(validator, document)
@@ -198,12 +120,7 @@ def _schema_problems(
 
 
 def _contract_validators() -> dict[str, jsonschema.Draft202012Validator]:
-    """One validator per packaged schema, sharing a registry so the saved-file
-    and provenance schemas' `$ref`s to `dataset-ref.schema.json` and
-    `actions.schema.json` resolve by `$id`. A set of schemas met
-    before gets the validators built for it then. A validator's schema is
-    never changed once it is built, as jsonschema's registry already
-    requires."""
+    """One validator per schema, cached by schema set. A built validator's schema is never changed."""
     schemas = {name: _load(PACKAGE_DIR / name) for name in _CONTRACT_SCHEMAS}
     key = _digest(schemas)
     built = _CONTRACT_VALIDATORS.get(key)
@@ -230,9 +147,6 @@ def _build_validators(
         )
         for name, schema in schemas.items()
     }
-
-
-# --- actions ----------------------------------------------------------------
 
 
 def _check_actions(document: dict[str, Any], registry: dict[str, Any]) -> list[str]:
@@ -284,11 +198,7 @@ def _check_actions(document: dict[str, Any], registry: dict[str, Any]) -> list[s
     return problems
 
 
-# --- client codes -----------------------------------------------------------
-
-
 def error_classes(client_codes_schema: Mapping[str, Any]) -> list[str]:
-    """The classes of the errors a client raises, and of the two warnings a strict call raises."""
     return client_codes_schema["$defs"]["error_class"]["enum"]
 
 
@@ -311,7 +221,6 @@ def _check_client_codes(
             "client-codes.json", document["codes"], _client_meaning, registry, actions
         )
     )
-    # A warning raised under strict carries the server's code.
     known = {*classes, BY_STATUS} - set(WARNING_CLASSES)
     problems.extend(
         f"client-codes.json: {row['code']!r} raises {row['class']!r}, a class no client code raises"
@@ -364,13 +273,10 @@ def meaning_differs(
     registry: Mapping[str, Any],
     actions: Mapping[str, Any],
 ) -> str | None:
-    """Why a client table's `code` means something else than the registry's entry of the same
-    spelling, or `None` when a client meeting it raises one class from either side.
+    """Why a client table's `code` differs in meaning from the registry's, or `None`.
 
-    The meaning is the same when the entry is a refusal, every problem document it
-    reaches carries `status` (when the table row has one), the statuses' retryable value is
-    `retryable`, and its `actions.json` row, when it has one, gives the class `error`. An
-    entry carried only in MCP tool results reaches no problem document, so only its kind is
+    Same meaning: a refusal whose problem documents carry `status` and `retryable`, and whose action
+    gives class `error`. An MCP-only entry reaches no problem document, so only its kind is
     compared.
     """
     entry = next((e for e in registry["entries"] if e["code"] == code), None)
@@ -400,8 +306,6 @@ def _shared_with_another_meaning(
     registry: Mapping[str, Any],
     actions: Mapping[str, Any],
 ) -> list[str]:
-    """A problem for each of `rows` whose code is a registry code with another meaning
-    (`meaning_differs`). `meaning` gives a row's status, retryable value and class."""
     problems = []
     for row in rows:
         status, retryable, error = meaning(row)
@@ -429,7 +333,6 @@ def _proxy_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
 
 
 def _unraised_proxy_classes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """A problem for each proxy row naming a `class` that no `actions.json` action raises."""
     raised = set(ACTION_CLASSES.values())
     return [
         f"proxy-codes.json: {row['code']!r} names the class {row['class']!r}, which no action raises"
@@ -445,8 +348,6 @@ def _client_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
 def _check_other_codes(
     label: str, codes: Sequence[str], taken: Mapping[str, set[str]]
 ) -> list[str]:
-    """A code table's codes are sorted, listed once, and none is a code in
-    `taken`, the code sets the table may not share."""
     problems = _sorted_once(label, codes)
     for source, others in taken.items():
         problems.extend(
@@ -460,9 +361,6 @@ def _check_warning_codes(
     taken: Mapping[str, set[str]],
     rules_schema: Mapping[str, Any],
 ) -> list[str]:
-    """As `_check_other_codes`, and the codes are those a client's rules
-    issue: `ref_digest_changed`, `name_deprecated`, each header warning, and one `key_<reason>`
-    warning per key-format reason."""
     codes = [row["code"] for row in document["codes"]]
     problems = _check_other_codes("warning-codes.json", codes, taken)
     wanted = {
@@ -484,35 +382,26 @@ def _check_warning_codes(
 
 
 def key_format_reasons(rules_schema: Mapping[str, Any]) -> list[str]:
-    """The reasons the key-format rule warns with."""
     vectors = rules_schema["$defs"]["key_format"]["properties"]["vectors"]
     return vectors["items"]["properties"]["reason"]["enum"]
 
 
-# The class of every error the key-lookup rule raises.
 KEY_LOOKUP_CLASS = "AuthenticationError"
 
 
 def key_lookup_reasons(rules_schema: Mapping[str, Any]) -> list[str]:
-    """The reasons the key-lookup rule raises an error with."""
     vectors = rules_schema["$defs"]["key_lookup"]["properties"]["vectors"]
     error = vectors["items"]["properties"]["error"]
     return error["properties"]["reason"]["enum"]
 
 
-# --- route tombstones -------------------------------------------------------
-
-
 class _Routes:
-    """An OpenAPI document's routes, matched against concrete paths."""
-
     def __init__(self, openapi: dict[str, Any]) -> None:
         self.openapi = openapi
         self._templates = [(t, t.split("/")) for t in openapi["paths"]]
 
     def template(self, path: str) -> str | None:
-        """The route template matching `path`, preferring a literal segment
-        over a parameter, as the server's router does."""
+        """Prefers a literal segment over a parameter, as the server's router does."""
         segments = path.split("/")
         matches = [
             template
@@ -526,13 +415,11 @@ class _Routes:
         return min(matches, key=lambda t: t.count("{"), default=None)
 
     def operation(self, method: str, path: str) -> dict[str, Any] | None:
-        """The operation `method` serves on the route `path` matches, or None."""
         template = self.template(path)
         return None if template is None else self.openapi["paths"][template].get(method.lower())
 
 
-# A proxy code whose problem document is `retryable: false`, because the same
-# call refused again gets the same answer. Every other proxy code is retryable.
+# These give the same answer on a retry. Every other proxy code is retryable.
 PROXY_NOT_RETRYABLE = frozenset({"invalid_api_key", "origin_not_allowed", "route_removed"})
 
 
@@ -586,8 +473,7 @@ def _route_overlap(
     excluding: Collection[str],
     patterns: Mapping[str, str],
 ) -> str | None:
-    # Each pattern has at most one variable-width segment. After the fixed prefixes
-    # and suffixes fit without overlap, growing a shared width cannot create a new case.
+    # Each pattern has at most one variable-width segment, so widths beyond this bound add no case.
     for depth in range(max(len(left), len(right)), len(left) + len(right) + 1):
         a = _route_at_depth(left, depth)
         b = _route_at_depth(right, depth)
@@ -655,7 +541,6 @@ def _v2_recovery_routes(contents: bytes) -> _Routes:
 
 
 def _check_route_tombstones(document: dict[str, Any], schema: Mapping[str, Any]) -> list[str]:
-    """Check the website's pattern overlaps and the available recovery operations."""
     patterns = schema["x-segment-patterns"]
     v2 = _v2_recovery_routes(V2_OPENAPI_PATH.read_bytes()) if IN_APIS else None
     if v2 is None:
@@ -696,9 +581,7 @@ def _check_route_tombstones(document: dict[str, Any], schema: Mapping[str, Any])
     return problems
 
 
-# --- error classes ----------------------------------------------------------
-
-# The class each action in actions.json maps to, as the contract README states.
+# Must match the contract README.
 ACTION_CLASSES = {
     "fix_request": "InvalidRequestError",
     "check_id": "NotFoundError",
@@ -714,8 +597,7 @@ ACTION_CLASSES = {
     "upgrade": "ContractError",
     "extend_deadline": "DfoTimeoutError",
 }
-# The class of a refusal whose code has no row, by HTTP status. Any other 5xx
-# is a ServerError and any other 4xx an InvalidRequestError.
+# Any other 5xx is a ServerError and any other 4xx an InvalidRequestError.
 STATUS_CLASSES = {
     400: "InvalidRequestError",
     401: "AuthenticationError",
@@ -726,71 +608,48 @@ STATUS_CLASSES = {
     422: "InvalidRequestError",
     429: "RateLimitError",
 }
-# The statuses a refusal is retried on when its body does not say.
+# Used when a refusal's body does not say.
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
-# The warning a client issues when a ref's file digest has changed.
 REF_DIGEST_CHANGED = "ref_digest_changed"
-# The warning a client issues when a caller uses one of its deprecated names.
 NAME_DEPRECATED = "name_deprecated"
-# The warnings a client issues for a response header.
 ROUTE_DEPRECATED = "route_deprecated"
 SERVER_WARNING = "server_warning"
 
 
-# The class of a client code that takes the class its refusal's HTTP status
-# maps to, and the client code of a refusal whose body carries no code.
+# Also the client code of a refusal whose body has no code.
 BY_STATUS = "by_status"
 REFUSAL_WITHOUT_CODE = "refusal_without_code"
 
 
-# The warnings a client raises as errors under strict, which carry the
-# server's code.
 WARNING_CLASSES = ("SearchWarning", "DataWarning")
 
 
-# --- reading members ---------------------------------------------------------
-#
-# A member that holds a JSON type other than the one its rule reads, reads as
-# absent. So does every
-# member of a holder that is not an object. Each read of such a member goes
-# through one of these.
+# A member of the wrong JSON type, or of a holder that is no object, reads as absent.
 
 
 def read_object(holder: Any, name: str) -> dict[str, Any] | None:
-    """`holder`'s member `name` when it is an object, else None."""
     value = holder.get(name) if isinstance(holder, dict) else None
     return value if isinstance(value, dict) else None
 
 
 def read_list(holder: Any, name: str) -> list[Any] | None:
-    """`holder`'s member `name` when it is a list, else None."""
     value = holder.get(name) if isinstance(holder, dict) else None
     return value if isinstance(value, list) else None
 
 
 def read_objects(holder: Any, name: str) -> list[dict[str, Any]]:
-    """The object items of `holder`'s list member `name`: an absent list, or
-    one of another type, holds none, and an item of another type reads as
-    absent."""
     return [item for item in read_list(holder, name) or [] if isinstance(item, dict)]
 
 
 def read_string(holder: Any, name: str) -> str | None:
-    """`holder`'s member `name` when it is a string, else None."""
     value = holder.get(name) if isinstance(holder, dict) else None
     return value if isinstance(value, str) else None
 
 
-# --- party totals and renderings ----------------------------------------------
-
-
 def _kept_series_order(item: Any) -> tuple[tuple[str, int, str], ...] | None:
-    """The order of a `kept_in` item, or None when the item is malformed: an
-    object of exactly a `series` object whose values are each a string, null
-    or an object, and `time_periods`, a non-empty list of non-empty strings
-    sorted by code point, each once. Items order by their series cells in
-    column-name order, each null first, then a string by code point, then an
-    object by the code points of its JCS text."""
+    """A `kept_in` item's sort key, or None when malformed. Nulls sort first, then strings, then
+    objects by JCS text.
+    """
     if not isinstance(item, dict) or set(item) != {"series", "time_periods"}:
         return None
     series, periods = item["series"], item["time_periods"]
@@ -817,9 +676,6 @@ def _kept_series_order(item: Any) -> tuple[tuple[str, int, str], ...] | None:
 
 
 def _kept_in(value: Any) -> bool:
-    """Whether a party-totals entry's `kept_in` reads: a non-empty list of
-    well-formed items (`_kept_series_order`), in that order, no two with the
-    same series."""
     if not isinstance(value, list) or not value:
         return False
     previous = None
@@ -832,10 +688,6 @@ def _kept_in(value: Any) -> bool:
 
 
 def _party_totals_entry_reads(item: Any) -> bool:
-    """Whether a served party-totals entry reads: an object with a non-empty
-    string `role`, a list of non-empty string `entities`, a `provenance`
-    absent, a string or null, and a `kept_in` absent or as `_kept_in` reads
-    it."""
     if not isinstance(item, dict):
         return False
     role, entities = item.get("role"), item.get("entities")
@@ -849,14 +701,10 @@ def _party_totals_entry_reads(item: Any) -> bool:
     )
 
 
-# The rendering member a served rendering and a ref carry as true for the cut
-# that leaves out the group totals of the identity's open party roles, and the
-# request member a fetch posts as false for that cut unless the caller keeps
-# party totals. A ref may carry either, and a plain rendering carries neither.
+# For the cut, a served rendering and a ref carry `without_party_totals: true` and a fetch posts
+# `party_totals: false`, unless the caller keeps party totals. A ref may carry either.
 WITHOUT_PARTY_TOTALS = "without_party_totals"
 PARTY_TOTALS = "party_totals"
-# The column a client presents last, the column a stacked dataset puts
-# first, the measure no row sorts by, and the sort key that comes last.
 STAT_VAR = "stat_var"
 PART = "part"
 VALUE = "value"
@@ -864,11 +712,10 @@ TIME_PERIOD = "time_period"
 
 
 def party_totals_cut(rendering: Mapping[str, Any]) -> bool | None:
-    """Whether `rendering`, posted options or a ref's or a served rendering,
-    leaves out party totals. `party_totals: false` or `without_party_totals:
-    true` says so, alone or together, and neither key says it keeps them.
-    None when a present key holds any other value, `party_totals: true` and
-    `without_party_totals: false` included, alone or beside the other key."""
+    """Whether `rendering` leaves out party totals, or None when either key has another value.
+
+    `party_totals: false` and `without_party_totals: true` each say it does.
+    """
     cut = {PARTY_TOTALS: False, WITHOUT_PARTY_TOTALS: True}
     present = [key for key in cut if key in rendering]
     if any(rendering[key] is not cut[key] for key in present):
@@ -1062,7 +909,6 @@ def load_reading_columns(package_dir: Path) -> list[list[str]] | None:
 
 
 def _ref_rule(ref: dict[str, Any]) -> str | None:
-    """The first ref rule `ref` breaks, or None."""
     seen: set[str] = set()
     for member in ref["members"]:
         if _version_member(member):
@@ -1079,13 +925,10 @@ def _ref_rule(ref: dict[str, Any]) -> str | None:
 
 
 def _version_member(member: Any) -> bool:
-    """Whether a ref member is a version member, a /v2 dataset version named by
-    its `dataset` and `version` ids alone."""
     return isinstance(member, dict) and "dataset" in member
 
 
 def _derived(member: Any) -> bool:
-    """Whether a ref member is a derived member, which names its roots."""
     return isinstance(member, dict) and "roots" in member
 
 
@@ -1126,8 +969,6 @@ def _check_refs(validator: jsonschema.Draft202012Validator) -> list[str]:
     return problems
 
 
-# --- saved files ------------------------------------------------------------
-
 JSON_MEDIA = "application/json"
 
 
@@ -1138,10 +979,9 @@ def _no_constant(name: str) -> Any:
 def _decoded_metadata(
     validator: jsonschema.Draft202012Validator, metadata: Mapping[str, Any]
 ) -> tuple[dict[str, Any], list[str]]:
-    """Each key of a saved file's metadata the schema gives as JSON text,
-    decoded, and where a value breaks its key's `contentSchema`. JSON
-    Schema treats `contentSchema` as an annotation, so the check applies it.
-    JSON text that does not decode, NaN and Infinity included, breaks it."""
+    """Decode each key the schema gives as JSON text and apply its `contentSchema`, which JSON
+    Schema treats as an annotation only.
+    """
     schema = validator.schema
     decoded: dict[str, Any] = {}
     problems = []
@@ -1165,9 +1005,7 @@ def _decoded_metadata(
 
 
 def _calendar_dates_exist(decoded: Mapping[str, Any]) -> bool:
-    """Whether a saved file's `dfo.fetched_at` and every `held_until`, in
-    `dfo.dataset` and in `dfo.retention`, which the schema checks by pattern,
-    name a time and a date that exist."""
+    """The schema checks these dates by pattern alone."""
     held = [decoded["dfo.dataset"].get("held_until")] + [
         entry["held_until"] for entry in decoded.get("dfo.retention", [])
     ]
@@ -1185,13 +1023,9 @@ def _calendar_dates_exist(decoded: Mapping[str, Any]) -> bool:
 def _retention_agrees(
     pinned: bool, held_until: str | None, members: Sequence[Mapping[str, Any]]
 ) -> bool:
-    """Whether a dataset's `pinned` and `held_until` are what its members'
-    retention, each `{pinned, held_until}`, gives: `pinned` true exactly when
-    there are members and every member's is, and `held_until` null when every
-    member is pinned and otherwise the earliest `held_until` of the members not
-    pinned, or null when none has one. A member whose `pinned` is null counts
-    as not pinned, and a dataset with no member is not pinned and has no
-    `held_until`, so a reader takes what the record states."""
+    """`pinned` is true only when there are members and all are pinned (null counts as not pinned);
+    otherwise `held_until` is the earliest among the unpinned, else null.
+    """
     if members and all(member["pinned"] is True for member in members):
         return pinned is True and held_until is None
     days = [
@@ -1203,26 +1037,11 @@ def _retention_agrees(
 
 
 def _saved_file_rule(version: str, decoded: Mapping[str, Any]) -> str | None:
-    """The first rule a saved file that meets its schema breaks, or None:
-    a `dfo.fetched_at` or `held_until` that is no real time or date, as both
-    loaders read them; `dfo.ref`'s ref rules; `dfo.format_version` "3"
-    when a `dfo.steps` item holds `per`, which only a derived member's recipe
-    has and which names no role the item's `by` names, "2" or "3" when
-    `dfo.ref` holds a derived member and none does, "4" when it holds /v2
-    version members, whose `dfo.version_files` holds one entry each and which a
-    file without them leaves without the key, and "1" when it is absent; one
-    `dfo.version_parts` entry per version member when the key is present;
-    one member citation and
-    one row count per member of `dfo.ref`, none when it is absent; one
-    `dfo.retention` entry per member when the key is present; the members'
-    retention, as `dfo.retention` gives it or as a file without it reads
-    (`_retention_before_key`), agreeing with `dfo.dataset`'s `pinned` and
-    `held_until` (`_retention_agrees`); `dfo.dataset`'s `complete` true
-    exactly when its `missing` is empty; and each
-    `dfo.party_totals_left_out` entry reading as a served entry reads
-    (`_party_totals_entry_reads`) and naming a dataset member of `dfo.ref` or
-    a root of a derived member, in member order and then in the member's root
-    order."""
+    """The first rule a schema-valid saved file breaks, or None.
+
+    `dfo.format_version` depends on content: "3" for a `dfo.steps` item with `per`, "2" or "3" for a
+    derived member, "4" for /v2 version members, otherwise "1".
+    """
     if not _calendar_dates_exist(decoded):
         return "format_invalid"
     ref = decoded.get("dfo.ref")
@@ -1266,9 +1085,7 @@ def _saved_file_rule(version: str, decoded: Mapping[str, Any]) -> str | None:
 def _retention_before_key(
     dataset: Mapping[str, Any], members: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The members' retention a file without `dfo.retention` reads: each
-    member pinned when `dfo.dataset`'s `pinned` is true, and otherwise with
-    `pinned` null and `dfo.dataset`'s `held_until`."""
+    """What a file without `dfo.retention` reads as."""
     entry = (
         {"pinned": True, "held_until": None}
         if dataset["pinned"]
@@ -1280,12 +1097,9 @@ def _retention_before_key(
 def _party_totals_in_order(
     members: Sequence[Mapping[str, Any]], entries: Sequence[Mapping[str, Any]]
 ) -> bool:
-    """Whether each party-totals entry names a dataset member or a root of a
-    derived member, in member order and then in the member's root order. A
-    derived member's entries name its roots only, since its totals are what
-    each root's read left out. A spec_id can name more than one of these, so
-    each entry takes the first one at or after the one the entry before it
-    took, which finds an order whenever one exists."""
+    """A spec_id can name more than one member or root, so each entry takes the first at or after
+    the previous entry's, which finds an order whenever one exists.
+    """
     named = [
         spec_id
         for member in members
@@ -1345,23 +1159,11 @@ def _check_saved_files(validator: jsonschema.Draft202012Validator) -> list[str]:
     return problems
 
 
-# --- provenance -------------------------------------------------------------
-
-# The keys of a provenance member that name its ref member.
 _PROVENANCE_NAMED_KEYS = ("spec_id", "content_version", "digest", "parts", "sentence")
 
 
 def _provenance_rule(provenance: Mapping[str, Any]) -> str | None:
-    """The first rule a provenance record that meets its schema breaks, or
-    None: a `fetched_at` or any `held_until` that is no real time or date;
-    `ref`'s ref rules; one `members` entry per member of `ref`, none when it
-    is null, each naming its ref member's `spec_id`, `content_version`,
-    artifact digest, `parts` and `sentence`, a version member's `spec_id` being
-    its `dataset`, its `content_version` its `version`, and
-    its `digest`, `parts` and `sentence` the entry's own; the record's `pinned` and
-    `held_until` agreeing with its members' (`_retention_agrees`); and
-    `complete` true exactly when `missing` is empty. A key the format does not
-    name is ignored, at the top level and in a member."""
+    """The first rule a schema-valid provenance record breaks, or None. Unknown keys are ignored."""
     held = [provenance["held_until"]] + [entry["held_until"] for entry in provenance["members"]]
     try:
         if (fetched := provenance["fetched_at"]) is not None:
@@ -1379,8 +1181,7 @@ def _provenance_rule(provenance: Mapping[str, Any]) -> str | None:
         return "format_invalid"
     for member, entry in zip(members, provenance["members"], strict=True):
         if _version_member(member):
-            # The ref names the dataset and version alone, so the entry holds the
-            # member's digest, parts and sentence.
+            # The ref names only the dataset and version.
             named = {
                 "spec_id": member["dataset"],
                 "content_version": member["version"],
@@ -1444,17 +1245,9 @@ def _check_provenance(validator: jsonschema.Draft202012Validator) -> list[str]:
     return problems
 
 
-# --- derived identities -----------------------------------------------------
-
-# What fixes what among a derived member's identities. Two members that agree
-# on every field of a key agree on every field it determines: `ocv_` hashes
-# the `ops_` id, the root versions and the execution identity, and names one
-# output; `rpk_` hashes the normal form, the root versions and the execution
-# identities, so one replay computes one op-spec, version and output; the
-# normal form, the root versions and the execution identity give one `rpk_`;
-# and one file holds one output in one format. `roots` holds each root's
-# version with the rendering it was read with, since a root read summed
-# under a groupby is another input.
+# `ocv_` hashes the `ops_` id, root versions and execution identity; `rpk_` the normal form, root
+# versions and execution identities. A root includes its rendering, since a root read summed under a
+# groupby is another input.
 DERIVED_IDENTITY_RULES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
         ("content_version",),
@@ -1478,8 +1271,6 @@ DERIVED_IDENTITY_RULES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
 
 
 def derived_identities(member: Mapping[str, Any]) -> dict[str, str | None]:
-    """The identities of a derived member that `DERIVED_IDENTITY_RULES` read,
-    each as text, None where the member lacks it."""
     spec = read_object(member, "spec")
     recipe = read_object(spec, "recipe")
     artifact = read_object(member, "artifact")
@@ -1509,8 +1300,6 @@ def derived_identities(member: Mapping[str, Any]) -> dict[str, str | None]:
 def derived_identity_problems(
     members: Sequence[tuple[str, Mapping[str, Any]]],
 ) -> list[str]:
-    """Where two labelled derived members agree on a key of
-    `DERIVED_IDENTITY_RULES` but differ in a field it determines."""
     identities = [(label, derived_identities(member)) for label, member in members]
     problems = []
     for key, determined in DERIVED_IDENTITY_RULES:
@@ -1532,9 +1321,7 @@ def derived_identity_problems(
 
 
 def _check_derived_identities() -> list[str]:
-    """Every derived member of a ref example the schema accepts and of the
-    output-comparison vectors, checked together, since the examples name one
-    computation in several places."""
+    """The examples name one computation in several places, so all are checked together."""
     members: list[tuple[str, Mapping[str, Any]]] = []
     for path in sorted((PACKAGE_DIR / "refs").glob("*.json")):
         record = _load(path)
@@ -1559,10 +1346,7 @@ def _check_derived_identities() -> list[str]:
     return derived_identity_problems(members)
 
 
-# --- rules ------------------------------------------------------------------
-
-
-# The frame columns that name no role (docs/frame-grammar-v1.md).
+# See docs/frame-grammar-v1.md.
 FRAME_FIXED_COLUMNS = frozenset(
     {
         "stat_var",
@@ -1577,7 +1361,6 @@ FRAME_FIXED_COLUMNS = frozenset(
 
 
 def _without_recipe(unit: Any) -> Any:
-    """A unit cell with `recipe` dropped from every unit-request object."""
     if not isinstance(unit, dict):
         return unit
     if "numerator" in unit or "denominator" in unit:
@@ -1586,13 +1369,10 @@ def _without_recipe(unit: Any) -> Any:
 
 
 def output_digest_problems(label: str, vector: Mapping[str, Any]) -> list[str]:
-    """Where an output-digest vector's `document` is not its frame's, read as
-    JSON, or its `digest` is not the document's: the columns `stat_var`, the
-    role columns, `time_period`, `value` and `unit`, each frame row once in
-    those columns with no unit `recipe` and a `stat_var` of `dcid:` and an
-    `ops_` id its `variables` names read as that name, digest version `out2`,
-    and `out_` and 32 hex digits of the document's SHA-256. The JCS bytes
-    themselves are the reference implementation's to check."""
+    """Where an output-digest vector's `document` or `digest` does not follow from its frame.
+
+    The JCS bytes are left to the reference implementation to check.
+    """
     frame = vector["frame"]
     variables = vector.get("variables", {})
     roles = [name for name in frame["columns"] if name not in FRAME_FIXED_COLUMNS]
@@ -1624,11 +1404,6 @@ def output_digest_problems(label: str, vector: Mapping[str, Any]) -> list[str]:
 
 
 def name_document_problems(label: str, vector: Mapping[str, Any]) -> list[str]:
-    """Where an output-digest vector's `name_documents` misname a minted
-    variable: a name that is not `mv_` and 32 hex digits of its document's
-    SHA-256, or a name in `variables` or in a document's slots with no
-    document of its own. So a nested step's document holds its input's
-    `mv_` name, which has its own document."""
     documents = vector.get("name_documents", {})
     problems = [
         f"{label}: vector {vector['name']!r} name {name} is not its document's"
@@ -1672,11 +1447,9 @@ def _json_type(value: Any) -> str:
 
 
 def _unorderable(members: Sequence[Mapping[str, Any]]) -> str | None:
-    """Why a reading-order vector's members cannot be ordered, or None: a
-    row whose cells do not match its member's columns, a member's column
-    whose cells cannot form one Arrow column, as a served Parquet file holds
-    them, or a column whose cells, nulls aside, mix JSON types across the
-    stacked members, which the rule gives no order."""
+    """Why a reading-order vector's members cannot be ordered, or None. A stacked column mixing JSON
+    types has no order.
+    """
     types: dict[str, set[str]] = {}
     for index, member in enumerate(members):
         columns = member["columns"]

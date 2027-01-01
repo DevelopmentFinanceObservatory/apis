@@ -1,13 +1,5 @@
-"""A version 2 definition read by the engine: a family property it omits reads as unbound,
-and an `absent` slot reads as excluded.
-
-The world is India's nominal GDP on the offline fixture graph. Its members assert
-`activitySource`, and the US industry series among them assert `naics` too. The family
-`gdp` holds both properties. A spec1 identity binding `activitySource` unbound and naming no
-`naics` elects the national series alone, since spec1 reads an omitted property as excluded.
-Imported (`import_v1`), it states the family, writes `naics` absent and omits
-`activitySource`, which version 2 reads as unbound. Described, it must elect the same
-members; with its `naics` slot deleted it must elect what spec1 elects with `naics` unbound.
+"""A family property a version 2 definition omits reads as unbound, and an `absent` slot as
+excluded. Spec1 reads an omitted property as excluded.
 """
 
 from __future__ import annotations
@@ -60,7 +52,6 @@ def _listed_catalogue(bind_catalogue, serve_catalogue) -> None:
 
 @pytest.fixture
 def _gdp_family() -> Iterator[None]:
-    """The packaged rules with one family over the fixture's nominal GDP five-tuple."""
     taxonomy = Taxonomy.model_validate(
         {
             "families": [
@@ -79,7 +70,6 @@ def _gdp_family() -> Iterator[None]:
 
 
 def _spec1(*slots: tuple[str, str]) -> dict[str, Any]:
-    """India's nominal GDP at spec1, each of `slots` a (property, state) unbound slot."""
     return identity.build_projection(
         {
             "identity_version": identity.IDENTITY_VERSION,
@@ -92,15 +82,12 @@ def _spec1(*slots: tuple[str, str]) -> dict[str, Any]:
 
 
 def _imported(document: dict[str, Any]) -> dict[str, Any]:
-    """`document` imported to version 2 under the test family, as the registry stores it."""
     rules = runtime.runtime_rules()
     ref = Reference(key="gdp", spec_id=identity.spec_id_from_value(document), definition=document)
     return canonical_projection(import_v1(ref, rules.baseline, rules), rules=rules)
 
 
 def _described(document: dict[str, Any], *, graph: FakeGraph | None = None) -> Part:
-    """The part the describe entry answers for the stored version 2 `document`, on `graph`
-    or the fixture graph."""
     stored = BaseIdentity.model_validate(document)
     entry = DescribeEntry(dataset_id=identity_spec_id(stored), identity=stored)
     (part,) = offline_resolve(
@@ -110,7 +97,6 @@ def _described(document: dict[str, Any], *, graph: FakeGraph | None = None) -> P
 
 
 def _election(part: Part) -> tuple[int | None, list[str]]:
-    """The size of the population `part` elected and the members it serves at India."""
     assert part.status == "definite", part.status
     resolved = part.spec.resolved
     return resolved.shape.member_count, sorted(member.ref.ref for member in resolved.members)
@@ -160,8 +146,6 @@ _WDI = "dc/base/WorldDevelopmentIndicators"
 
 
 def _gdp_published_by_wdi() -> FakeGraph:
-    """The fixture graph with India's nominal GDP facets each carrying the provenance the
-    recorded GDP-ratio facets at India carry, the World Development Indicators."""
     fixtures = Path(__file__).parents[3] / "fixtures"
     obs = json.loads((fixtures / "graph_obs.json").read_text())
     nodes = json.loads((fixtures / "graph_nodes.json").read_text())
@@ -176,8 +160,6 @@ def _gdp_published_by_wdi() -> FakeGraph:
     ids=["in-family", "out-of-family"],
 )
 def test_a_describe_reads_the_facets_a_build_of_the_definition_reads(dataset, described):
-    """The family names one dataset. A facet outside it is one the build's member read does
-    not admit (`scope_to_family`), and the describe refuses it too."""
     family = runtime.runtime_rules().working.families[0]
     taxonomy = Taxonomy(families=(family.model_copy(update={"datasets": frozenset({dataset})}),))
     rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
@@ -213,9 +195,6 @@ _CENSUS = "dc/base/IndiaCensus"
 
 
 def _gdp_published_by_two_sources() -> FakeGraph:
-    """The fixture graph with India's nominal GDP published by the World Development
-    Indicators, every recorded facet, and by the India census over one recorded facet, the
-    census covering fewer years, so an election among both elects the World Bank's."""
     fixtures = Path(__file__).parents[3] / "fixtures"
     obs = json.loads((fixtures / "graph_obs.json").read_text())
     nodes = json.loads((fixtures / "graph_nodes.json").read_text())
@@ -235,8 +214,6 @@ def _family_of(dataset: str) -> runtime.IdentityRules:
 
 @pytest.mark.parametrize("dataset", [_WDI, _CENSUS])
 def test_a_describe_elects_the_source_a_build_of_the_definition_reads(dataset):
-    """Two sources publish the member. The family names one, the one a build reads
-    (`scope_to_family`), and the describe elects it, whichever covers more."""
     stored = _imported(_spec1(("activitySource", "unbound")))
     with patch.object(runtime, "runtime_rules", return_value=_family_of(dataset)):
         part = _described(stored, graph=_gdp_published_by_two_sources())

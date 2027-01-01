@@ -1,5 +1,3 @@
-"""The figures of a version that are known to differ from their publisher's (`wrong_figures`)."""
-
 from __future__ import annotations
 
 import pytest

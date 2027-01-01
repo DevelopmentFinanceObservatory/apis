@@ -1,5 +1,3 @@
-"""Problem bodies carry the trace ID the endpoint saw before raising."""
-
 from __future__ import annotations
 
 from fastapi import APIRouter

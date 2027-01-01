@@ -1,7 +1,3 @@
-"""`versions.version_facts`: the one body routes 8 and 10 serve, with the members rendered at
-read from the version row, the version request's body (`datasets.version_request`), and the
-citation links' refusals (`citation_links`)."""
-
 from __future__ import annotations
 
 import json

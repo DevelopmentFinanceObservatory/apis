@@ -1,9 +1,5 @@
-"""Facet options for role-bearing StatVars come from the coverage index.
-
-The options read the bound role pairs' coverage rows within the window, and pinning an
-offered value through the request's facet binding serves only the facets carrying it. A
-facet that declares no measurement method is the ref-less option (`None` below), pinned by
-a null ref.
+"""Facet options for role-bearing `StatVar`s come from the coverage index. A facet declaring no
+measurement method is the ref-less option (`None` below), pinned by a null ref.
 """
 
 from __future__ import annotations
@@ -63,11 +59,8 @@ _USD = "USDollar"
 _RECORDED_YEARS = range(2020, 2025)
 _ESTIMATED_YEARS = range(2025, 2031)
 
-# One IDS-like pair (World Bank to Kenya) with a recorded facet that declares no method and
-# an Estimated projection facet with more points, so materialise's default serves the
-# projection unless a pin steers it. A second creditor to Kenya reports under its own method and
-# provenance, and a Nigeria-only facet shows a pair the probe never binds. A sibling StatVar
-# carries only a recorded series, with no projection.
+# The default read serves the Estimated projection, which has more points, unless a pin steers it.
+# The Nigeria-only facet is a pair the probe never binds.
 _ROWS = [
     (_SV, "rec", _WB, _KEN, list(_RECORDED_YEARS)),
     (_SV, "est", _WB, _KEN, list(_ESTIMATED_YEARS)),
@@ -97,8 +90,6 @@ def _index():
 
 
 def _graph_without_facet_reads(monkeypatch: pytest.MonkeyPatch) -> FakeGraph:
-    """A graph that fails any observation-facet read, so a passing test proves the
-    role-bearing path never makes one."""
     graph = FakeGraph()
 
     def _no_facet_read(*args: object, **kwargs: object) -> None:
@@ -134,7 +125,6 @@ def test_named_pair_offers_only_that_pairs_facets(monkeypatch):
 
 
 def test_an_answer_that_leaves_the_unshown_out_lists_its_publishers_alone(monkeypatch):
-    """A route 4 part names other publishers from the provenance menu and shows no other."""
     read = partial(
         _maybe_build_facet_options,
         facet_probe([_SV], _PAIR, years=None),
@@ -152,8 +142,7 @@ def test_an_answer_that_leaves_the_unshown_out_lists_its_publishers_alone(monkey
 
 
 def test_open_creditor_axis_offers_every_creditors_facets_at_the_bound_debtor(monkeypatch):
-    """Ranked by observation count: 11 World Bank points to Kenya (6 Estimated, 5 recorded
-    with no method) against 3 from the bank."""
+    """World Bank to Kenya: 6 Estimated and 5 no-method points, against 3 from the bank."""
     options = _facet_options(
         [_SV],
         _OPEN_CREDITOR,
@@ -181,8 +170,6 @@ def test_open_creditor_axis_offers_every_creditors_facets_at_the_bound_debtor(mo
     ],
 )
 def test_a_value_with_no_observation_in_the_window_is_absent(monkeypatch, window, expected):
-    """Inside 2015-2024 only the recorded facet has points, so the method axis holds no
-    declared value and is omitted."""
     options = _facet_options(
         [_SV],
         _PAIR,
@@ -196,8 +183,6 @@ def test_a_value_with_no_observation_in_the_window_is_absent(monkeypatch, window
 
 
 def test_ranking_counts_in_window_points(monkeypatch):
-    """Inside 2012-2020 the bank's three points outrank the World Bank's one, though the World
-    Bank leads over the whole series."""
     options = _facet_options(
         [_SV],
         _OPEN_CREDITOR,
@@ -211,8 +196,6 @@ def test_ranking_counts_in_window_points(monkeypatch):
 
 
 def test_the_refless_option_ranks_last_among_equal_counts(monkeypatch):
-    """Inside 2020-2029 the recorded series with no method and the Estimated projection each
-    hold five points at the World Bank to Kenya pair, so the ref-less option follows."""
     options = _facet_options(
         [_SV],
         _PAIR,
@@ -226,7 +209,6 @@ def test_the_refless_option_ranks_last_among_equal_counts(monkeypatch):
 
 
 def _served_years(facet_filter, *, window: TimeWindow) -> set[str]:
-    """Serve the World Bank to Kenya pair through materialise's per-pair preview."""
     points = {
         "rec": tuple((str(y), 1.0) for y in _RECORDED_YEARS),
         "est": tuple((str(y), 2.0) for y in _ESTIMATED_YEARS),
@@ -259,8 +241,6 @@ def _served_years(facet_filter, *, window: TimeWindow) -> set[str]:
 
 
 def test_pinning_each_offered_value_serves_only_its_facets(monkeypatch):
-    """Every offered value, posted back as the request's facet binding, serves the facet it
-    names and nothing else. The ref-less method option goes back as `"ref": null`."""
     window = TimeWindow(start_year=2022, end_year=2030)
     graph = _graph_without_facet_reads(monkeypatch)
     options = _facet_options(
@@ -299,8 +279,6 @@ def test_pinning_each_offered_value_serves_only_its_facets(monkeypatch):
 
 
 def _discovered_role_index(svs: list[str], *, window: TimeWindow) -> dict:
-    """The role index a discovered creditor scope at Kenya holds: each StatVar's facets with
-    a row at the bound debtor inside `window`, one candidate per facet."""
     index: dict = {}
     for sv, facet_id, creditor, debtor, years in _ROWS:
         in_window = [y for y in years if window.start_year <= y <= window.end_year]
@@ -321,9 +299,7 @@ def _discovered_role_index(svs: list[str], *, window: TimeWindow) -> dict:
 
 
 def test_a_value_only_some_statvars_carry_is_withheld(monkeypatch):
-    """Only one of the two StatVars carries the Estimated projection, so pinning it is
-    refused and it is not offered. The recorded series, with no method, is then the only
-    method value, and a lone ref-less option is no choice, so the method axis is omitted."""
+    """A lone ref-less option is no choice, so the method axis is omitted."""
     options = _facet_options(
         [_SV, _SV_RECORDED_ONLY],
         _OPEN_CREDITOR,
@@ -337,10 +313,7 @@ def test_a_value_only_some_statvars_carry_is_withheld(monkeypatch):
 
 
 def test_an_option_is_offered_exactly_when_its_pin_is_not_refused(monkeypatch):
-    """Every value either StatVar carries at Kenya in the window, pinned alone, is refused by
-    the discovered scope's refusal exactly when the options withhold it. The one pinnable
-    value left out is the recorded series' missing method: with Estimated withheld it would
-    be the lone method option, which offers no choice."""
+    """With Estimated withheld, the missing method would be a lone option, so it is left out."""
     window = TimeWindow(start_year=2012, end_year=2030)
     svs = [_SV, _SV_RECORDED_ONLY]
     graph = _graph_without_facet_reads(monkeypatch)
@@ -408,9 +381,9 @@ _IDS = "provenance/WorldBankInternationalDebtStatistics"
 def test_a_projection_pair_offers_no_option_a_read_without_its_opt_in_serves(
     monkeypatch, years, methods
 ):
-    """IDS declares `Estimated` a projection pair, so a read opting in to no projection
-    serves none of its points and the method axis offers only the reported series' missing
-    method, no choice. A window opting in to projections offers it with its points."""
+    """IDS declares `Estimated` a projection pair, so a read not opting in serves none of its
+    points.
+    """
     index = build_coverage_index(
         [
             (_SV, "ids-rec", _WB, _KEN, list(_RECORDED_YEARS)),

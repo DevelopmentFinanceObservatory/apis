@@ -72,12 +72,8 @@ def enrich_columns(
     parties: Mapping[str, PartyRow] | None = None,
     per_row: bool = True,
 ) -> tuple[Table, tuple[MaterialisationWarning, ...]]:
-    """Append `{entity_column}_{field}` columns in request order.
-    Fields must be supported, entity columns must exist, and requests must
-    be unique. Invalid input raises `MaterialisationUsageError` before rows
-    are processed. `parties` gives party fields' cells their reading on each
-    column's axis, for each row's dataset and year unless `per_row` is false
-    (`fill_lookup_columns`).
+    """Raises `MaterialisationUsageError` before any row for a bad field, column or duplicate
+    request.
     """
     unsupported = sorted(
         {
@@ -105,27 +101,19 @@ def decode_columns(
     requests: Sequence[tuple[str, str]],
     lookup: Mapping[str, Mapping[str, str]],
 ) -> tuple[Table, tuple[MaterialisationWarning, ...]]:
-    """Append `{entity_column}_{code_system}` columns in request order,
-    filling them from the caller's code-index lookup. The caller chooses the
-    code systems per frame. Entity columns must exist and requests must be
-    unique, or `MaterialisationUsageError` is raised before row processing.
+    """Append `{entity_column}_{code_system}` columns from the caller's code-index lookup.
 
-    Decode runs before groupby so a decoded `StatVar` axis survives collapse.
-    The caller stores a declared-absent reading as an explicit sentinel.
-    A declared code missing from the index stays absent from `lookup`, so it
-    yields an empty cell and an `enrichment_unavailable` warning.
+    Runs before groupby so a decoded `StatVar` axis survives collapse. A declared code missing from
+    `lookup` gives an empty cell and an `enrichment_unavailable` warning. Raises
+    `MaterialisationUsageError` before any row.
     """
     check_decode_requests(table, requests=requests)
     return fill_lookup_columns(table, requests=requests, lookup=lookup)
 
 
 def check_decode_requests(table: TableLike, *, requests: Sequence[tuple[str, str]]) -> None:
-    """The refusals `decode_columns` raises before it reads a row, for a caller that fills the
-    decoded columns another way. Reads `table.columns` alone.
-
-    Raises:
-        MaterialisationUsageError: A request's entity column is not on `table`, or two
-            requests repeat.
+    """Raises:
+    MaterialisationUsageError: an entity column is not on `table`, or two requests repeat.
     """
     _refuse_unknown_entity_columns(table, requests=requests, caller_name="decode_columns")
     refuse_duplicate_requests(requests, caller_name="decode_columns", field_noun="code_system")
@@ -133,14 +121,7 @@ def check_decode_requests(table: TableLike, *, requests: Sequence[tuple[str, str
 
 @dataclass(frozen=True)
 class PivotAnalysis:
-    """Analysis facts for `pivot` before cells are built. `unique` fails for
-    duplicate key pairs or stringified-name collisions. Separate fields
-    preserve each refusal's details and truncation status. `homogeneous`
-    checks dropped non-droppable columns within each index. `width` and
-    `cells` give output dimensions. `varying` lists non-key, non-value,
-    non-status columns that differ inside duplicate-key groups, with their
-    frame-wide distinct counts. It is empty for stringification-only collisions.
-    """
+    """`unique` fails for duplicate key pairs and for stringified name collisions."""
 
     index: str
     columns: str
@@ -165,26 +146,11 @@ def analyse_pivot(
     classification: ColumnClassification,
     value_column: str = VALUE_COLUMN,
 ) -> PivotAnalysis:
-    """Computes `PivotAnalysis` for a candidate `index`/`columns` pivot
-    pair, assuming `index`, `columns`, and `value_column` are already
-    known to be present on `table.columns`. A caller asking about a
-    candidate pair already knows this. `pivot` checks it before calling
-    this function, because a caller of `pivot` may not know it.
-
-    Tracks a set of seen `(index, columns)` keys to detect duplicates,
-    since this function builds no output table and does not need any pivoted cell
-    values. The homogeneity, duplicate-key, and stringification-collision
-    bookkeeping run in one accumulation pass, so `pivot` can raise its
-    refusals from this function's output unchanged.
-    `varying`'s frame-wide distinct counts run a second, narrower pass
-    restricted to rows whose key repeats. The large majority of rows,
-    which belong to no duplicated key, stay out of memory for this pass.
-    """
+    """Assumes `index`, `columns` and `value_column` are on the table; `pivot` checks that."""
     index_pos = table.columns.index(index)
     columns_pos = table.columns.index(columns)
 
-    # Each group's value set is capped as it accumulates, so it stays
-    # bounded on a column with many distinct values per group.
+    # Capped as it accumulates, so memory stays bounded.
     homogeneity_columns = tuple(
         c
         for c in table.columns
@@ -194,8 +160,6 @@ def analyse_pivot(
     homogeneity_seen: dict[str, dict[object, set]] = {c: {} for c in homogeneity_columns}
     homogeneity_value_truncated = False
 
-    # Tracks whether an `(index, columns)` key has already been seen, to
-    # detect repeats.
     seen_keys: set[tuple[object, object]] = set()
     distinct_duplicate_keys: list[tuple[object, object]] = []
     seen_duplicate_keys: set[tuple[object, object]] = set()
@@ -318,16 +282,10 @@ def pivot(
     classification: ColumnClassification,
     value_column: str = VALUE_COLUMN,
 ) -> Table:
-    """Pivot `value_column` from rows indexed by `index` into columns from
-    distinct `columns` values. The output keeps only `index` and pivoted
-    columns. Select any enrichment that must survive as an index or pivot
-    column. Pivoting follows column selection, so its new columns cannot be
-    selected in the same plan.
+    """Pivot `value_column` from `index` rows into one column per distinct `columns` value.
 
-    All three input columns must exist. Refusals run in order: duplicate
-    keys, inhomogeneous dropped columns, width cap, cell cap, then
-    stringification collisions. Output columns follow first-seen row order.
-    absent `(index, columns)` pairs contain `None`.
+    The output has only `index` and the pivoted columns. Refusals run in order: duplicate keys,
+    inhomogeneous dropped columns, width cap, cell cap, then stringification collisions.
     """
     for name in (index, columns, value_column):
         if name not in table.columns:
@@ -421,11 +379,6 @@ def pivot(
 
 
 class PivotFacts(Protocol):
-    """Facts about one `(index, columns)` pair over the rows a pivot fold
-    reads, known before the fold runs. `dfo_data_tools.materialise.output.profile.PivotFeasibility`
-    satisfies this as-is, without this module importing it.
-    """
-
     @property
     def duplicate_keys(self) -> bool: ...
 
@@ -444,8 +397,8 @@ class PivotFacts(Protocol):
 
 @dataclass(frozen=True)
 class PivotChunksOutcome:
-    """Exactly one of `table` and `violation` is set. The fold stores
-    refusals so callers can run higher-priority checks after scanning chunks.
+    """Exactly one of `table` and `violation` is set, so callers can run higher-priority checks
+    first.
     """
 
     table: Table | None
@@ -461,11 +414,8 @@ class PivotChunksOutcome:
 def known_pivot_cap_violation(
     known: PivotFacts | None, *, column_cap: int, cell_cap: int
 ) -> PivotOverColumnCapError | PivotOverCellCapError | None:
-    """The cap refusal `fold_pivot_chunks` returns before its scan for the facts `known`.
-
-    `None` when there are no facts, when they report duplicate keys or a group that is not
-    homogeneous (those refusals outrank the caps and need the scan), or when the pivot fits
-    both caps.
+    """`None` also when duplicate keys or inhomogeneity are known, as those outrank the caps and
+    need the scan.
     """
     if known is None or known.duplicate_keys or not known.homogeneous:
         return None
@@ -485,24 +435,11 @@ def fold_pivot_chunks(
     value_column: str = VALUE_COLUMN,
     known: PivotFacts | None = None,
 ) -> PivotChunksOutcome:
-    """Fold chunks in one pass into distinct output-key state. The fold keeps
-    the same refusal order as `pivot` and stores violations so callers can run
-    higher-priority checks after the scan. Otherwise it returns the same table
-    as whole-table `pivot`.
+    """One-pass `pivot` over chunks, with the same result and refusal order.
 
-    Rows sharing an `index` may be separated by `row_sort_key`, so the fold
-    reads the full stream before building rows. Memory scales with distinct
-    `(index, columns)` keys, distinct axis values, and capped homogeneity
-    samples.
-
-    `known`, when given, must describe the rows `chunks` yields, as the stored
-    output profile does for a frame pivoted without a collapsing groupby. When
-    it reports unique keys and homogeneous groups, the column and cell caps are
-    checked against its `width` and `cells` before any key is stored, which
-    keeps the refusal order. A duplicate-key refusal includes its `varying`.
-    Without `known` the fold finds `varying` itself, as `analyse_pivot` does:
-    it keeps each key's first row of non-key columns and the distinct values
-    of every such column, so memory grows with those columns as well.
+    Rows sharing an `index` may be apart in sort order, so the whole stream is read before rows are
+    built. `known` must describe the rows `chunks` yields, and lets the caps refuse before any key
+    is stored. Without it, memory grows with the non-key columns too.
     """
     first_chunk = next(chunks, None)
     if first_chunk is None:
@@ -533,8 +470,7 @@ def fold_pivot_chunks(
     seen_duplicate_keys: set[tuple[object, object]] = set()
     duplicate_keys_truncated = False
 
-    # Without stored facts, `varying` comes from the duplicate groups. `distinct_by_column` also
-    # canonicalises each cell, so a key's first row costs a pointer per column.
+    # Canonicalising through `distinct_by_column` makes a key's first row cost a pointer per column.
     varying_columns = (
         tuple(c for c in table_columns if c not in (index, columns, value_column, STATUS_COLUMN))
         if known is None
@@ -680,7 +616,6 @@ def fold_pivot_chunks(
 def _pivot_cap_violation(
     *, width: int, cells: int, column_cap: int, cell_cap: int
 ) -> PivotOverColumnCapError | PivotOverCellCapError | None:
-    """The column-cap refusal, else the cell-cap refusal, for a pivot of this shape."""
     if width > column_cap:
         return PivotOverColumnCapError(
             f"pivot output would carry {width} columns, exceeding the format's "
@@ -708,17 +643,7 @@ def pivot_chunks(
     classification: ColumnClassification,
     value_column: str = VALUE_COLUMN,
 ) -> Table:
-    """`pivot`'s streaming twin: a thin, always-raising wrapper over
-    `fold_pivot_chunks` (`outcome.violation`, when present, is raised
-    here. Otherwise `outcome.table` is returned) -- see that function's
-    docstring for the one-pass accumulation this wraps.
-
-    A caller not needing to interleave an external, higher-precedence
-    check between reading `chunks` and this function's violation
-    always gets this direct, raising contract; `dfo_apis.datasets.render.reshape
-    ._stream_bare_pivot` is the one caller that does, and calls
-    `fold_pivot_chunks` directly instead.
-    """
+    """`fold_pivot_chunks`, raising its violation."""
     outcome = fold_pivot_chunks(
         chunks,
         index=index,
@@ -736,16 +661,7 @@ def pivot_chunks(
 
 @dataclass(frozen=True)
 class DecodePlan:
-    """One `decode_columns` invocation's parameters, mirroring
-    `EnrichmentPlan`'s shape. `requests` is a tuple of `(entity_column,
-    code_system)` pairs, in the order `decode_columns` should append their
-    output columns -- `stat_var` paired with every code system this frame's
-    statistical variables declare that the code index also declares. `lookup` is
-    `{ref: {code_system: label_or_absent_reading}}`, built by the caller
-    from the code index: see `decode_columns`'s docstring for how a
-    declared-absent reading and a genuine index miss both reach this
-    mapping, kept distinguishable.
-    """
+    """`lookup` is `{ref: {code_system: label_or_absent_reading}}`, built from the code index."""
 
     requests: tuple[tuple[str, str], ...]
     lookup: Mapping[str, Mapping[str, str]]
@@ -753,11 +669,6 @@ class DecodePlan:
 
 @dataclass(frozen=True)
 class GroupbyPlan:
-    """One `groupby_sum` invocation's parameters, everything but `table`
-    and `classification` -- `apply_reshapes` supplies those from its
-    inputs.
-    """
-
     axis: str
     summable_axes: frozenset[str]
     hierarchy: Mapping[object, object] = field(default_factory=dict)
@@ -767,13 +678,8 @@ class GroupbyPlan:
 
 @dataclass(frozen=True)
 class EnrichmentPlan:
-    """One `enrich_columns` invocation's parameters. `requests` is a tuple
-    of `(entity_column, field)` pairs, in the order `enrich_columns` should
-    append their output columns. `parties` is the code index's rows, which give
-    each row's party cells (`PARTY_FIELDS`) on its entity column's axis, for the
-    dataset and year of the row, or one cell per party where the plan pivots
-    (`ReshapePlan.pivot`, `pivot_party_cell`), since a pivot's index groups rows;
-    `None` reads the cells from `lookup`, as for every other field.
+    """`parties` gives party cells per row, or one per party where the plan pivots. `None` reads
+    them from `lookup`.
     """
 
     requests: tuple[tuple[str, str], ...]
@@ -783,10 +689,6 @@ class EnrichmentPlan:
 
 @dataclass(frozen=True)
 class ParsedColumns:
-    """The result of splitting a caller's `columns` token list into a
-    selection tuple and enrichment requests, per `parse_column_tokens`.
-    """
-
     select: tuple[str, ...]
     enrichments: tuple[tuple[str, str], ...]
 
@@ -798,17 +700,10 @@ def parse_column_tokens(
     entity_columns: Sequence[str],
     supported_fields: frozenset[str],
 ) -> ParsedColumns:
-    """Split tokens into selected columns and enrichment requests. Exact
-    table-column matches take priority. Other tokens match an entity-column
-    prefix plus a supported field, since names can contain underscores. A bare
-    field in `TABLE_WIDE_ENRICHMENTS` (the party fields) requests that field for every
-    party role of the table (`dfo_data_tools.materialise.reads.enrichment.is_party_role`), and a qualified
-    token the bare one already covers adds nothing. A party field belongs to party roles
-    only, so a token qualifying a subject role with one (`observationAbout_party_kind`)
-    does not parse.
-    Unknown tokens raise `ColumnUnknownError` with all qualified alternatives,
-    independent of field enablement. Preserve token order. Callers reject
-    duplicates.
+    """Split tokens into selected columns and enrichment requests, exact column matches first.
+
+    A bare party field applies to every party role, and a party field never qualifies a subject
+    role. Unknown tokens raise `ColumnUnknownError`. Callers reject duplicates.
     """
     table_column_set = set(table_columns)
     select: list[str] = []
@@ -860,18 +755,11 @@ def parse_column_tokens(
 
 
 def enrichment_qualifies(entity_column: str, field_name: str) -> bool:
-    """Whether `field_name` can qualify `entity_column`: every field but the party fields
-    (`PARTY_FIELDS`), which qualify a party role only."""
     return field_name not in PARTY_FIELDS or is_party_role(entity_column)
 
 
 @dataclass(frozen=True)
 class PivotPlan:
-    """One `pivot` invocation's parameters, everything but `table` and
-    `classification` -- `apply_reshapes` supplies those from its
-    inputs, the same way it does for `GroupbyPlan`.
-    """
-
     index: str
     columns: str
     column_cap: int
@@ -881,12 +769,7 @@ class PivotPlan:
 
 @dataclass(frozen=True)
 class ReshapePlan:
-    """The closed reshape list a caller wants applied. `apply_reshapes`
-    always runs the steps present here in this module's ONE fixed order --
-    decode, then groupby, then column selection, then enrichment, then
-    pivot -- whatever order these fields are written in below. A step left
-    Skip `None`.
-    """
+    """Steps run in one fixed order: decode, groupby, select, enrichment, pivot."""
 
     decode: DecodePlan | None = None
     groupby: GroupbyPlan | None = None
@@ -898,11 +781,8 @@ class ReshapePlan:
 def apply_reshapes(
     table: TableLike, *, plan: ReshapePlan
 ) -> tuple[Table, tuple[MaterialisationWarning, ...]]:
-    """Apply requested steps in fixed order: decode, groupby, select,
-    enrichment, and pivot. Derive column classification once from the input
-    before decoding; groupby and selection share it, so decoded columns stay
-    droppable and collapsed grain columns remain protected. Content-version
-    minting precedes reshape, which never changes identity.
+    """Column classification comes from the input before decoding, so decoded columns stay
+    droppable.
     """
     classification = classify_columns(table.columns)
     warnings: list[MaterialisationWarning] = []
@@ -936,9 +816,8 @@ def apply_reshapes(
             requests=plan.enrichment.requests,
             lookup=plan.enrichment.lookup,
             parties=plan.enrichment.parties,
-            # A pivot's index and columns group rows, so a cell that varied with the period or
-            # the dataset would split one party into several index rows. A party takes one cell,
-            # its kind over the datasets the frame serves it from (`pivot_party_cell`).
+            # A pivot groups rows, so one party must take one cell, or it would split into several
+            # rows.
             per_row=plan.pivot is None,
         )
         warnings.extend(enrichment_warnings)

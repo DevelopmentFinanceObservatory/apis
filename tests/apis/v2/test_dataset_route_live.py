@@ -1,7 +1,3 @@
-"""Route 6, the `308` of a moved dataset id on routes 6, 8 and 9, and versions read in place on
-routes 10 and 11 (`dfo_apis.v2.datasets`, `dfo_apis.v2.known`), in process over a migrated
-Postgres clone."""
-
 from __future__ import annotations
 
 import json
@@ -83,17 +79,12 @@ def _map(
 def _v2_dataset(
     store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> tuple[str, bytes]:
-    """Turn identity version 2 on and store the definition row of `_V2_DEFINITION`, as an answer
-    naming it does. Return its id and canonical definition."""
     _enable_v2_identity(monkeypatch, request)
     dataset_id, canonical = prepare_definition(
         _V2_DEFINITION, rules=identity_runtime.enabled_rules()
     )
     _store_definition(store, dataset_id, _V2_DEFINITION)
     return dataset_id, canonical
-
-
-# The 308
 
 
 @pytest.mark.parametrize(
@@ -109,8 +100,6 @@ def test_a_mapped_old_id_answers_308_to_the_same_path_on_its_new_id(
     store, tmp_path: Path, method, suffix
 ):
     rig = _rig(store, tmp_path)
-    # The old id stays registered and has a version, as a version 1 dataset built through
-    # route 8 before the map was loaded does.
     _built(rig)
     _map(store, rig.dataset)
 
@@ -171,8 +160,6 @@ _REFRESH = service_headers("refresh-secret")
 
 
 def _refresh_client(rig) -> TestClient:
-    """A client of `rig`'s routes whose runtime admits `_REFRESH` with the `refresh` grant,
-    as the first-party operations ask."""
     runtime = replace(
         rig.runtime,
         principals=granting({"refresh-secret": Grant.refresh}),
@@ -203,7 +190,6 @@ def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_
         )
     location = f"{prefix}/{rig.dataset}/versions/{kept}{suffix}"
 
-    # The v1 pair's dataset, and the dataset it moved to, both follow the pair.
     for path_dataset in (_MOVED_TO, rig.dataset):
         response = client.get(f"{prefix}/{path_dataset}/versions/{old}{suffix}")
 
@@ -211,17 +197,15 @@ def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_
         assert response.headers["location"] == location
         assert response.headers["cache-control"] == cache
     assert client.get(location).status_code == 200
-    # Another dataset with the same old `cv_` is not redirected to this pair's version.
     assert client.get(f"{prefix}/{'spec_' + 'f' * 32}/versions/{old}{suffix}").status_code == 404
 
 
 def test_a_pinned_version_whose_keep_is_unfinished_answers_its_own_route_refusal(
     store, tmp_path: Path
 ):
-    """The map row precedes the keep (`pin_migration.map_pair`), so a keep that failed or is
-    still running leaves a row naming a version its own route does not serve: a stored row
-    that expired unkept, or no row yet. The old path answers that route's refusal, not a `308`
-    to it, and the `308` comes back once the keep finishes."""
+    """The map row precedes the keep (`pin_migration.map_pair`), so a failed or running keep leaves
+    a row naming an unserved version. The old path answers that refusal until the keep finishes.
+    """
     rig = _rig(store, tmp_path)
     kept = _built(rig)["id"]
     old, unwritten = "cv_" + "a" * 32, "cv_" + "b" * 32
@@ -339,7 +323,6 @@ def test_an_unregistered_mapped_old_id_answers_308(store, tmp_path: Path, path):
 
 
 def _hold(store: LiveDatasetStore, old_id: str) -> None:
-    """Record that the importer set `old_id` aside."""
     with store.transaction() as tx:
         assert v2.put_held_id(tx, old_id, v2.HeldId("no_family", "0" * 64))
 
@@ -366,7 +349,6 @@ def test_an_old_id_that_was_not_carried_over_answers_410(store, tmp_path: Path, 
 
 
 def test_a_registered_old_id_that_was_not_carried_over_answers_410(store, tmp_path: Path):
-    """Its registry row stays, and a version it does not have answers `410` as well."""
     rig = _rig(store, tmp_path)
     _hold(store, rig.dataset)
 
@@ -381,8 +363,6 @@ def test_a_registered_old_id_that_was_not_carried_over_answers_410(store, tmp_pa
 def test_a_version_stored_under_an_old_id_that_was_not_carried_over_is_served(
     store, tmp_path: Path
 ):
-    """The version and its rows answer as before, with the version's own address in place of the
-    dataset's, and a new version is refused."""
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     dataset = f"/v2/datasets/{rig.dataset}"
@@ -402,9 +382,6 @@ def test_a_version_stored_under_an_old_id_that_was_not_carried_over_is_served(
     assert [(r.status_code, r.json()["code"]) for r in (build, drawing)] == [
         (410, "dataset_not_carried_over")
     ] * 2
-
-
-# Route 6
 
 
 def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_path: Path):
@@ -436,7 +413,6 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert body["latest_version"] == {**listed, "stale": False}
     assert listed["id"] == cv
     assert {member: body[member] for member in said} == said
-    # An edit's base is not a member: two edits from different bases reach one dataset.
     assert "based_on" not in body
     assert (body["as_input"], body["variables"]) == (_ONE_RECIPIENT, 1)
     assert body["links"] == links
@@ -448,8 +424,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert again.status_code == 304
 
 
-# A flow to one recipient that says nothing of who gives it. It names its variable alone, so it does
-# not say what its values are.
+# It names its variable alone, so it does not say what its values are.
 _ONE_RECIPIENT = {
     "columns": [
         {"name": "provider", "state": "unstated"},
@@ -461,7 +436,6 @@ _ONE_RECIPIENT = {
     "depth": 0,
 }
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
-# The head's observation and the sources it recorded age together.
 _READ_DAYS_AGO = (
     "UPDATE datasets.v2_dataset SET head_read_at = now() - make_interval(days => %s), "
     "head_sources_read_at = now() - make_interval(days => %s), "
@@ -471,8 +445,7 @@ _READ_DAYS_AGO = (
 
 
 _SOURCE = "OECD_DAC2A"
-# The `source_revisions` part of each release a test builds or serves under, by name. `None`
-# is the release the tests bind, which has none, so it gives every source its `imported_data`.
+# `source_revisions` of each release. `None` is the bound release, which has none.
 _REVISIONS: dict[str, dict[str, str] | None] = {
     "bound": None,
     "recorded": {_SOURCE: "sha256:dac2a-1", "provenance/Other": "sha256:other-1"},
@@ -482,7 +455,6 @@ _REVISIONS: dict[str, dict[str, str] | None] = {
 
 
 def _release(name: str, **manifest_changes: object) -> Release:
-    """The bound release with `_REVISIONS[name]` as its `source_revisions` part."""
     revisions = _REVISIONS[name]
     if revisions is None:
         return release_with(**manifest_changes) if manifest_changes else current_release()
@@ -533,8 +505,7 @@ def test_route_6_reports_stale_exactly_when_route_8_builds(
     _sql(_READ_DAYS_AGO, days_ago, days_ago, days_ago, rig.dataset)
     if marked:
         _sql(_STALE_MARK, rig.dataset)
-    # Every served release but the bound one read the graph a day after the build's, and a
-    # later pointer named it.
+    # Every later release read the graph a day after the build's and was named by a later pointer.
     later = (release_read_time(first) + timedelta(days=1)).isoformat()
     assert first.activation is not None
     activation = first.activation + 1

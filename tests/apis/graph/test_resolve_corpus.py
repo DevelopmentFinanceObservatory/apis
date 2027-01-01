@@ -1,8 +1,3 @@
-"""The resolve regression corpus (`tests/data_tools/indexes/entity_resolution/corpus/resolve_cases.yaml`) runs every
-case through the shared resolution operation, using the real membership policy and a fake graph.
-The fake graph types each node as the case declares, so a case catches a wrong kind only for
-the types it records."""
-
 from __future__ import annotations
 
 from functools import partial
@@ -61,8 +56,6 @@ def _graph(case: dict[str, Any]) -> FakeGraphNodeReader:
 
 
 def test_the_corpus_is_well_formed():
-    """Every case names a known status and a note, every case that is not `not_found` states a
-    ref or candidates, and no expectation key is misspelt."""
     cases = _cases()
 
     assert len(cases) >= 84

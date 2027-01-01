@@ -1,5 +1,5 @@
-"""Run one leg per part of a request, each a variable's resolution, under a semaphore and a
-soft deadline, after the deadline-bounded entity pre-resolution that runs ahead of them.
+"""Run one leg per part of a request under a semaphore and a soft deadline, after batch entity
+pre-resolution.
 """
 
 from __future__ import annotations
@@ -79,11 +79,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class LegReading:
-    """What a leg reads the question's names as: its entities, the roles of each
-    (`DoorRole`), those asked for as their members, those the door states are read whole
-    (`ResolveState.whole_entities`), its compiled source scope, and its
-    publisher code compiled within that scope (`source_code.compile_part_code`)."""
-
     entities: list[str]
     entity_roles: dict[str, list[DoorRole]]
     member_entities: frozenset[str]
@@ -94,8 +89,7 @@ class LegReading:
 
 @dataclass(frozen=True, slots=True)
 class FanOutResult:
-    """What a request's legs answered: one region per part in posted order, a part the soft
-    deadline cut answering `timed_out`, and whether the deadline cut any (`timed_out`)."""
+    """One region per part in posted order. A part the soft deadline cut answers `timed_out`."""
 
     regions: list[RegionResult]
     timed_out: bool
@@ -104,11 +98,10 @@ class FanOutResult:
 def _bind_phrases(
     dropped_qualifier_phrases: list[str] | None, operations: Sequence[Operation]
 ) -> list[str] | None:
-    """Return the leg's dropped phrases followed by its operation phrases, each once.
+    """The leg's dropped phrases then its operation phrases, each once.
 
-    Bind renders, matches and validates the two alike. A lone phrase that extract
-    records as an operation rather than a dropped qualifier therefore sends bind the
-    same prompt, and a `requested_all` claim on it opens the slot it names.
+    Bind treats the two alike, so a phrase extract records as an operation still opens the slot it
+    names.
     """
     if not operations:
         return dropped_qualifier_phrases
@@ -119,11 +112,6 @@ def _bind_phrases(
 
 @dataclass(frozen=True, slots=True)
 class FanOutDeps:
-    """The clients and caches every leg of a request reads through: the graph, entity
-    resolver and admission, the model client and binder, the SDMX client, the request's
-    coverage snapshot, and the optional materialisation readers and rate tables
-    (`EngineOptions`)."""
-
     identity_version: IdentityVersion
     graph: EngineGraphClient
     resolver: EntityResolver
@@ -139,15 +127,11 @@ class FanOutDeps:
 
 @dataclass(frozen=True, slots=True)
 class RunPolicy:
-    """How a request's legs run. `deadline` is the request's soft deadline. Under
-    `degrade_on_error` a leg's application error becomes a `no_data` part, and without it any
-    error fails the response. `use_semaphore` makes the legs draw on the request's shared
-    semaphore (`concurrency.bounded_semaphore`). Under `resolve_entities_first` the names
-    every part leaves unpinned resolve in one batch before any leg starts
-    (`_pre_resolved`). Without it each leg resolves its names. `max_candidates` is how many
-    readings of a candidates part are shown, the setting's when None
-    (`interpreted.finished_region`). `pac` enables place-as-constraint, and the remaining
-    flags are the response's options (`EngineOptions`)."""
+    """How a request's legs run.
+
+    Under `degrade_on_error` a leg's application error becomes a `no_data` part, otherwise any error
+    fails the response. `max_candidates` None means the setting's.
+    """
 
     deadline: float
     degrade_on_error: bool
@@ -160,7 +144,6 @@ class RunPolicy:
 
 
 def _leg_reading(part: InterpretedPart) -> LegReading:
-    """What `part`'s leg reads its names as."""
     return LegReading(
         entities=list(part.entities),
         entity_roles=dict(part.entity_roles),
@@ -172,9 +155,9 @@ def _leg_reading(part: InterpretedPart) -> LegReading:
 
 
 def _leg_recall_text(part: InterpretedPart) -> str:
-    """`part`'s measure less the words its sources and code state, then every coded
-    qualifier's phrase, verbatim (`recall_text`), which every user-visible surface of its
-    leg reads."""
+    """`part`'s measure less its source and code words, then every coded qualifier's phrase
+    verbatim.
+    """
     return recall_text(
         _measure_words(part.variable_text, part.source_scope, part.source_code),
         part.coded_qualifiers,
@@ -182,10 +165,9 @@ def _leg_recall_text(part: InterpretedPart) -> str:
 
 
 def _unanswered_leg(part: InterpretedPart, index: int, *, failed: bool = False) -> RegionResult:
-    """The `timed_out` result of `part`'s leg when it has no answer: the soft deadline cut it
-    short, or it `failed` with an error that was swallowed, which its sentence says and
-    `degraded` marks. It has the part's
-    recall text and operations. Its restatement is the part's (`finished_region`)."""
+    """The `timed_out` result of a leg with no answer: cut by the soft deadline, or `failed` with a
+    swallowed error, which marks it `degraded`.
+    """
     return RegionResult(
         variable_text=_leg_recall_text(part),
         status="no_data",
@@ -214,34 +196,10 @@ async def _run_one_variable(
 ) -> RegionResult:
     """Run the leg of `part`, the request's part `i`, to its final region.
 
-    Under `policy.degrade_on_error` a non-infrastructure error becomes `no_data`,
-    and without it any error fails the response. `EngineInfraError` and the conversion-table
-    failures in `RATE_TABLE_REFUSALS` always fail the response. The part's coded
-    qualifiers join its measure as its restatement text, each by its phrase or, for a posted
-    code the question does not write, by its name (`recall_text`). The recall searches a
-    posted code by its name. The measure stays bare for structured resolution. A source
-    scope is what the leg answers
-    under, and its source words leave the measure (`_measure_words`). Resolution reads the
-    measure, its recall text, its role query and the request's `query_text` without the
-    provider-scope phrases of the part's scope intake (`stated_scope.without_scope_phrases`).
-    The restatement keeps them. A source refusal, or a scope allowing nothing, makes the
-    leg answer no_data and run no step (`source_refusal_result`, `empty_scope_result`). The
-    part's publisher code supplies the statistical variables for recall, its words leave
-    the measure, and its refusal yields `no_data` after the source refusals
-    (`source_code_refusal_result`).
-
-    A part that asks for a year after today's reads that year first, and falls back to the years
-    with data where no source projects it (`_answer`).
-
-    The part's operations ride on the final region and its restatement, and their phrases
-    join its bind phrases for this leg's bind alone (`_bind_phrases`). Its open axes and
-    the flow axes its operations run over are the axes resolution leaves open
-    (`asked_open_axes`); place binding drops an axis a place binds, and the part warns for
-    each axis the answer drops, including each a whole population asked member by member
-    opens (`RegionResult.listed_axes`, `with_dropped_open_roles`). A part that asks for donors
-    or creditors alone of a series that marks none refuses there. `pre_resolved` are the
-    leg's resolved entities, pins included. `phase` records the step the leg is in
-    (`dfo_apis.search.runtime.budgets.leg_phase`).
+    Under `policy.degrade_on_error` a non-infrastructure error becomes `no_data`. `EngineInfraError`
+    and `RATE_TABLE_REFUSALS` always fail the response. Source and publisher-code words leave the
+    measure, and a source or code refusal answers `no_data` without running any step. A part asking
+    for a year after today's reads that year first and falls back to the years with data.
     """
     track_leg_phase(phase)
     v = part.variable_text
@@ -251,22 +209,17 @@ async def _run_one_variable(
     own = _leg_reading(part)
 
     def texts(reading: LegReading) -> tuple[str, str]:
-        """The leg's variable less the words its reading's sources and its code state, and
-        that variable plus every sidecar CodedQualifier's phrase, verbatim, which every
-        user-visible surface below reads."""
         words = _measure_words(v, reading.source_scope, reading.source_code)
         return words, recall_text(words, part.coded_qualifiers)
 
     def measure_text(text: str, reading: LegReading) -> str:
-        """`text` less the words `reading`'s sources and code state (`_measure_words`) and
-        the words a scope phrase states, or those words whole where the phrases fill them."""
         words = _measure_words(text, reading.source_scope, reading.source_code)
         return without_scope_phrases(words, scope_intake) or words
 
     def detect_text(reading: LegReading) -> str:
-        """The text the pass of `reading` recalls on: its recall text less the words a
-        scope phrase states, or the whole text where the phrases fill it. It has a code
-        posted by its number by its label, since no name of a series has the number."""
+        """The text the pass of `reading` recalls on, without scope-phrase words unless they fill
+        it. A code posted by number appears by its label, since no series name has the number.
+        """
         coded = tuple(
             CodedQualifier(phrase=posted.label, spans=(), matches=())
             if (posted := qualifier.posted)
@@ -286,10 +239,8 @@ async def _run_one_variable(
             return empty_scope_result(words, scope, timing_by_step=request.timing)
         if isinstance(part_code, SourceCodeRefusal):
             return source_code_refusal_result(words, part_code, timing_by_step=request.timing)
-        # The words a scope phrase states are the scope entry's alone, so the leg's
-        # binders and qualifier matching read the texts without them. Its restatement
-        # keeps them, so posting it states the same scope. A text the phrases fill whole
-        # is read as it is.
+        # Scope-phrase words belong to the scope entry alone, so binders and qualifier matching read
+        # the texts without them. The restatement keeps them, so posting it states the same scope.
         query_text = request.query_text
         return await resolve_variable(
             measure_text(v, reading),
@@ -343,13 +294,13 @@ async def _run_one_variable(
         )
 
     async def _answer() -> tuple[InterpretedPart, RegionResult]:
-        """The part as it was answered, and its region. A part dated after today's year asks for
-        those years first, which a source may project, and for a forecast over the years with
-        data only where none does."""
+        """The part as answered, and its region. A part dated after this year asks for those years
+        first, which a source may project, and only then for a forecast over the years with data.
+        """
         if part.unprojected is None:
             return part, await _run(own, part)
         region = await _run(own, part)
-        # Another refusal is none that other years would lift.
+        # Other years would lift no other refusal.
         reasons = NO_DATA_REASONS | {"rate_coverage_gap"}
         if region.status != "no_data" or region.no_data_reason not in reasons:
             return part, region
@@ -371,8 +322,8 @@ async def _run_one_variable(
         else:
             part, region = await _answer()
     except Exception as exc:
-        # Infrastructure and conversion-table failures refuse the request. A placeholder
-        # no_data would read as real missing data.
+        # Infrastructure and conversion-table failures refuse the request, since a placeholder
+        # `no_data` would read as missing data.
         if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not policy.degrade_on_error:
             raise
         region = _unanswered_leg(part, i, failed=True)
@@ -393,11 +344,9 @@ async def _run_one_variable(
 def _served_qualifiers(
     part: InterpretedPart, scope: SourceScope | SourceRefusal | None
 ) -> tuple[CodedQualifier, ...]:
-    """The coded qualifiers of `part` less each code posted by its number that no dataset the
-    part may answer from has rows for (`CodeIndex.datasets_with_code`): the datasets of the
-    sources `scope` names or, where it leaves a house default out, allows, else the house
-    defaults. Such a code changes no part of the
-    answer, and warns as unapplied (`interpreted._unapplied_phrases`)."""
+    """The coded qualifiers of `part` less each posted-by-number code that no dataset the part may
+    answer from has rows for. Such a code warns as unapplied.
+    """
     if not any(qualifier.posted for qualifier in part.coded_qualifiers):
         return part.coded_qualifiers
     index = get_index()
@@ -415,9 +364,9 @@ def _served_qualifiers(
 def _measure_words(
     variable: str, scope: SourceScope | SourceRefusal | None, code: PartCode | None
 ) -> str:
-    """`variable` less the words of the sources its leg's `scope` resolved
-    (`source_scope.without_source_words`) and of its publisher `code`
-    (`source_code.without_code_words`), so one span has one reading on every door."""
+    """`variable` without the words of its resolved sources and publisher code, so one span has one
+    reading on every door.
+    """
     if isinstance(scope, SourceScope):
         variable = without_source_words(variable, scope)
     return variable if code is None else without_code_words(variable, code.code)
@@ -428,22 +377,12 @@ async def run_parts(
 ) -> FanOutResult:
     """Run one leg per part of `request` side by side and return their regions.
 
-    The deadline and a cancelled caller cancel unfinished legs and await them. When a leg
-    fails, the others finish first and the earliest failure is raised.
-
-    Each leg reads its part whole (`InterpretedPart`) and the request's door, query text
-    and unclaimed stretches, and its region is finished with its part
-    (`interpreted.finished_region`): its warnings, entity words and restatement. Under
-    `policy.resolve_entities_first` the names every part leaves unpinned resolve in one
-    batch first, timed in `request.timing` as ``resolve_entities``, and each leg starts
-    from its part's resolutions and pins. Otherwise each leg starts from its pins only.
+    The deadline and a cancelled caller cancel unfinished legs and await them. When a leg fails, the
+    others finish first and the earliest failure is raised.
     """
     parts = request.parts
-    # The request's single shared semaphore (dfo_apis.search.runtime.budgets.concurrency),
-    # not one built here, so every leg and read of the request draws from
-    # one ceiling. Fail-closed -- bounded_semaphore() raises when called
-    # outside core.resolve_events' scope, rather than silently running
-    # this fan-out unbounded.
+    # One semaphore shared by every leg and read of the request. `bounded_semaphore()` raises
+    # outside `core.resolve_events`' scope rather than run unbounded.
     sem = bounded_semaphore() if policy.use_semaphore else None
     phases = [LegPhase() for _ in parts]
     resolved: list[dict[str, Resolution] | None]
@@ -455,7 +394,6 @@ async def run_parts(
         request.timing["resolve_entities"] = now_ms() - t0
     else:
         resolved = [dict(part.pins) or None for part in parts]
-    # Failures in the order the legs raised them.
     failures: list[Exception] = []
 
     async def leg(i: int, part: InterpretedPart) -> RegionResult:
@@ -479,14 +417,14 @@ async def run_parts(
     try:
         if (remaining := policy.deadline - time.monotonic()) > 0:
             await asyncio.wait(tasks, timeout=remaining)
-            # A loop blocked past the deadline can find every leg finished. What follows runs to
-            # the same deadline, so the answer is still a timed-out one.
+            # A blocked loop can find every leg finished past the deadline, and the answer is still
+            # timed out.
             timed_out = (
                 not all(task.done() for task in tasks) or time.monotonic() >= policy.deadline
             )
         if timed_out:
             _log_unfinished_legs(tasks, phases)
-        # What a leg does while it is cancelled below changes nothing: it was cut.
+        # What a leg does while being cancelled changes nothing: it was cut.
         in_time = [task.done() for task in tasks]
         raised = failures[:1]
     finally:
@@ -494,7 +432,7 @@ async def run_parts(
             if not task.done():
                 task.cancel()
         answered = await asyncio.gather(*tasks, return_exceptions=True)
-        # A failed task keeps its error, whose traceback refers to the leg's states.
+        # A failed task's traceback refers to the leg's states, so drop the references.
         task = None
         tasks.clear()
 
@@ -502,12 +440,11 @@ async def run_parts(
         try:
             raise raised[0]
         finally:
-            # The failure's traceback refers to this frame, which would keep the legs'
-            # states until a garbage collection.
+            # The traceback refers to this frame, which would keep the legs' states until garbage
+            # collection.
             raised.clear()
             failures.clear()
             answered.clear()
-    # Late failures keep tracebacks too.
     failures.clear()
     answered = [region if done else None for region, done in zip(answered, in_time, strict=True)]
 
@@ -528,7 +465,6 @@ async def run_parts(
 
 
 def _log_unfinished_legs(tasks: Sequence[asyncio.Task], phases: Sequence[LegPhase]) -> None:
-    """Log one line per leg still running when the soft deadline fired, naming its step."""
     for i, (task, phase) in enumerate(zip(tasks, phases, strict=True)):
         if not task.done():
             logger.warning(
@@ -539,14 +475,9 @@ def _log_unfinished_legs(tasks: Sequence[asyncio.Task], phases: Sequence[LegPhas
 async def _pre_resolved(
     parts: Sequence[InterpretedPart], *, resolver: EntityResolver, deadline: float
 ) -> list[dict[str, Resolution]]:
-    """Batch-resolve the entities unpinned in any part, then give each part its
-    entities' resolutions with its pins.
+    """Batch-resolve the unpinned entities, then give each part its resolutions and pins.
 
-    Each map keys by identity (`ParsedEntity.identity`). An entity resolves through its
-    part's surface for it (`InterpretedPart.entity_surfaces`,
-    `surface_resolution.resolve_names`), so an identity two parts post under two surfaces
-    resolves once per surface, each in its resolver call; every other request makes one.
-    An entity pinned everywhere is excluded, and so is an entity a part leaves out.
+    An identity that two parts post under two surfaces resolves once per surface.
     """
     unpinned = list(
         dict.fromkeys(
@@ -556,7 +487,6 @@ async def _pre_resolved(
             if identity not in part.pins
         )
     )
-    # Each batch has an identity once.
     batches: list[dict[str, str | None]] = []
     for identity, surface in unpinned:
         batch = next((b for b in batches if identity not in b), None)
@@ -564,8 +494,7 @@ async def _pre_resolved(
             batch = {}
             batches.append(batch)
         batch[identity] = surface
-    # One batch per surface an identity is posted under, so up to one per part; the
-    # request's variable-leg limit bounds how many run at once.
+    # One batch per surface, so up to one per part.
     permits = asyncio.Semaphore(settings().max_variable_concurrency)
 
     async def _resolve_batch(batch: dict[str, str | None]) -> dict[str, Resolution]:
@@ -605,12 +534,8 @@ async def _resolve_entities_bounded(
     deadline: float,
     surfaces: Mapping[str, str] | None = None,
 ) -> dict[str, Resolution]:
-    """Resolve the deduplicated names in one resolver call before fan-out.
-
-    Caller-side limits cap the names at `SEARCH_MAX_ENTITIES` on every door
-    (`entity_checks.check_entity_count`). `surfaces` maps a
-    name to the query words it resolves through (`surface_resolution.resolve_names`).
-    `await_bounded` bounds the wait by the shared monotonic deadline.
+    """Resolve the names in one resolver call, bounded by the monotonic `deadline`. Callers cap the
+    names at `SEARCH_MAX_ENTITIES`.
     """
     if not unique_entities:
         return {}

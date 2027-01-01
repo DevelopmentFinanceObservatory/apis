@@ -1,6 +1,4 @@
-"""Configuration and store exceptions for `presentation_store`. Connection failures use
-`dfo_apis.stores.database.errors.DatasetStoreConnectionError`.
-"""
+"""Configuration and store exceptions."""
 
 from __future__ import annotations
 

@@ -1,6 +1,5 @@
-"""Every mint stores the version's canonical frame (Parquet, rendering `{"format": "frame"}`) on its
-record, off mint responses and signatures, and the head names a version only once that frame is
-durable (I4). Tests read rows from the SQLite-shaped `datasets.version_artifact` store.
+"""Every mint stores the version's canonical frame, and the head names a version only once that
+frame is durable (I4).
 """
 
 from __future__ import annotations
@@ -51,8 +50,6 @@ class _WriteSizeRecordingSink(_BufferedSink):
 
 
 class _StreamOnlyArtifactStore(FakeArtifactStore):
-    """Records each `open_put` write size and refuses whole-object `put` calls."""
-
     def __init__(self) -> None:
         super().__init__()
         self.write_sizes: list[int] = []

@@ -27,25 +27,22 @@ logger = logging.getLogger(__name__)
 _OBSERVATION_PATH = "/v2/observation"
 
 _DATED_PART_ENTITIES: Final = 500
-"""The most entities a dated POST read names in one request while it fits in
-`_DATED_MAX_PARTS` parts. Past that, the parts grow."""
+"""A dated POST read is cut into parts of at most this many entities, up to `_DATED_MAX_PARTS`."""
 
 _DATED_MAX_PARTS: Final = 4
-"""The most requests one dated POST read is cut into."""
-
 _DATED_REQUESTS: Final = 16
-"""The most requests of cut reads in flight at once, process-wide, across every client."""
+"""Process-wide cap on requests of cut reads in flight."""
 
 
 class _FreeRequests:
-    """How many more requests of cut reads can be sent now. Nothing waits for one."""
+    """Slots for requests of cut reads. Nothing waits for one."""
 
     def __init__(self, count: int) -> None:
         self._count = count
         self._lock = threading.Lock()
 
     def take(self, count: int) -> bool:
-        """Take `count`, or none and answer `False` where fewer are free."""
+        """Take all `count` slots or none."""
         with self._lock:
             if self._count < count:
                 return False
@@ -61,13 +58,11 @@ _free_requests: Final = _FreeRequests(_DATED_REQUESTS)
 _DATED_PARTS: Final = ThreadPoolExecutor(
     max_workers=_DATED_REQUESTS, thread_name_prefix="graph-observations"
 )
-"""Runs the requests of cut reads. `_free_requests` admits no more than it has threads."""
+"""`_free_requests` admits no more requests than this pool has threads."""
 
 
 class ObservationReads:
-    """`/v2/observation` reads of facets and presence, with the facet cache and the entities the
-    front door refuses (`blocked_observation_entities`). `cache_lock` is the client's one cache
-    lock."""
+    """`/v2/observation` facet and presence reads. `cache_lock` is the client's one cache lock."""
 
     def __init__(
         self,
@@ -97,7 +92,6 @@ class ObservationReads:
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
     ) -> list[Facet]:
-        """One pair's slice of `observation_facets_batch`."""
         return (
             self.observation_facets_batch([stat_var], [entity], needs_dates)
             .get(stat_var, {})
@@ -114,22 +108,12 @@ class ObservationReads:
         domains: tuple[str, ...] | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Return facets for every requested `StatVar` and entity pair, through the optional
-        observation cache keyed `(stamp, stat_var, entity, needs_dates, domains)`. `needs_dates`
-        adds per-observation dates and values. `domains` filters facets by provenance hostname.
-        `None` does not send any filter. Missing pairs map to `[]`. Empty input returns `{}`.
+        """Facets for every requested `StatVar` and entity pair, `[]` for a missing pair.
 
-        One read covers the statistical variables and entities of the missed pairs, in up to
-        four requests when it is dated and large (`_read_dated_parts`). `max_bytes` caps that
-        read's response bytes and raises the cap error while reading, and `deadline` bounds it
-        as `post` does. A cache hit is returned whatever the cap and deadline.
-
-        Within a request that binds a `RequestFacets`, every pair returned is kept there too,
-        a cache hit included, since this read's other pairs can evict it from the cache. A
-        pair the cache lost is served from there, except to a read with a `max_bytes`, which
-        goes to the graph so that the cap judges the same reply. A read that raises keeps
-        none of the pairs it asked the graph for. A client without an observation cache keeps
-        nothing there either, so each of its reads sends every pair.
+        Pairs are cached, and a hit is returned whatever `max_bytes` and `deadline`, which bound
+        only the read of the misses. Within a request that binds a `RequestFacets`, pairs are kept
+        there too, since the read can evict them; a read with `max_bytes` skips it so that the cap
+        judges the same reply.
         """
         if not stat_vars or not entities:
             return {}
@@ -197,13 +181,8 @@ class ObservationReads:
         *,
         domains: tuple[str, ...] | None = None,
     ) -> list[list[str]]:
-        """`stat_vars` split, in order, into the groups an `observation_facets_batch` read of
-        them at `entities` sends apart. A POST read names every `StatVar` in one request, so it
-        is one group. A GET read packs the statistical variables under the URL budget
-        (`_pack_observation_query`), so each group is one request, or one per entity group
-        when the entities need packing too. A caller that may stop reading early reads a
-        group at a time. Entities the front door refuses are left out, as the read leaves
-        them out. Empty `stat_vars` returns `[]`.
+        """`stat_vars` split into the groups an `observation_facets_batch` read sends apart, so that
+        a caller which may stop early can read a group at a time.
         """
         if not stat_vars:
             return []
@@ -216,7 +195,6 @@ class ObservationReads:
             _facet_select(needs_dates), all_dates=needs_dates, domains=domains
         )
         packed = _pack_observation_query(stat_vars, allowed, fixed=fixed, budget=budget)
-        # Every variable group meets every entity group, so each repeats once per entity group.
         return [list(group) for group in dict.fromkeys(tuple(group) for group, _ in packed)]
 
     def observation_facets_batch_many(
@@ -229,12 +207,7 @@ class ObservationReads:
         max_bytes: int | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Fetch the Cartesian product of statistical variables and entities with `select=["variable", "entity",
-        "facet"]`, adding `date` and `value` under `needs_dates`. Empty pairs map to `[]`. Empty
-        input returns `{}`. This read is uncached, and by POST it is one request, so a caller can
-        limit its requests by its reads. `deadline` follows `post`; `needs_dates`,
-        `max_bytes` and `domains` follow `observation_facets_batch`.
-        """
+        """The facets of every variable and entity pair, uncached, one request by POST."""
         if not stat_vars or not entities:
             return {}
         return self._read_observation_facets(
@@ -258,10 +231,11 @@ class ObservationReads:
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged. A dated
-        POST read of many entities goes as `_read_dated_parts`, unless it is to go `whole` or too
-        few requests are free, since a read never waits for one. One with `max_bytes` goes whole,
-        so that the cap judges one reply."""
+        """Read facets for every pair, uncached.
+
+        A dated read of many entities is cut into parts, but never with `max_bytes`, and never
+        waiting for a free request.
+        """
         read = partial(
             self._read_observations,
             stat_vars,
@@ -298,15 +272,10 @@ class ObservationReads:
     def _read_dated_parts(
         self, read: Callable[[Sequence[str]], dict], parts: Sequence[Sequence[str]]
     ) -> dict:
-        """The body `read` gives for the entities of `parts`, from one request a part, run side by
-        side. The caller took a free request for each, and each part gives its own back as it
-        ends. Each follows `read`'s absolute deadline. The first part to fail fails the read at
-        once, and the parts still running are left to finish unread.
+        """Run one request per part side by side and join the bodies.
 
-        The mixer states every block per variable and entity, so the parts' `byEntity` entries
-        join unchanged. The `facets` map alone spans entities. A facet id leaves the
-        provenance out of its hash, so two provenances can share one, and a reply names one of
-        them for all its entities. Here the first part that has the id names it.
+        The caller has taken a free request for each part. A `facet` id leaves provenance out of its
+        hash, so the first part that has an id names it.
         """
 
         def read_part(part: Sequence[str]) -> dict:
@@ -319,8 +288,8 @@ class ObservationReads:
         queued = 0
         try:
             for part in parts:
-                # The executor queues a part before it starts a thread, so a part whose thread
-                # cannot start still runs later, on another.
+                # The executor queues a part before starting a thread, so a queued part still runs
+                # and returns its request.
                 queued += 1
                 reads.append(submit_with_context(_DATED_PARTS, read_part, part))
         finally:
@@ -340,11 +309,7 @@ class ObservationReads:
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict:
-        """Send one `/v2/observation` read and return the mixer body. `all_dates` asks for every
-        date, and `domains` sends `filter.domains`. By GET, the body merges each request's
-        `byVariable` entries and `facets` map, and `max_bytes` caps the bytes of all requests
-        together. A body that does not name every variable raises (`whole_observations`).
-        """
+        """Send one `/v2/observation` read. By GET, `max_bytes` caps all its requests together."""
         budget = self._observation_get_url_budget_bytes
         if budget is None:
             payload: dict = {
@@ -377,8 +342,6 @@ class ObservationReads:
             if allowed
             else ()
         )
-        # A front-door refusal naming several entities halves them. One naming a single entity
-        # records it as blocked and leaves it out.
         while groups:
             var_group, entity_group = groups.popleft()
             params = httpx.QueryParams(
@@ -425,15 +388,11 @@ class ObservationReads:
         return {"byVariable": by_variable, "facets": facets}
 
     def blocked_observation_entities(self) -> frozenset[str]:
-        """Entities an observation GET could not name under the current generation: the front
-        door refused a request naming each alone with its place-name refusal
-        (`is_front_door_refusal`). Reads leave them out until the generation changes. Always
-        empty for POST reads."""
+        """Entities the front door refuses when named alone, left out until the generation changes."""
         return self._blocked_observation_entities_for(self._generation.stamp())
 
     def seed_blocked_observation_entities(self, entities: frozenset[str]) -> None:
-        """Adds `entities`, found refused by an earlier probe, to the blocked set under the
-        current generation, so no GET names them and no read pays to find them again."""
+        """Add entities found refused earlier, so no read pays to find them again."""
         if entities:
             self._add_blocked_observation_entities(self._generation.stamp(), entities)
 
@@ -471,7 +430,6 @@ class ObservationReads:
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, list[Facet]]:
-        """One `stat_var`'s slice of `observation_facets_batch_many`."""
         return self.observation_facets_batch_many(
             stat_vars=[stat_var],
             entities=entities,
@@ -487,10 +445,7 @@ class ObservationReads:
         *,
         max_bytes: int | None = None,
     ) -> list[str]:
-        """Return entities with data for any requested `StatVar`. statistical variables are chunked by
-        `entities_with_data_variable_chunk_size`. Each POST uses all entities and fetching stops
-        once every entity is covered. `max_bytes` applies to each response.
-        """
+        """Entities with data for any of the `variable_dcids`. `max_bytes` applies to each response."""
         if not variable_dcids or not entity_dcids:
             return []
         wanted = set(entity_dcids)
@@ -512,7 +467,6 @@ class ObservationReads:
     def entities_with_data_by_variable(
         self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Return entity presence per `StatVar` in one POST under `deadline`."""
         if not variable_dcids or not entity_dcids:
             return {}
         body = self._read_observations(
@@ -523,7 +477,7 @@ class ObservationReads:
         return {var: [e for e in entity_dcids if e in present[var]] for var in variable_dcids}
 
     def cache_stats(self) -> dict[str, int]:
-        """The facet cache's counters and entry count. The caller holds the cache lock."""
+        """The caller has the cache lock."""
         return {
             "obs_hits": self._obs_counters.hits,
             "obs_misses": self._obs_counters.misses,
@@ -531,24 +485,20 @@ class ObservationReads:
         }
 
     def clear_caches(self) -> None:
-        """Empty the facet cache and forget the refused entities. The caller holds the cache
-        lock."""
+        """The caller has the cache lock."""
         if self._obs_cache is not None:
             self._obs_cache.clear()
         self._blocked_observation_entities = ("", frozenset())
 
 
 def _entity_parts(entities: Sequence[str]) -> list[Sequence[str]]:
-    """`entities` in order, in the fewest even parts of at most `_DATED_PART_ENTITIES`, and at
-    most `_DATED_MAX_PARTS` parts."""
     count = min(_DATED_MAX_PARTS, math.ceil(len(entities) / _DATED_PART_ENTITIES))
     size = math.ceil(len(entities) / count)
     return [entities[start : start + size] for start in range(0, len(entities), size)]
 
 
 def _merge_parts(bodies: Sequence[dict]) -> dict:
-    """One observation body from the bodies of reads that name the same variables and different
-    entities. The first body with a facet id gives its metadata."""
+    """Join bodies of reads naming the same variables and different entities."""
     by_variable: dict[str, dict] = {}
     facets: dict[str, dict] = {}
     for body in bodies:
@@ -561,8 +511,6 @@ def _merge_parts(bodies: Sequence[dict]) -> dict:
 
 
 def _facet_select(with_dates: bool) -> list[str]:
-    """The fields a facet read selects, with each observation's date and value under
-    `with_dates`."""
     if with_dates:
         return ["variable", "entity", "date", "value", "facet"]
     return ["variable", "entity", "facet"]
@@ -571,7 +519,6 @@ def _facet_select(with_dates: bool) -> list[str]:
 def _observation_get_fixed(
     select: Sequence[str], *, all_dates: bool, domains: tuple[str, ...] | None
 ) -> list[tuple[str, str]]:
-    """The query params every request of one GET observation read includes."""
     fixed = [("select", field) for field in select]
     if all_dates:
         fixed.append(("date", ""))
@@ -587,13 +534,9 @@ def _pack_observation_query(
     fixed: Sequence[tuple[str, str]],
     budget: int,
 ) -> list[tuple[list[str], list[str]]]:
-    """Split a GET observation read into `(variables, entities)` groups whose encoded query
-    string, with the `fixed` params, fits `budget` bytes. Every requested pair lands in exactly
-    one group.
+    """Split a GET read into `(variables, entities)` groups whose query string fits `budget` bytes.
 
-    Both lists go whole when they fit. Otherwise the cheaper list goes whole when it takes at
-    most half the room, and the other is packed greedily into the rest. When neither fits in
-    half, each is packed into half and every variable group meets every entity group.
+    Every requested pair lands in exactly one group.
     """
     room = budget - len(str(httpx.QueryParams(list(fixed))))
     var_costs = [_query_param_cost("variable.dcids", dcid) for dcid in stat_vars]
@@ -615,12 +558,10 @@ def _pack_observation_query(
 
 
 def _query_param_cost(key: str, value: str) -> int:
-    """Encoded bytes one `key=value` pair adds to a query string, with its `&` separator."""
     return len(str(httpx.QueryParams([(key, value)]))) + 1
 
 
 def _pack_by_cost(dcids: Sequence[str], costs: Sequence[int], room: int) -> list[list[str]]:
-    """Pack dcids greedily in input order into groups whose summed cost fits `room`."""
     groups: list[list[str]] = []
     current: list[str] = []
     used = 0

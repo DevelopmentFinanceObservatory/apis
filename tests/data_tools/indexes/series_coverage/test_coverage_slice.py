@@ -1,8 +1,5 @@
-"""Checks non-stub SDMX observations against slice counts and year bounds.
-LATEST-only stubs are excluded.
-
-Every recorded `sdmx_obs.json` entry is currently a stub, so the test passes vacuously until a
-full-history entry is recorded.
+"""LATEST-only stubs are excluded. Every recorded `sdmx_obs.json` entry is a stub, so the comparison
+passes vacuously until a full-history entry is recorded.
 """
 
 from __future__ import annotations
@@ -19,7 +16,6 @@ _SDMX_OBS_PATH = _FIXTURES_DIR / "sdmx_obs.json"
 
 
 def _parse_key(key: str) -> tuple[str, dict[str, str]]:
-    """`"variable|role1=dcid1,role2=dcid2"` -> `(variable, {role: dcid})`."""
     variable, _, roles_part = key.partition("|")
     roles: dict[str, str] = {}
     if roles_part:
@@ -66,9 +62,5 @@ def test_slice_agrees_with_full_history_sdmx_obs_entry(variable, roles, record):
 
 
 def test_every_sdmx_obs_entry_is_currently_a_stub():
-    """Documents the current state (see the module docstring): once this
-    starts failing, a non-stub entry has landed and
-    `test_slice_agrees_with_full_history_sdmx_obs_entry` is now doing real
-    work, not passing vacuously over an empty parametrize list.
-    """
+    """A failure here means the comparison against full history is no longer vacuous."""
     assert _non_stub_full_history_entries() == []

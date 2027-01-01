@@ -32,8 +32,7 @@ import yaml
 REPO = Path(__file__).parent.parent
 CORPUS_DIR = REPO / "corpus"
 
-# The 14 columns this script reads, in sheet order. Everything past column 14
-# in a real export is spreadsheet-tool padding (blank trailing columns).
+# Columns past the 14th are spreadsheet padding.
 N_SHEET_COLUMNS = 14
 
 BEHAVIOUR_TO_STATUS = {
@@ -42,7 +41,7 @@ BEHAVIOUR_TO_STATUS = {
     "no-data": "no_data",
     "answer-redirect": "definite",
 }
-# refuse-redirect is parked: it has no importable expected_status.
+# `refuse-redirect` has no importable `expected_status`.
 PARKED_BEHAVIOURS = frozenset({"refuse-redirect"})
 
 TRUST_TIER = "UNVERIFIED"
@@ -51,9 +50,8 @@ _DATE_RE = re.compile(r"^\d{4}(-\d{4})?$")
 _SLUG_WORD_RE = re.compile(r"[a-z0-9]+")
 _MAX_SLUG_WORDS = 8
 
-# Function words dropped when deriving an id slug from the question text, so
-# two questions differing only in grammar (e.g. "GDP in X" vs "GDP of X")
-# don't collapse to the same slug just because both keep every word.
+# Dropped so that the words a slug has room for (`_MAX_SLUG_WORDS`) are the ones that tell questions
+# apart.
 _SLUG_STOPWORDS = frozenset(
     {
         "a",
@@ -89,26 +87,18 @@ _SLUG_STOPWORDS = frozenset(
     }
 )
 
-# Exact-token corrections for known invalid place and StatVar dcids.
 CORRECTIONS: dict[str, str] = {
-    # Vietnam's ISO 3166-1 alpha-3 place dcid is `country/VNM`.
     "country/VTN": "country/VNM",
-    # WHO StatVar dcids use a lowercase namespace.
     "WHO/mslv": "who/mslv",
 }
 
 
 class CellParseError(ValueError):
-    """Raised when an Expected-answer cell fails the grammar.
-
-    The message gives the reject reason.
-    """
+    """An Expected-answer cell fails the grammar."""
 
 
 @dataclass(frozen=True)
 class ParsedAnswer:
-    """One cleanly-parsed Expected-answer cell."""
-
     is_candidates: bool
     stat_vars: list[str]
     places: list[str]
@@ -116,10 +106,7 @@ class ParsedAnswer:
 
 
 def parse_expected_answer(cell: str) -> ParsedAnswer:
-    """Parse one Expected-answer cell, raising `CellParseError` with the invalid segment.
-
-    Reject dates inside `places:` and trailing years without a `date:` label.
-    """
+    """Raises `CellParseError` for dates inside `places:` or a trailing year without `date:`."""
     cell = cell.strip()
     if not cell:
         return ParsedAnswer(is_candidates=False, stat_vars=[], places=[], date=None)
@@ -171,14 +158,12 @@ def parse_expected_answer(cell: str) -> ParsedAnswer:
 
 
 def domain_for(stat_vars: list[str]) -> str:
-    """Return `sdg` for an `sdg/` prefix and `standard` for every other prefix."""
     if any(sv.startswith("sdg/") for sv in stat_vars):
         return "sdg"
     return "standard"
 
 
 def apply_corrections(tokens: list[str]) -> tuple[list[str], list[str]]:
-    """Apply exact-token corrections and return corrected tokens with descriptions."""
     corrected = []
     applied = []
     for token in tokens:
@@ -192,10 +177,7 @@ def apply_corrections(tokens: list[str]) -> tuple[list[str], list[str]]:
 
 
 def slugify_id(question: str) -> str:
-    """Build a deterministic kebab-case id from at most eight question words.
-
-    Drop punctuation and stopwords, but keep all words if stopword removal empties the question.
-    """
+    """Keeps all words if stopword removal empties the question."""
     words = _SLUG_WORD_RE.findall(question.lower())
     content_words = [w for w in words if w not in _SLUG_STOPWORDS] or words
     return "-".join(content_words[:_MAX_SLUG_WORDS])
@@ -225,7 +207,6 @@ class ParseResult:
 
 
 def _sheet_fields(row: list[str]) -> dict[str, str]:
-    """Unpack one CSV row into the 14 named columns, tolerating short/padded rows."""
     padded = row[:N_SHEET_COLUMNS] + [""] * max(0, N_SHEET_COLUMNS - len(row))
     names = (
         "sheet_id",
@@ -247,14 +228,12 @@ def _sheet_fields(row: list[str]) -> dict[str, str]:
 
 
 def _missing_fields_note(expected_status: str, *, behaviour: str) -> str:
-    """Name the schema fields a CSV cannot support, tied to which ones matter for this row."""
     missing = ["expected_slots"]
     if expected_status == "definite":
         missing.insert(0, "expected_shape")
     if expected_status == "no_data":
         missing += ["expected_no_data_reason", "expected_no_data_category"]
     if behaviour == "answer-redirect":
-        # The question asks for a comparison, ranking or delta the caller computes.
         missing.append("expected_operations")
     return f"{', '.join(missing)} unset -- fill in from a live engine run before promoting."
 
@@ -272,7 +251,6 @@ def _build_notes(
     corrections: list[str],
     collision_with: str | None,
 ) -> str:
-    """Combine sheet notes with parse details the golden schema has no dedicated fields for."""
     parts = []
     if collision_with:
         parts.append(f"ID COLLISION: this id is already used by {collision_with}.")
@@ -295,10 +273,6 @@ def _build_notes(
 
 
 def _process_row(row_index: int, row: list[str], seen_ids: set[str]) -> ParsedGolden | RowIssue:
-    """Return a golden or a row issue with its index and reason.
-
-    Refuse-redirect issues are parked. Other issues are rejected.
-    """
     f = _sheet_fields(row)
     question = f["question"]
     behaviour = f["behaviour"]
@@ -409,10 +383,6 @@ def _process_row(row_index: int, row: list[str], seen_ids: set[str]) -> ParsedGo
 
 
 def parse_rows(rows: list[list[str]], *, existing_ids: set[str]) -> ParseResult:
-    """Process data rows without the header, checking collisions against existing and in-batch ids.
-
-    Copy `existing_ids` before tracking in-batch ids.
-    """
     result = ParseResult()
     seen_ids = set(existing_ids)
     for row_index, row in enumerate(rows, start=1):
@@ -427,7 +397,6 @@ def parse_rows(rows: list[list[str]], *, existing_ids: set[str]) -> ParseResult:
 
 
 def _load_existing_ids() -> set[str]:
-    """Return ids from top-level corpus YAML files for collision detection."""
     ids: set[str] = set()
     for path in sorted(CORPUS_DIR.glob("*.yaml")):
         records = yaml.safe_load(path.read_text()) or []
@@ -436,7 +405,7 @@ def _load_existing_ids() -> set[str]:
 
 
 def _validate_out_path(out: Path) -> None:
-    """Keep staging output out of the compiler's non-recursive `corpus/*.yaml` glob."""
+    """Staging output must stay out of the compiler's `corpus/*.yaml` glob."""
     if out.resolve().parent == CORPUS_DIR.resolve():
         sys.exit(
             f"refusing to write directly into {CORPUS_DIR} -- write to a subdirectory "

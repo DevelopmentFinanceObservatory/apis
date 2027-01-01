@@ -1,5 +1,3 @@
-"""The rollback smoke crosses image boundaries through compatible rows and mounted routes."""
-
 from __future__ import annotations
 
 import json
@@ -154,7 +152,7 @@ def test_stripped_and_historical_rounds_share_rows_both_ways(rehearsal, capsys):
     assert rollback["counts"]["operations_finished"] == 2
     assert rollback["counts"]["shares_of_other_trees"] == 1
     assert shares["native01"]["payload"] == agent.SHARE_BODY["payload"]
-    # The stripped image leaves the row the older one queued, and the older one finishes it.
+    # The stripped image leaves the older one's queued row, and the older one finishes it.
     handoff = "rehearsal-previous-1-handoff"
     assert [run for run in worker_runs if run[0] == handoff] == [
         (handoff, "pending"),
@@ -163,7 +161,7 @@ def test_stripped_and_historical_rounds_share_rows_both_ways(rehearsal, capsys):
 
 
 def test_a_tree_with_no_v1_row_before_it_reports_no_operation_count(rehearsal, capsys):
-    """A leg fails on a zero count, so a rehearsal between two stripped images reports none."""
+    """A leg fails on a zero count, so stripped images report none."""
     smoke, _, _, _ = rehearsal
 
     assert smoke("head") == 0

@@ -1,9 +1,5 @@
-"""Test search's role rule on IDS-style total/by-creditor twin groups.
-
-A total declares `financingRecipient`; its by-creditor twin declares
-`financingProvider` and `financingRecipient` under the same constraints. The
-group derives one shape carrying both roles, and admission keeps the member
-that answers the roles the query binds.
+"""Search's role rule on IDS-style total/by-creditor twin groups: the total declares
+`financingRecipient`, the twin also `financingProvider`, under the same constraints.
 """
 
 from __future__ import annotations
@@ -144,9 +140,8 @@ def test_subject_only_member_beside_a_role_bearing_one_is_refused() -> None:
         group_roles({"a": subject_only, "b": flow})
 
 
-# Nominal GDP and a sector's gross value added declare no role; two IDS country series on
-# the same EconomicActivity/amount/measuredValue/Nominal five-tuple declare the debtor as
-# `financingRecipient`, as on the dev graph.
+# GDP and sector value added declare no role; the two IDS series on the same five-tuple declare the
+# debtor, as on the dev graph.
 _GDP_NOMINAL = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _GVA_CONSTRUCTION = "Nominal_Amount_EconomicActivity_GrossValueAdded_ConstructionSector"
 _GNI = "Amount_EconomicActivity_GrossNationalIncome_Nominal"
@@ -203,10 +198,6 @@ def _gdp_nodes() -> dict[str, dict]:
 def test_subject_only_members_split_from_role_bearing_members_of_one_five_tuple(
     reverse: bool,
 ) -> None:
-    """Members that declare no role and members that declare `financingRecipient` have no
-    single role signature, so derive builds one shape for each instead of skipping both.
-    The subject-only shape keeps the five-tuple's `shape_id` and the role-bearing one takes
-    a suffix."""
     nodes = _gdp_nodes()
     graph = FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
     confirmed = list(nodes)[::-1] if reverse else list(nodes)
@@ -226,8 +217,6 @@ def test_subject_only_members_split_from_role_bearing_members_of_one_five_tuple(
 
 
 class _RecordingBindLLM:
-    """Records the bind prompt and elects the first shape."""
-
     def __init__(self) -> None:
         self.bind_prompts: list[str] = []
 
@@ -238,9 +227,9 @@ class _RecordingBindLLM:
 
 
 def test_gdp_of_ghana_puts_nominal_gdp_on_the_bind_menu() -> None:
-    """The recall pool for "GDP of Ghana", as traced on the dev graph: Nominal GDP ranks
-    behind the growth-rate series and ahead of both IDS country series. With the
-    five-tuple split on subject-only members, the Nominal GDP shape reaches the menu."""
+    """The recall pool as traced on the dev graph: Nominal GDP ranks behind the growth-rate series
+    and ahead of both IDS series.
+    """
     nodes = {
         **_gdp_nodes(),
         "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction": {
@@ -314,7 +303,6 @@ def test_two_roles_on_one_axis_skip_the_group() -> None:
 
 
 def test_debtor_without_creditor_resolves_to_the_total() -> None:
-    """Kenya as debtor, no creditor named: the total answers and no donor axis opens."""
     shape = twin_shape_draft(twin_nodes(), [BY_CREDITOR, TOTAL])
 
     result = materialise(
@@ -337,8 +325,6 @@ def test_debtor_without_creditor_resolves_to_the_total() -> None:
 
 
 def test_an_open_creditor_resolves_to_the_breakdown_and_opens_the_creditor_axis() -> None:
-    """Kenya as debtor with every creditor asked for. The by-creditor twin covers the open
-    origin, so it displaces the total and the answer lists its creditors."""
     shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
 
     result = materialise(
@@ -364,8 +350,7 @@ def test_an_open_creditor_resolves_to_the_breakdown_and_opens_the_creditor_axis(
 def test_an_open_creditor_on_a_recipient_only_family_still_answers_the_total(
     open_axes: frozenset,
 ) -> None:
-    """The open role is soft. A family no member of which declares a creditor answers with
-    its total, refuses nothing, and leaves the creditor unnamed."""
+    """The open role is soft."""
     shape = twin_shape_draft({TOTAL: twin_nodes()[TOTAL]}, [TOTAL])
 
     result = graph_confirm_resolve(
@@ -407,7 +392,6 @@ def test_bound_creditor_resolves_to_the_breakdown() -> None:
 
 
 def test_admission_requires_a_bound_origin_the_shape_declares_no_role_for() -> None:
-    """A bound origin fails step 1 of the role rule on a recipient-only population."""
     shape = twin_shape_draft({TOTAL: twin_nodes()[TOTAL]}, [TOTAL])
 
     result = graph_confirm_resolve(
@@ -426,8 +410,6 @@ def test_admission_requires_a_bound_origin_the_shape_declares_no_role_for() -> N
 
 
 def test_breakdown_with_an_extra_unbound_constraint_gives_way_to_the_total() -> None:
-    """The mint's antichain drops a two-role breakdown whose constraints refine the
-    one-role total's, so search resolves the total as the mint does."""
     breakdown_arcs = _debt_arcs(["financingProvider", "financingRecipient"])
     breakdown_arcs["constraintProperties"]["nodes"].append({"dcid": "guaranteeStatus"})
     breakdown_arcs["guaranteeStatus"] = {"nodes": [{"dcid": "PublicOrPubliclyGuaranteed"}]}
@@ -453,9 +435,7 @@ def test_breakdown_with_an_extra_unbound_constraint_gives_way_to_the_total() -> 
 
 
 def test_a_lender_named_member_of_other_constraint_values_gives_way_to_the_total() -> None:
-    """A two-role lender-named member holds its own constraint value, so it is no twin of
-    the total. The query names no creditor and reads the total, the series published
-    without one."""
+    """The lender-named member has another constraint value, so it is no twin of the total."""
     nodes = {
         TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
         _LENDER_NAMED: {
@@ -483,8 +463,7 @@ def test_a_lender_named_member_of_other_constraint_values_gives_way_to_the_total
 
 
 def test_members_whose_role_sets_do_not_nest_still_refuse() -> None:
-    """A debtor-only total beside a creditor-only member of another constraint value, with
-    no place named: neither role set holds the other, so the survivors disagree."""
+    """Neither role set contains the other."""
     nodes = {
         TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
         _LENDER_NAMED: {

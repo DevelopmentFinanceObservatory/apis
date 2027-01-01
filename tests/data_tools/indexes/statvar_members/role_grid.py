@@ -1,40 +1,12 @@
-"""A grid of role-class elections and the outcome the election rule decides for each.
+"""A grid of role-class elections with each outcome, by a rule that shares no code with `enumerate`
+or `code_index.views.members`.
 
-`elect` states the rule over rows held as plain sets, and reads none of the election code
-in `dfo_data_tools.indexes.statvar_members.enumerate` or `dfo_data_tools.indexes.code_index.views.members`:
-
-1. Among the rows that place every bound role key (every row when none does), after the
-   constraint antichain and the twin collapse, the smallest surviving role set is
-   elected when every other surviving role set contains it and the constraint keys of
-   each surviving row declaring it are among those of each surviving row declaring
-   another. Role sets that do not nest tie, and so do nested ones whose rows hold other
-   constraint keys. The family is every placing row of the elected role set, and the
-   query reads the antichain of the family alone: a row of a role set the query does not
-   read dominates nothing.
-2. An open key joins the bound keys only when a row of that reading, or a role twin of
-   one (a row with the same constraint map), places it. Otherwise it is ignored and the
-   election runs as if the role were unnamed.
-3. A dataset declares a set of keys when its rows of a family, read with nothing bound,
-   place them on that reading or on a twin of it (`declares`).
-
-`elect_among` states the rule for a family several datasets publish:
-
-4. Each dataset is read on its own rows by rules 1 and 2. A dataset whose reading ties
-   serves only when every dataset's does. Of the datasets left, those whose reading ran
-   under the largest set of keys serve, and when two different sets are the largest no
-   open key joins. The question is then asked again with only the open keys that joined,
-   until asking changes nothing. Of the serving datasets, those that declare the keys
-   (rule 3) serve ahead of those that do not, then those whose family rows declare
-   exactly the roles the keys place, then the first in rank order.
-
-`elect_any_row` states the any-row rule: an open key joins when any row places it, and
-every election whose surviving rows declare more than one role set ties. The two rules
-agree on every cell whose label is outside `MOVED_LABELS`.
-
-A cell is one population of rows, one slot binding, and one pair of bound and open role
-keys. `fixture_cells` crosses every dataset's rows of every family of the fixture code
-index, and `synthetic_cells` the populations of `SYNTHETIC`. `shared_cells` crosses the
-families of `SHARED`, each published by two or three datasets.
+`elect` reads the rows placing the bound keys (all if none do), after antichain and twin collapse,
+and elects the smallest role set all others contain, if its constraint keys are among theirs;
+otherwise they tie. An open key joins when such a row or its twin places it. `elect_among` reads
+each dataset so, and prefers non-tying readings, then most keys, then datasets declaring the keys,
+then exactly placed roles, then rank. It asks again with the keys that joined until nothing changes.
+`elect_any_row` is the any-row rule, which differs only on `MOVED_LABELS`.
 """
 
 from __future__ import annotations
@@ -77,8 +49,6 @@ LABELS = (
     OPEN_UNTWINNED,
 )
 MOVED_LABELS = frozenset({NESTED, OPEN_UNTWINNED})
-"""The labels of the cells `elect` and `elect_any_row` may decide differently."""
-
 _NO_KEYS: frozenset[str] = frozenset()
 _FLOW_AXES = (ORIGIN, DESTINATION)
 
@@ -100,26 +70,22 @@ ROLE_KEY_CELLS: tuple[tuple[frozenset[str], frozenset[str]], ...] = tuple(
         (bound, open_keys - bound) for bound, open_keys in itertools.product(BOUND_KEYS, OPEN_KEYS)
     )
 )
-"""Every pair of bound role keys and open role keys less the bound ones: 13 pairs."""
+"""13 pairs."""
 
 
 @dataclasses.dataclass(frozen=True)
 class Row:
-    """One StatVar as the rule reads it: a constraint map and a role set."""
-
     dcid: str
     constraints: Mapping[str, str]
     roles: tuple[str, ...]
-    """The declared roles in declared order, `observationAbout` alone when it names none."""
+    """`observationAbout` alone when the row names none."""
     keys: frozenset[str]
-    """The constraint properties."""
     held: frozenset[tuple[str, str]]
-    """The constraint map, property and value. Rows holding equal maps are role twins."""
+    """Rows with equal maps are role twins."""
     role_set: frozenset[str]
 
 
 def row(dcid: str, constraints: Mapping[str, str], roles: Sequence[str]) -> Row:
-    """A `Row` of `constraints` declaring `roles`, the subject alone when it names none."""
     declared = tuple(roles) or (SUBJECT,)
     return Row(
         dcid=dcid,
@@ -133,11 +99,9 @@ def row(dcid: str, constraints: Mapping[str, str], roles: Sequence[str]) -> Row:
 
 @functools.cache
 def places(roles: tuple[str, ...], keys: frozenset[str]) -> bool:
-    """Whether a row declaring `roles` places every key of `keys`.
-
-    A key is placed by the role of its name, and a flow axis by the one declared role on
-    that axis: two declared roles on one axis place neither. With no key, the row places
-    them when it declares the subject alone."""
+    """A flow axis is placed by the one declared role on it; two on one axis place neither. With no
+    key, only a row declaring the subject alone places them.
+    """
     if not keys:
         return roles == (SUBJECT,)
     return all(
@@ -154,19 +118,15 @@ class _Reading:
     candidates: tuple[Row, ...]
     """The rows that place the keys, every row when none does."""
     survivors: tuple[Row, ...]
-    """The candidates left after the constraint antichain and the twin collapse."""
     collapsed: bool
-    """Whether a twin displaced a row."""
     readings: Mapping[str, AbsentReading]
     role_sets: frozenset[frozenset[str]]
-    """The role sets the survivors declare."""
     smallest: frozenset[str] | None
-    """The surviving role set every other one contains, or `None` when the role sets do
-    not nest."""
+    """`None` when the role sets do not nest."""
     elected: frozenset[str] | None
-    """The role set the reading elects: `smallest` when the constraint keys of each
-    survivor declaring it are among those of each survivor declaring another role set.
-    `None` when the reading ties."""
+    """`smallest` if each of its survivors' constraint keys are among those of each other survivor,
+    else `None`: a tie.
+    """
 
     @property
     def structure(self) -> str:
@@ -178,10 +138,9 @@ class _Reading:
 
 
 def antichain(rows: Sequence[Row], readings: Mapping[str, AbsentReading]) -> tuple[Row, ...]:
-    """The rows of `rows` no other dominates, in their order. A row is dominated when
-    another's constraint properties are a proper subset of its own and every property
-    the subset lacks reads `aggregate`, the reading of a property `readings` does not
-    name."""
+    """A row is dominated when another's constraint properties are a proper subset of the row's and
+    every property the subset lacks reads `aggregate`, as one `readings` does not name does.
+    """
     key_sets = {found.keys for found in rows}
     dominated = {
         keys
@@ -198,11 +157,9 @@ def antichain(rows: Sequence[Row], readings: Mapping[str, AbsentReading]) -> tup
 def _read(
     rows: Sequence[Row], keys: frozenset[str], readings: Mapping[str, AbsentReading]
 ) -> _Reading:
-    """Read `rows` under `keys`.
-
-    The antichain (`antichain`) runs over every candidate. The twin collapse then drops a
-    row when another holds the same constraint map under a role set that is a proper
-    subset of its own."""
+    """The antichain runs first, then the twin collapse drops a row whose twin's role set is a
+    proper subset of the row's.
+    """
     candidates = [found for found in rows if places(found.roles, keys)] or list(rows)
     minimal = antichain(candidates, readings)
     role_sets_held: dict[frozenset[tuple[str, str]], set[frozenset[str]]] = defaultdict(set)
@@ -232,10 +189,9 @@ def _read(
 def _admitted(
     role_tuples: Collection[tuple[str, ...]], bound: frozenset[str], open_keys: frozenset[str]
 ) -> frozenset[str]:
-    """The open keys that join `bound` when rows declaring `role_tuples` may place them.
-
-    They are the largest subset of `open_keys` one row places together with `bound`. Two
-    subsets of that size placed by different rows outrank neither, and no key joins."""
+    """The largest subset of `open_keys` one row places with `bound`; two such from different rows
+    join no key.
+    """
     for size in range(len(open_keys), 0, -1):
         placed = [
             subset
@@ -248,22 +204,17 @@ def _admitted(
 
 
 def _twinned(rows: Iterable[Row], reading: _Reading) -> set[tuple[str, ...]]:
-    """The role tuples of the rows `reading` reads and of their twins among `rows`."""
     held = {found.held for found in _members(reading, nested_tie=False)}
     return {found.roles for found in rows if found.held in held}
 
 
 def _members(reading: _Reading, *, nested_tie: bool) -> tuple[Row, ...]:
-    """The rows `reading` elects: the antichain of its family alone, or every survivor
-    when it ties. Where one role set survives, those are its survivors."""
     if _tied(reading, nested_tie=nested_tie) or len(reading.role_sets) == 1:
         return reading.survivors
     return antichain(_family(reading, nested_tie=nested_tie), reading.readings)
 
 
 def _family(reading: _Reading, *, nested_tie: bool) -> tuple[Row, ...]:
-    """The rows of the elected role set before the antichain: the candidates declaring
-    it, or every candidate when the reading ties."""
     if _tied(reading, nested_tie=nested_tie):
         return reading.candidates
     return tuple(found for found in reading.candidates if found.role_set == reading.elected)
@@ -275,23 +226,17 @@ def _tied(reading: _Reading, *, nested_tie: bool) -> bool:
 
 @dataclasses.dataclass(frozen=True)
 class Election:
-    """What a rule decides for one cell."""
-
     family: frozenset[str]
-    """The dcids of the rows of the elected role set before the antichain. Every row that
-    places the elected keys when the election ties."""
+    """Every placing row when the election ties."""
     members: frozenset[str]
-    """The dcids the query reads: the antichain of the family. Every surviving row when
-    the election ties."""
+    """The antichain of the family; every surviving row on a tie."""
     tied: bool
     keys: frozenset[str]
-    """The keys the election ran under: the bound ones and the open ones that joined."""
     label: str = ""
-    """The case, one of `LABELS`. Empty on `elect_any_row`'s result."""
+    """Empty on `elect_any_row`'s result."""
 
     @property
     def outcome(self) -> tuple[frozenset[str], frozenset[str], bool, frozenset[str]]:
-        """Everything but the label."""
         return (self.family, self.members, self.tied, self.keys)
 
 
@@ -312,15 +257,10 @@ def elect(
     open_keys: Collection[str] = (),
     readings: Mapping[str, AbsentReading],
 ) -> Election:
-    """What the rule decides for `rows` under `bound` and `open_keys`, with its label.
-
-    The label names the case in this order. `OPEN_UNTWINNED` when the rows the bound keys
-    read and their twins admit other open keys than every row would. `NESTED` when the
-    elected keys leave nested role sets no twin relates and the smallest is elected, and
-    `NESTED_APART` when they tie on their constraint keys. With an open key asked,
-    `OPEN_HONOURED` when one joined and `OPEN_UNPLACED` when no row places any. Else the
-    structure the elected keys leave: `ONE_ROLE_SET`, `TWIN` when a twin was displaced, or
-    `NOT_NESTED`, which also names open keys that different rows place and none outranks."""
+    """Labels are tried in order: `OPEN_UNTWINNED` (bound rows and twins admit other open keys than
+    all rows would), `NESTED`, `NESTED_APART` (they tie), `OPEN_HONOURED`, `OPEN_UNPLACED`, then
+    `ONE_ROLE_SET`, `TWIN` or `NOT_NESTED`, which also covers open keys that none outranks.
+    """
     bound_keys = frozenset(bound)
     asked = frozenset(open_keys) - bound_keys
     reading = _read(rows, bound_keys, readings)
@@ -350,8 +290,7 @@ def elect_any_row(
     open_keys: Collection[str] = (),
     readings: Mapping[str, AbsentReading],
 ) -> Election:
-    """What the any-row rule decides: an open key joins when any row of `rows` places it,
-    and surviving rows of more than one role set tie, nested or not."""
+    """An open key joins when any row places it, and several surviving role sets tie, nested or not."""
     bound_keys = frozenset(bound)
     asked = frozenset(open_keys) - bound_keys
     keys = bound_keys | _admitted({found.roles for found in rows}, bound_keys, asked)
@@ -361,8 +300,7 @@ def elect_any_row(
 def declares(
     rows: Sequence[Row], keys: Collection[str], *, readings: Mapping[str, AbsentReading]
 ) -> bool:
-    """Whether a dataset publishing `rows` in one family declares `keys` there: a row its
-    rows read with nothing bound, or a twin of one, places them. False for no row."""
+    """False for no row."""
     role_keys = frozenset(keys)
     return any(
         places(roles, role_keys) for roles in _twinned(rows, _read(rows, _NO_KEYS, readings))
@@ -392,21 +330,15 @@ DATASET_CASES = (
 
 @dataclasses.dataclass(frozen=True)
 class DatasetElection:
-    """What rule 4 decides for one cell of a family several datasets publish."""
-
     dataset: str
     election: Election
-    """The elected dataset's own rows read under the bound keys and the open keys that
-    joined. Its `keys` are the keys the family is read under."""
     case: str
-    """The step that decided, one of `DATASET_CASES`: `ASKED_AGAIN` when the elected
-    dataset reads differently under the open keys that joined than under those asked,
-    else the first step that set a dataset aside."""
+    """`ASKED_AGAIN` when the elected dataset reads differently under the joined keys than under
+    those asked, else the first step that set a dataset aside.
+    """
 
 
 def _places_exactly(found: Row, keys: frozenset[str]) -> bool:
-    """Whether `found` declares exactly the roles `keys` place: one role for each key, or
-    the subject alone with no key."""
     return places(found.roles, keys) and len(found.roles) == max(len(keys), 1)
 
 
@@ -418,11 +350,9 @@ def elect_among(
     open_keys: Collection[str] = (),
     readings: Mapping[str, AbsentReading],
 ) -> DatasetElection:
-    """What rule 4 decides among datasets in rank order.
-
-    `published` holds the rows of each dataset the question's slot binding admits, and
-    `declared` every row each publishes in the family, which rule 3 reads. A dataset
-    with no admitted row is no candidate, and at least one has a row."""
+    """`published` is the rows the slot binding admits, and `declared` every row each dataset
+    publishes in the family. A dataset with no admitted row is no candidate.
+    """
     bound_keys = frozenset(bound)
 
     def read_under(asked: frozenset[str]) -> dict[str, Election]:
@@ -463,13 +393,11 @@ def elect_among(
 
 
 def _answering(read: Mapping[str, Election]) -> Mapping[str, Election]:
-    """The datasets of `read` whose reading does not tie, every one when all tie."""
     return {dataset: found for dataset, found in read.items() if not found.tied} or read
 
 
 def _serving_keys(read: Mapping[str, Election], bound: frozenset[str]) -> frozenset[str]:
-    """The largest set of keys an answering dataset's reading ran under, or `bound` when
-    two different sets are the largest."""
+    """`bound` when two different sets are the largest."""
     key_sets = {found.keys for found in _answering(read).values()}
     largest = [keys for keys in key_sets if len(keys) == max(map(len, key_sets))]
     return largest[0] if len(largest) == 1 else bound
@@ -477,21 +405,17 @@ def _serving_keys(read: Mapping[str, Election], bound: frozenset[str]) -> frozen
 
 @dataclasses.dataclass(frozen=True)
 class Population:
-    """The rows one dataset publishes in one family."""
-
     name: str
     five_tuple: FiveTuple
     dataset: str
     rows: tuple[Row, ...]
     readings: Mapping[str, AbsentReading]
-    """How an absent constraint property reads. An unnamed property reads `aggregate`."""
 
     @property
     def properties(self) -> frozenset[str]:
         return frozenset().union(*(found.keys for found in self.rows))
 
     def slots(self) -> Iterator[tuple[str, str] | None]:
-        """No binding, then each property bound to each value a row holds."""
         yield None
         yield from sorted({pair for found in self.rows for pair in found.held})
 
@@ -500,17 +424,14 @@ class Population:
 class Cell:
     population: Population
     slot: tuple[str, str] | None
-    """The one property bound to a value, or `None` when every slot is unbound."""
+    """`None` when every slot is unbound."""
     bound: frozenset[str]
     open_keys: frozenset[str]
     rows: tuple[Row, ...]
-    """The population's rows the slot binding admits."""
     expected: Election
 
     @property
     def slots(self) -> dict[str, SlotBinding]:
-        """The slot bindings a query for this cell carries: every property of the
-        population unbound, but for the one the cell binds."""
         slots: dict[str, SlotBinding] = dict.fromkeys(self.population.properties, ("unbound",))
         if self.slot is not None:
             slots[self.slot[0]] = ("value", self.slot[1])
@@ -525,7 +446,6 @@ class Cell:
 
 
 def cells(population: Population) -> Iterator[Cell]:
-    """Every cell of `population`: each slot binding under each pair of `ROLE_KEY_CELLS`."""
     for slot in population.slots():
         rows = tuple(found for found in population.rows if slot is None or slot in found.held)
         for bound, open_keys in ROLE_KEY_CELLS:
@@ -535,12 +455,9 @@ def cells(population: Population) -> Iterator[Cell]:
 
 @dataclasses.dataclass(frozen=True)
 class SharedFamily:
-    """One family that several datasets publish."""
-
     name: str
     populations: tuple[Population, ...]
-    """Each dataset's rows of the family, in rank order. A row two datasets publish is in
-    both populations under one dcid."""
+    """A row two datasets publish is in both populations under one dcid."""
 
     @property
     def five_tuple(self) -> FiveTuple:
@@ -559,36 +476,27 @@ class SharedFamily:
         return frozenset().union(*(population.properties for population in self.populations))
 
     def slots(self) -> Iterator[tuple[str, str] | None]:
-        """No binding, then each property bound to each value a row of any dataset holds."""
         yield None
         yield from sorted({slot for p in self.populations for slot in p.slots() if slot})
 
 
 @dataclasses.dataclass(frozen=True)
 class SharedCell:
-    """One slot binding and one pair of role keys asked of a `SharedFamily`."""
-
     family: SharedFamily
     slot: tuple[str, str] | None
     bound: frozenset[str]
     open_keys: frozenset[str]
     rows: Mapping[str, tuple[Row, ...]]
-    """Each dataset's rows the slot binding admits, in rank order. Empty for a dataset
-    with none."""
     expected: DatasetElection
-    """What a question naming no dataset elects."""
 
     @property
     def slots(self) -> dict[str, SlotBinding]:
-        """The slot bindings a query for this cell carries, as `Cell.slots`."""
         slots: dict[str, SlotBinding] = dict.fromkeys(self.family.properties, ("unbound",))
         if self.slot is not None:
             slots[self.slot[0]] = ("value", self.slot[1])
         return slots
 
     def named(self, dataset: str) -> Election | None:
-        """What a question naming `dataset` elects: its own rows read by rules 1 and 2,
-        or `None` when the slot binding admits none of them."""
         if not self.rows[dataset]:
             return None
         return elect(
@@ -607,7 +515,6 @@ class SharedCell:
 
 
 def cells_of_shared(family: SharedFamily) -> Iterator[SharedCell]:
-    """Every cell of `family`: each slot binding under each pair of `ROLE_KEY_CELLS`."""
     declared = {population.dataset: population.rows for population in family.populations}
     for slot in family.slots():
         rows = {
@@ -622,7 +529,6 @@ def cells_of_shared(family: SharedFamily) -> Iterator[SharedCell]:
 
 
 def count_by_case(found: Iterable[SharedCell]) -> dict[str, int]:
-    """The number of cells under each of `DATASET_CASES`."""
     counts = dict.fromkeys(DATASET_CASES, 0)
     for cell in found:
         counts[cell.expected.case] += 1
@@ -630,7 +536,6 @@ def count_by_case(found: Iterable[SharedCell]) -> dict[str, int]:
 
 
 def count_by_label(found: Iterable[Cell]) -> dict[str, int]:
-    """The number of cells under each of `LABELS`."""
     counts = dict.fromkeys(LABELS, 0)
     for cell in found:
         counts[cell.expected.label] += 1
@@ -721,15 +626,14 @@ SYNTHETIC: tuple[Population, ...] = (
         row("by_creditor_public", {"guarantee": "Public"}, _PAIR),
     ),
 )
-"""In the last, only a row of the larger role set dominates `total_public_by_term`, and
-that row and `total_service` hold other constraint keys, so a bound recipient ties."""
+"""In the last, only a row of the larger role set dominates `total_public_by_term`, and it has other
+constraint keys than `total_service`, so a bound recipient ties.
+"""
 
 
 FIRST_DATASET = "provenance/RoleGridFirst"
 SECOND_DATASET = "provenance/RoleGridSecond"
 THIRD_DATASET = "provenance/RoleGridThird"
-"""The datasets of the families of `SHARED`, in rank order."""
-
 _CREDITOR = ("creditor",)
 _DEBTOR = ("debtor",)
 _PUBLIC = {"guarantee": "Public"}
@@ -739,7 +643,6 @@ _SERVICE_CREDITOR_BY_BOTH = row("service_public_by_creditor", _SERVICE_PUBLIC, _
 
 
 def _shared(name: str, *published: Sequence[Row]) -> SharedFamily:
-    """A family whose datasets, in rank order, publish the rows of `published`."""
     datasets = (FIRST_DATASET, SECOND_DATASET, THIRD_DATASET)
     return SharedFamily(
         name=name,
@@ -836,17 +739,13 @@ SHARED: tuple[SharedFamily, ...] = (
         (row("flow_by_recipient", {}, _RECIPIENT),),
     ),
 )
-"""Families two or three datasets publish. In the fourth, the first dataset's subject total
-has a twin on each axis, so with both axes open neither joins for it, and with the origin
-alone open it reads its provider twin. In the last, with nothing bound and both axes open,
-two datasets read the origin and the third the destination, so no open key joins and rank
-elects the first, whose row declares a provider. Asked with the origin alone open, the
-second serves, since its row declares exactly the role the origin places."""
+"""In the fourth, the first dataset's subject total has a twin on each axis. In the last, two
+datasets read the origin and the third the destination, so no open key joins and rank elects the
+first.
+"""
 
 
 def fixture_populations(index: CodeIndex) -> Iterator[Population]:
-    """The rows each dataset publishes in each family of `index`, under the absent
-    readings its code systems declare."""
     readings = {system: declared.absent_reading for system, declared in index.declarations.items()}
     for five_tuple, families in index.families_by_five_tuple.items():
         for family, dataset in ((f, d) for f in families for d in f.datasets):
@@ -868,21 +767,15 @@ def fixture_populations(index: CodeIndex) -> Iterator[Population]:
 
 @functools.cache
 def synthetic_index(name: str) -> CodeIndex:
-    """An index holding the population of `SYNTHETIC` named `name` alone, published by one
-    dataset. It declares no code system, so every absent property reads `aggregate`."""
     return _index(name, [next(found for found in SYNTHETIC if found.name == name)])
 
 
 @functools.cache
 def shared_index(name: str) -> CodeIndex:
-    """An index holding the family of `SHARED` named `name` alone, its datasets ranked in
-    their order. It declares no code system, so every absent property reads `aggregate`."""
     return _index(name, next(found for found in SHARED if found.name == name).populations)
 
 
 def _index(name: str, populations: Sequence[Population]) -> CodeIndex:
-    """An index of the rows of `populations`, each published by the datasets whose
-    population holds it, the datasets ranked in the order given."""
     five_tuple = populations[0].five_tuple
     rows = {found.dcid: found for population in populations for found in population.rows}
     return CodeIndex(
@@ -933,7 +826,6 @@ def fixture_index() -> CodeIndex:
 
 @functools.cache
 def fixture_cells() -> tuple[Cell, ...]:
-    """Every cell of every population of the fixture code index."""
     return tuple(
         cell for population in fixture_populations(fixture_index()) for cell in cells(population)
     )
@@ -941,22 +833,19 @@ def fixture_cells() -> tuple[Cell, ...]:
 
 @functools.cache
 def synthetic_cells() -> tuple[Cell, ...]:
-    """Every cell of `SYNTHETIC`."""
     return tuple(cell for population in SYNTHETIC for cell in cells(population))
 
 
 @functools.cache
 def shared_cells() -> tuple[SharedCell, ...]:
-    """Every cell of `SHARED`."""
     return tuple(cell for family in SHARED for cell in cells_of_shared(family))
 
 
 @functools.cache
 def sampled_fixture_cells(slots_per_population: int, seed: int = 0) -> tuple[Cell, ...]:
-    """The fixture cells a door too slow for the whole grid reads: every population under
-    every pair of role keys with no slot bound, every slot binding that holds a cell of a
-    moved label, and `slots_per_population` single-value bindings per population drawn
-    with `seed`."""
+    """For a caller too slow for the whole grid: every unbound cell, every binding with a
+    moved-label cell, and `slots_per_population` others drawn with `seed`.
+    """
     by_slot: dict[tuple[str, tuple[str, str] | None], list[Cell]] = defaultdict(list)
     for cell in fixture_cells():
         by_slot[cell.population.name, cell.slot].append(cell)

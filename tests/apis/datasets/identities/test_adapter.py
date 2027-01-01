@@ -1,7 +1,3 @@
-"""Test identity projection, materialisation requests, and member resolution in `dfo_apis.datasets.identities.adapter`.
-The member-resolution cases cover pinned identities; described-arm enumeration has separate tests.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -165,8 +161,7 @@ def test_to_materialisation_request_round_trips_entities_facets_and_window():
 def test_to_materialisation_request_binds_a_provenance_set_of_one_and_leaves_a_wider_set_unbound(
     refs: list[str], bound: str | None
 ):
-    """A wider set is read under its refs' scope (`pinned_provenance_scope`) and elects
-    among them, so it binds no ref for selection."""
+    """A wider set is read under its refs' scope (`pinned_provenance_scope`) and elects among them."""
     identity = {
         "identity_version": "spec1",
         "shape": {"kind": "stat_var", "id": "MalariaGrantDisbursements"},
@@ -188,8 +183,8 @@ def test_to_materialisation_request_binds_a_provenance_set_of_one_and_leaves_a_w
 
 
 def test_to_materialisation_request_translates_an_axis_alias_entity_role_to_the_declared_role():
-    # Translate the `destination` alias to declared `recipient` for SDMX role filters.
-    # Keep the stored key unchanged because it contributes to `spec_id`.
+    # `destination` is translated to the declared `recipient` for SDMX role filters. The stored key
+    # stays, because it contributes to `spec_id`.
     identity = {
         "identity_version": "spec1",
         "shape": {"kind": "stat_var", "id": "MalariaGrantDisbursements"},
@@ -279,7 +274,6 @@ def test_to_materialisation_request_maps_a_constant_price_request_with_base_year
 def test_to_materialisation_request_maps_a_role_shaped_currency_the_shape_declares():
     role_shape = StatVarShape(
         stat_var="dcid:BilateralFlow",
-        # `financingProvider` and `financingRecipient` map to `origin` and `destination`.
         declared_roles=("financingProvider", "financingRecipient"),
         slots=(),
         measured_property="amount",
@@ -333,11 +327,8 @@ def test_to_materialisation_request_refuses_a_role_shaped_currency_the_shape_lac
 
 
 def test_to_materialisation_request_refuses_a_role_shaped_currency_naming_an_ambiguous_axis():
-    # A same-axis shape (`provider`/`creditor` both on `origin`) carries a
-    # role on the axis the currency's `role` names -- twice -- so a message
-    # claiming no role is declared there would be false.
-    # `graph_role_for_spec_role` raises RoleAxisConflictError and the adapter
-    # must translate it to CurrencyRoleUndeclared naming both roles.
+    # A same-axis shape (`provider`/`creditor` both on `origin`) has two roles on the currency's
+    # axis, so saying that none is declared would be false.
     shape = StatVarShape(
         stat_var="dcid:BilateralLoans",
         declared_roles=("provider", "creditor"),
@@ -370,7 +361,6 @@ def test_to_materialisation_request_refuses_a_role_shaped_currency_naming_an_amb
     assert "origin" in message
     assert exc_info.value.role == "origin"
     assert exc_info.value.declared_roles == ("provider", "creditor")
-    # Neither role is reachable through a currency role, so none is offered.
     assert exc_info.value.alternatives == []
     assert isinstance(exc_info.value.__cause__, RoleAxisConflictError)
 
@@ -495,8 +485,7 @@ def test_a_scope_window_without_include_mints_no_include_key():
     ],
 )
 def test_a_latest_or_every_year_window_include_reaches_the_request(window):
-    """The get_data door serves an opt-in on every window kind, not only a range: Search
-    refuses one on `latest` or `all`, so a public client names it here."""
+    """Search refuses an opt-in on `latest` or `all`, so a public client names it here."""
     document = apply_scope_surgery(_VECTOR_IDENTITY, scope=Scope(window=window))
 
     assert document["requested_window"] == {
@@ -508,8 +497,6 @@ def test_a_latest_or_every_year_window_include_reaches_the_request(window):
 
 
 def _parented_index():
-    """The small code-index fixture with the FCDO under the UK, both donors in the CRS, and
-    Kenya a CRS recipient."""
     crs = "provenance/OECDCreditorReportingSystem"
     payload = json.loads(FIXTURE_PATH.read_text())
     payload["parties"] = [
@@ -532,9 +519,9 @@ def _parented_index():
 
 
 def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identity_binds_it():
-    """The mint reads the parties an identity binds and no others: Search binds a country's
-    agencies itself (`CodeIndex.party_closure`), so a minted identity binding `country/GBR`
-    on a dataset that publishes the FCDO under it reads `country/GBR` alone."""
+    """Search binds a country's agencies itself (`CodeIndex.party_closure`), so the mint reads the
+    bound parties and no others.
+    """
     crs = "provenance/OECDCreditorReportingSystem"
     shape = StatVarShape(
         stat_var="dcid:MalariaGrantDisbursements",
@@ -579,9 +566,7 @@ _INDEXED = "FixtureStatVar_Amount_FinancialFlow_Disbursement_Gross_Nominal_Healt
 def test_to_materialisation_request_states_a_unit_from_the_stat_type_of_the_variable(
     stat_var: str, read_stat_type: str | None, unit: str | None
 ) -> None:
-    """The unit a row with none is minted in comes from the `statType` the graph states for
-    the variable (`resolve_shape`), whatever its code index row says; a measured value
-    states none."""
+    """The unit comes from the `statType` the graph states, whatever the code index row says."""
     identity = {
         "identity_version": "spec1",
         "shape": {"kind": "stat_var", "id": stat_var},
@@ -605,11 +590,7 @@ _RECORDED_ARCS = Path(__file__).parents[3] / "fixtures" / "recorded_resolver_hit
 
 
 def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable() -> None:
-    """For each `StatVar` the dev graph answered for (`recorded_resolver_hit_arcs.json`), the
-    unit a mint states (`stated_unit_of` over `resolve_shape`'s first `statType`) and the one
-    a live preview shows (`fetch._stated_unit`, over the member's fetched arcs) agree. Each
-    recorded `growthRate`, WDI's GDP growth among them, states `Percent`, and nothing else
-    does."""
+    """For each `StatVar` the dev graph answered for (`recorded_resolver_hit_arcs.json`)."""
     recorded = json.loads(_RECORDED_ARCS.read_text())["variables"]
     code_index = parse_index(json.loads(FIXTURE_PATH.read_text()))
     identity = {"shape": {"kind": "stat_var", "id": "WB/SP.POP.TOTL"}}

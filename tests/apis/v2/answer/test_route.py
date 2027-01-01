@@ -1,14 +1,3 @@
-"""Route 4, `POST /v2/search/resolve`, buffered and streamed, over recorded engine answers and
-the offline engine.
-
-Requests go to the `/v2` app as raw ASGI calls, so a test can disconnect mid-stream and then
-wait for the run it left. The engine is either the offline pipeline over the shared fakes or
-`route.resolve_async` replaced by recorded answers. Definition rows and the spend ledger are
-doubles here; their stores are tested live in
-`tests/apis/stores/database/test_definition_rows_live.py` and
-`tests/apis/v2/limits/test_ledger_live.py`.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -123,13 +112,7 @@ _EVENT_SCHEMAS = {
 }
 
 
-# ---------------------------------------------------------------- doubles
-
-
 class SpendingLLM:
-    """The recorded bank behind a model client that reserves before each call, as
-    `LLM._fetch_text` does under a spend scope."""
-
     def __init__(self, inner: object) -> None:
         self.inner = inner
 
@@ -143,9 +126,8 @@ class SpendingLLM:
 
 
 def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> AnswerServices:
-    """Route 4's services over the doubles."""
     principals = granting({PUBLISH: Grant.publish, REFRESH: Grant.refresh, PIN: Grant.pin})
-    # A frozen clock: no bucket refills mid-test, so a refusal comes at the contract's limit.
+    # A frozen clock: no bucket refills mid-test.
     kwargs.setdefault("buckets", MinuteBuckets(clock=lambda: 1_000 * 10**9))
     return AnswerServices(
         callers=AnswerCallers(principals=principals, caller=CallerSettings()),
@@ -157,8 +139,6 @@ def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> Answer
 
 
 _SKILLS = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False)
-"""A built skills index that matches no skill, so every answer that asks for skills reads one
-and stays storable."""
 
 
 def _cell(
@@ -198,9 +178,6 @@ def _app(services: AnswerServices, cell: SearchDepsCell | None = None):
 
 @contextmanager
 def _recorded(answers: Mapping[str, ResolveResponse], *, gate: asyncio.Event | None = None):
-    """`route.resolve_async` answering from `answers`: the main request by the key `main`,
-    a reading's parsed request by its first part's `variable_text`."""
-
     async def fake(request: ResolveRequest, **_: object) -> ResolveResponse:
         if gate is not None:
             await gate.wait()
@@ -218,9 +195,6 @@ def _recorded(answers: Mapping[str, ResolveResponse], *, gate: asyncio.Event | N
 def _pinned_date() -> Iterator[None]:
     with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         yield
-
-
-# ---------------------------------------------------------------- the ASGI client
 
 
 class Reply:
@@ -242,7 +216,6 @@ class Reply:
         return out
 
     def frames(self) -> list[str]:
-        """Each event's data line, as sent."""
         return [
             frame.split("\n", 1)[1].removeprefix("data: ")
             for frame in self.body.decode().split("\n\n")
@@ -261,10 +234,7 @@ async def call(
     gone: bool = False,
     on_body: Callable[[bytes], Awaitable[None]] | None = None,
 ) -> Reply:
-    """POST `body` to route 4. `leave_after` disconnects once the named event has arrived, and
-    `gone` once the body has been read, after which every send raises as a server's does for
-    a client that has gone. As uvicorn's `receive` does, a completed response reads as a
-    disconnect. `on_body` is awaited with each body chunk the app sends."""
+    """As uvicorn's `receive` does, a completed response reads as a disconnect."""
     raw = json.dumps(body).encode()
     sent = [(b"content-type", b"application/json")]
     if sse:
@@ -326,18 +296,13 @@ async def call(
 
 
 async def _drained() -> None:
-    """Wait for every run a test left."""
     loop = asyncio.get_running_loop()
     pending = [run for run in route._RUNS if run.get_loop() is loop and not run.done()]
     await asyncio.gather(*pending, return_exceptions=True)
 
 
 def _both(app, body: object, **kwargs: Any) -> tuple[Reply, Reply]:
-    """The buffered reply, then the streamed one, both read on one UTC day.
-
-    `as_of` is the UTC day each request reads, so two requests either side of midnight
-    differ there by design; the stopped clock keeps the pair on one day.
-    """
+    """Both requests read one UTC day, which `as_of` states."""
 
     async def run() -> tuple[Reply, Reply]:
         buffered = await call(app, body, **kwargs)
@@ -356,7 +321,6 @@ def _assert_contract(streamed: Reply) -> None:
 
 
 def _assert_stream_equals_buffer(buffered: Reply, streamed: Reply) -> None:
-    """`result` is the buffered body byte for byte, and part i is `result.parts[i]`."""
     frames = streamed.frames()
     kinds = [kind for kind, _ in streamed.events()]
     assert kinds[:2] == ["accepted", "interpretation"]
@@ -367,9 +331,6 @@ def _assert_stream_equals_buffer(buffered: Reply, streamed: Reply) -> None:
         frame for (kind, _), frame in zip(streamed.events(), frames, strict=True) if kind == "part"
     ]
     assert parts == [route.dumps(part) for part in result["parts"]]
-
-
-# ---------------------------------------------------------------- tests
 
 
 @pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006"])
@@ -389,8 +350,6 @@ _ROW = WithheldRows(version_id="cv_other", stat_var="SV", first_period="2021")
 
 
 class Withdrawn:
-    """The datasets whose current stored version is withdrawn, None when it cannot be read."""
-
     def __init__(
         self, *ids: str, known: bool = True, rows: frozenset[WithheldRows] = frozenset()
     ) -> None:
@@ -407,7 +366,6 @@ class Withdrawn:
 
 
 def _counted(part: DefinitePart) -> DefinitePart:
-    """`part` with its provider side left open and 55 providers counted in 2025."""
     headline = Headline(
         year=2025,
         year_named=False,
@@ -430,9 +388,6 @@ def _counted(part: DefinitePart) -> DefinitePart:
 
 @pytest.mark.parametrize("held", ["dataset", "row", "unchecked"])
 def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its_own(held):
-    """The withheld part keeps its status and dataset and warns once, and so does one whose
-    dataset is not withdrawn and can have a row that is. With no set of withdrawn datasets every
-    part is withheld."""
     known = held != "unchecked"
     response, first, second = _two_definite_parts()
     response = _previewing(response, 1)
@@ -569,10 +524,6 @@ def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
 
 
 def test_a_question_runs_the_engine_leaving_party_totals_out_and_settling_base_years():
-    """Route 4 takes a base year the currency has a rate for where the question names none
-    (`AnswerProfile.base_years_settled`), which a version 1 run does not. It mints every definition with an open party role leaving party totals out, so its
-    engine run previews without them (`AnswerProfile.party_totals_left_out`), and a version
-    1 run outside it keeps them."""
     seen: list[bool] = []
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
@@ -593,9 +544,6 @@ def test_a_question_runs_the_engine_leaving_party_totals_out_and_settling_base_y
     ids=["parts", "question"],
 )
 def test_route_4_warns_of_an_unread_posted_base_on_a_parts_body_only(body: dict, warns: bool):
-    """A parts body's engine run warns of a posted base no base is read from
-    (`AnswerProfile.unread_base_warned`). A question body's run does not, since its base is the
-    engine's own reading, and a version 1 run outside the route does not either."""
     seen: list[bool] = []
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
@@ -628,7 +576,6 @@ def _SpendingBank() -> SpendingLLM:
 
 
 def test_the_offline_engine_answers_the_same_on_both_transports():
-    """The whole path: the engine runs with its observations, the readings, the projection."""
     ledger = Ledger()
     with _pinned_date():
         buffered, streamed = _both(
@@ -639,14 +586,11 @@ def test_the_offline_engine_answers_the_same_on_both_transports():
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
     assert ledger.reserved > 0
-    # Each transport's answer counts its one part with its first reservation, and no more.
     assert ledger.reserved_parts == [1, 1]
     assert ledger.counted == []
 
 
 def test_each_answers_request_line_states_its_model_use(caplog):
-    """Each transport's line has its own answer's calls and cost, and only a stream times its
-    first part."""
     caplog.set_level("INFO", logger="dfo_apis.v2.mount")
     with _pinned_date():
         _both(
@@ -668,8 +612,6 @@ def test_each_answers_request_line_states_its_model_use(caplog):
 
 
 def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
-    """A recorded answer whose second part names an id its first does not, the ids of its
-    first part, and the ids only its second part names."""
     from dfo_apis.v2.answer.projection import project_named
     from tests.apis.v2.answer.conftest import CONTEXT
 
@@ -685,7 +627,6 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
 
 
 def _previewing(response: Resolution, index: int) -> Resolution:
-    """`response` with a point of `_ROW` in the preview of part `index`."""
     part = response.parts[index]
     assert isinstance(part, DefinitePart)
     series = ObservationSeries(
@@ -703,7 +644,6 @@ def _previewing(response: Resolution, index: int) -> Resolution:
 
 
 def _two_definite_parts() -> tuple[Resolution, str, str]:
-    """A recorded answer whose first two parts are definite over two datasets, and their ids."""
     for _, response in PANEL:
         ids = [part.spec.spec_id for part in response.parts if isinstance(part, DefinitePart)]
         if len(ids) == len(response.parts) == 2 and ids[0] != ids[1]:
@@ -748,9 +688,6 @@ def test_an_answers_rows_are_one_write_and_its_failure_sends_no_part():
 
 @contextmanager
 def _reserving(response: ResolveResponse) -> Iterator[None]:
-    """`route.resolve_async` answering `response` after one model call's reservation, which
-    counts the parts the body asks."""
-
     async def fake(request: ResolveRequest, **_: object) -> ResolveResponse:
         scope = active_scope()
         assert scope is not None
@@ -772,9 +709,6 @@ def _reserving(response: ResolveResponse) -> Iterator[None]:
 def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
     monkeypatch, ending, charged
 ):
-    """The first reservation counts the asked part and the stream or the `result` counts the
-    rest; every exit settles the count to the parts the caller received: each `part` event
-    of a stream, and every part or none of a buffered answer."""
     response, _, _ = _two_parts_apart()
     gate = threading.Event()
     if ending == "cut":
@@ -810,7 +744,6 @@ def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
 
 
 def test_the_resolve_line_records_each_stage_after_the_engine_in_order(caplog):
-    """One write stores the rows, then each part is counted before it leaves."""
     response, _, _ = _two_parts_apart()
     caplog.set_level("INFO", logger="search.engine.core")
     with _recorded({"main": response}):
@@ -875,8 +808,6 @@ def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
 
 
 def test_a_client_that_leaves_mid_run_still_gets_its_rows_written_and_its_answer_cached():
-    """The real engine over a response cache: the run finishes after the client has gone,
-    writes every row the answer names, and stores the answer in the cache."""
     cache = ResponseCache()
     definitions = Definitions()
     ledger = Ledger()
@@ -920,7 +851,6 @@ def test_a_buffered_client_gone_before_the_body_is_charged_no_part():
 
 
 def _stalling_first_part(seconds: float) -> Callable[[bytes], Awaitable[None]]:
-    """A client that holds the send of the first `part` frame for `seconds`."""
     stalled = False
 
     async def on_body(chunk: bytes) -> None:
@@ -933,9 +863,6 @@ def _stalling_first_part(seconds: float) -> Callable[[bytes], Awaitable[None]]:
 
 
 def test_a_slow_steady_stream_gets_every_part_and_gives_its_permit_back_first(monkeypatch):
-    """Each frame's send takes longer than the delivery wait would allow the whole stream, but
-    the stream keeps taking frames, so it gets every part and `result`, is charged them all,
-    and the answer's permit is free before the last frame leaves."""
     monkeypatch.setattr(route, "DELIVERY_WAIT_S", 0.1)
     services = _services(Definitions(), Ledger())
     ledger = services.ledger()
@@ -1034,8 +961,6 @@ def test_a_buffered_answer_that_starts_past_the_delivery_wait_answers_503_unchar
 def test_a_refused_reservation_counts_nothing_and_answers_its_problem(
     refusal, status, code, retry_after
 ):
-    """A reservation the ledger refuses, or a store fault, writes no count: the answer's count
-    goes with its first reservation, so neither is written without the other."""
     definitions = Definitions()
     ledger = Ledger(refusal=refusal)
     with _pinned_date():
@@ -1053,9 +978,6 @@ def test_a_refused_reservation_counts_nothing_and_answers_its_problem(
 
 
 def test_a_cache_hit_is_answered_while_the_anonymous_share_is_spent():
-    """A question the response cache holds makes no model call, so it reserves nothing and is
-    answered with the anonymous share spent; the same question with an empty cache is
-    refused."""
     spent = Ledger(
         refusal=SpendExhausted(
             share=Share.ANONYMOUS, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
@@ -1219,7 +1141,6 @@ def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body
 
 
 def _entry(**changed: object) -> dict:
-    """A carried entry at every length limit of v1's scope `Entry`, with `changed` set."""
     return {
         "axis": "sector",
         "option_id": "sector:" + "1" * 121,
@@ -1264,8 +1185,6 @@ _TEXT_ORIGIN = {"kind": "text", "text": "w" * 256, "start": 0, "end": 256}
     ],
 )
 def test_route_4_takes_the_context_the_v1_parsed_door_takes(context: dict, accepted: bool):
-    """A parts body's context passes route 4's schema and request mapping exactly when the
-    v1 parsed door takes the same members."""
     v1 = {"kind": "parsed", "parts": [{"variable_text": "aid"}], **context}
     try:
         ParsedInput.model_validate(v1)
@@ -1344,7 +1263,6 @@ def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
 
 
 def test_a_question_with_no_model_call_counts_every_part_of_its_answer_once():
-    """A client that stays connected is charged every part once its run has settled."""
     ledger = Ledger()
 
     async def run() -> None:
@@ -1445,7 +1363,6 @@ def test_an_unregistered_base_answers_dataset_unknown_before_any_read():
     ids=["dial", "transport", "cut", "registry", "bad-statement", "registry-fault"],
 )
 def test_a_base_whose_store_does_not_answer_is_retryable(monkeypatch, failure, status, code):
-    """A statement the store refuses for good stays a fault of the service."""
     from dfo_apis.v2.answer import base
     from tests.apis.v2.options_support import StoredDatasets
 
@@ -1472,7 +1389,6 @@ def test_route_4_is_absent_without_the_search_group():
 
 
 def test_a_definite_offline_answer_names_no_id_without_a_row():
-    """`project_named` over the offline candidates answer names exactly the ids it minted."""
     from dfo_apis.v2.answer.projection import project_named
     from dfo_apis.v2.naming import named_ids
     from tests.apis.v2.answer.conftest import CONTEXT
@@ -1490,8 +1406,6 @@ def test_a_definite_offline_answer_names_no_id_without_a_row():
 def test_an_answer_naming_an_id_outside_its_definitions_sends_no_part_naming_it(
     monkeypatch, caplog
 ):
-    """A step after the projection that adds an id fails at the emit, on both transports,
-    and no event names the id."""
     from dfo_apis.v2.answer import projection
     from dfo_apis.v2.answer.named import dataset_ref
 
@@ -1531,12 +1445,7 @@ def test_an_id_in_the_words_of_a_question_names_no_dataset():
     assert words not in projected.named.rows_of(projected.answer)
 
 
-# ---------------------------------------------------------------- one deadline
-
-
 def short_budget(monkeypatch, *, soft: float, hard: float) -> list[RequestBudget]:
-    """Make route 4's budget `soft` and `hard` seconds from when it is built; the list has
-    each budget built."""
     built: list[RequestBudget] = []
 
     def budget(*, kind: str) -> RequestBudget:
@@ -1593,8 +1502,6 @@ def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(
 def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as_of(
     monkeypatch,
 ):
-    """The run, the readings of its ambiguous name and `as_of` read the day of the request's
-    one budget, so a question running across midnight UTC reads one day throughout."""
     reads: list[None] = []
 
     class Rolling(datetime):
@@ -1643,8 +1550,6 @@ def test_an_answer_no_family_holds_is_a_typed_problem():
     ],
 )
 def test_an_answer_a_service_fails_logs_the_cause_without_the_question(failure, event):
-    """The alert on searches counts the event, once for each answer on either transport."""
-
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
         raise failure
 
@@ -1674,9 +1579,7 @@ def test_an_answer_a_service_fails_logs_the_cause_without_the_question(failure, 
 
 @pytest.mark.parametrize("phase", ["engine", "projection"])
 def test_a_phase_past_the_hard_deadline_ends_the_answer_there(monkeypatch, caplog, phase):
-    """The phase sleeps 30 s, so an answer that waits it out takes at least 30 s; the 15 s bound
-    tells the two apart however loaded the runner is. The log names the phase the deadline
-    ended and holds no word of the question."""
+    """The phase sleeps 30 s, so the 15 s bound tells the two apart on a loaded runner."""
     short_budget(monkeypatch, soft=0.2, hard=0.5)
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
@@ -1744,8 +1647,6 @@ def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected
 
 
 def test_the_projections_graph_reads_run_under_the_hard_deadline(monkeypatch):
-    """The projection's edit checks read the graph, so they read under the request's hard
-    deadline (`request_deadline`), as the engine run does."""
     from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
     seen: list[float | None] = []
@@ -1771,9 +1672,6 @@ def test_the_projections_graph_reads_run_under_the_hard_deadline(monkeypatch):
 
 @pytest.mark.parametrize("body", [{"question": "q"}, {"base": "spec_" + "a" * 32}])
 def test_a_worker_thread_cut_at_the_hard_deadline_keeps_the_answers_permit(monkeypatch, body):
-    """A worker thread the answer starts, the engine's or the base describe's, that the hard
-    deadline cuts goes on running, and the answer's permit stays taken until it returns. The
-    loop's default executor is the platform's, as the app's lifespan installs it."""
     from dfo_apis.v2.answer import base
     from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor
     from tests.apis.v2.options_support import StoredDatasets
@@ -1805,7 +1703,7 @@ def test_a_worker_thread_cut_at_the_hard_deadline_keeps_the_answers_permit(monke
         )
         reply = await call(app, body)
         await _drained()
-        # A finished run's done callbacks, which give back what it held, run on a later turn.
+        # A finished run's done callbacks run on a later turn.
         await asyncio.sleep(0.05)
         held = current_classes().busy(WorkClass.answer)
         release.set()
@@ -1835,11 +1733,6 @@ def test_each_definition_row_write_runs_under_the_time_the_deadline_leaves(monke
 def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut(
     monkeypatch, timer_late_s
 ):
-    """With the pool's one connection borrowed elsewhere, the quarantine read's borrow waits
-    no longer than the hard deadline, well inside the store's 30 s borrow timeout, so the
-    answer's worker thread ends and its permit is given back at the cut. The answer is the same
-    when the thread's refusal reaches the loop before the answer's own timer. The loop's default
-    executor is the platform's, as the app's lifespan installs it."""
     from dfo_apis.stores.database.pool import ConnectionPool
     from dfo_apis.stores.database.store import LiveDatasetStore
     from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor
@@ -1873,9 +1766,9 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
 
 
 def deadlines_on_demand(monkeypatch) -> Callable[[], None]:
-    """A call that expires every `asyncio.timeout` and `asyncio.wait_for` open when it runs, on the loop that runs
-    it. A test reaches a deadline at the step it means to cut, however slow the steps before
-    it, and on any loop: uvloop times a set timer on its own clock, whatever `loop.time` says."""
+    """Expires every open `asyncio.timeout` and `wait_for` on call, so it works on uvloop too, which
+    times a set timer on its own clock.
+    """
     opened: list[asyncio.Timeout] = []
     real = asyncio.timeout
 
@@ -1898,9 +1791,6 @@ def deadlines_on_demand(monkeypatch) -> Callable[[], None]:
 
 
 class _HeldRead(threading.Event):
-    """A gate that calls `on_wait` when a read reaches it, and notes in `returned` that the
-    read stopped waiting."""
-
     def __init__(self) -> None:
         super().__init__()
         self.on_wait: Callable[[], object] = lambda: None
@@ -1960,8 +1850,6 @@ def test_a_request_refused_at_capacity_is_charged_nothing(sse):
 
 
 def test_the_early_interpretation_states_each_part_as_the_result_states_it():
-    """The engine's reading may add qualifier phrases to a part's words; the early
-    `interpretation` states each part by the text the part answers, as `result` does."""
     from search.engine.events import InterpretationEvent
 
     answered = _PANEL["crs-001"]
@@ -1992,13 +1880,7 @@ def test_the_early_interpretation_states_each_part_as_the_result_states_it():
     ]
 
 
-# ---------------------------------------------------------------- the early offer
-
-
 def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkeypatch):
-    """The real engine offers the question to Studio once its reading says analysis helps. With the run's
-    response, its observations and frames, withheld, the stream has already sent
-    `interpretation` with the route; the finished stream sends it once."""
     from search.engine import core
     from search.engine.events import ResponseEvent
     from tests.apis.search.support._reading import ReadingLLM, target
@@ -2044,8 +1926,6 @@ def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkey
 
 
 def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_ends(monkeypatch):
-    """With no Studio offer, the stream still sends `interpretation` from the engine's reading
-    while the run's response is withheld, with no route, and sends it once."""
     from search.engine import core
     from search.engine.events import ResponseEvent
 
@@ -2096,8 +1976,6 @@ def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_en
     ],
 )
 def test_a_method_route_4_or_7_does_not_offer_answers_405_with_its_allow(method, path, allow):
-    """Routes 4 and 7 sit in routers the search group's router includes, and the 405 lists
-    their methods all the same."""
     from fastapi.testclient import TestClient
 
     response = TestClient(_app(_services(Definitions(), Ledger()))).request(method, path)
@@ -2107,8 +1985,6 @@ def test_a_method_route_4_or_7_does_not_offer_answers_405_with_its_allow(method,
 
 
 def test_the_resolve_line_counts_every_engine_run_of_one_answer_as_one_search(caplog):
-    """An ambiguous name runs the engine once more per reading. The line has the requests of
-    every run, and none of them counts as another search."""
     congo = _offline("ent-congo-ambiguous")
     assert congo is not None
     runs: list[str] = []
@@ -2152,7 +2028,6 @@ def _restore(app, body, *, headers=None, both=False):
 
 
 def _dropped(holder):
-    """The part index of each `saved_edit_stale` warning on an answer or a part."""
     return [
         warning["params"]["part_index"]
         for warning in holder.get("warnings", [])
@@ -2284,7 +2159,6 @@ def test_restore_answers_the_question_as_the_public_route_does():
 
 
 def test_restore_sends_the_engines_reading_as_the_interpretation():
-    """The texts differ from the answer's, so the event is the reading sent during the run."""
     from search.engine.events import InterpretationEvent
 
     recorded = _PANEL["weo-008"]

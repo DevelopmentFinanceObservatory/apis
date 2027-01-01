@@ -1,53 +1,12 @@
-"""Shared engine helpers: a frame's role columns, the exclusions a
-narrowing step records, and narrowing then resolving unit/facet
-heterogeneity before any verb computes over a frame.
+"""Narrow a frame to the caller's scope and resolve its unit and facets before any verb computes.
 
-Unit safety is load-bearing: every verb refuses on unit/facet heterogeneity,
-because summing dollars and a percentage together fails silently.
-`narrow_and_resolve` narrows a frame's table to the caller's scope (an
-`entity` binding, a `pinned_unit`) and resolves unit and facets over
-exactly that slice, so a row outside the caller's scope never participates
-in deciding what unit or facet value the computation runs under. Facet
-heterogeneity (`measurementMethod`, `provenance`) gets a softer rule (see
-`narrow_and_resolve`) because a facet axis left unbound on some rows is
-common and usually resolvable without a caller's help, unlike a unit
-mismatch, which always is.
+Every verb refuses unit or facet heterogeneity, since summing dollars and percentages fails
+silently. Exceptions map to refusals only in `run.engine_refusals`, never inside the engine.
 
-Every exception raised here is mapped to its verb's refusal only by
-`dfo_analysis_engine.run.engine_refusals.refusal_for_engine_error`, never inside the engine
-itself.
-
-Partial-overlap policy: `compare`, `sum_of`, `share_of`, `quotient_of` and
-`join` each combine two independently-sourced inputs and eventually meet a
-period or key where the two sides differ. `growth` takes one input but meets
-the analogous gap inside its single observation group. One framework produces the
-answer for all six:
-
-    Proceed when each output row is independently complete. Refuse when
-    nothing is left to return, or, for `share_of`, when a key or a period
-    the result would carry has no share.
-
-`compare` intersects periods and proceeds, reporting both sides' coverage:
-one output row is one period's delta, complete from the two values
-present, and `delta` claims no total. `sum_of` proceeds the same way: one
-output row is one period's sum of two values both present, a total over
-exactly two observation groups for that period, and a period one side lacks is left
-out rather than summed with a zero. `share_of` and `quotient_of` intersect
-periods per key and proceed, recording every period they leave out: one
-output row is one key's sum over its denominator's sum for one period,
-complete from the two sums present. A period one side lacks leaves the
-other side's sums for the remaining periods unchanged, so dropping it
-changes no total that is kept. Both leave out a key sharing no period with
-its denominator group, name it, and refuse only when no key shares a
-period. A matched cell whose denominator sums to
-exactly zero refuses the whole `share_of` call. `quotient_of` leaves it out
-and records it, and refuses only when every matched cell is one. `growth` proceeds for every entity
-with both endpoint years. A growth row reads only `value_start` and
-`value_end`, so it is complete whatever interior years the entity lacks. An
-entity missing an endpoint has no complete row and is excluded, and the call
-refuses only when no entity has both.
-`join` proceeds, dropping unmatched keys with counts reported: a joined row
-is one matched key, complete independently, claiming no total over either side.
+Where two sides or endpoint years partly overlap, a verb proceeds when each output row is complete
+in itself, leaves out and records the rest, and refuses when nothing is left (for `share_of`, also
+when a key or period the result would have has no share). A zero denominator refuses `share_of`, but
+`quotient_of` drops that cell.
 """
 
 from __future__ import annotations
@@ -108,21 +67,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
 )
 from dfo_analysis_engine.vocabulary.sums import summed_total
 
-# The closed set of reasons a narrowing step drops rows: `narrow_and_resolve`'s
-# unit narrowing (`unit_unbound`, `unit_not_selected`) and entity narrowing
-# (`entity_not_selected`), `engine.growth`'s and `engine.rank`'s window
-# filters (`outside_window`), `engine.growth`'s entities lacking a row in
-# either endpoint year (`endpoint_missing`), with a zero or sign-crossing base
-# under a relative change (`zero_or_sign_crossing_base`), or overflowing to a
-# non-finite value (`non_finite`), `engine.filter`'s predicate loop
-# (`predicate`), `engine.join`'s unmatched-key sets (`unmatched_key`),
-# `engine.compare`'s unintersected periods (`period_unmatched`),
-# `engine.rank`'s limit (`beyond_limit`), `engine.quotient_of`'s matched
-# cells whose denominator sums to zero (`zero_denominator`), and the flow
-# parties `without_party_totals` leaves out of a sum or a rank because they
-# total other parties (`party_total`) or, on a ranked role, because they are
-# unallocated residuals (`party_residual`). A heterogeneous facet always refuses
-# with `FacetHeterogeneousError`, so this set has no facet reason.
+# Why a narrowing step drops rows. A heterogeneous facet always refuses, so there is none for it.
 ExclusionReason = Literal[
     "unit_unbound",
     "unit_not_selected",
@@ -140,19 +85,11 @@ ExclusionReason = Literal[
     "party_residual",
 ]
 
-# Which of a two-input verb's two sides a dropped row came from. `None` for
-# a single-input verb (`aggregate`, `growth`, `rank`, `filter`). `compare`/
-# `join` tag `left`/`right`. `share_of` and `quotient_of` tag
-# `numerator`/`denominator` for the identical two-slice shape. For `share_of`,
-# knowing the side tells a reader whether the reported share is inflated or
-# deflated.
+# None for a single-input verb.
 ExclusionSide = Literal["numerator", "denominator", "left", "right"]
 
-# The reasons that leave rows out for missing or unusable data, as against the
-# caller's selection (`entity_not_selected`, `unit_not_selected`,
-# `outside_window`, `predicate`, `beyond_limit`) and the flow parties
-# `without_party_totals` leaves out by choice (`party_total`, `party_residual`).
-# A record under one of these names each observation group it dropped (`ExclusionRecord.series`).
+# Reasons for missing or unusable data, as against the caller's selection or choice. A record under
+# one names each observation group it dropped.
 DATA_GAP_REASONS: frozenset[ExclusionReason] = frozenset(
     {
         "unit_unbound",
@@ -165,41 +102,27 @@ DATA_GAP_REASONS: frozenset[ExclusionReason] = frozenset(
     }
 )
 
-# One key as its `(column, value)` pairs, in the key columns' order; `()` for an un-keyed call.
+# `()` for a call with no key.
 type KeyPairs = tuple[tuple[str, str], ...]
 
 type GapReason = Literal[
     "first_year_missing", "last_year_missing", "no_rate", "no_figure_in_period"
 ]
-"""Why a verb over one input has no row for a key: no figure in the first year or in the last year
-of a growth, a change that cannot be computed, or no figure in the period of a rank."""
-
-# One observation group a record dropped: its `(column, value)` coordinates and its row count.
 type SeriesRows = tuple[tuple[tuple[str, str], ...], int]
 
-# The `dataclasses.field` metadata key that keeps a field out of an engine
-# result's JSON facts (`dfo_analysis_engine.run.facts_json`).
+# Field metadata that keeps a field out of an engine result's JSON facts (`run.facts_json`).
 NOT_A_FACT = "not_a_fact"
 
-# The `dataclasses.field` metadata key that keeps a field out of an engine
-# result's JSON facts while it has its empty default, so a result that adds
-# one states it only where it says something.
+# Field metadata that leaves a field out of the facts while it has its empty default.
 FACT_WHEN_SET = "fact_when_set"
 
-# The `dataclasses.field` metadata key that keeps a field out of an engine
-# result's JSON facts while it is None, so a fact the engine cannot decide is not
-# stated, and a False one is.
+# Field metadata that leaves a field out of the facts while None, so False is still stated.
 FACT_WHEN_KNOWN = "fact_when_known"
 
-# Per-role-column cap `smallest_distinct` applies, mirroring
-# `dfo_analysis_engine.run.artifact.ENTITY_CAP` (the engine layer does not import the
-# pydantic model layer).
+# Must match `run.artifact.ENTITY_CAP`; the engine does not import the pydantic model layer.
 _ENTITY_CAP = 20
 
-# The columns `grammar.derive_columns` places itself, every one but the roles. A
-# `reporting_organisation` column, the member provenance of a declared dataset's row, is an
-# attribute of the row: it names no entity, and each verb includes it as
-# `engine.columnar.group_cells` and `engine.columnar.agreed_cells` read it.
+# Every column but the roles. A `reporting_organisation` column is a row attribute, no entity.
 _FIXED_COLUMNS = frozenset(
     {
         STAT_VAR_COLUMN,
@@ -214,42 +137,26 @@ _FIXED_COLUMNS = frozenset(
 
 _ISO_SUFFIXES = ("_iso2", "_iso3")
 
-# How many of a place-type column's distinct cells a `PlaceLevelsMixedError` names.
 _PLACE_TYPE_CAP = 10
 
-# How many of the members a whole total may have a `PlaceLevelsMixedError` names as examples.
 _EXAMPLE_MEMBER_CAP = 3
 
-# The kind of a flow role's members, which a ranking keeps, and of the unallocated residuals
-# it leaves out beside them.
+# Rankings keep members of this kind and leave out the unallocated residuals beside them.
 _MEMBER_KIND: PartyKind = "party"
 _RESIDUAL_KIND: PartyKind = "residual"
 
-# The `{role}_party_class` cells a party can include; any other cell, such as `untyped`, names
-# no class.
+# Any other `{role}_party_class` cell, such as `untyped`, names no class.
 _PARTY_CLASSES: frozenset[str] = frozenset(get_args(PartyClass))
 
-# The `{role}_party_whole` cell of a row whose party has no whole population.
 _NOT_WHOLE_CELL = "false"
 
 
 class PlaceLevelsMixedError(Exception):
-    """A verb would set places that do not share any level side by side: a role it
-    ranks or pools includes a `{role}_type` column and has several places
-    with no level of `dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS` among every one's
-    levels. For a flow party role (`without_party_totals`), several parties
-    of which one has no kind, every one a total on a pooled role (whole
-    totals alone aside), a whole total pooled beside members it may include, or
-    several parties with no `{role}_party_kind` column at all. `column` is the
-    type or kind column, and `types` its distinct cells, sorted and capped at
-    `_PLACE_TYPE_CAP`, empty when the frame has no such column.
-    `whole_total` names the whole total pooled beside members it may include, and
-    `whole_class` its class, None when it has none. The members it may include are
-    those of its class or of none, or every member when it has no class:
-    `member_count` of them, of which `members` names the first
-    `_EXAMPLE_MEMBER_CAP`, sorted, as examples. With no `whole_total`, `members` names the
-    first parties with no kind.
-    Maps to the `place_levels_mixed` refusal.
+    """Places or parties that cannot be set side by side (refusal `place_levels_mixed`).
+
+    `column` is the type or kind column and `types` its distinct cells, empty when there is none.
+    With `whole_total`, `member_count` members may lie inside that total and `members` names
+    examples. Without it, `members` names the first parties with no kind.
     """
 
     def __init__(
@@ -281,12 +188,12 @@ class PlaceLevelsMixedError(Exception):
 
 
 def pooled_roles(frame: Frame, keys: Iterable[str]) -> tuple[str, ...]:
-    """The role columns a verb keyed by `keys` sums or averages across: every
-    role column outside `keys`, less a place role whose type column is in
-    `keys`, since grouping by a place's type keeps its levels apart. A flow
-    party role (`dfo_analysis_engine.vocabulary.place_type.PARTY_ROLES`) outside `keys` is always
-    pooled, whatever its type or kind column: the parties of one kind or
-    type can total one another, and `without_party_totals` reads the role."""
+    """The role columns a verb keyed by `keys` sums or averages across.
+
+    A place role whose type column is a key is left out, since grouping by type keeps levels apart.
+    A flow party role outside `keys` is always pooled, since parties of one type can total one
+    another.
+    """
     return _pooled(frame.columns, keys)
 
 
@@ -300,21 +207,19 @@ def _pooled(columns: Iterable[str], keys: Iterable[str]) -> tuple[str, ...]:
 
 
 def require_one_place_level(frame: Frame, columns: Iterable[str]) -> None:
-    """Refuse when a role in `columns` includes a place-type column and its
-    places are not at one level (`dfo_analysis_engine.vocabulary.place_type.at_one_level`,
-    `PlaceLevelsMixedError`). A role with no such column, a role with one
-    place, and a frame with no rows pass, and so does a flow party role,
-    which `without_party_totals` reads instead."""
+    """Refuse places at different levels in a role with a place-type column.
+
+    A flow party role passes, since `without_party_totals` reads it.
+    """
     _require_one_place_level_in(frame.table, columns)
 
 
 def require_one_place_level_within(
     frame: Frame, columns: Sequence[str], *, partition_by: Sequence[str]
 ) -> None:
-    """`require_one_place_level` on `columns` over each partition's rows apart,
-    the rows sharing their `partition_by` values, so places ranked in one
-    partition need share a level only with each other. A partition with
-    one place in each of `columns` passes unread (`partitions_holding_several`)."""
+    """`require_one_place_level` on each partition apart, so places need share a level only within
+    one.
+    """
     if not partition_by:
         require_one_place_level(frame, columns)
         return
@@ -335,11 +240,10 @@ def _require_one_place_level_in(table: pa.Table, columns: Iterable[str]) -> None
 def partitions_holding_several(
     table: pa.Table, partition_by: Sequence[str], columns: Iterable[str]
 ) -> list[pa.Array]:
-    """The row positions of each partition of `table`, the rows sharing their
-    `partition_by` values, that has two or more distinct values in one of
-    `columns`, in first-row order. A partition with one value in each
-    passes every per-partition check on them, so a frame of many partitions
-    is read apart only where a check can refuse or cut rows."""
+    """Rows of each partition with two or more values in one of `columns`, in first-row order.
+
+    A partition with one value in each passes every per-partition check, so is not read.
+    """
     present = [column for column in dict.fromkeys(columns) if column in table.column_names]
     if not present or not table.num_rows:
         return []
@@ -376,16 +280,15 @@ def partitions_holding_several(
     ]
 
 
-# A summable groupby keeps each code axis it does not sum as a role column
-# `stat_var_<axis>`, a breakdown of the statistical variables it summed.
+# A summable groupby keeps each code axis it does not sum as a role column `stat_var_<axis>`.
 BREAKDOWN_PREFIX = f"{STAT_VAR_COLUMN}_"
 
 
 @dataclass(frozen=True, kw_only=True)
 class FloorGrid:
-    """The grid the coverage floor reads: how many of its `expected` cells are `present`. When
-    `allow_sparse_breakdowns` leaves the `stat_var_<axis>` columns out of it (`grid_columns`),
-    a result's published counts still describe all its cells."""
+    """The coverage floor's grid. Published counts still describe all cells when breakdowns are left
+    out of it.
+    """
 
     present: int
     expected: int
@@ -400,15 +303,13 @@ class FloorGrid:
 
 
 def breakdown_columns(columns: Iterable[str]) -> tuple[str, ...]:
-    """The `stat_var_<axis>` columns among `columns`, in order."""
     return tuple(column for column in columns if column.startswith(BREAKDOWN_PREFIX))
 
 
 def grid_columns(columns: Sequence[str], *, allow_sparse_breakdowns: bool) -> tuple[str, ...]:
-    """The columns of `columns` a coverage grid counts: all of them, or, with
-    `allow_sparse_breakdowns`, all but the `stat_var_<axis>` columns, so a
-    breakdown cell no row fills is no missing cell. `stat_var` and every other
-    role always count."""
+    """With `allow_sparse_breakdowns`, `stat_var_<axis>` columns are left out, so an unfilled
+    breakdown cell is not a missing one.
+    """
     breakdowns = set(breakdown_columns(columns)) if allow_sparse_breakdowns else set()
     return tuple(column for column in columns if column not in breakdowns)
 
@@ -423,34 +324,14 @@ def split_party_totals(
     side: ExclusionSide | None = None,
     members: PartyMembers | None = None,
 ) -> tuple[Frame, Exclusions, dict[str, pa.Table]]:
-    """`frame` less the rows of every flow party in `columns` whose
-    `{role}_party_kind` cell is `total`, with one `party_total` exclusion per role
-    that lost rows, naming the totals left out and tagged `side`, and those rows
-    by role. Parties of kind `party` and `residual` stay, except that a role in `ranked`
-    with parties of kind `party` keeps only those, since a residual contains unallocated amounts: it
-    adds to a sum but is no member to rank. Its residuals are one `party_residual`
-    exclusion.
+    """`frame` less the total rows of each flow party in `columns`, with exclusions and those rows.
 
-    A role outside `dfo_analysis_engine.vocabulary.place_type.PARTY_ROLES` and a role with one
-    party keep every row, and so does a role in `ranked` whose parties are
-    all totals: ranking totals beside each other sums nothing across them. So
-    does a role whose parties are all totals with a `{role}_party_whole` cell of
-    `true` on every row: whole totals on one axis include disjoint classes of
-    party, so a sum across them counts nothing twice. Which totals beside
-    members stay on a role outside `ranked` is `_totals_left_out`'s rule, the
-    same whether the role is pooled or in `keyed`, one a verb groups by,
-    except for a whole total that may have a member.
-    Refuses (`PlaceLevelsMixedError`) when a role's several parties include no
-    kind column or include one with no kind, since no sum or rank across
-    them is known to keep a total apart from its constituent parties, when
-    a role outside `ranked` has only totals, unless every one is whole, and
-    when a whole total beside members on a pooled role may have some of them.
-
-    Given the `members` of each total, a role outside `ranked` follows the rule of
-    `dfo_analysis_engine.kernel.party_totals` in place of the paragraphs above that read whole
-    and class columns: each cell keeps its totals or leaves them out by what its parties
-    may overlap, and `keyed` are all the columns the verb groups by. `told_apart` are the roles it
-    groups by a class or type of.
+    Residuals add to a sum but are left out of a ranking with parties. Totals stay where nothing is
+    counted twice: a ranked role of totals alone, or a role whose parties are all whole totals.
+    Raises `PlaceLevelsMixedError` when a party has no kind, when a summed role has only totals not
+    all whole, or when a pooled whole total may include members. With `members`, totals are judged
+    per cell by what may overlap (`kernel.party_totals`); `keyed` are all grouping columns and
+    `told_apart` those grouped by class or type.
     """
     kept, exclusions, left_out = _party_rows_kept(
         frame,
@@ -477,7 +358,6 @@ def without_party_totals(
     side: ExclusionSide | None = None,
     members: PartyMembers | None = None,
 ) -> tuple[Frame, Exclusions]:
-    """`split_party_totals` for a caller that reads no row left out."""
     kept, exclusions, _ = split_party_totals(
         frame, columns, ranked=ranked, keyed=keyed, side=side, members=members
     )
@@ -492,8 +372,6 @@ def with_gaps(
     members: PartyMembers | None,
     stays: pa.Array | None = None,
 ) -> Exclusions:
-    """`exclusions` with what a sum of the rows `added` lacks of the totals `left_out` of each
-    role it pools (`party_totals.largest_gap`)."""
     if members is None or not left_out:
         return exclusions
     return Exclusions(
@@ -517,14 +395,11 @@ def without_party_totals_within(
     ranked: Collection[str] = (),
     members: PartyMembers | None = None,
 ) -> tuple[Frame, Exclusions]:
-    """`without_party_totals` run apart on each partition of `frame`, the rows
-    sharing their `partition_by` values, with the partition roles `keyed`: a
-    partition keeps or leaves out its totals as a frame of its rows alone
-    would, so one partition's parties never decide another's. The rows kept
-    stay in `frame`'s order. Each partition's exclusions are merged into one
-    record per reason and role. No `partition_by` is `without_party_totals`. A class or type
-    of a role in `columns` (`ATTRIBUTE_WORDS`) parts no rows, since a total and its members can
-    be of different ones."""
+    """`without_party_totals` per partition, so one partition's parties never decide another's.
+
+    A class or type of a role in `columns` does not partition, since a total and its members can
+    differ in it.
+    """
     columns = tuple(columns)
     partition_by = [
         column
@@ -568,9 +443,6 @@ def without_party_totals_within(
 
 
 def _merged_records(records: Sequence[ExclusionRecord]) -> Exclusions:
-    """`records` with those of one reason, side and named roles made one: their rows
-    summed, their entities the smallest distinct of all of them, and their parties every one
-    of them, sorted."""
     merged: dict[
         tuple[ExclusionReason, ExclusionSide | None, tuple[str, ...]], list[ExclusionRecord]
     ] = {}
@@ -583,8 +455,7 @@ def _merged_records(records: Sequence[ExclusionRecord]) -> Exclusions:
             role: smallest_distinct(value for record in group for value in record.entities[role])
             for role in roles
         }
-        # Every party left out is named, as `without_party_totals` names them; only the
-        # entities are capped.
+        # Every party left out is named; only entities are capped.
         parties = (
             None
             if all(record.parties is None for record in group)
@@ -615,10 +486,11 @@ def _party_rows_kept(
     side: ExclusionSide | None,
     members: PartyMembers | None,
 ) -> tuple[pa.Array | None, Exclusions, dict[str, pa.Table]]:
-    """The positions of `table`, rows of `frame`, that `split_party_totals`
-    keeps, `None` when it keeps all of them, its exclusions, and the totals left out of each
-    role. The totals of each role `told_apart` are judged first, on all of `table`, since a row
-    another role's rule leaves out can be the one that shows which line has the same amounts."""
+    """The kept positions (None when all), exclusions and totals left out per role.
+
+    `told_apart` roles are judged first on all rows, since another role's rule can drop the row that
+    shows which line has the same amounts.
+    """
     positions = pa.array(range(table.num_rows), type=pa.int64())
     exclusions = Exclusions()
     totals: dict[str, pa.Table] = {}
@@ -687,22 +559,18 @@ def _party_rows_kept(
 
 
 def _parties_without_kind(table: pa.Table, role: str) -> list[str]:
-    """The first few parties of `role` in `table` whose kind cell names no kind, sorted."""
     kinds = table.column(kind_column(role)).combine_chunks()
     known = array_kernel("is_in", kinds, value_set=pa.array(sorted(PARTY_KINDS), type=pa.string()))
     return distinct(table.filter(array_kernel("invert", known)), role)[:_EXAMPLE_MEMBER_CAP]
 
 
 def _totals_left_out(table: pa.Table, *, role: str, is_total: pa.Array, keyed: bool) -> pa.Array:
-    """The rows of `is_total`, the totals of `role`, that a verb leaves out beside the role's
-    members, `table`'s other rows. A total not whole on every row (`_agreed_cells`) is left
-    out. A whole total whose class no member has stays, summed with the members on a pooled
-    role and its key on a `keyed` one: it has its class's whole population, and no
-    member lies inside it, such as `Official Donors, Total` beside a private foundation.
-    A whole total that may have a member, one with no class or one beside a member of its
-    class or of none, is left out on a `keyed` role, where each member keeps its row, and
-    refused (`PlaceLevelsMixedError`) on a pooled one, since a sum across them would count
-    that member twice."""
+    """The total rows of `role` to leave out beside its members.
+
+    A total not whole on every row is left out. A whole total of a class no member has stays: no
+    member lies inside it. One that may have a member is left out on a `keyed` role, and refused
+    (`PlaceLevelsMixedError`) on a pooled one, which would count that member twice.
+    """
     if whole_column(role) not in table.column_names:
         return is_total
     totals = table.filter(is_total)
@@ -750,17 +618,12 @@ def _totals_left_out(table: pa.Table, *, role: str, is_total: pa.Array, keyed: b
 
 
 def may_hold(total_class: str | None, member_class: str | None) -> bool:
-    """Whether a party total of `total_class` may have the figures of a party of
-    `member_class`, each None when it names no one class. A total of one class has no party of
-    another."""
+    """A total of one class has no party of another; None means no one class."""
     return total_class is None or member_class in (None, total_class)
 
 
 def party_classes(table: pa.Table, role: str) -> dict[str, str | None]:
-    """The class of each `role` party in `table`: the `{role}_party_class` cell every one of
-    its rows agrees on (`_agreed_cells`), or None when its rows disagree or agree on a cell
-    outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`, such as `untyped`. Empty when `table` includes no
-    class column."""
+    """A party's class is the cell all its rows agree on, else None. Empty with no class column."""
     classes = class_column(role)
     if classes not in table.column_names:
         return {}
@@ -773,26 +636,17 @@ def party_classes(table: pa.Table, role: str) -> dict[str, str | None]:
 
 
 def _all_whole(table: pa.Table, role: str) -> bool:
-    """Whether every row of `table` marks its `role` party whole: a `{role}_party_whole`
-    column with `true` alone. A frame with no such column has no whole total."""
     whole = whole_column(role)
     return whole in table.column_names and distinct(table, whole) == [WHOLE_CELL]
 
 
 @dataclass(frozen=True, kw_only=True)
 class PooledParties:
-    """The parties of one flow role a sum pooled: `count` distinct parties over
-    `periods` periods, of which `private_count` are of the `private` class
-    (`dfo_analysis_engine.vocabulary.place_type.PRIVATE_CLASS`), with `private_value` of the summed
-    rows' value. A private party sums like any other, so a total over the role
-    includes this value and the digest says so.
+    """The parties of one flow role a sum pooled.
 
-    `total_count` of the `count` parties are whole totals, such as `Official Donors, Total` beside `Private Donors, Total` or beside a private foundation,
-    and `private_total_count` of the `private_count` private parties are.
-    `private_count` and `private_total_count` are None when the frame includes no
-    `{role}_party_class` column, so nothing is known about private parties, and
-    `private_value` is None then too, or when the value sums past the finite
-    double range."""
+    Private parties sum like any other, so the total includes them. The private counts and value are
+    None when there is no class column, and the value also when it sums past the float range.
+    """
 
     role: str
     count: int
@@ -804,9 +658,7 @@ class PooledParties:
 
 
 def _private_rows(table: pa.Table, role: str) -> pa.Table | None:
-    """The rows of `table` whose `role` party is of the `private` class, or None
-    when `table` has no class column for `role`. A total takes the class of
-    its constituent parties, so a private whole total's rows are among them."""
+    """A total takes its constituents' class, so a private whole total's rows are among these."""
     classes = class_column(role)
     if classes not in table.column_names:
         return None
@@ -820,13 +672,10 @@ def _private_rows(table: pa.Table, role: str) -> pa.Table | None:
 
 
 def pooled_parties(table: pa.Table, roles: Iterable[str]) -> tuple[PooledParties, ...]:
-    """What a sum over `table`, a verb's narrowed rows, pooled in each flow party
-    role among `roles` that has several parties (`without_party_totals` has
-    left its totals out, or kept whole totals alone).
+    """Per pooled flow party role with several parties.
 
-    The private value pools every group and period the sum covers, so it can
-    pass the finite double range where each of the verb's sums stays
-    within it. It is then None, and the verb's results still return.
+    The private value pools all groups and periods, so it can overflow where the verb's sums do not;
+    it is then None and the results still return.
     """
     pooled = []
     for role in dict.fromkeys(roles):
@@ -859,8 +708,6 @@ def pooled_parties(table: pa.Table, roles: Iterable[str]) -> tuple[PooledParties
 
 
 def _total_count(table: pa.Table, role: str) -> int:
-    """How many distinct `role` parties of `table` are of kind `total`, none when
-    `table` has no kind column for `role`."""
     kinds = kind_column(role)
     if kinds not in table.column_names or not table.num_rows:
         return 0
@@ -875,9 +722,7 @@ def _total_count(table: pa.Table, role: str) -> int:
 
 
 def private_parties(table: pa.Table, roles: Iterable[str]) -> tuple[tuple[str, str], ...]:
-    """The `(role, party)` pairs of `table` whose party is of the `private` class
-    in a role among `roles`, sorted, for a ranking to tag. None are tagged where
-    the frame has no class column."""
+    """Sorted `(role, party)` pairs of private-class parties, none without a class column."""
     held: set[tuple[str, str]] = set()
     for role in dict.fromkeys(roles):
         if role not in PARTY_ROLES:
@@ -889,19 +734,11 @@ def private_parties(table: pa.Table, roles: Iterable[str]) -> tuple[tuple[str, s
 
 
 def role_columns(frame: Frame) -> tuple[str, ...]:
-    """Every column `frame` declares outside the fixed positions
-    `grammar.derive_columns` always emits: the columns an
-    `dfo_analysis_engine.run.artifact.Exclusion`'s `entities` mapping reports one entry
-    for."""
     return tuple(column for column in frame.columns if column not in _FIXED_COLUMNS)
 
 
 def entity_roles(frame: Frame) -> tuple[str, ...]:
-    """The role columns of `frame` that identify an entity: every role
-    column less the `{role}_type` column and the `{role}_party_kind`,
-    `{role}_party_class` and `{role}_party_whole` columns
-    (`dfo_analysis_engine.vocabulary.place_type.described_role`), which describe a place or party
-    another column names. A verb counts entities over these alone."""
+    """Role columns that identify an entity, leaving out those that only describe a place or party."""
     return tuple(
         column
         for column in role_columns(frame)
@@ -910,7 +747,6 @@ def entity_roles(frame: Frame) -> tuple[str, ...]:
 
 
 def iso_role(column: str, columns: Collection[str]) -> str | None:
-    """The role among `columns` whose ISO code column `column` is, else `None`."""
     return next(
         (
             role
@@ -922,10 +758,9 @@ def iso_role(column: str, columns: Collection[str]) -> str | None:
 
 
 def member_columns(columns: Collection[str], keys: Collection[str]) -> tuple[str, ...]:
-    """Those of a frame's `columns` that a sum grouped by `keys` reads by the members they name,
-    which a `leave_out` may name: every column of an entity that is one of `keys`, whose members the
-    sum lists, or that `pooled_roles` has, whose members it adds up. An ISO code column names the
-    members of another, so it is none."""
+    """The entity columns a `leave_out` may name: those keyed or pooled. An ISO code column names
+    the members of another, so it is none.
+    """
     read = {*_pooled(columns, keys), *keys}.difference(_FIXED_COLUMNS)
     return tuple(
         column
@@ -942,26 +777,14 @@ def frame_keeping_role_types(
     role_keys: Sequence[str],
     source: Frame,
 ) -> Frame:
-    """An output frame of `columns` declaring `role_keys`, plus the
-    enrichment columns (`dfo_analysis_engine.vocabulary.place_type.enrichment_columns`: a place's type,
-    a party's kind, class and whole cell) of every role in `role_keys` that
-    `source`, the verb's `frame_ref` input, includes and `role_keys` leaves out.
+    """An output frame that keeps the place-type and party attribute columns of each kept role, so
+    that a later verb still finds totals, private parties and mixed levels.
 
-    A place's type and a party's attributes belong to it, so a verb that keeps
-    a role column keeps them, and a later sum or rank over the output still
-    finds the parties that total others and the whole totals that add
-    (`without_party_totals`), the private parties (`pooled_parties`), and the
-    places at different levels (`require_one_place_level`). The harness
-    predicts the same columns from the input's role keys
-    (`compiler.frame_columns.bound_role_keys`). Each output row's cell is
-    read off `source` for its place by one rule (`_agreed_cells`): a place
-    keeps a cell only when every one of its `source` rows includes it. A place
-    whose rows disagree reads `false` in the whole column, so a total whole in
-    some years is summed beside no other total, and `UNTYPED` in the others,
-    so a party that is a total in some years or of no one class is pooled
-    beside no other party. A place `source` lacks takes `UNTYPED` too, which
-    both checks refuse to pool beside other places and which no whole or
-    private cell reads as."""
+    A place keeps a cell only when all its `source` rows agree. Disagreement reads `false` for
+    whole, so a partly whole total is summed beside no other, and `UNTYPED` otherwise, which is
+    pooled beside none. The harness predicts the same columns
+    (`compiler.frame_columns.bound_role_keys`).
+    """
     described: dict[str, pa.Array] = {}
     for role in role_keys:
         cells = columns[role]
@@ -982,9 +805,6 @@ def frame_keeping_role_types(
 def _agreed_cells(
     table: pa.Table, *, role: str, column: str, places: pa.Array, disagreed: str = UNTYPED
 ) -> pa.Array:
-    """The `column` cell of each of `places`, read off `table`'s rows: the one cell every row
-    naming the place includes, `disagreed` where those rows include several cells (a null among
-    them), and `UNTYPED` where no row identifies the place or its one cell is null."""
     pairs = group_rows(table, (role, column)).keys
     names = pairs.column(role).combine_chunks()
     counts = array_kernel("value_counts", names)
@@ -1007,27 +827,11 @@ def _agreed_cells(
 
 @dataclass(frozen=True, kw_only=True)
 class ExclusionRecord:
-    """Rows one narrowing step dropped, and why. The raw material an
-    `dfo_analysis_engine.run.artifact.Exclusion` is built from, once the tool layer
-    wraps it in that pydantic model
-    (`dfo_analysis_engine.run.checked_calls.call_verb`). A plain dataclass,
-    not the pydantic model itself, keeping every engine function free of a
-    pydantic dependency.
+    """Rows one narrowing step dropped and why, as a dataclass so the engine has no pydantic.
 
-    `side` names which of a two-input verb's two sides these rows came from
-    (see `ExclusionSide`), or `None` for a single-input verb.
-
-    `parties` is every distinct party the dropped rows name in their one
-    role column, uncapped, for the flow parties `without_party_totals` leaves
-    out, and `None` where the step keeps only the capped `entities`.
-
-    `series` is every observation group a record under a `DATA_GAP_REASONS` reason
-    dropped, uncapped and sorted, each its coordinates (`stat_var` and the
-    entity roles of a frame's rows, or the keys of a two-sided verb's cells)
-    and the rows it lost. `None` for any other reason. It is left out of the
-    verb's JSON facts (`NOT_A_FACT`), which name dropped rows by `entities`.
-
-    `gap` is the largest that the flow parties left out leave in a sum, and no fact either.
+    `parties` is every party left out by `without_party_totals`, uncapped. `series` is every group
+    dropped under a `DATA_GAP_REASONS` reason, uncapped and left out of the facts, as is `gap`, the
+    largest hole the left-out parties leave in a sum.
     """
 
     reason: ExclusionReason
@@ -1042,19 +846,10 @@ class ExclusionRecord:
 
 @dataclass(frozen=True, kw_only=True)
 class Exclusions:
-    """The exclusion records a chain of narrowing steps produced, in the
-    order each step ran. Every engine function that narrows rows returns one
-    of these alongside its result; `record_exclusion`,
-    `record_counted_exclusion` and `combine_exclusions` are the only ways
-    to build one."""
-
     records: tuple[ExclusionRecord, ...] = ()
 
 
 def combine_exclusions(*groups: Exclusions) -> Exclusions:
-    """Every `ExclusionRecord` from `groups`, concatenated in order. How a
-    two-input verb (`compare`, `share_of`, `join`) merges each side's
-    accumulator into the one `Exclusions` its result includes."""
     records: list[ExclusionRecord] = []
     for group in groups:
         records.extend(group.records)
@@ -1063,29 +858,20 @@ def combine_exclusions(*groups: Exclusions) -> Exclusions:
 
 @dataclass(frozen=True, kw_only=True)
 class FacetSelection:
-    """One facet axis selected during resolution: the sole declared value
-    found across the narrowed slice `narrow_and_resolve` resolved over."""
-
     axis: str
     ref: str
 
 
 @dataclass(frozen=True, kw_only=True)
 class ResolvedUnitAndFacets:
-    """What `narrow_and_resolve` decided, before any reduction runs."""
-
     unit: UnitCell | None
     facet_selections: tuple[FacetSelection, ...]
     warnings: tuple[str, ...]
 
 
 class UnitHeterogeneousError(Exception):
-    """The frame includes more than one declared `unit`, and no `pinned_unit`
-    (a unit ref or converted unit, such as an `AggregateOpSpec.unit`
-    disambiguation retry) narrowed it to one.
-
-    `units` is every distinct declared unit found, sorted. It is the candidate
-    set a `unit_heterogeneous` refusal's disambiguation payload offers.
+    """No `pinned_unit` narrowed several units to one. `units` is the candidate set the refusal
+    offers.
     """
 
     def __init__(self, units: Sequence[UnitCell]) -> None:
@@ -1094,16 +880,8 @@ class UnitHeterogeneousError(Exception):
 
 
 class UnitNotPresentError(Exception):
-    """`pinned_unit` was supplied, but no row in the narrowed slice (see
-    `narrow_and_resolve`) declares it.
-
-    Distinct from `UnitHeterogeneousError`: this is a caller mistake (a
-    disambiguation retry naming a unit that was never a candidate for this
-    slice), and the slice itself is unambiguous. `units` is what the slice
-    offers, for the refusal's `fix` payload to list.
-    `narrow_and_resolve` checks `pinned_unit` against the slice's rows
-    before narrowing to the pinned unit's rows, so `units` lists the slice's
-    candidates. A check after that narrowing would always see an empty list.
+    """A caller mistake: `pinned_unit` is declared by no row of the slice. `units` must be listed
+    before narrowing, or it would be empty.
     """
 
     def __init__(self, pinned_unit: UnitCell, units: Sequence[UnitCell]) -> None:
@@ -1113,11 +891,8 @@ class UnitNotPresentError(Exception):
 
 
 class FacetHeterogeneousError(Exception):
-    """One facet axis includes more than one distinct declared value.
-
-    Unlike unit heterogeneity, there is no op-spec field to pin a facet
-    choice -- the fix is a different, already facet-scoped `frame_ref`,
-    named in the refusal's `fix` payload.
+    """A facet axis has several values. No op-spec field pins a facet, so the fix is a facet-scoped
+    `frame_ref`.
     """
 
     def __init__(self, axis: str, values: Sequence[str]) -> None:
@@ -1127,10 +902,7 @@ class FacetHeterogeneousError(Exception):
 
 
 def smallest_distinct(values: Iterable[str]) -> tuple[tuple[str, ...], bool]:
-    """The `_ENTITY_CAP` smallest distinct `values`, sorted, and whether
-    `values` has more. Has at most `_ENTITY_CAP + 1` values at a time,
-    so it reads an iterable as long as a ranked population in bounded
-    memory."""
+    """The smallest distinct `values`, capped, and whether there are more, in bounded memory."""
     smallest: list[str] = []
     for value in values:
         if len(smallest) > _ENTITY_CAP and value >= smallest[-1]:
@@ -1152,11 +924,6 @@ def record_exclusion(
     dropped: pa.Table,
     side: ExclusionSide | None = None,
 ) -> Exclusions:
-    """`exclusions`, plus one more `ExclusionRecord` for `dropped`, rows
-    taken from `frame.table`, under `reason` (tagged `side`, when this
-    narrowing step belongs to one side of a two-input verb), naming each
-    role column's distinct values across `dropped`. `exclusions` unchanged
-    when `dropped` is empty."""
     if not dropped.num_rows:
         return exclusions
     series = None
@@ -1177,8 +944,6 @@ def record_exclusion(
 def series_rows(
     columns: Sequence[str], counted: Iterable[tuple[Sequence[object], int]]
 ) -> tuple[SeriesRows, ...]:
-    """Each distinct key of `counted`, a value per column of `columns` with a
-    row count, as observation-group coordinates with the summed count, sorted."""
     counts: Counter[tuple[str, ...]] = Counter()
     for key, count in counted:
         counts[tuple(str(value) for value in key)] += count
@@ -1197,13 +962,9 @@ def record_counted_exclusion(
     parties: tuple[str, ...] | None = None,
     series: tuple[SeriesRows, ...] | None = None,
 ) -> Exclusions:
-    """`exclusions`, plus one more `ExclusionRecord` for `row_count`
-    dropped rows under `reason`, for a step that counts its dropped rows
-    when the rows are unavailable. `entities` maps each role column the record
-    names to the values its dropped rows include there, in any order and
-    with repeats. Each is cut to `smallest_distinct`. `parties` and
-    `series` are as in `ExclusionRecord`.
-    `exclusions` unchanged when `row_count` is zero."""
+    """For a step that counts its dropped rows without having them. `entities` may repeat values and
+    is cut to `smallest_distinct`. Unchanged when `row_count` is zero.
+    """
     if not row_count:
         return exclusions
     named = {column: smallest_distinct(values) for column, values in entities.items()}
@@ -1221,8 +982,6 @@ def record_counted_exclusion(
 
 @dataclass(frozen=True, slots=True)
 class Units:
-    """A table's `unit` column as one code per row and one cell per code."""
-
     codes: pa.Array
     cells: list[UnitCell | None]
 
@@ -1233,20 +992,15 @@ class Units:
         return cls(codes=codes.codes, cells=unit_cells(column, codes))
 
     def declared(self) -> list[UnitCell]:
-        """Every distinct non-null unit in grammar collation order. The order
-        is total, so it sorts a ref, a `UnitRequest` and a `ComposedUnit`
-        together where Python's `sorted` raises `TypeError`."""
+        """Grammar collation order, which sorts mixed unit types where `sorted` raises `TypeError`."""
         return sorted((cell for cell in self.cells if cell is not None), key=cell_sort_key)
 
     def mask(self, *units: UnitCell | None) -> pa.Array:
-        """Whether each row's unit is one of `units`."""
         wanted = [code for code, cell in enumerate(self.cells) if cell in units]
         return array_kernel("is_in", self.codes, value_set=pa.array(wanted, type=pa.int64()))
 
 
 def resolve_facets(table: pa.Table, *, unit: UnitCell | None) -> ResolvedUnitAndFacets:
-    """The facet resolution `narrow_and_resolve` describes, over `table`,
-    whose unit is already resolved to `unit`."""
     warnings: list[str] = []
     facet_selections: list[FacetSelection] = []
     for axis in FACET_IDENTITY_COLUMNS:
@@ -1277,52 +1031,14 @@ def narrow_and_resolve(
     exclude_unitless: bool = False,
     side: ExclusionSide | None = None,
 ) -> tuple[pa.Table, ResolvedUnitAndFacets, Exclusions]:
-    """Narrow `frame.table` to the caller's scope, then resolve unit and
-    facets over that narrowed slice, never the other way around: a row
-    outside the caller's scope (a different entity, a different unit) never
-    takes part in deciding what unit or facet value the computation runs
-    under. Returns the narrowed rows as a filter of `frame.table` in its
-    canonical order, the resolution, and the exclusions.
+    """Narrow to `entity` then `pinned_unit`, and only then resolve unit and facets over that slice.
 
-    Narrowing happens in two steps, both optional: to `entity`'s rows (a
-    `{role_column: value}` binding), then to `pinned_unit`'s rows (a row
-    that leaves `unit` unbound is excluded rather than assumed to match).
-    `pinned_unit` is a unit ref or a converted unit, matched against each
-    row's `unit` cell by equality.
+    A row leaving `unit` unbound is excluded by a pin, and by `exclude_unitless` once the slice
+    resolves to a unit. A slice with no rows resolves to nothing without checking the pin, so the
+    caller's empty-slice refusal names the problem. Facets resolve before and again after that last
+    exclusion when there is no pin.
 
-    A slice with no rows resolves to `unit=None` with no facet selections
-    and no warnings, without checking `pinned_unit`: checking a pin against
-    no rows would misreport that the frame declares nothing. The caller's
-    refusal (`ComparisonPeriodsDisjointError`,
-    `ShareOfGrainMismatchError`) names that problem once it sees zero rows.
-
-    Unit: a row leaving `unit` unbound does not take any part in the check. Units are
-    read once per distinct value (`unit_codes`), and candidate units are
-    ordered by grammar collation, so a ref, a converted `UnitRequest` and a
-    `ComposedUnit` order like any two refs. `pinned_unit` must be one of the
-    entity-narrowed slice's declared units, or this raises
-    `UnitNotPresentError` listing them, and the slice narrows to its rows.
-    With no pin, more than one declared unit raises
-    `UnitHeterogeneousError`, and zero or one resolves. `exclude_unitless`,
-    when set and the slice resolves to a real unit, then drops the rows
-    leaving `unit` unbound, as a pin already does. A slice where no row
-    declares a unit resolves to `unit=None` and keeps every row.
-
-    Facets (`measurementMethod`, `provenance`): more than one distinct
-    declared value on one axis raises `FacetHeterogeneousError`. There is no
-    pin for this, only a differently scoped `frame_ref`. Exactly one
-    declared value is selected as a `FacetSelection`, with a warning when
-    some rows leave the axis unbound. An axis every row leaves unbound
-    resolves to nothing. With no pin, facets resolve over the slice before
-    `exclude_unitless` drops rows, and again after.
-
-    The exclusions name every row this call dropped: on an entity basis
-    first (`entity_not_selected`, one record per `entity` column), then on
-    a unit basis (`unit_unbound` for a row leaving `unit` unbound,
-    `unit_not_selected` for a row declaring another unit), each tagged
-    `side`: which of a two-input verb's sides this call narrows
-    (`compare`/`join`'s `left`/`right`, `share_of`'s
-    `numerator`/`denominator`), or `None` for a single-input verb.
+    Raises `UnitNotPresentError`, `UnitHeterogeneousError` or `FacetHeterogeneousError`.
     """
     exclusions = Exclusions()
     table = frame.table
@@ -1389,14 +1105,8 @@ def narrow_and_resolve(
 
 
 def table_before_unitless_exclusion(frame: Frame, *, pinned_unit: UnitCell | None) -> pa.Table:
-    """`frame.table` narrowed by `pinned_unit` as `narrow_and_resolve`
-    narrows it, except that a row leaving `unit` unbound is kept: the rows
-    declaring `pinned_unit` or no unit, or every row when `pinned_unit` is
-    `None`.
-
-    For a coverage grid (`aggregate`'s and `rank`'s `expected_cell_count`):
-    a row `exclude_unitless` drops still counts as an expected but missing
-    cell in the grid, and stays in the grid's denominator.
+    """For a coverage grid: as `narrow_and_resolve` narrows, but unitless rows are kept, so a row
+    that `exclude_unitless` drops still counts as a missing cell.
     """
     if pinned_unit is None:
         return frame.table
@@ -1404,8 +1114,6 @@ def table_before_unitless_exclusion(frame: Frame, *, pinned_unit: UnitCell | Non
 
 
 def facet_columns(facet_selections: Sequence[FacetSelection], *, count: int) -> dict[str, pa.Array]:
-    """Each selected facet's ref on `count` output rows, by axis, as `constant`
-    columns."""
     return {selection.axis: constant(selection.ref, count) for selection in facet_selections}
 
 
@@ -1416,11 +1124,7 @@ def agreed_facets(
     sides: tuple[str, str],
     result: str,
 ) -> tuple[tuple[FacetSelection, ...], tuple[str, ...]]:
-    """The facet selections both sides declare with the same value, and a
-    warning for every axis the result leaves unbound because the sides
-    disagree on it or only one side declares it. `sides` names `first` and
-    `second` in those warnings, and `result` names what the verb computes
-    (`sum`, `quotient`)."""
+    """Facets both sides declare alike, and a warning for each axis the result leaves unbound."""
     first_side, second_side = sides
     first_map = {selection.axis: selection.ref for selection in first}
     second_map = {selection.axis: selection.ref for selection in second}
@@ -1449,11 +1153,7 @@ def agreed_facets(
 def cross_side_differing_facet_axes(
     left: Sequence[FacetSelection], right: Sequence[FacetSelection]
 ) -> tuple[tuple[str, str, str], ...]:
-    """Every facet axis, in `FACET_IDENTITY_COLUMNS`'s fixed order,
-    that both sides declare to different values, as `(axis, left_ref,
-    right_ref)`. An axis one side left wholly unbound is not here.
-    `cross_side_one_sided_facet_axes` below reports it.
-    """
+    """Axes both sides declare with different values, as `(axis, left_ref, right_ref)`."""
     left_map = {selection.axis: selection.ref for selection in left}
     right_map = {selection.axis: selection.ref for selection in right}
     found: list[tuple[str, str, str]] = []
@@ -1472,21 +1172,10 @@ def first_cross_side_facet_mismatch(
     left_stat_vars: Iterable[str],
     right_stat_vars: Iterable[str],
 ) -> tuple[str, str, str] | None:
-    """The first of `cross_side_differing_facet_axes` when the two sides
-    share a `stat_var`. `None` when they share none or agree on every axis.
+    """The first differing facet axis when the sides share a `stat_var`, else None.
 
-    `compare` and `share_of` each resolve their two sides' facets
-    independently through `narrow_and_resolve`. `FacetHeterogeneousError`
-    fires only within one side's slice. Nothing else catches one measure
-    resolved to `provenance=dcid:P1` on the left paired against the same
-    measure resolved to `provenance=dcid:P2` on the right, even though each
-    side is internally uniform and resolves cleanly independently. Two
-    different measures, such as debt service over GDP, usually come from
-    different sources and methods, and each side's selection is the
-    right one for its measure, so a differing axis there refuses
-    nothing and each verb words it as a warning. One concept published
-    under two `stat_var` dcids passes that way too, with the warning naming
-    both selections.
+    Each side resolves its facets alone, so nothing else catches one measure paired across two
+    sources. Different measures usually have different sources, so there a difference only warns.
     """
     if set(left_stat_vars).isdisjoint(right_stat_vars):
         return None
@@ -1497,14 +1186,7 @@ def first_cross_side_facet_mismatch(
 def cross_side_one_sided_facet_axes(
     left: Sequence[FacetSelection], right: Sequence[FacetSelection]
 ) -> tuple[tuple[str, str | None, str | None], ...]:
-    """Every facet axis where exactly one side declares a value and the
-    other left it wholly unbound, as `(axis, left_ref, right_ref)` -- exactly
-    one of the two always `None`. One-sided axes do not refuse (unlike axes
-    both sides declare to different values). Each caller (`compare`, `share_of`)
-    turns findings here into its warning, using its vocabulary
-    (left/right or numerator/denominator) and naming which side's value the
-    result includes.
-    """
+    """Axes that only one side declares. These warn and do not refuse."""
     left_map = {selection.axis: selection.ref for selection in left}
     right_map = {selection.axis: selection.ref for selection in right}
     found: list[tuple[str, str | None, str | None]] = []
@@ -1516,18 +1198,8 @@ def cross_side_one_sided_facet_axes(
     return tuple(found)
 
 
-# Backs `validate_entity_columns`, called at four sites: `growth`'s
-# `entity_by`, `rank`'s `rank_by`, `compare`'s `left_entity`/`right_entity`,
-# and `share_of`'s `numerator_entity`/`denominator_entity`. `growth`/`rank`
-# pass these columns into `frame_from_columns(role_keys=...)`, where `stat_var`/
-# `time_period` would collide with reserved column names; `compare`/
-# `share_of` use their `entity` binding only as a row selector, where
-# neither is a legitimate entity-identifying column at all.
-#
-# `join` is not among the four: `join_keys` is checked against its
-# private `_DISALLOWED_JOIN_KEY_COLUMNS` (same membership, same
-# role-key-collision reason). `join` does reuse `available_entity_columns`
-# below to shape its refusal's retry candidates.
+# Reserved names that `growth` and `rank` would collide with as `role_keys`, and that name no entity
+# in `compare` and `share_of`. `join` checks its set, which must have the same members.
 _DISALLOWED_ENTITY_COLUMNS = frozenset(
     {
         VALUE_COLUMN,
@@ -1542,25 +1214,14 @@ _DISALLOWED_ENTITY_COLUMNS = frozenset(
 
 
 def available_entity_columns(frame: Frame) -> list[str]:
-    """The columns a retry could use for an entity-identifying
-    parameter (`entity_by`, `rank_by`, `join_keys`) against `frame`: every
-    declared column outside `_DISALLOWED_ENTITY_COLUMNS`. Every such
-    refusal's `fix["available"]` should include this filtered list, not the
-    raw `list(frame.columns)`, which would offer many columns that would
-    fail if retried.
+    """A refusal's `fix["available"]` uses this, not `frame.columns`, which has names that would
+    fail.
     """
     return [column for column in frame.columns if column not in _DISALLOWED_ENTITY_COLUMNS]
 
 
 class UnknownEntityColumnError(Exception):
-    """One or more entity-identifying columns (a verb's `entity_by`,
-    `rank_by`, or similar) name a column this frame lacks the grain for --
-    either the column does not appear in `frame.columns`, or it is a
-    disallowed reduction/reserved column (`value`, `status`, `unit`,
-    `stat_var`, `time_period`, a facet axis, or `reporting_organisation`). Same shape as
-    `dfo_analysis_engine.verbs.aggregate.UnknownGroupByColumnError` -- both map to
-    the `role_ambiguous` refusal.
-    """
+    """An entity column that the frame lacks or that is reserved. Maps to `role_ambiguous`."""
 
     def __init__(self, columns: Sequence[str], *, available: Sequence[str]) -> None:
         self.columns = tuple(columns)
@@ -1569,12 +1230,7 @@ class UnknownEntityColumnError(Exception):
 
 
 def validate_entity_columns(frame: Frame, columns: Sequence[str]) -> tuple[str, ...]:
-    """Validate `columns` are legitimate entity-identifying columns for
-    `frame`: each must appear in `frame.columns` and not be a member of
-    `_DISALLOWED_ENTITY_COLUMNS`. Returns `columns` as a tuple; raises
-    `UnknownEntityColumnError` naming every offending column at once,
-    together with the columns a retry could use.
-    """
+    """Raises `UnknownEntityColumnError` naming every offending column at once."""
     columns = tuple(columns)
     disallowed = [
         column
@@ -1587,11 +1243,7 @@ def validate_entity_columns(frame: Frame, columns: Sequence[str]) -> tuple[str, 
 
 
 class StatVarUnresolvedError(Exception):
-    """The input frame has no rows, or more than one distinct
-    `stat_var` with nothing telling them apart. Same shape as
-    `dfo_analysis_engine.verbs.aggregate.StatVarUnresolvedError` -- both map to
-    the `stat_var_unresolved` refusal.
-    """
+    """No rows, or several `stat_var` with nothing telling them apart (`stat_var_unresolved`)."""
 
     def __init__(self, *, reason: str, distinct_stat_vars: Sequence[str] = ()) -> None:
         self.reason = reason
@@ -1600,13 +1252,7 @@ class StatVarUnresolvedError(Exception):
 
 
 def require_single_stat_var(frame: Frame) -> str:
-    """The frame's sole `stat_var`, or raise `StatVarUnresolvedError`.
-
-    Unlike `run_aggregate`'s resolution, there is no "unless `stat_var`
-    is itself a grouping column" escape hatch here -- no verb using this
-    helper groups by `stat_var`, so a frame including more than one always
-    refuses rather than silently picking one arbitrarily.
-    """
+    """No verb using this groups by `stat_var`, so several always refuse."""
     if not frame.num_rows:
         raise StatVarUnresolvedError(reason="the input frame carries no rows")
     stat_vars = distinct(frame.table, STAT_VAR_COLUMN)

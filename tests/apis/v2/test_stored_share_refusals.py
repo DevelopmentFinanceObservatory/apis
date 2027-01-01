@@ -1,6 +1,3 @@
-"""The status each refusal of a stored share operation answers under
-`/internal/presentation/shares`."""
-
 from contextlib import nullcontext
 from unittest.mock import Mock
 
@@ -32,7 +29,7 @@ _FRAME_STATUS = {
     "recipe_unreadable": 500,
     "revoked": 410,
 }
-"""The status of each frame that cannot be read. A reason not listed here is a 404."""
+"""A reason not listed here is a 404."""
 
 
 def _answer(monkeypatch: pytest.MonkeyPatch, refusal: Exception) -> tuple[int, dict]:

@@ -1,6 +1,3 @@
-"""Every request logs the caller's claimed identity from its Cloud Run token and omits the token,
-and the SDK client its `X-DFO-Client` header names."""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,7 +37,6 @@ def _b64(raw: bytes) -> str:
 
 
 def _jwt(claims: object, *, signature: str = "") -> str:
-    """A token as the container sees it, with the signature Cloud Run has already stripped."""
     header = _b64(b'{"alg":"RS256","typ":"JWT"}')
     return f"{header}.{_b64(json.dumps(claims).encode())}.{signature}"
 
@@ -311,7 +307,6 @@ def test_a_request_line_prints_a_path_that_names_no_id_as_sent():
 
 
 def _stream_app(seen: list[int]):
-    """An app whose event stream records the in-flight count between its two events."""
     router = APIRouter()
 
     async def events():
@@ -345,8 +340,7 @@ def _get(path: str) -> dict:
 
 
 def test_an_event_stream_counts_in_flight_through_its_terminal_send():
-    """The count covers the request's whole ASGI lifecycle, so a stream counts in flight
-    at every send, the terminal empty body included, and leaves the count on return."""
+    """The count covers the whole ASGI lifecycle, the terminal empty send included."""
     seen: list[int] = []
     app = _stream_app(seen)
     sent: list[tuple[str, bool, int]] = []
@@ -367,8 +361,9 @@ def test_an_event_stream_counts_in_flight_through_its_terminal_send():
 
 @pytest.mark.parametrize("failure", ["disconnect", "send_fails"])
 def test_a_client_gone_mid_stream_leaves_the_count_as_the_app_returns(failure):
-    """A client that disconnects, or whose send fails, ends the request, and it leaves the
-    count before the app returns, with no wait on garbage collection or loop shutdown."""
+    """A client gone mid-stream must leave the count before the app returns, without waiting on
+    garbage collection.
+    """
     app = _stream_app([])
     after: list[int] = []
 

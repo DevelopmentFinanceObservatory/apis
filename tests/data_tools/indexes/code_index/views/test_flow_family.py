@@ -1,6 +1,3 @@
-"""Tests the flow family read from a shape's members: the account a code-index row's
-datasets declare, and the constraint values of a series outside the index."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -10,7 +7,6 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 
-# Code-index rows of each dataset declaring the provider's account.
 _CRS_GROSS_ODA_ROW = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
@@ -58,9 +54,9 @@ _WEO_GDP_PPP = {
     ],
 )
 def test_an_index_row_reads_in_its_datasets_account(dcid: str) -> None:
-    """A row of a provider's-account table reads as aid, whatever its constraint values:
-    DAC1 and DAC2a disbursements carry `financialFlowType = Disbursement` and no
-    `crsTypeOfFlow`, as an IDS disbursement does."""
+    """DAC1 and DAC2a disbursements have no `crsTypeOfFlow`, as IDS ones do not, and still read as
+    aid.
+    """
     row = next(row for row in get_index().statvars if row.dcid == dcid)
     family = flow_family(
         index=get_index(),

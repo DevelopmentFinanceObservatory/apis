@@ -1,8 +1,3 @@
-"""Checks Search's CRS member digest against `enumerate_members` for two real index members.
-Four shared axes are bound; `crsTypeOfFlow`, bound to both members' flows, distinguishes the
-two-member family.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -42,9 +37,6 @@ _MEAS_PROP = "amount"
 _STAT_TYPE = "measuredValue"
 _MEAS_QUAL = "Nominal"
 
-# The two real dcids test_candidates_member_count_ordering.py's own shape 1
-# uses: real members of the fixture CRS index, sharing every
-# constraint property but crsTypeOfFlow (30 vs 10).
 RECALLED_SV = (
     "Amount_FinancialObligation_Commitment_CRSTypeOfFlow30_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
@@ -60,11 +52,8 @@ _PROP_FINANCE = "crsTypeOfFinance"
 _PROP_OBLIGATION_TYPE = "financialObligationType"
 _PROP_FLOW = "crsTypeOfFlow"
 
-# The four axes both real rows share (real values, read off the fixture
-# index below rather than hand-typed, so a corpus refresh that moves them
-# fails this fixture loudly instead of silently). crsTypeOfFlow binds the set
-# of both members' flows: it's the one axis the two dcids differ on, and an
-# open flow slot binds the CRS default, ODA, which one member holds.
+# Read off the fixture index so that a corpus refresh which moves them fails loudly. The CRS default
+# flow, ODA, is held by only one member, so `crsTypeOfFlow` binds both.
 _BOUND_PROPS = (_PROP_MODALITY, _PROP_PURPOSE, _PROP_FINANCE, _PROP_OBLIGATION_TYPE)
 
 _ROLE_RECIPIENT = "financingRecipient"
@@ -76,7 +65,6 @@ def _real_row(dcid: str):
 
 
 def test_fixture_matches_the_real_index():
-    """The fixture index members share four bound axes and differ on crsTypeOfFlow."""
     recalled_row = _real_row(RECALLED_SV)
     extra_row = _real_row(EXTRA_SV)
     target = (_POP_TYPE, _MEAS_PROP, _STAT_TYPE, _MEAS_QUAL, None)
@@ -125,9 +113,7 @@ def _facet(*, obs_count: int = 3, facet_id: str = "f1") -> Facet:
 
 
 def _bound_value_nodes() -> dict[str, dict]:
-    """One node per bound value dcid: build_slot falls back to unbound when a
-    bound value dcid doesn't resolve, so each of the four bound values below
-    needs its own graph node to ground as a "value" binding."""
+    """`build_slot` falls back to unbound when a bound value dcid has no node."""
     recalled_row = _real_row(RECALLED_SV)
     return {
         recalled_row.constraint_properties[prop]: {
@@ -156,9 +142,6 @@ def _nodes() -> dict:
 
 _DETECT = {_QUERY: {"svs": [RECALLED_SV], "cosine_scores": [0.9]}}
 
-# Only _EXTRA_SV carries an observation at Kenya (as recipient), so the
-# role-bearing resolve elects it -- the admitted population (both dcids)
-# does not depend on which one this probe confirms.
 _OBS = {EXTRA_SV: {((_ROLE_RECIPIENT, _KEN_DCID),): [_facet()]}}
 
 
@@ -169,8 +152,6 @@ def _both_flows() -> list[str]:
 
 
 class _BindAllFourSharedAxesLLM:
-    """Binds the four shared axes and `crsTypeOfFlow` to the set of both members' flows."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         recalled_row = _real_row(RECALLED_SV)
@@ -195,8 +176,6 @@ class _BindAllFourSharedAxesLLM:
 
 
 def run(monkeypatch, llm=None):
-    # Only `_EXTRA_SV` has coverage, so it wins observation confirmation.
-    # Member admission still includes both dcids.
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2020])],
@@ -224,12 +203,6 @@ def run(monkeypatch, llm=None):
 
 
 def _independent_digest_via_enumerate_members() -> str:
-    """The same two dcids, resolved from scratch through
-    dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members rather than search's own resolve
-    machinery: a FakeMemberArcReader fed the two real dcids' own real arcs
-    (read off the fixture index, mirroring _sv_arcs_from_real_row above),
-    queried with the identical FiveTuple, the identical four "value"
-    slot bindings and the set of both flows on crsTypeOfFlow."""
     recalled_row = _real_row(RECALLED_SV)
     extra_row = _real_row(EXTRA_SV)
     arcs = {
@@ -279,10 +252,8 @@ def test_search_member_digest_agrees_with_enumerate_members_for_a_crs_family(mon
 def test_stat_vars_lists_the_confirmed_subset_while_the_digest_names_the_whole_binding(
     monkeypatch,
 ):
-    """`resolved.stat_vars` counts the members confirmed at the place, although the
-    binding is wider. The population a mint's
-    `trace.family_member_digest` states is `resolved.shape`'s, which `member_digest`
-    hashes, members without observations included.
+    """`resolved.stat_vars` counts members confirmed at the place; `trace.family_member_digest`
+    hashes the whole shape, members without observations included.
     """
     result = run(monkeypatch)
     resolved = result.specs[0].resolved
@@ -295,8 +266,6 @@ def test_stat_vars_lists_the_confirmed_subset_while_the_digest_names_the_whole_b
 
 
 class _AlsoNamesASourceLLM(_BindAllFourSharedAxesLLM):
-    """The same drafts, with a source-axis value the prompt never offered."""
-
     async def generate_structured(self, *, prompt, system, schema):
         output, usage = await super().generate_structured(
             prompt=prompt, system=system, schema=schema
@@ -311,9 +280,9 @@ class _AlsoNamesASourceLLM(_BindAllFourSharedAxesLLM):
 
 
 def test_a_source_draft_the_model_writes_leaves_the_family_unchanged(monkeypatch):
-    """The imputed dataset publishes no member of this family, so electing by the model's
-    source draft would resolve nothing. The draft is dropped, and the spec and its family
-    are those of the resolve without it."""
+    """The imputed dataset publishes no member of this family, so electing by the model's source
+    draft would resolve nothing.
+    """
     plain = run(monkeypatch).specs[0]
 
     result = run(monkeypatch, llm=_AlsoNamesASourceLLM())

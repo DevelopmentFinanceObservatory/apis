@@ -1,9 +1,4 @@
-"""An identical request is served its first answer from the response cache.
-
-Every corpus case that reaches the cache runs twice through `offline_events` with the options
-the website posts (option coverage and observations). The second run must come from the cache
-and send the first run's response, differing only in the fields that describe the request.
-"""
+"""An identical request is served its first answer from the response cache."""
 
 from __future__ import annotations
 
@@ -54,11 +49,6 @@ pytestmark = pytest.mark.usefixtures(
 
 _CASES = [c for c in load_cases() if c.door in ("raw_text", "parsed")]
 _CORPUS_GRAPH = graph_with_conversion_tables()
-"""The suite's fake graph with the conversion-table provenances, so a constant-price case
-completes to their base year."""
-
-# What a hit may change, as paths inside an event's payload: the request's own echo wording,
-# trace id, timing and token usage.
 _FRESH = (
     "response.query_echo.extract_skipped",
     "response.diagnostics.trace_id",
@@ -68,18 +58,15 @@ _FRESH = (
 
 
 def from_response(events: list[Event]) -> list[dict]:
-    """The events from `response` on, dumped as JSON."""
     start = next(i for i, e in enumerate(events) if isinstance(e, ResponseEvent))
     return [json.loads(e.model_dump_json(exclude_none=True)) for e in events[start:]]
 
 
 def replays(first: list[dict], second: list[dict]) -> bool:
-    """Whether `second` sends `first`'s events, apart from the fields a hit refreshes."""
     return not {p for p in _differences(first, second) if not p.startswith(_FRESH)}
 
 
 def _differences(a: object, b: object, path: str = "") -> set[str]:
-    """Paths where two JSON values differ, with list positions elided."""
     if isinstance(a, dict) and isinstance(b, dict):
         return {
             d for k in a.keys() | b.keys() for d in _differences(a.get(k), b.get(k), f"{path}.{k}")
@@ -128,13 +115,11 @@ def test_a_second_identical_request_is_served_the_first_answer(case: Case) -> No
         assert cache.stats().hits == 1
         assert replays(from_response(first), from_response(second))
     else:
-        # A response the cache refuses is computed again.
         assert cache.stats().hits == 0
 
 
 def test_requests_key_under_the_pinned_day(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Engine tests key every request under `PINNED_DATE`, so the identical requests above
-    share an entry when a run crosses midnight UTC between them."""
+    """Pinned so that identical requests share an entry when a run crosses midnight UTC."""
     days: list[str] = []
     scope_document = response_cache_flow.scope_document
 
@@ -148,12 +133,7 @@ def test_requests_key_under_the_pinned_day(monkeypatch: pytest.MonkeyPatch) -> N
     assert days == [PINNED_DATE.isoformat()]
 
 
-# ---------------------------------------------------------------------------
-# One request whose answer carries counted options and an observation preview.
-# ---------------------------------------------------------------------------
-
 _QUERY = "fertility rate in Kenya"
-# The options the website submits with, and those its suggestion reads with.
 _SUBMIT_OPTIONS = {"include_option_coverage": True, "include_observations": True}
 _SUGGEST_OPTIONS = {"include_option_coverage": False, "include_observations": True}
 
@@ -188,8 +168,9 @@ _FERTILITY_SUBJECTS = {
 
 
 def fertility_kenya_materialise_with_population():
-    """`fertility_kenya_materialise` with the arcs and subjects its members are confirmed from,
-    without which the answer states its membership unverified and no cache stores it."""
+    """Without these arcs and subjects the answer states its membership unverified and no cache
+    stores it.
+    """
     obs_graph, materialise_sdmx = fertility_kenya_materialise()
     combined = FakeGraphReader(
         facets=obs_graph._facets,
@@ -200,13 +181,10 @@ def fertility_kenya_materialise_with_population():
 
 
 _KENYA_MATERIALISE: dict[str, Any] = {}
-"""The current test's one Kenya materialise reader and SDMX client (`_one_kenya_materialise`)."""
 
 
 @pytest.fixture
 def _one_kenya_materialise() -> Iterator[None]:
-    """One materialise reader and SDMX client for every Kenya run of a test, as a surface holds
-    one."""
     _KENYA_MATERIALISE["pair"] = fertility_kenya_materialise_with_population()
     yield
     _KENYA_MATERIALISE.clear()
@@ -234,8 +212,6 @@ def _kenya_events(
 
 
 def test_a_run_abandoned_before_its_response_stores_nothing_and_releases_its_lease() -> None:
-    """A client that disconnects before the response leaves no entry, and the next identical
-    request leads its own run rather than waiting on the abandoned one."""
     cache = ResponseCache()
     closed = _kenya_events(cache, _SUBMIT_OPTIONS, close_after="interpretation")
     assert closed[-1].kind == "interpretation"
@@ -249,25 +225,17 @@ def test_a_run_abandoned_before_its_response_stores_nothing_and_releases_its_lea
 
 
 def test_a_suggestion_serves_the_submit_only_under_the_submit_options() -> None:
-    # A suggestion with coverage off stores an entry that cannot serve the submit.
     partial = ResponseCache()
     _kenya_events(partial, _SUGGEST_OPTIONS)
     assert partial.stats().entries > 0
     _kenya_events(partial, _SUBMIT_OPTIONS)
     assert partial.stats().hits == 0
 
-    # One with the submit's options serves it, and a submit whose query differs only in
-    # whitespace.
     proposed = ResponseCache()
     _kenya_events(proposed, _SUBMIT_OPTIONS)
     _kenya_events(proposed, _SUBMIT_OPTIONS)
     _kenya_events(proposed, _SUBMIT_OPTIONS, query=f"  {_QUERY}\t")
     assert proposed.stats().hits == 2
-
-
-# ---------------------------------------------------------------------------
-# What the cache refuses to store.
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -341,10 +309,6 @@ def test_a_un_warning_blocks_storage_only_for_a_failed_read(
     refused_at_build: frozenset[str],
     storable: bool,
 ) -> None:
-    """`un_system_unavailable` naming only places the origin catalogue build found refused
-    is a fact of that build, so the answer is stored. One naming a place refused only while
-    serving, failed reads in its `variables`, or a failed UN leg's warning, which has no
-    `params`, is not."""
     warning = Warning(code="un_system_unavailable", severity="warn", message="m", params=params)
     assert (
         is_storable(
@@ -358,8 +322,6 @@ def test_a_un_warning_blocks_storage_only_for_a_failed_read(
     )
 
 
-# Each fault loses or cuts one read of the Kenya answer. It patches the pipeline in `mp` and
-# appends to `fired` when it acts.
 type _Fault = Callable[[pytest.MonkeyPatch, list[str]], None]
 
 
@@ -392,7 +354,6 @@ def _observations_graph_failure(mp: pytest.MonkeyPatch, fired: list[str]) -> Non
 def test_an_answer_that_lost_an_enrichment_read_is_not_stored(
     monkeypatch: pytest.MonkeyPatch, fault: _Fault
 ) -> None:
-    """A lost option count or preview leaves no entry, and the next request computes afresh."""
     cache = ResponseCache()
     fired: list[str] = []
     with monkeypatch.context() as mp:
@@ -408,15 +369,12 @@ def test_an_answer_that_lost_an_enrichment_read_is_not_stored(
 
 
 def _cut_read(read: str, fired: list[str]) -> None:
-    """A read its own fail-open budget cuts, noted in `fired`."""
     with fail_open_reads(read, budget_s=0.0):
         fired.append(read)
         raise TimeoutError(f"{read} ran past its budget")
 
 
 def _answer_read_cut(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
-    """The withheld re-read, inside the region's resolution, is cut."""
-
     async def cut(result: RegionResult, graph: object, *, deadline: float | None):
         _cut_read("withheld re-read", fired)
         return result
@@ -425,7 +383,6 @@ def _answer_read_cut(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
 
 
 def _preview_read_cut(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
-    """A read inside the preview is cut, and the preview built as it is without the cut."""
     build = dispatch._build_observations
 
     def cut_then_build(*args: Any, **kwargs: Any) -> Any:
@@ -439,8 +396,6 @@ def _preview_read_cut(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
 def test_an_answer_whose_read_its_budget_cut_is_the_same_and_not_stored(
     monkeypatch: pytest.MonkeyPatch, fault: _Fault
 ) -> None:
-    """A read cut by its own fail-open budget changes nothing the run sends, its warnings and
-    health flags included, and nothing is stored, so the next request computes afresh."""
     clean = from_response(_kenya_events(ResponseCache(), _SUBMIT_OPTIONS))
     cache = ResponseCache()
     fired: list[str] = []
@@ -449,15 +404,12 @@ def test_an_answer_whose_read_its_budget_cut_is_the_same_and_not_stored(
         cut = from_response(_kenya_events(cache, _SUBMIT_OPTIONS))
 
     assert fired
-    # Two fresh runs differ in their parts' timing too, which a hit keeps.
     changed = _differences(clean, cut)
     assert not {p for p in changed if not p.startswith((*_FRESH, "response.parts.timing_ms"))}
     assert cache.stats().entries == 0
 
 
 class _FailingRelatedSubjects(FakeGraph):
-    """The related-measures read's reverse read of the group fails (a degraded leg)."""
-
     def node_subjects_many(self, *args, **kwargs):
         raise GraphInfraError("the reverse read failed")
 
@@ -466,7 +418,6 @@ class _FailingRelatedSubjects(FakeGraph):
     ("graph_type", "stored"), [(FakeGraph, True), (_FailingRelatedSubjects, False)]
 )
 def test_an_answer_that_swallowed_a_read_is_not_stored(graph_type, stored: bool) -> None:
-    """The lost read shows on no warning, so the run's own health note decides."""
     cache = ResponseCache()
     for _ in range(2):
         _kenya_events(cache, _SUBMIT_OPTIONS, graph=graph_type())

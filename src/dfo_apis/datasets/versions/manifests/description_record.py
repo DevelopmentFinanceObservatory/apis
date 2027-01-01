@@ -1,25 +1,8 @@
-"""Build a version's `DescriptionRecord` from what the site that writes its version row has.
+"""Build a version's `DescriptionRecord`, fixed when the version is made.
 
-A record has a version's facts and evidence, fixed when the version is made. Two pure
-builders cover the version-writing sites and the rows stored without a record.
-
-- `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
-  `SeriesFigures` of its observation-group statistics, and the code index.
-- `backfill_record` builds the record of a `datasets.v2_version` row that stores none, when it is
-  read, from its stored facts, the numbers of its rows, and today's code index.
-
-A builder states every field. A fact nothing recorded is `None`, and a count of nothing is 0.
-Labels are evidence read by the caller: `named_refs` lists the dcids a record's facts name, and
-`with_labels` adds the labels read for them. Every text the builders copy in, such as a label,
-a source's name and licence, or a pipeline step, passes through `bounded_text`, which drops its
-U+0000 characters and clips it to the bound its field has, so a record never fails the mint
-whose transaction it is inserted in.
-
-`WARNING_DESTINATIONS` says where each Datasets warning code goes once descriptions include the
-version's facts. The builders read the facts behind a step or caveat from the trace, so a
-version whose manifest still lists the warning gets the same record as one whose does not.
-`backfill_record` is the one builder that reads stored warning codes: a version made before
-records existed has some of those facts only in its warnings.
+A builder states every field: a fact nothing recorded is `None` and a count of nothing is 0. Every
+copied text passes through `bounded_text`, so a record never fails the mint whose transaction it is
+inserted in.
 """
 
 from __future__ import annotations
@@ -89,15 +72,8 @@ from dfo_data_tools.materialise.frames.statistics import (
 def mint_record(
     version: VersionRecord, *, figures: SeriesFigures, code_index: CodeIndex, title: str | None
 ) -> DescriptionRecord:
-    """The record of a minted `spec_` version.
-
-    Args:
-        version: the version as recorded. On a mint that found the version already recorded,
-            its facts are the stored ones, so the record cites and dates as the stored row.
-        numbers: the version's statistics by observation group (`SeriesStatisticsFile.figures`), which also
-            give its open roles' values.
-        code_index: the code index the dimension facts are derived through.
-        title: the title composed at mint, or `None` when none was composed.
+    """The record of a minted `spec_` version. Where the version was already recorded, pass its
+    stored facts, so that the record cites and dates as the stored row.
 
     Raises:
         ValueError: `version` has a published frame's lineage.
@@ -151,14 +127,10 @@ def mint_record(
 
 
 def summed_refs(trace: Mapping[str, object]) -> list[str]:
-    """The variables a sum over a version with `trace` adds: those with data in it."""
     return [ref for ref, count in resolved_variables(trace) if count]
 
 
 class BackfilledRecord(NamedTuple):
-    """A backfilled record, and the stored warning codes whose fact the backfill could not
-    state, each left out of the record."""
-
     record: DescriptionRecord
     unstated_warnings: list[str]
 
@@ -170,22 +142,12 @@ def backfill_record(
     code_index: CodeIndex,
     backfilled_at: datetime.datetime,
 ) -> BackfilledRecord:
-    """The record of a `spec_` version that stores none, with basis `backfill`.
-
-    Its variable facts derive through today's code index, whose stamp the record names, and its
-    open roles' values come from `statistics`. Without them each role the trace declares and the
-    definition leaves open is a dimension with unknown values, and the counts available only in
-    the statistics by observation group are unknown. Its steps and caveats are the mint's, read
-    from the trace and from the stored warning codes `WARNING_DESTINATIONS` routes to a step or
-    caveat. A code whose fact cannot be stated is left out and listed in `unstated_warnings`
-    (see `stored_warning_facts`).
-
-    Each label today's code index has for a dcid the record names is read on the date of
-    `backfilled_at`.
+    """The record of a `spec_` version that stores none, through today's code index. A fact that
+    cannot be stated is left out and listed.
 
     Raises:
-        ValueError: `version` has a published frame's lineage, or its stored facts state no
-            observation-group count and `statistics` is `None`.
+        ValueError: a published frame's lineage, or no observation-group count in the facts and
+            no `statistics`.
     """
     facts = version.facts
     if isinstance(facts, FrameLineage):
@@ -264,11 +226,9 @@ _UNKNOWN_SERIES = SeriesFacts(
     by_source_unit=None,
     status=StatusCounts(estimated=None, provisional=None),
 )
-"""Series facts of a version whose stored facts and artifacts hold none of them."""
 
 
 def _stored_series_facts(facts: ManifestFacts, statistics: SeriesFigures | None) -> SeriesFacts:
-    """Observation-group facts from the stored counts, and from `statistics` for the counts available only in the statistics by observation group."""
     series = facts.series_count
     if series is None and statistics is not None:
         series = statistics.series
@@ -304,26 +264,9 @@ def _stored_series_facts(facts: ManifestFacts, statistics: SeriesFigures | None)
 def stored_warning_facts(
     facts: ManifestFacts, *, steps: Sequence[Step]
 ) -> tuple[list[Step] | None, list[CaveatFact], list[str]]:
-    """The steps and caveats of a version's stored warning codes, added to the steps its
-    trace gives.
-
-    Each code `WARNING_DESTINATIONS` routes to a step or caveat states its fact as the mint
-    builders do: a sum adds a `sum_variables` step, a choice of source and the conversion gaps
-    are already steps the trace gives, an estimate or conversion gap is a caveat on each
-    conversion step, and a registry withholding or an unanswered UN read is a coverage gap
-    naming the variable and places its message lists, unless the trace records them
-    (`trace.origin_gaps`), as `mint_caveats` reads them. A code routed to a gap, diagnostics or
-    the manifest's warnings adds nothing to the record.
-
-    The codes routed to a step are read first, so a caveat code reads the steps they add.
-    `reporters_summed` states the flag on the last `sum_variables` step, the trace's or the
-    one `stat_vars_summed` adds, and a `reporters_summed` caveat pointing at it.
-
-    A code whose fact cannot be stated, because its message names nothing in a format its
-    producer wrote or the steps have none for it to point at, adds nothing and is listed in
-    the third member. `reporters_summed` with no `sum_variables` step is one. A step it should
-    have stated leaves the steps incomplete, so they are `None`, served as a gap, and each
-    caveat pointing at a step goes with them.
+    """The steps and caveats of stored warning codes, added to the trace's steps, and the codes
+    whose fact cannot be stated. Step codes are read first, as caveats point at their steps. A
+    step that cannot be stated makes the steps incomplete, so they are `None`.
     """
     steps = list(steps)
     caveats = mint_caveats(facts, steps)
@@ -345,15 +288,13 @@ def stored_warning_facts(
 
 
 def _caveat_route(warning: Mapping[str, object]) -> bool:
-    """Whether `warning`'s code routes to anything but a step, so step codes sort first."""
     code = warning.get("code")
     route = WARNING_DESTINATIONS.get(code) if isinstance(code, str) else None
     return route is None or route.destination != "step"
 
 
 class _Unstated(Exception):
-    """A stored warning's fact cannot be stated: its message names nothing in a format its
-    producer wrote, or the trace has no step for it to point at."""
+    """A stored warning's fact cannot be stated."""
 
 
 type _Translation = Callable[
@@ -391,7 +332,6 @@ def _chosen_step(
 def _conversion_gap(
     _warning: Mapping[str, object], _facts: ManifestFacts, steps: list[Step], _: list[CaveatFact]
 ) -> None:
-    # `mint_caveats` points a coverage gap at each conversion step for these codes.
     if not any(step.op == CONVERT_OP for step in steps):
         raise _Unstated
 
@@ -444,7 +384,6 @@ def _reporters_caveat(
     steps: list[Step],
     caveats: list[CaveatFact],
 ) -> None:
-    # The caveat points at the last sum step. With none it has nothing to point at.
     summed = [index for index, step in enumerate(steps) if step.op == SUM_VARIABLES_OP]
     if not summed:
         raise _Unstated
@@ -458,24 +397,9 @@ def _reporters_caveat(
 def served_record(
     record: DescriptionRecord, *, warnings: Sequence[Mapping[str, object]]
 ) -> DescriptionRecord:
-    """`record` with the reporter verdict `warnings` give, the warnings the version's manifest
-    serves: a dataset version's stored warnings, a computed version's derived manifest warnings
-    from its serving run row (`derived.served_run_warnings`). The warnings decide which kind
-    the description states, as step members and as caveats, so the description and the manifest
-    agree whoever wrote the record.
-
-    Where the warnings have `reporters_summed`, the steps the record flags `reporters_summed`
-    keep their flags, since the warning names no step and the run that flagged them knew which
-    one summed; a record flagging none gets the flag on a dataset version's last sum step, as a
-    mint states it, or on a computed version's last step, the step whose result is the frame.
-    Each flagged step has a caveat pointing at it, and a record with no step to flag keeps the
-    `reporters_summed` caveats it stores. Else, where they have `reporters_combined`, one caveat
-    naming nothing counts its `reporting_organisation_count`, and a computed version's last step
-    states the same count. Every other reporter flag, count and caveat gives way. A reporter
-    caveat the served record states takes the place of a stored one, in order, and one with no
-    stored place is appended. A record already stating the verdict is returned as it is. A pure
-    function of the warnings, reading no frame. A record whose caveats are unknown keeps them
-    unknown, and its steps are restated."""
+    """`record` with the reporter verdict that the served `warnings` give, so that the description
+    and the manifest agree whoever wrote the record. Unknown caveats stay unknown.
+    """
     summed = any(warning.get("code") == REPORTERS_SUMMED for warning in warnings)
     combined = [] if summed else _combined_caveats(warnings)
     steps = [
@@ -533,9 +457,6 @@ def served_record(
 def _in_stored_places(
     stored: Sequence[CaveatFact], stated: Sequence[CaveatFact]
 ) -> list[CaveatFact]:
-    """`stored` with its reporter caveats replaced, in order, by `stated`: each stored one takes
-    the next stated one or is dropped when none is left, and stated ones left over are
-    appended."""
     pending = iter(stated)
     served: list[CaveatFact] = []
     for caveat in stored:
@@ -553,14 +474,11 @@ def _combined_caveat(
     _steps: list[Step],
     _caveats: list[CaveatFact],
 ) -> None:
-    """States nothing: a read states a dataset version's `reporters_combined` caveat from its
-    stored warnings (`served_record`)."""
+    """States nothing, as a read states this caveat from the stored warnings (`served_record`)."""
 
 
 def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFact]:
-    """The `reporters_combined` caveat of a version whose `warnings` have that code, counting
-    the reporting organisations its `reporting_organisation_count` states. It names nothing: it
-    applies to the whole frame. A warning stated without a count of two or more gives none."""
+    """A warning without a count of two or more gives no caveat."""
     for warning in warnings:
         count = warning.get("reporting_organisation_count")
         if warning.get("code") == REPORTERS_COMBINED and isinstance(count, int) and count >= 2:
@@ -569,9 +487,9 @@ def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFa
 
 
 def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str], int | None]:
-    """The bare dcids of the refs a warning's counted `field` includes, and how many it counts
-    in all when it includes only some (`CountedRefsModel`). Raises `_Unstated` when the warning
-    has no such field."""
+    """Raises:
+    _Unstated: the warning has no such field.
+    """
     counted = cast("Mapping[str, object] | None", warning.get(field))
     if not counted or not counted.get("refs"):
         raise _Unstated
@@ -591,8 +509,6 @@ _STORED_WARNING_TRANSLATIONS: Mapping[str, _Translation] = {
     "reporters_summed": _reporters_caveat,
     "reporters_combined": _combined_caveat,
 }
-"""How a backfill states each code `WARNING_DESTINATIONS` routes to a step or caveat."""
-
 
 # Variable facts
 

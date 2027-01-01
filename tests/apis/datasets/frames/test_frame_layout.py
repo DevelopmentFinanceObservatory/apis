@@ -1,8 +1,6 @@
-"""The frame-layout reader fills an empty enrichment cell, which the render writes for a place
-the graph or the code index holds no value for, since the grammar refuses an empty role cell:
-a label with the place's own ref, an ISO code, a type or a party field with `untyped`. A step
-over an ISO column whose `untyped` group holds several places refuses, and so does a two-input
-step matching `untyped` across its inputs without the place column beside it."""
+"""The frame-layout reader fills an empty enrichment cell, since the grammar refuses an empty role
+cell: a label with the place's ref, an ISO code, a type or a party field with `untyped`.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +18,6 @@ _PLACES = ["country/KEN", "DACCountriesTotal"]
 
 
 def _table(**enrichment: list[str | None]) -> pa.Table:
-    """A frame-layout table of one row per `_PLACES` member, with `enrichment` columns."""
     return pa.table(
         {
             "stat_var": ["dcid:SV_A"] * len(_PLACES),
@@ -56,8 +53,9 @@ def test_an_empty_enrichment_cell_reads_as_a_role_cell(
 
 @pytest.mark.parametrize("cell", ["", None], ids=["empty", "null"])
 def test_the_grammar_refuses_every_cell_the_reader_fills(cell: str | None) -> None:
-    """The reader fills only cells the grammar refuses, empty and null alike, so no frame a
-    file read as before the fill reads otherwise under the same pair."""
+    """Only cells the grammar refuses are filled, so no frame read before the fill reads otherwise
+    under the same pair.
+    """
     table = _table(recipient_label=["Kenya", cell])
 
     with pytest.raises(FrameError):
@@ -69,7 +67,6 @@ _OTHER_REF = {"spec_id": "spec_" + "d" * 32, "content_version": "cv_" + "4" * 32
 
 
 def _keyed_spec(verb: str, keys: list[str]) -> dict[str, object]:
-    """A call of `verb` keyed on `keys`, with `time_period` where the verb keys periods."""
     match verb:
         case "aggregate":
             return {"group_by": [*keys, "time_period"], "aggregation": "sum"}
@@ -97,10 +94,7 @@ def _keyed_spec(verb: str, keys: list[str]) -> dict[str, object]:
 def test_a_step_over_an_iso_column_refuses_an_untyped_group_of_several_places(
     verb: str, parameter: str, places: list[str], group_by: list[str], refused: bool
 ) -> None:
-    """Places with no ISO code read `untyped`, so a step keyed on the column whose `untyped`
-    group holds several places refuses `role_ambiguous`, naming the parameter and the role
-    that keeps them apart, in every keyed verb. Keying by the role beside it passes. A join's
-    right input holds coded places alone, so only the left input's group counts."""
+    """A join's right input has coded places alone, so only the left input's group counts."""
     spec = build_op_spec(
         {"verb": verb, "frame_ref": _REF, **_keyed_spec(verb, ["recipient_iso3", *group_by])}
     )
@@ -151,10 +145,9 @@ def test_growth_over_an_iso_column_keeps_uncoded_places_apart(
     entity_by: list[str],
     outcome: list[str] | dict[str, float],
 ) -> None:
-    """Kosovo and Taiwan have no ISO code here, so each reads `untyped`. Growth keyed on the
-    ISO column alone would read Kosovo's 2018 value and Taiwan's 2022 value as one series, so
-    it refuses `role_ambiguous`, naming `entity_by` and both places, as the other keyed verbs
-    do. Keyed with the place identifier too, each place grows on its own."""
+    """Keyed on the ISO column alone, Kosovo's 2018 value and Taiwan's 2022 value would read as one
+    series.
+    """
     frame = _iso_frame(places, "dcid:SV_A", values=values, periods=periods)
     spec = build_op_spec(
         {
@@ -189,7 +182,6 @@ def test_growth_over_an_iso_column_keeps_uncoded_places_apart(
 
 
 def _paired_spec(verb: str, keys: list[str]) -> tuple[dict[str, object], str]:
-    """A two-input call of `verb` keyed on `keys` on both inputs, and its second slot."""
     match verb:
         case "join":
             return {"join_keys": keys, "right_frame_ref": _OTHER_REF}, "right_frame_ref"
@@ -241,11 +233,6 @@ def test_a_two_input_step_matches_an_untyped_code_only_beside_its_place(
     keys: list[str],
     outcome: list[str] | set[str],
 ) -> None:
-    """Africa on the left and `right_place` on the right have no ISO code, so each reads
-    `untyped`. A key on the ISO column alone would match them as one place, so every
-    two-input verb refuses `role_ambiguous`, naming the role to key by, even for the same
-    place on both inputs. Keyed with the place identifier too, the same place matches and two
-    others stay apart."""
     left = _iso_frame(["country/KEN", "africa"], "dcid:SV_A", values=[5.0, 11.0])
     right = _iso_frame(["country/KEN", right_place], "dcid:SV_B", values=[5.0, 123.0])
     arguments, slot = _paired_spec(verb, keys)
@@ -273,9 +260,6 @@ _TWO_INPUT_VERBS = ["join", "compare", "sum_of", "quotient_of", "share_of"]
 
 @pytest.mark.parametrize("verb", _TWO_INPUT_VERBS)
 def test_a_two_input_step_keys_untyped_codes_by_period(verb: str) -> None:
-    """Every two-input verb matches its key with `time_period`, so Africa in 2020 on the left
-    and in 2021 on the right match nothing, though both read `untyped`, and the step runs on
-    the coded place both inputs hold."""
     left = _iso_frame(["country/KEN", "africa"], "dcid:SV_A", periods=["2020", "2020"])
     right = _iso_frame(["country/KEN", "africa"], "dcid:SV_B", periods=["2020", "2021"])
     arguments, slot = _paired_spec(verb, ["recipient_iso3"])
@@ -288,10 +272,7 @@ def test_a_two_input_step_keys_untyped_codes_by_period(verb: str) -> None:
 
 @pytest.mark.parametrize("verb", _TWO_INPUT_VERBS)
 def test_the_untyped_match_check_holds_no_cross_product(verb: str) -> None:
-    """One uncoded place over 1,000 periods a side matches 1,000 keys on `recipient_iso3` and
-    `time_period`, and a million pairs on the ISO column alone. The refusal names the place,
-    and the step allocates under 8 MB more Arrow memory than over 10 periods a side, where a
-    million pairs of key and place strings take some 30 MB."""
+    """A million pairs of key and place strings would take some 30 MB."""
 
     def allocated(count: int) -> int:
         periods = [str(1000 + year) for year in range(count)]
@@ -313,9 +294,7 @@ def test_the_untyped_match_check_holds_no_cross_product(verb: str) -> None:
 
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 def test_a_pooled_denominator_keys_no_untyped_group(verb: str) -> None:
-    """With no `denominator_by`, the denominator is one total every numerator key divides by,
-    so its places with no code merge into that total by design: the step keys the numerator
-    alone, and a denominator holding several uncoded places does not refuse it."""
+    """With no `denominator_by`, uncoded places merge into the one total by design."""
     numerator = _iso_frame(["country/KEN", "country/UGA"], "dcid:SV_A")
     denominator = _iso_frame(["country/KEN", "DACCountriesTotal", "africa"], "dcid:SV_B")
     spec = build_op_spec(
@@ -338,8 +317,8 @@ def test_a_pooled_denominator_keys_no_untyped_group(verb: str) -> None:
     assert sorted(call.frame.table.column("recipient_iso3").to_pylist()) == ["KEN", "UGA"]
 
 
-# The rows of `africa` and `DACCountriesTotal`, two places with no code, lie outside what each
-# step keeps: in euros beside a unit pinned to US dollars, or in 2019 beside a 2020 window.
+# The rows of the two places with no code lie outside what each step keeps: in euros beside a unit
+# pinned to US dollars, or in 2019 beside a 2020 window.
 _OUTSIDE_STEP = {
     "aggregate": {"group_by": ["recipient_iso3", "time_period"], "unit": "dcid:USDollar"},
     "rank": {"rank_by": ["recipient_iso3"], "window_start": "2020", "window_end": "2020"},
@@ -361,8 +340,6 @@ _OUTSIDE_STEP = {
 
 @pytest.mark.parametrize("verb", list(_OUTSIDE_STEP))
 def test_a_step_keys_untyped_groups_over_the_rows_it_keeps(verb: str) -> None:
-    """A step checks its key for places with no code over the rows it keeps, so two uncoded
-    places whose rows its unit pin or window leaves out do not refuse it."""
     places = ["country/KEN", "country/UGA", "DACCountriesTotal", "africa"]
     if verb == "rank":
         left = _iso_frame(places, "dcid:SV_A", periods=["2020", "2020", "2019", "2019"])
@@ -398,8 +375,6 @@ def _iso_frame(
     periods: list[str] | None = None,
     units: list[str] | None = None,
 ) -> Frame:
-    """A frame-layout table of one row per place, in 2020 or at `periods`, in US dollars or
-    `units`, read: a `country/` place has its code."""
     codes = {"country/KEN": "KEN", "country/UGA": "UGA"}
     return frame_from_frame_layout_table(
         pa.table(

@@ -1,5 +1,3 @@
-"""Checks the `x-dfo-commit` header across responses and `build_commit()` environment handling."""
-
 from __future__ import annotations
 
 import pytest
@@ -12,7 +10,7 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 class _RefusedError(Exception):
-    """A surface-classified exception type, dispatched via ExceptionMiddleware."""
+    """A surface-classified exception."""
 
 
 def _make_app(*, cors_origins: tuple[str, ...] = ()) -> object:

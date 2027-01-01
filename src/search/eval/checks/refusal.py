@@ -1,13 +1,4 @@
-"""``refusal``: why the answer refused.
-
-A no-data part reads ``parts[].refusal.code`` against the case's ``no_data`` block, whose
-``reason`` may list accepted reasons and whose ``category`` and ``gate`` follow from the code,
-an unsupported part reads the same code, and a declined answer reads the root
-``refusal.code``. Each applies
-only when that status or kind returns. Each is unreached when the answer pairs with no
-block the case accepts (``base.expected_parts``) while the block it would have read asserts
-it.
-"""
+"""`refusal`: why the answer refused, for a no-data part, an unsupported part or a declined answer."""
 
 from __future__ import annotations
 
@@ -85,7 +76,6 @@ def _no_data(block: NoDataExpect, part: PartView, ctx: ScoreContext) -> Result:
 def part_refusal(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """A no-data part's reason, category and gate, or an unsupported part's code."""
     if isinstance(block, NoDataExpect) and (
         part.status == "no_data" or asks_which_entity(part, ctx)
     ):
@@ -103,9 +93,9 @@ def part_refusal(
 
 
 def _declined(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """The declined reason; unreached when the answer pairs with no block the case accepts,
-    whether its kind or every part's status is one the case does not accept, and n/a when
-    it is another accepted answer."""
+    """Unreached when the answer pairs with no accepted block, n/a when it is another accepted
+    answer.
+    """
     expected = case.expect.declined
     if expected is None:
         return NA
@@ -125,5 +115,4 @@ _parts_refusal = over_parts(part_refusal, name="refusal")
 
 @register("refusal")
 def refusal(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """The declined reason, and each refusing part's reason or code."""
     return all_of([_declined(case, response, ctx), _parts_refusal(case, response, ctx)])

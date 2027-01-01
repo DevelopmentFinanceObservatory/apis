@@ -1,5 +1,3 @@
-"""Pins recovery of dropped `observationProperties` during antichain reverification."""
-
 from __future__ import annotations
 
 import pytest
@@ -44,7 +42,6 @@ _ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "age": ("Years0",),
     },
 }
-"""The incomparable `{gender}` and `{age}` members both declare the `unit` role."""
 
 
 def _reader(**kwargs) -> FlakyMemberArcReader:
@@ -52,8 +49,6 @@ def _reader(**kwargs) -> FlakyMemberArcReader:
 
 
 def test_dropped_role_on_the_reverify_reread_is_recovered_not_refused():
-    """The second batch drops `Gendered`'s role arc.
-    Re-probing restores `unit` and avoids a false role disagreement."""
     reader = _reader(drop_second_batch={"Count_Person_Gendered": "observationProperties"})
 
     group = enumerate_members(five_tuple=_FIVE_TUPLE, slots=_SLOTS, graph=reader)
@@ -75,12 +70,9 @@ _DISAGREEING_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "observationProperties": ("consecutiveValue",),
     },
 }
-"""These members genuinely declare different roles, `unit` and `consecutiveValue`."""
 
 
 def test_genuine_role_disagreement_still_raises():
-    """A genuine role mismatch between surviving members still raises
-    `MemberRoleDisagreement`."""
     reader = FlakyMemberArcReader(arcs=_DISAGREEING_ARCS)
 
     with pytest.raises(MemberRoleDisagreement):
@@ -101,15 +93,10 @@ _ROLE_BUDGET_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
     }
     for i in range(REPROBE_BUDGET + 8)
 }
-"""Eight more distinct bucket members than `_REPROBE_BUDGET`, all surviving reduction and
-declaring `unit`."""
+"""Eight more members than the re-probe budget."""
 
 
 def test_role_reverification_respects_the_shared_reprobe_budget():
-    """Of eight more candidates than the re-probe budget, `REPROBE_BUDGET` fit it.
-    Their second batch drops `observationProperties`, so single-dcid probes restore `unit`.
-    The other 8 are inconsistent, resting on their batch reads, so a later walk can settle
-    them."""
     reader = FlakyMemberArcReader(
         arcs=_ROLE_BUDGET_ARCS,
         drop_second_batch=dict.fromkeys(_ROLE_BUDGET_ARCS, "observationProperties"),
@@ -126,10 +113,7 @@ def test_role_reverification_respects_the_shared_reprobe_budget():
     assert all(member.declared_roles == ("unit",) for member in group.members)
     assert len(group.inconsistent_candidates) == 8
     assert group.undismissed_rereadable
-    # One initial batch call, one batched re-verify round covering every winner, and one
-    # individual fallback call per budgeted winner: every budgeted winner's role-signature
-    # check disagrees with the batched re-read, unlike the constraint-only budget test where
-    # a recovered (grown) constraint set never counts as a shrink.
+    # Unlike the constraint-only budget test, every budgeted winner needs an individual fallback.
     assert reader.calls["node_arcs_many"] == 1 + 1 + REPROBE_BUDGET
 
 
@@ -148,16 +132,12 @@ _ROOT_TWIN_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "Count_Person_RootZ": _root_twin_arcs(("target",)),
 }
-"""Eight more same-keyset roots than `_REPROBE_BUDGET`, each placing the destination. The last
-in antichain order declares a different role, so a stable read refuses the group with
-`MemberRoleDisagreement`."""
+"""Eight more same-keyset roots than the budget; the last in antichain order declares another role.
+"""
 
 
 def test_a_root_twin_left_unverified_by_the_budget_is_read_alone():
-    """The re-verify batch drops every root's `typeOf`, so each needs a single-dcid fallback.
-    The budget covers `REPROBE_BUDGET`, and `Count_Person_RootZ` is among the 8 left
-    unverified. The confirmed roots agree, and the root-twin read finds the one that does
-    not."""
+    """`Count_Person_RootZ` is among the 8 left unverified; the root-twin read finds it."""
     reader = FlakyMemberArcReader(
         arcs=_ROOT_TWIN_ARCS, drop_second_batch=dict.fromkeys(_ROOT_TWIN_ARCS, "typeOf")
     )

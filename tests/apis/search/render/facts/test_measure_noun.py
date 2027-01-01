@@ -1,5 +1,3 @@
-"""Tests the code index's IDS and WEO measure nouns, on five-tuples and constraints from the dev graph."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

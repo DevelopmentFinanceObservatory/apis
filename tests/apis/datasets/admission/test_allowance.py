@@ -1,6 +1,3 @@
-"""`LiveAllowanceLedger.spend` counts each caller's writes per kind and UTC day, and refuses past
-the limit with a wait to the next UTC midnight. `refund` and `spending` give a unit back."""
-
 from __future__ import annotations
 
 import logging
@@ -69,7 +66,7 @@ def test_callers_kinds_and_days_count_apart(ledger, other: Caller):
 
 
 def test_the_day_is_the_utc_day_whatever_the_clocks_zone(ledger):
-    """23:30 at UTC-2 on 31 May is 01:30 UTC on 1 June, the day `_NOON` falls on."""
+    """23:30 at UTC-2 on 31 May is 01:30 UTC on 1 June."""
     late = datetime(2026, 5, 31, 23, 30, tzinfo=timezone(timedelta(hours=-2)))
     ledger.spend(_ALICE, AllowanceKind.share, late)
 
@@ -150,8 +147,7 @@ def test_spends_and_refunds_lock_rows_in_one_order_whatever_order_they_are_named
 
 
 class _Bucket(FakeArtifactStore):
-    """A bucket whose copy raises `copy_raises`, after landing when `lands`, and whose pinned read
-    fails when `read_fails`."""
+    """The copy may land before it raises."""
 
     def __init__(self, *, lands=False, copy_raises=None, read_fails=False) -> None:
         super().__init__()
@@ -226,7 +222,7 @@ def test_a_copy_that_raises_settles_by_the_pinned_object(claims, bucket, units):
 def test_a_pin_opens_one_ledger_transaction_and_a_second_only_to_give_units_back(
     monkeypatch: pytest.MonkeyPatch, case: str, transactions: int, units: dict
 ):
-    """A refund is a second transaction, and a copy that stands needs none."""
+    """A refund is a second transaction."""
     store = FakeVersionRecordDatasetStore()
     ledger = LiveAllowanceLedger(store=store, limits={AllowanceKind.pin_budget: 1})
     bucket = _Bucket()
@@ -265,8 +261,9 @@ def test_a_pin_opens_one_ledger_transaction_and_a_second_only_to_give_units_back
 def test_a_pin_logs_a_refund_that_fails_and_does_not_repeat_it(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, committed: bool
 ):
-    """The copy stands, so the failure is not raised. A connection can break after the refund was
-    committed, and a second refund would then give back the unit of another copy."""
+    """A connection can break after the refund committed, and repeating it would give back another
+    copy's unit.
+    """
     ledger = LiveAllowanceLedger(
         store=FakeVersionRecordDatasetStore(), limits={AllowanceKind.pin_budget: 5}
     )
@@ -315,8 +312,7 @@ def test_a_broken_connection_is_named_on_the_failure_it_raises():
 
 
 def test_spends_together_take_every_unit_or_none():
-    """A pin spends the shared budget and the caller's allowance together, so a caller past its
-    allowance takes nothing from the budget every caller shares."""
+    """So a caller past its allowance takes nothing from the shared budget."""
     store = FakeVersionRecordDatasetStore()
     ledger = LiveAllowanceLedger(
         store=store, limits={AllowanceKind.open_pin_budget: 2, AllowanceKind.pin: 1}
@@ -364,9 +360,6 @@ def test_spending_refunds_the_unit_when_the_write_fails(ledger):
 
 
 class _FullStore:
-    """A dataset store at every limit, with no claim and no `hold` row, which records each
-    statement."""
-
     def __init__(self) -> None:
         self.statements: list[str] = []
 
@@ -383,7 +376,6 @@ class _FullStore:
 
 
 def test_a_spent_limit_reads_the_unfinished_keeps():
-    """The skipped upsert, then the `hold` read of an unfinished keep."""
     store = _FullStore()
     ledger = LiveAllowanceLedger(store=store, limits={AllowanceKind.pin: 1})  # ty: ignore[invalid-argument-type]
 

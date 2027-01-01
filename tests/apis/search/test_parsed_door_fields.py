@@ -1,6 +1,4 @@
-"""Pins the parsed door's structured fields: `target_kind` routed before parts, excluded
-entities, posted dates, units, quantities and qualifiers, each read as the raw-text door
-reads the same request (`search.engine.entry.parsed_fields`)."""
+"""The parsed door's structured fields, each read as the raw-text door reads the same request."""
 
 from __future__ import annotations
 
@@ -123,8 +121,7 @@ def test_the_door_refuses_a_body_its_fields_contradict(body: dict) -> None:
 
 
 def test_a_body_without_the_new_fields_dumps_as_before() -> None:
-    """The new fields drop out of a dump at their defaults, so a request posting none of
-    them keys the response cache (`parsed_key`) as it did before they existed."""
+    """So a request posting none of the new fields keys the response cache as before."""
     body = {"parts": [{"variable_text": "GDP", "entities": [{"text": "Kenya"}]}]}
     dumped = ParsedInput.model_validate(body).model_dump(mode="json")
     assert set(dumped) == {"kind", "parts", "raw_query", "user_message", "carried_entries"}
@@ -217,8 +214,6 @@ _Q = "infant deaths per 1,000 births by sex in Kenya and Uganda except Nigeria"
     ids=["every-part-field", "source-code", "catalogue-topics", "requires-analysis", "auto"],
 )
 def test_the_door_accepts_each_body_the_parser_posts(body: dict) -> None:
-    """Bodies shaped as the parser's `to_parsed` writes them validate, and a dump posted
-    back reads as the same request, so the parsed door keys and restates them whole."""
     request = ParsedInput.model_validate(body)
     assert ParsedInput.model_validate(request.model_dump(mode="json")) == request
 
@@ -232,8 +227,6 @@ def test_the_door_accepts_each_body_the_parser_posts(body: dict) -> None:
     ids=["dimension", "flow-role"],
 )
 def test_a_breakdown_reads_as_a_by_phrase(breakdowns, dropped, opens_axis) -> None:
-    """A breakdown reads as the qualifier 'by <breakdown>': a flow role opens its axis, and
-    any other dimension reaches the bind as a dropped phrase. Its restatement keeps it."""
     plain, split = (
         interpret_parts(
             [ParsedPart(variable_text="ODA", breakdowns=b)], pointer_prefixes=["/p"], query="ODA"
@@ -257,8 +250,6 @@ _PRICES = [
 
 @pytest.mark.parametrize(("prices", "base_year", "read_prices"), _PRICES)
 def test_a_posted_unit_reads_back_as_its_members(prices, base_year, read_prices) -> None:
-    """Every registered currency, with each price basis, written by `unit_text`, parses to
-    exactly the posted members, so no member is lost or added on the way through text."""
     failures = []
     for code in sorted(ISO_4217_CODES):
         read = unit_text(ParsedUnit(currency=code, prices=prices, base_year=base_year))
@@ -344,8 +335,6 @@ def test_a_posted_base_names_the_denominator_its_name_matches(base, index) -> No
 def test_a_measure_posted_with_no_quantity_names_the_base_after_a_ratio_cue(
     variable, base, index
 ) -> None:
-    """With no quantity posted, a declared measure after "to" or a share word and "of"
-    is the base, matched to the listed denominators; any other text names none."""
     output = measure_text_base(variable, _DENOMINATORS)
     assert output == QuantityOutput(base_words=base, denominator_index=index)
 
@@ -359,8 +348,6 @@ def test_a_measure_posted_with_no_quantity_names_the_base_after_a_ratio_cue(
     ids=["none-posted", "form-alone"],
 )
 def test_a_part_reads_the_quantity_it_posts_and_a_plain_amount_without_one(posted, answer) -> None:
-    """A posted form reads as stated, with no base, and a part posting no quantity reads as
-    a plain amount or count."""
     assert posted_quantity_answer(posted, _DENOMINATORS, variable="aid") == answer
 
 
@@ -427,10 +414,6 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
     ],
 )
 def test_a_ranked_party_qualifier_ranks_over_its_side(qualifier, entity, side) -> None:
-    """A rank cue beside a side's party nouns, in English or another language the parser
-    serves, reads as a rank over that side, which opens the side and leaves the bind's
-    unread phrases; beside a category slot's name ("sectors") it ranks over the category
-    (`operations.read_operations`). Any other qualifier stays a phrase the bind reads."""
     (read,) = interpret_parts(
         [ParsedPart(variable_text="ODA", entities=[entity], qualifiers=[qualifier])],
         pointer_prefixes=["/p"],
@@ -448,7 +431,6 @@ def test_a_ranked_party_qualifier_ranks_over_its_side(qualifier, entity, side) -
 
 
 def test_a_catalogue_reads_its_place_from_its_topics() -> None:
-    """A catalogue's topic parts are not resolved; their places scope the answer."""
     response = _resolve(
         ParsedInput(
             target_kind="catalogue",
@@ -474,9 +456,6 @@ _FERTILITY = [ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(
     ],
 )
 def test_analysis_routes_the_answer(kind, analysis, route, answer) -> None:
-    """A request needing analysis, a resolution at auto among them, declines as requiring
-    analysis and moves to Studio. A resolution at offer resolves its parts and offers
-    Studio beside them."""
     parts = _FERTILITY if kind == "resolution" else []
     entities = None if kind == "resolution" else [ParsedEntity(text="Kenya")]
     response = _resolve(
@@ -517,7 +496,6 @@ def test_an_excluded_place_is_left_out_of_the_answer_and_reported() -> None:
 
 
 def test_posted_dates_read_as_the_same_time_text() -> None:
-    """A part posting `dates` asks the fan-out for the window its time text asks for."""
     by_text, by_dates = (
         interpret_parts([part], pointer_prefixes=["/p"]).parts[0]
         for part in (

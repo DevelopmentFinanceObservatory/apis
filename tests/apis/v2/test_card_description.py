@@ -1,6 +1,3 @@
-"""What a card of `/v2` states of its version beside the version's record: the unit of its rows, the
-warnings of the version, and what nobody counted."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -55,8 +52,6 @@ def _card(
     made=(),
     zeros=None,
 ):
-    """The description of a card of one series in `unit`, which its rows call `units`. `steps` make
-    it a card of a calculation, and `made` are those of a dataset."""
     record = (
         computed_record([retrieve("s0", ODA), *steps], list(caveats), [ODA])
         if steps
@@ -151,7 +146,6 @@ def test_a_quotient_has_the_unit_of_its_rows_on_the_card_and_on_its_last_step(wo
 
     unit = made["about"]["unit"]
     assert tuple(side["label"] for side in unit.values()) == said
-    # A client shows one unit on both sides as a ratio.
     assert (unit["numerator"] == unit["denominator"]) == words.ratio
     [step] = [step["unit"] for step in made["steps"] if step["op"] == "quotient"]
     assert (step == unit) != unknown
@@ -201,11 +195,9 @@ _USD_PER_PPP = UnitWords(f"{_USD} per {_PPP}", sides=(_USD, _PPP))
     ids=["join", "over-a-join", "one-input", "sum", "quotient", "one-step-two-names", "convert"],
 )
 def test_the_steps_that_the_figures_came_through_name_the_unit_of_the_card(steps, words, said):
-    """Aid in US dollars and GDP in purchasing-power ones have one ref. A step of the one never has
-    the words of the other."""
+    """Aid in US dollars and GDP in purchasing-power dollars share one ref."""
     made = _card(*steps, unit=steps[-1].unit, units=[words])["steps"]
 
-    # The steps of the version follow the dataset that they read, `s1`.
     served = dict(zip([step.id for step in steps], made[1:], strict=False))
     found = {at: step["unit"].get("label") for at, step in served.items()}
     plain = {step.id: None if step.unit is _OVER else "US dollars" for step in steps}
@@ -240,7 +232,6 @@ def test_what_nobody_counted_is_named_as_unknown():
     ],
 )
 def test_a_caveat_says_whether_it_concerns_the_figures(kind, severity):
-    """Composed at the read, whatever the version stores."""
     opening = [{"kind": kind, "text": "Mine."}] if kind in WARNINGS_AS_CAVEATS else []
     caveats = [] if opening else [CaveatFact(kind=kind, periods=["2015"])]
 
@@ -320,7 +311,6 @@ def _converted(*reasons):
 def test_a_caveat_that_a_warning_states_too_is_stated_once_by_the_warning(
     caveat, code, made, trace
 ):
-    """Whatever other warnings the version has, a caveat has the one of its own cause."""
     served = _card(
         caveats=[caveat, caveat, _BREAK], warnings=list(map(_warning, _ALL)), trace=trace, made=made
     )
@@ -358,7 +348,6 @@ def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names(
     ids=["left-out", "in-a-total", "at-an-end-of-a-change"],
 )
 def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(zeros, silent):
-    """A share of a total has a value where one side has no figure. A sum of two series has not."""
     sides = {"numerator": "s1", "denominator": "gni"}
     steps = _card(
         retrieve("gni", GNI),
@@ -375,7 +364,6 @@ def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(zeros, silen
 
 
 def test_a_card_names_a_member_that_its_version_stored_no_name_for():
-    """An earlier build stored the names of the graph alone."""
     listed = [party for party in get_index().parties.values() if party.label][:3]
     members = [*(party.dcid for party in listed), "a caller's"]
     out = [{"column": "provider", "values": members}]

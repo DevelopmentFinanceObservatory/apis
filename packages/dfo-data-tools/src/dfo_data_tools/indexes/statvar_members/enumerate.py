@@ -1,12 +1,7 @@
-"""Enumerate `StatVar` members, confirm graph reads, and reduce to the minimal antichain.
+"""Enumerate `StatVar` members, confirm graph reads and reduce to the minimal antichain.
 
-Server-side filters cover concrete five-tuple values and `value` slots. Other
-bindings need client checks. Re-probes reconcile dropped batch arcs before a
-rejection or antichain winner is trusted. `typeOf` is checked on trusted winners.
-
-`elect_role_class` is the reduction every member resolver shares: role coverage against
-the bound role keys, then the antichain over constraint properties and over declared roles.
-The graph walk here and `dfo_data_tools.indexes.code_index.views.members` both call it.
+A batch read can drop an arc, so no rejection or antichain winner is trusted before a re-read.
+`elect_role_class` is shared with `code_index.views.members`.
 """
 
 from __future__ import annotations
@@ -80,53 +75,21 @@ from dfo_data_tools.indexes.statvar_members.types import (
 )
 
 REPROBE_BUDGET = 256
-"""Each reconciliation pass probes at most 256 suspects in one batch, then reads alone, 8 at a
-time (`_SINGLE_READ_CONCURRENCY`), each the batch left uncertain. Unprobed excess is reported
-as inconsistent and rests on a batch read, so a walk that leaves it undismissed leaves it to a
-later walk (`_rereadable`)."""
+"""The most suspects one reconciliation pass probes. Unprobed excess is reported as inconsistent."""
 
 TWIN_PROBE_BUDGET = 64
-"""Under a confirmed root, `_read_root_twins` reads alone at most 64 possible root twins that
-no trusted read has settled: 64 arc reads beyond the reconciliation passes. A twin that a
-single-dcid read, a complete read, or a batch read with no probe budget already settled costs
-none, so a family of stubs the graph never defined, which every such batch reads as no node,
-settles with no read here. Under an unresolved-denominator ask, a twin naming a denominator
-target `_ProvisionalDenominatorReader` has not seen adds one batched `typeOf` read, and each
-target that reads empty in a batch of several adds one single-target re-read. The pass
-therefore costs at most 64 arc reads, 64 `typeOf` reads, and one re-read per target that
-reads empty in a batch: the arc reads run 8 at a time (`_SINGLE_READ_CONCURRENCY`), about
-1.5 s at the dev graph's 0.19 s median single-dcid read (`_ROLE_PROBE_BUDGET`).
-Live families share one target (`PerCapita`), which the root's read has seen, so they add
-none. Twins past the budget stay in `undismissed_candidates` on their batch reads, for a
-later walk to read (`_rereadable`).
-Root-shaped suspects take the
-reconciliation budgets first, so few reach this pass: dev walks of GDP per capita in Guatemala,
-internet users in India, CO2 emissions in China, households in Kenya, and the
-4,000-candidate `Count_Person` family left none beyond the stubs
-`MemberGroup.stub_candidates` describes."""
+"""The most possible root twins read alone under a confirmed root. Twins past it stay undismissed.
+"""
 
 ROLE_PROBE_BUDGET = 128
-"""`_settle_role_absence` reads alone at most 128 members, 8 at a time
-(`_SINGLE_READ_CONCURRENCY`): those whose place in the role-class election rests on an
-`observationProperties` arc that two batch reads left empty. A single-dcid read of the dev
-graph takes a median 0.19 s and a p90 0.22 s, so a spent budget adds about 3 s. A member that
-read alone earlier in the walk costs nothing. Members past the budget stay in
-`undismissed_candidates` on their batch reads, for a later walk to read (`_rereadable`).
-`_read_conflict_roles` reads alone, under a budget of its own of the same size, each
-root-keyed conflicted candidate whose roles a batch read left empty, and a conflict past it
-joins `undismissed_candidates` the same way. The two role budgets together send at most 256
-reads alone, about 6 s, beside the 25 to 30 s a 4,000-candidate walk takes
-(`CANDIDATE_CAP`), inside Search's 45 s. The walk's log line counts the conflicts that
-needed such a read (`MemberGroup.conflict_role_reads`)."""
+"""The most members, and separately the most conflicts, read alone to settle roles. Bounded to fit
+Search's deadline.
+"""
 
 CONFLICT_PROBE_BUDGET = 128
-"""Before a walk refuses on a conflicted candidate (`MultiValuedConstraint`),
-`_Confirmer.settle` reads alone at most 128 blocking conflicts no trusted read has shown, 8
-at a time (`_SINGLE_READ_CONCURRENCY`), about 3 s when spent. A conflict read alone earlier
-in the walk, or one the reader holds complete, costs nothing. One past the budget stays in
-`undismissed_candidates` on its batch reads, for a later walk to read (`_rereadable`), so a
-refusal rests on a trusted read. With the two role budgets (`_ROLE_PROBE_BUDGET`), a walk's
-passes over roles and conflicts send at most 384 reads alone, about 9 s."""
+"""The most blocking conflicts read alone before a walk refuses, so a refusal rests on a trusted
+read.
+"""
 
 
 def enumerate_members(
@@ -146,43 +109,14 @@ def enumerate_members(
 ) -> MemberGroup:
     """Enumerate matching statistical variables and reduce them to the minimal-constraint antichain.
 
-    `role_keys` has the role keys the ask binds entities under (`observationAbout`,
-    `origin`, `destination`, or a declared role name), and `open_role_keys` the flow axes
-    it asks every member of. `elect_role_class` keeps the members whose declared roles
-    cover the bound keys and the open ones that join them (`electing_role_keys`) and
-    reduces over constraint properties, then over declared roles, so a member lacking a
-    role its sibling includes is the aggregate over that role.
+    `role_keys` are those the ask binds entities under, `open_role_keys` the flow axes it asks every
+    member of. Constraints absent from `readings` default to `aggregate`. With `subject_ceiling`, a
+    first page truncated without proof is replaced by the whole filtered set. `deadline` is an
+    absolute `time.monotonic()` value.
 
-    `extra_candidates` joins the reverse-query results before confirmation and
-    follows the same membership, reduction, and trusted re-read checks. It skips
-    filter reconciliation, which applies only to arcs established by the reverse query.
-    A confirmed root extra can establish completeness on a truncated page.
-
-    `readings` defines how absent constraints affect domination. Unspecified
-    properties default to `aggregate`. Callers with `not_declared` properties
-    must supply their registry-backed mapping. `member_cap` limits the reduced
-    result and defaults to 700. `MemberEnumerator` passes its `member_cap`.
-
-    `candidate_cap` bounds the first page, `CANDIDATE_CAP` by default. `subject_ceiling`,
-    when set, settles a first page that truncates without proof by
-    reading the whole filtered reverse set, up to that many subjects, and confirming
-    it (`MemberGroup.full_read`). A complete read settles by construction. A set past
-    the ceiling returns a truncated, unproven group with `candidate_cap` the ceiling.
-
-    `deadline`, an absolute `time.monotonic()` instant, bounds every graph read: a read
-    started past it, or failing once it has passed, raises `MemberReadDeadline`.
-    `full_read_deadline` replaces it once the walk enters the full read, and defaults
-    to `deadline`.
-
-    Raises `MemberQueryUnanchored` when `measured_property` is absent,
-    `MemberEnumerationTooLarge` above the reduced member cap, unless no root is confirmed and
-    a later read may confirm one (`MemberGroup.undismissed_candidates`),
-    `MemberRoleDisagreement` for survivor roles the election cannot order,
-    `MultiValuedConstraint` for a matching slot with multiple values on a candidate that may
-    change `members`, once the group is proven complete and no later read can change the
-    block (`MemberGroup.multi_valued_candidates`), or
-    `NotAStatisticalVariable` when a trusted re-read rejects a winner's type.
-    Returns an empty group when all candidates fail the bindings.
+    Raises:
+        MemberReadDeadline, MemberQueryUnanchored, MemberEnumerationTooLarge, MemberRoleDisagreement,
+        MultiValuedConstraint, NotAStatisticalVariable.
     """
     return enumerate_resolved(
         five_tuple,
@@ -210,16 +144,11 @@ def group_of_arcs(
     role_keys: Collection[str] = (),
     open_role_keys: Collection[str] = (),
 ) -> MemberGroup:
-    """Return the group `enumerate_members` resolves when the graph has exactly
-    `arcs_by_dcid`, each `StatVar`'s out-arcs as a forward read returns them, with no graph
-    read.
+    """The group `enumerate_members` would resolve from `arcs_by_dcid`, with no graph read.
 
-    Each `StatVar` passes the walk's admission (`confirm_member`), and the admitted ones go
-    through the walk's election, member cap and role-agreement check, raising what the walk
-    raises. The arcs are trusted as read, so the group is complete and untruncated. The
-    caller vouches that `arcs_by_dcid` has every `StatVar` of `five_tuple` the walk could
-    admit, as the code index export proves for the five-tuples of its listed rows
-    (`dfo_data_tools.indexes.code_index.views.members.listed_group`)."""
+    The arcs are trusted, so the caller vouches that they cover every `StatVar` the walk could
+    admit.
+    """
     role_keys = frozenset(role_keys)
     open_role_keys = frozenset(open_role_keys)
     confirmer = Confirmer(five_tuple=five_tuple, slots=slots, complete_reads=True)
@@ -267,32 +196,21 @@ def group_of_arcs(
 
 @dataclass
 class Confirmer:
-    """Confirm the candidates of one walk (`confirm_member`), recording each candidate a
-    read finds conflicted (`Confirmation.conflict`) with the union, over its conflicted
-    reads, of the constraint keys and observation properties they name. A batch read drops
-    an arc whole and never adds a value, so the union has what the fullest read names, and
-    a read that dropped some keys cannot make a candidate look root-keyed. `complete_reads`
-    says every read has each candidate's arcs whole (`group_of_arcs`), so an empty
-    `observationProperties` arc shows the candidate declares the subject alone.
-
-    A conflict a batch read alone showed rests on arcs that read may have dropped, so before
-    a conflict refuses the walk, `read_alone` settles it from a trusted read: the reader's
-    complete read (`arcs_complete`), or a read of it alone through `reads`."""
+    """Confirms one walk's candidates and records conflicts, uniting the keys each conflicted read
+    names, since a batch read drops an arc whole. `complete_reads` says every read has each
+    candidate's arcs whole.
+    """
 
     five_tuple: FiveTuple
     slots: Mapping[str, SlotBinding]
     complete_reads: bool = False
     reads: SingleReads | None = None
-    """The walk's reads alone. Without it the confirmer sends none, and a conflict no
-    trusted read showed is left past the budget."""
+    """Without it no reads alone are sent."""
     arcs_complete: Callable[[str], bool] = arcs_unproven
     conflicts: dict[str, Conflict] = field(default_factory=dict)
     role_reads: int = 0
-    """The root-keyed conflicts `_read_conflict_roles` needed to read alone
-    (`MemberGroup.conflict_role_reads`)."""
     refusal_budget: int = field(default_factory=lambda: CONFLICT_PROBE_BUDGET)
-    """The reads alone `settle` may still send to settle a conflict that would refuse the
-    walk (`_CONFLICT_PROBE_BUDGET`)."""
+    """What `settle` may still spend on reads alone."""
 
     def confirm(
         self, dcid: str, arcs: Mapping[str, tuple[str, ...]], *, trust_type_of: bool = False
@@ -307,8 +225,7 @@ class Confirmer:
                 recorded = self.conflicts[dcid] = Conflict(confirmation.conflict, keys)
             else:
                 recorded.keys |= keys
-                # A read that shows a firm conflict settles one that rested on a value the
-                # graph could not resolve.
+                # A firm conflict settles one that rested on an unresolved value.
                 if (
                     recorded.error.rests_on_unresolved_value
                     and not confirmation.conflict.rests_on_unresolved_value
@@ -318,27 +235,19 @@ class Confirmer:
         return confirmation
 
     def root_keyed(self) -> list[str]:
-        """The recorded conflicts whose constraint keys all sit in the `value`-bound slot
-        keys, so each may be the root or a same-keyset twin of it (`possible_root_twins`)."""
         bound_keys = value_bound_keys(self.slots)
         return [dcid for dcid, conflict in self.conflicts.items() if conflict.keys <= bound_keys]
 
     def trusted(self, dcid: str) -> bool:
-        """Whether a trusted read showed the conflict of `dcid` (`Conflict.trusted`)."""
         return self.complete_reads or self.conflicts[dcid].trusted or self.arcs_complete(dcid)
 
     def read_alone(self, dcids: Sequence[str], *, budget: int) -> int:
-        """Settle each conflict of `dcids` from a trusted read, and return how many needed a
-        read alone, those past `budget` included.
+        """Settle conflicts from trusted reads, reading up to `budget` alone, and return how many
+        needed one.
 
-        A conflict with a complete read is settled from that read. One read alone
-        earlier in the walk is settled from that read, and up to `budget` others are read
-        alone now, 8 at a time (`read_alone`). The read confirms the candidate again with
-        its `typeOf` trusted, as `read_root_twins` does: one whose read shows a `typeOf`
-        without `StatisticalVariable`, or no conflict and no member, is no conflict and drops
-        out. One whose read does not find any node, or a member, contradicts the read that showed the
-        conflict and is marked `contradicted`. One past the budget rests on its batch reads:
-        it is marked `unread` and noted in `SingleReads.budget_left`."""
+        A conflict the read does not reproduce drops out or is marked `contradicted`; one past the
+        budget is `unread`.
+        """
         reads = self.reads
         pending: list[str] = []
         for dcid in dcids:
@@ -389,32 +298,11 @@ class Confirmer:
         open_role_keys: frozenset[str] = frozenset(),
         root_rereadable: bool = False,
     ) -> Settlement:
-        """Classify the recorded conflicts once, after the final election, in `order` (the
-        walk's candidate order).
+        """Classify the recorded conflicts once, after the final election.
 
-        Every conflict blocks when no root is confirmed. Under a confirmed root, a root-keyed
-        conflict (`root_keyed`) blocks unless a trusted read showed its roles and the
-        election over `confirmed` under `bound_role_keys` and `open_role_keys` is the same
-        with it as without it, read as a member with the bound values
-        (`Conflict.moves_election`). One whose roles place no key the election reads so
-        drops out.
-
-        When the group is `proven_complete`, raise `MultiValuedConstraint` for the first
-        blocking conflict a later read cannot change, a settled refusal. A refusal rests on
-        a trusted read, so first each blocking conflict no trusted read showed is settled by
-        one (`read_alone`, under `refusal_budget`), and the conflicts are classified again.
-        Some cases leave a later read room, and none of them raises: without a confirmed
-        root, `root_rereadable` says a later read may confirm one, and the group's
-        undismissed candidates already have it, and a blocking conflict whose read alone
-        contradicted the read that showed it, or that a budget left unread
-        (`Conflict.left_undismissed`), joins the undismissed candidates. A truncated
-        unproven group stands as it is, and the full read meets the conflict again.
-
-        Under a confirmed root, return the other conflicts, which the root dominates: those
-        whose declared roles the elected role class covers (`role_class_covers` against the
-        final election's `role_keys`) as `multi_valued`, and those resting on an unresolved
-        value whose roles the class covers or no read showed as `unresolved`. Under either,
-        return the blocking conflicts `Conflict.left_undismissed` names as `undismissed`."""
+        Raises `MultiValuedConstraint` only when the group is proven complete, on a blocking
+        conflict a trusted read showed and no later read can change.
+        """
         position = {dcid: index for index, dcid in enumerate(order)}
         election = Election(
             confirmed=confirmed,
@@ -442,8 +330,7 @@ class Confirmer:
             return [dcid for dcid in blocking() if not self.conflicts[dcid].left_undismissed]
 
         if proven_complete and (root_confirmed or not root_rereadable):
-            # Each pass settles every conflict it reads or leaves it past the budget, so
-            # the loop ends.
+            # Each pass settles or budgets out every conflict it takes, so the loop ends.
             while untrusted := [dcid for dcid in firm() if not self.trusted(dcid)]:
                 needed = self.read_alone(untrusted, budget=self.refusal_budget)
                 self.refusal_budget = max(0, self.refusal_budget - needed)
@@ -475,13 +362,9 @@ class Confirmer:
 
 
 def _read_conflict_roles(confirmer: Confirmer) -> None:
-    """Show the roles of each root-keyed conflict (`Confirmer.root_keyed`) no trusted read
-    has shown, so `Confirmer.settle` can tell whether the election would read it. A batch
-    read can drop the `observationProperties` arc, which leaves the roles unknown. Each is
-    settled from a trusted read (`Confirmer.read_alone`) under `ROLE_PROBE_BUDGET`, and the
-    walk goes on past one the budget leaves unread to settle later ones from a read it
-    already has. Records in `Confirmer.role_reads` how many needed a read alone, those
-    past the budget included."""
+    """A batch read can drop `observationProperties`, so read conflicted roots' roles from a trusted
+    read before `settle` needs them.
+    """
     unknown = [dcid for dcid in confirmer.root_keyed() if not confirmer.conflicts[dcid].roles_known]
     confirmer.role_reads += confirmer.read_alone(unknown, budget=ROLE_PROBE_BUDGET)
 
@@ -501,15 +384,9 @@ def enumerate_resolved(
     open_role_keys: Collection[str] = (),
     candidate_cap: int = CANDIDATE_CAP,
 ) -> MemberGroup:
-    """Run `_confirm_group` on the reverse-query page plus caller-supplied candidates,
-    then, under `subject_ceiling`, on the whole filtered set when that page truncates
-    without proof (`_read_whole_set`). Truncation passes through to `MemberGroup`. An
-    empty truncated result leaves matching members beyond the page unaccounted for. An
-    unresolved-denominator ask reads through `ProvisionalDenominatorReader`, above the
-    `DeadlineReader` that bounds every read by the window's deadline: `deadline` for
-    the first page, then `full_read_deadline`, which defaults to `deadline`. A candidate
-    `graph` reads in full (`CompleteArcReads`) and rejects for an absent arc is a non-member
-    without a re-read."""
+    """`_confirm_group` over the first page, then, under `subject_ceiling`, over the whole set when
+    that page truncates without proof.
+    """
     if full_read_deadline is None:
         full_read_deadline = deadline
     arcs_complete = graph.arcs_complete if isinstance(graph, CompleteArcReads) else arcs_unproven
@@ -582,22 +459,15 @@ def _read_whole_set(
     candidate_cap: int,
     arcs_complete: Callable[[str], bool],
 ) -> MemberGroup:
-    """Settle a truncated first page, read at `candidate_cap`. Confirm it when it may have a root that proves it
-    complete, and otherwise read the whole filtered set up to `subject_ceiling` and
-    confirm that.
+    """Settle a truncated first page, going to the full read unless a root may prove it complete.
 
-    The first page's batch read serves both confirmations, so the full read reads only
-    the arcs of subjects past the page. A page settles only under a confirmed root, a
-    member whose constraint keys are exactly the `value`-bound slot keys. A read can only
-    drop an arc, so a candidate whose read names a constraint outside those
-    keys is no root, and a page with only such candidates goes straight to the full
-    read, as does a binding no root can prove complete (`root_can_prove_complete`). The
-    full read runs under `full_read_deadline`."""
+    A read can only drop an arc, so a candidate naming a constraint outside the `value`-bound keys
+    is no root.
+    """
     properties = candidate_properties(slots)
     page_arcs = graph.node_arcs_many(page, properties=properties)
     if extra_candidates or page_may_hold_root(page_arcs, slots=slots, readings=readings):
-        # A root past the page can dominate the members listed on the page, so a cap or role
-        # refusal of the page alone defers to the full read.
+        # A root past the page can dominate its members, so a refusal of the page alone defers.
         with suppress(MemberEnumerationTooLarge, MemberRoleDisagreement):
             group = _confirm_group(
                 five_tuple,
@@ -665,41 +535,11 @@ def _confirm_group(
     open_role_keys: frozenset[str] = frozenset(),
     arcs_complete: Callable[[str], bool],
 ) -> MemberGroup:
-    """Confirm walked and caller-supplied candidates, reduce survivors, and enforce
-    `member_cap` on the antichain result. The reverse-query page is capped at
-    `candidate_cap`. Supplied candidates use a separate probe budget. A walked
-    candidate in `prior_arcs` uses that batch read.
-    `truncated` and `candidate_cap` pass through unchanged. Completeness is computed
-    from the final antichain. Drop candidates with a present, non-`StatVar` `typeOf`.
-    Missing `typeOf` is inconclusive, so winners receive a trusted re-read.
-    A candidate rejected for an absent arc is re-read (`_reconcile_absence_rejected`)
-    unless `arcs_complete` says its read has every arc, which makes it a non-member.
-    Under a confirmed root, a possible root twin whose trusted read has no definition
-    arc, and which no read showed one, is settled out (`MemberGroup.stub_candidates`).
-    Every read confirms through one `Confirmer`, which records each candidate whose
-    constraint arc includes two or more values. Such a candidate joins no member list,
-    absence suspect or re-read, and `Confirmer.settle` classifies the recorded ones after
-    the final election (`MemberGroup.multi_valued_candidates`).
+    """Confirm candidates, reduce survivors and enforce `member_cap` on the antichain.
 
-    Extras are deduplicated and receive the same membership and reduction checks,
-    and skip filter reconciliation, which applies only to candidates the reverse
-    query established. Their forward reads use a separate probe budget. Ordinary
-    non-matches follow the membership checks.
-
-    The reduction is `elect_role_class` under `role_keys` and `open_role_keys`. Each
-    election, from the trusted re-read to the final one after the root twins join,
-    resolves its keys with `electing_role_keys` over the members it elects from, so an
-    open role's twin found late displaces the total and one settled out leaves it standing.
-    A truncated page is proven complete only when the final election read every open key,
-    so a page whose members serve no asked open role goes to the full read, where a twin
-    past the page is found. The root that proves a page must also cover the bound keys
-    (`root_covers_bound_keys`), so that no member past the page changes which open keys
-    join.
-    A confirmed member that reads subject-only and fails a flow role key is re-read first
-    (`_reconcile_role_rejected`),
-    since a batch read can drop its `observationProperties` arc. After the trusted re-read
-    of the winners, `settle_role_absence` reads alone each member whose role class still
-    rests on that arc reading empty.
+    A missing `typeOf` or absent arc is inconclusive until a trusted re-read, unless
+    `arcs_complete`. Role keys are resolved per election, so a twin found late or settled out
+    changes which open keys join. Extras skip filter reconciliation.
     """
     deduped_extra = tuple(
         dcid for dcid in dict.fromkeys(extra_candidates) if dcid not in candidate_dcids
@@ -731,8 +571,7 @@ def _confirm_group(
     for dcid in all_dcids:
         arcs = arcs_by_dcid.get(dcid)
         if arcs is None:
-            # `_reconcile_filter_covered` re-probed empty reads. A remaining `None`
-            # is already recorded as inconsistent, so skip it as a member candidate.
+            # Already recorded as inconsistent by the re-probe.
             continue
         if _type_of_names_a_non_stat_var(arcs):
             continue
@@ -837,8 +676,7 @@ def _confirm_group(
     )
     unresolved += settlement.undismissed
     undismissed += settlement.undismissed
-    # A root a later read confirms would dominate the members, so their count refuses
-    # nothing yet.
+    # A root a later read confirms would dominate the members, so their count refuses nothing yet.
     if len(members) > member_cap and not root_rereadable:
         raise MemberEnumerationTooLarge(
             five_tuple=five_tuple, count=len(members), member_cap=member_cap
@@ -874,22 +712,12 @@ def read_root_twins(
     confirmer: Confirmer,
     graph: SingleReads,
 ) -> tuple[tuple[Member, ...], tuple[str, ...], tuple[str, ...]]:
-    """Settle each twin from a trusted read, reading alone at most `TWIN_PROBE_BUDGET` of
-    those that have none, 8 at a time (`read_alone`).
+    """Settle each possible root twin from a trusted read, up to `TWIN_PROBE_BUDGET` reads alone.
 
-    A read is trusted when it is a single-dcid read (`SingleReads.arcs`), a read with no
-    probe budget that did not find any node (`SingleReads.absent`), or a read that `arcs_complete` records
-    whole. A twin whose trusted read includes none of `_FIVE_TUPLE_PROPERTIES`, or does not find a
-    node, is settled as a stub (`MemberGroup.stub_candidates`), unless some read showed it a
-    definition arc (`SingleReads.defined`), when it stays unsettled. A twin with no trusted
-    read is read alone while the budget lasts, and stays unsettled on its batch read past it.
-
-    From a single-dcid read that includes a definition arc, a confirmed member joins the group
-    (a root twin survives beside the root, any other the root dominates), and a non-match is
-    dismissed. A twin in `walked` is the exception when its read lacks a filter-covered arc:
-    the reverse query proved that arc, so the read contradicts the index and settles nothing,
-    as in `_reconcile_filter_covered`. Returns the confirmed members, the twins still
-    unsettled, and the twins settled as stubs, each in `twins` order."""
+    A twin with no definition arc is a stub, unless an earlier read showed one. A walked twin whose
+    read lacks a filter-covered arc contradicts the index and settles nothing. Returns members,
+    unsettled and stubs.
+    """
     scalar_expected, slot_expected = filter_covered_expectations(
         confirmer.five_tuple, confirmer.slots
     )
@@ -932,14 +760,9 @@ def _reconcile_filter_covered(
     properties: Sequence[str],
     graph: SingleReads,
 ) -> tuple[Mapping[str, Mapping[str, tuple[str, ...]] | None], tuple[str, ...]]:
-    """Check that walked candidates' forward reads retain the facts established by
-    `reverse_query` filters. Batch reads can drop arcs, so probe up to `REPROBE_BUDGET`
-    contradictions in one batch and read each the batch leaves uncertain alone
-    (`read_alone`). Persistent mismatches are returned as inconsistent, distinct from
-    ordinary non-matches.
-
-    Reconcile only walked candidates. Caller-supplied extras lack reverse-filter
-    evidence and use ordinary membership checks."""
+    """Re-probes walked candidates whose forward reads lack what the reverse filters proved.
+    Persistent mismatches are inconsistent, not ordinary non-matches.
+    """
     scalar_expected, slot_expected = filter_covered_expectations(five_tuple, slots)
     suspects = root_shaped_first(
         [
@@ -983,11 +806,9 @@ def _reconcile_absence_rejected(
     properties: Sequence[str],
     graph: SingleReads,
 ) -> tuple[tuple[Member, ...], tuple[str, ...]]:
-    """Re-probe candidates rejected because a required arc was absent. Batch reads may
-    drop arcs. Probe up to `REPROBE_BUDGET` together, then read each still rejected for an
-    absent arc alone (`read_alone`). Trusted absence is an ordinary non-match. Unprobed
-    excess is inconsistent and noted in `SingleReads.budget_left`. Return recovered members
-    and inconsistent ids."""
+    """Re-probe candidates rejected for an absent arc, which a batch read may have dropped. Returns
+    recovered members and inconsistent ids.
+    """
     budgeted = suspects[:REPROBE_BUDGET]
     inconsistent = tuple(suspects[REPROBE_BUDGET:])
     graph.budget_left.update(inconsistent)
@@ -1023,18 +844,9 @@ def _reconcile_role_rejected(
     properties: Sequence[str],
     graph: MemberArcReader,
 ) -> list[Member]:
-    """Re-read confirmed members that role coverage would drop only because their
-    `observationProperties` arc read empty.
-
-    A batch read can drop the arc, and the member then reads subject-only and fails a
-    flow role key. A present role cannot be fabricated, so a member that reads
-    role-bearing is trusted. Suspects exist only when some member covers `role_keys`,
-    since otherwise coverage drops nothing. One batch read covers every suspect, whatever
-    their number: an empty arc is the ordinary state of a subject-only `StatVar`, so this read
-    recovers an arc the first batch dropped. A suspect whose arc reads empty a second time
-    stands as subject-only until `settle_role_absence` reads it alone, and one that
-    fails confirmation leaves the members. Return the members with each re-read one
-    replaced."""
+    """Re-read confirmed members that role coverage would drop only because `observationProperties`
+    read empty.
+    """
     members = list(consistent)
     if OBSERVATION_ABOUT in role_keys or not any(
         covers_role_keys(member.declared_roles, role_keys) for member in members
@@ -1066,28 +878,18 @@ def settle_role_absence(
     role_keys: frozenset[str],
     open_role_keys: frozenset[str],
 ) -> tuple[tuple[Member, ...], tuple[str, ...]]:
-    """Read alone each member whose role class rests on an empty `observationProperties` arc
-    (`role_absence_suspects`), settling one at a time and electing again after each.
+    """Read alone each member whose role class rests on an empty `observationProperties` arc,
+    electing again after each.
 
-    A batch read can drop the arc on every read, so a member that declares a role reads
-    subject-only, and the election places it in the wrong class. A member read alone
-    earlier in the walk is settled from that read. Others are read now: when the next
-    suspect has no read, the walk reads it alone together with the suspects after it that
-    have none, 8 at a time (`read_alone`), so a later election that still suspects one
-    settles it from that read. `ROLE_PROBE_BUDGET` is charged for each read a suspect then
-    uses, and reserves room for reads that are still suspects. A read a re-election clears
-    before any suspect uses it is not charged, and the pass sends at most 8 such reads past
-    the budget. One that reads no node, like a winner `reverify_antichain` sees vanish, is
-    unsettled, and so is every suspect with no read once the budget is spent, which rests on
-    its batch reads. An unsettled member leaves the members, so the caller reports it among
-    the candidates it could not dismiss. Returns the members with each read one replaced, and
-    the unsettled dcids."""
+    A batch read can drop that arc every time. Unsettled members are removed and returned so the
+    caller reports them as undismissed.
+    """
     by_dcid = {member.stat_var: member for member in confirmed}
     settled: set[str] = set()
     unsettled: list[str] = []
     budget = ROLE_PROBE_BUDGET
     sendable = ROLE_PROBE_BUDGET + SINGLE_READ_CONCURRENCY
-    # Read by this pass and not yet used by a suspect, so not yet charged.
+    # Not yet used by a suspect, so not yet charged.
     ahead: set[str] = set()
     while suspects := [
         dcid
@@ -1143,13 +945,9 @@ def role_absence_suspects(
     role_keys: frozenset[str],
     open_role_keys: frozenset[str],
 ) -> list[str]:
-    """Return the subject-only members whose place in the election would change if their
-    `observationProperties` arc had a role, fewest constraint keys first.
-
-    They are the suspects of the election under `role_keys` and `open_role_keys`
-    (`election_suspects`). When an open key joined, the suspects of the election under
-    `role_keys` alone are suspects too, since the members that election reads decide which
-    open keys join (`electing_role_keys`)."""
+    """Subject-only members whose election place would change if they had a role, fewest constraint
+    keys first.
+    """
     election = elect(members, readings=readings, role_keys=role_keys, open_role_keys=open_role_keys)
     suspects = election_suspects(members, election, readings=readings)
     if election.role_keys != role_keys:
@@ -1167,8 +965,6 @@ def _confirm_absence_suspect(
     *,
     confirmer: Confirmer,
 ) -> Confirmation:
-    """Confirm a re-probed absence suspect. `reverify_antichain` alone trusts `typeOf`.
-    This read may still be batched and drop the arc."""
     if arcs is None:
         return Confirmation(None, absence_rejected=True)
     return confirmer.confirm(dcid, arcs)
@@ -1184,20 +980,12 @@ def reverify_antichain(
     role_keys: frozenset[str] = frozenset(),
     open_role_keys: frozenset[str] = frozenset(),
 ) -> tuple[tuple[Member, ...], tuple[Member, ...], tuple[str, ...]]:
-    """Re-read antichain winners' constraints, roles, and `typeOf`, then recompute the
-    reduction when their data changes. Batch reads may drop these unfiltered arcs,
-    so suspicious winners get a single-dcid fallback, a round's fallbacks read together
-    (`read_alone`). `REPROBE_BUDGET` caps fallbacks, and excess winners are reported as
-    inconsistent and noted in `SingleReads.budget_left`. A winner whose re-read
-    includes a conflict (`Confirmation.conflict`) leaves the antichain without a fallback.
+    """Re-read the winners' constraints, roles and `typeOf`, reducing again when they change.
 
-    Re-reading only winners suffices: a dropped arc can create a wrongful winner,
-    which a trusted read removes or replaces. Each round settles at least one
-    dcid or leaves the antichain unchanged. A trusted missing `StatisticalVariable`
-    raises `NotAStatisticalVariable`.
-
-    Returns the antichain, every `consistent` member the re-reads kept, and the
-    inconsistent dcids."""
+    Only winners need it: a dropped arc can make a wrongful winner, which the re-read removes or
+    replaces.
+    Raises `NotAStatisticalVariable`.
+    """
     by_dcid = {member.stat_var: member for member in consistent}
     settled: set[str] = set()
     inconsistent: list[str] = []
@@ -1280,13 +1068,11 @@ def reverify_antichain(
 
 
 def _constraint_set_shrank(arcs: Mapping[str, tuple[str, ...]], member: Member) -> bool:
-    """Return whether the re-read omits a constraint already confirmed on `member`."""
     return not set(member.constraints) <= set(arcs.get("constraintProperties", ()))
 
 
 def _role_signature_changed(arcs: Mapping[str, tuple[str, ...]], member: Member) -> bool:
-    """Return whether re-derived roles disagree with `member`. A degenerate batch read
-    also counts as suspicious. A trusted single-dcid read raises on that condition."""
+    """A degenerate batch read also counts as suspicious."""
     try:
         roles = declared_roles(member.stat_var, arcs.get("observationProperties", ()))
     except DegenerateObservationProperties:
@@ -1295,14 +1081,10 @@ def _role_signature_changed(arcs: Mapping[str, tuple[str, ...]], member: Member)
 
 
 def _type_of_dropped(arcs: Mapping[str, tuple[str, ...]]) -> bool:
-    """Return whether `typeOf` omits `StatisticalVariable`. A batch result needs a
-    trusted single-dcid read before it can exclude a winner."""
     return STATISTICAL_VARIABLE not in arcs.get("typeOf", ())
 
 
 def _type_of_names_a_non_stat_var(arcs: Mapping[str, tuple[str, ...]]) -> bool:
-    """Return whether a present `typeOf` excludes `StatisticalVariable`. Missing
-    `typeOf` is inconclusive because a batch read may drop the arc. A present
-    value list is treated as complete by `node_arcs_many`."""
+    """A missing `typeOf` is inconclusive; a present list is complete."""
     type_of = arcs.get("typeOf", ())
     return bool(type_of) and STATISTICAL_VARIABLE not in type_of

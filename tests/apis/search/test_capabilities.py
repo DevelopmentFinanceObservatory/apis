@@ -1,5 +1,3 @@
-"""Tests that the capability version moves with the served schema and the enforced caps."""
-
 from __future__ import annotations
 
 import os
@@ -53,9 +51,7 @@ print("computed")
 
 
 def test_the_capability_token_reads_no_code_index():
-    """The token hashes the served schema, whose datasets come from the declarations, so
-    importing the config and computing the token read no code index. Parsing a code index
-    raises in the probe, and no release is bound for `get_index()` to read."""
+    """The probe raises if computing the token parses a code index."""
     result = subprocess.run(
         [sys.executable, "-c", _UNREADABLE_INDEX_PROBE],
         capture_output=True,
@@ -68,11 +64,7 @@ def test_the_capability_token_reads_no_code_index():
 
 
 class TestCapabilityVersionPerturbation:
-    """A cap change must actually rotate capability_version -- not just be
-    declared in CapabilityCaps. Proven by perturbing one of the parsed-door
-    cap constants and recomputing the version function directly, rather than
-    by auditing what the hash claims to cover.
-    """
+    """Perturbing a cap constant must rotate `capability_version`."""
 
     @pytest.mark.parametrize(
         ("edit", "moves"),
@@ -101,11 +93,8 @@ class TestCapabilityVersionPerturbation:
         assert perturbed != original
 
     def test_changing_each_new_cap_moves_the_capability_version(self, monkeypatch):
-        # Every one of the nine parsed-door caps must individually be wired
-        # into the hash -- not just the one spot-checked above. Fixed
-        # constants, patched directly on the config module (SearchSettings'
-        # own _capability_version_payload reads them as module globals, not
-        # instance fields).
+        # `_capability_version_payload` reads these as module globals, so they are patched on the
+        # config module.
         new_cap_names = [
             "SEARCH_MAX_PARTS",
             "SEARCH_MAX_CODE_PARTS",
@@ -125,10 +114,8 @@ class TestCapabilityVersionPerturbation:
             assert perturbed != baseline, f"{name} is not wired into the capability_version hash"
 
     def test_changing_each_role_scope_cap_moves_the_capability_version(self):
-        # The role-scope discovery caps must each be individually wired
-        # into the hash too, the same as the parsed-door caps above.
-        # region_max_members is a SearchSettings field, perturbed on a model_copy;
-        # the scope window's are ScopeWindowSettings fields, installed by the fixture.
+        # `region_max_members` is a `SearchSettings` field, the scope window's are
+        # `ScopeWindowSettings` fields.
         base = config.settings()
         baseline = base._compute_capability_version()
         perturbed_settings = base.model_copy(
@@ -154,12 +141,8 @@ class TestCapabilityVersionPerturbation:
         assert config.settings().capability_version != original
 
     def test_changing_the_unit_ref_source_marker_moves_the_capability_version(self, monkeypatch):
-        # The unit-ref answer is a graph read
-        # (dfo_apis.search.retrieval.units.unit_refs, EngineGraphClient.currency_units()) that
-        # cannot run at import time, so it cannot be hashed directly -- see
-        # config.py's own comment on SEARCH_UNIT_REF_SOURCE. These two fixed
-        # markers stand in for it and must each individually be wired into
-        # the hash, the same as the parsed-door/role-scope caps above.
+        # The unit-ref answer is a graph read that cannot be hashed at import time, so these markers
+        # stand in for it.
         original = config.settings()._compute_capability_version()
         monkeypatch.setattr(config, "SEARCH_UNIT_REF_SOURCE", "graph:currency_units_v2")
         perturbed = config.settings()._compute_capability_version()

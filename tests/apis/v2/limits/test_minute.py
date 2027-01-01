@@ -1,5 +1,3 @@
-"""The per-minute token buckets of `dfo_apis.v2.limits.minute`."""
-
 from __future__ import annotations
 
 import pytest
@@ -24,15 +22,12 @@ _SECOND = 10**9
 
 
 def _rate(caller: V2Caller, metered_class: str) -> int:
-    """The limit of each of the caller's buckets of a class whose buckets have one limit."""
     (limit,) = {limit for _, limit in caller_limits(caller, metered_class, "minute")}
     assert limit is not None
     return limit
 
 
 class _Clock:
-    """A monotonic clock in integer nanoseconds, moved by hand."""
-
     def __init__(self, origin: int = 1_000 * _SECOND) -> None:
         self.now = origin
 
@@ -128,7 +123,7 @@ def test_a_full_bucket_admits_exactly_its_rate_at_any_clock_origin(
 
     assert [window.remaining for window in windows] == list(range(limit - 1, -1, -1))
     _refused(buckets, caller, metered_class)
-    # A token is back a refill interval later, in whole nanoseconds, and not one before.
+    # The refill interval, in whole nanoseconds.
     back = -(-60 * _SECOND // limit)
     clock.now += back - 1
     _refused(buckets, caller, metered_class)

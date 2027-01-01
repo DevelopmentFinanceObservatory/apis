@@ -1,5 +1,3 @@
-"""Checks that stale-provenance rate rows cannot determine converted values."""
-
 from __future__ import annotations
 
 import pytest
@@ -49,7 +47,6 @@ def _load(csv_body: str) -> RateTable:
 
 
 def test_a_lone_stale_row_is_dropped_as_a_coverage_gap_not_an_admitted_value():
-    # A lone stale row must be filtered out as a coverage gap.
     csv = rate_csv(
         _rate_row(
             entity="country/FRA",
@@ -65,7 +62,6 @@ def test_a_lone_stale_row_is_dropped_as_a_coverage_gap_not_an_admitted_value():
 
 
 def test_a_stale_actual_never_outranks_a_current_projection():
-    # The current-provenance projection must outrank the stale actual value 999.
     csv = rate_csv(
         _rate_row(
             entity="country/FRA",

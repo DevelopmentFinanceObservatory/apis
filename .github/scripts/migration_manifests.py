@@ -1,32 +1,12 @@
 #!/usr/bin/env python3
-"""Write the migration manifests of a commit for both stores, with git alone.
+"""Write the migration manifests of a commit for both stores, reading its tree with git alone.
 
-deploy_compatibility.sh runs this for the commit whose image the check runs against: the
-serving image's commit on a forward deploy, the target on a rollback. It reads the commit's
-tree and blobs and runs none of its code, so it works for any commit the clone holds,
-whatever its layout.
-
-A store's migration directory is the `migrations` directory beside the one `migrate.py` at
-the commit that sets `_BOOKKEEPING_TABLE` to the store's bookkeeping table. The module and
-its migrations have moved between releases, so the directory is found at the commit rather
-than assumed.
-
-Each manifest is the shape `verify-compatible --other-manifest` reads:
-`{"bookkeeping_table": T, "migrations": {name: sha256}}`, one entry per `*.sql` blob
-directly under the directory, the digest taken over the blob's raw bytes, sorted by name.
-
-A module that honours store rows without a migration of its own, such as one that hides
-withdrawn data, states it in a line `HONOURS = "<protection>"`. When any module under `src` at
-the commit has such a line, both manifests also hold `"honours": [name, ...]`, sorted. The key
-is left out otherwise, so a check that predates it still reads the manifest.
+Migration directories have moved between releases, so each is found at the commit, beside the
+`migrate.py` that sets the store's `_BOOKKEEPING_TABLE`. `verify-compatible --other-manifest` reads
+the output. `honours` is left out when empty, so a check that predates it still reads the manifest.
 
 Usage: migration_manifests.py COMMIT OUT_DIR
        migration_manifests.py --honours COMMIT
-
-Writes OUT_DIR/datasets.json and OUT_DIR/presentation.json and prints one line per store
-naming its directory and file count. Exits 1 with `::error::` when the commit is unknown, a
-store has no such `migrate.py` or more than one, or its directory holds no migration.
-`--honours` prints the protections COMMIT states, one to a line.
 """
 
 from __future__ import annotations
@@ -52,7 +32,6 @@ def _git(*args: str) -> bytes:
 
 
 def _tree(commit: str) -> dict[str, str]:
-    """Every blob at `commit`, path to object id."""
     blobs: dict[str, str] = {}
     for entry in _git("ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0"):
         if not entry:
@@ -77,7 +56,6 @@ def _directory(blobs: dict[str, str], *, table: str, commit: str) -> str:
 
 
 def _honours(commit: str) -> list[str]:
-    """The protections the modules under `src` state at `commit`, sorted."""
     ran = subprocess.run(
         ["git", "grep", "-hE", _HONOURS, commit, "--", ":(top)src/*.py"], capture_output=True
     )
@@ -87,7 +65,6 @@ def _honours(commit: str) -> list[str]:
 
 
 def manifests(commit: str) -> dict[str, tuple[str, dict]]:
-    """Each store's directory and manifest at `commit`."""
     blobs = _tree(commit)
     honours = _honours(commit)
     found: dict[str, tuple[str, dict]] = {}

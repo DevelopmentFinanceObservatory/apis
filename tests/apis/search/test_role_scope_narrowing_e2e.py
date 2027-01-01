@@ -1,5 +1,3 @@
-"""Test role-index narrowing across units, sources, counts, and discovered scopes."""
-
 from __future__ import annotations
 
 import asyncio
@@ -74,7 +72,6 @@ def _facet(
 
 
 def _declaring_arcs() -> dict:
-    """Build a bilateral flow shape that discovers recipients when no place is named."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -84,7 +81,6 @@ def _declaring_arcs() -> dict:
 
 
 def _origin_only_declaring_arcs() -> dict:
-    """Build an origin-only shape that discovers providers when no place is named."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -106,10 +102,6 @@ def _coverage_seed_for(
     member_facet_ids: dict[str, str] | None = None,
     years: list[int] | None = None,
 ) -> tuple[list[CoverageRow], dict[str, RoleNames]]:
-    """Build one row per SV/member with the opposite axis unbound.
-
-    Years default to 2020; facet ids can vary by member.
-    """
     discover_axis = axis_for_role(role_name)
     assert discover_axis is not None, f"{role_name!r} has no flow axis"
     opposite = _UNBOUND_DONOR if discover_axis == "destination" else _UNBOUND_RECIPIENT
@@ -137,8 +129,6 @@ def _coverage_seed_for(
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -210,7 +200,7 @@ def _run(
 
 
 def test_unit_binding_narrows_which_sources_are_cited(monkeypatch, search_settings):
-    """USD keeps Kenya's tuple and drops Norway's; pair cap 1 selects bulk preview."""
+    """Pair cap 1 selects the bulk preview."""
     search_settings(obs_preview_max_pairs=1)
     rows: list[CoverageRow] = [
         (_SV_DCID, "fA", _UNBOUND_DONOR, _KEN, [2021]),
@@ -237,8 +227,6 @@ def test_unit_binding_narrows_which_sources_are_cited(monkeypatch, search_settin
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    # Conversion uses a separate materialise client with a fixed native-USD response.
-    # This test measures source narrowing.
     materialise_body = csv_header(["debtor"]) + csv_row(
         stat_var=_SV_DCID,
         role_dcids=[_KEN],
@@ -273,7 +261,6 @@ def test_unit_binding_narrows_which_sources_are_cited(monkeypatch, search_settin
     spec = result.specs[0]
     resolved_source_dcids = [r.ref for r in spec.resolved.trace.resolved_sources]
     assert sorted(resolved_source_dcids) == ["source/A"]
-    # The narrowed role index excludes source/B from citations.
     assert "source/B" not in resolved_source_dcids
     dims = {d.label: d.count for d in spec.resolved.coverage.dimensions}
     assert dims["sources"] == 1
@@ -286,9 +273,7 @@ def test_unit_binding_narrows_which_sources_are_cited(monkeypatch, search_settin
 
 
 def test_a_facet_without_provenance_is_read_by_its_facet_id_and_cites_nothing(monkeypatch):
-    """A facet without a provenance serves each pair: the preview, which does not require
-    provenance, reads the facet by its id, one request per pair. Coverage counts both
-    recipients and no source, and nothing is cited."""
+    """The preview does not require provenance, so it reads the facet by its id."""
     rows, role_names = _coverage_seed_for("debtor", [_KEN, _NOR], [_SV_DCID])
     observations = {
         _SV_DCID: {
@@ -332,7 +317,6 @@ def test_a_facet_without_provenance_is_read_by_its_facet_id_and_cites_nothing(mo
 
 
 def test_sources_and_recipients_are_independent_counts(monkeypatch):
-    """Three recipients sharing one provenance count as 3 recipients and 1 source."""
     rows, role_names = _coverage_seed_for("debtor", [_KEN, _NOR, _TZA], [_SV_DCID])
     sdmx = FakeSdmxClient(observations={}, availability={})
 
@@ -354,10 +338,6 @@ def test_sources_and_recipients_are_independent_counts(monkeypatch):
 
 
 def test_unit_binding_recounts_a_provider_axis_scope(monkeypatch, search_settings):
-    """A USD binding narrows an origin-only scope to FRA and source/A.
-
-    Provider and source counts both become 1; no destination axis exists.
-    """
     search_settings(obs_preview_max_pairs=1)
     rows, role_names = _coverage_seed_for(
         "creditor",
@@ -381,8 +361,6 @@ def test_unit_binding_recounts_a_provider_axis_scope(monkeypatch, search_setting
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    # Conversion uses a separate materialise client with a fixed native-USD response.
-    # This test measures provider and source narrowing.
     materialise_body = csv_header(["creditor"]) + csv_row(
         stat_var=_ORIGIN_ONLY_SV_DCID,
         role_dcids=[_FRA],
@@ -424,14 +402,11 @@ def test_unit_binding_recounts_a_provider_axis_scope(monkeypatch, search_setting
     assert [m.ref for m in spec.resolved.scope.members] == [_FRA]
 
 
-# Each candidate narrows its own discovered scope.
-
 _SV_CAND_A = "TESTFIXTURE/RoleScopeNarrowingE2E/CandFlowA"
 _SV_CAND_B = "TESTFIXTURE/RoleScopeNarrowingE2E/CandFlowB"
 
 
 def _declaring_arcs_alt_meas_prop() -> dict:
-    """Build a second bilateral shape with a distinct measuredProperty."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amountAlt"}]},
@@ -441,19 +416,13 @@ def _declaring_arcs_alt_meas_prop() -> dict:
 
 
 class _CandidatesBindLLM:
-    """Elect the first shape and flag the second as also plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
 
 
 def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monkeypatch):
-    """Two candidates discover KEN/USD/source-A and NOR/EUR/source-B.
-
-    A USD request narrows each candidate to Kenya.
-    Pair cap 1 triggers bulk preview and separate unit probes.
-    """
+    """Pair cap 1 triggers the bulk preview and separate unit probes."""
     _bilateral_facets = {
         (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [
             _facet(facet_id="fA", unit="CurrencyUSD", provenance_id="source/A", latest_date="2021")
@@ -504,10 +473,9 @@ def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monk
             for sv_dcid in (_SV_CAND_A, _SV_CAND_B)
         }
     )
-    # USD election validates the CurrencyUSD type. EUR has no matching declaration.
+    # USD election validates the `CurrencyUSD` type. EUR has no matching declaration.
     materialise_graph._arcs = {"CurrencyUSD": {"typeOf": ("CurrencyUnit",)}}
-    # The joint scope probe uses the KEN/USD body. Per-recipient reads retain each candidate facet.
-    # Every body carries both role columns, as the service returns them.
+    # The service returns both role columns in every body.
     _fetch_bodies = {
         (_SV_CAND_A, _KEN): csv_header(["creditor", "debtor"])
         + csv_row(

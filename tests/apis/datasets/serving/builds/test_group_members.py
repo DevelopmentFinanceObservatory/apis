@@ -1,5 +1,3 @@
-"""What a dataset of the members of a group lacks of the group's total."""
-
 from __future__ import annotations
 
 from dfo_apis.datasets.serving.builds.group_members import members_left_out

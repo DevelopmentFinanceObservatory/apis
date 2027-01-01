@@ -1,5 +1,3 @@
-"""Composite identity, coverage, and SDMX rows used in Dataset and Search tests."""
-
 from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.declarations import (
@@ -25,8 +23,7 @@ _GRANT_EQUIVALENT = "GrantEquivalent_FinancialFlow_Disbursement_DAC1AidType1010_
 
 
 def _headline_identity() -> dict:
-    """France's total ODA over 2014 to 2020 on the OECD headline: net flows to 2017, grant
-    equivalents from 2018."""
+    """Net flows to 2017, grant equivalents from 2018."""
     return {
         "identity_version": "spec1",
         "shape": {
@@ -48,8 +45,6 @@ def _headline_identity() -> dict:
 
 
 def _stacked_dac2a() -> _Populated:
-    """Total ODA over 2018 to 2021 and the imputed line over 2020 to 2022: the composite
-    keeps 2020 and 2021."""
     return {
         "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal": (
             _DAC2A_FACET,
@@ -61,7 +56,5 @@ def _stacked_dac2a() -> _Populated:
 
 
 def _spliced_headline() -> _Populated:
-    """Net flows and grant equivalents over 2012 to 2022: the composite keeps net flows over
-    2014 to 2017 and grant equivalents over 2018 to 2020."""
     years = tuple(range(2012, 2023))
     return {_NET: (_DAC1_FACET, 100, years), _GRANT_EQUIVALENT: (_DAC1_FACET, 90, years)}

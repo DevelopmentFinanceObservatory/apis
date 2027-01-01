@@ -1,5 +1,3 @@
-"""Test `deploy_decide.sh` against a throwaway Git repository and stub `gcloud`."""
-
 from __future__ import annotations
 
 import os
@@ -68,19 +66,14 @@ def repo(tmp_path: Path) -> Path:
 _SERVING = "dfo-dev-apis-00001-aaa"
 _STAGED = "dfo-dev-apis-00002-bbb"
 _JOBS = ("dfo-dev-origin-catalogue", "dfo-dev-graph-release", "dfo-dev-search-catalogue")
-# Revisions record their image by digest, and a finished deploy points each scheduled job at the
-# serving revision's digest.
+# Revisions record their image by digest.
 _SERVING_DIGEST = "host/repo/dfo-apis@sha256:aaa"
 _STAGED_DIGEST = "host/repo/dfo-apis@sha256:bbb"
 
-# Traffic following the latest revision, as a finished deploy leaves it.
 _FOLLOWING = [{"percent": 100, "latestRevision": True}]
 
 
 def _service(commit: str, *, traffic: list | None = None, ready: str = _STAGED) -> dict:
-    """A `gcloud run services describe --format=json` document, trimmed to the fields the
-    scripts read: the template's image, the traffic asked for and the traffic serving, and the
-    latest created (`_STAGED`) and latest ready revisions."""
     return {
         "spec": {
             "template": {"spec": {"containers": [{"image": _image_for(commit)}]}},
@@ -102,9 +95,6 @@ def _fake_gcloud(
     job_image: str | None = _STAGED_DIGEST,
     jobs: tuple[str, ...] = _JOBS,
 ) -> None:
-    """A PATH shim standing in for `gcloud run`, serving `service`, the two revisions' digests,
-    the scheduled jobs in `jobs` on `job_image`, or absent when it is None, and the other
-    scheduled jobs on the serving revision's digest."""
     images = dict.fromkeys(_JOBS, _STAGED_DIGEST) | dict.fromkeys(jobs, job_image)
     cloud_run_fake.install(
         bin_dir,
@@ -188,7 +178,6 @@ def test_build_input_alone_deploys(repo: Path, tmp_path: Path, path: str):
 
 
 def test_src_change_several_commits_back_still_deploys(repo: Path, tmp_path: Path):
-    """A source change two commits before a docs-only tip still triggers deployment."""
     live = _commit(repo, "init", {"src/app.py": "1\n", "README.md": "hello\n"})
     _commit(repo, "feat: change app", {"src/app.py": "2\n"})
     target = _commit(repo, "docs: tweak readme", {"README.md": "hello again\n"})
@@ -216,7 +205,7 @@ def test_unknown_live_tag_deploys_with_a_warning(repo: Path, tmp_path: Path):
 @pytest.mark.parametrize(
     ("traffic", "ready"),
     [
-        # A probe failed: the stage pinned traffic to the previous revision and tagged its own.
+        # A probe failed: traffic stayed pinned to the previous revision.
         (
             [
                 {"percent": 100, "revisionName": _SERVING},
@@ -224,7 +213,7 @@ def test_unknown_live_tag_deploys_with_a_warning(repo: Path, tmp_path: Path):
             ],
             _STAGED,
         ),
-        # A run stopped after the move, before traffic followed the latest revision again.
+        # Stopped after the move, before traffic followed the latest revision.
         (
             [
                 {"percent": 100, "revisionName": _STAGED},
@@ -232,7 +221,7 @@ def test_unknown_live_tag_deploys_with_a_warning(repo: Path, tmp_path: Path):
             ],
             _STAGED,
         ),
-        # A run stopped after traffic followed the latest revision, before the tag went.
+        # Stopped after traffic followed the latest revision, before the tag went.
         ([*_FOLLOWING, {"revisionName": _STAGED, "tag": "candidate"}], _STAGED),
         # Traffic moved by hand.
         ([{"percent": 100, "revisionName": _SERVING}], _STAGED),
@@ -274,7 +263,6 @@ def test_a_service_not_in_the_state_a_finished_deploy_leaves_deploys(
     ids=["no-image", "empty"],
 )
 def test_an_unreadable_service_exits_nonzero(repo: Path, tmp_path: Path, force, service):
-    """FORCE still requires a readable service."""
     target = _commit(repo, "init", {"src/app.py": "1\n"})
     bin_dir = tmp_path / "bin"
     _fake_gcloud(bin_dir, service=service)
@@ -299,7 +287,6 @@ def test_failed_describe_call_exits_nonzero(repo: Path, tmp_path: Path):
 
 
 def test_force_with_live_equal_to_target_still_deploys(repo: Path, tmp_path: Path):
-    """FORCE redeploys a commit already live, including to rerun migrations."""
     sha = _commit(repo, "init", {"src/app.py": "1\n"})
     bin_dir = tmp_path / "bin"
     _fake_gcloud(bin_dir, service=_service(sha))
@@ -315,7 +302,7 @@ def test_force_with_live_equal_to_target_still_deploys(repo: Path, tmp_path: Pat
     "job_image",
     [
         _SERVING_DIGEST,
-        # The tag a deploy before the digest pin set, which names no serving revision's digest.
+        # A tag set before digest pinning names no serving revision's digest.
         "host/repo/dfo-apis:abc",
     ],
     ids=["previous-image", "tag"],
@@ -349,7 +336,6 @@ def test_an_unreadable_job_exits_nonzero(repo: Path, tmp_path: Path, job: str):
 
 
 def test_watched_paths_match_the_workflows_declared_image_inputs():
-    """The watched path list must match the script."""
     script = _SCRIPT.read_text()
     for path in _WATCHED_PATHS:
         assert path in script

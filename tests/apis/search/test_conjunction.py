@@ -1,7 +1,4 @@
-"""End-to-end tests for multi-variable conjunctions, part ordering, and same-shape merges.
-Folded parts share a spec, and later parts carry `binding_folded`.
-Refused merges keep both specs.
-"""
+"""End-to-end tests for multi-variable conjunctions, part ordering and same-shape merges."""
 
 from __future__ import annotations
 
@@ -94,8 +91,6 @@ def _rr(
 
 
 def _combine(regions):
-    """Returns just the response -- combine_regions also returns the post-collapse
-    region list, which this file's tests don't need."""
     response, _effective = combine_regions(
         regions,
         identity_version="spec1",
@@ -112,13 +107,7 @@ _PERSON_SHAPE = _shape("Person", "count")
 _ECON_SHAPE = _shape("EconomicActivity", "amount", mq="Nominal")
 
 
-# ---------------------------------------------------------------------------
-# Single-variable regression (shared fixtures, N=1 path)
-# ---------------------------------------------------------------------------
-
-
 def test_single_variable_regression():
-    """N=1: one part, no binding_folded warning."""
     result = offline_resolve(
         make_request("total population India"),
         llm=ReadingLLM(target(measures=["total population"], entities=["India"])),
@@ -132,13 +121,7 @@ def test_single_variable_regression():
     assert part.variable_text == "total population"
 
 
-# ---------------------------------------------------------------------------
-# Cross-shape both-definite (shared fixtures)
-# ---------------------------------------------------------------------------
-
-
 def test_cross_shape_both_definite():
-    """Two definite cross-shape regions each become their own part, in query order."""
     result = offline_resolve(
         make_request("population and fertility rate in Brazil"),
         llm=ReadingLLM(target(measures=["population", "fertility rate"], entities=["Brazil"])),
@@ -161,15 +144,7 @@ def test_cross_shape_both_definite():
     assert population.spec.spec_id != fertility.spec.spec_id
 
 
-# ---------------------------------------------------------------------------
-# Same-shape collapse (combine_regions direct)
-# ---------------------------------------------------------------------------
-
-
 def test_same_shape_collapse():
-    """Two definite same-shape regions -> both parts share the merged spec;
-    the second carries binding_folded, and the merged slot is a BindingSet. A
-    phrase neither applies warns once."""
     spec_a = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv")
     spec_b = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv")
     dropped = qualifier_dropped_warning("tourism")
@@ -197,8 +172,6 @@ def test_same_shape_collapse():
 
 @pytest.mark.parametrize("separate_index", [0, 1])
 def test_a_separate_part_never_folds_and_the_others_fold_as_before(separate_index: int):
-    """Of three same-shape definite parts, the one marked separate keeps its own spec and
-    carries no binding_folded, in query order. The other two fold onto one set spec."""
     regions = [
         dataclasses.replace(
             _rr(
@@ -225,7 +198,6 @@ def test_a_separate_part_never_folds_and_the_others_fold_as_before(separate_inde
 
 
 def test_same_shape_collapse_remaps_spec_scoped_warning_to_merged_spec_id():
-    """A spec-scoped warning follows its region to the merged spec id."""
     spec_a = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv")
     spec_b = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv")
     probe_failed_warning = Warning(
@@ -242,15 +214,13 @@ def test_same_shape_collapse_remaps_spec_scoped_warning_to_merged_spec_id():
     )
     assert response.status == "definite"
     first, second = response.parts
-    # The merge produced a NEW spec_id -- neither original survives.
     assert first.spec.spec_id not in (spec_a.spec_id, spec_b.spec_id)
     assert first.spec.spec_id == second.spec.spec_id
 
     probe_warning = next(w for w in first.warnings if w.code == OBSERVATIONS_PROBE_FAILED)
     assert probe_warning.spec_id == first.spec.spec_id
 
-    # General invariant: every spec-scoped warning on a part names a spec_id
-    # actually present on that same part.
+    # Every spec-scoped warning on a part names a spec on that part.
     for part in response.parts:
         for w in part.warnings:
             if w.spec_id is not None:
@@ -258,7 +228,6 @@ def test_same_shape_collapse_remaps_spec_scoped_warning_to_merged_spec_id():
 
 
 def test_same_shape_multislot_refusal_keeps_each_members_own_spec():
-    """Same five-tuple, 2+ slots differ: both parts retain their own specs."""
     shape_two_slots = _shape("Person", "count")
     shape_two_slots = shape_two_slots.model_copy(
         update={
@@ -311,15 +280,7 @@ def test_same_shape_multislot_refusal_keeps_each_members_own_spec():
     assert BINDING_FOLDED not in {w.code for w in second.warnings}
 
 
-# ---------------------------------------------------------------------------
-# Every region visible as its own part, whatever its status
-# ---------------------------------------------------------------------------
-
-
 def test_definite_part_alongside_a_genuinely_ambiguous_part():
-    """A definite part and a genuinely ambiguous part (a distinct five-tuple
-    shape) each surface fully -- no warning stands in for the ambiguous
-    part's own payload."""
     spec_person = _spec(_PERSON_SHAPE, "any", sv_dcid="sv")
     spec_cand_a = _spec(_ECON_SHAPE, "any", sv_dcid="sv_cand_a")
     spec_cand_b = _spec(_ECON_SHAPE, "other", sv_dcid="sv_cand_b")
@@ -345,7 +306,6 @@ def test_definite_part_alongside_a_genuinely_ambiguous_part():
 
 
 def test_definite_part_alongside_a_no_data_part():
-    """A definite part and a no_data part each surface fully."""
     spec_person = _spec(_PERSON_SHAPE, "any", sv_dcid="sv")
     response = _combine(
         [
@@ -361,8 +321,6 @@ def test_definite_part_alongside_a_no_data_part():
 
 
 def test_parts_stay_in_query_order_regardless_of_status():
-    """A no_data part followed by a definite part keeps that order -- there is
-    no promotion of a later definite region ahead of an earlier no_data one."""
     spec_gdp = _spec(_ECON_SHAPE, "any", sv_dcid="sv")
     response = _combine(
         [
@@ -394,7 +352,6 @@ def test_candidates_part_alongside_a_no_data_part():
 
 
 def test_all_parts_no_data():
-    """All parts no_data -> the envelope's shared status is no_data too."""
     response = _combine(
         [
             _rr("left-handedness", "no_data", earliest_index=0),
@@ -406,9 +363,6 @@ def test_all_parts_no_data():
 
 
 def test_each_no_data_part_names_its_own_variable_text_regardless_of_list_order():
-    """Each no_data part's own sentence names ITS OWN variable text -- there is
-    no shared/primary sentence to promote regardless of which order the
-    regions are passed to combine_regions in."""
     response = _combine(
         [
             _rr(
@@ -425,7 +379,7 @@ def test_each_no_data_part_names_its_own_variable_text_regardless_of_list_order(
             ),
         ],
     )
-    # Parts are always sorted by earliest_index, regardless of input order.
+    # Parts are sorted by `earliest_index`, whatever the input order.
     first, second = response.parts
     assert first.variable_text == "carbon unicorn index"
     assert first.rendered_sentence == (
@@ -440,8 +394,6 @@ def test_each_no_data_part_names_its_own_variable_text_regardless_of_list_order(
 
 
 def test_each_no_data_part_names_its_own_unresolved_entity_names():
-    """Each no_data part's own sentence names ITS OWN unresolved_entity_names,
-    never another part's."""
     response = _combine(
         [
             _rr(
@@ -471,15 +423,10 @@ def test_each_no_data_part_names_its_own_unresolved_entity_names():
     )
 
 
-# ---------------------------------------------------------------------------
-# Clamp (per-test FakeLLM + FakeGraph via offline_resolve)
-# ---------------------------------------------------------------------------
-
 _CLAMP_QUERY = "a and b and c and d and e and f and g in Brazil"
 
 
 def test_clamp():
-    """7 variables → clamped to 6; VARIABLES_CLAMPED emitted on the envelope."""
     fake_llm = ReadingLLM(
         target(measures=["a", "b", "c", "d", "e", "f", "g"], entities=[{"text": "Brazil"}])
     )
@@ -498,7 +445,6 @@ def test_clamp():
     "variables", [["unsupported metric"], ["unsupported metric", "other metric"]]
 )
 def test_dropped_qualifiers_warn_once_on_direct_and_combined_paths(variables):
-    """N=1 and N>=2 warn once for a qualifier the first part's reading posts."""
     query = "unsupported metrics for top 10 countries by population"
     qualifier = "top 10 countries by population"
     measures = [{"measure": variables[0], "qualifiers": [qualifier]}, *variables[1:]]
@@ -521,18 +467,10 @@ def test_dropped_qualifiers_warn_once_on_direct_and_combined_paths(variables):
     assert warnings[0].message == f'The requested qualifier "{qualifier}" was not applied.'
 
 
-# ---------------------------------------------------------------------------
-# Duplicate dedupe (per-test FakeLLM + FakeGraph)
-# ---------------------------------------------------------------------------
-
 _DEDUP_QUERY = "population and population in India"
 
 
 class _DedupLLM:
-    """Reading from a small scripted dict; elects the sole candidate shape with
-    no constraint bindings for the universal choose+bind call (Count_Person carries
-    none)."""
-
     def __init__(self, reading: dict):
         self._fake = ReadingLLM(reading)
 
@@ -543,14 +481,11 @@ class _DedupLLM:
 
 
 def test_duplicate_dedupe():
-    """Duplicate variable names dedupe to one region before the fan-out even
-    runs, so this is the plain N=1 path: one part, no binding_folded warning."""
     fake_llm = _DedupLLM(target(measures=["population", "population"], entities=["India"]))
-    # N=1 after dedup: detect_query = the bare deduped variable ("population")
+    # After dedupe, `detect_query` is the bare variable.
     fake_graph = FakeGraph(
         detect={"population": {"svs": ["Count_Person"]}},
         resolve={"India": "country/IND"},
-        # obs uses shared file (Count_Person|country/IND exists)
     )
     result = offline_resolve(make_request(_DEDUP_QUERY), graph=fake_graph, llm=fake_llm)
     assert result.status == "definite"
@@ -559,18 +494,12 @@ def test_duplicate_dedupe():
     assert BINDING_FOLDED not in codes
 
 
-# ---------------------------------------------------------------------------
-# Infra error propagation — N≥2 path must not swallow EngineInfraError
-# ---------------------------------------------------------------------------
-
 _INFRA_QUERY = "population and GDP in Brazil"
 
 
 def test_infra_error_reraises_in_multi_variable():
-    """A GraphInfraError from one variable leg propagates instead of becoming no_data."""
     fake_llm = ReadingLLM(target(measures=["population", "GDP"], entities=[{"text": "Brazil"}]))
-    # raise_on_call=True makes every graph method raise GraphInfraError, simulating
-    # a transport/timeout failure on any leg of the concurrent resolve.
+    # Every graph method raises `GraphInfraError`, as a transport failure would.
     fake_graph = FakeGraph(raise_on_call=True)
     with pytest.raises(GraphInfraError):
         offline_resolve(make_request(_INFRA_QUERY), graph=fake_graph, llm=fake_llm)

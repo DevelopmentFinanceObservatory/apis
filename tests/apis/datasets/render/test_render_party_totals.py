@@ -1,6 +1,3 @@
-"""`render_and_store` with `options.without_party_totals`: the version a cut renders under,
-alone and under a groupby, and the rendering it is recorded as."""
-
 from __future__ import annotations
 
 import pytest
@@ -71,8 +68,6 @@ def _statvar(dcid: str, *, purpose: str) -> StatVarRow:
 
 
 _BOTH_SIDES: tuple[tuple[str, RoleAxis], ...] = (("p1", "origin"), ("p1", "destination"))
-"""A publication on both flow axes, so a fixture party reads its kind on either."""
-
 _PARTIES = {
     party.dcid: party
     for party in (
@@ -129,7 +124,6 @@ def _frame(recipients: tuple[str, ...], *, period: str = "2022") -> Frame:
 
 
 def _periods_frame(recipients: dict[str, tuple[str, ...]]) -> Frame:
-    """A frame holding each period's `recipients`, in period order."""
     return Frame.build(
         role_keys=("recipient",),
         rows=[
@@ -209,9 +203,6 @@ def test_a_cut_that_leaves_nothing_out_renders_under_the_frame_s_own_version():
 
 
 def test_a_cut_keeps_the_whole_totals_of_a_period_holding_only_totals():
-    """A period with members loses every total, and a totals-only period keeps its whole
-    total, which the trace names with each StatVar's series it stayed in and the period it
-    stayed there."""
     frame = _periods_frame(
         {
             "2021": (_KENYA, _DEVELOPING, _ALL_RECIPIENTS),
@@ -249,7 +240,6 @@ def test_a_cut_keeps_the_whole_totals_of_a_period_holding_only_totals():
 
 
 def test_a_cut_that_keeps_every_total_renders_under_the_frame_s_own_version():
-    """A totals-only period whose one total is whole keeps it, so the cut leaves nothing out."""
     frame = _periods_frame({"2021": (_KENYA,), "2022": (_ALL_RECIPIENTS,)})
 
     rendered, body = _render(frame, _CUT)
@@ -259,8 +249,6 @@ def test_a_cut_that_keeps_every_total_renders_under_the_frame_s_own_version():
 
 
 def test_a_groupby_with_a_cut_sums_the_kept_members_under_one_version():
-    """The collapse of the cut frame is the collapse of a frame that never held the totals,
-    and the one version it mints names the totals the cut left out."""
     cut_and_summed, body = _render(
         _WITH_TOTAL,
         MintOptions(format="csv", bundle=False, groupby=_SUMMED, without_party_totals=True),
@@ -284,9 +272,6 @@ def test_a_groupby_with_a_cut_sums_the_kept_members_under_one_version():
 
 
 def test_a_cut_frame_past_the_fold_ceiling_refuses_before_any_fold(monkeypatch):
-    """A groupby of a cut frame counts the rows the cut keeps before it folds, so a kept frame
-    past the ceiling refuses over_ceiling with its own count and no fold runs."""
-
     def unreached(*_args, **_kwargs):
         raise AssertionError("the fold ran")
 
@@ -305,9 +290,7 @@ def test_a_cut_frame_past_the_fold_ceiling_refuses_before_any_fold(monkeypatch):
 
 
 def test_a_rendering_records_the_option_only_when_it_is_set():
-    """A rendering without the option records no `without_party_totals` field, so its key is
-    that of the same options with no such field, and either reads back as the options it was
-    rendered under."""
+    """So its rendering key equals that of the same options with no such field."""
     plain = MintOptions(format="parquet", bundle=False)
     cut = MintOptions(format="parquet", bundle=False, without_party_totals=True)
 
@@ -338,8 +321,6 @@ def test_a_rendering_records_the_option_only_when_it_is_set():
 def test_party_totals_keys_the_rendering_its_without_party_totals_inverse_keys(
     spellings: list[dict], expected: dict
 ):
-    """Every key hashed from a rendering is that of the `without_party_totals` spelling, and
-    no rendering names `party_totals`."""
     base = {"format": "parquet", "bundle": False}
     reference = artifact_rendering(MintOptions.model_validate({**base, **expected}), site=SITE)
 

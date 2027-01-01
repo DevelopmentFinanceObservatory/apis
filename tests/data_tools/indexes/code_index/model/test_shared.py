@@ -1,5 +1,4 @@
-"""Test the `per_index` and `per_index_read` memos and the bound release's indexes, which
-`get_index` and `get_measure_index` serve. Tests run with no release bound unless they bind one."""
+"""`per_index` memos and the bound release's indexes. Tests bind no release unless they say."""
 
 from __future__ import annotations
 
@@ -66,7 +65,6 @@ def test_per_index_keeps_no_replaced_index_alive(build):
 
 @pytest.fixture
 def served(request: pytest.FixtureRequest) -> Release:
-    """The suite's session release, which carries its views (`tests.conftest`)."""
     return request.getfixturevalue("_fixture_index_release")
 
 
@@ -77,8 +75,7 @@ def test_a_bound_release_serves_its_indexes(served: Release):
 
 
 def test_per_index_read_holds_each_draining_release_s_value(served: Release):
-    """Requests bound to the releases of a swap drain alternate on one carried index, and
-    each release's value is built once while the drain lasts."""
+    """Requests of a draining and a new release alternate, and each value is still built once."""
     built: list[str] = []
 
     @per_index_read

@@ -1,6 +1,3 @@
-"""A word narrowing one measure is judged on its own part, and applied when the part's answer
-binds a value it names (`entry.dropped_phrases`)."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -35,13 +32,10 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _ref(dcid: str, label: str | None = None) -> GraphRef:
-    """A bound value whose graph label is `label`, else its dcid, which names no word."""
     return GraphRef(ref=dcid, label=label or dcid)
 
 
 def _spec(prop: str, *refs: GraphRef, origin: tuple[str, ...] = ()) -> SimpleNamespace:
-    """The part of a Spec `binds_value_named` reads: the values its trace binds per slot,
-    and the places its identity binds on each role."""
     slot = SimpleNamespace(key=SimpleNamespace(property=_ref(prop)), refs=list(refs))
     identity = SimpleNamespace(entities={"origin": list(origin)} if origin else {}, facets={})
     return SimpleNamespace(
@@ -68,19 +62,13 @@ def _spec(prop: str, *refs: GraphRef, origin: tuple[str, ...] = ()) -> SimpleNam
             True,
         ),
         ("bilateral", "dac2aAidType", [_ref("DAC2aAidType206")], False),
-        # "Official non-concessional flow" is the opposite of what was asked.
         ("concessional", "dac2bAidType", [_ref("DAC2bAidType296")], False),
         ("multilateral", "dac1AidType", [_ref("DAC1AidType1015")], False),
         ("bilateral", "dac2aAidType", [], False),
     ],
 )
 def test_a_narrowing_word_is_applied_by_a_bound_value_that_names_it(phrase, prop, refs, applied):
-    """The words must run whole in one name of a bound value, its graph label or a code's
-    label or synonym: DAC2a "official development assistance" names no "bilateral", DAC1
-    "bilateral ODA" no "multilateral", and DAC2b "official non-concessional flow" no
-    "concessional"."""
     spec = _spec(prop, *refs)
-    # A stand-in for the Spec, which carries far more than the slot filters read here.
     assert binds_value_named(phrase, spec) is applied  # ty: ignore[invalid-argument-type]
 
 
@@ -95,10 +83,7 @@ def test_a_narrowing_word_is_applied_by_a_bound_value_that_names_it(phrase, prop
 def test_a_narrowing_word_is_applied_by_the_party_a_dataset_declares_it_names(
     phrase, origin, applied
 ):
-    """DAC2a declares that "multilateral" names `DACMultilaterals` as provider, so an answer
-    from that provider applies the word."""
     spec = _spec("dac2aAidType", _ref("DAC2aAidType206"), origin=origin)
-    # A stand-in for the Spec, which carries far more than the fields read here.
     assert binds_value_named(phrase, spec) is applied  # ty: ignore[invalid-argument-type]
 
 
@@ -108,7 +93,6 @@ def test_a_narrowing_word_is_applied_by_the_party_a_dataset_declares_it_names(
         ("bilateral aid", ("bilateral",)),
         ("imputed multilateral aid", ("multilateral",)),
         ("IDA concessional flows", ("concessional",)),
-        # A hyphenated word is one token, so it holds no "concessional".
         ("non-concessional flows", ()),
         ("aid", ()),
     ],
@@ -125,9 +109,6 @@ def _answered(
     codes: Sequence[str] = (),
     reader: ReaderContext | None = None,
 ) -> RegionResult:
-    """The parsed door's part for `variable_text` with `qualifiers` and purpose `codes`, as
-    interpreted onto a definite answer with `spec`, a stand-in carrying the fields the judgments
-    read. A raw-text question's part comes with its `reader`."""
     part = ParsedPart(variable_text=variable_text, qualifiers=qualifiers, purpose_codes=[*codes])
     request = interpret_parts([part], pointer_prefixes=["/input/parts/0"], reader=reader)
     region = RegionResult(
@@ -159,9 +140,6 @@ def _dropped(region: RegionResult) -> list[str]:
 def test_the_parsed_door_judges_a_narrowing_word_by_the_values_its_answer_binds(
     variable, qualifiers, refs, dropped
 ) -> None:
-    """A narrowing word in the measure warns when the answer does not apply it, and a
-    narrowing word the answer binds a value for warns for neither the measure nor a posted
-    qualifier."""
     region = _answered(variable, qualifiers, _spec("dac1AidType", *refs))
     assert _dropped(region) == [
         f'The requested qualifier "{word}" was not applied.' for word in dropped
@@ -180,8 +158,6 @@ def test_the_parsed_door_judges_a_narrowing_word_by_the_values_its_answer_binds(
     ids=["request", "price-basis"],
 )
 def test_a_dropped_phrase_on_the_parsed_door_departs_for_what_it_asks(phrase, fact) -> None:
-    """A dropped phrase naming a request departs as a measure not applied, and a price
-    basis as a unit not applied, under its warning."""
     region = _answered("aid", [phrase], _spec("dac1AidType", _ref("DAC1AidType1015")))
     (warning,) = [w for w in region.warnings if w.code == "query_qualifier_dropped"]
     assert region.departure_facts[warning_key(warning)] == fact
@@ -193,7 +169,6 @@ def test_a_dropped_phrase_on_the_parsed_door_departs_for_what_it_asks(phrase, fa
         ("FinancialFlow", [], ["health"]),
         ("FinancialObligation", [], ["health"]),
         ("FinancialFlow", [_ref("CRSPurposeCode120", "Health")], []),
-        # GDP has no sector, so "health" may say what the question is for.
         ("EconomicActivity", [], []),
     ],
 )

@@ -1,5 +1,3 @@
-"""Tests OpenAPI component merging for identical shapes and refusal for conflicting shapes."""
-
 from __future__ import annotations
 
 import os
@@ -31,21 +29,14 @@ def _dummy_surface(*, prefix: str, response_model: type[BaseModel]) -> Surface:
 
 
 def _different_cause_lookalike() -> type[BaseModel]:
-    """A model literally named `Cause` at class-creation time (not renamed
-    after the fact -- FastAPI/pydantic bake a model's `$defs` ref into its
-    core schema when the class is created, so a post-hoc `__name__`
-    reassignment would never actually collide with the real
-    `dfo_data_tools.platform.wire.problem.Cause` component), with a deliberately different
-    shape from it.
+    """Named `Cause` at class creation: pydantic bakes the `$defs` ref in then, so renaming
+    afterwards would not collide.
     """
     return create_model("Cause", only_field=(str, Field()))
 
 
 def test_identical_named_component_merges_without_raising():
-    # The real `Cause` class, reused as a route's own response_model --
-    # exactly the scenario `Unsupported`/`NoData` create for real: the same
-    # class reaches the schema through both FastAPI's own route walk and
-    # `problem_details_component_schemas`'s manual injection.
+    # The real `Cause` reaches the schema both through the route and through manual injection.
     app = create_app([_dummy_surface(prefix="/api/dummy", response_model=Cause)])
     schema = app.openapi()
     injected = problem_details_component_schemas()
@@ -75,12 +66,7 @@ def composed_schema() -> dict[str, Any]:
 
 
 class TestProblemDetailsComponentsShareOneCanonicalShape:
-    """Whatever surface a `ProblemDetails`-nested component name reaches the
-    merged schema through, its content is exactly `problem_details_component_schemas`'s
-    own canonical shape -- never a surface-specific model quietly standing in
-    for it. Proves Datasets/Graph (and every other mounted surface) carry the
-    unchanged, single-source ProblemDetails vocabulary.
-    """
+    """No surface's model may stand in for the canonical `ProblemDetails` components."""
 
     def test_every_injected_name_matches_its_canonical_shape(self, composed_schema):
         injected = problem_details_component_schemas()
@@ -94,14 +80,11 @@ class TestProblemDetailsComponentsShareOneCanonicalShape:
         assert schemas["Cause"] == Cause.model_json_schema(
             ref_template="#/components/schemas/{model}"
         )
-        # ProblemDetails' own `cause` field references it.
         problem_details_cause = schemas["ProblemDetails"]["properties"]["cause"]
         assert _refs_named(problem_details_cause, "Cause")
 
 
 def _refs_named(node: object, name: str) -> bool:
-    """Whether `node` (a property schema, possibly `anyOf`-wrapped for an
-    Optional field) contains a `$ref` to `#/components/schemas/{name}`."""
     if isinstance(node, dict):
         if node.get("$ref") == f"#/components/schemas/{name}":
             return True

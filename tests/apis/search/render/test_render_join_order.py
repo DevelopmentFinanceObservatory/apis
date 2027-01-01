@@ -1,5 +1,3 @@
-"""Checks sentence token order for slots, directional entities, and time windows."""
-
 from __future__ import annotations
 
 import pytest
@@ -25,29 +23,15 @@ from tests.apis.search.render._helpers import (
     _where_slot,
 )
 
-# ---------------------------------------------------------------------------
-# Case 1: measured thing from value-bound `what` slot
-# ---------------------------------------------------------------------------
-
 
 def test_what_slot_bound_uses_value_label():
     spec = _spec(slots=[_what_slot("ODA Grants")])
     assert _rendered(spec) == "ODA Grants."
 
 
-# ---------------------------------------------------------------------------
-# Case 2: no `what` slot -> falls back to shape.measured_property.label
-# ---------------------------------------------------------------------------
-
-
 def test_no_what_slot_falls_back_to_measured_property():
     spec = _spec(measured_property_label="Development Finance Flow")
     assert _rendered(spec) == "Development finance flow."
-
-
-# ---------------------------------------------------------------------------
-# Case 3: `what` slot present but unbound -> falls back to measured_property
-# ---------------------------------------------------------------------------
 
 
 def test_unbound_what_slot_falls_back_to_measured_property():
@@ -59,19 +43,9 @@ def test_unbound_what_slot_falls_back_to_measured_property():
     assert _rendered(spec) == "ODA Flow."
 
 
-# ---------------------------------------------------------------------------
-# Case 4: value-bound `how` slot -> "... for <label>"
-# ---------------------------------------------------------------------------
-
-
 def test_how_slot_adds_for_phrase():
     spec = _spec(slots=[_what_slot("ODA Grants"), _how_slot("health")])
     assert _rendered(spec) == "ODA Grants for health."
-
-
-# ---------------------------------------------------------------------------
-# Case 5: set-bound slot (>=2 members) -> "A and B" join
-# ---------------------------------------------------------------------------
 
 
 def test_set_bound_how_slot_joins_labels():
@@ -88,29 +62,14 @@ def test_set_bound_how_slot_joins_labels():
     assert _rendered(spec) == "Development finance flow for health and education."
 
 
-# ---------------------------------------------------------------------------
-# Case 6: directional "to" entity -> "to <label>"
-# ---------------------------------------------------------------------------
-
-
 def test_directional_to_entity_renders_to_phrase():
     spec = _spec(entities=[_entity_to("country/ETH", "Ethiopia")])
     assert _rendered(spec) == "Development finance flow to Ethiopia."
 
 
-# ---------------------------------------------------------------------------
-# Case 7: value-bound `where` slot, no directional entity -> "in <label>"
-# ---------------------------------------------------------------------------
-
-
 def test_where_slot_renders_in_phrase():
     spec = _spec(slots=[_where_slot("Kenya")])
     assert _rendered(spec) == "Kenya's development finance flow."
-
-
-# ---------------------------------------------------------------------------
-# Case 8: directional "to" entity AND bound `where` slot -> "to <entity>" only
-# ---------------------------------------------------------------------------
 
 
 def test_directional_to_takes_precedence_over_where_slot():
@@ -123,11 +82,6 @@ def test_directional_to_takes_precedence_over_where_slot():
     assert " in " not in result
 
 
-# ---------------------------------------------------------------------------
-# Case 9: `where` unbound + directional "to" entity -> "to <label>"
-# ---------------------------------------------------------------------------
-
-
 def test_where_unbound_with_directional_to_entity():
     where_unbound = Slot(
         key=_slot_key("where", "DevelopmentFinanceRecipient", "Recipient", "recipient"),
@@ -138,16 +92,6 @@ def test_where_unbound_with_directional_to_entity():
         entities=[_entity_to("country/ETH", "Ethiopia")],
     )
     assert _rendered(spec) == "Development finance flow to Ethiopia."
-
-
-# ---------------------------------------------------------------------------
-# Case 10: directional "from" entity -> "from <label>"
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Case 10b: multiple entities on the same direction -> joined labels, one token
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -183,7 +127,6 @@ def test_directional_to_entities_join_labels(recipients: tuple[str, ...], expect
 
 
 def test_directional_mixed_from_and_multiple_to():
-    """Join donor and recipient groups independently."""
     spec = _spec(
         entities=[
             _entity_to("country/ETH", "Ethiopia"),
@@ -195,13 +138,7 @@ def test_directional_mixed_from_and_multiple_to():
     assert result == "The United States' development finance flow to Ethiopia and Kenya."
 
 
-# ---------------------------------------------------------------------------
-# Case 11: full-sentence join order
-# ---------------------------------------------------------------------------
-
-
 def test_full_join_order():
-    """The heading orders the possessive donor, what, recipient, how, and window."""
     spec = _spec(
         slots=[
             _what_slot("ODA grants"),
@@ -215,11 +152,6 @@ def test_full_join_order():
     )
     expected = "The United States' ODA grants to Ethiopia for health, 2015 to 2023."
     assert _rendered(spec) == expected
-
-
-# ---------------------------------------------------------------------------
-# Case 12: time window rendering variants
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -237,14 +169,8 @@ def test_full_join_order():
     ],
 )
 def test_window_rendering_variants(start_year: int | None, end_year: int | None, expected: str):
-    """Each time-window shape has distinct wording."""
     spec = _spec(window=TimeWindow(start_year=start_year, end_year=end_year))
     assert _rendered(spec) == expected
-
-
-# ---------------------------------------------------------------------------
-# Case 13: value-bound `source` slot -> the byline names it
-# ---------------------------------------------------------------------------
 
 
 def test_source_slot_names_the_source_in_the_byline():

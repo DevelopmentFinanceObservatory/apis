@@ -1,13 +1,8 @@
-"""Admissibility, of a part's readings before bind and of an alternate beside the elected
-reading.
+"""Admissibility, of a part's readings before bind and of an alternate beside the elected reading.
 
-The interpretation table judges each reading of a corpus question under its frame
-(`region.admissibility`) and asserts the refusal it names, with the pinned part it fails,
-or that it is admitted. The alternate table pairs an elected shape with an alternate under a
-query and asserts the reason code the alternate guard returns (`None` when the alternate is
-admitted). Rows whose shapes come from another test file reproduce that file's fixture. A
-row decided before bind by the default-reading collapse asserts the guard's own decision
-for the same pair, which is the decision the guard takes when the pair reaches it.
+A row decided before bind by the default-reading collapse asserts the guard's decision for the same
+pair, which it takes when the pair reaches it. Rows whose shapes come from another test file
+reproduce that file's fixture.
 """
 
 from __future__ import annotations
@@ -114,7 +109,6 @@ IMF_GDP_SV = (
 
 
 def _arcs(constraints: dict[str, str], names: dict[str, str] | None = None) -> dict:
-    """Member arcs declaring `constraints`, each value node carrying its name in `names`."""
     arcs: dict = {"constraintProperties": {"nodes": [{"dcid": prop} for prop in constraints]}}
     for prop, value in constraints.items():
         node = {"dcid": value}
@@ -138,9 +132,6 @@ def _shape(
     units: frozenset[str | None] | None = None,
     place_available: bool | None = None,
 ) -> ShapeDraft:
-    """A shape. `members` maps member dcids to arcs, or lists dcids with no constraint arcs.
-    Its value labels are the names the member arcs give their values, as the shape's one
-    batched label read would."""
     facts = {dcid: {} for dcid in members} if isinstance(members, tuple) else members
     value_labels = {
         node["dcid"]: node["name"]
@@ -191,11 +182,7 @@ def _qualifier(dcid: str) -> QualifierMatch:
 
 
 def _code(reason: str | None) -> str | None:
-    """The reason code a refusal opens with, such as `pin:normalisation`."""
     return None if reason is None else reason.partition(": ")[0]
-
-
-# Shapes several rows share.
 
 
 def _gdp(qual: str | None, denom: str | None = None, **kwargs) -> ShapeDraft:
@@ -252,7 +239,6 @@ _UNDER5_SERIES = _shape(
     label="Mortality Rate of Children Younger Than 4 Years",
     members=("sv_u5",),
 )
-# The per-capita GDP and GNI pair of gdp-per-capita-vietnam-2023, with their member values.
 _GDP_PC_UNRESOLVED = _gdp(
     "Nominal",
     unresolved=True,
@@ -267,7 +253,6 @@ _GNI_PPP_PC = _gdp(
         "Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity_PerCapita", _GNI
     ),
 )
-# The country-level GDP shapes of the Kenya and India menus.
 _NOMINAL_GDP = _gdp(
     "Nominal", label="Nominal gross domestic product", members=_activity(NOMINAL_GDP_SV, _GDP)
 )
@@ -338,11 +323,6 @@ _GROWTH_REAL = _gdp(
 
 
 class Row(NamedTuple):
-    """One table row: the query, the elected and alternate shapes, the pins beyond the
-    query's words, and the expected reason code. `open_axes` are the measure axes the status
-    rule reads as open for the elected shape. `both_orders` also judges the pair with the
-    roles swapped."""
-
     query: str
     elected: ShapeDraft
     alternate: ShapeDraft
@@ -1429,8 +1409,8 @@ ROWS = [
         Row("population density of Kenya", _DENSITY, _POPULATION, "pin:normalisation"),
         id="density-pins-a-total",
     ),
-    # A numbered per-head base is a rate per person, which a series with no stated
-    # denominator may hold.
+    # A numbered per-head base is a rate per person, which a series with no stated denominator may
+    # hold.
     pytest.param(
         Row(
             "homicides per 100,000 people in Kenya",
@@ -1466,8 +1446,6 @@ def test_row(row: Row) -> None:
 
 
 def test_a_ppp_reading_of_the_elected_measure_gives_way_once_the_election_has_data():
-    """GDP at purchasing power parity holds the elected activity, so it stands before the
-    elected shape's data is known and ranks below the nominal election once that has data."""
     gdp_ppp = _gdp(
         "PurchasingPowerParity",
         unresolved=True,
@@ -1505,8 +1483,6 @@ def test_no_default_when_a_price_basis_phrase_went_unread():
 
 
 def test_a_member_passes_on_the_elected_values_or_a_named_property():
-    """The GNI member fails beside an elected GDP reading, passes beside an elected GNI
-    reading, and passes beside a reading that holds no activity when the query names it."""
     gni_member = list(_GNI_PPP.sv_arc_facts or {})
     no_activity = _gdp("Nominal", members={"sv_total": _arcs({"economicSector": "Agriculture"})})
     named = query_pins(
@@ -1537,7 +1513,6 @@ def test_a_member_passes_on_the_elected_values_or_a_named_property():
 
 
 def _availability_shape(label: str, **kwargs) -> ShapeDraft:
-    """A same-cohort count or rate of the availability prune's fixtures."""
     return _with_taxonomy(_shape("Person", "count", None, None, label=label, **kwargs))
 
 
@@ -1595,9 +1570,6 @@ def test_an_unresolved_per_capita_spelling_stands_in_for_an_empty_one():
 
 
 def test_the_nominal_shape_passes_on_nominal_gdp_alone():
-    """Beside an inflation-adjusted GDP election with no data, the nominal shape's sector
-    members fail on activitySource and nominal GDP passes. The shape is no registry twin,
-    so it is offered whole."""
     pins = query_pins(
         "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=GDP_SOLE_OPTION
     )
@@ -1610,11 +1582,6 @@ def test_the_nominal_shape_passes_on_nominal_gdp_alone():
 
 
 def test_the_reason_depends_on_the_binding():
-    """With activitySource bound, every member of the real remainder fails on the elected
-    values. With it unbound, the elected reading spans value added and GDP by sector, the
-    members pass, and the price basis refuses the remainder beside a nominal election with
-    data. The price basis is a shape-level operation, so it refuses before any member is
-    judged where the bound elected reading has data too."""
     remainder = _gdp(
         "RealValue",
         members={
@@ -1653,10 +1620,6 @@ def test_the_reason_depends_on_the_binding():
     )
 
 
-# GNI at purchasing power parity is a different concept from GDP and is refused at every
-# entry point.
-
-
 def test_973_nominated_alternate():
     result = inadmissible_alternates(
         query_pins("GDP of Kenya", quantity=quantity_requirement(["GDP of Kenya"])),
@@ -1668,7 +1631,6 @@ def test_973_nominated_alternate():
 
 
 def test_973_gni_is_no_reading_of_gdp():
-    """GNI with data is no reading of nominal GDP, by its member values."""
     empty_gdp = _gdp(
         "Nominal", "Count_Person", members=_activity("GDP_PC", _GDP), place_available=False
     )
@@ -1715,8 +1677,6 @@ def node(
 
 
 class SoleOptionLLM:
-    """Elects shape 0, binds `bindings`, and nominates `also_plausible`."""
-
     def __init__(
         self, also_plausible: list[int] | None, bindings: Sequence[SlotBindingDraft]
     ) -> None:
@@ -1739,8 +1699,6 @@ def resolve_gdp_of_kenya(
     places: Mapping[str, str] = KENYA,
     absent: Collection[tuple[str, str]] = (),
 ):
-    """Resolve "GDP of <places>" over `svs`, each StatVar in `obs` holding data at every
-    place under the provenance it maps to, except the (StatVar, place) pairs in `absent`."""
     query = "GDP of " + " and ".join(places)
     graph = FakeGraph(
         nodes={
@@ -1783,7 +1741,6 @@ def _served(result) -> list[list[str]]:
 
 
 def test_973_candidate_admission():
-    """A sole-option GDP binding refuses the GNI PPP nomination at candidate admission."""
     result = resolve_gdp_of_kenya(
         {
             "NominalGdp973": node(
@@ -1805,7 +1762,6 @@ def test_973_candidate_admission():
 
 
 def test_973_reelection_sibling():
-    """An empty inflation-adjusted GDP election is not answered by GNI PPP's data."""
     result = resolve_gdp_of_kenya(
         {
             "InflationAdjustedGdp973": node(
@@ -1828,9 +1784,6 @@ def test_973_reelection_sibling():
 
 
 def test_the_imf_series_is_a_twin_of_the_elected_gdp_reading():
-    """Nominal GDP's shape holds sector value added beside GDP. With activitySource bound
-    the elected reading is GDP alone, so the IMF series is its registered twin. Bound to a
-    sector, the reading has no twin."""
     gdp = query_pins(
         "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=GDP_SOLE_OPTION
     )
@@ -1850,8 +1803,6 @@ def test_the_imf_series_is_a_twin_of_the_elected_gdp_reading():
 
 
 class _RecordingClusters(Mapping[str, EquivalentCluster]):
-    """The registry's cluster map, recording every StatVar looked up in it."""
-
     def __init__(self, clusters: Mapping[str, EquivalentCluster]) -> None:
         self._clusters = clusters
         self.read: list[str] = []
@@ -1871,9 +1822,7 @@ class _RecordingClusters(Mapping[str, EquivalentCluster]):
 
 
 def test_the_twin_check_looks_up_registered_members_alone(monkeypatch):
-    """An election of hundreds of members outside the registry, as a CRS flow's is, costs
-    the twin check no lookup; a GDP election looks up its registered member and the
-    alternate's."""
+    """A CRS flow election has hundreds of members outside the registry, which must cost no lookup."""
     clusters = _RecordingClusters(CLUSTER_BY_MEMBER)
     monkeypatch.setattr(alternate_guard, "CLUSTER_BY_MEMBER", clusters)
     flows = _shape(
@@ -1937,8 +1886,8 @@ def _equivalent_readings(result) -> list[list[list[str]]]:
 
 IMF_BINDINGS = [_binding(prop, [value], "sole_option") for prop, value in _IMF_CONSTRAINTS.items()]
 SOMALIA = {"Kenya": KEN, "Somalia": "country/SOM"}
-# Recall scores within the near-neighbour margin, which nominates the World Bank shape when
-# bind does not, and scores outside it that keep the shape on the menu un-nominated.
+# Recall scores within the near-neighbour margin, which nominates the World Bank shape without bind,
+# and outside it, which leaves it un-nominated.
 TIED = [0.9, 0.89, 0.85]
 _APART = [0.9, 0.85, 0.84]
 
@@ -2045,13 +1994,6 @@ _APART = [0.9, 0.85, 0.84]
 def test_a_bare_gdp_lists_its_registered_twin_as_an_equivalent_reading(
     svs, bindings, scores, also_plausible, places, absent, served, listed, binder
 ):
-    """A bare GDP answers World Bank nominal GDP, the registry's preferred twin, and lists
-    the IMF series under equivalent readings, whichever of the two bind elects and whether or
-    not bind nominates the other. Beside an IMF election the World Bank shape,
-    which holds sector value added beside GDP, is offered through its twin member. Where the
-    World Bank series lacks a place the IMF series covers, the elected IMF series stays
-    first. Where the elected IMF series has no data at the place, the World Bank series
-    answers for it and lists nothing, since the IMF series holds nothing to read."""
     result = resolve_gdp_of_kenya(
         svs,
         scores,
@@ -2094,9 +2036,6 @@ _GDP_PPP = _gdp("PurchasingPowerParity", members=_activity("Amount_GDP_PPP", _GD
 def test_ppp_names_a_price_basis_either_shape_carries(
     elected, alternate, elected_has_data, expected
 ):
-    """A "PPP" span names the price basis of whichever shape carries its measure reading:
-    elected, it pins a nominal alternate out; as the alternate beside a nominal election
-    with data, it keeps the default price basis from refusing it."""
     pins = query_pins(
         "GDP PPP of Kenya",
         quantity=quantity_requirement(["GDP PPP of Kenya"]),
@@ -2109,8 +2048,6 @@ def test_ppp_names_a_price_basis_either_shape_carries(
 
 
 def test_ppp_naming_a_crs_purpose_pins_no_price_basis():
-    """On an aid flow that declares the CRS purpose, "PPP" reads as public-private
-    partnership, so a real-terms alternate of the flow is not pinned out."""
     slot = SlotKeyDraft(axis="how", property_dcid="crsPurposeCode", label="purpose")
     purpose = {"crsPurposeCode": "CRSPurposeCode25010"}
     flow_nominal = dataclasses.replace(
@@ -2135,11 +2072,10 @@ def test_ppp_naming_a_crs_purpose_pins_no_price_basis():
 
 
 def _imputed_pins() -> tuple[ShapeDraft, Mapping[str, str], Mapping[str, str]]:
-    """The imputed multilateral shape the index carries, the slots its dataset pins,
-    and the constraints of one of its education rows: the one opt-in dataset declaring
-    invariants. DAC2a's aid type 106 shares the five-tuple, so the shape declares the
-    imputed family's properties as slots: those keys select its family, as they do for the
-    shape Search builds from it."""
+    """The imputed multilateral shape, its dataset's pinned slots and one education row. DAC2a's aid
+    type 106 shares the five-tuple, so the imputed family's properties are declared as slots to
+    select it.
+    """
     index = get_index()
     ((dataset, five_tuple),) = (
         key
@@ -2182,10 +2118,6 @@ def _imputed_pins() -> tuple[ShapeDraft, Mapping[str, str], Mapping[str, str]]:
 def test_a_slot_the_five_tuple_pins_is_held_by_the_imputed_reading(
     pins_bound: bool, aid_type: str | None, expected: str | None
 ):
-    """Every row of the imputed five-tuple holds its pinned slots, so the elected reading
-    holds them whether or not the settle step has bound them yet. A sibling that carries
-    the pinned values passes, and one with another aid type differs in concept. Neither is
-    a specialisation the question did not name."""
     elected, pinned, education = _imputed_pins()
     constraints = dict(education)
     if aid_type is not None:
@@ -2218,8 +2150,6 @@ def _named(name: str) -> dict:
 
 
 def test_a_member_of_a_larger_shape_reads_residence_from_its_own_name():
-    """A total recalled beside its rural sibling, in a shape labelled from the rural one,
-    is not read as rural: it passes, and the shape is offered whole."""
     population = _shape(
         "Person", "count", None, None, label="Total population", members=("sv_total",)
     )
@@ -2242,15 +2172,11 @@ def test_a_member_of_a_larger_shape_reads_residence_from_its_own_name():
     ]
 
 
-# The default reading removes, before bind, the members of a shape the index does
-# not carry that a better-ranked price basis covers at the query's places and dates.
-
 _ZMB = "country/ZMB"
 _SOM = "country/SOM"
 
 
 def _held(first: int, last: int, *, dated: bool = True) -> ObservedYears:
-    """Every year from `first` to `last`, listed when `dated`, else known by its ends alone."""
     return ObservedYears(
         first=first, last=last, years=frozenset(range(first, last + 1)) if dated else None
     )
@@ -2262,7 +2188,6 @@ _YEARS = _held(2015, 2022)
 def _covering(
     shape: ShapeDraft, places: dict[str, ObservedYears] | None, *, score: float | None = None
 ) -> ShapeDraft:
-    """`shape` with every member observed at `places` (`None`: availability unknown)."""
     coverage = None if places is None else dict.fromkeys(shape.sv_arc_facts or {}, places)
     return dataclasses.replace(shape, member_coverage=coverage, representative_score=score)
 
@@ -2295,9 +2220,6 @@ def _entry(shape: ShapeDraft) -> tuple[str, list[str]]:
     "nominal", [_NOMINAL_GDP, _NOMINAL_GDP_WITH_SECTORS], ids=["kenya-menu", "india-menu"]
 )
 def test_inflation_adjusted_gdp_leaves_beside_nominal_gdp(inflation_adjusted_places, nominal):
-    """InflationAdjusted ranks inside RealValue's reading, below Nominal, and its counterpart
-    member, Nominal GDP, covers it at the place whether or not it has data there. On the
-    India menu the counterpart sits among the sector value-added members."""
     collapsed = _collapse(
         _covering(_INFLATION_ADJUSTED_GDP, inflation_adjusted_places),
         _covering(nominal, {KEN: _YEARS}),
@@ -2329,8 +2251,6 @@ def test_a_member_with_data_nowhere_leaves_beside_a_counterpart_of_unknown_cover
 
 
 def test_only_members_with_a_nominal_counterpart_leave():
-    """The real-value shape loses its GDP and agriculture members, whose constraint maps a
-    nominal member holds, and keeps its mining member, with the taxonomy read over it."""
     real_by_activity = dataclasses.replace(
         _gdp(
             "RealValue",
@@ -2364,8 +2284,6 @@ def test_only_members_with_a_nominal_counterpart_leave():
 
 
 def test_a_named_real_reading_ranks_first():
-    """ "real GDP" ranks RealValue, then its alias InflationAdjusted, before Nominal. The
-    real-value shape survives and takes the stronger score and the earlier position."""
     (survivor,) = collapse_measure_families(
         [
             _covering(_NOMINAL_GDP, {_ZMB: _YEARS}, score=0.9),
@@ -2396,8 +2314,6 @@ def test_a_named_ppp_reading_ranks_first():
 
 
 def test_an_unranked_qualifier_takes_no_part():
-    """A growth rate stating no qualifier, or a non-price-basis one, neither removes nor is
-    removed by the real-value growth rate."""
     annual = _gdp(
         "Annual",
         stat="growthRate",
@@ -2416,8 +2332,7 @@ def test_an_unranked_qualifier_takes_no_part():
 
 
 def test_a_role_bearing_pair_reaches_bind_when_its_availability_is_unknown():
-    """The probe reads subject facets, so a role-bearing shape's coverage is unknown and the
-    guard's default operation decides after bind."""
+    """The probe reads subject facets, so a role-bearing shape's coverage is unknown."""
     roles = ("observationAbout", "financingRecipient")
     nominal = _gdp("Nominal", label="Nominal", members=_activity("NominalFlow", _GDP), roles=roles)
     real = _gdp("RealValue", label="Real", members=_activity("RealFlow", _GDP), roles=roles)
@@ -2471,9 +2386,6 @@ def test_a_role_bearing_pair_reaches_bind_when_its_availability_is_unknown():
 )
 @pytest.mark.parametrize("real_dated", [True, False], ids=["real-dated", "real-span"])
 def test_cover_is_date_aware(nominal_places, window, real_leaves, real_dated):
-    """Real GDP holds 2010 to 2021 at Kenya, every year listed or known by its ends alone; it
-    leaves when Nominal GDP is shown to hold every requested year it may hold. A year
-    between a span's ends is shown only by a dated read."""
     collapsed = _collapse(
         _covering(_NOMINAL_GDP, nominal_places),
         _covering(_REAL_GDP, {KEN: _held(2010, 2021, dated=real_dated)}),
@@ -2484,9 +2396,7 @@ def test_cover_is_date_aware(nominal_places, window, real_leaves, real_dated):
 
 
 def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
-    """ "GDP of Kenya in 2015": Nominal GDP holds 2010 and 2020 at Kenya and Real GDP holds
-    2015 alone. The nominal span encloses 2015 without holding it, so the dated probe's
-    years keep Real GDP, which answers."""
+    """The nominal span encloses 2015 without a point in it, so the dated read keeps Real GDP."""
     real_sv = "Amount_EconomicActivity_GrossDomesticProduction_RealValue"
     query = "GDP of Kenya in 2015"
     svs = {
@@ -2551,7 +2461,6 @@ def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
 
 
 def test_cover_is_per_place():
-    """Nominal GDP lacks Somalia, so Real GDP stays for "GDP of Kenya and Somalia"."""
     collapsed = _collapse(
         _covering(_NOMINAL_GDP, {KEN: _YEARS}),
         _covering(_REAL_GDP, {KEN: _YEARS, _SOM: _YEARS}),
@@ -2561,14 +2470,11 @@ def test_cover_is_per_place():
 
 
 def test_real_gdp_of_zambia_keeps_its_named_price_basis_in_the_un_pass():
-    """ "real GDP of Zambia", replayed from its recording. Bind elects the RealValue GDP
-    shape, whose members hold no Zambia data on the dev graph. The World Bank's constant
-    US dollar series is `worldBank/NY_GDP_MKTP_KD`, which declares no qualifier and is not
-    recalled. The qualifier pin refuses every Nominal sibling, so nominal GDP, which has
-    Zambia data, is kept out, and the UN pass answers with UNIDO's constant-price
-    series, whose price basis the origin registry declares RealValue, so "real" reads as
-    applied (`shape_carries_measure_match`). The reply rates
-    the current-price series it nominates below the nomination bar, so it is no rival."""
+    """ "real GDP of Zambia", replayed. The RealValue GDP shape has no Zambia data, and the qualifier
+    pin refuses the nominal sibling that does, so the UN pass answers with UNIDO's constant-price
+    series, which the origin registry declares RealValue. The reply rates the current-price
+    series below the nomination bar, so it is no rival.
+    """
     result = offline_resolve(make_request("real GDP of Zambia"))
 
     assert isinstance(result, Resolution)
@@ -2588,10 +2494,6 @@ def test_real_gdp_of_zambia_keeps_its_named_price_basis_in_the_un_pass():
 def test_a_un_series_shape_carries_the_price_basis_the_registry_declares(
     variable: str, qualifier: str | None
 ):
-    """UNIDO's "Gross domestic product at constant prices of 2015 in US dollars" asserts no
-    `measurementQualifier`, so its shape's own field is empty and the origin registry's
-    declaration states its price basis, which carries "constant US dollars". The
-    current-price series declares none and carries neither."""
     (shape,) = derive_shapes(confirmed_svs=[variable], graph=FakeGraph())
     constant = QualifierMatch(
         code_system="measurementQualifier",
@@ -2606,9 +2508,6 @@ def test_a_un_series_shape_carries_the_price_basis_the_registry_declares(
     assert declared_measurement_qualifier(shape) == qualifier
     assert shape_carries_measure_match(shape, constant) is (qualifier is not None)
 
-
-# Interpretation admissibility: each rule refuses one reading of a corpus question and admits
-# another, each refusal under the reason a part with no admissible reading answers with.
 
 _ADM_KENYA = "country/KEN"
 _ADM_FRANCE = "country/FRA"
@@ -2646,9 +2545,6 @@ def _part(
     places: Mapping[str, tuple[str, Sequence[RoleAxis]]] | None = None,
     operations: Sequence[Operation] = (),
 ) -> ResolveState:
-    """The state a part reaches admissibility in: `variable`, and each place by its name,
-    with its dcid and the flow axes the door gave it."""
-
     places = places or {}
     state = ResolveState(
         identity_version="spec1",
@@ -2835,7 +2731,6 @@ def test_each_rule_admits_or_refuses_a_reading(state, shape, expected):
     ("shown", "text"), [(None, "health expenditure"), ("healthcare expenditure",) * 2]
 )
 def test_a_reading_refused_on_a_pinned_code_names_the_codes_it_cannot_bind(shown, text):
-    """The name the answer gives a posted code (`QualifierMatch.shown`) stands in the refusal."""
     code = dataclasses.replace(_ADM_HEALTH_CODE, shown=shown)
     state = _part("Current health expenditure as share of GDP", places={"Kenya": (_ADM_KENYA, ())})
 
@@ -2898,12 +2793,10 @@ _ADM_SILENT_SHARE = _with_slot(
 def test_a_named_measure_noun_refuses_a_shape_every_member_of_which_measures_another(
     shape, reason, monkeypatch
 ):
-    """#47: "external health expenditure as a share of GDP" names the noun "health
-    expenditure" (`expenditureType = HealthcareExpenditure`), and "GDP" only as the base the
-    quantity read quoted. The share of GDP spent on education carries another expenditure
-    type on every member, so it measures something else; a shape with one health member,
-    one silent on the expenditure type, or one of another population type stands. So does
-    one whose held family has a member silent on it (`shape_population_arcs`)."""
+    """A share of GDP spent on education has another expenditure type on every member, so it
+    measures something else. One health member, or one silent on the expenditure type, keeps a
+    shape, and so does another population type.
+    """
     monkeypatch.setattr(
         "dfo_apis.search.families.values.bound_values.held_members",
         lambda key: HeldMembers(
@@ -2941,11 +2834,6 @@ def test_a_named_measure_noun_refuses_a_shape_every_member_of_which_measures_ano
     ids=["growth-not-gdp", "gdp", "also-called", "no-base-quote", "basis-named", "ppp-noun"],
 )
 def test_the_longest_declared_name_wins_its_words(variable, named):
-    """A noun is named only where no longer declared name covers its words: "GDP growth"
-    names the growth noun and not "GDP". "gross domestic product growth" names GDP through
-    its `also_called` name, since no declared name covers the longer phrase. One name
-    stands for every noun that shares it, so "GDP" is one name of WEO's and WDI's GDP, and
-    of WEO's GDP at purchasing power parity where the variable names that price basis too."""
     spans = _named_measure_nouns(_part(variable), declared_measures_named(variable))
     assert [[noun.label for noun in span.alternatives] for span in spans] == named
 
@@ -2989,10 +2877,6 @@ _ADM_WEO_GDP = _shape("EconomicProduction", "valueAdded", None, None, label="GDP
 def test_a_name_refuses_only_a_shape_that_contradicts_every_noun_sharing_it(
     variable, shape, reason
 ):
-    """ "GDP" names WEO's nominal GDP, WEO's GDP at purchasing power parity and WDI's GDP at
-    once. A WEO GDP series at market exchange rates carries another conversion basis than
-    the PPP noun on every member, yet holds the nominal noun, so it stands: a shape is
-    refused on a name only when it contradicts every noun that shares the name."""
     state = _part(variable)
 
     (judged,) = judge_pinned_parts(
@@ -3057,12 +2941,6 @@ _ADM_GDP_READ = DenominatorRead(
     ids=["health-share", "agriculture-share", "education-share"],
 )
 def test_a_noun_the_denominator_carries_names_the_base(variable, members, reason):
-    """When the quantity read quotes no base, "GDP" in "as a share of GDP" is a noun the
-    phrase names, and the share's members carry another activity source than GDP's. The
-    shape's denominator, nominal GDP, carries the GDP noun's value, so the noun names the
-    base and refuses nothing: "Current health expenditure (% of GDP)" and "Agriculture
-    value added (% of GDP)" stand, and the education share still refuses on "health
-    expenditure"."""
     state = _part(variable)
     state.denominator_reads = {_ADM_GDP_NOMINAL: _ADM_GDP_READ}
     spans = _named_measure_nouns(state, declared_measures_named(state.variable))
@@ -3086,7 +2964,6 @@ def test_a_noun_the_denominator_carries_names_the_base(variable, members, reason
     ],
 )
 def test_a_part_with_no_admissible_reading_refuses_with_the_first_reason_in_order(reasons, elected):
-    """The no-data resolution order elects the reason among the refused readings'."""
     interpretations = InterpretationSet(
         interpretations=tuple(
             Interpretation(shape=_gdp(None, label=f"reading {i}"), reason=reason)
@@ -3098,10 +2975,7 @@ def test_a_part_with_no_admissible_reading_refuses_with_the_first_reason_in_orde
 
 
 def test_a_declined_reading_flagged_in_place_of_its_family_names_the_reading_asked():
-    """corpus nn-05: the model declines every admissible reading of "measles incidence rate"
-    and names the reported case counts, refused on the rate the question names. The flagged
-    match names measles, the condition the phrase states, and not every condition the
-    family counts. The bind reply is that decline, held fixed."""
+    """corpus nn-05: the bind reply is the model declining every admissible reading."""
     llm = FixedBindReplyLLM(
         _UniversalBindOutput(
             chosen_shape_index=0, ask="no shape measures the phrase", nearest_refused_index=0

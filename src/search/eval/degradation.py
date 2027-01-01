@@ -1,5 +1,3 @@
-"""Nightly degradation counts shared by the runner and offline reports."""
-
 from collections.abc import Iterable
 from enum import StrEnum
 
@@ -13,7 +11,7 @@ class ModalAnswer(StrEnum):
 
 
 def degradation_summary(tags: Iterable[str]) -> str:
-    """Count each modal 2xx once, even when a check failed or a retry succeeded."""
+    """Counts each modal 2xx once, even when a check failed or a retry succeeded."""
     values = list(tags)
     degraded = values.count(ModalAnswer.DEGRADED)
     answered = degraded + values.count(ModalAnswer.HEALTHY)

@@ -1,7 +1,7 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""How a build issues a version again after a takedown and a lift, and which builds may not, on
-`/v2` (`builds.publication`) and behind `/api` (`version_store`), against a migrated Postgres
-clone."""
+"""How a build issues a version again after a takedown and a lift, and which builds may not, against
+a migrated Postgres clone.
+"""
 
 from __future__ import annotations
 
@@ -92,13 +92,10 @@ pytestmark = [
 
 
 def _soon() -> datetime:
-    """A time after every lift the test has made."""
     return datetime.now(UTC) + timedelta(seconds=1)
 
 
 def _build(store, jobs, buckets, dataset: str, version: str, **fields):
-    """Publish `version` as a build does: it registers its names, writes a CSV, and publishes.
-    `None` when the registration refuses it."""
     built = _built(dataset, version_id=version, **{"read_at": _soon(), **fields})
     # A build refused before it is published leaves its job open, which another would join.
     job = _claimed(jobs, dataset, build_rule=uuid4().hex)
@@ -109,7 +106,6 @@ def _build(store, jobs, buckets, dataset: str, version: str, **fields):
             tx, version, "working", [name], inputs=[*built.inputs.values()], build=built.build
         )
     if not isinstance(grant, WriteGrant):
-        # Publication refuses it by itself too.
         assert isinstance(
             publish_registered(store, job=job, built=built, serving=None, copies=_copies(buckets)),
             Refused,
@@ -123,7 +119,6 @@ def _build(store, jobs, buckets, dataset: str, version: str, **fields):
 
 
 def _cut_with(store, jobs, buckets, dataset: str, monkeypatch, *, total: int = 900):
-    """A build of the definition `dataset` over the party fixture, whose DAC total is `total`."""
     body = party_fixture._CSV_BODY.replace(",2020,900,", f",2020,{total},")
     deps = replace(
         builds._party_deps(store),
@@ -157,9 +152,9 @@ def _transport(body: str):
 def test_a_cut_of_withdrawn_rows_returns_only_once_its_source_is_sound_or_named(
     store, jobs, buckets, lift, v2_identity, monkeypatch, correct
 ):
-    """A build of the dataset that leaves party totals out compares the id its uncut rows had, which
-    conversion can store as a version of it. The total is wrong, and the cut of the corrected rows
-    is the same version. When the figures were right, a lift names the uncut rows alone."""
+    """A build that leaves party totals out compares the id its uncut rows had, which conversion can
+    store as a version of it.
+    """
     definition = {
         "facets": {
             "measurement_method": "GrantEquivalent",
@@ -201,7 +196,6 @@ def test_a_cut_of_withdrawn_rows_returns_only_once_its_source_is_sound_or_named(
         # A refused dataset with no version is built again after `staleness.SCOPE_RETRY`.
         _sql("UPDATE datasets.operation SET updated_at = updated_at - interval '16 minutes'")
     else:
-        # The takedown was a mistake. No build issues the uncut rows under an id of this dataset.
         total = 900
         lift(dataset, "--reissue", whole, "--apply")
 
@@ -212,7 +206,6 @@ def test_a_cut_of_withdrawn_rows_returns_only_once_its_source_is_sound_or_named(
 
 
 def _read(store, dataset: str, version: str) -> str:
-    """Whether a read of the version 1 pair is "served" or "refused"."""
     state = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS).read_version_state(
         dataset, version
     )
@@ -224,8 +217,7 @@ def _read(store, dataset: str, version: str) -> str:
 def test_no_build_of_the_same_rows_issues_a_closed_version_after_a_lift(
     store, jobs, buckets, close, lift, family, path
 ):
-    """The source is unchanged. A build of the rows of a cut alone cannot tell where they are from,
-    so it is refused too."""
+    """A build of the rows of a cut alone cannot tell where they are from, so it is refused too."""
     if path == "api":
         _leave_only_api_versions()
     close(family.named(path), matches=3 if path == "v2" else 1)
@@ -261,7 +253,6 @@ def test_a_named_version_is_issued_again_whole_and_can_be_taken_down_again(
 ):
     root = family.root
     if row == "kept":
-        # The keep finds the copy the bucket has.
         _sql(
             "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", root
         )
@@ -289,9 +280,7 @@ def test_a_named_version_is_issued_again_whole_and_can_be_taken_down_again(
     tier = Tier.pinned if row == "kept" else Tier.working
     assert keeping.file_location(version, "csv")[0] == tier
     assert buckets[tier].read(version.files["csv"].object_name) == b"x"
-    # The pair with the same rows was not named.
     assert _read(store, family.dataset, _OLD) == "refused"
-    # A build of the public version is any other one.
     assert isinstance(_build(store, jobs, buckets, family.dataset, root), Published)
 
     command(buckets, root, again=True)
@@ -302,8 +291,6 @@ def test_a_named_version_is_issued_again_whole_and_can_be_taken_down_again(
 
 
 def test_a_named_api_version_is_read_again_with_its_groupings(store, buckets, close, lift, family):
-    """A pair that the map binds to a withdrawn v2 version is read through that version, which
-    stays closed."""
     close(family.root, matches=3)
     bound, pair = (f"{each}@{_OLD}" for each in (family.dataset, family.posted))
     lift(family.dataset, "--reissue", bound, "--reissue", pair, "--apply")
@@ -330,8 +317,6 @@ def test_a_grouping_stays_closed_with_its_api_version_when_v2_issued_the_rows_ag
 def test_the_files_of_a_build_of_a_freed_version_are_left_alone(
     store, buckets, lift, recover, family
 ):
-    """Before the build is published the version is still withdrawn, and a repeated takedown and
-    `recover` go over its names."""
     _take_down(store, buckets, family.root)
     lift(family.dataset, "--reissue", family.root, "--apply")
     name = f"{family.root}/job_new.1/data.csv"
@@ -357,8 +342,6 @@ def test_the_files_of_a_build_of_a_freed_version_are_left_alone(
 def test_work_that_a_new_issue_overtakes_leaves_the_public_version_alone(
     store, jobs, buckets, lift, family, monkeypatch
 ):
-    """A repeated takedown lists the files as a build issues the version again, and another build
-    was refused just before."""
     root = family.root
     _take_down(store, buckets, root)
     _sql("DELETE FROM datasets.withdrawal_purge WHERE version_id = %s", root)
@@ -411,7 +394,6 @@ def test_recover_asks_for_no_takedown_of_a_version_issued_again(store, jobs, buc
     assert isinstance(_build(store, jobs, buckets, family.dataset, family.root), Published)
     assert _closed(store, f"{family.dataset}@{_OLD}")
     assert unwithdrawn_revocations(store) == []
-    # A later revocation of the pair is no part of the takedown that ended.
     _sql("UPDATE datasets.version_revocation SET revoked_at = now()")
     assert [each.version_id for each in unwithdrawn_revocations(store)] == [family.root]
 
@@ -422,7 +404,6 @@ def _taken(lines: list[dict[str, object]], *, dry_run: bool) -> dict[str, object
 
 
 def _parsed(printed: str) -> dict[str, object]:
-    """The arguments of `takedown_command` that the program's parser reads from `printed`."""
     given: dict[str, object] = {}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(cli, "takedown_command", lambda **options: given.update(options) or 0)
@@ -434,8 +415,6 @@ def _parsed(printed: str) -> dict[str, object]:
 @pytest.mark.parametrize("path", ["v2", "api"])
 @pytest.mark.parametrize("corrected", [False, True], ids=["source-wrong", "source-corrected"])
 def test_the_command_a_dry_run_prints_closes_what_it_planned(store, close, family, path, corrected):
-    """The line of the run names each version that a build can issue again, which is what the source
-    was corrected for."""
     if path == "api":
         _leave_only_api_versions()
     named = family.named(path)
@@ -473,7 +452,6 @@ def test_the_command_an_unfinished_run_prints_finishes_it(store, close, family):
 
 
 def test_a_repeat_names_what_a_build_issued_again(store, jobs, buckets, close, lift, family):
-    """The rows are in force no more after the lift, so a repeat closes nothing by itself."""
     close(family.root, matches=3)
     lift(family.dataset, "--reissue", _DERIVED, "--apply")
     assert isinstance(_build(store, jobs, buckets, family.derived, _DERIVED), Published)
@@ -487,7 +465,8 @@ def test_a_repeat_names_what_a_build_issued_again(store, jobs, buckets, close, l
 
 def test_a_build_reads_when_it_began_from_the_database_clock(store, jobs):
     """A lift is stamped by the database, so a host whose clock is fast must not say when a build
-    began."""
+    began.
+    """
     job = _claimed(jobs, register_definition(build_deps(store)))
     assert began_reading_at(store, job) == job.claimed_at
     began = began_reading_at(store, replace(job, claimed_at=None))

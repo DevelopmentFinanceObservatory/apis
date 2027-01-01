@@ -1,6 +1,3 @@
-"""Checks that an intent's `order` draws the series in value order, at the period it ranks
-at, and that a write refuses an order it cannot honour while a render falls back."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -28,7 +25,7 @@ _ASCENDING = {"by": "value", "direction": "ascending"}
 
 
 def _frame(values, *, version="1", units=None):
-    """One series per recipient, with `values[recipient]` mapping a period to its value."""
+    """`values[recipient]` maps a period to its value."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id=_SPEC_ID, content_version="cv_" + version * 32),
         role_keys=("recipient",),
@@ -49,8 +46,7 @@ def _frame(values, *, version="1", units=None):
     )
 
 
-# Member-id order is Ethiopia, Ghana, Kenya, Mali. Values at 2024: 30, 10, 20, none; at 2023:
-# 5, 50, 1, none.
+# Member-id order is ETH, GHA, KEN, MLI. Values at 2024: 30, 10, 20, none; at 2023: 5, 50, 1, none.
 _VALUES = {
     "country/ETH": {"2023": 5.0, "2024": 30.0},
     "country/GHA": {"2023": 50.0, "2024": 10.0},
@@ -131,8 +127,7 @@ def test_a_line_chart_ranks_at_the_latest_period_most_series_hold_and_ends_with_
 
     reply = write(frame, intent)
 
-    # 2023 and 2024 are each held by three series, and the tie goes to 2024. Mali holds
-    # neither and comes last.
+    # 2023 and 2024 are each held by three series, and the tie goes to 2024.
     assert _labels(reply) == ["Ethiopia", "Kenya", "Ghana", "Mali"]
 
 
@@ -152,7 +147,6 @@ def test_a_stated_period_ranks_there(write):
     "units",
     [
         {"country/ETH": "dcid:USDollar", "country/GHA": "dcid:Euro"},
-        # Two units that share a graph name are still two units.
         {"country/ETH": "dcid:UnitA", "country/GHA": "dcid:UnitB", "country/KEN": "dcid:UnitA"},
     ],
     ids=["different-labels", "same-label"],
@@ -283,7 +277,6 @@ def test_a_render_of_an_ordered_table_whose_series_now_differ_in_unit_draws_unra
         release_registry=release_registry,
     )
 
-    # Select order: the series are not ranked across units.
     assert _table_recipients(rendered) == ["Ethiopia", "Ghana", "Kenya"]
     order = rendered.fact_summary["order"]
     assert order["period"] is None

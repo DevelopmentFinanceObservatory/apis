@@ -1,5 +1,3 @@
-"""Pins the UN table enumeration against a fake UN deployment."""
-
 from __future__ import annotations
 
 import time
@@ -100,7 +98,6 @@ def test_a_complete_enumeration_copies_every_variable_and_its_arcs(batches_repea
     found = built.mirror
     assert found is not None
     assert set(found.variables) == {MORT, MORT_FEMALE, MORT_MALE, ODA}
-    # What `node_arcs_batch` answers for the variable, less the provenance id.
     for dcid, row in found.variables.items():
         assert row.wire_arcs() == _without_provenance(un.nodes[dcid])
     assert found.variables[MORT_FEMALE].series == MORT_SERIES
@@ -137,7 +134,6 @@ def test_the_topic_table_holds_what_the_topic_walk_reaches():
         MORT_TOPIC: (MORT, MORT_FEMALE, MORT_MALE),
         ODA_TOPIC: (ODA,),
     }
-    # A peer group is walked through and is no topic of its own.
     assert MORT_PEERS not in found.topics
 
 
@@ -213,8 +209,7 @@ def test_a_page_that_repeats_its_token_on_every_attempt_is_a_stall(monkeypatch, 
     monkeypatch.setattr(un_mirror.time, "sleep", waits.append)
     un = FakeUn()
     node = paged(un)
-    # More replays than one read's attempts, as the group walk reads a node
-    # again alone when a read naming several stops.
+    # More replays than one read's attempts.
     un.replaying = {node: 100}
 
     built = build(un)
@@ -437,7 +432,6 @@ def test_a_failed_un_read_raises():
 
 
 def _named_together(un: FakeUn, dcids: set[str], arc: str) -> bool:
-    """Whether some read of `arc` named every dcid of `dcids`."""
     return any(
         request["property"] == arc and dcids <= set(wire_nodes(request)) for request in un.requests
     )
@@ -489,7 +483,6 @@ def _member_list_repeats(un: FakeUn) -> None:
 @pytest.mark.parametrize(
     ("hazard", "faults"),
     [
-        # The half naming MORT_BY_SEX and ODA_GROUP stalls, and each reads well alone.
         (_batches_repeat, []),
         (_member_list_repeats, [("un_enumeration_stalled", MORT_BY_SEX)]),
     ],
@@ -566,9 +559,6 @@ def test_the_tables_refuse_an_excluded_series_with_no_name():
             excluded_series_names={},
             agencies={},
         )
-
-
-# --- Group counts ------------------------------------------------------------
 
 
 def _site(handler) -> UnSiteClient:

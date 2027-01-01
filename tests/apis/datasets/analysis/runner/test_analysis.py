@@ -1,6 +1,3 @@
-"""The analysis runner over a double root source, its stored recipes read back: a two-sided tree,
-latest and exact roots on one path, derived roots, rolling periods, and the bounds."""
-
 from __future__ import annotations
 
 import copy
@@ -73,14 +70,12 @@ def _run(stores: Stores, tree: dict, *, latest: bool = False, **kwargs: object):
 
 
 def _latest(result: V1Run) -> tuple[str, str]:
-    """The latest period the run's rolling steps count from, and the rule that gave it."""
     periods = result.evaluation.resolved_periods
     assert periods is not None
     return periods.period, periods.rule
 
 
 def _stored_frame_of(stores: Stores, ref: FrameRef) -> Frame:
-    """The stored frame of the pair `ref`."""
     frame = renditions.linked_stored_frame(
         stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version),
         artifact_store=stores.artifact_store,
@@ -136,8 +131,6 @@ def test_a_two_sided_tree_pairs_roles_by_column_and_stores_its_frame() -> None:
 
 
 def test_a_derived_record_names_each_step_and_the_inputs_its_roots_retrieve() -> None:
-    """The record of a computed frame holds a step per operation, its inputs naming earlier
-    steps, and a `retrieve` step per root, so its inputs are named versions."""
     stores = Stores()
     summed = step(
         "aggregate",
@@ -247,8 +240,7 @@ def test_latest_and_exact_roots_run_one_path() -> None:
 
 
 def test_columns_listed_in_another_order_name_the_same_frame_and_recipe() -> None:
-    """The frame pair sorts a root's columns, so its record and normal form must as well, or the
-    second run's recipe diverges from the one stored under the same pair."""
+    """Otherwise the second run's recipe diverges from the one stored under the same pair."""
     stores = Stores()
 
     def summed(columns: list[str]) -> dict:
@@ -264,10 +256,6 @@ def test_columns_listed_in_another_order_name_the_same_frame_and_recipe() -> Non
 
 
 class _NamedRootSource(FakeRootSource):
-    """`FakeRootSource` whose roots are named as `analysis_roots.LiveRootSource` names them
-    (`rendering.resolved_root`), each frame-layout file stamped with `_STAMP` and stating
-    `move_facts`."""
-
     move_facts: MoveFactsModel | None = None
 
     def resolve(self, root, *, latest):
@@ -298,9 +286,7 @@ _STAMP = "e" * 64
 def test_an_analysis_over_a_kind_column_root_is_a_new_frame_after_a_render_format_change(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A root read with party-kind columns whose cells a new render format rewrites, at an
-    unchanged dataset version and code index, is a new frame, so an analysis over it has a new
-    output pair."""
+    """A render format change rewrites party-kind cells at an unchanged version and code index."""
     stores = Stores()
     kinds_root = {
         "spec_id": AID,
@@ -320,8 +306,6 @@ def test_an_analysis_over_a_kind_column_root_is_a_new_frame_after_a_render_forma
 
 
 class _StatingRootSource(_NamedRootSource):
-    """`_NamedRootSource` whose files state an additive measure complete through 2021."""
-
     move_facts = MoveFactsModel.model_validate(
         {
             "rows": 4,
@@ -362,7 +346,6 @@ def test_a_result_states_move_facts_carried_from_the_root_file() -> None:
 
 
 def _frames_of(stores: Stores) -> dict:
-    """The keyword arguments of `source(stores)`."""
     held = source(stores)
     return {"frames": held.frames, "newest": held.newest, "recipes": held.recipes}
 
@@ -373,8 +356,6 @@ def _frames_of(stores: Stores) -> dict:
     ids=["default", "columns"],
 )
 def test_a_stored_recipe_runs_as_the_chain_it_was_computed_by(rendering: dict) -> None:
-    """A stored recipe's roots are read in their recorded rendering, so it gives the frame of the
-    chain it was computed by."""
     stores = Stores()
     root = {**dataset(AID, AID_V1), "rendering": rendering}
     summed = step("aggregate", root, aggregation="sum", group_by=["destination"])
@@ -417,9 +398,9 @@ def test_rolling_window_bounds_take_the_latest_period_and_their_populations() ->
 
 
 def test_anchor_roots_take_the_latest_period_over_roots_the_tree_does_not_read() -> None:
-    """A rank over the aid data whose period the anchor route took over aid and population
-    answers from the year both hold, 2021, and a replay of its stored recipe takes the period
-    over the same roots. Without the anchor roots the tree reads no population root."""
+    """The anchor roots include population, so the period is 2021 although the tree reads no
+    population.
+    """
     stores = Stores()
     roots = source(
         stores,
@@ -527,7 +508,6 @@ def test_a_join_of_two_rolling_sides_takes_the_latest_year_of_their_pairing() ->
         if node["op_spec"]["verb"] == "rank"
     ]
     assert [(rank["window_start"], rank["window_end"]) for rank in ranks] == [("2021", "2021")] * 2
-    # The tree pairs the two sides by recipient, so its one population is that pairing.
     assert [rank["rolling"]["population"] for rank in ranks] == [
         [
             {
@@ -543,7 +523,7 @@ def test_a_join_of_two_rolling_sides_takes_the_latest_year_of_their_pairing() ->
 
 
 def test_a_join_that_leaves_its_keys_to_the_engine_counts_both_sides() -> None:
-    """The right side's latest year holds the period back, as a left-only count would not."""
+    """Only the right side's latest year, 2021, holds the period back."""
     stores = Stores()
     other = aid_frame(stat_var="dcid:Other", years=("2021",))
     roots = source(stores, frames={(AID, AID_V1): aid_frame(), (POPULATION, POPULATION_V1): other})
@@ -588,8 +568,7 @@ def _recipient_frame(stat_var: str, series: dict[str, tuple[str, ...]]) -> Frame
 
 
 def test_a_filter_above_a_join_that_leaves_its_keys_to_the_engine_narrows_both_sides() -> None:
-    """Three recipients of the right side stop at 2021, but the filter keeps Kenya alone, so
-    they cannot hold the period back."""
+    """The filter keeps Kenya, so the other recipients cannot hold the period back."""
     stores = Stores()
     both_years = ("2021", "2022")
     right = {
@@ -652,7 +631,6 @@ def test_a_tree_past_a_bound_refuses_before_it_computes(
 def test_root_rows_past_the_bound_refuse_before_reading_past_it(
     recorded: bool, cap: int, reads: int
 ) -> None:
-    """Each root holds 4 rows."""
     stores = Stores()
     roots = source(stores, recorded_rows=recorded)
 
@@ -814,10 +792,7 @@ def _filter_with(**threshold: object) -> dict:
     ],
 )
 def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at: str) -> None:
-    """A period given as an object is a `RelativeYear`, `{anchor: "latest", offset: n}` with
-    `n <= 0` and no rule, and an overlay entry is a `RollingRef`. A relative year lifts into
-    the overlay only where the op-spec's rules take one, so nothing the caller stated is
-    overwritten."""
+    """A relative year lifts into the overlay only where the op-spec's rules take one."""
     stores = Stores()
 
     with pytest.raises(AnalysisRefused) as raised:
@@ -848,8 +823,7 @@ def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at
 def test_a_relative_year_where_the_verb_declares_no_period_refuses(
     verb: str, arguments: dict, at: str
 ) -> None:
-    """A relative year lifts into the overlay only where the verb's op-spec declares the
-    period it stands in for."""
+    """The op-spec declares no period for it to stand in for."""
     with pytest.raises(AnalysisRefused) as raised:
         _run(Stores(), step(verb, dataset(AID, AID_V1), **arguments))
 
@@ -882,9 +856,7 @@ def test_an_overlay_entry_beside_a_relative_bound_is_refused_at_the_entry(
 
 
 def test_an_overlay_entry_stating_the_frame_grammars_rule_runs() -> None:
-    """A rolling overlay entry is a `RollingRef`, which states `rule: "half1"` as every
-    entry dfo-ai's compiler writes does. The rule is in the `ops_` hash, so the entry runs,
-    where a rule in a relative year written in place of a period is refused."""
+    """The rule is in the `ops_` hash, and dfo-ai's compiler writes it."""
     tree = _growth_with(
         window_start="2021", window_end="2022", rolling={"window_end": _ROLLING_LATEST}
     )
@@ -898,9 +870,7 @@ def test_an_overlay_entry_stating_the_frame_grammars_rule_runs() -> None:
 def test_a_stored_recipe_whose_rolling_entry_does_not_parse_is_refused_recipe_frozen(
     accepted: bool,
 ) -> None:
-    """The verdict is read before the tree is checked, so a body whose rolling entry does not
-    parse is no recipe the runner walks (`body_unreadable`), and a run refuses it
-    `recipe_frozen`, which no retry clears, marked by its owner or not."""
+    """The verdict is read before the tree is checked, and no retry clears `recipe_frozen`."""
     stores = Stores()
     ref = _run(stores, _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST)).evaluation.ref
     strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
@@ -922,15 +892,11 @@ def test_a_stored_recipe_whose_rolling_entry_does_not_parse_is_refused_recipe_fr
 
 
 def _relative_bound_stored(parameters: dict) -> None:
-    """Put a relative year back in `window_start`, where the door lifted it from, and drop
-    its overlay entry."""
     parameters["window_start"] = _A_YEAR_BACK
     del parameters["rolling"]["window_start"]
 
 
 def _relative_threshold_stored(parameters: dict) -> None:
-    """Put a relative year back in the threshold's `value` and drop the predicate's
-    `rolling`."""
     (predicate,) = parameters["predicates"]
     predicate["value"] = _A_YEAR_BACK
     del predicate["rolling"]
@@ -950,9 +916,6 @@ def _relative_threshold_stored(parameters: dict) -> None:
 def test_a_stored_recipe_holding_a_relative_year_is_refused_recipe_frozen(
     tree: dict, stored_relative: Callable[[dict], None]
 ) -> None:
-    """Only a request states a relative year, so a stored op-spec holding one as a window
-    bound or threshold is no recipe the runner walks (`body_unreadable`), and a run refuses
-    it `recipe_frozen`."""
     stores = Stores()
     ref = _run(stores, tree).evaluation.ref
     record = stores.recipe_store.read_recipe(
@@ -996,7 +959,6 @@ def test_a_stored_recipe_holding_a_relative_year_is_refused_recipe_frozen(
 def test_a_root_source_reads_a_stored_recipe_whose_rolling_entry_does_not_parse_as_stored(
     root_source: Callable[[Stores], RootSource],
 ) -> None:
-    """A source leaves the body to the verdict, which the run reads first."""
     stores = Stores()
     ref = _run(stores, _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST)).evaluation.ref
     strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
@@ -1081,8 +1043,7 @@ def _two_stat_var_aid_frame() -> Frame:
 def test_a_summed_read_is_named_only_on_a_refusal_of_several_stat_vars(
     data: dict, summed_read: bool
 ) -> None:
-    """A refusal for an empty window over one StatVar names no summed read, and one for a frame's
-    two StatVars names the summed read of its root."""
+    """An empty window over one StatVar is refused under the same code."""
     stores = Stores()
     roots = source(
         stores,

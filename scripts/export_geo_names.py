@@ -57,8 +57,6 @@ _CANONICAL = "canonical"
 
 
 def _kept(name: str) -> bool:
-    """Whether `name` can stand as a party's name in a variable phrase: no digit, at least two
-    letters, and not a lower-case code ("us", "fr")."""
     letters = [char for char in name if char.isalpha()]
     lower_case = any(char.islower() for char in letters) and not any(
         char.isupper() for char in letters
@@ -71,7 +69,6 @@ def _key(name: str) -> str:
 
 
 def _without_shared(names: dict[str, set[str]]) -> dict[str, set[str]]:
-    """`names` less each name, casing and spacing aside, that two dcids hold."""
     owners: dict[str, set[str]] = {}
     for dcid, held in names.items():
         for name in held:
@@ -87,9 +84,9 @@ def _canonical_names(record: EntityRecord) -> Iterable[str]:
 
 
 def export_geo_names() -> dict[str, list[str]]:
-    """Each dcid's names, sorted, by dcid, sorted. Needs `RESOLVEKIT_OFFLINE` set. The
-    resolver opens and closes here, and every read runs on this thread, since resolvekit's
-    stores are thread-affine."""
+    """Needs `RESOLVEKIT_OFFLINE`. Every read runs on this thread, since resolvekit's stores are
+    thread-affine.
+    """
     from resolvekit import Resolver
     from resolvekit.core.api import RoutingMode
 

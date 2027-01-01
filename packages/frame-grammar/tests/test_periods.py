@@ -1,8 +1,3 @@
-"""Pin `count_periods` and `period_sequence`: the periods a window spans at a
-frame's grain, counted and listed, and the count always equal to the
-listing's length.
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -17,27 +12,23 @@ _FEB_2024_INVALID = frozenset({"2024-02-30"})
 @pytest.mark.parametrize(
     ("start", "end", "observed", "expected"),
     [
-        # A calendar-invalid end clamps to 29 February in a leap year.
+        # An invalid end day clamps to 29 February in a leap year.
         ("2024-02-01", "2024-02-30", frozenset(), 29),
-        # And to 28 February in a non-leap year.
+        # And to 28 February otherwise.
         ("2023-02-01", "2023-02-30", frozenset(), 28),
-        # An observed non-calendar day inside the window adds one period.
+        # An observed non-calendar day inside the window adds a period.
         (
             "2024-02-28",
             "2024-03-01",
             frozenset({"2024-02-28", "2024-02-30", "2024-03-01"}),
             4,
         ),
-        # A one-day window on an invalid day contains that day alone. The clamped
-        # 29 February sorts before the window and stays out.
+        # The clamped 29 February sorts before the window and stays out.
         ("2024-02-30", "2024-02-30", _FEB_2024_INVALID, 1),
-        # An observed non-calendar day outside the window adds nothing.
         ("2024-02-14", "2024-02-16", frozenset({"2024-02-15", "2024-02-30"}), 3),
-        # An invalid end clamps for arithmetic and its observed day adds one.
         ("2024-02-27", "2024-02-30", frozenset({"2024-02-27", "2024-02-30"}), 4),
-        # Both ends invalid: 61 real days from 1 March to 30 April, plus both ends.
+        # 61 real days from 1 March to 30 April, plus both invalid ends.
         ("2024-02-30", "2024-04-31", frozenset({"2024-02-30", "2024-04-31"}), 63),
-        # Observed invalid days inside and outside the window.
         (
             "2024-02-28",
             "2024-03-02",
@@ -53,7 +44,7 @@ def test_count_periods_day_grain(start, end, observed, expected):
 
 
 def test_count_periods_day_grain_counts_a_multi_millennium_window_in_closed_form():
-    # Listing each day of this window would take seconds. Counting must not.
+    # Counting must not list every day of this window.
     start, end = "0001-01-01", "9999-12-31"
     expected = (datetime.date(9999, 12, 31) - datetime.date(1, 1, 1)).days + 1
     assert count_periods(start=start, end=end, grain="day") == expected
@@ -157,37 +148,26 @@ _OBSERVED_DAYS = frozenset(
 
 _NONE: frozenset[str] = frozenset()
 
-# Windows the functions refuse.
 _REFUSED = [
-    # A window bound at another grain than the span's.
     ("2018-01", "2022-12", "year", _NONE, "2018/2022"),
-    # A span at another grain than the frame's.
     ("2018-01", "2022-12", "month", _NONE, "2018/2022"),
-    # A window that does not cover the span.
     ("2019", "2022", "year", _NONE, "2018/2022"),
     ("2018", "2021", "year", _NONE, "2018/2022"),
-    # A window bound at another grain than the frame's.
     ("2018-01", "2022", "year", _NONE, None),
     ("2018", "2022", "month", _NONE, None),
     ("2024-01", "2024-02-01", "day", _NONE, None),
-    # A window bound that is a span on a point frame.
     ("2018/2019", "2022", "year", _NONE, None),
-    # A window bound that is no period.
     ("2018", "next year", "year", _NONE, None),
-    # A reversed window, at each grain.
     ("2022", "2018", "year", _NONE, None),
     ("2021-01", "2020-12", "month", _NONE, None),
     ("2024-03-01", "2024-02-28", "day", _NONE, None),
     ("2024-02-31", "2024-02-30", "day", _FEB_2024_INVALID, None),
-    # An observed entry that is not a point at the frame's grain.
     ("2024-02-28", "2024-03-31", "day", frozenset({"2024-03"}), None),
     ("2024-02-28", "2024-03-31", "day", frozenset({"2024-03-01/2024-03-05"}), None),
     ("2018", "2022", "year", frozenset({"2020-01"}), None),
     ("2018-01", "2018-12", "month", frozenset({"2018-06-01"}), None),
-    # A grain outside year, month and day.
     ("2018", "2022", "quarter", _NONE, None),
     ("2018", "2022", "quarter", _NONE, "2018/2022"),
-    # A day in year 0000 as a bound.
     ("0000-12-31", "0001-01-02", "day", _NONE, None),
 ]
 
@@ -255,9 +235,6 @@ def test_count_periods_point_grains(start, end, grain, expected):
     assert count_periods(start=start, end=end, grain=grain) == expected
 
 
-# Windows the functions accept: every grain, windows inside one unit, across
-# a year boundary, on invalid calendar days, at the ends of the calendar, and
-# with observed days inside and outside them.
 _GRID = [
     ("2020", "2020", "year", _NONE, None),
     ("1999", "2001", "year", _NONE, None),

@@ -1,8 +1,4 @@
-"""What a build takes from the cautions of its input versions.
-
-A certain fault refuses the build. The build also states the cautions that hold for the rows it
-reads (`passed_on`), and takes note of a check of theirs left open.
-"""
+"""What a build takes from the cautions of its input versions. A certain fault refuses the build."""
 
 from __future__ import annotations
 
@@ -43,11 +39,9 @@ _ADDED_RATIOS = RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
 
 
 def certain_fault(under: Iterable[Version], *, wrong_units: bool) -> CertainFault | None:
-    """The fault of the first faulty version in `under`, the versions under a calculation
-    (`StoredInputs.under`). A version is faulty where it surely counts amounts twice, or is a
-    calculation that adds amounts in unlike units, years of a ratio or ratios of different wholes
-    (`stored_fault`). `None` where none says so. With `wrong_units`, a base version whose figures
-    are not in the unit it asks for is faulty too (`stored_amounts_caution`)."""
+    """The fault of the first faulty version in `under`, or `None`. With `wrong_units`, a base
+    version whose figures are not in the unit it asks for is faulty too.
+    """
     return next(filter(None, (_own_fault(each, wrong_units=wrong_units) for each in under)), None)
 
 
@@ -64,7 +58,7 @@ def _own_fault(version: Version, *, wrong_units: bool) -> CertainFault | None:
             )
         of_units = finding.kind is FindingKind.STORED_FAULT
         if of_units or (wrong_units and warning["code"] in UNIT_NOT_AS_STATED_CODES):
-            # A reader of the version is refused for all unlike units under one cause.
+            # A reader is refused for all unlike units under one cause.
             cause = _ADDED_RATIOS if finding.cause == _ADDED_RATIOS else _WRONG_UNIT
             return CertainFault(version.dataset_id, cause, warning["detail"])
     return None
@@ -73,10 +67,9 @@ def _own_fault(version: Version, *, wrong_units: bool) -> CertainFault | None:
 def follows_open(
     definition: Mapping[str, Any], versions: Mapping[str, InputVersion], *, inputs: StoredInputs
 ) -> bool:
-    """Whether an input that `definition` follows is a calculation whose check a later build may
-    settle, which would also settle the cautions it passes on. A version that an input is fixed to
-    is settled by a rebuild of its own, after which the calculation is stated again where the
-    cautions of that version changed."""
+    """Whether a followed input is a calculation whose check a later build may settle. A fixed input
+    is settled by a rebuild of its own, after which the calculation is stated again.
+    """
     return any(
         isinstance(value, str)
         and AmountsCheck.of(inputs.version(versions[name].version_id).facts).tries > 0
@@ -94,9 +87,9 @@ def cautions_passed_on(
     sides: Sides,
     years: Mapping[str, frozenset[int]],
 ) -> list[Caution]:
-    """The cautions of `versions`, the inputs of `definition`, that hold for a version of it
-    (`passed_on.passed_on`), without those that its own checks cover. `own` are the cautions of the
-    version itself, and `years` those it reads of each input."""
+    """The inputs' cautions that hold for a version of `definition`, without those its `own` checks
+    cover.
+    """
     rows = {name: source.version(version.version_id) for name, version in versions.items()}
 
     def steps_of(name: str) -> Sequence[Mapping[str, Any]]:
@@ -127,9 +120,6 @@ def cautions_passed_on(
 def _stated_by_own(
     source: StoredVersions, caution: Caution, version_id: str, *, own: Sequence[Caution]
 ) -> bool:
-    """Whether the check of the calculation itself covered what `caution` of the input
-    `version_id` says (`findings.OWN_CHECKS`), so that only the calculation's `own` cautions
-    count."""
     match OWN_CHECKS.get(caution.finding.kind, "never"):
         case "always":
             return True
@@ -141,10 +131,9 @@ def _stated_by_own(
 
 
 def _measures_known(source: StoredVersions, version_id: str, *, own: Sequence[Caution]) -> bool:
-    """Whether the measures that a value over the input `version_id` counts are known, so
-    that the `own` cautions of the version name those it mixes. Where the bases of the input read
-    one measure between them, no value of it mixes two. Where a base is then gone and no other
-    names a composite, nothing was checked."""
+    """Where the input's bases read one measure between them, no value mixes two. Where a base is
+    gone and no other names a composite, nothing was checked.
+    """
     if not source.stored_inputs.may_mix([version_id]):
         return not source.stored_inputs.spliced(version_id).base_gone
     return version_id not in source.run.not_read_again and not any(

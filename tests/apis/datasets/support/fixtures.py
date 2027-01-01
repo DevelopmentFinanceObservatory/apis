@@ -1,6 +1,5 @@
-"""Re-export spec-registry fixtures, provide the shared SQLite version store, and refuse a
-database transaction under a ledger reservation in every test. Other datasets API test doubles
-live in sibling modules.
+"""Spec-registry fixtures, the shared SQLite version store, and a refusal of any database
+transaction under a ledger reservation.
 """
 
 from collections.abc import Iterator
@@ -22,10 +21,9 @@ from tests.apis.stores.specs.conftest import (  # noqa: F401 -- re-exported for 
 
 @pytest.fixture(autouse=True)
 def refused_held_transactions(monkeypatch: pytest.MonkeyPatch):
-    """Refuse every database transaction a test opens while the context holds a ledger
-    reservation (`_held_io.refuse_held_transactions`), and fail the
-    test on any refused one, a refusal the service caught included. The store read's location
-    lookup is the one exemption."""
+    """A refusal the service caught still fails the test. The store read's location lookup is the
+    one exemption.
+    """
     refused = refuse_held_transactions(monkeypatch)
     yield refused
     assert refused == [], f"transactions opened under a ledger reservation: {refused}"
@@ -42,9 +40,9 @@ def version_store():
 
 @pytest.fixture
 def release_from_request_scope() -> Iterator[None]:
-    """Bind no release in the test's context, which a test client's app thread copies, so a
-    request sees only the release its surface's request scope binds, as in production, and
-    surface middleware, which runs before that scope, sees none."""
+    """A test client's app thread copies the test's context, so a request sees only the release its
+    surface's request scope binds, as in production.
+    """
     token = release_context.BOUND.set(None)
     try:
         yield

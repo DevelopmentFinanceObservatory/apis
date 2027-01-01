@@ -32,13 +32,10 @@ def _observation_entities(
     destination_dcid: str | None,
     origin_dcids: list[str] | None = None,
 ) -> tuple[dict[str, list[str]], Warning | None]:
-    """Build the role-to-entity map used by the observation probe.
+    """Build the role-to-entity map the observation probe reads.
 
-    Role-bearing shapes use their declared destination and origin axes. Other shapes use
-    `observationAbout`. Place lists take precedence over the scalar destination. No entities
-    returns an empty map without a warning. An unplaced role returns `OBSERVATIONS_PROBE_FAILED`
-    as a warning, leaving the primary resolve intact. The map uses the entities already
-    confirmed for coverage.
+    Place lists take precedence over the scalar destination. An unplaced role returns a warning and
+    leaves the primary resolve intact.
     """
     subject = destination_dcids or ([destination_dcid] if destination_dcid else [])
     origin = origin_dcids or []
@@ -71,11 +68,7 @@ def _observation_entities(
 def scope_axis_dcids(
     mat_result: Materialised, member_dcids: list[str] | None
 ) -> tuple[list[str] | None, list[str] | None]:
-    """Route discovered members to `(destination_dcids, origin_dcids)` by scope axis.
-
-    Origin scopes populate the origin list. All others populate the destination list. The
-    caller supplies the scalar destination fallback separately.
-    """
+    """Route discovered members to `(destination_dcids, origin_dcids)` by scope axis."""
     if mat_result.discovered_scope is not None and mat_result.discovered_scope.axis == "origin":
         return None, member_dcids
     return member_dcids, None
@@ -84,9 +77,6 @@ def scope_axis_dcids(
 def answer_observation_entities(
     shape: ShapeDraft, mat_result: Materialised, place: PlaceContext
 ) -> tuple[dict[str, list[str]], Warning | None]:
-    """The entities the observations of `mat_result`, an answer over `shape` read at `place`,
-    bind by role, discovered members on their flow axis (`scope_axis_dcids`), with the warning
-    their derivation raises (`_observation_entities`)."""
     destination_dcids, origin_dcids = scope_axis_dcids(mat_result, place.probe_places)
     return _observation_entities(
         shape,
@@ -99,10 +89,7 @@ def answer_observation_entities(
 def open_role_axis(
     shape: ShapeDraft, resolved_entities: Mapping[str, Sequence[str]]
 ) -> EntityRoleKey | None:
-    """Return the open flow axis for discovery, preferring destination over origin.
-
-    Return None for subject-only shapes or when the candidate axis already has an entity.
-    """
+    """The open flow axis for discovery, preferring destination, or None."""
     if not is_role_bearing(shape):
         return None
     names = role_names_by_axis(shape)
@@ -123,11 +110,9 @@ def coverage_probe_role_entities(
     destination_dcid: str | None,
     origin_dcids: list[str] | None,
 ) -> dict[str, list[str]]:
-    """Map each bound role to the entities slot and facet coverage probes read.
+    """Map each bound role to the entities that slot and facet coverage probes read.
 
-    Suppress destination expansion after discovery to avoid probing scope members, leaving
-    that axis open. Keep the caller's bound origin list. All coverage probes use this
-    derivation. Slot probes read the `_flat_obs_entities` view of it.
+    Destination expansion is suppressed after discovery, to avoid probing scope members.
     """
     _probe_destination_dcids = destination_dcids if mat_result.discovered_scope is None else None
     _probe_entities, _ = _observation_entities(
@@ -140,8 +125,5 @@ def coverage_probe_role_entities(
 
 
 def _flat_obs_entities(obs_entities: Mapping[str, Sequence[str]]) -> list[str]:
-    """Return the `observationAbout` entities for flat coverage probes.
-
-    Role-bearing maps yield an empty list because a flat probe cannot preserve role pairs.
-    """
+    """Role-bearing maps yield no entity, since a flat probe cannot preserve role pairs."""
     return list(obs_entities.get("observationAbout") or [])

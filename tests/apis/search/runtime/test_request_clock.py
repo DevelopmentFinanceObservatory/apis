@@ -29,12 +29,10 @@ def test_the_read_plan_reads_the_request_s_year() -> None:
 
 @pytest.mark.parametrize("zone", ["Pacific/Kiritimati", "Pacific/Pago_Pago"])
 def test_latest_memberships_read_the_utc_day_on_a_host_far_from_utc(monkeypatch, zone) -> None:
-    """Today is the request's day, else the UTC day now. Hosts at UTC+14 and UTC-11, whose
-    local days differ at every hour, read the same day."""
+    """Hosts at UTC+14 and UTC-11 have different local days at every hour."""
     with monkeypatch.context() as zoned:
         zoned.setenv("TZ", zone)
         time.tzset()
-        # The clock of the host, which the suite pins.
         zoned.setattr(request_clock, "datetime", datetime)
         before = datetime.now(UTC).date()
         first, last = window_days(IdentityWindowLatest())

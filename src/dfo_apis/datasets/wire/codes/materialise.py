@@ -1,18 +1,6 @@
 """Refusal codes raised by the mint and definition doors.
 
-Materialise and format codes reuse their source catalogues' text. Shared platform codes cover
-facet, role, and currency-conversion refusals. Redeclaring them would raise
-`CodeCollision`. `SpecNotFound` and reshape refusals are registered here because this package
-raises their exception classes.
-
-`spec_not_exportable` covers described-arm asks with no graph member matching their shape.
-`definition_not_reproducible` covers stored identities that fail to reproduce against the graph.
-`role_signature_incompatible` covers enumerated members whose `declared_roles` differ.
-`rollup_not_summable` and pivot/column refusals come from the reshape paths wired by this surface.
-`excluded_by_registry` replaces `default_facet_undefined` when the only data for the requested
-`series` is under provenances the origin registry does not admit (`dfo_apis.datasets.versions.manifests.origin`).
-`UnSystemUnavailable` replaces it with the shared `upstream_error` when the UN could not serve a
-given `series` at some locations.
+Shared platform codes are not redeclared, since that would raise `CodeCollision`.
 """
 
 from __future__ import annotations
@@ -132,10 +120,7 @@ class UnSystemUnavailable(MaterialisationError):
 
 
 def _role_keys(declared_roles: tuple[str, ...]) -> list[str]:
-    """Every `scope.entities` key that binds one of `declared_roles`.
-
-    The `origin` and `destination` aliases come first, in declared order, for each role an
-    alias resolves to alone. The declared role names follow."""
+    """The `origin` and `destination` aliases come first, then the declared role names."""
     aliases = [
         axis
         for role in declared_roles
@@ -146,8 +131,6 @@ def _role_keys(declared_roles: tuple[str, ...]) -> list[str]:
 
 
 def _currency_role_keys(declared_roles: tuple[str, ...]) -> list[str]:
-    """The `_role_keys` a unit request's role-shaped `currency` accepts for `declared_roles`:
-    those `graph_role_for_spec_role` maps to one declared role."""
     keys: list[str] = []
     for key in _role_keys(declared_roles):
         try:

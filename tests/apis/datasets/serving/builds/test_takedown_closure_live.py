@@ -1,6 +1,7 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
 """What a takedown closes beside the version named, how it exits when something is left, and what it
-answers for an analysis. `test_takedown_oracle_live` tries the closing over generated stores."""
+answers for an analysis.
+"""
 
 from __future__ import annotations
 
@@ -64,8 +65,6 @@ _ANALYSIS = "ops_" + "a" * 32
 
 @pytest.fixture
 def publish(store, jobs, buckets) -> Callable[..., str]:
-    """Publish the version of a v2 dataset with some rows, derived from `of` when given."""
-
     def run(
         dataset: str, rows: str, *, count: int = 1, version: str = "", of: str | None = None
     ) -> str:
@@ -87,7 +86,6 @@ def publish(store, jobs, buckets) -> Callable[..., str]:
 
 
 def _record(store, dataset: str, rows: str, **fields: Any) -> str:
-    """Record a v1 version of `dataset` with `rows`, and return the name a takedown gives it."""
     version = mint_content_version(frame_sha256=rows)
     base = fields.pop("base", None)
     store_version(
@@ -98,7 +96,6 @@ def _record(store, dataset: str, rows: str, **fields: Any) -> str:
 
 
 def _analysis(store, version: str, of: tuple[str, str]) -> str:
-    """Record a frame of `_ANALYSIS` with the digest `_SUM`, computed from the v1 version `of`."""
     store_version(
         store,
         replace(
@@ -130,8 +127,7 @@ def _revoked() -> set[str]:
 def test_a_grouping_that_the_map_binds_to_a_derived_version_closes_with_it(
     store, buckets, command, publish
 ):
-    """Its v1 base stays, since nothing binds that to the version taken down. The search finds it by
-    its rows."""
+    """Its v1 base stays, since nothing binds that to the version taken down."""
     dataset = _posted(store, _OPEN)
     base = _record(store, dataset, _ROWS)
     grouping = _record(store, dataset, _SUM, base=_V1, frame_summed=True)
@@ -231,7 +227,6 @@ def test_a_block_written_lifted_is_lifted_when_it_is_written(store, publish):
 
 
 def _run(printed: list[str]) -> int:
-    """The exit code of a command as a run prints it, over the stores of the last `command`."""
     assert printed[0] == "datasets-maintenance"
     return cli.main(printed[1:])
 
@@ -240,9 +235,6 @@ def _run(printed: list[str]) -> int:
 def test_the_takedown_of_an_analysis_names_the_versions_it_was_computed_from(
     store, buckets, command, publish, monkeypatch: pytest.MonkeyPatch, dry_run
 ):
-    """One is computed from a v2 version made of another, and from the analysis of a sum behind
-    `/api`. Another is computed from an analysis that the store has no record of, and the last from
-    one stored without a recipe, whose version record can leave an input out."""
     base = _record(store, _posted(store, _OPEN), _ROWS)
     dataset = base.partition("@")[0]
     summed = _record(store, dataset, _SUM, base=_V1, frame_summed=True)

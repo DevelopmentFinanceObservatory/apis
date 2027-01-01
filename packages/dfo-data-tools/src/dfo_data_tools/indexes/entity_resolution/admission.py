@@ -1,13 +1,8 @@
 """Check role admission against `rangeIncludes` and its classes' `subClassOf` closure.
 
-Both arcs are read through the graph lookup's `node_arcs_many`. Through the origin client
-(`dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`), a role property and the classes its range reaches
-are answered from the request's catalogue, whose arc tables have every role property with its
-`rangeIncludes` and the `subClassOf` chain of each class in that range; a class outside them,
-such as an entity's type below the range, is read from the graph. Reads use
-generation-keyed caches. Missing graph nodes contribute no parent or range arcs. A read takes
-the caller's absolute monotonic deadline, and one due after it has passed raises
-`GraphDeadlineExceededError` without reading."""
+A missing graph node contributes no arcs. A read due after the caller's monotonic deadline raises
+`GraphDeadlineExceededError` without reading.
+"""
 
 from __future__ import annotations
 
@@ -33,21 +28,17 @@ from dfo_data_tools.platform.generation.stamp import (
 )
 from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
 
-# Cache entries expire with their generation stamp.
 RANGE_CACHE_MAXSIZE = 4096
 PARENTS_CACHE_MAXSIZE = 4096
 
 _CacheKey = tuple[str, str]
 
-# Derive expiry from the stamp key shared with `EntityResolver`.
 ttu = ttu_from_stamp_key
 
 
 class Admission:
-    """`graph_executor=None` uses the running loop's default executor for
-    every graph call, matching `EntityResolver`'s discipline.
-    `generation` defaults to `UNKNOWN_GENERATION`, so an uninjected
-    instance keys and expires every entry under the "unknown" stamp (1h).
+    """Uninjected, `generation` is `UNKNOWN_GENERATION`, which keys and expires entries under the
+    "unknown" stamp.
     """
 
     def __init__(
@@ -84,13 +75,8 @@ class Admission:
     async def admits(
         self, role_property: str, graph_type: str, *, deadline: float | None = None
     ) -> bool:
-        """`role_property` is a graph property dcid such as `observationAbout`.
-
-        `graph_type` is the entity's `typeOf` value. Return `False` when it is empty. Every
-        read takes the absolute monotonic `deadline`. `None` leaves them unbounded.
-
-        Raises:
-            GraphDeadlineExceededError: a read was due after `deadline`.
+        """`False` for an empty `graph_type`. Raises `GraphDeadlineExceededError` for a read due
+        after `deadline`.
         """
         if not graph_type:
             return False
@@ -135,9 +121,9 @@ class Admission:
     async def _subclass_parents_many(
         self, dcids: Sequence[str], stamp: GenerationStamp, deadline: float | None
     ) -> dict[str, tuple[str, ...]]:
-        """Return cached and fetched parents without re-reading after fetch.
-
-        A concurrent `clear()` can evict a newly written cache entry between lock acquisitions."""
+        """Does not re-read the cache after fetching, since a concurrent `clear()` can evict an
+        entry.
+        """
         result: dict[str, tuple[str, ...]] = {}
         uncached: list[str] = []
         with self._cache_lock:

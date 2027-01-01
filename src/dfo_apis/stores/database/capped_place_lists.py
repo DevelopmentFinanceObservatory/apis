@@ -1,16 +1,8 @@
-"""Rows of `datasets.capped_place_list` (`1031_capped_place_list.sql`): the series whose list of
-places passed the cap a default place scope reads under, shared by every process.
+"""The series whose place list passed the cap of a default place scope, shared by every process.
 
-`CappedPlaceLists` is the store side of `dfo_data_tools.materialise.reads.place_scope.PassedCaps`.
-A lookup is one statement on the primary key. The caller waits `LOOKUP_SECONDS` for it and then
-goes on as if nothing were listed, and no lookup is sent for `RETRY_S` after one that failed or
-ran late. The statement itself has `DATABASE_SECONDS`, so a lookup that has to dial a connection
-leaves it in the pool for the next one. A write runs behind the read that found the outcome, and
-one that fails is dropped: the next process to read the list writes the row.
-
-A row stands for `RECHECK_AFTER`, when the daily job reads the list again
-(`dfo_apis.maintenance.capped_place_lists`), and is ignored past `IGNORED_AFTER`, so a job that
-stops running leaves no series on its countries for good.
+A lookup is best effort: late or failed means nothing is listed, and a failed write is dropped. The
+daily job rereads a row after `RECHECK_AFTER`, and rows past `IGNORED_AFTER` are ignored, so a
+stopped job leaves no series on its countries for good.
 """
 
 from __future__ import annotations
@@ -32,23 +24,16 @@ from dfo_data_tools.materialise.reads.place_scope import SeriesList, use_passed_
 logger = logging.getLogger(__name__)
 
 RECHECK_AFTER = timedelta(days=30)
-"""How long after its last passed cap a series' list is read again."""
-
 IGNORED_AFTER = timedelta(days=60)
-"""How long after its last passed cap a row still counts."""
-
 LOOKUP_SECONDS = 0.1
-"""How long a request waits for a lookup."""
-
 RETRY_S = 5.0
-"""How long after a lookup that failed or ran late the next one is sent."""
+"""Back-off after a lookup that failed or ran late."""
 
 DATABASE_SECONDS = 2.0
-"""The bound on one transaction, with its pool borrow, its dial and its socket reads."""
+"""Longer than `LOOKUP_SECONDS`, so a lookup that has to dial leaves the connection in the pool."""
 
 
 def listed_series(tx: Transaction, series: Collection[SeriesList]) -> frozenset[SeriesList]:
-    """The members of `series` with a row that still counts."""
     rows = tx.fetch_all(
         "SELECT stat_var, backend FROM datasets.capped_place_list "
         "WHERE stat_var = ANY(%s) AND backend = ANY(%s) AND last_seen > now() - %s::interval",
@@ -62,8 +47,7 @@ def listed_series(tx: Transaction, series: Collection[SeriesList]) -> frozenset[
 
 
 def record_passed_cap(tx: Transaction, series: SeriesList) -> None:
-    """Add `series`, or renew its row. `now()` is when a transaction started, so of two first
-    writes at once the later to insert can hold the earlier time. The row keeps the later one."""
+    """Add or renew. `now()` is the transaction's start, so the row keeps the later time."""
     tx.execute(
         "INSERT INTO datasets.capped_place_list AS c (stat_var, backend) VALUES (%s, %s) "
         "ON CONFLICT (stat_var, backend) DO UPDATE SET "
@@ -73,8 +57,6 @@ def record_passed_cap(tx: Transaction, series: SeriesList) -> None:
 
 
 def record_failed_read(tx: Transaction, series: SeriesList) -> None:
-    """Note on the row of `series` that a second read of its list failed. A row that has gone
-    stays gone."""
     tx.execute(
         "UPDATE datasets.capped_place_list SET failed_at = now() "
         "WHERE stat_var = %s AND backend = %s",
@@ -83,7 +65,6 @@ def record_failed_read(tx: Transaction, series: SeriesList) -> None:
 
 
 def clear_failed_read(tx: Transaction, series: SeriesList) -> None:
-    """Take the mark of `record_failed_read` off the row of `series`, whose list has been read."""
     tx.execute(
         "UPDATE datasets.capped_place_list SET failed_at = NULL "
         "WHERE stat_var = %s AND backend = %s",
@@ -92,9 +73,6 @@ def clear_failed_read(tx: Transaction, series: SeriesList) -> None:
 
 
 class DueSeries(NamedTuple):
-    """A series due a new read. `failed_before` says the last read of it by the daily job
-    failed."""
-
     series: SeriesList
     failed_before: bool
 
@@ -102,9 +80,9 @@ class DueSeries(NamedTuple):
 def due_series(
     tx: Transaction, *, backends: Collection[str], now: datetime, limit: int
 ) -> list[DueSeries]:
-    """Up to `limit` series of `backends` whose list is due a new read at `now`: the longest
-    unread first, then those whose last read failed, the oldest failure first. A row past
-    `IGNORED_AFTER` is not due: the next request that needs the series reads its list."""
+    """Series due a reread, longest unread first, then failed ones. Rows past `IGNORED_AFTER` are
+    not due.
+    """
     rows = tx.fetch_all(
         "SELECT stat_var, backend, failed_at IS NOT NULL AS failed_before "
         "FROM datasets.capped_place_list "
@@ -116,8 +94,7 @@ def due_series(
 
 
 def delete_series(tx: Transaction, series: Sequence[SeriesList], *, now: datetime) -> int:
-    """Delete the rows of `series` still due at `now`, and return how many went. A row a read
-    renewed since stays."""
+    """Delete rows still due at `now`; one renewed since stays."""
     rows = tx.fetch_all(
         "DELETE FROM datasets.capped_place_list c "
         "USING unnest(%s::text[], %s::text[]) AS n(stat_var, backend) "
@@ -138,8 +115,7 @@ def _series(row: object) -> SeriesList:
 
 
 class CappedPlaceLists:
-    """The rows as `place_scope` reads and writes them, one per app. It borrows the shared
-    Datasets pool on its first use and returns it on `close`."""
+    """One per app. It borrows the shared pool on first use and returns it on `close`."""
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
@@ -151,7 +127,6 @@ class CappedPlaceLists:
         self._retry_at = 0.0
 
     def listed(self, series: Collection[SeriesList]) -> frozenset[SeriesList]:
-        """The members of `series` on the list, none when the lookup fails or runs late."""
         if self._clock() < self._retry_at:
             return frozenset()
         try:
@@ -168,12 +143,10 @@ class CappedPlaceLists:
             return frozenset()
 
     def record(self, series: SeriesList) -> None:
-        """Write the row of `series` behind the caller."""
         with contextlib.suppress(RuntimeError):  # closed
             self._writes.submit(self._write, series)
 
     def close(self) -> None:
-        """Wait for the running lookup and write, drop the queued ones, and return the pool."""
         for executor in (self._lookups, self._writes):
             executor.shutdown(wait=True, cancel_futures=True)
         borrowed, self._store = self._store, None
@@ -192,7 +165,7 @@ class CappedPlaceLists:
                 self._store = LiveDatasetStore(connections=shared_pool())
             store = self._store
         deadline = time.monotonic() + DATABASE_SECONDS
-        # A write whose commit the deadline cuts may be stored or not. Either is a valid row.
+        # A write whose commit the deadline cuts may be stored or not; either is a valid row.
         with store.transaction(deadline=deadline, bound_io=True) as tx:
             bound_statement(tx, deadline)
             return run(tx)
@@ -200,7 +173,6 @@ class CappedPlaceLists:
 
 @contextlib.contextmanager
 def open_capped_place_lists() -> Generator[None]:
-    """Have the default place scopes of this process read and write the rows."""
     lists = CappedPlaceLists()
     try:
         with use_passed_caps(lists):

@@ -1,5 +1,3 @@
-"""Tests recipe selection, currency conversion eligibility, and role resolution."""
-
 from __future__ import annotations
 
 import contextvars
@@ -54,12 +52,7 @@ _DAC_FALLBACK_PROVENANCE = "provenance/DAC1DatasetOnly"
 
 
 def _node(**properties: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
-    """One fixture node's arcs, typed as plain `tuple[str, ...]` values so
-    a mix of fixed-length literal tuples (`("a",)`) and empty ones (`()`)
-    across call sites doesn't widen the surrounding dict's inferred value
-    type into a union `ty` then refuses to assign to `FakeGraphReader`'s
-    own `Mapping[str, Mapping[str, tuple[str, ...]]]` parameter.
-    """
+    """Typed loosely so `ty` does not infer a union that `FakeGraphReader` refuses."""
     return properties
 
 
@@ -127,8 +120,7 @@ def _fake_graph(
 
 
 def _read(dcid: str, arcs: dict[str, dict[str, tuple[str, ...]]] | None = None) -> NodeArcs:
-    """`dcid`'s arcs as a conversion decision reads them: one node read with
-    `CONVERSION_NODE_PROPERTIES`, so a check reading any other property sees nothing."""
+    """Reads only `CONVERSION_NODE_PROPERTIES`, so a check reading any other property sees nothing."""
     return _fake_graph(arcs).node_arcs_many([dcid], properties=CONVERSION_NODE_PROPERTIES)[dcid]
 
 
@@ -138,8 +130,6 @@ def _resolve_recipe(
     *,
     graph: FakeGraphReader | GraphClient | None = None,
 ) -> ConversionRecipe:
-    """`resolve_recipe` over the provenance arcs a decision read, with `graph` (by default
-    a fake over `arcs`) serving the dataset fallback."""
     reader = graph if graph is not None else _fake_graph(arcs)
     provenance_arcs = reader.node_arcs_many([provenance_id], properties=CONVERSION_NODE_PROPERTIES)[
         provenance_id
@@ -159,9 +149,6 @@ def _resolve_convertible_recipe(*, stat_var: str, provenance_id: str) -> Convers
     )
 
 
-# --- resolve_recipe ----------------------------------------------------
-
-
 def test_resolve_recipe_returns_the_packages_own_dac_body() -> None:
     recipe = _resolve_recipe(_DAC_PROVENANCE)
     assert recipe is RECIPE_BODIES[_DAC_RECIPE]
@@ -179,7 +166,6 @@ def test_resolve_recipe_returns_the_packages_own_dac_body() -> None:
 
 @pytest.mark.unbound_release
 def test_resolve_recipe_reads_a_node_declaring_its_recipe_with_no_release_bound() -> None:
-    """A node that declares its recipe needs no member fold, so no release is read."""
     assert _resolve_recipe(_DAC_PROVENANCE) is RECIPE_BODIES[_DAC_RECIPE]
 
 
@@ -242,7 +228,6 @@ def test_resolve_recipe_refuses_an_id_the_package_does_not_know() -> None:
 
 
 def test_resolve_recipe_ignores_body_arcs_a_fake_graph_also_carries() -> None:
-    # The package recipe body wins when the graph node carries conflicting arcs.
     arcs = _base_arcs()
     arcs[_DAC_RECIPE] = {
         "exchangeRateVariable": ("Tampered_ExchangeRate",),
@@ -254,8 +239,6 @@ def test_resolve_recipe_ignores_body_arcs_a_fake_graph_also_carries() -> None:
 
 
 def test_resolve_recipe_reads_the_graph_only_for_the_dataset_fallback() -> None:
-    """A provenance declaring its recipe resolves from the arcs already read. One that
-    declares none reads its Dataset's `conversionRecipe` alone."""
     graph = _fake_graph()
     provenance_arcs = _read(_DAC_PROVENANCE)
     resolve_recipe(graph, provenance_id=_DAC_PROVENANCE, provenance_arcs=provenance_arcs)
@@ -267,8 +250,6 @@ def test_resolve_recipe_reads_the_graph_only_for_the_dataset_fallback() -> None:
 
 
 def _wire_graph(recipe_entries: list[dict[str, str]]) -> GraphClient:
-    """A real `GraphClient` whose `/v2/node` answers the CRS provenance with
-    `recipe_entries` as its `conversionRecipe` arc and no `isPartOf`."""
     body = json.dumps(
         {"data": {_DAC_PROVENANCE: {"arcs": {"conversionRecipe": {"nodes": recipe_entries}}}}}
     )
@@ -282,8 +263,6 @@ def _wire_graph(recipe_entries: list[dict[str, str]]) -> GraphClient:
 
 
 def test_resolve_recipe_reads_an_identical_arc_asserted_twice_as_one_recipe() -> None:
-    """Two imports asserting the same `conversionRecipe` arc come back as one
-    `/v2/node` entry per provenance. The reader collapses them to one value."""
     arcs = doubled_wire_arcs(
         {"conversionRecipe": [_DAC_RECIPE]},
         provenances=("dc/base/one_oecd_crs", "dc/base/one_conversion_recipe_patch"),
@@ -301,9 +280,6 @@ def test_resolve_recipe_refuses_two_different_recipes_asserted_by_two_imports() 
     )
     with pytest.raises(UpstreamResponseError, match="more than one conversionRecipe"):
         _resolve_recipe(_DAC_PROVENANCE, graph=graph)
-
-
-# --- resolve_convertible_recipe -----------------------------------------
 
 
 def test_resolve_convertible_recipe_happy_path() -> None:
@@ -332,7 +308,6 @@ def test_check_nominal_natively_satisfied_passes_for_a_nominal_statvar() -> None
 
 
 def test_check_nominal_natively_satisfied_passes_with_no_qualifier_arc() -> None:
-    # Native satisfaction skips conversion checks and accepts a StatVar without this arc.
     check_nominal_natively_satisfied(_read("StatVar_NoQualifier"), stat_var="StatVar_NoQualifier")
 
 
@@ -370,16 +345,11 @@ def test_resolve_convertible_recipe_refuses_a_population_type_outside_the_flow_s
 
 
 def test_resolve_convertible_recipe_reads_the_flow_set_of_the_resolved_recipe() -> None:
-    """WEO's `EconomicProduction` converts under the IMF recipe and refuses
-    under the DAC recipe, whose set lists only financial flows."""
     recipe = _resolve_convertible_recipe(stat_var="WEO_Nominal_GDP", provenance_id=_WEO_PROVENANCE)
     assert recipe.recipe_id == _WEO_RECIPE
     with pytest.raises(RecipeNotDeclaredError) as exc_info:
         _resolve_convertible_recipe(stat_var="WEO_Nominal_GDP", provenance_id=_DAC_PROVENANCE)
     assert exc_info.value.cause == "stock_unsupported"
-
-
-# --- role resolution -----------------------------------------------------
 
 
 def test_read_declared_roles() -> None:
@@ -419,8 +389,6 @@ def test_resolve_deflator_role_resolves_the_subject_role_against_a_weo_shaped_se
 def test_resolve_deflator_role_picks_the_debtor_under_the_ids_recipe(
     declared_roles: tuple[str, ...],
 ) -> None:
-    """IDS StatVars declare the debtor alone or creditor by debtor. Both
-    deflate by the debtor."""
     recipe = _resolve_recipe(_IDS_PROVENANCE)
     assert resolve_deflator_role(recipe, declared_roles=declared_roles) == "financingRecipient"
 
@@ -485,21 +453,12 @@ def test_graph_role_for_spec_role_refuses_undeclared_observation_about() -> None
 
 
 def test_graph_role_for_spec_role_refuses_a_mixed_collection_subject_only_member() -> None:
-    """A collection mixing a bilateral-flow StatVar (origin/destination)
-    with a subject-only one (observationAbout only) under a spec asking for
-    `destination` passes the spec's own whole-spec role-key validation, then
-    reaches this function for the subject-only member.
-    """
     with pytest.raises(RoleAxisNotDeclaredError) as exc_info:
         graph_role_for_spec_role(spec_role="destination", declared_roles=("observationAbout",))
     assert exc_info.value.cause == "role_undeclared"
 
 
 def test_role_axis_not_declared_error_is_a_recipe_not_declared_error() -> None:
-    """A `RecipeNotDeclaredError` subclass, not an independent class: a
-    caller such as `dfo_apis.datasets.identities.adapter.to_materialisation_request`, which
-    catches the base class broadly, must still catch this one.
-    """
     with pytest.raises(RecipeNotDeclaredError) as exc_info:
         graph_role_for_spec_role(spec_role="destination", declared_roles=("observationAbout",))
     assert isinstance(exc_info.value, RoleAxisNotDeclaredError)
@@ -508,11 +467,7 @@ def test_role_axis_not_declared_error_is_a_recipe_not_declared_error() -> None:
 
 
 def test_graph_role_for_spec_role_refuses_two_declared_roles_on_one_axis() -> None:
-    """`dfo_data_tools.platform.vocabulary.declared_roles.roles_by_axis` raises a bare `ValueError` for a
-    shape whose two declared roles name the same flow axis. This function
-    translates it into `RoleAxisConflictError` so a caller's
-    `except RecipeNotDeclaredError` catches it.
-    """
+    """`roles_by_axis` raises a bare `ValueError`, which `except RecipeNotDeclaredError` would miss."""
     with pytest.raises(RoleAxisConflictError, match="origin") as exc_info:
         graph_role_for_spec_role(spec_role="origin", declared_roles=("provider", "creditor"))
     message = str(exc_info.value)
@@ -524,11 +479,6 @@ def test_graph_role_for_spec_role_refuses_two_declared_roles_on_one_axis() -> No
 
 
 def test_role_axis_conflict_error_is_a_recipe_not_declared_error() -> None:
-    """`RoleAxisConflictError` is a `RecipeNotDeclaredError` subclass, so the
-    same adapter's `except RecipeNotDeclaredError` catch sees the
-    two-roles-on-one-axis case too, instead of it reaching the mint door's
-    generic handler as a 500.
-    """
     with pytest.raises(RecipeNotDeclaredError) as exc_info:
         graph_role_for_spec_role(spec_role="origin", declared_roles=("provider", "creditor"))
     assert isinstance(exc_info.value, RoleAxisConflictError)
@@ -544,13 +494,8 @@ def test_graph_role_for_spec_role_refuses_a_spec_role_outside_the_closed_vocabul
         )
 
 
-# --- currency resolution ---------------------------------------------------
-
-
 @pytest.mark.parametrize("currency", ["CurrencyUSD", "CurrencyFRF"])
 def test_require_currency_unit_accepts_a_currency_unit_node(currency: str) -> None:
-    """A withdrawn currency (`CurrencyFRF`) is still a `CurrencyUnit`. Its missing rate
-    rows refuse later, at conversion."""
     assert require_currency_unit(_read(currency), currency=currency) == currency
 
 
@@ -571,12 +516,10 @@ def test_resolve_entity_currencies_reads_nationalcurrencyof_in_reverse() -> None
         unmapped=(),
     )
     assert graph.calls["node_subjects"] == 2
-    # One node read types both currencies.
     assert graph.node_arcs_many_calls == [(("CurrencyKES", "CurrencyEUR"), ("typeOf",))]
 
 
 def _two_currency_graph() -> FakeGraphReader:
-    """Lesotho named by two currencies. An ISO ask for either currency still works."""
     return _fake_graph(
         arcs={
             **_base_arcs(),
@@ -621,10 +564,6 @@ def test_resolve_entity_currencies_returns_the_unmapped_entities_in_input_order(
     logged: list[tuple[str, list[str], bool]],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An entity no single currency names is returned unmapped, in input order, beside the
-    mapped ones; the caller decides whether its rows are omitted or the request refuses. One
-    several currencies name, or whose read was truncated, breaks the one-currency rule, and
-    a warning records the entity, the currencies read and the truncation."""
     with caplog.at_level(logging.WARNING, logger=recipes_module.__name__):
         currencies = resolve_entity_currencies(graph(), entities=[unmapped, "country/KEN"])
     assert currencies == EntityCurrencies(
@@ -667,9 +606,6 @@ def test_resolve_entity_currencies_refuses_a_subject_that_is_not_a_currency_unit
 
 
 class _SlowReverseReads(FakeGraphReader):
-    """A graph whose reverse reads each take `delay` seconds, recording the most in flight
-    at once."""
-
     def __init__(self, *, delay: float, **kwargs) -> None:
         super().__init__(**kwargs)
         self._delay = delay
@@ -690,9 +626,6 @@ class _SlowReverseReads(FakeGraphReader):
 
 
 def test_resolve_entity_currencies_reads_many_entities_concurrently_within_a_bound() -> None:
-    """150 recipients' reverse reads run at most `_ENTITY_CURRENCY_READS_MAX` at a time, so
-    the serial depth is the entity count over the pool width, and one node read types every
-    currency."""
     entities = [f"country/C{i:03d}" for i in range(150)]
     arcs = {
         **_base_arcs(),
@@ -711,14 +644,12 @@ def test_resolve_entity_currencies_reads_many_entities_concurrently_within_a_bou
     assert graph.calls["node_subjects"] == 150
     assert graph.calls["node_arcs_many"] == 1
     assert graph.max_in_flight == recipes_module.ENTITY_CURRENCY_READS_MAX
-    # Serially the reads take 7.5 s; ten rounds of 16 take about 0.5 s. A 4 s bound tells the
-    # two apart on a loaded runner.
+    # Serially the reads take 7.5 s and pooled about 0.5 s.
     assert elapsed < 4.0
 
 
 def test_resolve_entity_currencies_reads_under_the_callers_context() -> None:
-    """Each pooled read runs under a copy of the caller's context, so request-scoped state
-    such as the bound origin catalogue reaches it."""
+    """Request-scoped state, such as the bound origin catalogue, must reach pooled reads."""
     marker: contextvars.ContextVar[str] = contextvars.ContextVar("marker", default="unset")
     seen: list[str] = []
 
@@ -738,10 +669,6 @@ def test_resolve_entity_currencies_reads_under_the_callers_context() -> None:
 
 
 class _OneReverseReadFails(FakeGraphReader):
-    """A graph whose reverse read of `failing` raises `GraphReadError` once a full pool of
-    reads is in flight; every other read takes `delay` seconds. Records which entities were
-    read and how many reads had finished when the error was raised."""
-
     def __init__(self, *, failing: str, in_flight: int, delay: float, **kwargs) -> None:
         super().__init__(**kwargs)
         self._failing = failing
@@ -766,9 +693,7 @@ class _OneReverseReadFails(FakeGraphReader):
 
 
 def test_resolve_entity_currencies_raises_when_one_pooled_read_fails() -> None:
-    """One of 40 reverse reads fails while a full pool of others runs. The call raises that
-    error with no partial map, waits for the running reads, and cancels the queued ones, so
-    they are never requested."""
+    """One failed read raises with no partial map, waits for running reads and cancels queued ones."""
     width = recipes_module.ENTITY_CURRENCY_READS_MAX
     entities = [f"country/C{i:03d}" for i in range(40)]
     arcs = {
@@ -783,15 +708,10 @@ def test_resolve_entity_currencies_raises_when_one_pooled_read_fails() -> None:
     with pytest.raises(GraphReadError, match="country/C000"):
         resolve_entity_currencies(graph, entities=entities)
 
-    # The worker freed by the failure can take one queued read before the cancel lands.
     assert width <= len(graph.started) <= width + 1
     assert set(graph.started[:width]) == set(entities[:width])
-    # Every started read other than the failed one finished before the call returned.
     assert graph.finished == len(graph.started) - 1
     assert graph.calls["node_arcs_many"] == 0
-
-
-# --- RateCoverageGapError truncation --------------------------------------
 
 
 def test_rate_coverage_gap_error_caps_named_entities() -> None:
@@ -805,9 +725,6 @@ def test_rate_coverage_gap_error_does_not_truncate_a_short_list() -> None:
     error = RateCoverageGapError("gap", cause="currency_unmapped", entities=("a", "b"))
     assert error.entities == ("a", "b")
     assert error.entities_truncated is False
-
-
-# --- cause_from_recipe_error -----------------------------------------------
 
 
 def test_cause_from_recipe_error_recipe_not_declared_carries_no_entities() -> None:

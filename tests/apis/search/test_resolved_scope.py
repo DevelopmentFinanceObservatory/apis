@@ -1,5 +1,3 @@
-"""Pins default scope members, metadata, filtering, and batching on resolve and resubmit paths."""
-
 from __future__ import annotations
 
 import asyncio
@@ -71,15 +69,13 @@ _NODES: dict = {
     },
     "country/A1": {"label": "Testland One", "type": "Country"},
     "country/A2": {"label": "Testland Two", "type": "Country"},
-    # A3 has no label or type; pure assembly tests pin those missing values.
+    # A3 has no label or type.
     "Earth": {"label": "Earth", "type": "Place"},
 }
 _DETECT: dict = {_DETECT_QUERY: {"svs": [_SV]}}
 
 
 class _FixedBindLLM:
-    """Elects the sole candidate shape with no constraint bindings, unconditionally."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -88,8 +84,6 @@ class _FixedBindLLM:
 
 
 class _CandidatesBindLLM:
-    """Elects capped_shapes[0], flags capped_shapes[1] also_plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -98,8 +92,6 @@ class _CandidatesBindLLM:
 
 
 class _CountingFakeGraph(FakeGraph):
-    """Count label and type batch reads across specs."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.labels_batch_calls = 0
@@ -197,7 +189,6 @@ def _minimal_build_spec_kwargs() -> dict:
 
 
 def test_scope_is_never_folded_into_identity_or_spec_id():
-    """Scope belongs to resolved data and does not change `spec_id` or identity."""
     kwargs = _minimal_build_spec_kwargs()
     bare = build_spec(
         identity_version="spec1", composite=None, measure_elected_properties=frozenset(), **kwargs
@@ -246,16 +237,12 @@ def test_scope_present_with_axis_and_count_invariant_and_member_content():
     places_dim = next(d for d in spec.resolved.coverage.dimensions if d.label == "places")
     assert places_dim.count == len(scope.members) == 2
 
-    # Default scope members stay separate from resolved entities.
     assert spec.resolved.entities == []
 
-    # One label/type call pair covers the response.
     assert graph.types_batch_calls == 1
 
 
 def test_scope_absent_for_a_named_place_query():
-    """A named place bypasses default scope and its batch reads. The one type batch read is
-    grounding's, for the entity the Spec binds."""
     obs = {f"{_SV}|country/A1": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}]}
     graph = _make_graph(obs=obs, resolve={"Testland One": "country/A1"})
     result = _run(graph=graph, entities=["Testland One"])
@@ -289,11 +276,6 @@ def test_earth_only_data_scope_is_the_single_earth_member():
     assert spec.resolved.scope.members[0].label == "Earth"
 
 
-# ---------------------------------------------------------------------------
-# resolve_variable: a bound unit narrows scope in agreement with coverage
-# ---------------------------------------------------------------------------
-
-
 def _bulk_row(entity: str, *, facet_id: str, unit: str, value: float = 1.0) -> SdmxObservation:
     return SdmxObservation(
         variable=_SV,
@@ -310,7 +292,6 @@ def _bulk_row(entity: str, *, facet_id: str, unit: str, value: float = 1.0) -> S
 
 
 def test_scope_narrows_to_admitted_entities_when_unit_is_bound():
-    """A USD binding keeps A1 and A2, which have USD facets, and excludes EUR-only A3."""
     obs = {
         f"{_SV}|country/A1": [
             {
@@ -355,8 +336,6 @@ def test_scope_narrows_to_admitted_entities_when_unit_is_bound():
         },
         scope_availability=graph.scope_availability,
     )
-    # Nominal and conversion-recipe arcs let both native currencies pass conversion.
-    # The test pins scope narrowing, not which facet becomes representative.
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = {
         _SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
@@ -399,14 +378,10 @@ def test_scope_narrows_to_admitted_entities_when_unit_is_bound():
     assert places_dim.count == len(spec.resolved.scope.members) == 2
 
 
-# ---------------------------------------------------------------------------
-# resolve_variable: candidates path
-# ---------------------------------------------------------------------------
-
 _SV_A = "TEST/ResolvedScope_Population"
 _SV_B = "TEST/ResolvedScope_Household"
-# The household reading's label holds every word of the population's, so the query picks
-# neither and the nomination is a rival (status rule 2(b)).
+# The household label has every word of the population's, so the nomination is a rival (status rule
+# 2(b)).
 _CANDIDATES_NODES: dict = {
     **_NODES,
     _SV_B: {
@@ -425,7 +400,6 @@ _CANDIDATES_DETECT: dict = {_DETECT_QUERY: {"svs": [_SV_A, _SV_B], "cosine_score
 
 
 def test_candidates_each_carry_their_own_scope():
-    """Each candidate scope contains its own probed member; one label/type batch covers both."""
     obs = {
         f"{_SV_A}|country/A1": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}],
         f"{_SV_B}|country/A2": [{"earliestDate": "2021", "latestDate": "2021", "obsCount": 1}],
@@ -453,10 +427,6 @@ def test_candidates_each_carry_their_own_scope():
 
     assert graph.types_batch_calls == 1
 
-
-# ---------------------------------------------------------------------------
-# resolve_definition: scope is rediscovered fresh
-# ---------------------------------------------------------------------------
 
 _RESUBMIT_SHAPE: dict = {
     "kind": "statvar_schema",
@@ -537,8 +507,6 @@ def _entity_less_resubmit_input_with_unit_binding(ref: str) -> DefinitionPayload
 
 
 def test_resubmit_scope_narrows_to_admitted_entities_when_unit_is_bound():
-    """A USD binding excludes EUR-only RS3 from scope and coverage. RS1 and RS2 hold one USD
-    import's facet, which the scope-wide read serves at both."""
     obs = {
         f"{_RESUBMIT_SV}|{_RESUBMIT_COUNTRIES[0]}": [
             {

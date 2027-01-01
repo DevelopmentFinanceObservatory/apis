@@ -1,16 +1,6 @@
-"""Checks the request examples in the composed OpenAPI document.
-
-Every operation that takes a JSON body carries one named body example, and every path and query
-parameter carries one named example, except the parameters `_NO_EXAMPLE_PARAMETERS` lists. Each
-operation's examples, sent together as one request, reach that operation's route and pass request
-validation: the response is neither a 422 nor a 400 `request_invalid`.
-
-The app is built from every surface without entering its lifespan. Each route's dependency is
-overridden to `None` and every principal grant is configured, so neither a dependency nor an
-admission check answers before FastAPI parses the request. A request that passes validation then
-reaches a handler with no live clients and answers 5xx. These tests check the request's shape:
-path converters, query parsing and body models. Whether an example's ids hold data depends on the
-environment, which each example's summary names.
+"""Each operation's examples, sent as one request, must reach its route and pass request validation.
+Dependencies are overridden to `None`, so a valid request reaches a handler with no clients and
+answers 5xx.
 """
 
 from __future__ import annotations
@@ -40,15 +30,13 @@ _GRAPH_ENV_VARS = (
     "GRAPH_NODE_TIMEOUT_SECONDS",
 )
 
-# One account holds every grant, so the publish, pin, refresh and verify routes
-# admit the example requests, which prove it.
+# One account has every grant, so guarded routes admit the example requests.
 _PRINCIPAL = "openapi-examples-principal"
 _GRANTS = {_PRINCIPAL: [Grant.publish, Grant.pin, Grant.refresh, Grant.verify]}
 
 _PAGE_CURSOR = "a cursor is the previous page's, so a fixed one is refused"
 _FACET_FILTER = "filters the facets relation alone, and the example lists the members relation"
 
-# Parameters that carry no example, by operation id and parameter name, with the reason.
 _NO_EXAMPLE_PARAMETERS: dict[tuple[str, str], str] = {
     ("datasets_list_versions", "cursor"): _PAGE_CURSOR,
     ("datasets_get_description_values", "cursor"): _PAGE_CURSOR,
@@ -165,10 +153,8 @@ def _example_request(path: str, operation: dict[str, Any]) -> dict[str, Any]:
 
 
 class _RouteRecorder:
-    """Wrap an app and keep the route that answered the last request.
-
-    FastAPI writes the route it dispatches to into the request scope, so a request that no route
-    matches, or that a fallback route answers, records no route or another operation's route.
+    """FastAPI writes the dispatched route into the scope, which shows an unmatched or fallback
+    route.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -184,11 +170,6 @@ class _RouteRecorder:
 
 
 def _reached(route: object) -> set[tuple[str, str]]:
-    """The operations, by method and path template, of the route a request reached.
-
-    The route FastAPI records is the surface router's own, whose generated id lacks the surface
-    prefix the composed document gives it, so the operation is named by method and path.
-    """
     if not isinstance(route, APIRoute):
         return set()
     return {(method.lower(), route.path_format) for method in route.methods or ()}
@@ -208,8 +189,8 @@ def test_every_example_passes_request_validation(app: FastAPI, schema: dict[str,
             continue
         response = client.request(method.upper(), **request)
         sent += 1
-        # A missing resource may answer 404 from its own handler; a request another route answers
-        # sent the example's ids somewhere else.
+        # A handler may answer 404 for a missing resource; another route answering means the ids
+        # went astray.
         reached = _reached(recorder.route)
         if (method, path) not in reached:
             misrouted.append(

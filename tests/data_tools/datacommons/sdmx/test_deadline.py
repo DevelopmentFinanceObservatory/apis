@@ -1,5 +1,3 @@
-"""Absolute deadlines for streamed SDMX reads."""
-
 from __future__ import annotations
 
 import threading
@@ -108,8 +106,7 @@ def test_streaming_deadline_enforces_total_elapsed_time_despite_arriving_chunks(
     assert elapsed < 0.25
     assert transport.chunks_yielded < transport.rows + 1
 
-    # Expiry closes the response that crossed its deadline. The shared client
-    # and transport remain available to later materialisation members.
+    # The shared client stays usable after a deadline closes a response.
     transport.delay = 0
     transport.rows = 0
     assert (
@@ -234,8 +231,8 @@ def test_availability_deadline_uses_the_lower_of_deadline_and_transport_timeouts
 
 
 def test_availability_read_seconds_counts_from_when_the_get_holds_its_slot() -> None:
-    # The one GET slot is held for 0.3 s, longer than the read's 0.2 s window. The window opens
-    # once the read holds the slot, so the read answers.
+    # The slot is held for 0.3 s, longer than the 0.2 s window, which opens only once the read has
+    # the slot.
     slots = threading.BoundedSemaphore(1)
     transport = _AvailabilityRecordingTransport()
     client = SdmxClient(base_url=_BASE_URL, transport=transport, total_concurrency=slots)
@@ -280,8 +277,7 @@ _UNDEADLINED_READS = pytest.mark.parametrize(
 
 @_UNDEADLINED_READS
 def test_the_request_deadline_bounds_a_read_without_a_deadline(read, transport_cls) -> None:
-    """Inside a bound request (`dfo_data_tools.platform.runtime.request_deadline`) a read with no deadline of its
-    own times out by the request's, and refuses before dispatch once it has passed."""
+    """A bound request deadline times out a read that has none of its own."""
     transport = transport_cls()
     with request_deadline(time.monotonic() + 5):
         read(SdmxClient(base_url=_BASE_URL, timeout=90, transport=transport))

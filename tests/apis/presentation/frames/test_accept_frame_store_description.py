@@ -1,15 +1,3 @@
-"""Acceptance cases for the frame store reading a version's description record (case 5).
-
-`LiveFrameStore` takes a `description_reader`, injected as `recipe_reader` is. Its type is
-`dfo_apis.presentation.frames.deps.DescriptionReader`, a protocol over
-`read_description(*, id, content_version)` and `read_descriptions(*, versions)` that `dfo_apis.datasets.versions.storage.description_store`'s
-`LiveDescriptionStore` satisfies. When it loads a frame it reads that version's record once and caches it
-with the frame, as `ResolvedFrame.description_record`. A version whose record is absent loads
-with none and is read again on a load past the recheck wait, without fetching the frame's
-bytes again. So is a computed version's record holding `steps: null`, until its
-steps are filled.
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -44,8 +32,6 @@ from tests.apis.presentation.frames.test_frame_store import (
 
 
 def _record(frame_ref: FrameRef) -> DescriptionRecord:
-    """The record Datasets wrote for the version: a dataset version's variables, or what a
-    computed version was computed from."""
     computed = frame_ref.spec_id.startswith("ops_")
     return DescriptionRecord(
         id=frame_ref.spec_id,
@@ -105,8 +91,6 @@ def _record(frame_ref: FrameRef) -> DescriptionRecord:
 
 
 class _FakeDescriptionReader:
-    """Holds records by version and counts single-version reads."""
-
     def __init__(self) -> None:
         self.records: dict[tuple[str, str], DescriptionRecord] = {}
         self.reads = 0
@@ -125,8 +109,6 @@ class _FakeDescriptionReader:
 
 
 def _put_with_inputs(reader: _FakeDescriptionReader, frame_ref: FrameRef) -> None:
-    """Holds the version's record and a record for each version it was computed from, so the
-    load's answer is final."""
     record = _record(frame_ref)
     reader.put(record)
     for one in record.computed.inputs if record.computed is not None else []:
@@ -135,7 +117,6 @@ def _put_with_inputs(reader: _FakeDescriptionReader, frame_ref: FrameRef) -> Non
 
 
 def _reader() -> _FakeDescriptionReader:
-    """A reader that satisfies the description store's reader protocol."""
     from dfo_apis.presentation.frames.deps import DescriptionReader
 
     reader: DescriptionReader = _FakeDescriptionReader()
@@ -168,8 +149,6 @@ def test_load_attaches_the_versions_record_and_caches_it_with_the_frame(fixture)
 def test_an_absent_record_is_read_again_past_the_recheck_wait_without_refetching_the_frame(
     fixture,
 ):
-    """The record arrives after the first load, as one written late or by the backfill does.
-    A load within the recheck wait serves the cached frame without reading the record."""
     snapshots, artifacts, frame_ref, digest = fixture()
     reader = _reader()
     clock = Clock()
@@ -202,8 +181,6 @@ def test_a_store_with_no_description_reader_loads_frames_without_a_record():
 
 
 def test_a_computed_record_without_steps_is_read_again_until_its_steps_arrive():
-    """A computed version's record can hold `steps: null` until they are filled. The variable a step names takes its name on the load past the
-    recheck wait that reads the filled record, which is then cached."""
     rows: list[list[object]] = [["dcid:ops_per_income", "country/ETH", "2015", 1.0, None, None]]
     steps: list[dict[str, object]] = [
         *STEPS_WITHOUT_STAT_VAR[:2],
@@ -231,10 +208,6 @@ def test_a_computed_record_without_steps_is_read_again_until_its_steps_arrive():
 
 
 def test_composed_entries_of_a_record_arriving_after_the_first_load_are_named_from_their_sides():
-    """A legacy computed record, with composed entries and `steps: null`, that arrives after
-    the frame was cached reads the labels of the sides the frame does not label before it names
-    the variables. A failed side read caches the new record over the labels the frame held,
-    and neither the record nor the labels are read again until the recheck wait passes."""
     clock = Clock()
     store, frame_ref, graph, reader = computed_frame_store(
         rows=COMPOSED_ROWS, composed=[SUM_ENTRY, QUOTIENT_ENTRY], clock=clock

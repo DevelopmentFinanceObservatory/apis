@@ -1,6 +1,3 @@
-"""Doubles for the analysis runner: a root source holding frames by version, and stores over one
-SQLite-backed dataset store."""
-
 from __future__ import annotations
 
 import copy
@@ -49,9 +46,9 @@ def aid_frame(
     years: tuple[str, ...] = ("2021", "2022"),
     recipient_years: Mapping[str, tuple[str, ...]] | None = None,
 ) -> Frame:
-    """ODA from one donor to two recipients over 2021 and 2022, each recipient a party.
-    `recipient_years` gives each named recipient its own years instead, one series per
-    recipient, so the half rule's latest period differs between sets of frames."""
+    """`recipient_years` gives a recipient separate years, so the half rule's latest period differs
+    between sets of frames.
+    """
     if recipient_years is not None:
         return build_frame(
             role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
@@ -113,8 +110,6 @@ def population_frame(*, years: tuple[str, ...] = ("2021", "2022")) -> Frame:
 
 
 def _options(rendering: RootRendering) -> dict[str, Any]:
-    """The mint options a root of `rendering` is read with (`root_options.mint_options`), with
-    no enrichment columns where `rendering` names none."""
     if rendering.columns is None:
         rendering = rendering.model_copy(update={"columns": ()})
     return mint_options(rendering)
@@ -131,12 +126,9 @@ def _record(dataset: FrameRef, options: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class FakeRootSource:
-    """Frames by `(spec_id, content_version)`, the newest version of each dataset, and the
-    recipes of the stores' derived frames. A root's version records its frame's rows unless `recorded_rows` is false.
-    Breakdown filter values resolve through `dfo_data_tools.indexes.code_index` when it is given. A root names the datasets its rows come from
-    as `datasets` lists them for its spec, and none known without `datasets`. The newest year a
-    root's datasets report is its spec's in `newest_years`. Each root's figures leave core
-    contributions out as `bilateral_flows_alone` says. Every resolve is recorded."""
+    """Frames by `(spec_id, content_version)`, and every resolve is recorded. A root's version
+    records its frame's rows unless `recorded_rows` is false.
+    """
 
     def __init__(
         self,
@@ -160,12 +152,9 @@ class FakeRootSource:
         self.recipes = recipes
         self.resolved: list[tuple[str, str, bool]] = []
         self.reads = 0
-        # The versions a run reads in place of its heads (`LiveRootSource.versions`): none,
-        # since this source reads `newest` on every resolve.
         self.versions: Mapping[str, str] = {}
 
     def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
-        """`root` at its version, read as it is, with no sum of its statistical variables."""
         self.resolved.append((root.spec_id, root.content_version, latest))
         content_version = self.newest[root.spec_id] if latest else root.content_version
         if (root.spec_id, content_version) not in self.frames:
@@ -187,7 +176,6 @@ class FakeRootSource:
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
-        """`root` as it is. The frames are held in memory."""
         return LocatedRoot.of(root)
 
     def read(self, root: LocatedRoot) -> Frame:
@@ -208,8 +196,6 @@ class FakeRootSource:
 
 
 class Stores:
-    """The runner's stores over `store`, one SQLite-backed dataset store by default."""
-
     def __init__(self, store: Any = None) -> None:
         self.store = FakeVersionRecordDatasetStore() if store is None else store
         self.now = datetime(2026, 10, 28, tzinfo=UTC)
@@ -248,8 +234,6 @@ def record_frame(
     frame: Frame,
     inputs: Sequence[str] = (AID_V1,),
 ) -> None:
-    """Store `frame` as the canonical frame and frame file of `spec_id` at `content_version`,
-    computed from the versions `inputs`, and record the version."""
     store_frame(
         frame,
         spec_id=spec_id,
@@ -261,7 +245,6 @@ def record_frame(
 
 
 def source(stores: Stores, **overrides: Any) -> FakeRootSource:
-    """A source holding two versions of the aid dataset and one of population."""
     defaults: dict[str, Any] = {
         "frames": {
             (AID, AID_V1): aid_frame(),
@@ -287,8 +270,6 @@ def step(verb: str, data: object, other: object | None = None, **arguments: obje
 
 
 def strip_rolling_rule(stores: Stores, *, spec_id: str, content_version: str) -> None:
-    """Drop `rule` from `rolling.window_start` in the pair's stored recipe, a growth over a
-    rolling window, so that entry does not parse as a `RollingRef`."""
     record = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
     assert record is not None
     recipe = copy.deepcopy(dict(record.body))

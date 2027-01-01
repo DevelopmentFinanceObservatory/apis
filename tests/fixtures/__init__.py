@@ -70,9 +70,7 @@ _FIXTURES_DIR = Path(__file__).parent
 
 
 def config_schema(config: Any) -> type[BaseModel]:
-    """The schema a Gemini call's `config` asks for: its `response_schema` class, or for a
-    schema sent as `response_json_schema` (one forbidding extra fields, `LLM._resolve_config`)
-    the class its title names. A fake Gemini client replays the recorded bank by it."""
+    """A schema sent as `response_json_schema` is resolved by its title."""
     if config.response_schema is not None:
         return config.response_schema
     from dfo_apis.search.runtime.clients.parser_contract import Target
@@ -82,8 +80,6 @@ def config_schema(config: Any) -> type[BaseModel]:
 
 
 def make_resolver(graph: GraphLookup) -> EntityResolver:
-    """Build an EntityResolver over `graph` using the session's shared resolver and the code
-    index production Search passes, so a node's kind follows `dfo_data_tools.indexes.entity_resolution.kinds.classify`."""
     return EntityResolver(graph=graph, shared=acquire_shared(), code_index=get_index)
 
 
@@ -93,10 +89,6 @@ def declare_regions(
     *,
     omitted: Sequence[str] = (),
 ) -> None:
-    """Make the process's membership policy hold `regions`, each a dcid mapped to
-    its member countries, and omit `omitted`, until `monkeypatch` undoes it (`with_regions`).
-    Search reads a region's members from that policy, so a fake graph's regions are declared
-    here."""
     held = shared_memberships()
     policy = with_regions(held.policy, regions, omitted=omitted)
     monkeypatch.setattr(shared_module, "memberships", replace(held, policy=policy))
@@ -108,10 +100,6 @@ def with_regions(
     *,
     omitted: Sequence[str] = (),
 ) -> MembershipPolicy:
-    """`policy` with each region dcid in `regions` holding the listed countries, replacing
-    any region of the same dcid and keeping its class, and each dcid in `omitted` omitted by
-    rule. A region the policy did not hold is a subregion. Every listed country is a
-    present-day UN member, so a declared region's `countries` projection is its list."""
     members = {member for listed in regions.values() for member in listed}
     sovereignty = Sovereignty(
         states={member: (Row(member=member, member_class=COUNTRY_CLASS),) for member in members},
@@ -139,7 +127,6 @@ def with_regions(
     )
 
 
-# Extract the typeOf constraint from an arc expression. Bare arcs return None.
 _ARC_TYPE_OF_RE = re.compile(r"\{typeOf:([^}]+)\}")
 
 
@@ -149,24 +136,16 @@ def _arc_type_of(arc: str) -> str | None:
 
 
 PINNED_DATE = date(2026, 6, 23)
-"""The day tests pin, so a raw_text reading resolves relative dates and forecast years against one
-current year (2026) in recording and replay."""
+"""Pins one current year for recording and replay."""
 
 
 class PinnedDatetime(datetime):
-    """`datetime` whose `now` is noon UTC on `PINNED_DATE`. Patched over
-    `dfo_apis.search.runtime.request_clock.datetime`, it pins the day a search read outside a
-    request reads (`request_clock.today`)."""
-
     @classmethod
     def now(cls, tz: tzinfo | None = None) -> PinnedDatetime:
         return cls(PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC)
 
 
 def datetime_on(day: date) -> type[datetime]:
-    """`datetime` whose `now` is noon UTC on `day`, to patch over
-    `dfo_apis.search.runtime.request_clock.datetime`."""
-
     class On(datetime):
         @classmethod
         def now(cls, tz: tzinfo | None = None) -> On:
@@ -179,10 +158,9 @@ _MARSHALLED: dict[str, bytes] = {}
 
 
 def _load_json(name: str) -> dict:
-    """A new object from the fixture `name` on every call, since tests edit what they load.
-    The first call parses the file and keeps its marshalled bytes; later calls load those,
-    which takes under half the time of the JSON parse (`graph_nodes.json`, 12 MB: 12 ms
-    against 31)."""
+    """A new object on every call, since tests edit what they load. Loading cached marshalled bytes
+    takes under half the JSON parse time.
+    """
     if name not in _MARSHALLED:
         with open(_FIXTURES_DIR / name) as f:
             _MARSHALLED[name] = marshal.dumps(json.load(f))
@@ -190,11 +168,7 @@ def _load_json(name: str) -> dict:
 
 
 def fixture_provenance_names(*extra: str) -> dict[str, str]:
-    """Each provenance the fixture graph's observations carry (`graph_obs.json`), and each in
-    `extra`, named by its fixture node's label, else by its dcid's last segment, the import
-    name the graph names a base provenance by. A test lists them in its catalogue
-    (`tests.data_tools.indexes.origin_catalogue.fake_catalogue.listing`), as production's lists every provenance
-    it admits."""
+    """As in production, the catalogue must list every provenance it admits; tests list these."""
     found = re.findall(r'"provenanceId": "([^"]+)"', (_FIXTURES_DIR / "graph_obs.json").read_text())
     nodes = _load_json("graph_nodes.json")
     return {
@@ -204,8 +178,6 @@ def fixture_provenance_names(*extra: str) -> dict[str, str]:
 
 
 def detect_leg_from_json(entry: Mapping) -> tuple[DetectedSV, ...]:
-    """One recorded resolve: `svs` in recorded order, `cosine_scores` parallel to them (1.0
-    each when absent or of another length), and optional `types` and `sentences` maps."""
     svs: list[str] = entry.get("svs", [])
     raw_scores: list[float] = entry.get("cosine_scores", [])
     scores = raw_scores if raw_scores and len(raw_scores) == len(svs) else [1.0] * len(svs)
@@ -218,7 +190,6 @@ def detect_leg_from_json(entry: Mapping) -> tuple[DetectedSV, ...]:
 
 
 def detect_leg_to_json(candidates: Sequence[DetectedSV]) -> dict:
-    """The fixture form of one resolve, read back by `detect_leg_from_json`."""
     return {
         "svs": [c.dcid for c in candidates],
         "cosine_scores": [c.score for c in candidates],
@@ -228,8 +199,6 @@ def detect_leg_to_json(candidates: Sequence[DetectedSV]) -> dict:
 
 
 def detect_legs_to_json(legs: DetectLegs) -> dict:
-    """The `graph_detect.json` entry for one query: each resolve separately, the UN one as
-    `null` when it failed."""
     return {
         "ours": detect_leg_to_json(legs.ours),
         "un": detect_leg_to_json(legs.un) if isinstance(legs.un, tuple) else None,
@@ -237,7 +206,6 @@ def detect_legs_to_json(legs: DetectLegs) -> dict:
 
 
 def _load_detect_fixture() -> tuple[dict[str, dict], dict[str, dict | None]]:
-    """`graph_detect.json` split into our resolves and the UN's, each keyed by query."""
     entries = {
         query: entry
         for query, entry in _load_json("graph_detect.json").items()
@@ -249,8 +217,7 @@ def _load_detect_fixture() -> tuple[dict[str, dict], dict[str, dict | None]]:
     )
 
 
-# Admission reads these graph schema arcs in every FakeGraph.
-# Test nodes override defined fields. The merge supplies missing schema arcs.
+# Admission reads these graph schema arcs; test nodes override them.
 _SCHEMA_NODE_DCIDS = (
     "Country",
     "State",
@@ -271,8 +238,7 @@ _SCHEMA_NODE_DCIDS = (
 )
 _schema_nodes_cache: dict | None = None
 
-# Synthetic role properties use financingProvider/financingRecipient ranges.
-# These ranges admit Country, DACRecipientUnallocatedByCountry, and Organization.
+# Synthetic role properties use the financingProvider and financingRecipient ranges.
 _SYNTHETIC_ROLE_PROPERTY_DCIDS = ("provider", "recipient", "creditor", "debtor", "contributor")
 
 
@@ -293,10 +259,7 @@ def _schema_nodes() -> dict:
 
 
 def _merge_schema_nodes(nodes: dict) -> dict:
-    """Merge schema nodes under test nodes, with custom fields taking precedence.
-
-    Arcs merge by property so partial fixtures retain schema hierarchy and ranges.
-    """
+    """Arcs merge by property, so partial fixtures keep the schema hierarchy and ranges."""
     schema = _schema_nodes()
     merged = dict(nodes)
     for dcid, schema_node in schema.items():
@@ -314,10 +277,7 @@ def _merge_schema_nodes(nodes: dict) -> dict:
 
 
 class MissingFixtureError(KeyError):
-    """Raised when FakeLLM lacks a response, while preserving KeyError handling.
-
-    `fixture_key` identifies the miss for the harvest outcome plugin.
-    """
+    """`fixture_key` identifies the miss for the harvest outcome plugin."""
 
     def __init__(self, message: str, *, fixture_key: str) -> None:
         super().__init__(message)
@@ -333,10 +293,7 @@ def _append_harvest_line(
     system: str | None = None,
     prompt: str | None = None,
 ) -> None:
-    """Append one JSON record per call. Misses include prompts. Hits include key and outcome.
-
-    A single append write keeps concurrent records on separate lines.
-    """
+    """A single append write keeps concurrent records on separate lines."""
     record: dict[str, str] = {"key": key, "outcome": outcome}
     if outcome == "miss":
         record["schema_name"] = schema_name or ""
@@ -348,16 +305,6 @@ def _append_harvest_line(
 
 
 class FakeLLM:
-    """Replay structured outputs from JSON fixtures.
-
-    Missing keys raise MissingFixtureError, carrying the schema name, key, and full system and
-    user prompt so the fixture can be written without a second run. Optional harvest logging
-    records each call.
-    Keys come from `fixture_key` over the system and user prompts.
-    `recorded` is whether it replays `llm_responses.json` rather than the `responses` a test
-    scripted.
-    """
-
     def __init__(self, responses: dict | None = None):
         self.recorded = responses is None
         self._responses: dict = (
@@ -371,8 +318,7 @@ class FakeLLM:
         system: str,
         schema: type[_T],
     ) -> tuple[_T, dict | None]:
-        # A live call waits on I/O, so a replayed one yields once and concurrent calls
-        # interleave as they do in production.
+        # A live call waits on I/O, so yield once to interleave concurrent calls as production does.
         await asyncio.sleep(0)
         schema_name = schema.__name__
         key = fixture_key(schema, system, prompt)
@@ -398,14 +344,11 @@ class FakeLLM:
         if harvest_path:
             _append_harvest_line(harvest_path, outcome="hit", key=key)
         parsed = schema.model_validate(self._responses[key])
-        # Fake usage counts are zero.
         usage: dict | None = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
         return parsed, usage
 
 
 class _RaiseOnAny:
-    """Graph double that raises GraphInfraError on every read."""
-
     def node_label(self, dcid: str) -> str | None:
         raise GraphInfraError(f"FakeGraph(raise=True): simulated transport error for {dcid!r}")
 
@@ -416,13 +359,11 @@ class _RaiseOnAny:
         raise GraphInfraError(f"FakeGraph(raise=True): simulated transport error for {dcid!r}")
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
-        # A mint's read of a declaration this double holds none of.
         return None
 
     def default_facet_policies(
         self, stat_vars: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
-        # The declarations of StatVars this double holds none of, as `default_facet_policy`.
         return {}
 
     def node_arcs_many(
@@ -560,8 +501,7 @@ _PLACE_NODE: dict = {"type": "Place"}
 
 
 def _node_types(node: Mapping[str, Any]) -> tuple[str, ...]:
-    """A fixture node's types: the targets of its `typeOf` arc where it has one, as a node of
-    several types is written, else its `type`."""
+    """A node of several types is written as a `typeOf` arc."""
     nodes = ((node.get("arcs") or {}).get("typeOf") or {}).get("nodes")
     if nodes:
         return tuple(dict.fromkeys(n["dcid"] for n in nodes if n.get("dcid")))
@@ -569,26 +509,17 @@ def _node_types(node: Mapping[str, Any]) -> tuple[str, ...]:
     return (type_of,) if type_of else ()
 
 
-# Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`dfo_data_tools.materialise.reads.place_scope`).
+# A separate token, so no fake shares another's memoised default scopes.
 _FAKE_GENERATIONS = itertools.count()
 
 
 class FakeGraph:
-    """Offline graph client backed by recorded graph and observation fixtures.
+    """Offline graph client over recorded fixtures. `raise_on_call` raises `GraphInfraError`.
 
-    Missing dcids have no label and fail `exists`. `raise_on_call` raises GraphInfraError.
-    `node_arcs_many` reads a place `obs` holds observations at as a node typed `Place` unless
-    `nodes` holds it, as a live place holding observations is a graph node. Each instance has
-    a generation token of its own (`generation_stamp`), and `scope_availability` answers the
-    default place scope's availability read from `obs`. `default_methods` maps a StatVar to
-    the method its `defaultMeasurementMethod` arc declares, which its arc reads answer and
-    `default_facet_policy` reads, as the live client does.
+    A place with observations but no node reads as a `Place`, as on the live graph.
 
-    Recall replays each resolve separately. `detect` holds our resolves and `un_detect` the UN
-    System Data Commons' by query, in `detect_leg_from_json`'s form; a `None` UN entry is a
-    failed UN resolve. With neither given, both come from `graph_detect.json`. With `detect`
-    given, the UN resolves are `un_detect`, or none.
+    `detect` and `un_detect` replay each resolve separately; a `None` UN entry is a failed resolve,
+    and with neither given both come from `graph_detect.json`.
     """
 
     def __init__(
@@ -629,19 +560,14 @@ class FakeGraph:
             self._detect = detect
             self._un_detect = un_detect if un_detect is not None else {}
         self._resolve: dict = resolve if resolve is not None else _load_json("graph_resolve.json")
-        # Region-name mappings used by constrained and bare fallback rungs.
         self._places: dict = places if places is not None else _load_json("graph_places.json")
-        # Test-injected answers for bare-rung names absent from _resolve and _places.
         self._resolve_any: dict = resolve_any if resolve_any is not None else {}
-        # Child dcids keyed by parent and type.
         self._children: dict = (
             children if children is not None else _load_json("graph_children.json")
         )
-        # Closed-enum members keyed by property dcid.
         self._enum_members: dict = (
             enum_members if enum_members is not None else _load_json("graph_enum_members.json")
         )
-        # CurrencyUnit dcid to ISO 4217 alpha-3 code.
         self._currency_units: dict = (
             currency_units
             if currency_units is not None
@@ -706,11 +632,6 @@ class FakeGraph:
         arc: str,
         deadline: float | None = None,
     ) -> dict[str, list[str]]:
-        """Replay constrained and bare fallback rungs from fixture tables.
-
-        The bare rung consults _resolve, then _places, then _resolve_any. Every requested name
-        is keyed. Misses map to [].
-        """
         if self._impl is not None:
             return self._impl.resolve_by_arc(names, arc=arc)
         type_of = _arc_type_of(arc)
@@ -725,7 +646,6 @@ class FakeGraph:
             if entry is not None and entry["type_of"] == type_of:
                 return [entry["dcid"]]
             return []
-        # Bare description rung.
         dcid = self._resolve.get(name)
         if dcid:
             return [dcid]
@@ -742,10 +662,6 @@ class FakeGraph:
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Read typeOf by `_node_types`, name from label, and other properties from arcs.
-
-        Missing nodes map to None. Absent properties map to ().
-        """
         if self._impl is not None:
             return self._impl.node_arcs_many(dcids, properties=properties)
         result: dict[str, dict[str, tuple[str, ...]] | None] = {}
@@ -779,8 +695,7 @@ class FakeGraph:
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """`node_arcs_many`'s values, each node target carrying the label and type this fake
-        holds for it, as the mixer answers beside an arc's targets."""
+        """Targets have the label and type, as the mixer answers beside them."""
         if self._impl is not None:
             return self._impl.node_arc_targets_many(dcids, properties=properties)
         arcs = self.node_arcs_many(dcids, properties=properties, deadline=deadline)
@@ -811,7 +726,6 @@ class FakeGraph:
         *,
         deadline: float | None = None,
     ) -> dict[str, tuple[str, ...]]:
-        """Return the label followed by deduplicated alternate names. Missing nodes map to ()."""
         if self._impl is not None:
             return self._impl.node_names_many(dcids)
         result: dict[str, tuple[str, ...]] = {}
@@ -837,7 +751,6 @@ class FakeGraph:
         *,
         deadline: float | None = None,
     ) -> dict[str, list[str]]:
-        """Batch child-place lookup from the _children fixture."""
         if self._impl is not None:
             return self._impl.child_places_batch(parent_dcids, child_type)
         return {
@@ -846,7 +759,6 @@ class FakeGraph:
         }
 
     def detect_svs(self, query: str) -> Detection:
-        """Admit the recorded resolves as `LiveGraphClient.detect_svs` does."""
         if self._impl is not None:
             return self._impl.detect_svs(query)
         return admit_legs(
@@ -854,8 +766,7 @@ class FakeGraph:
         )
 
     def detect_legs(self, query: str) -> DetectLegs:
-        """The recorded resolves for `query`; a query never recorded resolves to nothing. The UN
-        resolve is skipped when the bound catalogue has the UN origin off."""
+        """The UN resolve is skipped when the bound catalogue has the UN origin off."""
         if self._impl is not None:
             return self._impl.detect_legs(query)
         ours = detect_leg_from_json(self._detect.get(query, {}))
@@ -873,8 +784,6 @@ class FakeGraph:
             )
         key = f"{stat_var}|{entity}"
         raw = self._obs.get(key, [])
-        # The deployment's client admits facets under the bound catalogue's unit hold
-        # (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`); the fixture applies the hold alone.
         facets = [
             Facet(
                 earliest_date=f.get("earliestDate"),
@@ -895,10 +804,9 @@ class FakeGraph:
                 provenance_id=facet_provenance(stat_var, f),
                 measurement_method=f.get("measurementMethod"),
                 unit=f.get("unit"),
-                # The live client reads the facet's `observationPeriod` too.
                 observation_period=f.get("observationPeriod"),
-                # The mixer names every facet. A fixture without `facetId` takes the position
-                # id `materialise_double_from_obs` gives the same facet.
+                # A fixture without `facetId` takes the position id `materialise_double_from_obs`
+                # gives it.
                 facet_id=f.get("facetId") or f"f{i}",
             )
             for i, f in enumerate(raw)
@@ -906,7 +814,6 @@ class FakeGraph:
         return held_facets(current_unit_hold(), facets, stat_var=stat_var, entity=entity)
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        """Fetch fixture labels, preferring fixture index CodeRow labels when available."""
         if self._impl is not None:
             return self._impl.node_labels_batch(dcids)
         index = get_index()
@@ -923,7 +830,6 @@ class FakeGraph:
         return result
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Return the types of typed fixture nodes, as `node_arcs_many` reads them."""
         if self._impl is not None:
             return self._impl.node_types_batch(dcids)
         result: dict[str, tuple[str, ...]] = {}
@@ -936,7 +842,6 @@ class FakeGraph:
     def node_arcs_batch(
         self, dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, dict | None]:
-        """Return arcs for fixture nodes. Missing or empty arcs map to None."""
         if self._impl is not None:
             return self._impl.node_arcs_batch(dcids)
         result: dict[str, dict | None] = {}
@@ -950,7 +855,6 @@ class FakeGraph:
         return result
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Return observationProperties dcids from recorded arcs. Missing arcs return ()."""
         if self._impl is not None:
             return self._impl.node_observation_properties_batch(dcids)
         result: dict[str, tuple[str, ...]] = {}
@@ -963,7 +867,6 @@ class FakeGraph:
         return result
 
     def child_dcids(self, parent_dcid: str) -> list[str]:
-        """Reverse-scan recorded arcs for children of parent_dcid."""
         if self._impl is not None:
             return self._impl.child_dcids(parent_dcid)
         result = []
@@ -975,13 +878,11 @@ class FakeGraph:
         return result
 
     def member_arcs(self) -> dict[str, dict[str, tuple[str, ...]]]:
-        """Every node's arcs in the tuple shape the mint's member walk reads, each value its
-        dcid or literal, or `UNRESOLVED_NODE` for a target holding neither (a provisional
-        node), as the live client reads it, with `typeOf` read from `type` when the arcs
-        omit it, or `StatisticalVariable` for a node carrying `measuredProperty`."""
+        """A target with neither dcid nor literal reads as `UNRESOLVED_NODE`. `typeOf` is filled in
+        when the arcs omit it, as the live client reads it.
+        """
         result: dict[str, dict[str, tuple[str, ...]]] = {}
         if getattr(self, "_impl", None) is not None:
-            # A graph that raises on every call holds no node.
             return result
         for dcid, node in getattr(self, "_nodes", {}).items():
             if not isinstance(node, dict):
@@ -998,8 +899,6 @@ class FakeGraph:
             if "typeOf" not in arcs and node.get("type"):
                 arcs["typeOf"] = (node["type"],)
             elif "typeOf" not in arcs and "measuredProperty" in arcs:
-                # Only a StatVar carries measuredProperty, and fixtures written before the
-                # walk read `typeOf` leave it out.
                 arcs["typeOf"] = ("StatisticalVariable",)
             result[dcid] = arcs
         return result
@@ -1012,11 +911,6 @@ class FakeGraph:
         max_results: int,
         deadline: float | None = None,
     ) -> dict[str, SubjectsPage]:
-        """Reverse-scan arcs for each requested dcid and cap results at max_results.
-
-        Every request gets a key. Empty results have complete coverage. `deadline` does not
-        limit fixture reads.
-        """
         if self._impl is not None:
             return self._impl.node_subjects_many(dcids, property=property, max_results=max_results)
         result: dict[str, SubjectsPage] = {}
@@ -1024,7 +918,6 @@ class FakeGraph:
             subjects: list[str] = []
             seen: set[str] = set()
             for subject_dcid, node in self._nodes.items():
-                # The fixture's `_comment` entry is no node.
                 if not isinstance(node, dict):
                     continue
                 arcs = node.get("arcs") or {}
@@ -1040,13 +933,11 @@ class FakeGraph:
         return result
 
     def enum_members(self, property_dcid: str) -> list[str]:
-        """Return deduplicated enum members from the fixture."""
         if self._impl is not None:
             return self._impl.enum_members(property_dcid)
         return list(dict.fromkeys(self._enum_members.get(property_dcid, [])))
 
     def currency_units(self, *, deadline: float | None = None) -> dict[str, str]:
-        """Return a copy of the currency-unit map."""
         if self._impl is not None:
             return self._impl.currency_units(deadline=deadline)
         return dict(self._currency_units)
@@ -1058,10 +949,6 @@ class FakeGraph:
         *,
         max_bytes: int | None = None,
     ) -> list[str]:
-        """Return entities with a non-empty facet for any variable, preserving input order.
-
-        `max_bytes` preserves interface compatibility and does not limit fixture reads.
-        """
         if self._impl is not None:
             return self._impl.entities_with_data(variable_dcids, entity_dcids, max_bytes=max_bytes)
         if not variable_dcids or not entity_dcids:
@@ -1075,7 +962,6 @@ class FakeGraph:
     def entities_with_data_by_variable(
         self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Return a separate ordered entity list for each variable."""
         if self._impl is not None:
             return self._impl.entities_with_data_by_variable(
                 variable_dcids, entity_dcids, deadline=deadline
@@ -1093,13 +979,10 @@ class FakeGraph:
 
     @property
     def scope_availability(self) -> ScopeAvailability:
-        """The default place scope's availability read, answered from this graph's observations:
-        every place holding a facet for a StatVar, whatever its type. A property, so a recorder
-        of the double's public methods does not log the test's own wiring as a request."""
+        """A property, so a recorder of the double's public methods does not log it as a request."""
         return scope_availability_of(self._obs)
 
     def un_availability(self) -> ScopeAvailability | None:
-        """The UN deployment's availability read, answered from this graph's observations."""
         if self._impl is not None:
             return self._impl.un_availability()
         return self.scope_availability
@@ -1113,8 +996,6 @@ class FakeGraph:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Read every StatVar/entity pair from the fixture. Neither max_bytes nor deadline
-        limits fixture data."""
         if self._impl is not None:
             return self._impl.observation_facets_batch(
                 stat_vars, entities, needs_dates=needs_dates, max_bytes=max_bytes
@@ -1131,7 +1012,6 @@ class FakeGraph:
     def observation_read_groups(
         self, stat_vars: list[str], entities: list[str], needs_dates: bool = False
     ) -> list[list[str]]:
-        """One group: the fixture reads every StatVar of a read together, as a POST does."""
         if self._impl is not None:
             return self._impl.observation_read_groups(stat_vars, entities, needs_dates)
         return [list(stat_vars)]
@@ -1142,9 +1022,8 @@ class FakeGraph:
         return dcid in self._nodes
 
 
-# India's five nominal GDP facets in `graph_obs.json` carry no provenance there, as the
-# `resolved_sources` tests need. `select_facet` refuses a facet without one, so a test that
-# needs the preview to serve India's GDP names each facet's import, in fixture order.
+# India's nominal GDP facets in `graph_obs.json` have no provenance, which `select_facet` refuses,
+# so a test needing the preview names them here, in fixture order.
 GDP_INDIA_PROVENANCES: Mapping[str, Sequence[str]] = {
     "Amount_EconomicActivity_GrossDomesticProduction_Nominal|country/IND": (
         "dc/base/WorldDevelopmentIndicators",
@@ -1157,8 +1036,6 @@ GDP_INDIA_PROVENANCES: Mapping[str, Sequence[str]] = {
 
 
 def fake_graph_with_provenances(provenances: Mapping[str, Sequence[str]]) -> FakeGraph:
-    """`FakeGraph` over `graph_obs.json` with each listed series' facets carrying the given
-    provenance ids, in facet order."""
     obs = _load_json("graph_obs.json")
     for key, provenance_ids in provenances.items():
         rows = obs[key]

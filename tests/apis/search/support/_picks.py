@@ -1,5 +1,3 @@
-"""What an answer states of the datasets a pick of its options reads."""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
@@ -14,7 +12,6 @@ type Pick = tuple[str, str]
 
 
 def stated_picks(spec: Spec) -> dict[Pick, tuple[object, ...]]:
-    """The rows and years each option of `spec` states, by the pick, for those that state any."""
     resolved = spec.resolved
     found: dict[Pick, tuple[object, ...]] = {}
     for menu in resolved.slot_options:
@@ -41,8 +38,6 @@ _FLOW = ("financingProvider", "financingRecipient")
 def named_rows(
     *nodes: str, served: Collection[str] = (), other: bool = False, measure: str = "amount"
 ) -> frozenset[WithheldRows]:
-    """A named row over `nodes`, of a variable that is not in `served`: an aid flow of `measure`,
-    or a variable of another population when `other`."""
     variable = next(
         row.dcid
         for row in get_index().statvars

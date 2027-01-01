@@ -1,18 +1,8 @@
-"""The composed app's CORS layer: Starlette's `CORSMiddleware` with public paths and merged
-expose lists.
+"""Starlette's `CORSMiddleware` with public paths and merged expose lists.
 
-A public path is a route any origin may read with `GET`. Every `GET` or `HEAD` reply on one
-includes `Access-Control-Allow-Origin: *`, whether the route sent it or a layer refused before
-routing (an admission check, a 404), so a page indicates a share taken down from a retryable fault.
-A reply to any other method on the same path allows only what `CORSMiddleware` allows. A
-preflight for a `GET` of a public path answers for any origin and allows `If-None-Match` beside the platform's request headers, so a page's conditional
-fetch passes whatever `DFO_CORS_ORIGINS` lists. Every other preflight, such as one for a `PUT`
-to the same path, answers as `CORSMiddleware` does.
-
-Starlette replaces a response's `Access-Control-Expose-Headers` with the platform's list. This
-layer keeps the response's names after the platform's, so a route that exposes
-headers, such as a share slot's `ETag` and freshness, stays readable to browser scripts. It
-also names each `Vary` header once, since `CORSMiddleware` appends `Origin` to every reply.
+Every `GET` or `HEAD` reply on a public path allows any origin, including a refusal made before
+routing, so a page can tell a share taken down from a retryable fault. Its `GET` preflight also
+allows any origin and `If-None-Match`. Other methods and preflights follow `CORSMiddleware`.
 """
 
 from __future__ import annotations
@@ -30,15 +20,12 @@ __all__ = ["PlatformCORSMiddleware"]
 
 _EXPOSE = "Access-Control-Expose-Headers"
 _PUBLIC_METHODS = ("GET",)
-# A `GET` route also answers `HEAD`, so a public path's `HEAD` reply allows any origin too.
 _PUBLIC_READ_METHODS = frozenset({"GET", "HEAD"})
 _PUBLIC_REQUEST_HEADER = "if-none-match"
 
 
 class PlatformCORSMiddleware(CORSMiddleware):
-    """`CORSMiddleware` that allows any origin on a `GET` of `public_paths` (route paths as a
-    router declares them) and answers its preflight for any origin, and merges a response's
-    expose list into the platform's."""
+    """`public_paths` are route paths as a router declares them."""
 
     def __init__(
         self,
@@ -98,7 +85,6 @@ class PlatformCORSMiddleware(CORSMiddleware):
         return any(public.match(path) for public in self._public_paths)
 
     def _public_preflight(self, request_headers: Headers) -> Response:
-        """Allow any origin a `GET` sending only allowed request headers."""
         requested = request_headers.get("access-control-request-headers")
         if requested is not None and any(
             name.lower() not in self._public_request_headers for name in _names(requested)
@@ -129,8 +115,9 @@ class PlatformCORSMiddleware(CORSMiddleware):
 
 
 def fold_vary(headers: MutableHeaders) -> None:
-    """Fold the `Vary` lines into one naming each header once. `CORSMiddleware` appends
-    `Origin` to every reply, so a route that names `Origin` itself would list it twice."""
+    """`CORSMiddleware` appends `Origin` to every reply, so a route that names it would list it
+    twice.
+    """
     names: list[str] = []
     for name in _names(",".join(headers.getlist("vary"))):
         if name.lower() not in {seen.lower() for seen in names}:
@@ -140,9 +127,6 @@ def fold_vary(headers: MutableHeaders) -> None:
 
 
 def _allowing_any_origin(send: Send) -> Send:
-    """`send` with `Access-Control-Allow-Origin: *` on the response start, in place of the
-    listed origin `CORSMiddleware` may have set."""
-
     async def send_allowing_any_origin(message: Message) -> None:
         if message["type"] == "http.response.start":
             message.setdefault("headers", [])
@@ -153,5 +137,4 @@ def _allowing_any_origin(send: Send) -> Send:
 
 
 def _names(header: str) -> list[str]:
-    """The header value is a comma-separated list of names."""
     return [name.strip() for name in header.split(",") if name.strip()]

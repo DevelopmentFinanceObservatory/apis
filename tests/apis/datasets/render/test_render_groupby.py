@@ -1,9 +1,3 @@
-"""Tests how `reshape_frame` keeps requested groupby axes and collapses the others, including
-`stat_var`.
-
-The fixture has three StatVars. `SV_A` and `SV_B` sum to 15 under health. Malaria remains 7.
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -80,8 +74,8 @@ _DECLARATIONS = (
         absent_reading="not_declared",
         plain_name="instrument",
     ),
-    # Declared summable, but no fixture StatVar carries it. `refuse_unknown_by_axes` must accept
-    # it, unlike a name the deployment never declares.
+    # Declared summable though no fixture `StatVar` has it, so `refuse_unknown_by_axes` must accept
+    # it.
     CodeSystemDeclaration(
         code_system="crsCooperationModality",
         hierarchical=False,
@@ -132,7 +126,7 @@ _TABLE_COLUMNS = (
     "provenance",
 )
 
-# SV_A and SV_B sum to 15 under health. SV_C remains separate under malaria.
+# `SV_A` and `SV_B` sum to 15 under health. `SV_C` stays separate under malaria.
 _INDEX = _index(
     statvars=(
         _statvar("SV_A", purpose=_PURPOSE_HEALTH.dcid, finance=_FINANCE_GRANT.dcid),
@@ -198,8 +192,7 @@ def test_naming_one_axis_to_keep_collapses_the_other_into_a_frame_keeping_its_co
 
 
 def test_naming_every_declared_summable_axis_keys_the_frame_by_them():
-    """With every axis kept, the sum adds nothing, as each (purpose, finance type) holds one
-    StatVar, and still reads one `stat_var` keyed by both axes."""
+    """Each (purpose, finance type) has one `StatVar`, so the sum adds nothing."""
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose", "crsTypeOfFinance"], op="sum"))
 
     reshaped = reshape_frame(
@@ -228,7 +221,7 @@ def test_naming_every_declared_summable_axis_keys_the_frame_by_them():
 
 
 def test_an_unsafe_collapse_refuses_rollup_not_summable_naming_it():
-    # SV_A and SV_B share a purpose but differ in unit, so the sum must refuse.
+    # `SV_A` and `SV_B` share a purpose but differ in unit, so the sum must refuse.
     mixed_unit_table = Table(
         columns=_TABLE_COLUMNS,
         rows=(
@@ -257,7 +250,6 @@ def test_an_unsafe_collapse_refuses_rollup_not_summable_naming_it():
 
 
 def test_a_frame_carrying_decoded_columns_collapses_without_double_counting():
-    # Keep `stat_var` in the collapse keys to conserve the total across decoded axes.
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
     table = reshape_frame(
@@ -281,8 +273,8 @@ def test_a_frame_carrying_decoded_columns_collapses_without_double_counting():
 
 
 def test_distinct_measures_sharing_every_decoded_axis_value_refuse_before_merging():
-    # Gross and net StatVars share decoded axes but differ in `measurement_qualifier`.
-    # The frame omits that field, so collapsing them would merge distinct measures.
+    # Gross and net `StatVars` differ in `measurement_qualifier`, which the frame omits, so
+    # collapsing them would merge distinct measures.
     gross_net_index = _index(
         statvars=(
             _statvar(
@@ -327,7 +319,6 @@ def test_distinct_measures_sharing_every_decoded_axis_value_refuse_before_mergin
 
 
 def test_a_by_entry_naming_an_axis_this_frame_never_declares_is_a_no_op():
-    # The declared modality axis is absent from this frame, so it has no effect on grouping.
     options = MintOptions(
         groupby=GroupbyOptions(by=["crsPurpose", "crsCooperationModality"], op="sum")
     )
@@ -351,7 +342,7 @@ def test_a_by_entry_naming_an_axis_this_frame_never_declares_is_a_no_op():
 
 
 def test_a_by_entry_this_deployment_never_declares_at_all_refuses():
-    # `crsTypoedAxis` is declared nowhere, unlike the modality axis above, so it is refused.
+    # `crsTypoedAxis` is declared nowhere, unlike the modality axis, so it is refused.
     options = MintOptions(groupby=GroupbyOptions(by=["crsTypoedAxis"], op="sum"))
 
     try:
@@ -435,8 +426,6 @@ def test_codes_sharing_a_label_sum_into_one_row_each(
     levels: dict[str, int] | None,
     expected: dict[str, float],
 ) -> None:
-    """A kept axis groups on its code dcid cell, so two codes under one label, or two
-    ancestors a roll-up reaches that share one, each keep a row of their own."""
     index = CodeIndex(
         stamp=_STAMP,
         declarations=_DECLARATIONS,

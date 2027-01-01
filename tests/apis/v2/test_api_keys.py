@@ -1,7 +1,5 @@
-"""An API key sent to `/v2`: its signed tag, the website's answer for it, and the caller it names.
-
-`SITE_KEY` was made by the website's own `src/lib/auth/keyTag.ts` under `SECRET`, so a change to
-either side's key format fails here.
+"""An API key sent to `/v2`. `SITE_KEY` was made by the website's `src/lib/auth/keyTag.ts` under
+`SECRET`, so a format change on either side fails here.
 """
 
 from __future__ import annotations
@@ -50,8 +48,6 @@ def make_key(letters: str, secret: str = SECRET) -> str:
 
 
 class Issuer:
-    """A website that answers `reply`, or fails while it is `None`-less and `down`."""
-
     def __init__(self, reply: KeyedAccount | None = ACCOUNT) -> None:
         self.reply = reply
         self.down = False
@@ -218,8 +214,6 @@ def test_requests_with_one_key_share_one_call_and_survive_a_cancelled_one() -> N
 
 
 class _Stuck(Issuer):
-    """A website that holds each call for a key in `stuck` until `release` is set."""
-
     def __init__(self, *stuck: str) -> None:
         super().__init__()
         self.stuck = {key_hash(key) for key in stuck}
@@ -232,7 +226,6 @@ class _Stuck(Issuer):
 
 
 async def _late_answer(verifier: ApiKeyVerifier, issuer: _Stuck) -> None:
-    """Let the held calls end and their answers be kept."""
     issuer.release.set()
     while verifier._asking:
         await asyncio.sleep(0.01)
@@ -291,7 +284,7 @@ def test_a_slow_website_keeps_a_confirmed_key_and_is_not_waited_on_again_at_once
             verifier.answer_seconds = 0.05
         finally:
             await _late_answer(verifier, issuer)
-        # The late answer is the revocation, which takes the confirmed answer's place.
+        # The late answer is the revocation, which replaces the confirmed answer.
         assert await verifier.account(SITE_KEY) is None
 
     asyncio.run(ask())

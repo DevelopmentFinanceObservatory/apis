@@ -1,5 +1,4 @@
-"""`dfo_data_tools.indexes.code_index.views.ratio_twins`: the ratio families a code index's listed rows hold, validated
-against every row of each class and never against recall."""
+"""Ratio families are validated against every row of each class, never against recall."""
 
 from __future__ import annotations
 
@@ -30,7 +29,6 @@ _USD = {"currencyOfDenomination": "CurrencyUSD", "financialPositionType": "Amoun
 
 
 def _stock(dcid: str, roles: tuple[str, ...]) -> StatVarRow:
-    """A PPG debt stock declaring `roles`."""
     return StatVarRow(
         dcid=dcid,
         population_type="FinancialPosition",
@@ -46,7 +44,6 @@ def _stock(dcid: str, roles: tuple[str, ...]) -> StatVarRow:
 def _share(
     dcid: str, denominator: str, roles: tuple[str, ...], constraints: dict | None = None
 ) -> StatVarRow:
-    """A share of the stock `denominator` declaring `roles`."""
     return StatVarRow(
         dcid=dcid,
         population_type="FinancialPosition",
@@ -69,8 +66,7 @@ _CHAIN_SHARE = _share("share_by_channel", "stock_by_channel", _CHANNEL)
 
 
 def _index(listed: Sequence[StatVarRow], statvars: Sequence[StatVarRow] = ()) -> CodeIndex:
-    """An index listing `listed` beside the exported `statvars`, built by the constructor so
-    every view it derives holds the rows."""
+    """Built by the constructor so every derived view has the rows."""
     return CodeIndex(
         stamp=_STAMP, declarations=(), codes=(), statvars=statvars, listed_statvars=listed
     )
@@ -160,12 +156,7 @@ def _index(listed: Sequence[StatVarRow], statvars: Sequence[StatVarRow] = ()) ->
     ],
 )
 def test_a_bucket_maps_every_class_to_its_family_only_when_valid(listed, statvars, classes):
-    """Shares of a stock and its role twins form one family, base first, when every row of
-    every class agrees: each class declares one role set, the classes order as their
-    denominators do, one class's roles sit inside every other's, each denominator is a
-    role-bearing index row, no class has an index family, and one set of provenances holds
-    every row. A bucket that fails any of
-    these, in any one class, maps none of its five-tuples."""
+    """A bucket that fails any one check, in any class, maps none of its five-tuples."""
     index = _index(listed, statvars)
 
     mapping = ratio_twins(index)
@@ -183,7 +174,6 @@ def test_a_bucket_maps_every_class_to_its_family_only_when_valid(listed, statvar
 
 
 def _row_measure(row: StatVarRow) -> tuple[object, ...]:
-    """What an index row measures, its denominator and roles aside."""
     return (
         row.population_type,
         row.measured_property,
@@ -194,9 +184,7 @@ def _row_measure(row: StatVarRow) -> tuple[object, ...]:
 
 
 def _differ_by_role_twin_denominators(index: CodeIndex, rows: Sequence[StatVarRow]) -> bool:
-    """Whether StatVar `rows` measure one thing over two or more denominators that are
-    index rows of one measure and denominator, apart in their roles alone, each role set
-    nested in the next."""
+    """Role sets must nest."""
     denominators = {row.measurement_denominator for row in rows}
     if len(denominators) < 2 or None in denominators:
         return False
@@ -213,10 +201,9 @@ def _differ_by_role_twin_denominators(index: CodeIndex, rows: Sequence[StatVarRo
 
 
 def test_every_packaged_code_over_role_twin_denominators_is_one_family_over_its_aggregate():
-    """Every source code of the packaged index whose StatVars measure one thing over a
-    denominator and its role twins (IDS's currency and creditor-type shares of the PPG and
-    total debt stocks) is one ratio family whose base divides by the aggregate stock, the
-    denominator declaring the debtor alone."""
+    """IDS's currency and creditor-type shares of the debt stocks: the base divides by the aggregate
+    stock, which declares the debtor alone.
+    """
     index = load_index(INDEX_FIXTURE)
     codes = {
         source.code: rows

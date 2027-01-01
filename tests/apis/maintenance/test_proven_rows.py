@@ -1,7 +1,6 @@
-"""Whether a frame's rows give the `cv_` of a v1 record (`pin_migration.proven_rows`), under the
-two rules v1 has named versions by. The frames are the frame grammar's published vectors, and
-each `cv1` name is the one the release that minted under `cv1` gives the vector's rows with the
-lineage stated here."""
+"""`pin_migration.proven_rows` under the two rules v1 has named versions by. Each `cv1` name is the
+one the release that minted under `cv1` gives the vector's rows.
+"""
 
 from __future__ import annotations
 
@@ -61,7 +60,6 @@ _DEFLATED_NAME = "cv_4dc92947dabc481afd606a42bde10c4a"
 
 
 def _vector(name: str) -> tuple[bytes, dict[str, object]]:
-    """The canonical Parquet of a published frame vector's rows, and the vector."""
     root = importlib.resources.files("dfo_frame_grammar") / "vectors" / "frame"
     vector = json.loads((root / f"{name}.json").read_text(encoding="utf-8"))
     sink = io.BytesIO()

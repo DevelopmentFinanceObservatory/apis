@@ -1,18 +1,9 @@
-"""Built node envelopes kept across requests, so a repeated node read skips the graph reads.
+"""Built node envelopes kept across requests.
 
-An entry keys on the generation stamp key, the build of every table a node can read and the
-dcid (`NodeKey`). A request looks an entry up under the builds it sees before its read. An entry
-is stored under the builds its `built_from` names, and the request's builds for the tables
-it did not read, so a table swapped while the entry was built stores it where only a request
-that sees the new build finds it. `put` stores nothing when the generation's current stamp key is
-different from the cache key, so lookups under the new stamp cannot reach that entry. Entries expire
-with their stamp's lifetime (`dfo_data_tools.platform.generation.stamp.ttu_from_stamp_key`).
-
-Requests call `get` and `put` on the event loop, and the generation provider calls `stats` and
-`clear` on its refresh thread. `TLRUCache.__len__` expires entries, so a read of the size
-mutates the cache; one lock covers every operation on the entries and the counters, so any
-thread may call any of them. The graph lifespan registers the cache with the provider as
-`graph_api.node_entries`.
+A key names the generation stamp and every table build a node can read, and an entry is stored under
+the builds its `built_from` names, so a table swapped during the build is not served as the old one.
+One lock covers every operation, since `len` expires entries and the generation provider calls in
+from its refresh thread.
 """
 
 from __future__ import annotations
@@ -32,10 +23,7 @@ from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 
 
 class NodeKey(NamedTuple):
-    """The generation stamp key, the build of each table a node can read, and the dcid.
-    `membership` is the version of the membership authority that has the dcid, `None` where
-    none does. `dfo_data_tools.indexes.origin_catalogue` and `coverage_index` are `None` where the surface serves none.
-    The table fields include the names `built_from` gives them."""
+    """`membership` is `None` where no membership authority has the dcid."""
 
     stamp: str
     code_index: str
@@ -46,9 +34,6 @@ class NodeKey(NamedTuple):
 
 
 class NodeEntryCache:
-    """At most `maxsize` built node envelopes, each expiring with its generation stamp.
-    `generation` supplies the current stamp key that `put` compares with the key's."""
-
     def __init__(
         self,
         *,
@@ -65,7 +50,6 @@ class NodeEntryCache:
         self._lock = threading.Lock()
 
     def get(self, key: NodeKey) -> NodeResponse | None:
-        """The live envelope under `key`, counting a hit, or `None`, counting a miss."""
         with self._lock:
             node = self._entries.get(key)
             if node is None:
@@ -75,8 +59,9 @@ class NodeEntryCache:
             return node
 
     def put(self, key: NodeKey, node: NodeResponse) -> None:
-        """Store `node`, looked up under `key`, with each build its `built_from` names in place
-        of `key`'s. Store nothing when the generation's stamp differs from `key.stamp`."""
+        """Store nothing when the generation's stamp differs from `key.stamp`, since no lookup could
+        reach it.
+        """
         # The provider asks callers to read the stamp outside their locks.
         if self._generation.stamp().key != key.stamp:
             return
@@ -91,11 +76,10 @@ class NodeEntryCache:
             self._entries[stored] = node
 
     def stats(self) -> Mapping[str, int]:
-        """Hit and miss counters and the current entry count."""
         with self._lock:
             return {"hits": self._hits, "misses": self._misses, "entries": len(self._entries)}
 
     def clear(self) -> None:
-        """Drop every entry. Counters keep running."""
+        """Counters keep running."""
         with self._lock:
             self._entries.clear()

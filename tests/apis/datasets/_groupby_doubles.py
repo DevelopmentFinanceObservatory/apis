@@ -1,5 +1,3 @@
-"""Shared test data and doubles for Dataset readers."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -105,10 +103,7 @@ def _sdmx_transport() -> httpx.MockTransport:
 def _coverage_service(
     *, stat_vars: tuple[str, ...] = (_MEMBER_A, _MEMBER_B), unit: str = _UNIT
 ) -> FakeCoverageService:
-    """Builds a one-facet index matching `_CSV_BODY` for 2020.
-
-    `unit` overrides the observed unit for converted-base fixtures.
-    """
+    """`unit` overrides the observed unit for converted-base fixtures."""
     index = build_coverage_index(
         [(stat_var, _FACET_ID, ABSENT_ENTITY, _RECIPIENT, [2020]) for stat_var in stat_vars],
         role_names={
@@ -141,15 +136,8 @@ def _code_index() -> CodeIndex:
                 plain_name="test axis",
             ),
         ),
-        # `dfo_data_tools.indexes.code_index.views.members`'s index-backed described-arm enumeration
-        # (`dfo_apis.datasets.identities.adapter._resolve_index_members`) matches a posted
-        # identity's own slot refs -- always bare dcids, `dfo_spec_kit`'s
-        # own identity grammar refuses a `dcid:`-prefixed one outright --
-        # directly against `StatVarRow.constraint_properties` values, with
-        # no prefix translation in between (mirrors
-        # `tests.apis.datasets.identities.test_resolve_definition_members_index`'s own
-        # fixtures). `CodeRow.dcid` matches that same bare form so decode
-        # can look up each value's own label.
+        # Bare dcids: an identity's slot refs are matched against `StatVarRow.constraint_properties`
+        # with no prefix translation, and `CodeRow.dcid` matches so decode can find labels.
         codes=(
             CodeRow(
                 dcid="TestAxisA",
@@ -196,9 +184,6 @@ def _code_index() -> CodeIndex:
 
 
 def _code_index_no_summable_axis() -> CodeIndex:
-    """Copies `_code_index`'s members with zero summable declarations, so groupby has an empty
-    collapse set.
-    """
     base = _code_index()
     return CodeIndex(
         stamp=base.stamp,
@@ -209,7 +194,6 @@ def _code_index_no_summable_axis() -> CodeIndex:
 
 
 def _spec_id_and_sidecar(*, window: dict | None = None) -> tuple[str, dict]:
-    """`_IDENTITY`'s spec id and sidecar, its `requested_window` replaced by `window`."""
     identity = _IDENTITY if window is None else {**_IDENTITY, "requested_window": window}
     recomputed = recompute_identity(identity)
     return recomputed.spec_id, {
@@ -296,9 +280,7 @@ _RECIPIENT_LABELS = {_RECIPIENT: "Kenya", _SECOND_RECIPIENT: "Uganda", _THIRD_RE
 
 @dataclass(frozen=True)
 class _Declared:
-    """A declared dataset and its 2020 rows, each a StatVar, the member provenance filing it,
-    the recipient it is filed at, and its value. `overlapping` is the dataset's
-    `members_report_overlapping_accounts`."""
+    """`overlapping` is the dataset's `members_report_overlapping_accounts`."""
 
     dataset: str
     rows: tuple[tuple[str, str, str, int], ...]
@@ -314,8 +296,6 @@ class _Declared:
 
 
 def _filed(dataset: str, filed_a: str, filed_b: str) -> _Declared:
-    """`dataset` whose `filed_a` files `_MEMBER_A` (1000) and `filed_b` `_MEMBER_B` (500), both
-    at `_RECIPIENT`."""
     return _Declared(
         dataset, ((_MEMBER_A, filed_a, _RECIPIENT, 1000), (_MEMBER_B, filed_b, _RECIPIENT, 500))
     )
@@ -385,8 +365,6 @@ def _ledger_code_index(
 def _ledger_graph(
     *, dataset_refreshed: str | None = None, declared: _Declared = _TWO_MEMBERS
 ) -> FakeMintGraphReader:
-    """The members' arcs, and each member provenance's refresh date, the later member newer.
-    The Dataset node states `dataset_refreshed` as its own when given."""
     graph = _graph()
     label = declared.dataset.removeprefix("dataset/")
     return FakeMintGraphReader(
@@ -430,8 +408,6 @@ def _ledger_sdmx_transport(declared: _Declared = _TWO_MEMBERS) -> httpx.MockTran
 def _ledger_coverage_service(
     declared: _Declared = _TWO_MEMBERS, *, years: Mapping[str, Sequence[int]] | None = None
 ) -> FakeCoverageService:
-    """Each of `declared`'s rows as a series its member provenance files in 2020, or in the
-    years `years` gives for that StatVar."""
     index = build_coverage_index(
         [
             (
@@ -463,7 +439,6 @@ def _ledger_coverage_service(
 def _ledger_spec(
     pin: dict | None = None, *, recipients: Sequence[str] = (_RECIPIENT,)
 ) -> tuple[str, dict]:
-    """The Ledger identity binding `recipients`, its provenance pinned to `pin` when given."""
     identity = {**_IDENTITY, "entities": {"recipient": list(recipients)}}
     if pin is not None:
         identity["facets"] = {"provenance": pin}

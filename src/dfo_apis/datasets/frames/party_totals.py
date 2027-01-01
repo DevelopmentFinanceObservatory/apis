@@ -1,51 +1,12 @@
-"""`options.without_party_totals`: a flow frame without the group totals of the party roles its
-definition leaves open.
+"""`without_party_totals`: a flow frame without the group totals of the party roles its definition
+leaves open, so that members are not mixed with sums of members.
 
-Flow datasets such as OECD DAC2A list group totals (the DAC total, the G7, DAC EU members) as
-parties beside their members, so a frame for an open party side mixes members with sums of
-members. A party role is a role on a flow axis (`dfo_data_tools.materialise.reads.enrichment.is_party_role`). It is
-bound when the served identity's `entities` name an entity on its axis
-(`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which a request's `scope.entities` replaces whole
-(`dfo_apis.datasets.identities.surgery.apply_scope_surgery`). Every other party role of the frame is open.
+A party can be a total in one dataset and not in another, so the cut keys on party and dataset
+together. Each role decides per cell (observation group, `time_period`, provenance), reading the
+rows earlier roles kept. Every path that cuts decides in `series_kept_masks`.
 
-For each open party role, in column-name order, the rows whose party the code index declares a
-`total` in the row's dataset (`dfo_data_tools.indexes.code_index.views.party_kinds.party_kind_of` for the row's `provenance`)
-can be left out, each role reading the rows the roles before it kept. A party can be a total in
-one dataset and a party in another (`dfo_data_tools.indexes.code_index.model.types.PartyRow.dataset_kinds`), so the cut keys
-on the party and the dataset together. A composite's rows read the kind of its component
-tables (`dfo_data_tools.indexes.code_index.model.types.PartyRow.kinds_over`), so a cut of the DAC2a bilateral composite
-leaves out the IMF trust funds that DAC2A declares a total, though the CRS declares them a
-party. Parties of kind `party` or `residual`, and parties the index declares no kind for,
-stay. A bound role is left alone whatever its parties' kinds.
-
-A role decides each cell independently. A cell is one observation group of the role, one full `time_period`
-value and one provenance. An observation group is the value of every other column of the frame's grain, which
-no two rows share (every column but `value` and `status`, `dfo_frame_grammar.columnar`): the
-`StatVar`, the frame's other role columns, bound or open, `unit` and `measurementMethod`. So Kenya's
-receipts and Ghana's form two observation groups of the provider role, and each keeps its totals.
-
-A cell in which the role has another party loses its totals, except a whole total that covers none
-of the cell's other parties. A total is whole where its row reads so
-(`dfo_data_tools.materialise.reads.enrichment.row_party_cell`
-gives `party_whole` `true`, the cell the analysis engine reads as `{role}_party_whole`), and it
-covers none of them where its class is known and each of them has another known class
-(`_party_classes`), as `Official Donors, Total` beside a private foundation. A residual such as
-`Other Multilaterals` belongs to no known class, since official donors can include it. A cell in
-which the role has only totals keeps its whole totals, since they cover disjoint populations, and
-loses the rest. A totals-only cell with no whole total
-loses its totals when the role has another party in the same group in any period or provenance,
-and keeps them all when it has none, since the totals are then the only parties the observation group has
-(the G7's flows to Kenya). DAC2B publishes India's 1968 receipts only as totals (DAC countries,
-the G7 and `Official Donors, Total`), so the cut keeps `Official Donors, Total`, the one whole total, for that
-year, whether or not later years list members.
-
-The cut reads the frame before any reshape. An observation group whose cells have only totals, none of them
-whole, keeps them all, so a sum over that role can count a total beside the totals nested in it.
-
-The cut reads the frame one chunk at a time. A frame with no total row on an open role is read
-once and decides nothing. For any other frame the cut stores its distinct series, each row's
-cells but its `time_period`, with a bit mask of the periods each has (`_frame_series`), and every
-role decides on that one table (`series_kept_masks`).
+A sum over a role can still count a total beside the totals nested in it, where a group has only
+totals, none of them whole.
 """
 
 from __future__ import annotations
@@ -98,12 +59,7 @@ _TOTAL_KIND = "total"
 _RESIDUAL_CLASS = "residual"
 
 YEARS_DIMENSION = "years"
-"""The coverage dimension counting a frame's distinct leading years
-(`dfo_data_tools.materialise.frames.columnar.coverage`)."""
-
 TRACE_KEY = "party_totals_left_out"
-"""The trace key of the totals a version left out (`PartyTotalsCut.trace_entries`)."""
-
 _NOT_SERIES = frozenset(
     {
         TIME_PERIOD_COLUMN,
@@ -113,14 +69,10 @@ _NOT_SERIES = frozenset(
         REPORTING_ORGANISATION_COLUMN,
     }
 )
-"""The columns of a frame that name no series: `value`, `status` and
-`reporting_organisation`, which the frame's grain leaves out, and the `time_period` and
-provenance of a cell."""
+"""Outside the frame's grain, or part of the cell."""
 
 
 def open_party_roles(identity: object, entity_columns: Sequence[str]) -> tuple[str, ...]:
-    """The party roles among `entity_columns` whose axis `identity`'s `entities` bind no entity
-    on, in column-name order."""
     entities = identity.get("entities") if isinstance(identity, Mapping) else None
     bound_axes = (
         {
@@ -141,29 +93,18 @@ def open_party_roles(identity: object, entity_columns: Sequence[str]) -> tuple[s
 
 
 type _Series = tuple[tuple[str, str | None], ...]
-"""A series of a role: each column of the frame's grain but the role, `time_period` and
-`provenance`, with its cell as text (`_text_column`), in column-name order."""
-
 type _Cell = tuple[str, _Series]
-"""A cell of a role: a `time_period` value and a series."""
-
 type _LeftOut = Mapping[str, Mapping[str | None, Mapping[str, frozenset[_Cell]]]]
-"""Each open party role that lost rows, mapped to each provenance it lost rows in, mapped to
-each ref it lost there and the cells in which that ref's rows stayed, empty when they left
-every cell."""
+"""Role, then provenance, then ref, to the cells where that ref's rows stayed."""
 
 
 @dataclass(frozen=True)
 class PartyTotalsCut:
-    """The totals a cut leaves out of a frame (`_LeftOut`). The provenance is `None` for the
-    rows of a frame without a `provenance` column and the rows whose cell is null."""
+    """The provenance is `None` for rows with no `provenance` column or a null cell."""
 
     left_out: _LeftOut
 
     def chunks(self, frame_chunks: Callable[[], Iterator[Frame]]) -> Callable[[], Iterator[Frame]]:
-        """A fresh pass over `frame_chunks` less the rows `left_out` names, on each call. A
-        chunk the cut empties is skipped."""
-
         def cut() -> Iterator[Frame]:
             for chunk in frame_chunks():
                 kept = _without(chunk, self.left_out)
@@ -173,14 +114,9 @@ class PartyTotalsCut:
         return cut
 
     def trace_entries(self) -> list[PartyTotalsLeftOutModel]:
-        """The trace's `party_totals_left_out` entries: one `{role, provenance, entities}` per
-        role, provenance and set of kept cells, in role order, then provenance order (`None`
-        first), then kept cells (the refs left out of every cell first, without `kept_in`, then
-        by their `kept_in` lists compared item by item), its entities in ref order. A party left
-        out of one dataset's rows is named for that dataset alone, so a frame that keeps its
-        rows from another dataset indicates so. An entry's `kept_in` lists each observation group in which its
-        refs stayed with the `time_period` values where they stayed (`_kept_in`), so refs that
-        stayed in different cells take an entry each."""
+        """The trace's `party_totals_left_out` entries. Refs that stayed in different cells take an
+        entry each.
+        """
         entries: list[PartyTotalsLeftOutModel] = []
         for role, by_dataset in sorted(self.left_out.items()):
             for dataset, by_ref in sorted(by_dataset.items(), key=lambda item: _order(item[0])):
@@ -200,13 +136,6 @@ class PartyTotalsCut:
 
 @dataclass(frozen=True)
 class CutFrame:
-    """The frame a cut keeps. `frame_chunks` returns a fresh pass over it, `frame_sha256` is its
-    hash (`dfo_frame_grammar.frame_sha256`), `rows` counts its rows, and `distinct` counts the
-    distinct non-null values of each of its role columns and its leading years
-    (`YEARS_DIMENSION`), as a materialisation's coverage counts them
-    (`dfo_data_tools.materialise.frames.columnar.coverage`).
-    `left_out` has the cut's trace entries (`PartyTotalsCut.trace_entries`)."""
-
     frame_chunks: Callable[[], Iterator[Frame]]
     frame_sha256: str
     rows: int
@@ -220,8 +149,6 @@ def cut_frame(
     *,
     role_columns: Sequence[str],
 ) -> CutFrame:
-    """The frame `frame_chunks` passes over, less what `cut` leaves out, hashed and counted in
-    one pass."""
     kept = cut.chunks(frame_chunks)
     rows = 0
     seen: dict[str, set[object]] = {name: set() for name in (*role_columns, YEARS_DIMENSION)}
@@ -252,12 +179,9 @@ def cut_party_totals(
     roles: Sequence[str],
     parties: Mapping[str, PartyRow],
 ) -> PartyTotalsCut:
-    """The cut of the frame `frame_chunks` passes over, on its open party `roles`, with kinds from
-    the code index's `parties` on each role's axis for each row's dataset. Every role decides on
-    the frame's series (`_frame_series`), each reading the masks the roles before it narrowed.
-
-    A ref that loses a row in a dataset is recorded with the text periods it keeps there, so its
-    rows there with a null period leave with the rows it loses."""
+    """The cut of a frame on its open party `roles`. A ref that loses rows in a dataset records the
+    periods it keeps, so its rows there with a null period leave with them.
+    """
     left_out: dict[str, dict[str | None, dict[str, frozenset[_Cell]]]] = {}
     if (found := _frame_series(frame_chunks, roles=roles, parties=parties)) is None:
         return PartyTotalsCut(left_out=left_out)
@@ -285,7 +209,6 @@ def cut_party_totals(
                 (cast("str", periods[bit]), key) for bit in _set_bits(masks[row])
             )
         datasets, refs = (coder.values[name] for name in names)
-        # A row that loses a period is a total's, so its ref is text.
         pairs = [
             (datasets[dataset], cast("str", refs[ref]))
             for dataset, ref in np.unique(codes[lost], axis=0).tolist()
@@ -302,11 +225,9 @@ def _frame_series(
     roles: Sequence[str],
     parties: Mapping[str, PartyRow],
 ) -> tuple[pa.Table, np.ndarray, list[str | None]] | None:
-    """The distinct series of the frame `frame_chunks` passes over, as `series_kept_masks` reads
-    them: a row of text cells per distinct value of the frame's grain less `time_period`, the
-    mask of the periods it has, and those periods. `None` when no row's party on one of `roles`
-    is a total, which leaves the cut nothing to decide. Start at the chunk with the first total
-    row, then read the earlier chunks again."""
+    """The distinct series and their period masks, or `None` when no row is a total. It starts at
+    the first chunk with a total row, then reads the earlier chunks again.
+    """
     is_total: dict[str, dict[tuple[str, str | None], bool]] = defaultdict(dict)
 
     def has_total(chunk: Frame) -> bool:
@@ -348,7 +269,7 @@ def _frame_series(
     masks = np.zeros((len(rows), _words(coder)), dtype=np.uint64)
     start = 0
     for codes, chunk_masks in found:
-        # A chunk's rows are distinct, so each of its masks reaches a row of its own.
+        # A chunk's rows are distinct, so no two of its masks hit one row.
         masks[row_at[start : start + len(codes)], : chunk_masks.shape[1]] |= chunk_masks
         start += len(codes)
     series = {
@@ -361,12 +282,10 @@ def _frame_series(
 
 
 def _words(coder: _Coder) -> int:
-    """The words of a mask with a bit for every period `coder` has coded."""
     return (coder.width(_PERIOD_KEY) - 1) // MASK_BITS + 1
 
 
 def _set_bits(mask: np.ndarray) -> Iterator[int]:
-    """The bits set in the words of one row's period `mask`, lowest first."""
     for word, bits in enumerate(mask.tolist()):
         while bits:
             low = bits & -bits
@@ -382,15 +301,14 @@ _CLASS_KEY = "class"
 
 @dataclass
 class _Coder:
-    """Integer codes for text cells, one dictionary per key column, in
-    first-seen order. A null cell is coded like any value, so equal texts share a code across
-    chunks and two cells match exactly when their codes do."""
+    """One dictionary per key column, so equal texts share a code across chunks. A null is coded
+    like any value.
+    """
 
     codes: dict[str, dict[str | None, int]] = field(default_factory=dict)
     values: dict[str, list[str | None]] = field(default_factory=dict)
 
     def encode(self, name: str, column: pa.ChunkedArray | pa.Array) -> np.ndarray:
-        """The code of every cell of the text `column` under key `name`."""
         codes = self.codes.setdefault(name, {})
         values = self.values.setdefault(name, [])
         array = column.combine_chunks() if isinstance(column, pa.ChunkedArray) else column
@@ -408,13 +326,13 @@ class _Coder:
         return lookup[indices]
 
     def width(self, name: str) -> int:
-        """How many codes key `name` has."""
         return max(len(self.values.get(name, ())), 1)
 
 
 def _row_ids(cells: np.ndarray, widths: Sequence[int]) -> np.ndarray:
-    """One int64 per row of the code array `cells`, equal exactly for equal rows. It is the codes
-    read as one mixed-radix number under `widths`. Where that number would not fit in 63 bits, it is the row's rank among the distinct rows."""
+    """The codes as one mixed-radix number, or the rank among distinct rows where that would pass 63
+    bits.
+    """
     if not len(cells):
         return np.empty(0, dtype=np.int64)
     if math.prod(widths) < 1 << 62:
@@ -427,9 +345,6 @@ def _row_ids(cells: np.ndarray, widths: Sequence[int]) -> np.ndarray:
 
 
 def cell_keys(table: pa.Table, columns: Sequence[str]) -> pa.Table:
-    """The cell of each row of `table`, as text: its `time_period` (null when not text), its
-    provenance (null for a table without the column), and each observation group column of `columns`
-    (`_text_column`), named by its index."""
     return pa.table(
         {
             _PERIOD_KEY: _period_text(table.column(TIME_PERIOD_COLUMN)),
@@ -444,7 +359,6 @@ def cell_keys(table: pa.Table, columns: Sequence[str]) -> pa.Table:
 
 
 def _series_key(at: int) -> str:
-    """The name of observation-group column `at` in `cell_keys`."""
     return f"series_{at}"
 
 
@@ -456,18 +370,12 @@ def series_kept_masks(
     roles: Sequence[str],
     parties: Mapping[str, PartyRow],
 ) -> np.ndarray:
-    """The periods every row of `series` keeps through the cut of its open party `roles`, with
-    kinds from the code index's `parties`. `series` has one row per distinct `series` of a
-    frame, under the frame's column names; its `time_period` and `value`, if any, are not read.
-    `masks` is its `(rows, words)` uint64 masks, bit `b` of a row set when it has `periods[b]`.
+    """The periods each row of `series` keeps through the cut of its open party `roles`.
 
-    Every role, in order, reads the masks the roles before it narrowed. A row's party on the
-    role is a total where `is_declared_total` says so for the row's `provenance` (`_total_rows`). Its observation group is its cells in `_series_columns`, and its dataset is its `provenance`.
-    A total reads as whole in a period where `row_party_cell` of `PARTY_WHOLE_FIELD` gives
-    `true` for that dataset. The rule is `_kept_period_masks`. The build's cut
-    (`cut_party_totals`), a preview read whole and a count read from coverage
-    (`without_party_totals` and `coverage_cut` of
-    `search.engine.region.observations.party_totals`) all decide here."""
+    `masks` is `(rows, words)` uint64, bit `b` set where the row has `periods[b]`. Roles are applied
+    in order, each reading the masks the earlier ones narrowed. The build's cut, previews and
+    coverage counts all decide here.
+    """
     kept = masks.copy()
     if not series.num_rows:
         return kept
@@ -485,7 +393,6 @@ def _role_kept_masks(
     role: str,
     parties: Mapping[str, PartyRow],
 ) -> np.ndarray:
-    """`series_kept_masks` for the one open party `role`."""
     if (axis := role_key_axis(role)) is None:
         return masks
     found = _total_rows(series, role, axis=axis, parties=parties, is_total={})
@@ -553,10 +460,9 @@ def _role_kept_masks(
 def _party_classes(
     table: pa.Table, role: str, *, parties: Mapping[str, PartyRow]
 ) -> pa.Array | pa.ChunkedArray:
-    """The class of the `role` party of every row of `table` in the row's dataset
-    (`row_party_cell` of `PARTY_CLASS_FIELD`), null where the code index's `parties` give none and
-    for a residual. A residual is the unnamed rest of some group, and its class does not say which
-    group: `Other Multilaterals` is part of `Official Donors, Total`."""
+    """A residual has no class: `Other Multilaterals` is part of `Official Donors, Total`, so its
+    class does not say which group it belongs to.
+    """
     with_provenance = PROVENANCE_COLUMN in table.column_names
     names = [role, PROVENANCE_COLUMN] if with_provenance else [role]
     coder = _Coder()
@@ -583,9 +489,6 @@ def _party_classes(
 
 
 def _group_text(table: pa.Table, name: str) -> pa.ChunkedArray | pa.Array:
-    """`table`'s observation-group column `name` as text: a `unit` column of frame unit cells
-    as their JCS text (`_text_column`), and any other column, a `unit` column of text
-    included, as `pa.string()`."""
     column = table.column(name)
     value_type = (
         column.type.value_type if isinstance(column.type, pa.DictionaryType) else column.type
@@ -604,19 +507,14 @@ def _kept_period_masks(
     dataset: np.ndarray,
     party_class: np.ndarray,
 ) -> np.ndarray:
-    """The rule of the cut, for one open party role: `masks` with every total row's periods
-    narrowed to those it keeps. A row is one party of one observation `group` of the role in
-    one `dataset`. `masks` is its `(rows, words)` uint64 masks of the periods it has. `total`
-    says whether its party is a declared total, and `whole` the periods in which a total reads as
-    a whole total. `party_class` codes the class of its party, `_NO_CLASS` where it is unknown.
-    A cell is a group, a dataset and a period.
+    """The rule of the cut for one open party role. A cell is an observation group, dataset and
+    period.
 
-    A whole total stays in a cell where it and every other party have a known class and none
-    has the total's own, since it then covers none of them, as `Official Donors, Total` covers
-    no private foundation. A cell with no other party so keeps its whole totals. Every other
-    total of a cell with another party or with a whole total that stays is left out. A cell with
-    neither keeps its totals only where the group has no other party in any period or dataset.
-    `_role_kept_masks` derives its inputs."""
+    A whole total stays where it and every other party have a known class and none has its class,
+    since it then covers none of them. Every other total of a cell with another party, or with a
+    whole total that stays, is left out. A cell with neither keeps its totals only where its group
+    has no other party in any period or dataset.
+    """
     out = masks.copy()
     rows = np.flatnonzero(total)
     if not len(rows):
@@ -635,7 +533,6 @@ def _kept_period_masks(
     np.bitwise_or.at(others_group, group_at[others], masks[others])
     in_series = others_group.any(axis=1)
     in_cell = others_cell[cell_at[rows]]
-    # The periods of each total's cell in which another party has its class or none.
     classes = int(party_class.max()) + 1
     of_class = np.zeros((cell_at.max() + 1, classes + 1, words), dtype=np.uint64)
     np.bitwise_or.at(of_class, (cell_at[others], party_class[others]), masks[others])
@@ -652,15 +549,10 @@ def _kept_period_masks(
 
 
 _NO_CLASS = -1
-"""The class code of a party whose class is unknown (`_kept_period_masks`)."""
-
 MASK_BITS = 64
-"""The periods one uint64 word of a period mask holds (`_kept_period_masks`)."""
 
 
 def _distinct_codes(cells: np.ndarray, widths: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
-    """The distinct rows of the code array `cells`, whose columns have `widths` codes, and the
-    position among them of each row of `cells`."""
     _ids, first, at = np.unique(_row_ids(cells, widths), return_index=True, return_inverse=True)
     return cells[first], at.reshape(-1)
 
@@ -668,8 +560,6 @@ def _distinct_codes(cells: np.ndarray, widths: Sequence[int]) -> tuple[np.ndarra
 def _code_matched(
     left: np.ndarray, right: np.ndarray, at: Sequence[int], widths: Sequence[int]
 ) -> np.ndarray:
-    """Whether every row of the code array `left` has the codes of some row of `right` in
-    columns `at`."""
     if not len(left) or not len(right):
         return np.zeros(len(left), dtype=bool)
     columns = list(at)
@@ -680,13 +570,10 @@ def _code_matched(
 
 
 def _rows(table: pa.Table) -> Iterator[tuple[Any, ...]]:
-    """`table`'s rows as tuples, in column order."""
     return zip(*(column.to_pylist() for column in table.columns), strict=True)
 
 
 def _series_columns(columns: Sequence[str], role: str) -> tuple[str, ...]:
-    """The columns of a frame of `columns` that name an observation group of `role`: its grain less `role`,
-    `time_period` and `provenance`."""
     return tuple(name for name in columns if name != role and name not in _NOT_SERIES)
 
 
@@ -698,9 +585,6 @@ def _total_rows(
     parties: Mapping[str, PartyRow],
     is_total: dict[tuple[str, str | None], bool],
 ) -> pa.ChunkedArray | None:
-    """The mask of `table`'s rows whose `role` party the code index's `parties` declares a
-    total on `axis` in the row's dataset, `None` when no row's is. `is_total` caches each
-    `(ref, provenance)` kind across chunks."""
     with_provenance = PROVENANCE_COLUMN in table.column_names
     keys = [role, PROVENANCE_COLUMN] if with_provenance else [role]
     found = pa.table({name: _text(table.column(name)) for name in keys})
@@ -725,9 +609,9 @@ def _total_rows(
 
 
 def periods_without_rows(held: Frame, kept: Frame, *, roles: Sequence[str]) -> tuple[str, ...]:
-    """The periods in which some line of `held` has rows and none is in `kept`, a cut of it on the
-    party `roles`, sorted. A line is the rows that agree in every column but those of `roles`, the
-    period and the amount. A period has only group totals there, none of them whole."""
+    """Periods where some line of `held` has rows and none is in `kept`, since only group totals,
+    none whole, were there.
+    """
     parties = {*roles, *_NOT_SERIES}
     columns = [name for name in held.columns if name not in parties]
     names = [_PERIOD_KEY, _DATASET_KEY, *(_series_key(at) for at in range(len(columns)))]
@@ -748,22 +632,17 @@ def periods_without_rows(held: Frame, kept: Frame, *, roles: Sequence[str]) -> t
 def is_declared_total(
     ref: str, dataset: str | None, *, axis: RoleAxis, parties: Mapping[str, PartyRow]
 ) -> bool:
-    """Whether the code index's `parties` declares `ref` a total on `axis` in `dataset`, a
-    declared dataset's id or a plain table's provenance (`party_kind_of`), every dataset that
-    publishes it on `axis` for a `None` dataset. A row's dataset is its `provenance` cell, which
-    a read has rewritten to its dataset (`dfo_data_tools.materialise.frames.columnar.dataset_cells`)."""
+    """A `None` dataset means every dataset that publishes the party on `axis`."""
     datasets = () if dataset is None else (dataset,)
     return party_kind_of(ref, axis=axis, parties=parties, datasets=datasets) == _TOTAL_KIND
 
 
 def _text(column: pa.ChunkedArray | pa.Array) -> pa.ChunkedArray | pa.Array:
-    """`column` as `pa.string()`, from a dictionary, large or view string column."""
     return column if column.type == pa.string() else pc.cast(column, pa.string())
 
 
 def _period_text(column: pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
-    """A `time_period` column as `pa.string()`, null in every row when its cells are not text,
-    since such a period names no kept cell and reads as no whole total."""
+    """Non-text periods become null, since they name no kept cell."""
     value_type = (
         column.type.value_type if isinstance(column.type, pa.DictionaryType) else column.type
     )
@@ -777,9 +656,6 @@ def _period_text(column: pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
 
 
 def _text_column(table: pa.Table, name: str) -> pa.ChunkedArray | pa.Array:
-    """`table`'s column `name` as text: a `unit` cell as the JCS text of its JSON form
-    (`_unit_text`), encoded as a dictionary of the distinct texts, any other column as
-    `pa.string()`."""
     column = table.column(name)
     if name != UNIT_COLUMN:
         return _text(column)
@@ -789,16 +665,12 @@ def _text_column(table: pa.Table, name: str) -> pa.ChunkedArray | pa.Array:
 
 
 def _unit_text(cell: UnitCell | None) -> str | None:
-    """The JCS text of the JSON form of the `unit` cell `cell` (`unit_cell_to_json`)."""
     if cell is None:
         return None
     return rfc8785.dumps(unit_cell_to_json(cell)).decode()  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
 
 
 def _kept_in(kept: frozenset[_Cell]) -> list[PartyTotalsKeptSeriesModel]:
-    """`kept` as an entry's `kept_in` items: one per observation group, with its `series`, each column
-    mapped to its cell, a `unit` cell in its JSON form and a null cell as null, and the
-    `time_periods` in which the entry's refs stayed in it, in `_kept_series` order."""
     return [
         {
             "series": {name: _series_value(name, text) for name, text in series},
@@ -809,8 +681,6 @@ def _kept_in(kept: frozenset[_Cell]) -> list[PartyTotalsKeptSeriesModel]:
 
 
 def _kept_series(kept: frozenset[_Cell]) -> list[tuple[_Series, list[str]]]:
-    """Each observation group of `kept` with its sorted `time_period` values, sorted by observation group
-    (`_series_order`)."""
     periods: defaultdict[_Series, set[str]] = defaultdict(set)
     for period, series in kept:
         periods[series].add(period)
@@ -818,22 +688,17 @@ def _kept_series(kept: frozenset[_Cell]) -> list[tuple[_Series, list[str]]]:
 
 
 def _series_value(name: str, text: str | None) -> str | dict[str, JsonValue] | None:
-    """The JSON value of an observation group cell stored as text (`_text_column`): a unit cell's JSON form,
-    a ref or an object, and any other cell as it is."""
     if text is None or name != UNIT_COLUMN:
         return text
     return cast("str | dict[str, JsonValue]", json.loads(text))
 
 
 def _series_order(series: _Series) -> tuple[object, ...]:
-    """The order of `series` among an entry's `kept_in` items: by its cells in column-name
-    order, each null first, then a string by its code points, then an object by the code
-    points of its JCS text."""
+    """Nulls first, then strings, then objects by their JCS text."""
     return tuple((name, _value_order(name, text)) for name, text in series)
 
 
 def _value_order(name: str, text: str | None) -> tuple[int, str]:
-    """The order of one observation-group cell (`_series_order`)."""
     value = _series_value(name, text)
     if value is None:
         return 0, ""
@@ -843,15 +708,11 @@ def _value_order(name: str, text: str | None) -> tuple[int, str]:
 
 
 def _kept_order(kept: frozenset[_Cell]) -> tuple[object, ...]:
-    """The order of a group of refs kept in `kept` among a role's entries of one provenance:
-    the refs kept in no cell first, then by their `kept_in` items, item by item, each by its
-    observation-group key and then its `time_periods`."""
+    """Refs kept in no cell sort first."""
     return tuple((_series_order(series), periods) for series, periods in _kept_series(kept))
 
 
 def _refs_by_kept(by_ref: Mapping[str, frozenset[_Cell]]) -> dict[frozenset[_Cell], list[str]]:
-    """`by_ref`'s refs grouped by the cells they kept, each group in `by_ref`'s order, which
-    is ref order for a cut and the recorded order for one rebuilt from a trace."""
     grouped: defaultdict[frozenset[_Cell], list[str]] = defaultdict(list)
     for ref, kept in by_ref.items():
         grouped[kept].append(ref)
@@ -859,21 +720,15 @@ def _refs_by_kept(by_ref: Mapping[str, frozenset[_Cell]]) -> dict[frozenset[_Cel
 
 
 def _distinct(values: pa.Array | pa.ChunkedArray) -> list[object]:
-    """The distinct non-null values of `values`."""
     return pc.unique(values).drop_null().to_pylist()
 
 
 def _order(provenance: str | None) -> tuple[bool, str]:
-    """The order of `provenance` among a role's trace entries: `None`, then the named
-    provenances."""
     return provenance is not None, provenance or ""
 
 
 def _without(chunk: Frame, left_out: _LeftOut) -> Frame:
-    """`chunk` less each row whose party on a role of `left_out` is one of that role's refs,
-    unless the row lies in a cell the ref kept (`_kept_rows`). A null cell matches no ref. A
-    ref left out in a provenance leaves out its rows of that provenance alone, and one left
-    out for `None` its rows with no provenance. The rows leave in one filter."""
+    """`chunk` less the rows `left_out` names. A null cell matches no ref."""
     table = chunk.table
     left: np.ndarray | None = None
     for role, by_dataset in left_out.items():
@@ -893,11 +748,7 @@ def _without(chunk: Frame, left_out: _LeftOut) -> Frame:
 def _kept_rows(
     table: pa.Table, role: str, by_ref: Mapping[str, frozenset[_Cell]], *, rows: np.ndarray
 ) -> np.ndarray:
-    """The indices of the rows of `table` among `rows` whose `role` party lies in a cell
-    `by_ref` names it kept in: its `time_period` and each column of the observation group's key contain
-    that cell's values, a null cell matching null. One semi join per set of observation groups columns,
-    of which a cut's cells name one, matches the rows against every (ref, cell) pair. A cell
-    naming a column `table` lacks has no row."""
+    """The rows among `rows` that lie in a cell their ref kept. A null cell matches null."""
     by_columns: defaultdict[tuple[str, ...], list[tuple[str | None, ...]]] = defaultdict(list)
     for ref, cells in by_ref.items():
         for period, series in cells:
@@ -941,8 +792,6 @@ def _kept_rows(
 def _party_rows(
     table: pa.Table, role: str, dataset: str | None, refs: Sequence[str]
 ) -> pa.ChunkedArray | None:
-    """The mask of `table`'s rows of `dataset` whose `role` party is one of `refs`, or `None`
-    when `table` has no row of `dataset`."""
     match = pc.is_in(_text(table.column(role)), value_set=pa.array(refs, pa.string()))
     if PROVENANCE_COLUMN in table.column_names:
         # A `None` dataset matches the null cells, and a named one no null cell.
@@ -952,16 +801,15 @@ def _party_rows(
         match = pc.and_(match, in_dataset)
     elif dataset is not None:
         return None
-    # Two column operands give a column. The stubs widen it to a scalar too.
+    # The stubs widen two column operands to include a scalar.
     return cast("pa.ChunkedArray", match)
 
 
 def _join_keys(columns: Sequence[pa.Array | pa.ChunkedArray]) -> pa.Table:
-    """Join keys over `columns`, each text: each a column marking its nulls and the column as
-    `pa.string()` with its nulls as `""`, since a join matches no null key."""
+    """Join keys with nulls marked apart, since a join matches no null key."""
     keys: dict[str, object] = {}
     for at, column in enumerate(columns):
-        # A dictionary marks a null cell by its value, which `is_null` reads only once cast.
+        # `is_null` reads a dictionary's nulls only once cast.
         text = _text(column)
         keys[f"null_{at}"] = pc.is_null(text)
         keys[f"text_{at}"] = pc.fill_null(text, pa.scalar(""))

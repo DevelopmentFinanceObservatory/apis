@@ -1,22 +1,8 @@
-"""Related measures: the other members of the smallest StatVarGroup a definite answer's one
-`StatVar` belongs to, each with data at the answer's places (`ResolvedSpec.related_measures`).
+"""Related measures: the other members of the smallest StatVarGroup of a definite answer's one
+`StatVar` that have data at the answer's places.
 
-The rule reads the graph alone. A group qualifies when it has 2 to 40 members. The
-smallest qualifies first, ties broken by group dcid. Its other members are kept when the
-origin catalogue admits them as search candidates, their arcs resolve every constraint and
-the denominator. Members sharing a five-tuple and constraint values share an identity, and
-a Datasets mint of it reads every one of them, so they make one measure naming them all,
-and members sharing the answer's `StatVar`'s make none. A measure is kept when every place
-has a dated facet for its members, whose span at each place reaches into the requested
-years when the answer names a range. Measures are ordered by the years their span shares
-with the answer's `StatVar`'s span at those places, then by dcids, and capped at 5.
-
-`read_related` makes at most three serial reads: the `StatVar`'s `memberOf` arcs when the
-answer does not already contain them, one `<-memberOf` page per group capped at 41 subjects,
-then the members' arcs beside their facets at the places, on a pool of two threads, each
-facet read summary-only. `related_measures` mints each measure's identity from its
-members' five-tuple and constraint values, including the answer's entities and window and dropping
-its facets.
+Members sharing a five-tuple and constraint values share an identity, which a mint reads as one, so
+they make one measure, and none if they share the answer's.
 """
 
 from __future__ import annotations
@@ -64,10 +50,6 @@ type _IdentityKey = tuple[FiveTuple, tuple[tuple[str, str], ...]]
 
 @dataclass(frozen=True, slots=True)
 class RelatedMember:
-    """One kept identity of the related group: the facts it is minted from, every member of
-    the group that contains them, in dcid order, which a mint of the identity reads together,
-    and the first of them, labelled, as the `StatVar` the measure reads."""
-
     dcids: tuple[str, ...]
     stat_var: GraphRef
     five_tuple: FiveTuple
@@ -76,8 +58,7 @@ class RelatedMember:
 
 @dataclass(frozen=True, slots=True)
 class Related:
-    """The related group and its kept members. `group` is None, and `members` empty, when
-    no group qualifies or none of its other members is kept."""
+    """`group` is None when no group qualifies or no other member is kept."""
 
     group: GraphRef | None
     members: tuple[RelatedMember, ...]
@@ -97,16 +78,8 @@ def read_related(
 ) -> Related:
     """The related group of `stat_var` and its members with data at `places`.
 
-    Args:
-        stat_var: The answer's one `StatVar`.
-        arcs: Its full arcs when the answer already contains them. None reads `memberOf`.
-        places: The answer's places, each of which a kept member has a facet at.
-        window: The answer's requested window. A range drops members with no year in it.
-        graph: The request's graph client.
-        deadline: Absolute monotonic bound on every read.
-
-    Raises:
-        GraphInfraError, TimeoutError: A read failed or ran past `deadline`.
+    `arcs` None reads `memberOf`. `deadline` is an absolute monotonic bound on every read. Raises
+    `GraphInfraError` or `TimeoutError` when a read fails or runs late.
     """
     if arcs is None:
         read = graph.node_arcs_many([stat_var], properties=("memberOf",), deadline=deadline)
@@ -144,7 +117,6 @@ def read_related(
             [*candidates, group, *([stat_var] if arcs is None else [])],
             deadline=deadline,
         )
-        # Summary facets provide the first and last dates the filter uses.
         facets_read = submit_with_context(
             pool,
             graph.observation_facets_batch,
@@ -154,9 +126,8 @@ def read_related(
             deadline=deadline,
         )
         member_arcs, facets = arcs_read.result(), facets_read.result()
-    # A member's identity names its five-tuple and constraints alone, so members sharing
-    # them share one identity, and a mint of it reads them all. They make one measure, and
-    # one sharing the elected `StatVar`'s makes none, since its mint reads the answer's too.
+    # Members sharing an identity make one measure, and one sharing the elected `StatVar`'s makes
+    # none, since its mint reads the answer's too.
     elected_arcs = arcs if arcs is not None else member_arcs.get(stat_var)
     elected_key = _identity_key(elected_arcs) if elected_arcs is not None else None
     by_key: dict[_IdentityKey, dict[str, str]] = {}
@@ -199,12 +170,8 @@ def read_related(
 def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMeasure]:
     """Each member of `related` as a measure a resubmit can switch to.
 
-    A member's identity is built from its five-tuple (`identity_shape_for`) and its
-    constraint values as bound what/how slots, with `elected`'s entities and requested
-    window. `elected`'s facets are dropped, since a unit or source the elected measure pins
-    says nothing about another measure. Its open roles are dropped too, since they name
-    roles of the elected family that another member's family need not declare, so a related
-    identity has no open role.
+    The elected facets are dropped, since a pinned unit or source says nothing about another
+    measure, and open roles too, since another family need not declare them.
     """
     base = elected.model_dump(exclude_none=True)
     # A member reads the datasets the elected measure read, where they publish it.
@@ -212,7 +179,7 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
     base.pop("facets", None)
     base.pop("open_roles", None)
     base.pop("party_totals", None)
-    # Related measures can have different constraints even on the same five-tuple.
+    # Related measures can have different constraints on the same five-tuple.
     base.pop("family", None)
     measures: list[RelatedMeasure] = []
     for member in related.members:
@@ -242,8 +209,7 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
 
 
 def _identity_key(arcs: Mapping) -> _IdentityKey | None:
-    """The facts a member's identity is minted from, or None when an unresolved constraint
-    or denominator leaves a value no identity can name."""
+    """None when an unresolved constraint or denominator leaves a value no identity can name."""
     held = dict(arcs)
     five_tuple = read_five_tuple(held)
     if five_tuple.denominator_unresolved or read_unresolved_constraints(held):
@@ -252,8 +218,6 @@ def _identity_key(arcs: Mapping) -> _IdentityKey | None:
 
 
 def _spans(by_place: Mapping[str, Sequence[Facet]], places: Sequence[str]) -> list[_Span] | None:
-    """The earliest and latest dated facet years at each place, or None when a place
-    contains none."""
     spans: list[_Span] = []
     for place in places:
         held = [
@@ -269,12 +233,10 @@ def _spans(by_place: Mapping[str, Sequence[Facet]], places: Sequence[str]) -> li
 
 
 def _hull(spans: Sequence[_Span]) -> _Span:
-    """The first and last year across `spans`."""
     return min(span[0] for span in spans), max(span[1] for span in spans)
 
 
 def _meets(span: _Span, window: RequestedWindow | None) -> bool:
-    """Whether `span` has a year of `window` when it is a range. Any span meets the rest."""
     if not isinstance(window, TimeWindow):
         return True
     start = window.start_year if window.start_year is not None else span[0]
@@ -283,7 +245,6 @@ def _meets(span: _Span, window: RequestedWindow | None) -> bool:
 
 
 def _overlap(span: _Span, elected: _Span | None) -> int:
-    """The years `span` shares with the elected `StatVar`'s span."""
     if elected is None:
         return 0
     return max(0, min(span[1], elected[1]) - max(span[0], elected[0]) + 1)

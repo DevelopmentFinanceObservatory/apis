@@ -1,15 +1,3 @@
-"""End-to-end tests for a part's `assumptions` on the raw-text door and on a describe.
-
-"aid flows to Kenya" leaves the flow slot open, so the election fixes it to its declared
-default, official development assistance (CRSTypeOfFlow10, short name "ODA"). Kenya binds
-the where slot, which the destination shares, so the heading names the recipient and reads
-the providers open ("to Kenya from all providers").
-A describe reads the identity whole, so the engine records the flow as posted and states no
-default. A candidates part over the aid reading beside a loan reading, whose open creditors
-read "every creditor", has readings that share no item, each reading's own list in
-`reading_assumptions`.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -80,7 +68,6 @@ _ASSUMED_CLAUSE = " Assumed: official development assistance; every provider."
 
 
 def _raw_text_answer(query: str, place: dict) -> ResolveResponse:
-    """The raw-text answer to `query`, whose reading names `place` beside "aid flows"."""
     return offline_resolve(
         ResolveRequest(input=RawTextInput(query=query), response_options=ResolveOptions()),
         graph=e2e_graph_for("aid flows"),
@@ -101,8 +88,6 @@ def _first_answer() -> DefinitePart:
     return part
 
 
-# The grant equivalent of private sector instruments in Kenya, the series a flow edit from
-# ODA to private sector instruments reads, held beside the fixture's ODA series.
 _PSI_SV_DCID = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow60_CRSTypeOfFinance1101_"
     "CRSCooperationModalityC01_CRSPurposeCode24030_Nominal"
@@ -110,8 +95,6 @@ _PSI_SV_DCID = (
 
 
 def _graph_with_psi(detect: dict | None = None) -> FakeGraph:
-    """The fixture graph with the private sector instruments series beside the ODA one,
-    with ``detect`` as its detect entries."""
     return FakeGraph(
         nodes={
             **E2E_NODES,
@@ -134,7 +117,6 @@ def _graph_with_psi(detect: dict | None = None) -> FakeGraph:
 
 
 def _bound(identity: BaseIdentity, prop: str, ref: str) -> BaseIdentity:
-    """`identity` with slot `prop` bound to `ref`."""
     slots = [
         slot.model_copy(update={"binding": IdentityBindingValue(ref=ref)})
         if slot.property == prop
@@ -156,9 +138,6 @@ def _described(identity: BaseIdentity, *, graph: FakeGraph | None = None) -> Def
 
 
 def test_a_first_answer_lists_its_declared_default_and_every_open_role():
-    """The flow default and the providers no request word named are the part's assumptions,
-    in clause order, and the envelope sentence closes with them. The recipient the request
-    named is no assumption."""
     assert _first_answer().assumptions == [_ASSUMED_ODA, *_ASSUMED_ROLES]
 
 
@@ -175,18 +154,13 @@ _KENYA_CORRECTED = Assumption(
     ("query", "span", "expected"),
     [
         pytest.param("aid flows to Kenyaa", "Kenyaa", [_KENYA_CORRECTED], id="misspelling"),
-        # "Kenia" is a listed alias of Kenya: a translation, no correction.
         pytest.param("aid flows to Kenia", "Kenia", [], id="alias"),
-        # A translation the query writes no words of carries a null span.
         pytest.param("aid flows to the Kenyan state", None, [], id="null-span translation"),
     ],
 )
 def test_a_misspelt_place_is_assumed_read_as_the_entity(
     query: str, span: str | None, expected: list[Assumption]
 ):
-    """The extraction names Kenya. Typed words that list no name or alias of it lead the
-    assumptions and the clause; an alias or a translation with no words of its own does
-    not."""
     response = _raw_text_answer(query, entity("Kenya"))
     part = response.parts[0]
     assert isinstance(part, DefinitePart)
@@ -197,9 +171,6 @@ def test_a_misspelt_place_is_assumed_read_as_the_entity(
 
 
 class _NamedFlowBindLLM(OpenFlowAndSectorBindLLM):
-    """Bind fixes the flow of the variable `phrase` to `flow` and leaves it open for every
-    other phrase."""
-
     def __init__(self, reading: dict, *, phrase: str, flow: str) -> None:
         super().__init__(reading)
         self._phrase_bound, self._flow = phrase, flow
@@ -229,7 +200,6 @@ _MERGED_DETECT = {
 
 
 def _merged_answer() -> ResolveResponse:
-    """ "aid flows and psi flows to Kenya", whose two parts merge into one Spec."""
     return offline_resolve(
         ResolveRequest(
             input=RawTextInput(query="aid flows and psi flows to Kenya"),
@@ -246,11 +216,9 @@ def _merged_answer() -> ResolveResponse:
 
 
 def test_a_merged_part_keeps_the_default_its_own_request_left():
-    """ "aid flows" leaves the flow open and "psi flows" names private sector instruments.
-    On grant equivalents the ODA default binds CRS flows 10 and 60, which already hold the
-    private sector instruments, so the two parts stay separate Specs: merging them would
-    count flow 60 twice. Each part keeps what its own request left: the first states the ODA
-    default, the second asked for its flow and states none."""
+    """On grant equivalents the ODA default binds CRS flows 10 and 60, which already have the
+    private sector instruments, so merging the two parts would count flow 60 twice.
+    """
     response = _merged_answer()
     first, second = response.parts
     assert isinstance(first, DefinitePart)
@@ -266,7 +234,6 @@ def test_a_merged_part_keeps_the_default_its_own_request_left():
 
 
 def _flow_refs(spec: Spec) -> list[str]:
-    """The flow values `spec`'s trace records its flow slot as binding."""
     (flow,) = (
         slot_filter
         for slot_filter in spec.resolved.trace.slot_filters
@@ -278,19 +245,14 @@ def _flow_refs(spec: Spec) -> list[str]:
 @pytest.mark.parametrize(
     ("ranked", "expected"),
     [
-        # The reply leaves the flow open, so the CRS binds ODA by its declared default.
         pytest.param(None, [_ASSUMED_ODA, *_ASSUMED_ROLES], id="no-operation"),
-        # "top 5 donors" ranks over the providers, so the request asked every one of them.
         pytest.param("top 5 donors", [_ASSUMED_ODA], id="rank-over-origin"),
-        # A rank over the recipients leaves the providers open.
         pytest.param(
             "top 5 recipients", [_ASSUMED_ODA, *_ASSUMED_ROLES], id="rank-over-destination"
         ),
     ],
 )
 def test_a_role_an_operation_runs_over_is_asked(ranked: str | None, expected: list[Assumption]):
-    """A rank over a flow axis asks every member of it, so that role is no open-role
-    assumption, in the part's list or in the sentence's clause."""
     response = offline_resolve(
         make_request(f"{ranked or 'all'} for standard grants in Kenya"),
         graph=e2e_graph_for(QUERY),
@@ -307,14 +269,13 @@ def test_a_role_an_operation_runs_over_is_asked(ranked: str | None, expected: li
 
 
 def _provenance(part: DefinitePart) -> dict[str, str]:
-    """Each slot's provenance in the part's trace, by its binding ref."""
     return {f.key.as_ref(): f.provenance for f in part.spec.resolved.trace.slot_filters}
 
 
 def test_a_described_dataset_states_the_roles_alone():
-    """The identity binds the flow, so the engine records it as posted and assumes only what the identity leaves open. The first answer bound the flow type,
-    whose family holds one value, as its sole option, so the identity posts it and every
-    posted slot reads `binder`."""
+    """The first answer bound the flow type, whose family has one value, as its sole option, so the
+    identity posts it and every posted slot reads `binder`.
+    """
     first = _first_answer()
     part = _described(first.spec.definition.identity)
     assert part.assumptions == _ASSUMED_ROLES
@@ -322,8 +283,6 @@ def test_a_described_dataset_states_the_roles_alone():
 
 
 def test_an_edit_that_changes_the_defaulted_slot_states_no_default():
-    """The flow slot edited to private sector instruments binds that value, so the described
-    dataset states no flow default."""
     first = _first_answer()
     edited = _bound(first.spec.definition.identity, "crsTypeOfFlow", "CRSTypeOfFlow60")
     part = _described(edited, graph=_graph_with_psi())
@@ -335,8 +294,6 @@ def test_an_edit_that_changes_the_defaulted_slot_states_no_default():
 
 
 def _graph_with_ghana() -> FakeGraph:
-    """The fixture graph with the fixture's series also held at Ghana, recalled for "aid flows"
-    and "oda flows"."""
     return FakeGraph(
         nodes={**E2E_NODES, "country/GHA": {"label": "Ghana", "type": "Country"}},
         detect={
@@ -352,9 +309,6 @@ def _graph_with_ghana() -> FakeGraph:
 
 
 def test_a_folded_part_states_only_its_own_assumptions():
-    """Aid to Kenya and the top 5 donors of ODA to Ghana fold into one Spec. The first leaves
-    the flow and the providers open, the second asks for both. The clause names both items
-    under the first part alone, and no token claims them for the second."""
     response = offline_resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -392,9 +346,8 @@ def test_a_folded_part_states_only_its_own_assumptions():
     ] == [0, 0]
 
 
-# A loan disbursement series outside the code index. Its `financialFlowType` puts it in the
-# debt lending family, whose open origin reads "every creditor" where the aid series reads
-# "every provider".
+# The loan series' `financialFlowType` puts it in the debt lending family, whose open origin reads
+# "every creditor" where the aid series reads "every provider".
 _LOAN_SV_DCID = "TESTFIXTURE/AnswerAssumptionsE2E/LoanDisbursement"
 _ASSUMED_LOAN_ROLES = [Assumption(kind="open_role", binding_ref="origin:", text="every creditor")]
 
@@ -414,7 +367,6 @@ _LOAN_NODE = {
 
 
 def _graph_with_loans() -> FakeGraph:
-    """The fixture graph with the loan series beside the aid one, both held at Kenya."""
     return FakeGraph(
         nodes={
             **E2E_NODES,
@@ -433,7 +385,6 @@ def _graph_with_loans() -> FakeGraph:
 
 
 def _loan_identity() -> BaseIdentity:
-    """The identity a fresh "loans to Kenya" answers with."""
     response = offline_resolve(
         make_request("loans to Kenya"),
         graph=_graph_with_loans(),
@@ -447,7 +398,6 @@ def _loan_identity() -> BaseIdentity:
 
 
 def _candidates(identities: list[BaseIdentity], operations: list[Operation]) -> CandidatesPart:
-    """The candidates part over the described readings `identities`."""
     specs = [_described(identity, graph=_graph_with_loans()).spec for identity in identities]
     return build_candidates_part(
         specs,
@@ -461,7 +411,6 @@ def _candidates(identities: list[BaseIdentity], operations: list[Operation]) -> 
     ("operations", "aid", "loans"),
     [
         pytest.param([], _ASSUMED_ROLES, _ASSUMED_LOAN_ROLES, id="no-operation"),
-        # A rank over the origin asks it on every reading.
         pytest.param(
             [Operation(verb="rank", phrase="top 5 donors", over="origin")],
             [],
@@ -473,10 +422,6 @@ def _candidates(identities: list[BaseIdentity], operations: list[Operation]) -> 
 def test_a_candidates_part_lists_each_reading_s_own_assumptions(
     operations: list[Operation], aid: list[Assumption], loans: list[Assumption]
 ):
-    """The aid reading assumes every provider where the loan reading assumes every creditor,
-    so the readings share no item. The part states none, and
-    reading_assumptions holds what each reading assumes once picked, read with the part's
-    operations."""
     part = _candidates([_first_answer().spec.definition.identity, _loan_identity()], operations)
     assert part.assumptions == []
     aid_spec, loan_spec = part.candidates.specs
@@ -484,8 +429,6 @@ def test_a_candidates_part_lists_each_reading_s_own_assumptions(
 
 
 def test_a_candidates_part_states_the_roles_its_readings_share():
-    """Two aid readings, one binding the standard grant the other leaves to the series, both
-    read every provider. The part states each item every reading's own list holds."""
     identity = _first_answer().spec.definition.identity
     part = _candidates([identity, _bound(identity, "crsTypeOfFinance", "CRSTypeOfFinance110")], [])
     assert list(part.reading_assumptions.values()) == [_ASSUMED_ROLES, _ASSUMED_ROLES]
@@ -496,9 +439,6 @@ _MEDIAN_SV_DCID = "TESTFIXTURE/AnswerAssumptionsE2E/MedianFlow"
 
 
 def _graph_with_median(*, lending: bool) -> FakeGraph:
-    """The fixture graph with a median flow beside the loan series, both recalled for "loans" and
-    held at Kenya: a loan disbursement where `lending`, else a flow of no stated type, whose
-    heading names no creditor."""
     arcs = {**_LOAN_NODE["arcs"], "statType": {"nodes": [{"dcid": "medianValue"}]}}
     if not lending:
         del arcs["financialFlowType"]
@@ -520,8 +460,6 @@ def _graph_with_median(*, lending: bool) -> FakeGraph:
 
 
 class _BothReadingsLLM(ScriptedLLM):
-    """Bind elects the second shape of the menu and nominates the first."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema.__name__ == "_UniversalBindOutput":
             return elected_reply(1, also_plausible=[0]), None
@@ -538,9 +476,6 @@ class _BothReadingsLLM(ScriptedLLM):
 def test_a_candidates_answer_s_sentence_states_what_its_readings_share(
     lending: bool, shared: list[Assumption]
 ):
-    """ "loans to Kenya" answers two readings, one of which always reads every creditor. The
-    sentence closes with the assumptions both readings make, and with no clause where they
-    share none."""
     response = offline_resolve(
         make_request("loans to Kenya"),
         graph=_graph_with_median(lending=lending),

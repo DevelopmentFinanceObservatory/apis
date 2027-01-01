@@ -1,11 +1,7 @@
-"""What a verb read of one input (`SideRead`), stated by the verb in its result.
+"""What a verb read of one input (`SideRead`).
 
-A result without a column its input listed gives that column's rows as the figure of all of
-them, whether the call added rows or read the one there was, so it may bring back a member an
-earlier sum left out. A column may also have another name in the result than in the input. Only
-the verb knows which rows it read and how it paired its columns, so each result has a `reads`
-with one `SideRead` a side, and what reads them (`run.checked_calls`, `run.evaluate`) names no
-verb.
+A result without a column its input listed may bring back a member an earlier sum left out, and only
+the verb knows which rows it read, so each verb states it.
 """
 
 from __future__ import annotations
@@ -23,15 +19,9 @@ from dfo_analysis_engine.verbs.leave_out import LeftOutMember
 
 @dataclass(frozen=True, kw_only=True)
 class SideRead:
-    """One side of a call.
-
-    `slot` is the op-spec's frame slot of the side, whose frame is `frame_ref`'s where the
-    op-spec leaves the slot out. `rows` are the rows of that input behind the result, those a
-    reduction added or a pairing matched, with at least its roles, `stat_var` and `time_period`,
-    under the input's own names. `names` gives the result's column for each input column the
-    result has from this side. It names `stat_var` where the result keeps the side's variables,
-    and leaves it out where the verb writes one. `left_out` are the members the call itself left
-    out of `rows`."""
+    """One side of a call. `rows` use the input's column names, and `names` maps them to the
+    result's. `names` leaves out `stat_var` where the verb writes one.
+    """
 
     slot: str
     rows: pa.Table = field(repr=False)
@@ -39,19 +29,16 @@ class SideRead:
     left_out: tuple[LeftOutMember, ...] = ()
 
     def dropped(self, frame: Frame) -> tuple[str, ...]:
-        """The entity roles of `frame`, this side's input, that the result has no column for, one
-        the op-spec binds to a cell included. A place role is one of them where the result has
-        its type alone: a row of one type may have the amount of a place of another."""
+        """The entity roles the result has no column for. A place with only its type kept counts,
+        since a row of one type may include a place of another.
+        """
         return tuple(role for role in entity_roles(frame) if role not in self.names)
 
 
 def same_names(columns: Iterable[str], *, keeps_variable: bool = True) -> dict[str, str]:
-    """`SideRead.names` for a side whose `columns` the result has under their own names."""
     names = {column: column for column in columns}
     return {**names, STAT_VAR_COLUMN: STAT_VAR_COLUMN} if keeps_variable else names
 
 
 def described(frame: Frame, table: pa.Table) -> pa.Table:
-    """`table`, rows of `frame`, with the columns `SideRead.rows` needs alone, so a copy of some
-    of them takes no values or units."""
     return table.select([STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, *role_columns(frame)])

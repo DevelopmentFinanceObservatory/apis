@@ -1,6 +1,3 @@
-"""`NodeEntryCache` stores an envelope under the builds its `built_from` names, and only under
-the generation's current stamp."""
-
 from __future__ import annotations
 
 import threading
@@ -77,10 +74,9 @@ def test_an_entry_expires_with_its_stamp():
 
 
 def test_stats_from_another_thread_waits_for_a_request_in_progress():
-    # The timer runs inside `get`, after the request has entered the cache. From there it starts
-    # `stats` on a second thread, the way the generation provider's refresh thread calls it, and
-    # gives it 0.2 s to finish. `stats` expires entries through `len`, so it must wait for the
-    # request instead of mutating the cache under it.
+    # `stats` runs on a second thread, as the generation provider's refresh thread calls it. It
+    # expires entries through `len`, so it must wait for the request's `get` instead of mutating the
+    # cache under it.
     outcome: dict[str, bool] = {}
     caller = threading.get_ident()
 

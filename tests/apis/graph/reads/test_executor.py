@@ -1,6 +1,3 @@
-"""Tests thread-pool saturation logging and slot release, the Graph surface's bounded
-admission, context-carrying submission, and `map_in_threads`."""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,8 +35,9 @@ class TestSaturationTrackingExecutor:
     def test_saturation_logged_on_full_and_cleared_on_drain(
         self, caplog, executor_type: type[SaturationTrackingExecutor], consequence: str
     ):
-        """The warning names what happens to the next submit: the shared pool queues it, the
-        Graph surface's DCP-read pool refuses it."""
+        """The warning names what happens to the next submit: the shared pool queues it, the Graph
+        surface's DCP-read pool refuses it.
+        """
         release = threading.Event()
 
         def slow() -> None:
@@ -64,8 +62,6 @@ class TestSaturationTrackingExecutor:
         assert len(cleared) == 1
 
     def test_cancelled_to_thread_call_frees_slot_without_wedging_pool(self):
-        """Cancelling the coroutine leaves its slot occupied until the worker returns."""
-
         async def scenario() -> None:
             executor = SaturationTrackingExecutor(max_workers=1, thread_name_prefix="test-cancel")
             asyncio.get_running_loop().set_default_executor(executor)
@@ -103,8 +99,6 @@ class TestSaturationTrackingExecutor:
         asyncio.run(scenario())
 
     def test_cancelled_while_queued_releases_its_slot_and_never_runs(self):
-        """A queued cancellation releases its counted slot even though the worker never starts."""
-
         async def scenario() -> None:
             executor = SaturationTrackingExecutor(max_workers=1, thread_name_prefix="test-queue")
             asyncio.get_running_loop().set_default_executor(executor)
@@ -166,8 +160,6 @@ class TestSaturationTrackingExecutor:
 
 class TestDcpReadExecutorAdmission:
     def test_a_submit_with_every_worker_busy_is_refused_and_never_runs(self):
-        """Admission is per worker: the refused call never runs and a returned read frees its
-        slot for the next submit."""
         release = threading.Event()
         refused_ran = threading.Event()
         executor = DcpReadExecutor(max_workers=2, thread_name_prefix="test-admission")
@@ -222,9 +214,9 @@ class TestContextCarryingSubmission:
 
 class TestMapInThreads:
     def test_results_keep_item_order_when_calls_finish_in_reverse(self):
-        """Each call waits for the next item's call to finish, so the calls finish last item
-        first, which also proves they run side by side. Each sees the caller's context, on a
-        daemon thread that interpreter exit does not wait for."""
+        """Each call waits for the next item's call to finish, so they finish last item first, which
+        also proves they run side by side.
+        """
         finished = [threading.Event() for _ in range(4)]
 
         def call(index: int) -> str:
@@ -243,7 +235,6 @@ class TestMapInThreads:
         assert results == [f"bound-{index}-daemon" for index in range(4)]
 
     def test_raises_the_earliest_failed_item_after_a_later_one_fails_first(self):
-        """Item 0 starts before item 2, so item 2's failure cannot stop it."""
         later_failed = threading.Event()
 
         def call(index: int) -> int:

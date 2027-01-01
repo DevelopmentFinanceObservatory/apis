@@ -1,8 +1,6 @@
-"""A parsed entity's `name` is its identity within the part, and resolution reads its
-`text` beside the name as the raw-text door reads a query's words beside an extracted
-name (`ParsedEntity.name`).
-
-Every case posts through the composed search app in process over offline doubles."""
+"""A parsed entity's `name` is its identity within the part, and resolution reads its `text` beside
+it, as the raw-text door reads a query's words beside an extracted name.
+"""
 
 from __future__ import annotations
 

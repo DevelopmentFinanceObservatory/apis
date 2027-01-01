@@ -1,7 +1,3 @@
-"""A variable's card and the facts it reads: its default facets are the ones a mint with no place
-dispatches, and the facts cache reads names and types in chunks, once per graph release, under
-its own drivers and the caller's deadline."""
-
 from __future__ import annotations
 
 import asyncio
@@ -60,8 +56,6 @@ _SDMX_BASE = "https://datacommons.one.org/core/api"
 
 
 def _facet(facet_id: str, unit: str, method: str | None) -> Facet:
-    """An annual facet at one place: reported values from 2000 to 2020, or estimates for 2019
-    and 2020, one observation a year."""
     first = 2000 if method is None else 2019
     return Facet(
         facet_id=facet_id,
@@ -81,9 +75,6 @@ _PERCENT = _facet("fPct", "Percent", None)
 
 
 class _ProfileGraph(FakeGraphReader):
-    """`FakeGraphReader` taking the facet read's byte cap, and calling `before_facets_read`
-    before each facet read when it is set."""
-
     before_facets_read: Callable[[], object] | None = None
 
     def observation_facets_batch_many(
@@ -134,10 +125,6 @@ _FACTS = ("name", "typeOf")
 
 
 class _Reads(FakeGraphNodeReader):
-    """Records each name and type read, and fails one that names a dcid in `fail_facts`, or
-    the national-currency listing when `fail_currencies` is set. With `release`, a facts read
-    waits for it, or only one naming a dcid in `hold` when that is set."""
-
     def __init__(
         self,
         *,
@@ -184,7 +171,6 @@ def weo_catalogue(serve_catalogue) -> Catalogue:
 
 
 def _coverage() -> FakeCoverageService:
-    """A role-bearing variable with one facet in percent, between two parties."""
     return FakeCoverageService(
         build_coverage_index(
             [(_FLOWS, "fFlows", "donor/A", "recipient/B", [2010, 2011])],
@@ -201,8 +187,6 @@ def _coverage() -> FakeCoverageService:
 
 
 def _two_facet_coverage() -> FakeCoverageService:
-    """The role-bearing variable with a facet in percent between two pairs of parties, and one
-    in US dollars between one pair over more years."""
     return FakeCoverageService(
         build_coverage_index(
             [
@@ -232,8 +216,6 @@ def _mint_dispatches(
     profile_graph: _ProfileGraph,
     coverage: FakeCoverageService,
 ) -> set[str]:
-    """The facet ids a mint of `stat_var` binding no place, year or facet dispatches, over the
-    card's graph, availability and coverage. Each data read answers no rows."""
     availability = profile_graph.scope_availability()
 
     header = (
@@ -344,9 +326,6 @@ def test_facts_land_chunk_by_chunk_and_a_later_read_takes_only_the_missing():
 
 
 class _ReleaseNames(_Reads):
-    """Names each node after the release bound to the read, as the release answers a DFO
-    variable's name."""
-
     def node_arcs_many(self, dcids, *, properties, deadline=None):
         if tuple(properties) != _FACTS:
             return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
@@ -361,8 +340,9 @@ class _ReleaseNames(_Reads):
 def test_facts_read_under_one_release_are_read_again_under_the_next(
     changed: tuple[str, ...], shared: bool
 ):
-    """A release serving other views is read afresh, and one serving the same views reads the
-    facts the first read."""
+    """A release serving other views is read afresh, and one serving the same views reads the facts
+    the first read.
+    """
     first = release_keyed_alike("rev-1")
     second = release_keyed_alike("rev-2", changed=changed)
     graph = _ReleaseNames()
@@ -434,9 +414,6 @@ def test_a_cached_read_returns_at_once_while_every_driver_is_held():
 
 
 class _CatalogueReads(_Reads):
-    """`_Reads` whose facts read needs the request's origin catalogue bound, as the
-    catalogue-aware graph reader's does."""
-
     def node_arcs_many(self, dcids, *, properties, deadline=None):
         current_catalogue()
         return super().node_arcs_many(dcids, properties=properties, deadline=deadline)

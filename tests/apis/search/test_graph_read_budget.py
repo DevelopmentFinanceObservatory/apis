@@ -7,8 +7,8 @@ from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure
 from search.engine.region.phase_rank_bind import _read_denominators
 
-# Whole answers compare equal only when each has its related measures, and a read past its
-# deadline is dropped with no flag. A loaded runner can spend over the default second on it.
+# Whole answers compare equal only when each has its related measures, which a read past its
+# deadline drops with no flag, and a loaded runner can spend over the default second on it.
 _RELATED_DEADLINE_S = 30.0
 
 
@@ -19,7 +19,7 @@ def test_a_lost_optional_denominator_read_is_kept_without_its_traceback():
     with patch("search.engine.region.phase_rank_bind.read_denominators", side_effect=failure):
         asyncio.run(_read_denominators(state, []))
     assert state.denominator_read_failure is failure
-    # A traceback would refer to the frame that holds the state.
+    # A traceback would refer to the frame with the state.
     assert failure.__traceback__ is None
 
 

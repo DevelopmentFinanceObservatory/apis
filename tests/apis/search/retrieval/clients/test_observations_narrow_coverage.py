@@ -1,5 +1,3 @@
-"""Tests that a facet filter narrows the read plan and coverage counts what it serves."""
-
 from __future__ import annotations
 
 import pytest
@@ -32,12 +30,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# A facet filter narrows the read plan; place-counted coverage counts the places the
-# narrowed plan serves, and the scope's members are the places with an admitted facet.
-# ---------------------------------------------------------------------------
-
-
 def _entity_facet(
     *,
     measurement_method: str,
@@ -62,9 +54,7 @@ def _wanted(_sv: str, facet) -> bool:
 
 
 def test_a_filtered_place_count_counts_the_places_the_narrowed_plan_serves():
-    """Unfiltered, the variable serves `f2`, the facet covering all three places. A filter
-    admitting `Wanted` leaves `f1` at two places; Country C, whose only facet it removes,
-    drops out."""
+    """The filter leaves `f1`, which drops Country C."""
     unwanted = _entity_facet(measurement_method="Unwanted", provenance_id="prov-b", facet_id="f2")
     series = {
         ("sv", "country/A"): [_entity_facet(measurement_method="Wanted"), unwanted],
@@ -83,9 +73,7 @@ def test_a_filtered_place_count_counts_the_places_the_narrowed_plan_serves():
 
 
 def test_a_filtered_source_count_recounts_the_served_group():
-    """Unfiltered, the three variables serve `f3`, the facet every one of them holds. Once
-    the filter drops it, `sv-a` and `sv-b` serve `f1` from another source, and `sv-c`,
-    whose only facet it removes, serves nothing: the count reads the group served."""
+    """Once the filter drops `f3`, `sv-a` and `sv-b` serve `f1` and `sv-c` serves nothing."""
     unwanted = _entity_facet(
         measurement_method="Unwanted", obs_count=3, provenance_id="prov-c", facet_id="f3"
     )
@@ -119,7 +107,6 @@ def test_a_filtered_source_count_recounts_the_served_group():
 
 
 def test_a_filtered_window_count_sets_has_data_from_the_recount():
-    """A narrowed exact count answers the plan's window, not lifetime availability."""
     plan = plan_standard(
         {("sv", "country/A"): [_entity_facet(measurement_method="Wanted")]},
         share_latest_year=False,
@@ -135,7 +122,6 @@ def test_a_filtered_window_count_sets_has_data_from_the_recount():
 
 
 def test_facet_map_labels_share_the_existing_label_batch_zero_new_round_trips():
-    """Method and unit labels share the existing `node_labels_batch` call."""
     graph = FakeGraph(
         nodes={
             "GrossDisbursement": {"label": "gross disbursements"},

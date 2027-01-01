@@ -1,7 +1,3 @@
-"""`run_rank`: competition ranking, tie-break-by-total-ordering, the
-coverage grid, and every refusal condition.
-"""
-
 from __future__ import annotations
 
 import json
@@ -69,9 +65,6 @@ _PER_HEAD_JSON = {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dci
 _PER_HEAD = ComposedUnit(numerator="dcid:USDollar", denominator=StatVarPart("dcid:Count_Person"))
 
 
-# Golden file -----------------------------------------------------------------
-
-
 def test_golden_worked_rank_matches_the_committed_fixture() -> None:
     golden = json.loads((_FIXTURES / "rank_golden.json").read_text())
     frame = plain_single_unit_frame()
@@ -100,13 +93,9 @@ def test_golden_worked_rank_matches_the_committed_fixture() -> None:
 
 
 def test_collapse_mode_output_frame_is_unchanged_byte_for_byte() -> None:
-    """`per_period`'s default (`False`) must build the identical output
-    frame the collapsing path always has -- `value` the measured value,
-    `unit` the resolved unit, one row per entity labelled with the window's
-    observed extent. This is the regression bar
-    the per-period grouping added in this PR must clear, the same discipline
-    `test_numerator_by_empty_reproduces_the_output_frame_byte_for_byte`
-    applies to keyed share_of's `numerator_by=()` default."""
+    """`per_period=False`, the default, keeps one row per entity: measured value, resolved unit and
+    the window's observed extent.
+    """
     golden = json.loads((_FIXTURES / "rank_golden.json").read_text())
     frame = plain_single_unit_frame()
 
@@ -143,24 +132,14 @@ def test_collapse_mode_output_frame_is_unchanged_byte_for_byte() -> None:
         }
         for entry in golden["expected_entity_ranks"]
     ]
-    # `Frame.build` sorts its rows (by role key, not by rank), so the
-    # comparison is order-insensitive -- the row *content*, not the row
-    # *order*, is this test's regression bar; `entity_ranks` order
-    # is already covered by the golden test above.
+    # `Frame.build` sorts rows by role key, not rank.
     actual_rows = [dict(zip(result.frame.columns, row, strict=True)) for row in result.frame.rows]
     assert sorted(actual_rows, key=lambda row: row["reporter"]) == sorted(
         expected_rows, key=lambda row: row["reporter"]
     )
 
 
-# Declared tie policy: competition ranking, tie-break by total ordering ---------
-
-
 def test_policy_tied_values_share_a_competition_rank_number() -> None:
-    """The declared policy: competition ranking ("1224") --
-    tied entities share a rank number, and the next distinct value's rank
-    skips ahead by the tie's size. Pinned so a switch to dense ("1223")
-    or ordinal ("1234") ranking fails this test."""
     frame = _frame(
         [
             _row(reporter="dcid:AAA", year="2020", value=100.0),
@@ -181,10 +160,7 @@ def test_policy_tied_values_share_a_competition_rank_number() -> None:
 
 
 def test_policy_tie_order_is_broken_by_the_frame_grammars_total_ordering() -> None:
-    """A genuine tie: two entities share a value. The rank NUMBER ties, but
-    the ORDER they're listed in is deterministic -- the frame grammar's
-    total ordering over `rank_by`'s values (Unicode code point of the NFC
-    form), not insertion order or a hash."""
+    """Tied entities are listed by the frame grammar's total ordering of `rank_by`'s values."""
     frame = _frame(
         [
             _row(reporter="dcid:ZZZ", year="2020", value=100.0),
@@ -223,9 +199,6 @@ def test_ascending_reverses_the_primary_order_but_not_the_tie_break() -> None:
         "dcid:AAA",
         "dcid:BBB",
     ]
-
-
-# Optional aggregation over a window (reuses aggregate's reduction) ---------
 
 
 def test_aggregation_reduces_each_entitys_rows_before_ranking() -> None:
@@ -280,12 +253,7 @@ def test_a_one_year_window_ranks_that_years_rows_without_an_aggregation() -> Non
 
 
 def test_entity_value_normalises_negative_zero() -> None:
-    """A raw single-row value of IEEE-754 negative zero reaches `run_rank`
-    unnormalised (`aggregation=None` takes it as-is) -- `value = entity_
-    values[key] + 0.0` normalises it at the engine boundary, not left to
-    the digest's render-time `_format_number`, so `EntityRank.value`
-    and `run_rank`'s output frame store positive zero, not only what
-    the digest renders."""
+    """`run_rank` normalises a raw `-0.0`, so the stored value is what the digest renders."""
     frame = _frame([_row(reporter="dcid:USA", year="2020", value=-0.0)])
     result = run_rank(
         frame,
@@ -296,9 +264,6 @@ def test_entity_value_normalises_negative_zero() -> None:
         ascending=False,
     )
     assert repr(result.entity_ranks[0].value) == "0.0"
-
-
-# max / min -----------------------------------------------------------------------
 
 
 def test_max_aggregation_reduces_to_the_largest_value_before_ranking() -> None:
@@ -323,10 +288,7 @@ def test_max_aggregation_reduces_to_the_largest_value_before_ranking() -> None:
 
 
 def test_max_aggregation_labels_the_entity_row_by_the_window_not_the_winning_period() -> None:
-    """`run_rank` discards the winning member's period under `max`/`min`
-    -- the output row includes the window's extent, the same as it does
-    under `sum`/`mean`, not the period that supplied the extremum -- the
-    deliberate asymmetry with `aggregate`."""
+    """Unlike `aggregate`, the label is the window's extent, not the period of the extremum."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=30.0),
@@ -393,8 +355,7 @@ _USA_2018_TO_2022_GBR_2020 = [
             id="span-input-inside-a-wider-window-passes-through",
         ),
         pytest.param(
-            # USA's four rows outrank GBR's one, so the limit keeps USA, whose
-            # rows span 2019/2022. The label is the population's extent.
+            # The limit keeps USA, but the label is the extent of every ranked entity.
             [("dcid:GBR", "2018"), *(("dcid:USA", str(year)) for year in range(2019, 2023))],
             ("2018", "2022"),
             1,
@@ -409,9 +370,6 @@ def test_collapsing_labels_every_row_with_the_windows_observed_extent(
     limit: int | None,
     label: str,
 ) -> None:
-    """GBR's one 2020 row includes the same label as USA's five years: the
-    label is the window's observed extent across every ranked entity,
-    shared by every kept row, including when a limit keeps fewer."""
     frame = _frame(
         [_row(reporter=reporter, year=year, value=1.0) for reporter, year in observations]
     )
@@ -450,9 +408,6 @@ def test_run_rank_under_max_agrees_with_run_aggregate() -> None:
     assert rank_values == aggregate_values
 
 
-# Coverage ------------------------------------------------------------------------
-
-
 def test_unequal_coverage_across_entities_warns_in_the_digest_facing_warnings() -> None:
     frame = _frame(
         [
@@ -472,29 +427,16 @@ def test_unequal_coverage_across_entities_warns_in_the_digest_facing_warnings() 
     assert any("unequal coverage" in warning for warning in result.warnings)
 
 
-# Determinism -------------------------------------------------------------------
-
-
 def _row_mapping_with_reversed_key_order(
     frame: Frame, row: tuple[object, ...]
 ) -> dict[str, object]:
-    """`row`'s cells, keyed by `frame.columns` but inserted in the
-    opposite order (`status` dropped -- reserved, never caller-supplied).
-    `Frame.build` sorts the *list* of rows it's given, which absorbs any
-    perturbation to row order. It says nothing about a perturbation to one
-    row *mapping's* key insertion order, which this builds instead."""
+    """`Frame.build` sorts rows, which absorbs row order but not one row mapping's key order."""
     pairs = [(key, value) for key, value in zip(frame.columns, row, strict=True) if key != "status"]
     return dict(reversed(pairs))
 
 
 def _entity_key(entity) -> tuple[object, ...]:
-    """`EntityRank` equality with `entity_key` order-insensitive --
-    `entity_key`'s tuple order mirrors whatever order `rank_by` was
-    called with (`run_rank`'s `entity_key_map = dict(zip(rank_by, key,
-    ...))`), so two calls differing only in `rank_by`'s column order
-    produce different `entity_key` tuples describing the
-    identical entity. `rank` (this entity's assigned position) is kept
-    outside the frozenset since it stays an ordinary int either way."""
+    """`entity_key` follows the order of `rank_by`."""
     return (
         frozenset(entity.entity_key),
         entity.value,
@@ -506,18 +448,7 @@ def _entity_key(entity) -> tuple[object, ...]:
 
 
 def test_row_key_order_and_rank_by_order_perturbation_produce_an_equivalent_result() -> None:
-    """The two perturbations that reach this engine (row order
-    itself is absorbed by `Frame.build`'s sort, so shuffling it proves
-    nothing): each row mapping's key insertion order, and `rank_by`'s
-    column order. `rank_by` needs two role columns -- `time_period` is
-    disallowed as an entity column (`engine.common._DISALLOWED_ENTITY_
-    COLUMNS`), so unlike `aggregate`'s `group_by` this can't reuse
-    `plain_single_unit_frame`'s single role and borrow `time_period` as the
-    second dimension. A fresh two-role frame is built here instead.
-    `run_rank` never canonicalises `rank_by` itself (`calls.call_verb`
-    does, before this function ever runs), so `entity_key`'s tuple
-    order does move with the perturbation. `_entity_key` is what makes the
-    comparison honest about that instead of hiding it."""
+    """`time_period` cannot be an entity column, so this needs a frame with two roles."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", recipient="dcid:KEN", year=year, value=value)
@@ -553,9 +484,6 @@ def test_row_key_order_and_rank_by_order_perturbation_produce_an_equivalent_resu
     assert {_entity_key(e) for e in perturbed.entity_ranks} == {
         _entity_key(e) for e in original.entity_ranks
     }
-
-
-# Refusals ------------------------------------------------------------------------
 
 
 def test_unsupported_aggregation_refuses() -> None:
@@ -643,9 +571,6 @@ def test_heterogeneous_unit_frame_refuses() -> None:
 
 
 def test_aggregated_ranking_excludes_unitless_rows_like_aggregate_does() -> None:
-    """The same `sums.summed_total` reduction `aggregate` already applies this
-    policy to: ETH's unitless row must not be silently ranked inside a
-    result the output frame labels `dcid:USDollar`."""
     frame = unit_and_unitless_row_frame()
     result = run_rank(
         frame,
@@ -663,13 +588,7 @@ def test_aggregated_ranking_excludes_unitless_rows_like_aggregate_does() -> None
 
 
 def test_coverage_counts_a_wholly_unitless_entity_as_missing_not_absent() -> None:
-    """The same coverage invariant `aggregate.py`'s `expected_cell_count`
-    enforces: USA declares USD across both window years, GBR leaves `unit`
-    unbound fully across both -- GBR is excluded from the ranking, but
-    it must still count as two expected-but-missing cells, not vanish from
-    the coverage denominator right along with the rows that populated it
-    (which would otherwise read as 100% coverage of a grid that quietly
-    shrank to fit)."""
+    """The wholly unitless GBR is excluded from the ranking but still counts as missing cells."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=10.0, unit="dcid:USDollar"),
@@ -694,17 +613,9 @@ def test_coverage_counts_a_wholly_unitless_entity_as_missing_not_absent() -> Non
 
 
 def test_per_entity_coverage_fraction_uses_the_same_denominator_as_the_overall_figure() -> None:
-    """The same shrunken-grid risk as the previous test, but for
-    `EntityRank.coverage_fraction` specifically: USA has a row in both of
-    the window's two years, GBR's rows are both excluded (wholly
-    unitless), and GBR's exclusion must not silently narrow the grid USA's
-    coverage is measured against. USA's two present periods over
-    the *pre-exclusion* two-period grid is 1.0 either way here, so this
-    fixture adds a third window year with no rows for anyone at all --
-    present only in the frame's pinned_unit-free declared-unit
-    universe -- so that a denominator still built from `periods_in_window`
-    (post-exclusion) would read a different, wrong fraction than one built
-    from the full pre-exclusion grid."""
+    """Only GBR's unitless rows, which are excluded, reach 2022, so a denominator built after
+    exclusion would give a different fraction.
+    """
     frame = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=10.0, unit="dcid:USDollar"),
@@ -746,9 +657,9 @@ def test_non_finite_aggregated_result_refuses() -> None:
 
 
 def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Frame:
-    """`rows` as a stored frame (`Frame.from_table`) whose row `at` has `value`, which no
-    built frame may have. `Frame.build` sorts rows by reporter and then period, and `at`
-    indexes that sorted order."""
+    """`Frame.from_table` allows a value no built frame may have. `at` indexes the rows as sorted by
+    reporter then period.
+    """
     built = _frame(rows)
     position = built.table.schema.get_field_index("value")
     values = built.table.column("value").to_pylist()
@@ -764,9 +675,7 @@ def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Fr
 def test_a_reduced_cell_holding_a_value_that_is_not_finite_refuses(
     value: float, at: int, aggregation: str, *, per_period: bool
 ) -> None:
-    """The bad value is in a dcid:USA row, the first (2020) or the last (2021), after a
-    finite 2020 value. A cell reduced by `aggregation` that has `inf` or NaN refuses: per
-    period a one-row cell, over the window a two-row one."""
+    """Per period the bad value's cell has one row, over the window two."""
     if aggregation == "min" and value == math.inf:
         value = -math.inf  # `min` over a finite member and `inf` is that finite member
     frame = _stored_frame(
@@ -785,17 +694,9 @@ def test_a_reduced_cell_holding_a_value_that_is_not_finite_refuses(
         )
 
 
-# Monthly-grain rows inside an annual window ------------------------------------
-
-
 def test_monthly_grain_rows_inside_an_annual_window_are_counted_not_dropped() -> None:
-    """A monthly row counts in the calendar year it falls in, so an annual
-    2020-2021 window keeps `2020-03` and `2021-06` and drops `2022-01`. A
-    comparison on exact 4-digit strings would drop every monthly row.
-
-    The coverage grid moves with the same comparison: three distinct months
-    fall inside the window across two entities, so `expected_cell_count` is
-    `2 entities * 3 periods = 6`, and the row label is the months' extent.
+    """A monthly row counts in its calendar year; comparing 4-digit strings would drop it. The
+    coverage grid is 2 entities by 3 months.
     """
     frame = _frame(
         [
@@ -843,20 +744,13 @@ def test_monthly_grain_rows_inside_an_annual_window_are_counted_not_dropped() ->
 def test_a_period_is_in_a_year_window_when_every_year_it_covers_is(
     time_period: str, start_year: int, end_year: int, inside: bool
 ) -> None:
-    """A span is inside only a window with both its start and end years,
-    so a growth result labelled `2018/2022` survives a 2018-2022 rank
-    window and a window that cuts it drops it."""
+    """A `2018/2022` span is inside only a window holding both ends."""
     assert (
         rank_module.year_in_window(time_period, start_year=start_year, end_year=end_year) is inside
     )
 
 
-# Per-period mode -----------------------------------------------------------------
-
-
 def test_per_period_emits_one_row_per_entity_per_period() -> None:
-    """Three entities across three periods, every cell present: 9 rows, one
-    per (entity, period)."""
     frame = _frame(
         [
             _row(reporter=reporter, year=year, value=value)
@@ -883,10 +777,9 @@ def test_per_period_emits_one_row_per_entity_per_period() -> None:
 
 
 def test_per_period_frame_carries_the_position_as_its_value() -> None:
-    """The output *frame*'s `value` column has the rank position, with
-    `unit=None` -- `EntityRank.value` itself stays the measured value (read
-    off `result.entity_ranks`), only the frame's column changes
-    meaning."""
+    """The frame's `value` is the rank position with no unit; `EntityRank.value` stays the measured
+    value.
+    """
     frame = _frame(
         [
             _row(reporter="dcid:AAA", year="2020", value=100.0, unit="dcid:USDollar"),
@@ -919,9 +812,6 @@ def test_per_period_frame_carries_the_position_as_its_value() -> None:
 
 
 def test_per_period_ties_are_independent_per_period() -> None:
-    """Two periods with different tie structures: 2020 ties AAA/BBB at the
-    top. 2021 has no tie at all. Neither period's tie contaminates the
-    other's rank numbers."""
     frame = _frame(
         [
             _row(reporter="dcid:AAA", year="2020", value=100.0),
@@ -956,9 +846,6 @@ def test_per_period_ties_are_independent_per_period() -> None:
 
 
 def test_per_period_entity_absent_in_one_period_is_ranked_in_the_others_only() -> None:
-    """USA has rows in both periods. GBR only in 2021 -- GBR is ranked
-    alongside USA in 2021 and has no row at all in 2020, not a
-    refusal and not a zero."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=10.0),
@@ -986,9 +873,6 @@ def test_per_period_entity_absent_in_one_period_is_ranked_in_the_others_only() -
 
 
 def test_per_period_no_aggregation_and_two_rows_in_one_cell_raises_ambiguous() -> None:
-    """`aggregation=None` and more than one row for the identical (entity,
-    period) cell -- the identical `RankAmbiguousEntityError` the collapsing
-    path raises, now checked per cell."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", recipient="dcid:KEN", year="2020", value=10.0),
@@ -1009,9 +893,6 @@ def test_per_period_no_aggregation_and_two_rows_in_one_cell_raises_ambiguous() -
 
 
 def test_per_period_aggregation_reduces_the_cell_and_periods_stay_apart() -> None:
-    """A frame with a second role (creditor x debtor, ranked by creditor)
-    includes more than one row per (entity, period) cell -- `aggregation`
-    reduces each cell, and the periods themselves stay separate rankings."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", recipient="dcid:KEN", year="2020", value=10.0),
@@ -1051,8 +932,7 @@ def test_per_period_aggregation_reduces_the_cell_and_periods_stay_apart() -> Non
 def test_per_period_labels_each_row_with_the_period_it_was_ranked_in(
     years: tuple[str, ...], labels: set[str]
 ) -> None:
-    """Every row's `time_period` is the one period its rows came from.
-    over a span frame that is the span itself."""
+    """Over a span frame the period is the span."""
     frame = _frame(
         [
             _row(reporter=reporter, year=year, value=value)
@@ -1075,8 +955,6 @@ def test_per_period_labels_each_row_with_the_period_it_was_ranked_in(
 
 
 def test_per_period_overall_coverage_fraction_still_measures_the_entities_by_periods_grid() -> None:
-    """The coverage grid is unaffected by `per_period` -- built from the
-    same pre-exclusion entities x periods count either mode uses."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=10.0, unit="dcid:USDollar"),
@@ -1098,11 +976,7 @@ def test_per_period_overall_coverage_fraction_still_measures_the_entities_by_per
     assert result.overall_coverage_fraction == pytest.approx(0.75)
 
 
-# Limit ---------------------------------------------------------------------------
-
-
 def _six_reporter_frame() -> Frame:
-    """Six reporters in one period. CCC and DDD share third place."""
     return _frame(
         [
             _row(reporter=reporter, year="2020", value=value, unit="dcid:USDollar")
@@ -1147,16 +1021,14 @@ def test_limit_keeps_every_entity_ranked_within_it() -> None:
 
 
 def test_limit_keeps_every_entity_sharing_the_boundary_value() -> None:
-    """CCC and DDD share rank 3, so a limit of 3 keeps four entities: the
-    tie-break decides their listing order, never their membership."""
+    """The tie-break decides listing order, never membership."""
     result = _rank_six(limit=3)
 
     assert _frame_reporters(result) == ["dcid:AAA", "dcid:BBB", "dcid:CCC", "dcid:DDD"]
 
 
 def test_limit_inside_a_shared_rank_keeps_only_the_better_ranks() -> None:
-    """No entity has rank 4 when two share rank 3, so a limit of 4 keeps
-    the same four entities as a limit of 3."""
+    """No entity has rank 4 when two share rank 3."""
     assert _frame_reporters(_rank_six(limit=4)) == _frame_reporters(_rank_six(limit=3))
 
 
@@ -1239,10 +1111,7 @@ def test_limit_records_the_dropped_entities_input_rows_as_beyond_limit() -> None
 
 
 def test_per_period_limit_cuts_each_period_on_its_own() -> None:
-    """AAA leads 2020 and trails 2021: a limit of 1 keeps AAA in 2020 only
-    and CCC in 2021 only, at their measured values and in their unit. The
-    exclusion counts every other cell's row and names only BBB, the one
-    entity the frame has in no period."""
+    """BBB is the one entity kept in no period."""
     frame = _frame(
         [
             _row(reporter="dcid:AAA", year="2020", value=100.0, unit="dcid:USDollar"),
@@ -1283,8 +1152,7 @@ def test_per_period_limit_cuts_each_period_on_its_own() -> None:
 
 
 def test_beyond_limit_names_only_the_rank_by_columns() -> None:
-    """The output frame declares `reporter` alone, so the record identifies the
-    reporters cut and leaves the sectors their rows were summed over out."""
+    """The sectors the rows were summed over are left out of the record."""
     frame = _frame(
         [
             _row(reporter="dcid:AAA", value=30.0, sector="dcid:Health"),
@@ -1327,15 +1195,15 @@ def test_beyond_limit_names_the_twenty_smallest_entities_cut() -> None:
     assert record.entities_truncated is True
 
 
-# Arrow's threads can free a buffer after the call that made it returns, and freeing one whose
-# pool is gone crashes the process. The module keeps the pool.
+# Arrow's threads can free a buffer after the call returns, and freeing one whose pool is gone
+# crashes the process. The module keeps the pool.
 _MEASURED = pa.proxy_memory_pool(pa.default_memory_pool())
 
 
 def test_beyond_limit_accounting_copies_no_row(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A top-1 rank over 20,000 entities counts the 19,999 it cuts with no
-    Arrow allocation and a Python heap peak far below one machine word per
-    row, so no copy or index list of the cut rows is ever built."""
+    """No copy or index list of the cut rows: no Arrow allocation and a heap peak far below a word
+    per row.
+    """
     entities = 20_000
     frame = build_frame_from_arrow(
         pa.table(
@@ -1379,15 +1247,11 @@ def test_beyond_limit_accounting_copies_no_row(monkeypatch: pytest.MonkeyPatch) 
     assert peaks["python"] < entities
 
 
-# A composed unit ---------------------------------------------------------------
-
-
 @pytest.mark.parametrize("aggregation", ["mean", "max", "min", None])
 def test_a_rank_over_a_composed_unit_reduces_by_anything_but_a_sum(
     aggregation: str | None,
 ) -> None:
-    """One row per reporter does not need any reduction, so `None` ranks it too; a
-    `sum` refuses whether or not any entity has two rows to add."""
+    """A `sum` refuses even when no entity has two rows."""
     frame = _frame(
         [
             _row(reporter="dcid:USA", value=2.0, unit=_PER_HEAD_JSON),
@@ -1405,12 +1269,8 @@ def test_a_rank_over_a_composed_unit_reduces_by_anything_but_a_sum(
     assert result.resolved_unit == _PER_HEAD
 
 
-# Partitions ----------------------------------------------------------------------
-
-
 def _partitioned_frame() -> Frame:
-    """Two recipients' reporters in 2020: R1's BBB and CCC tie at 40, R2 has
-    no DDD, and AAA leads R1 and trails R2."""
+    """R1's BBB and CCC tie at 40, R2 has no DDD, and AAA leads R1 and trails R2."""
     return _frame(
         [
             _row(recipient=recipient, reporter=reporter, value=value)
@@ -1434,10 +1294,7 @@ def _cells(result: RankResult, *columns: str) -> list[tuple[object, ...]]:
 
 
 def test_a_partitioned_limit_keeps_the_top_of_each_partition_with_its_ties() -> None:
-    """Each recipient ranks its reporters, so rank numbers restart per
-    recipient, the tie at R1's second place keeps both, and the limit cuts
-    AAA from R2 while R1 keeps it. The record identifies both recipients, each of
-    which lost a reporter, and DDD alone, the reporter no recipient keeps."""
+    """DDD is the only reporter no recipient keeps."""
     result = run_rank(
         _partitioned_frame(),
         rank_by=("reporter",),
@@ -1471,7 +1328,7 @@ def test_a_partitioned_limit_keeps_the_top_of_each_partition_with_its_ties() -> 
 
 
 def test_a_partitioned_rank_counts_coverage_over_each_partitions_own_entities() -> None:
-    """R2 has no DDD row, so its ranking expects three cells, not four."""
+    """R2 has no DDD row, so it expects three cells."""
     result = run_rank(
         _partitioned_frame(),
         rank_by=("reporter",),
@@ -1521,8 +1378,7 @@ def test_a_partitioned_per_period_rank_cuts_each_partition_in_each_period() -> N
 
 
 def test_allow_sparse_breakdowns_relaxes_the_floor_and_keeps_the_held_periods() -> None:
-    """Each purpose has one of two years. Without the breakdown its reporter has both,
-    so the floor reads a whole grid, while each purpose still reports its one year."""
+    """Without the breakdown each reporter has both years, so the floor reads a whole grid."""
     frame = _frame(
         [
             _row(reporter="dcid:AAA", year=year, value=1.0, stat_var_crsPurpose=purpose)
@@ -1596,9 +1452,9 @@ def _top_donor(frame: Frame) -> list[tuple[str, str]]:
 
 
 def test_each_partition_keeps_its_party_totals_as_a_ranking_of_it_alone_does() -> None:
-    """AFG's providers are all totals, so ranked alone they rank as totals, while KEN's
-    individual provider leaves KEN's total out. Ranked together, each recipient keeps the
-    winner it has alone."""
+    """AFG's providers are all totals, so they rank as totals; KEN's one individual provider leaves
+    its total out.
+    """
     both = _top_donor(_donor_frame({"country/AFG", "country/KEN"}))
 
     assert both == [
@@ -1610,8 +1466,6 @@ def test_each_partition_keeps_its_party_totals_as_a_ranking_of_it_alone_does() -
 
 @pytest.mark.parametrize("per_period", [False, True], ids=["window", "per-period"])
 def test_a_rank_with_one_partition_per_row_ranks_each_row_first(per_period: bool) -> None:
-    """Each recipient has one reporter, so every entity ranks first in its partition,
-    and the limit keeps every row, in partition order, whatever the values."""
     rows = [
         _row(reporter=f"dcid:P{at % 3}", recipient=f"dcid:R{at:02d}", value=float(at % 4))
         for at in range(12)
@@ -1636,8 +1490,6 @@ def test_a_rank_with_one_partition_per_row_ranks_each_row_first(per_period: bool
 
 
 def test_a_partitioned_rank_names_every_party_total_it_left_out() -> None:
-    """Each of 25 recipients leaves out its provider total beside a provider. The merged record
-    lists all 25 totals, as a ranking without partitions names every total it leaves out."""
     rows = [
         {
             "stat_var": "dcid:X",
@@ -1669,8 +1521,9 @@ def test_a_partitioned_rank_names_every_party_total_it_left_out() -> None:
 def test_a_rank_of_both_parties_leaves_out_the_totals_and_residuals_of_each(
     kinds: tuple[str, ...],
 ) -> None:
-    """A frame holds its rows in the order of their parties, so each order of the kinds puts the
-    rows to leave out at other positions."""
+    """A frame orders rows by party, so each order of the kinds puts the rows to leave out
+    elsewhere.
+    """
     names = {kind: f"{at}_{kind}" for at, kind in enumerate(kinds)}
     rows = [
         {
@@ -1711,7 +1564,7 @@ def test_a_rank_of_both_parties_leaves_out_the_totals_and_residuals_of_each(
 
 
 def test_a_rank_summed_over_donors_leaves_out_the_residual_recipient() -> None:
-    """The total donor is the first row, so every later row moves up when it is left out."""
+    """The total donor is the first row, so every later row moves up."""
     rows = [
         {
             "stat_var": "dcid:X",
@@ -1745,9 +1598,6 @@ def test_a_rank_summed_over_donors_leaves_out_the_residual_recipient() -> None:
     ] == [("dcid:D", 20.0), ("dcid:C", 10.0)]
 
 
-# Entities summable -----------------------------------------------------------------
-
-
 def _provider_frame(*kinds: str) -> Frame:
     return _frame(
         [
@@ -1765,8 +1615,6 @@ def _provider_frame(*kinds: str) -> Frame:
 
 
 def _place_frame(*types: str | None) -> Frame:
-    """One place per cell of `types`, typed by it, with no type column when every cell is
-    None."""
     typed = any(types)
     return _frame(
         [
@@ -1784,9 +1632,7 @@ def _place_frame(*types: str | None) -> Frame:
 
 
 def _levels_by_provider(second_kind: str = "party") -> Frame:
-    """Two providers, one giving to two countries and one, of `second_kind`, to two
-    continents, so each partition ranks places at one level and the two partitions rank
-    them at two."""
+    """The two partitions rank places at two levels."""
     return _frame(
         [
             {
@@ -1814,7 +1660,6 @@ def _levels_by_provider(second_kind: str = "party") -> Frame:
 
 
 def _one_provider_without_kinds() -> Frame:
-    """One provider, with no `financingProvider_party_kind` column, giving to two countries."""
     return _frame(
         [
             {
@@ -1887,11 +1732,9 @@ def test_a_rank_states_whether_its_values_add_up(
     additive: bool | None,
     summable: bool | None,
 ) -> None:
-    """The ranked values add up when the measure is additive and no two ranked entities
-    overlap: the partitions keep apart, and within each one no party total is ranked beside
-    another party, a column with one value keeps nothing apart, and places sit at one
-    level. One partition may rank countries and another continents. An unknown measure
-    leaves the fact unstated."""
+    """Values add up when the measure is additive and no two ranked entities overlap within a
+    partition.
+    """
     result = run_rank(
         frame,
         rank_by=rank_by,
@@ -1910,9 +1753,6 @@ def test_a_rank_states_whether_its_values_add_up(
 def test_a_rank_judges_each_partition_on_one_gather_of_the_columns_it_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Whether a partition's ranked values overlap reads each ranked column and its kind or
-    type column alone. Each partition gathers those columns once, and every ranked column
-    reads that one gather, so the frame's other columns are never gathered."""
     rows = [
         {
             "financingProvider": provider,
@@ -1962,9 +1802,6 @@ def test_a_rank_judges_each_partition_on_one_gather_of_the_columns_it_reads(
     assert len({id(gather) for gather in ranked}) == 3
 
 
-# Pooled parties --------------------------------------------------------------------
-
-
 def _pooled_row(provider: str, recipient: str, year: str, value: float, **extra: str) -> dict:
     return {
         "stat_var": "dcid:X",
@@ -1988,7 +1825,6 @@ _POOLED_ROLES = [
 
 
 def _three_recipients() -> Frame:
-    """Three providers to Afghanistan, Somalia and Haiti in 2022 and 2023."""
     return _frame(
         [
             _pooled_row(f"country/P{donor}", recipient, year, float(10 * donor + place + 1))
@@ -2001,13 +1837,11 @@ def _three_recipients() -> Frame:
 
 
 def _afghanistan_only() -> Frame:
-    """`_three_recipients` after a filter keeping Afghanistan's rows."""
     predicate = CategoryMatchPredicate(column="financingRecipient", values=("country/AFG",))
     return run_filter(_three_recipients(), predicates=(predicate,)).frame
 
 
 def _sectors_over_providers() -> Frame:
-    """80 providers' rows to one recipient across four sectors in 2023."""
     return _frame(
         [
             _pooled_row(f"country/P{provider:02d}", "country/KEN", "2023", 1.0, sector=sector)
@@ -2019,7 +1853,6 @@ def _sectors_over_providers() -> Frame:
 
 
 def _one_recipient_each() -> Frame:
-    """Three providers in 2022 and 2023, each to one of Afghanistan, Somalia and Haiti."""
     return _frame(
         [
             _pooled_row(f"country/P{donor}", recipient, year, float(donor + 1))
@@ -2031,7 +1864,7 @@ def _one_recipient_each() -> Frame:
 
 
 def _one_pooling_donor() -> Frame:
-    """P0 gives 1 to each of three recipients in 2023. P1 and P2 give more, to one each."""
+    """P0 gives 1 to each of three recipients; P1 and P2 give more, to one each."""
     return _frame(
         [
             *(
@@ -2046,8 +1879,7 @@ def _one_pooling_donor() -> Frame:
 
 
 def _total_beside_members() -> Frame:
-    """Two recipients in 2023 by sector. In Health one whole provider total gives to each, in
-    Education two providers do."""
+    """In Health one whole provider total gives to each recipient, in Education two providers do."""
     return _frame(
         [
             *(
@@ -2072,8 +1904,7 @@ def _total_beside_members() -> Frame:
 
 
 def _tied_values() -> Frame:
-    """Two providers to Afghanistan and Somalia. P9 gives 50 to each in 2023 and ranks first.
-    P1, whose rows come first, gives 10 to each in 2022 and 2023."""
+    """P9 ranks first, but P1's rows come first."""
     return _frame(
         [
             *(
@@ -2091,9 +1922,9 @@ def _tied_values() -> Frame:
 
 
 def _private_recipients() -> Frame:
-    """Two providers in 2023 to recipients classed official or private. P0 gives 30 to
-    Afghanistan and 20 to private Somalia. P1 gives 5 to Afghanistan, 7 to private Haiti and
-    3 to private Somalia."""
+    """P0 gives 30 to Afghanistan and 20 to private Somalia. P1 gives 5 to Afghanistan, 7 to private
+    Haiti and 3 to private Somalia.
+    """
     classes = {"country/AFG": "official", "country/SOM": "private", "country/HTI": "private"}
     return _frame(
         [
@@ -2124,8 +1955,6 @@ def _pooled(
     total_count: int = 0,
     private: tuple[int, int, float] | None = None,
 ) -> PooledParties:
-    """The `PooledParties` a test expects. `private` is `(private_count, private_total_count,
-    private_value)`, None where the frame classes no party."""
     private_count, private_total_count, private_value = private or (None, None, None)
     return PooledParties(
         role=role,
@@ -2225,11 +2054,9 @@ def test_a_summed_rank_states_the_parties_its_values_pool_on_roles_it_does_not_r
     options: dict[str, Any],
     pooled: list[PooledParties],
 ) -> None:
-    """A sum over a party role the rank neither ranks nor partitions by states the parties
-    the kept value summing the most of them pooled, over that value's rows: its
-    partition's, and its period's under `per_period`. Of values tying on that count, the
-    first ranked is stated. A rank states nothing when no kept value sums two parties of the
-    role, or when it reduces by other than a sum."""
+    """The parties stated are those of the kept value pooling the most of them; on a tie, the first
+    ranked.
+    """
     result = run_rank(
         frame(),
         rank_by=rank_by,

@@ -1,10 +1,6 @@
-"""Whether a calculation has a change over a sum, which its version states the `one_year_members` of.
-
-A `growth` reads a sum where its input is an `aggregate` whose operation is `sum`, through any
-`filter` between them. The sum can be a step of the calculation or the last step of one it reads, and
-it can add the rows of another sum below it. A sum over all years has no two years to compare.
-A build computes the sums under an input again to tell their members, and a head whose facts say
-nothing of them is due a build, both by this rule.
+"""Whether a calculation has a change over a sum, whose version states its `one_year_members`. A sum
+over all years has no two years to compare. The build and the staleness rule must apply the same
+test.
 """
 
 from __future__ import annotations
@@ -18,14 +14,11 @@ type Steps = Sequence[Mapping[str, Any]]
 
 
 def changed_inputs(steps: Steps) -> frozenset[str]:
-    """The inputs of a calculation of `steps` whose rows a `growth` compares, or a sum that it
-    compares adds."""
     read = [_read(steps, step["input"]) for step in steps if step["op"] == "growth"]
     return frozenset(name for name, _ in read if name is not None)
 
 
 def added_inputs(steps: Steps) -> frozenset[str]:
-    """The input whose rows are those of the last of `steps`, or that it adds as a sum."""
     name, _ = _read(steps, steps[-1]["as"])
     return frozenset() if name is None else frozenset({name})
 
@@ -37,9 +30,7 @@ def changes_a_sum(
     version: Callable[[str], Version | None],
     steps_of: Callable[[str], Steps | None],
 ) -> bool | None:
-    """Whether a `growth` of `steps`, over the versions `inputs` by name, reads a sum. `version`
-    gives the row of a version, and `steps_of` the steps of a derived dataset. `None` where one that
-    a row or a definition is gone of may be a sum."""
+    """Whether a `growth` of `steps` reads a sum, `None` where something that may be a sum is gone."""
 
     def sums(at: Steps, name: str, read: Mapping[str, str]) -> bool | None:
         source, summed = _read(at, name)
@@ -63,14 +54,11 @@ def is_a_sum(
     version: Callable[[str], Version | None],
     steps_of: Callable[[str], Steps | None],
 ) -> bool | None:
-    """Whether the rows of `version_id` are those of a sum, as `changes_a_sum` reads one."""
     change = [{"as": "", "op": "growth", "input": "of"}]
     return changes_a_sum(change, {"of": version_id}, version=version, steps_of=steps_of)
 
 
 def _read(steps: Steps, name: str) -> tuple[str | None, bool]:
-    """The input under the step or input `name` of `steps`, through filters and sums alone, `None`
-    where another step is between them, and whether the first step under them all is a sum."""
     by_name = {step["as"]: step for step in steps}
     summed = False
     while (step := by_name.get(name)) is not None:

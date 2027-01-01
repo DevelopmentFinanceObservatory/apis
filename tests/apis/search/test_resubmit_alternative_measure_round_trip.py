@@ -1,7 +1,5 @@
-"""Tests resubmission with measure axes absent from the selected grantEquivalent family.
-
-The padded identity keeps both axes unbound and lists them in `inapplicable_slots`.
-grantEquivalent publishes no alternatives, so the test pads the elected identity itself.
+"""Resubmission with measure axes absent from the selected grantEquivalent family. grantEquivalent
+publishes no alternatives, so the test pads the elected identity itself.
 """
 
 from __future__ import annotations
@@ -41,7 +39,6 @@ KEN = "country/KEN"
 
 
 def arcs_for_row(row) -> dict:
-    """Build a role-bearing StatVar's arcs from its fixture-index row."""
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": row.dcid}]},
@@ -60,7 +57,6 @@ def arcs_for_row(row) -> dict:
 
 
 def _real_nominal_family() -> list:
-    """Return fixture index `grantEquivalent`/`Nominal` rows for the CRS purpose and flow type."""
     index = get_index()
     return [
         row
@@ -105,10 +101,6 @@ def sibling_sdmx(sibling_sv: str) -> FakeSdmxClient:
 def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapplicable_slots(
     monkeypatch,
 ):
-    """Both padded axes stay unbound and appear in `inapplicable_slots`.
-
-    The fixture has no observations, so the result is `no_data` with `no_observations`.
-    """
     result = run(monkeypatch)
     elected_spec = spec_for(result.specs, EXTRA_SV)
     elected_identity = elected_spec.definition.identity

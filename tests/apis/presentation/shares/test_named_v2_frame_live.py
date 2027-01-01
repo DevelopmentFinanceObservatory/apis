@@ -1,6 +1,3 @@
-"""Test a share's named reads and history on a frame only `datasets.v2_version` records, with
-the v1 records and the v2 row in the same live dataset store."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -34,8 +31,6 @@ pytestmark = [
 def door(
     release_registry: FakeReleaseRegistry,
 ) -> Iterator[tuple[ShareOperations, LiveDatasetStore]]:
-    """The shares door reading retention through a live snapshot reader over a dataset store
-    whose v1 records hold no version."""
     pool = ConnectionPool(connect=connect_live, size=2)
     try:
         store = LiveDatasetStore(connections=pool)
@@ -50,7 +45,6 @@ def door(
 def _v2_version(
     store: LiveDatasetStore, *, kept: bool, expires_at: datetime | None, withdrawn: bool = False
 ) -> None:
-    """Write `STORED` as a v2 version, kept or not, with `expires_at`, withdrawn or not."""
     now = datetime.now(UTC)
     with store.transaction() as tx:
         tx.execute(
@@ -98,8 +92,7 @@ _HELD_UNTIL = datetime.now(UTC) + timedelta(days=20)
 
 
 def _instants(retention: dict[str, object]) -> dict[str, object]:
-    """`retention` with `held_until` as an instant, since the text has the UTC offset of the
-    database server's time zone."""
+    """The `held_until` text has the UTC offset of the database server's time zone."""
     return {
         name: datetime.fromisoformat(str(value)) if name == "held_until" else value
         for name, value in retention.items()

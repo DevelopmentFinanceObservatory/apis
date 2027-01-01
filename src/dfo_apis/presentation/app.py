@@ -1,14 +1,8 @@
-"""The Presentation surface: the lifespan that opens the stores and executor the share operations
-(`dfo_apis.presentation.shares.operations`) use, as one `Surface`. `/v2` serves those operations.
+"""The Presentation surface: the lifespan that opens the stores and executor of the share
+operations. It serves no route, and the prefix stays reserved.
 
-It serves no route. The prefix stays reserved, so a request under it answers the platform's 404.
-The lifespan opens when a share store is injected or the surface builds its stores live (no
-`revision_store` injected), so a surface composed over test doubles without one reaches for no
-live database.
-
-Construction resolves the pinned catalogue from packaged data and loads the origin catalogue, whose snapshot each request binds. With `GRAPH_RELEASE_URI` set,
-each request also binds the release service's served release, and an unreadable release fails
-construction. Live stores and credentials load in the lifespan.
+The lifespan opens only with a share store injected or no `revision_store` injected, so a surface
+over test doubles reaches for no live database.
 """
 
 from __future__ import annotations
@@ -63,23 +57,11 @@ def presentation_surface(
     dataset_store: DatasetStore | None = None,
     check_frame: FrameCheck | None = None,
 ) -> Surface:
-    """Build the Presentation `Surface`. Unset stores use live dependencies. The pinned release
-    supplies the surface capability version.
+    """Build the Presentation `Surface`. Unset stores use live dependencies.
 
-    `share_store`, `allowances` and `caller_settings` serve the share operations: the share
-    records, the ledger of each caller's daily limits, and how a caller is named. The lifespan
-    opens with a share store given or with no `revision_store` given, and builds whichever of
-    the three is left out. `snapshot_reader` reads the version records history entries take
-    their retention from. `vocabulary_source` gives the words cards' descriptions are composed
-    from, and defaults to a `LiveVocabularySource` over the code index. `dispatch_pass`
-    dispatches the pass job a share write's settle inserts. Without one the job waits for the
-    `recover` task. `dataset_store` is where a v2 answer's share reads its datasets
-    (`dfo_apis.presentation.shares.search_parts`), the built frame store's when left out with no
-    `frame_store` given. `check_frame` refuses the frames share slots may not show. A
-    `revision_store` with no such check needs it when the lifespan opens.
-
-    Each request binds the origin catalogue's loaded snapshot and the release service's served
-    graph release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup.
+    An unset `GRAPH_RELEASE_URI` or an unreadable release fails startup. Without `dispatch_pass` a
+    settle's pass job waits for the `recover` task. A `revision_store` with no `check_frame` needs
+    it when the lifespan opens.
     """
     effective_release_registry: ReleaseRegistry = (
         release_registry if release_registry is not None else BakedReleaseRegistry()

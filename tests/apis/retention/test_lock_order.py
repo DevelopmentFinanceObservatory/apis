@@ -1,8 +1,3 @@
-"""The harness's lock-order check (`stepping.TransactionRecord.out_of_order`) over the
-statements the store's own functions send, with no database: an order the writers take
-passes, and a version or dataset row taken out of order, whether a `FOR` clause or a plain
-write takes it, or a `hold` row locked with no version row before it, is reported."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -22,9 +17,6 @@ class _Row(dict):
 
 
 class _Answering:
-    """A transaction that answers every statement with one row of version `v` of dataset
-    `d`."""
-
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:
         return None
 
@@ -76,8 +68,8 @@ def _observe_head(tx: RecordedTransaction) -> object:
     )
 
 
-# The foreign keys to `v2_version` the schema declares (`1002_v2_versions.sql`), which a live
-# transaction reads from the catalogue.
+# The foreign keys to `v2_version` declared in `1002_v2_versions.sql`, which a live transaction
+# reads from the database.
 _KEYS: VersionKeys = {
     "datasets.v2_dataset": (frozenset({"dataset_id", "latest_version"}),),
     "datasets.hold": (frozenset({"version_id"}),),
@@ -95,13 +87,9 @@ def _locks(writers: Sequence[Writer]) -> TransactionRecord:
 @pytest.mark.parametrize(
     "writers",
     [
-        # `keeping.keep`: the version row, then its new `hold` row.
         (_lock_versions, _insert_hold),
-        # `keeping.release` and `share_holds.release_share_slots`: hold rows, then the dataset.
         (_lock_versions, _release_hold, _end_keeps),
-        # Takedown: the dataset rows, then the closure's hold rows.
         (_lock_versions, _mark_stale_where_latest, _release_unkept_holds),
-        # `publish_version`: the version rows, then the head move.
         (_lock_versions, _observe_head),
     ],
     ids=["keep", "release", "takedown", "publish"],
@@ -118,14 +106,11 @@ def test_the_orders_the_writers_take_pass(writers: Sequence[Writer]):
         ((_mark_stale_where_latest, _lock_versions), "version"),
         # A plain `UPDATE` locks the dataset row with no `FOR` clause.
         ((_touch_dataset, _lock_versions), "version"),
-        # Hold rows with no version row locked first, alone or before another row.
         ((_release_unkept_holds,), "hold"),
         # The insert's foreign key then locks the version row, after the hold row.
         ((_insert_hold,), "version"),
         ((_release_unkept_holds, _end_keeps), "version"),
         ((_release_unkept_holds, _touch_dataset), "hold"),
-        # A head move with no version row locked: the foreign key locks the version row it
-        # names after the dataset row.
         ((_observe_head,), "version"),
     ],
     ids=[

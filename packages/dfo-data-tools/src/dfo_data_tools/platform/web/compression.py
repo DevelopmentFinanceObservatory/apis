@@ -1,22 +1,11 @@
-"""Gzip buffered JSON and CSV responses for clients that accept gzip.
+"""Gzip buffered JSON and CSV responses, passing streamed ones through as each chunk arrives.
 
-A response is eligible when its whole body arrives in one ASGI message, its media type is
-JSON or CSV, it has no `Content-Encoding` or `no-transform` cache directive, and its body is
-at least `MINIMUM_SIZE` bytes.
-Whatever the client accepts, an eligible response leaves with one `Vary` line listing every
-value the route set plus `Accept-Encoding`, so an outer layer that rewrites `Vary` from its
-first line keeps them all.
+An eligible response always leaves with one `Vary` line, so an outer layer that reads only the first
+line keeps every value. The gzip body takes a strong `ETag` as a weak one, since a strong tag names
+the identity bytes (RFC 9110 section 8.8.3.3).
 
-A gzip body includes the route's strong `ETag` as a weak validator (`W/` prefix), because a
-strong one identifies the identity bytes alone (RFC 9110 section 8.8.3.3). The identity body
-keeps the strong form. A 304 includes the weak form when the request's `If-None-Match` named
-it, so a client with the gzip body sees one validator on 200 and 304.
-
-A streamed response (`more_body` set on its first body message) passes through untouched,
-so each chunk reaches the client as the route produces it. The response start of a JSON or
-CSV response waits for its first body message. Every other start, a server-sent-event
-stream's included, is sent as the route produces it. `BaseHTTPMiddleware` re-emits every
-response as a stream, so this layer sits inside every such layer.
+`BaseHTTPMiddleware` re-emits every response as a stream, so this layer sits inside every such
+layer.
 """
 
 from __future__ import annotations
@@ -39,15 +28,14 @@ from dfo_data_tools.platform.web.static_response import (
 )
 
 COMPRESS_LEVEL = 1
-"""Level 1 costs about a sixth of level 9's CPU time on these JSON bodies. Compression runs
-on the event loop, so the cheap level bounds how long one large response stalls it."""
+"""Compression runs on the event loop, so the cheap level bounds how long a large response stalls
+it.
+"""
 
 MINIMUM_SIZE = 1024
-"""Bodies below this many bytes stay identity-encoded."""
 
 
 def _is_compressible(content_type: str) -> bool:
-    """Return whether the media type is CSV, JSON, or a `+json` structured syntax."""
     media_type = content_type.split(";", 1)[0].strip().lower()
     return media_type in ("text/csv", "application/json") or media_type.endswith("+json")
 
@@ -64,35 +52,27 @@ _ENTITY_TAG = re.compile(r'(?:W/)?"[^"]*"')
 
 
 def _vary_on_accept_encoding(headers: MutableHeaders) -> None:
-    """Fold the `Vary` lines into one that names `Accept-Encoding`."""
     lines = ",".join(headers.getlist("vary")).split(",")
     values = [value.strip() for value in lines if value.strip()]
     if not any(value.lower() == "accept-encoding" for value in values):
         values.append("Accept-Encoding")
-    # Assignment replaces every `Vary` line with this one.
     headers["Vary"] = ", ".join(values)
 
 
 def _weaken_etag(headers: MutableHeaders) -> None:
-    """Rewrite a strong `ETag` as a weak one, leaving a weak or absent one alone."""
     etag = headers.get("etag")
     if etag and not etag.startswith("W/"):
         headers["ETag"] = f"W/{etag}"
 
 
 def _match_revalidated_etag(start: Message, *, if_none_match: str) -> None:
-    """Weaken a 304's strong `ETag` when `if_none_match` names its weak form.
-
-    Mutates `start`'s headers in place."""
     headers = MutableHeaders(raw=start["headers"])
     if f"W/{headers.get('etag')}" in _ENTITY_TAG.findall(if_none_match):
         _weaken_etag(headers)
 
 
 def _encode(start: Message, body_message: Message, *, client_accepts_gzip: bool) -> Message:
-    """Return the body message to send for a candidate start, gzip-encoded when eligible.
-
-    Mutates `start`'s headers in place to match the returned body."""
+    """Mutates `start`'s headers to match the returned body."""
     body = body_message.get("body", b"")
     if len(body) < MINIMUM_SIZE:
         return body_message
@@ -115,22 +95,15 @@ def _encode(start: Message, body_message: Message, *, client_accepts_gzip: bool)
 
 @dataclass(frozen=True, slots=True)
 class EncodedJSON:
-    """A JSON payload encoded ahead of its response, with the gzip body this layer would give
-    it: identity bytes, their strong ETag, and the gzip bytes where the client accepts gzip and
-    gzip saves bytes.
-
-    `encode_json` does the CPU work and has no request, so a route can run it on a worker
-    thread and keep the event loop free. `respond` then answers on the loop with the headers
-    `BufferedGzipMiddleware` would set."""
+    """A JSON payload encoded ahead of its response, so a route can do the CPU work on a worker
+    thread.
+    """
 
     identity: bytes
     etag: str
     gzip: bytes | None
 
     def respond(self, request: Request, *, cache_control: str) -> Response:
-        """Answer the gzip body under the weak form of the ETag, else the identity body (a 304
-        where `If-None-Match` names the ETag), which the middleware then treats as any other
-        identity JSON response."""
         if self.gzip is None or not_modified(request, self.etag):
             return serve_encoded_json(
                 request, body=self.identity, etag=self.etag, cache_control=cache_control
@@ -148,8 +121,6 @@ class EncodedJSON:
 
 
 def encode_json(payload: Any, *, accept_encoding: str) -> EncodedJSON:
-    """Encode `payload` as `dynamic_public_json` does, and gzip it as this layer would for a
-    client sending `accept_encoding`."""
     body, etag = encode_json_body(payload)
     compressed = None
     if len(body) >= MINIMUM_SIZE and accepts_gzip(accept_encoding):
@@ -160,8 +131,6 @@ def encode_json(payload: Any, *, accept_encoding: str) -> EncodedJSON:
 
 
 class BufferedGzipMiddleware:
-    """Gzip eligible buffered responses and pass every other message through unchanged."""
-
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
@@ -176,8 +145,8 @@ class BufferedGzipMiddleware:
         held_start: Message | None = None
 
         async def send_encoded(message: Message) -> None:
-            # Have a candidate's response start until the first body message shows whether
-            # the response is buffered, since encoding rewrites the start's headers.
+            # Hold a candidate's start until the first body message, since encoding rewrites its
+            # headers.
             nonlocal held_start
             if message["type"] == "http.response.start":
                 headers = Headers(raw=message["headers"])

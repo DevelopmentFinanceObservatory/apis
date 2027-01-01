@@ -1,14 +1,8 @@
-"""Names of the world's regions in the languages people search in (`REGIONS`).
+"""Names of the world's regions in the languages people search in, since resolvekit stores most in
+English only.
 
-resolvekit's geo modules store most regions in English only. Each line of `_REGION_TABLE` is a region:
-its English name as the parser should read it and its other English names, then its names in
-German, Spanish, French, Portuguese and Swahili, then the forms that only point to it: the
-adjectives, the people and the German genitive. The names start from Unicode CLDR's territory
-list, with the other everyday ones added.
-
-Names that can mean a country are left out: "África do Sul", "Afrika Kusini" and "Afrika ya
-Kusini" are South Africa, and "America" and "Amerika" often the United States. Groups with a
-membership, such as the European Union, are left out too.
+Names that can mean a country are left out ("África do Sul", "America"), as are groups with a
+membership, such as the European Union.
 """
 
 from __future__ import annotations
@@ -48,9 +42,6 @@ Polynesia | Polynesien, Polinesia, Polynésie, Polinésia
 
 @dataclass(frozen=True, slots=True)
 class Region:
-    """A region's English name as the parser should read it, its other English names, its names
-    in the other languages, and the adjective, people and genitive forms in any language."""
-
     name: str
     english: tuple[str, ...]
     other: tuple[str, ...]

@@ -1,24 +1,5 @@
-"""Dependencies the Graph operations share, published during the surface lifespan.
-
-Node, source, and resolve reads share the graph reader and the bounded
-DCP-read executor, which refuses a read when every worker is busy instead of
-queueing it. Resolve also uses the resolver and generation provider.
-Resolvekit owns a separate single-worker executor. Source documentation reads
-currency from the bound release's coverage, and keeps the
-source documents it reads in `provenance_docs`. A variable's facet
-profile comes from the process's shared `FacetProfileCache` for its source
-(`dfo_data_tools.materialise.facets.shared_profiles`), whose flights run on an executor no request
-runs on. The national currencies and node facts a
-variable's availability reads beside its profile (`CardReadCaches`) run their
-flights on the DCP-read executor. Node reads keep the envelopes they build in
-`node_entries`, which guards every operation with its lock. Schema reads keep
-their built bodies in `schema`, whose one build runs on the DCP-read executor. The UN terms
-read uses the UN deployment's client and keeps its body in `un_terms`, on a dedicated executor. The node view reads the mixer's and the UN deployment's clients and keeps
-each view in `node_views`, built and read on two dedicated executors, so it does not take any DCP-read
-worker.
-
-This module has the bundle and the operations' one way onto the executor,
-`run_dcp_read`, apart from the composition root, which imports the operations.
+"""Dependencies the Graph operations share, and `run_dcp_read`, the operations' one way onto the
+DCP-read executor. Kept apart from the composition root, which imports the operations.
 """
 
 from __future__ import annotations
@@ -75,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 
 class GraphDepsNotSet(Exception):
-    """A request arrived before lifespan setup. The surface classifies this as retryable 503."""
+    """The surface classifies this as a retryable 503."""
 
     def __init__(self) -> None:
         super().__init__("Graph dependencies are not set: the surface's lifespan has not run")
@@ -83,10 +64,7 @@ class GraphDepsNotSet(Exception):
 
 @dataclass(slots=True)
 class UnTerms:
-    """The UN terms route's state: the UN deployment's client, the cache of the body built
-    from it under one key (the cache's generation stamp is the UN deployment's), the event
-    that stops a build at shutdown, and the last body the route served, which it answers while
-    a later generation's build runs. Only the event loop writes `served`."""
+    """Only the event loop writes `served`."""
 
     reader: UnTermsReader
     cache: SingleFlightCache[str, UnTermsEntry]
@@ -96,12 +74,7 @@ class UnTerms:
 
 @dataclass(frozen=True, slots=True)
 class NodeViews:
-    """The node view route's state: the mixer's client and the caches of the views read from
-    it and of its refusals, keyed under the mixer's generation, and the UN deployment's
-    client and its two caches, keyed under the UN deployment's
-    (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`). `reads` runs the views' reads, apart from the
-    flights the view caches run on. `un_reader`, `un` and `un_misses` are `None` on a surface
-    with no UN reader, which reads no node from the UN deployment."""
+    """The UN members are `None` on a surface with no UN reader."""
 
     mixer: NodeViewReader
     base: SingleFlightCache[NodeViewKey, NodeViewEntry]
@@ -118,65 +91,41 @@ class GraphDeps:
     resolver: EntityResolver
     dcp_executor: ThreadPoolExecutor
     generation: GenerationProvider
-    # Source documents keyed by `(dcid, origin catalogue build id)` and `generation`'s stamp,
-    # read on `dcp_executor`.
     provenance_docs: SingleFlightCache[tuple[str, str], ProvenanceDoc]
     coverage: ServedCoverage
-    # The schema routes' built bodies or kept refusal, keyed by generation token and code
-    # index, built on `dcp_executor`.
     schema: SingleFlightCache[SchemaKey, SchemaEntry]
-    # The usage body, keyed by code index and coverage build.
     dataset_usage: SingleFlightCache[UsageKey, FrozenJSON]
-    # The base and UN usage bodies, keyed by origin and the release's content key under the
-    # catalogue build's stamp.
     origin_usage: SingleFlightCache[OriginUsageKey, FrozenJSON]
-    # The executor every `POST /internal/graph/schema/check` job runs on, apart from
-    # `dcp_executor`, with `GRAPH_SCHEMA_CHECK_CONCURRENCY` workers.
     check_executor: DcpReadExecutor
-    # The process's shared facet profiles on a live surface. An injected graph uses a separate
-    # only when the surface was given a profile graph and availability reader, else `None`.
+    # `None` for an injected graph given no profile graph and availability reader.
     profile_cache: FacetProfileCache | None = None
-    # The national currencies and node facts a variable's availability reads beside its
-    # profile, on the DCP-read executor. Set whenever `profile_cache` is.
+    # Set whenever `profile_cache` is.
     card_reads: CardReadCaches | None = None
-    # The envelopes the node routes built, keyed by generation stamp, table builds and dcid.
     node_entries: NodeEntryCache = field(default_factory=NodeEntryCache)
-    # The UN terms route's reader and cache, `None` on a surface with no UN reader, which
-    # serves no UN terms.
     un_terms: UnTerms | None = None
-    # The node view route's readers and caches, `None` on a surface with no mixer reader for
-    # it, which answers the route 503.
+    # `None` answers the route 503.
     node_views: NodeViews | None = None
-    # The search route's indicator resolver, executor and answer cache.
     schema_search: SchemaSearchDeps | None = None
 
 
 class DcpExecutorShutDown(Exception):
-    """The DCP-read executor refused new work because it is shut down, as during lifespan
-    teardown. The surface classifies this as retryable 503."""
+    """A retryable 503."""
 
     def __init__(self) -> None:
         super().__init__("the Graph surface's DCP-read executor is shut down")
 
 
 class DcpExecutorSaturated(Exception):
-    """Every worker of the DCP-read executor is busy, so the read is refused instead of
-    queued. The surface classifies this as retryable 503."""
+    """Refused instead of queued, a retryable 503."""
 
     def __init__(self) -> None:
         super().__init__("every worker of the Graph surface's DCP-read executor is busy")
 
 
 class DcpReadExecutor(SaturationTrackingExecutor):
-    """The Graph surface's DCP-read executor. It admits at most one read per worker and
-    refuses the next with `DcpExecutorSaturated`, and refuses work after shutdown with
-    `DcpExecutorShutDown`. Every graph read therefore answers retryable 503 at once,
-    whether it comes from a door through `run_dcp_read` or from one of the resolver's
-    sequential reads, so a resolve admitted at its first read can be refused at a later one.
-
-    A slot is taken at submit and released with the parent's in-flight count, when the read
-    returns or the parent refuses the submit. A running read therefore has its worker's
-    slot until it finishes, even after its request has timed out.
+    """Admits at most one read per worker and refuses the next, so a resolve admitted at its first
+    read can be refused at a later one. A running read keeps its slot until it finishes, even
+    after its request has timed out.
     """
 
     saturation_consequence = "new reads are refused"
@@ -205,8 +154,6 @@ class DcpReadExecutor(SaturationTrackingExecutor):
 
 
 def new_check_executor() -> DcpReadExecutor:
-    """The executor of the schema check jobs: `GRAPH_SCHEMA_CHECK_CONCURRENCY` workers, each
-    reserved for a check until its job returns."""
     return DcpReadExecutor(
         max_workers=GRAPH_SCHEMA_CHECK_CONCURRENCY, thread_name_prefix="graph-schema-check"
     )
@@ -215,13 +162,7 @@ def new_check_executor() -> DcpReadExecutor:
 async def run_dcp_read[**P, R](
     executor: ThreadPoolExecutor, fn: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
 ) -> R:
-    """Run `fn` on the DCP-read executor under the caller's context and await its result.
-
-    A `DcpReadExecutor` with every worker busy raises `DcpExecutorSaturated` here. A
-    running call keeps its worker until it returns, even after a door's `wait_for`
-    timeout has given up on it. Logs and re-raises `BrokenExecutor`. The call logs its
-    wait for a worker (`log_queue_wait`).
-    """
+    """A running call keeps its worker until it returns, even after a door's timeout."""
     timed = log_queue_wait(fn)
     try:
         future = submit_with_context(executor, timed, *args, **kwargs)
@@ -236,9 +177,7 @@ async def run_dcp_read[**P, R](
 
 
 def log_queue_wait[**P, R](fn: Callable[P, R], /) -> Callable[P, R]:
-    """`fn` wrapped to log, as it starts, the time since the wrap. Wrap `fn` as it is
-    submitted to the DCP-read executor, so the time is its queue wait. The line is DEBUG, or
-    WARNING with the threshold when the wait passed `DCP_QUEUE_WAIT_WARN_SECONDS`."""
+    """Wrap `fn` as it is submitted, so the logged time is its queue wait."""
     name = getattr(fn, "__qualname__", type(fn).__qualname__)
     submitted = perf_counter()
 
@@ -261,8 +200,6 @@ def log_queue_wait[**P, R](fn: Callable[P, R], /) -> Callable[P, R]:
 
 
 class ObservationRead(Protocol):
-    """The admitted observations used to report the years at one place."""
-
     def __call__(
         self,
         stat_vars: Sequence[str],
@@ -275,8 +212,6 @@ class ObservationRead(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class GraphRuntime:
-    """The Graph surface's shared read dependencies and its request binding."""
-
     deps: GraphDeps
     membership: MembershipPolicy | None
     admission: Admission
@@ -285,8 +220,6 @@ class GraphRuntime:
 
 
 class GraphDepsCell:
-    """Publish the Graph runtime to the separate v2 app for the surface's lifespan."""
-
     def __init__(self) -> None:
         self._runtime: GraphRuntime | None = None
 
@@ -306,5 +239,5 @@ class GraphDepsCell:
         self._runtime = None
 
 
-# A distinct slot name keeps composed surfaces separate. Missing dependencies map to 503.
+# A distinct slot name keeps composed surfaces separate.
 GRAPH_DEPS_SLOT: StateSlot[GraphDeps] = StateSlot("graph_deps", unset_exception=GraphDepsNotSet)

@@ -1,8 +1,3 @@
-"""A STANDARD shape below SEARCH_UNKNOWN_SCORE_THRESHOLD returns variable_not_resolved.
-
-Tests call resolve_variable with an inline FakeGraph and skip LLM binding.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +20,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The fixture SV uses the standard resolve path.
 _SV = "Count_Person_LeftHanded"
 
 _NODES: dict = {
@@ -40,7 +34,6 @@ _NODES: dict = {
             "statType": {"nodes": [{"dcid": "measuredValue"}]},
         },
     },
-    # EntityResolver confirms resolved dcids with a typeOf/name graph read.
     "country/FRA": {"label": "France", "type": "Country"},
 }
 
@@ -48,8 +41,6 @@ _RESOLVE: dict = {"France": "country/FRA"}
 
 
 class _DeclineLLM:
-    """Declines the bind menu and names no not-electable reading."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return _UniversalBindOutput(chosen_shape_index=0, ask="no reading is a rate"), None
@@ -79,23 +70,18 @@ def _run(cosine_score: float, llm=None) -> RegionResult:
 
 
 def test_below_threshold_returns_variable_not_resolved():
-    """A score below the 0.65 threshold returns variable_not_resolved."""
     result = _run(cosine_score=0.60)
     assert result.status == "no_data"
     assert result.no_data_reason == "variable_not_resolved"
 
 
 def test_below_threshold_skips_materialise():
-    """The gate returns before materialise or answer, so timing_by_step omits both."""
     result = _run(cosine_score=0.60)
     assert "materialise" not in result.timing_by_step
     assert "answer" not in result.timing_by_step
 
 
 def test_at_or_above_threshold_refuses_a_rate_without_a_denominator_shape():
-    """A 0.70 score clears the floor, but the count serves no rate, so no reading is
-    admissible and the part refuses on the form. A model that names no not-electable
-    reading leaves nothing flagged."""
     result = _run(cosine_score=0.70, llm=_DeclineLLM())
     assert result.no_data_reason == "denominator_not_available"
     assert not result.flagged_match

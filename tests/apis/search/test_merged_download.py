@@ -1,11 +1,7 @@
-"""A same-shape merged answer states the download a resubmit of its merged identity states.
+"""A same-shape merged answer states the download that a resubmit of its merged identity states.
 
-The merged answer elects as one answer: one facet group across every StatVar it reads, and
-under `latest` one year for each StatVar across every place it names. So its rows are not
-its members' rows summed. The merge rebuilds its read plan from the members' plans
-(`merged_plan.merged_read_plan`) and states the download, coverage and headline from it, in
-the response. It previews by reading that plan (`composite_answer.PlanPreview`), with no resolve, and the
-preview is the one a resubmit of its merged identity reads (`composite_answer.IdentityPreview`).
+It elects as one answer (one facet group, one `latest` year across places), so its rows are not its
+members' rows summed.
 """
 
 from __future__ import annotations
@@ -76,7 +72,6 @@ def _parts(
     materialise_graph: FakeGraphReader | None = None,
     sdmx: FakeSdmxClient | None = None,
 ) -> list[Spec]:
-    """The Specs `identities` answer together."""
     response = answered_together(
         identities,
         identity_version=identity_version,
@@ -100,8 +95,6 @@ def _merged_and_resubmitted(
     materialise_graph: FakeGraphReader | None = None,
     sdmx: FakeSdmxClient | None = None,
 ) -> tuple[Spec, Spec]:
-    """The merged answer of `identities`, and the answer a resubmit of its identity alone
-    states."""
     clients = {"materialise_graph": materialise_graph, "sdmx": sdmx}
     first, *rest = _parts(identities, graph=graph, identity_version=identity_version, **clients)
     assert all(spec.spec_id == first.spec_id for spec in rest), "the parts did not merge"
@@ -156,9 +149,6 @@ def _flow_identity(
     latest: bool = False,
     include: list[str] | None = None,
 ) -> BaseIdentity:
-    """Germany's grant amount to `recipient` for `sector` on the fixture index's `_SOLE`
-    five-tuple, which `_BROAD` alone publishes. `include` posts the opt-in of a range over
-    2019 to 2021."""
     identity = grid.first_resolve(grid.SOLE, None, "donor-recipient", {"sector": sector}).identity
     assert identity is not None
     return identity.model_validate(
@@ -205,10 +195,6 @@ def _rows(spec: Spec) -> int | None:
 def test_a_merge_whose_parts_elect_different_facets_counts_the_one_group_it_elects(
     monkeypatch, includes
 ):
-    """Sector A's grants sit in a USD facet over three years, sector B's in a EUR facet over
-    two. Each part serves its own facet, five rows between them. The merged answer elects
-    one group, the USD facet holding more points, serves sector A's three rows alone, and
-    names sector B's variable as one it serves nothing of."""
     patch_coverage(
         monkeypatch,
         [
@@ -234,16 +220,12 @@ def test_a_merge_whose_parts_elect_different_facets_counts_the_one_group_it_elec
     assert _rows(merged) == _rows(alone) == 3
     assert merged.resolved.download == alone.resolved.download
     assert merged.resolved.coverage == alone.resolved.coverage
-    # The group leaves sector B's variable out, and the merged answer names it as unserved.
     assert [ref.ref for ref in merged.resolved.unserved_members] == ["sole_b"]
     assert merged.resolved.unserved_members == alone.resolved.unserved_members
     assert merged.resolved.data_years == alone.resolved.data_years == (2019, 2021)
 
 
 def test_a_posted_code_and_its_child_answer_and_count_apart(monkeypatch):
-    """Sector B sits under sector A, whose rows include B's. Each resubmitted identity is a
-    posted Spec answering the figure it names, so the two answer apart, each counting its
-    own rows as a resubmit of it alone does: A's three and B's two."""
     grid.use_index(monkeypatch, grid.fixture_index(parents={"B": "A"}, disjoint=False))
     patch_coverage(
         monkeypatch,
@@ -282,9 +264,6 @@ def test_a_posted_code_and_its_child_answer_and_count_apart(monkeypatch):
     "index",
 )
 def test_a_latest_merge_across_places_counts_the_year_each_variable_elects_over_both(monkeypatch):
-    """Kenya's latest grant year is 2021 and Uganda's 2020, one row each. The merged answer
-    elects 2021 for the variable over both places, which Uganda does not hold, so it serves
-    Kenya's row alone."""
     patch_coverage(
         monkeypatch,
         [
@@ -310,7 +289,6 @@ def test_a_latest_merge_across_places_counts_the_year_each_variable_elects_over_
 
 
 def _time_slot(spec: Spec) -> list[tuple[int | None, int | None]]:
-    """The years each time window slot of `spec` states."""
     bindings = [slot.binding for slot in spec.resolved.slots if slot.key.axis == "when"]
     windows = [b.value.time_window for b in bindings if isinstance(b, BindingValue)]
     return [(w.start_year, w.end_year) for w in windows if w is not None]
@@ -323,7 +301,6 @@ def _time_slot(spec: Spec) -> list[tuple[int | None, int | None]]:
     ids=["latest", "stated"],
 )
 def test_a_merge_states_the_years_its_plan_serves_in_its_time_slot(monkeypatch, window, years):
-    """Uganda's part comes first and its grants end in 2020, a year before Kenya's."""
     patch_coverage(
         monkeypatch,
         [
@@ -344,8 +321,6 @@ def test_a_merge_states_the_years_its_plan_serves_in_its_time_slot(monkeypatch, 
 
 
 def test_a_standard_merge_at_one_place_counts_both_variables():
-    """India's female and male population, a standard answer at one place, merge into one
-    answer reading both variables, whose download counts both series."""
     merged, alone = _merged_and_resubmitted(
         [
             resubmit.gender_identity("Female", window=None),
@@ -365,7 +340,6 @@ def test_a_standard_merge_at_one_place_counts_both_variables():
     ("parts", "year"),
     [
         ([("Female", ["country/IND"]), ("Female", [_KEN])], 2020),
-        # The part on men alone serves 2019, and says so.
         ([("Female", ["country/IND", _KEN]), ("Male", ["country/IND", _KEN])], 2020),
     ],
     ids=["one-place-each", "two-places-each"],
@@ -373,8 +347,6 @@ def test_a_standard_merge_at_one_place_counts_both_variables():
 def test_a_merge_across_places_says_once_who_lacks_the_newer_year(
     bind_catalogue, serve_catalogue, parts, year
 ):
-    """India is counted to 2021, and Kenya's women to 2020 and its men to 2019. The merged answer
-    serves the latest year both places have a figure for, and says once that Kenya has no figure for 2021."""
     catalogue = listing(fixture_provenance_names(_WDI))
     bind_catalogue(catalogue)
     serve_catalogue(catalogue)
@@ -407,7 +379,6 @@ _CENSUS, _WDI = "dc/base/IndiaCensus", "dc/base/WorldDevelopmentIndicators"
 
 
 def _cited(spec: Spec) -> tuple[list[str], ResolvedFacet | None, DateRange | None]:
-    """The sources, provenance facet and dates `spec` states."""
     resolved = spec.resolved
     return (
         [source.ref for source in resolved.trace.resolved_sources],
@@ -417,7 +388,6 @@ def _cited(spec: Spec) -> tuple[list[str], ResolvedFacet | None, DateRange | Non
 
 
 def _served(source: str, *years: str) -> list[dict[str, object]]:
-    """One observation group of `source` with a point in each of `years`."""
     return [
         {
             "facetId": source,
@@ -432,8 +402,6 @@ def _served(source: str, *years: str) -> list[dict[str, object]]:
 
 
 def test_a_merge_of_two_sources_cites_the_one_its_rows_come_from(bind_catalogue, serve_catalogue):
-    """The census counts India's women over 2001 to 2021 and the World Bank its men over 1960
-    to 1990. The merged answer elects the census alone."""
     catalogue = listing(fixture_provenance_names(_CENSUS, _WDI))
     bind_catalogue(catalogue)
     serve_catalogue(catalogue)
@@ -466,7 +434,7 @@ def test_a_merge_of_two_sources_cites_the_one_its_rows_come_from(bind_catalogue,
     assert sources == [_CENSUS]
     assert provenance is not None and provenance.ref == _CENSUS
     assert dates == DateRange(start="2001", end="2021")
-    # The rows themselves, read through the same clients a download reads them through.
+    # The rows themselves, read through the clients a download uses.
     rows = [(s.facet["provenance"].ref, p.date) for s in observations.series for p in s.points]
     assert {source for source, _date in rows} == set(sources)
     years = sorted(date for _source, date in rows)
@@ -476,9 +444,6 @@ def test_a_merge_of_two_sources_cites_the_one_its_rows_come_from(bind_catalogue,
 @pytest.mark.usefixtures("index")
 @pytest.mark.parametrize("pinned", [False, True], ids=["elected-source", "bound-source"])
 def test_a_merge_of_one_source_states_the_dates_of_the_group_it_elects(monkeypatch, pinned):
-    """Sector A's USD grants run over 2019 to 2021 and sector B's EUR grants over 2023 and
-    2024, both from one source. The merged answer elects the USD group alone and states its unit,
-    and a source the caller bound stays stated as bound."""
     patch_coverage(
         monkeypatch,
         [
@@ -514,8 +479,6 @@ _EUR = FacetMetadata(provenance_id=grid.BROAD, unit="EUR", observation_period="P
 
 
 def _flow_sdmx(rows: Sequence[CoverageRow], metadata: dict[str, FacetMetadata]):
-    """The materialise SDMX client serving each coverage row's points, one per year valued
-    at the year, under its facet's provenance and unit."""
     pairs: dict = {}
     for sv, facet_id, donor, recipient, years in rows:
         key = (sv, (("financingProvider", donor), ("financingRecipient", recipient)))
@@ -538,8 +501,6 @@ _PREVIEW_CODES = composite_answer.PREVIEW_WARNING_CODES | {DEFLATOR_PROJECTED}
 def _merged_preview(
     identities: Sequence[BaseIdentity], **clients
 ) -> tuple[SpecObservations, list[str]]:
-    """The preview of the merged answer of `identities` and the codes of its preview
-    warnings, the response's."""
     response = answered_together(identities, ResolveOptions(include_observations=True), **clients)
     assert isinstance(response, Resolution)
     warnings = response.diagnostics.warnings
@@ -554,7 +515,6 @@ def _merged_preview(
 
 
 def _flow_case(monkeypatch, case: str):
-    """The identities, rows and graph clients of one of the flow merges above."""
     if case == "different-facets":
         rows: list[CoverageRow] = [
             ("sole_a", "usd", _DEU, _KEN, [2019, 2020, 2021]),
@@ -594,8 +554,6 @@ def _flow_case(monkeypatch, case: str):
 
 
 def _refuse_resubmits(monkeypatch) -> None:
-    """Make any resubmit a merged preview starts raise."""
-
     def refuse(**_kwargs):
         raise AssertionError("the merged preview resolved its identity")
 
@@ -612,10 +570,6 @@ def _refuse_resubmits(monkeypatch) -> None:
 )
 @pytest.mark.parametrize("case", ["different-facets", "shared-facet", "latest-across-places"])
 def test_a_merged_answer_previews_its_plan_as_a_resubmit_of_its_identity_does(monkeypatch, case):
-    """The merged answer's preview, read from the plan the merge rebuilt with no resolve,
-    shows the series and preview warnings a resubmit of its merged identity reads: sector A's
-    USD grants alone where the parts elect different facets, both sectors' where they share
-    one, and Kenya's 2021 grant alone where the latest year is elected over both places."""
     identities, clients = _flow_case(monkeypatch, case)
     with monkeypatch.context() as patched:
         patched.setattr(same_shape, "_merged_preview_read", lambda _group, _plan: None)
@@ -629,8 +583,6 @@ def test_a_merged_answer_previews_its_plan_as_a_resubmit_of_its_identity_does(mo
 
 
 def test_a_standard_merged_answer_previews_its_plan_as_a_resubmit_of_its_identity_does(monkeypatch):
-    """India's female and male population merge, and the merged answer previews its plan with
-    no resolve, as a resubmit of its identity previews it."""
     identities = [
         resubmit.gender_identity("Female", window=None),
         resubmit.gender_identity("Male", window=None),
@@ -649,8 +601,6 @@ def test_a_standard_merged_answer_previews_its_plan_as_a_resubmit_of_its_identit
 
 
 def test_a_merged_answer_of_many_series_leaves_its_preview_out(monkeypatch):
-    """Each part shows the preview of its one series. The merged answer of both shows none,
-    and reads none by its plan or by a resubmit."""
     _refuse_resubmits(monkeypatch)
     monkeypatch.setattr(composite_answer, "PreviewReader", None)
     identities = [

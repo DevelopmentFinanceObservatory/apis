@@ -1,15 +1,6 @@
-"""Materialises a stored definition's requests and reads what a build records beside the frame.
-
-`materialise_definition` runs one request or the resolved members of a described spec into one
-result and stores nothing. A plain identity runs under its pinned provenances
-(`materialise_scoped`) and a composite one runs once per component (`materialise_components`).
-The caller runs it inside a ledger reservation, whose charge prices the rows its SDMX and graph
-reads produce, the empty-probe refusal checks included. Group members materialise across
-`member_concurrency` workers, and the materialise timing covers the full fan-out.
-
-The rest reads the graph and holds no frame: `labelled_profile` the output profile's labels,
-recording why when the read fails, and `origin_findings` and `component_findings` the origin
-warnings and the places they name. `ServeDeps.deadline` bounds every SDMX and graph read.
+"""Materialises a stored definition's requests, storing nothing, and reads what a build records
+beside the frame. The caller must run materialisation inside a ledger reservation, and
+`ServeDeps.deadline` bounds every SDMX and graph read.
 """
 
 from __future__ import annotations
@@ -103,7 +94,6 @@ from dfo_data_tools.materialise.vocabulary.window import Coverage
 
 
 def prepared_now() -> datetime:
-    """The `prepared_at` a version gets at its first mint: now in UTC, to the second."""
     return utc_now().replace(microsecond=0)
 
 
@@ -127,14 +117,9 @@ def labelled_profile(
     content_version: str,
     resolved_stat_vars: Iterable[str] | None = None,
 ) -> tuple[OutputProfile, LabelsIncomplete | None]:
-    """`profile` with its graph fields read through `enrichment` within `deadline`
-    (`MeasuredProfile.labelled`), stating whether its frame's statistical variables are all among
-    `resolved_stat_vars`, the trace's, when they are given, and `None`. A read the graph
-    client fails, by
-    `GraphReadError` or `GraphCapExceededError`, gives the profile with every
-    ref missing each graph field (`MeasuredProfile.unlabelled`) and why it failed, logged as
-    `PROFILE_LABELS_INCOMPLETE_MARKER`, so a call whose frame and statistics are stored still
-    records the version and answers. The version records the reason with the profile."""
+    """`profile` with its graph labels. A failed read gives the profile unlabelled with the reason,
+    so that a call whose frame is stored still records the version and answers.
+    """
     try:
         return (
             profile.labelled(enrichment, deadline=deadline, resolved_stat_vars=resolved_stat_vars),
@@ -159,18 +144,12 @@ def labelled_profile(
 
 @dataclass(frozen=True)
 class OriginFindings:
-    """The origin warnings a materialisation's reads found (`dfo_apis.datasets.versions.manifests.origin`) and the
-    places they name, which the trace records."""
-
     warnings: tuple[WarningModel, ...]
     gaps: tuple[OriginGap, ...]
 
 
 @dataclass(frozen=True)
 class _ComponentRun:
-    """What `origin_findings` reads of one composite component's materialisation. The run's frame
-    is not kept."""
-
     identity: Mapping[str, object]
     requests: Sequence[MaterialisationRequest]
     probe_empty: bool
@@ -194,10 +173,9 @@ def materialise_scoped(
     progress: RowProgress | None,
     code_index: CodeIndex,
 ) -> tuple[MaterialisationResult, UnBlockedPlaces]:
-    """`materialise_group` over `requests` under the read scope in context, and the UN reads
-    it recorded as unserved. A member's `default_facet_undefined` refusal and an empty probe
-    become the UN or registry refusal where those explain them
-    (`origin.refuse_unserved_selection`, `origin.refuse_unserved_empty_probe`)."""
+    """`materialise_group` under the read scope in context. Refusals that the UN or the registry
+    explain are re-raised as those.
+    """
     with recording_un_blocked_places() as un_blocked:
         try:
             with phase("materialise"):
@@ -247,11 +225,9 @@ def origin_findings(
     coverage_index: CoverageIndex | None,
     code_index: CodeIndex,
 ) -> OriginFindings:
-    """The withheld and UN-unavailable findings of a materialisation's reads, from its
-    `probe_empty`, `coverage` and `default_scope`, made under the read scope in context, and
-    the private providers a request's provider side leaves out of an official-finance measure, open,
-    totalled or named (`origin.official_donors_warnings`). An empty probe's withheld re-read was made by
-    `refuse_unserved_empty_probe`."""
+    """The withheld and UN-unavailable findings of a materialisation's reads, made under the read
+    scope in context.
+    """
     withheld = (
         None
         if probe_empty
@@ -282,24 +258,17 @@ def materialise_components(
     deadline: float | None,
     coverage_index: CoverageIndex | None,
 ) -> tuple[MaterialisationResult, tuple[_ComponentRun, ...]]:
-    """A composite's result and its component runs: each component's requests materialised
-    under the component identity's pinned provenances (`adapter.pinned_provenance_scope`), in
-    declaration order, sharing `ceiling`, then composed into one frame
-    (`dfo_data_tools.materialise.run.composite.compose_components`), whose rows, zero rows included, must fit
-    `ceiling` (`dfo_data_tools.materialise.vocabulary.ceiling.check_ceiling`). Each run gets the rows the runs before
-    it may keep: a stacked composite keeps rows only in years every component's table covers
-    in `coverage_index` (`dfo_data_tools.materialise.run.composite.read_table_years`), each read before any run
-    under its pinned provenances, as its rows are, so a run is charged its rows in those
-    years. The composite's years are then settled from the rows the runs read
-    (`dfo_data_tools.materialise.run.composite.stacked_years`), and the composed frame's rows checked against
-    `ceiling`. A run leaves out the rows of a year its conversion lacks an exchange rate for
-    (`MaterialisationRequest.leave_out_missing_rates`), and composing refuses where the
-    composite serves that year. Composing reads no graph: its output profile is measured, and
-    `labelled_profile` reads its labels. `component_findings` reads the runs' origin findings. A component no request names, a spliced one whose periods the window does not reach, is
-    left out. Raises `MaterialisationUsageError` without `coverage_index`, which a composite's
-    years are read from, and `DestinationUnclassifiedError` before any read when a component
-    reads a population `coverage_index` has a destination outside of, or cannot list the
-    recipients of (`dfo_data_tools.indexes.code_index.model.composites.population_check`)."""
+    """A composite's result, each component materialised under its pinned provenances and composed
+    into one frame.
+
+    A stacked composite keeps only years that every component's table covers. Rows, zero rows
+    included, share `ceiling`. A year a conversion lacks a rate for is left out, and composing
+    refuses where the composite serves it.
+
+    Raises:
+        MaterialisationUsageError: no `coverage_index`.
+        DestinationUnclassifiedError: before any read.
+    """
     if coverage_index is None:
         raise MaterialisationUsageError(
             "a composite reads its components' years from the coverage snapshot"
@@ -383,8 +352,6 @@ def component_findings(
     deadline: float | None,
     coverage_index: CoverageIndex | None,
 ) -> OriginFindings:
-    """The origin findings of a composite's component runs, each read under its component
-    identity's pinned provenances, its warnings once each and its gaps in run order."""
     warnings: list[WarningModel] = []
     gaps: list[OriginGap] = []
     for run in runs:
@@ -407,9 +374,9 @@ def component_findings(
 
 @dataclass(frozen=True)
 class MaterialisedDefinition:
-    """A definition's materialisation (`materialise_definition`): its result, which has the
-    frame, and what the origin reads of a describe stage take of it. `un_blocked` is set for a
-    plain identity and `component_runs` for a composite one."""
+    """A definition's materialisation and what a describe stage takes of it. `un_blocked` is set for
+    a plain identity, `component_runs` for a composite.
+    """
 
     result: MaterialisationResult
     un_blocked: UnBlockedPlaces | None
@@ -417,9 +384,9 @@ class MaterialisedDefinition:
 
     @property
     def unsettled(self) -> bool:
-        """Whether the frame lacks places that a later run can serve: its default scope was a
-        countries fallback (`Dependencies.scope_unsettled`), or a UN read failed while the
-        rest of its read served. A place the UN refuses is no such place."""
+        """Whether the frame lacks places that a later run can serve. A place the UN refuses is not
+        one.
+        """
         records = (self.un_blocked, *(run.un_blocked for run in self.component_runs or ()))
         return self.result.dependencies.scope_unsettled or any(
             record is not None and record.failures() for record in records
@@ -435,12 +402,9 @@ def materialise_definition(
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
 ) -> MaterialisedDefinition:
-    """Materialise one pinned request or the resolved members of a described-arm spec into one
-    result, storing nothing: a plain identity under its pinned provenances
-    (`materialise_scoped`), a composite one per component (`materialise_components`). A v2
-    build (`dfo_apis.datasets.serving.builds.build`) starts here. A result whose facet probe was
-    empty refuses when the UN could not serve its places, the registry withholds their data, or
-    the read that would tell failed (`origin.refuse_unserved_empty_probe`)."""
+    """Materialise `requests` into one result, storing nothing. An empty result refuses when the UN
+    or the registry explains it, or the read that would tell failed.
+    """
     components = composite_components(MemberQuery(stored.identity), code_index=deps.code_index)
     materialise = partial(
         materialise_scoped,

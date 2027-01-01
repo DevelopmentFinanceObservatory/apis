@@ -1,13 +1,5 @@
-"""The declared status of a facet's values, read by every rule that tells an estimate from a
-reported value.
-
-`data/method_status.json` classes each known `measurementMethod`, lists the provenances
-whose method-less values are reported, and declares the methods each provenance uses only for
-years after its last actual one. One file has all three, so one content hash covers the
-classification. `dfo_data_tools.materialise.frames.statistics` counts a version's estimated and provisional values
-from it, `dfo_data_tools.materialise.facets.facets` continues a reported observation group with an estimated one by it, and
-`dfo_data_tools.indexes.source_facts.held_back` filters projected rows by it, each through
-`dfo_data_tools.indexes.source_facts.member_folds`, which reads a dataset id's member provenances.
+"""The declared status of a facet's values, from `data/method_status.json`. One file has the method
+classes and both provenance lists, so one content hash covers the classification.
 """
 
 from __future__ import annotations
@@ -21,16 +13,11 @@ from types import MappingProxyType
 from typing import Final, Literal, cast, get_args
 
 StatusClass = Literal["estimated", "provisional", "reported"]
-"""What a measurement method says about the values it produced."""
-
 _METHOD_STATUS_FILE: Final = "method_status.json"
 
 
 @dataclass(frozen=True, slots=True)
 class _MethodStatus:
-    """`data/method_status.json`: the status class of each classed method, the provenances
-    whose method-less values are reported, and the projection methods of each provenance."""
-
     classes: Mapping[str, StatusClass]
     reported_provenances: frozenset[str]
     projection_methods: Mapping[str, frozenset[str]]
@@ -38,10 +25,8 @@ class _MethodStatus:
 
 @cache
 def method_status() -> _MethodStatus:
-    """The packaged `data/method_status.json`, checked.
-
-    Raises:
-        ValueError: a method's entry names no `StatusClass`.
+    """Raises:
+    ValueError: a method's entry names no `StatusClass`.
     """
     raw = (importlib.resources.files(__package__) / "data" / _METHOD_STATUS_FILE).read_text("utf-8")
     entries = cast("dict[str, object]", json.loads(raw))
@@ -67,40 +52,20 @@ def method_status() -> _MethodStatus:
 
 
 def method_status_classes() -> Mapping[str, StatusClass]:
-    """The packaged status class of each classed `measurementMethod`, by method dcid.
-
-    Each entry classes a method by its node's name and description in the graph. A
-    method the file leaves out is unclassed.
-    """
+    """A method the file leaves out is unclassed."""
     return method_status().classes
 
 
 def reported_provenances() -> frozenset[str]:
-    """The provenances whose values with no `measurementMethod` count as reported.
-
-    Each entry splits its estimates into a separate facet: at every place its
-    method-less observation group ends the year before its `Estimated` observation group starts. IMF WEO's seven
-    corpus variables bear this out at all 1,472 place, unit and variable pairs with both
-    observation group on the dev graph. World Bank IDS has it by construction: the pipeline leaves the
-    method of every year up to the last reported debt-stock year empty and marks every later
-    year `dcid:Estimated` (`dfo-pipelines`, `int_ids_observations.sql`, its `last_reported`
-    CTE). A method-less value under any other provenance has an unknown status. The file
-    keys each entry by a graph provenance, so a reader with a dataset id reads it through
-    `dfo_data_tools.indexes.source_facts.member_folds.reported_sources`.
+    """Provenances whose method-less values count as reported, since each splits its estimates into
+    a separate facet. Entries are graph provenances; for a dataset id use
+    `member_folds.reported_sources`.
     """
     return method_status().reported_provenances
 
 
 def declared_projection_methods(provenance: str) -> frozenset[str]:
-    """The `measurementMethod`s the file declares `provenance` uses only for years after its
-    last actual year, so every row under one is a projection. Empty for a provenance the file
-    declares none for, whose estimates are actual rows. The file keys each entry by a graph
-    provenance, so a reader with a dataset id reads it through
-    `dfo_data_tools.indexes.source_facts.member_folds.projection_methods`, which joins its members' entries.
-
-    Each entry rests on the evidence its `reported_provenances` entry cites: IMF WEO's
-    `Estimated` observation group starts the year after its method-less observation group ends at all 1,472 pairs
-    with both on the dev graph, and World Bank IDS marks `Estimated` exactly the years
-    after its last reported debt-stock year.
+    """Methods `provenance` uses only for years after its last actual one. Entries are graph
+    provenances; for a dataset id use `member_folds.projection_methods`.
     """
     return method_status().projection_methods.get(provenance, frozenset())

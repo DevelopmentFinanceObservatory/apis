@@ -103,61 +103,35 @@ if TYPE_CHECKING:
 
 
 FRAME_CHUNK_TARGET_ROWS = 100_000
-"""Group rows are coalesced into chunks of about 100,000 before frame and Parquet writes.
-
-Members stay whole and sort by dcid. This keeps each chunk's row-sort keys
-above the previous chunk's keys, as required by streaming frame hashing."""
+"""Members stay whole and sort by dcid, so each chunk's keys are above the last, as streaming frame
+hashing requires.
+"""
 
 
 _DISPATCH_CHUNK_TARGET_MEMBERS = 16
-"""Group fetches target sixteen fetching members per combined request, regardless of
-concurrency.
+"""Fetching members per combined request, whatever the concurrency.
 
-With one shared entity scope, using only `member_concurrency` lanes would
-place the whole group in its first dispatch wave and defeat row coalescing.
-`dispatch_lanes` bounds each chunk to about sixteen members that fetch. With the dispatch
-look-ahead (`_DISPATCH_LOOK_AHEAD_POOLS`), up to `2 * member_concurrency - 1`
-completed chunks wait ahead of the oldest one not yet consumed, so resident
-member tables reach about `(2 * member_concurrency - 1) * 16`, plus the members
-held in `pending_members` (`_GroupRowStreamer.stream_rows`). That product is the memory
-this target bounds.
+One shared scope with only `member_concurrency` lanes would put the whole group in the first wave.
+This bounds the completed member tables held ahead of the oldest unconsumed chunk.
 
-Sixteen halves the requests of eight at no cost in fetch time. The total-ODA composite's
-1,221 fetching members take 77 requests at sixteen against 154 at eight, its fetch window on
-16 workers against the dev mixer runs 4.6 to 5.5 s against 5.3 to 6.1 s, and its largest
-reply grows from 127 KB to 207 KB on the wire. Larger targets fetch no faster, since the
-slowest reply sets the window: 4.4 to 10.6 s at 32 and 4.5 to 5.1 s at 56, with replies of
-up to 379 KB and 654 KB and a resident bound that grows with the target. At 32 that mint's
-estimate also falls to 39 requests, inside the sync budget of 40
-(`DatasetsBuildSettings.sync_budget_requests`), so it would run inline. The URL byte budget
-(`dfo_data_tools.datacommons.sdmx.query.DEFAULT_URL_BUDGET_BYTES`) splits any chunk whose StatVar list overruns
-it, so the target sets no URL length; sixteen CRS StatVars take about 2.3 KB of its 7.8 KB."""
+A larger target fetches no faster, since the slowest reply sets the time, and lowers the sync
+estimate, so a large composite could fall within `sync_budget_requests` and run inline. Past about
+70 variables over 254 places, one request starts to fail.
+"""
 
 
 _DISPATCH_LANE_FLOOR = 4
-"""A group splits into at least this many requests, or `member_concurrency` when that is
-fewer, so a small group still spreads over the fetch workers. The floor stays apart from the
-worker count: the mixer answers a request of two members and one of eight in about the same
-0.09 s, and 16 workers send every chunk of a group under 256 fetching members in one wave
-whatever the floor, so a floor that rose with the workers would only add requests, and with
-them the sync estimate (`datasets_api.admission.sync_estimate`) that decides whether a mint
-runs inline."""
+"""A small group still spreads over the fetch workers; a floor rising with the workers would only
+add requests, and with them the sync estimate.
+"""
 
 
 DISPATCH_LOOK_AHEAD_POOLS = 2
-"""A group fetch dispatches chunks only within two pools' worth of the oldest chunk not yet
-consumed (`_GroupRowStreamer.stream_rows`), so a stalled chunk lets the workers run that far
-ahead and the completed chunks waiting on it stay bounded."""
+"""Bounds the completed chunks waiting on a stalled one."""
 
 
 def dispatch_lanes(member_concurrency: int, request_count: int) -> int:
-    """Returns the lane count used by group fetches: chunks of about
-    `_DISPATCH_CHUNK_TARGET_MEMBERS` members, and at least `_DISPATCH_LANE_FLOOR` of them, or
-    `member_concurrency` when that is fewer.
-
-    Admission estimates use the same formula so predicted and dispatched
-    request counts agree.
-    """
+    """Admission estimates use the same formula, so predicted and dispatched request counts agree."""
     return max(
         min(member_concurrency, _DISPATCH_LANE_FLOOR),
         math.ceil(request_count / _DISPATCH_CHUNK_TARGET_MEMBERS),
@@ -165,8 +139,6 @@ def dispatch_lanes(member_concurrency: int, request_count: int) -> int:
 
 
 class _PooledCoverageTotals:
-    """Accumulates pooled coverage and served-entity totals one row chunk at a time."""
-
     def __init__(self, *, shared_roles: tuple[str, ...]) -> None:
         self.rows = 0
         self.entity_refs: dict[str, frozenset[str | int]] = {
@@ -177,10 +149,7 @@ class _PooledCoverageTotals:
         self.year_max: int | None = None
 
     def fold(self, chunk_table: pa.Table, *, shared_roles: tuple[str, ...]) -> None:
-        """Folds a concatenated chunk narrowed to `observation_columns(shared_roles)`.
-
-        Called before the member tables are released.
-        """
+        """Call before the member tables are released."""
         self.rows += chunk_table.num_rows
         chunk_coverage = columnar.coverage(
             chunk_table, declared_roles=shared_roles, applied_window=None
@@ -211,9 +180,6 @@ def _probe_group_members(
     coverage_index: CoverageIndex | None,
     deadline: float | None,
 ) -> tuple[MemberProbe, ...]:
-    """Returns every member's probe in request order, each with the places a member that
-    binds no entity is fetched at. The group is probed in batches by entity scope.
-    """
     probed_members = probe_collection_candidates(
         requests,
         graph=graph,
@@ -229,17 +195,12 @@ def _probe_group_members(
 
 @dataclass(frozen=True)
 class _GroupPlan:
-    """Shared group selections and per-member fetch plans in request order.
-    Each member whose probe jointly matches the selections and whom the election did not
-    count (`FacetElection.members`) serves nothing, and is named, in request order, in one of
-    two tuples. `off_cadence_members` has those with a jointly matching facet with a point
-    in the requested window (`facets.overlaps_window`, every facet under a window that is not
-    a range): their observations in those years are at another observation period than the
-    group's, so the frame leaves them out. `out_of_window_members` has those with no such
-    facet: they have observations only outside the requested years. `unserved_members` lists,
-    in request order, the populated members the elected group does not have, with no facet
-    jointly matching its selections (`group_facets.GroupElection.unserved`): their
-    observations sit under another source, unit or method, so they serve nothing."""
+    """The group's shared selections and per-member fetch plans, in request order.
+
+    Members left out serve nothing: `off_cadence_members` have points in the window at another
+    observation period (grain), `out_of_window_members` have points only outside it, and
+    `unserved_members` sit under another source, unit or method.
+    """
 
     selections: dict[str, FacetSelection]
     plans: list[MemberFetchPlan]
@@ -257,18 +218,10 @@ def _plan_group_members(
     rate_cache: RateTableCache | None,
     deadline: float | None,
 ) -> _GroupPlan:
-    """Resolves one shared facet selection and each member's conversion plan before fetch.
+    """One shared facet selection, then each member's conversion plan.
 
-    Each conversion uses the member's `StatVar` and roles with the shared
-    selections. A request-form unit with no rate cache raises
-    `MaterialisationUsageError` in request order. Ref and unbound units do
-    not need any conversion plan.
-
-    Each member dispatches only its facets at the group's one cadence
-    (`FacetElection.cadence`, the one serving the most members). A member the election did
-    not count, or that has no facet of the elected group, serves nothing and is named in
-    `off_cadence_members`, `out_of_window_members` or `unserved_members` (`_GroupPlan`), for
-    `finish.build_warnings` to report.
+    Members dispatch only facets at the group's one cadence. A request-form unit with no rate cache
+    raises `MaterialisationUsageError`.
     """
     graph = planning_graph(requests, graph=graph)
     group = select_group_facets(
@@ -280,7 +233,6 @@ def _plan_group_members(
     )
     election = group.election
     selections = election.selections
-    # A member the group leaves out dispatches no rows, so it has no conversion to plan.
     conversion_plans = [
         None
         if index in group.unserved
@@ -305,7 +257,7 @@ def _plan_group_members(
         )
         for index in range(len(requests))
     ]
-    # Each member's dcid and how it is left out, `None` when it is counted or unpopulated.
+    # `None` when the member is counted or unpopulated.
     uncounted = [
         (request.stat_var, kind) for request, kind in zip(requests, group.uncounted, strict=True)
     ]
@@ -321,10 +273,7 @@ def _plan_group_members(
 def _dispatches_member_provenance(
     probes: Sequence[MemberProbe], plans: Sequence[MemberFetchPlan]
 ) -> bool:
-    """Whether a member dispatches a facet of a declared dataset's member provenance, whose
-    rows name that member (`columnar.dataset_cells`). The group's frame is built in chunks
-    that share one column order, so it includes `reporting_organisation` when this condition is met,
-    before any chunk is read."""
+    """Chunks share one column order, so `reporting_organisation` is decided before any is read."""
     return any(
         candidate.provenance_id is not None
         and dataset_of(candidate.provenance_id) != candidate.provenance_id
@@ -335,9 +284,6 @@ def _dispatches_member_provenance(
 
 
 def _empty_group_plan(probes: Sequence[MemberProbe]) -> _GroupPlan:
-    """The plan of a group none of whose probes returned a candidate: no selection, and for
-    each member no dispatch id and no conversion, so `generate_chunk` fetches nothing and
-    every member contributes its empty table."""
     return _GroupPlan(
         selections={},
         plans=[
@@ -351,8 +297,6 @@ def _empty_group_plan(probes: Sequence[MemberProbe]) -> _GroupPlan:
 
 @dataclass(frozen=True)
 class _DcidOrderedGroup:
-    """Dcid-sorted requests and plans, with chunks planned over that order."""
-
     dcid_requests: list[tuple[str, MaterialisationRequest]]
     dcid_plans: list[MemberFetchPlan]
     chunks: list[ShapeChunk]
@@ -365,14 +309,9 @@ def order_group_by_dcid(
     member_concurrency: int,
     places: Sequence[Sequence[str]],
 ) -> _DcidOrderedGroup:
-    """Orders fetches by dcid for row coalescing. Planning errors retain request order.
+    """Order fetches by dcid for row coalescing; planning errors keep request order.
 
-    Chunks group matching roles, entity scope, and latest-window status, with
-    bounded width and one request per chunk. Scope or window differences
-    produce singleton chunks. Group roles must agree, while entity bindings
-    may vary by member. Members that dispatch no facet are chunked apart and fetch nothing
-    (`plan_collection_chunks`), and the lanes (`dispatch_lanes`) count only the members
-    that fetch, as admission's estimate does (`dfo_apis.datasets.admission.admission.sync_estimate`).
+    Group roles must agree, while entity bindings may vary by member.
     """
     dcid_order = sorted(range(len(requests)), key=lambda i: bare_stat_var_ref(requests[i].stat_var))
     dcid_requests = [
@@ -391,11 +330,9 @@ def order_group_by_dcid(
 
 @dataclass(frozen=True)
 class _ConvertedMember:
-    """One group member's converted rows and records, the `omitted` rows its `latest` read
-    counted without (`_omitted_rows`), and its year sums (`share_totals`), from its chunk's
-    pool worker. A `latest` member read with no family year has its servable rows
-    unconverted (`deferred`) with the `currencies` their conversion reads, since the period
-    it serves is settled only once every chunk lands (`GroupRowStreamer._settled`)."""
+    """A `latest` member with no family year is `deferred`, unconverted, as its period is settled
+    only once every chunk lands.
+    """
 
     table: pa.Table
     conversion_record: ConversionRecord | None
@@ -408,25 +345,12 @@ class _ConvertedMember:
 
 
 class GroupRowStreamer:
-    """Fetches group members and yields dcid-sorted frames of about 100,000 rows.
+    """Fetches group members and yields dcid-sorted frames. Call `stream_rows()` once, to
+    exhaustion.
 
-    Call `stream_rows()` once to exhaustion. It fills per-member results,
-    pooled totals, and both Parquet sinks. Every group yields at least one
-    chunk, including groups whose members have zero rows.
-
-    A `latest` group serves one period for the whole read. `family_year` is the year its
-    family election chose before any chunk was dispatched (`_family_election`): every chunk
-    reads that year alone and each member serves its rows at the newest period in it, or
-    nothing (`columnar.family_rows`). With no year elected, or with one no member has a row
-    of, as when the index runs ahead of SDMX, each member reduces its rows to its newest
-    period, read at `LATEST`, and `stream_rows` has every member until the last chunk
-    lands, then serves only the rows at the newest period any member has.
-
-    `member_concurrency` bounds in-flight fetches. Results are consumed in
-    dcid order, so that order selects the visible fetch error; chunks already
-    in flight when a fetch fails finish before it surfaces, and no chunk is
-    submitted after it. Successful rows and pooled coverage stay independent
-    of concurrency and of completion order.
+    Every group yields at least one chunk. A `latest` group serves one period: the elected family
+    year, or, with none elected or no member having it, the newest period any member has. Results
+    are consumed in dcid order, which picks the visible fetch error.
     """
 
     def __init__(
@@ -452,11 +376,9 @@ class GroupRowStreamer:
         self._dcid_requests = dcid_requests
         self._shared = shared
         self._family_year = family_year
-        # The year the family elected, recorded for every member even when no member has
-        # a row of it and the group serves the newest period of the read instead.
+        # Recorded even when no member has a row of it.
         self._elected_year = family_year
-        # The one period a group that elected no year, or whose year no member has, serves,
-        # once `stream_rows` has found it: a read then keeps each member's rows at it alone.
+        # The one period served by a group with no elected year, or whose year no member has.
         self._served_period: str | None = None
         self._reporting_organisation = reporting_organisation
         self._dcid_plans = dcid_plans
@@ -477,14 +399,12 @@ class GroupRowStreamer:
         self.series_conversions: dict[SeriesKey, SeriesConversion] = {}
         self.latest_windows: list[AppliedWindow | None] = []
         self.latest_years: dict[str, LatestYear] = {}
-        # `GroupOutcome.latest_served`.
         self.latest_served: dict[str, pa.Table] = {}
         self.read_series: dict[str, ReadSeries] = {}
         self.frame_columns: list[tuple[str, ...]] = []
         self.grains: dict[str, str] = {}
         self.method_periods: dict[str, tuple[str, str]] = {}
-        # The bare dcid of each member whose rows a read wrote a stated unit into
-        # (`stated_unit.fill_stated_units`). Chunks run on several workers, and each adds to it.
+        # Several workers add to it.
         self.filled: set[str] = set()
         self.totals = _PooledCoverageTotals(shared_roles=shared_roles)
         self.parquet_sink = ParquetFrameSink()
@@ -492,19 +412,10 @@ class GroupRowStreamer:
         self.year_totals: dict[tuple[str | None, str], YearTotals] = {}
 
     def _generate_one_chunk(self, chunk: ShapeChunk) -> dict[int, _ConvertedMember]:
-        """Runs fully inside one pool worker: `generate_chunk` is this
-        chunk's shared fetch (one `stream_observation_batches` call
-        naming every member in `chunk` at once), then each member's
-        servable rows (`servable_rows`) and per-observation group unit
-        conversion (`convert_by_series`), without a per-member
-        `check_ceiling` call (`stream_rows` runs one pooled ceiling check
-        after every row chunk has closed). Keys its returned dict, and
-        reads `chunk.member_indices` in the
-        dcid-sorted position space, rather than the order in `requests`.
+        """Fetch a chunk and convert each member in one pool worker, with no per-member ceiling
+        check after the fetch.
 
-        Adds its worker time to the call's timings: `chunk_fetch` for the fetch, which includes
-        `chunk_route` (routing and masking each SDMX batch), and `chunk_convert` for the
-        per-observation group conversion. Workers run in parallel, so these sum past wall time.
+        Keys are dcid-sorted positions. Worker timings run in parallel, so they sum past wall time.
         """
         with phase("chunk_fetch"):
             fetch_results = generate_chunk(
@@ -542,8 +453,6 @@ class GroupRowStreamer:
                 ),
                 elected=(
                     ElectedRead(
-                        # The family election ran before dispatch, counted without the
-                        # entities `counted` leaves out, as this read omits them.
                         elect=lambda _omitted, year=family_year: year,
                         read=reads,
                         counted=partial(
@@ -574,8 +483,6 @@ class GroupRowStreamer:
                 conversion_plan=plan.conversion_plan,
                 ceiling=self._ceiling,
             )
-            # With no family year the period is settled across every chunk, and only the
-            # rows at it are converted (`_settled`).
             deferred = family_year is None and latest and self._served_period is None
             conversion_record: ConversionRecord | None = None
             series_conversions: dict[SeriesKey, SeriesConversion] = {}
@@ -612,12 +519,8 @@ class GroupRowStreamer:
     def _settled(
         self, index: int, member: _ConvertedMember, *, period: str | None
     ) -> _ConvertedMember:
-        """The deferred member at dcid position `index` at the read's one `period`: its rows
-        at that period, converted as the family-year path converts its rows. A member with
-        no row at it converts an empty table, as a member with no row in the family year
-        does."""
         rows = member.table
-        # A null period, and every period when no member has one, does not keep any row.
+        # A null period, and every period when no member has one, keeps no row.
         at_period = pc.equal(rows["TIME_PERIOD"], pa.scalar(period, type=pa.string()))
         request = self._dcid_requests[index][1]
         with phase("chunk_convert"):
@@ -636,32 +539,10 @@ class GroupRowStreamer:
         )
 
     def _close_row_chunk(self, members: list[tuple[MaterialisationRequest, pa.Table]]) -> Frame:
-        """One row chunk's tail, run once as it closes: builds its
-        `Frame` (`Frame.build`'s grain-sort and duplicate-grain refusal
-        run here, per chunk; every row still includes exactly one
-        provenance, since `generate_group`'s callers dispatch every member
-        from the one selection the group shares, so
-        `dfo_apis.datasets.frames.groupby.refuse_provenance_disagreement` never sees
-        two provenances in one chunk this builds. A group both over
-        ceiling and with a duplicate grain raises this refusal first,
-        since a row chunk always closes before `_assemble_group_outcome`'s
-        pooled ceiling check runs), refuses with `MixedGrainError` once the
-        the chunks closed so far include periods at two grains (`self.grains`, each
-        grain's earliest period), widens each method's period bounds
-        (`self.method_periods`), writes that `Frame`'s
-        canonical Arrow table as one Parquet row group
-        (`self.parquet_sink`), folds it into the group's pooled coverage
-        (`self.totals`), and writes its statistics table as one row
-        group of the group's statistics Parquet build
-        (`self.statistics_sink`, fed
-        `statistics.compute_series_statistics_table(frame)`, correct per
-        chunk since an observation group's key includes `stat_var` and this class's
-        caller never splits one member across two chunks, so no observation group's
-        rows ever span a chunk boundary). Returns the `Frame` for the
-        caller to yield onward into the streaming content-version hash.
-        `members`' tables are never referenced again once this
-        returns. Increments `self._progress`, when given, by this chunk's
-        row count after building the chunk's `Frame`.
+        """Build one row chunk's `Frame` and write it to the Parquet, coverage and statistics sinks.
+
+        An observation group never spans a chunk boundary. Duplicate grain and `MixedGrainError`
+        refusals raise here, so they precede the pooled ceiling check.
         """
         frame = build_frame_from_member_tables(
             [(request.stat_var, table) for request, table in members],
@@ -686,9 +567,7 @@ class GroupRowStreamer:
         return frame
 
     def _record_member(self, index: int, member: _ConvertedMember) -> pa.Table:
-        """Records the member at dcid position `index`'s counts, conversion and read, and
-        returns its table. `stream_rows` records members in dcid order, so every mapping
-        this fills has them in that order whichever chunk served them."""
+        """Called in dcid order, which every mapping it fills keeps."""
         request = self._dcid_requests[index][1]
         table = member.table
         plan = self._dcid_plans[index]
@@ -722,9 +601,6 @@ class GroupRowStreamer:
     def _members_in_order(
         self, chunks: Sequence[ShapeChunk] | None = None
     ) -> Iterator[tuple[int, _ConvertedMember]]:
-        """Dispatches `chunks`, every chunk of the group by default, on the pool
-        `stream_rows` describes and yields each of their members' converted rows with its
-        dcid position, in dcid order."""
         chunks = self._chunks if chunks is None else chunks
         positions = sorted(index for chunk in chunks for index in chunk.member_indices)
         pending_members: dict[int, _ConvertedMember] = {}
@@ -742,8 +618,8 @@ class GroupRowStreamer:
                 ready[in_flight.pop(future)] = future
             return any(future.exception() is not None for future in finished)
 
-        # No local names a future: a failed chunk's error holds this frame through its
-        # traceback, so a reference back would keep the landed rows until a garbage collection.
+        # No local names a future: a failed chunk's error references this frame through its
+        # traceback, which would keep the landed rows until a garbage collection.
         try:
             for head in range(len(chunks)):
                 while True:
@@ -770,11 +646,7 @@ class GroupRowStreamer:
         chunks: Sequence[ShapeChunk],
         add: Callable[[int, _ConvertedMember], Frame | None],
     ) -> Iterator[Frame]:
-        """Reads `chunks` again keeping each member's rows at `period` alone, the one period
-        the group serves, and adds each member, yielding every row chunk that closes. The
-        read names that exact period, a year, month or day as discovery found it, under a
-        separate raw-row budget. A member's
-        rows at `period` convert as the family-year path converts them."""
+        """Read `chunks` again at exactly `period`, under a separate raw-row budget."""
         self._served_period = period
         self._family_year = None
         self._raw_budget = RawRowBudget(self._ceiling)
@@ -783,72 +655,23 @@ class GroupRowStreamer:
                 yield closed
 
     def stream_rows(self) -> Iterator[Frame]:
-        """Dispatches `self._chunks` (already `dcid:`-sorted) on a pool kept
-        full: at most `member_concurrency` chunks' fetches in flight,
-        and a new chunk submitted, in chunk order, whenever any in-flight
-        chunk completes. A slow chunk therefore has one worker. Dispatch
-        stays within `DISPATCH_LOOK_AHEAD_POOLS * member_concurrency`
-        chunks of the oldest chunk not yet consumed, so a stalled chunk
-        lets the pool run that far ahead and no further. Completed chunks
-        wait in `ready` until every chunk before them has been consumed, so
-        results are consumed in chunk order whatever order the fetches
-        finish in, and the first failed chunk in that order is what raises.
-        Every pass of the dispatch loop first moves each finished fetch out
-        of the in-flight set without blocking, so a finished fetch frees its
-        worker for the submissions of that pass and a failure is seen before
-        them: once any chunk has failed, no further chunk is submitted, even
-        while the head chunk is already waiting in `ready`.
+        """Fetch the chunks on a full pool and yield row chunks in dcid order.
 
-        Each consumed chunk's member outcomes are put into
-        `pending_members`, keyed by dcid position, and `cursor` then walks
-        forward through however much of that keyspace has become
-        contiguous: while `cursor` names a position `pending_members`
-        already includes, that member is recorded (`_record_member`) and
-        folded into the row chunk being assembled (closing and
-        yielding it first, via `_close_row_chunk`, when the next member
-        would put it over `FRAME_CHUNK_TARGET_ROWS`), and its table is
-        dropped from `pending_members` in the same step.
-        `plan_collection_chunks` splits each entity-scope/`"latest"`-ness
-        batch into runs of the positions that fetch, puts the positions that
-        fetch nothing in a separate chunk, and sorts the chunks by
-        first position. In a one-batch group only the chunk consumed
-        before the idle chunk can contain positions above its
-        first, so `pending_members` has at most that chunk's members and
-        the idle members' empty tables. When the group spans several batches
-        their positions interleave across chunks, and a consumed chunk's
-        members wait in `pending_members` until the chunk of every lower
-        position has been consumed.
-
-        Peak memory is the sum of three parts. `ready` has at most
-        `DISPATCH_LOOK_AHEAD_POOLS * member_concurrency - 1` completed
-        chunks ahead of the oldest one not yet consumed. `pending_members`
-        contains, for a one-batch group, the members above, and up to every
-        member of the consumed chunks for a multi-batch group. The third
-        part is the one row chunk being assembled. A `latest` group that elected no year,
-        or one whose year no member has a row of, first reads to find the newest period
-        across the read, recording each `latest` member's periods and an empty table, then reads the chunks with `latest` members again keeping each member's
-        rows at that period alone (`_serve_period`), so it has no row of another period.
-        Each of those reads runs under a separate raw-row budget. A group that elected a
-        year has its members until the first one with a row of it, and when none does
-        finds the period with a `LATEST` read of the chunks with `latest` members.
-
-        `finally: pool.shutdown(wait=True, cancel_futures=True)` blocks for
-        every already-submitted chunk's fetch to finish, past whichever
-        future raised, before this generator re-raises.
+        Dispatch stays within `DISPATCH_LOOK_AHEAD_POOLS * member_concurrency` chunks of the oldest
+        not yet consumed, and the first failed chunk in order is what raises. Finished fetches are
+        collected before submitting, so nothing is submitted after a failure. Shutdown waits for
+        submitted fetches.
         """
         accumulator: list[tuple[MaterialisationRequest, pa.Table]] = []
         accumulator_rows = 0
 
         def add(index: int, member: _ConvertedMember) -> Frame | None:
-            """Records the member at dcid position `index` and adds its rows to the row
-            chunk being assembled, returning that chunk closed first when the rows would put
-            it over `FRAME_CHUNK_TARGET_ROWS`."""
             nonlocal accumulator, accumulator_rows
             request = self._dcid_requests[index][1]
             table = self._record_member(index, member)
             if self._dcid_plans[index].unserved:
-                # Its table has no row, and with no conversion planned its `unit`
-                # column stays a string where converted members' have the struct.
+                # With no conversion planned its `unit` is a string where converted members' is the
+                # struct.
                 return None
             closed = None
             if accumulator and accumulator_rows + table.num_rows > FRAME_CHUNK_TARGET_ROWS:
@@ -862,11 +685,7 @@ class GroupRowStreamer:
         def latest(index: int) -> bool:
             return self._dcid_requests[index][1].window.kind == "latest"
 
-        # A group that elected a year has its `latest` members, unrecorded, until one has
-        # a row of that year. A group that elected none, or whose year no member has a row
-        # of, serves the newest period across the read: it first reads to find that period,
-        # keeping of each `latest` member its periods and an empty shell, then reads
-        # the period alone (`_serve_period`), so it never has a row of another period.
+        # With an elected year, hold `latest` members unrecorded until one has a row of it.
         waiting: list[tuple[int, _ConvertedMember]] | None = (
             [] if self._family_year is not None else None
         )
@@ -900,8 +719,6 @@ class GroupRowStreamer:
                     waiting = None
         chunks = [c for c in self._chunks if any(latest(i) for i in c.member_indices)]
         if waiting:
-            # No member has the elected year, so a read of each observation group's newest period finds
-            # the one the group serves, under a separate raw-row budget.
             waiting = None
             self._family_year = None
             self._raw_budget = RawRowBudget(self._ceiling)
@@ -910,7 +727,6 @@ class GroupRowStreamer:
         if shells:
             period = latest_period(periods)
             if period is None:
-                # No member has a row: each serves its empty shell.
                 for index, shell in shells:
                     if (closed := add(index, self._settled(index, shell, period=None))) is not None:
                         yield closed
@@ -933,34 +749,12 @@ def _assemble_group_outcome(
     unserved_members: tuple[str, ...] = (),
     probe_empty: bool = False,
 ) -> GroupOutcome:
-    """Drives `streamer`'s streaming fetch to completion, then assembles
-    the group's `GroupOutcome` from what it accumulated.
+    """Drive the streamer to completion and assemble the `GroupOutcome`.
 
-    `stream_frame_sha256` pulls one `Frame` at a time from
-    `streamer.stream_rows()` (`dfo_frame_grammar
-    .stream_canonical_frame_bytes`'s docstring: never more than one
-    chunk's rows, or its serialised bytes, in memory at once), which is
-    what drives the fetch/coalesce pass: every chunk's
-    Parquet write, coverage fold, and observation group-statistics append
-    (`streamer._close_row_chunk`) runs as a side effect of this one pull,
-    before that chunk's `Frame` is handed to the hasher. This computes
-    only the digest. `dfo_data_tools.materialise.run.finish.finish_group` mints the token
-    from it afterwards (`content_version.mint_version_from_digest`),
-    without a second read of these rows. A `materialise_group` call mints
-    exactly one `content_version` this way.
-
-    The ceiling check runs once, here, after every row chunk has already
-    closed and every member's conversion has already run, so a
-    member's `rate_coverage_gap` (or any other conversion refusal)
-    always preempts this pooled `OverCeilingError`. Since every row chunk's
-    bytes already stream into the canonical Parquet build by the
-    time this check runs, a breach here discards that in-memory build
-    rather than ever exposing it: no artefact is stored anywhere until a
-    caller downstream of a successful `materialise_group` return writes
-    one. `generate_chunk`'s mid-stream abort, inside the fetch itself,
-    fires when one member's survivors, within its chunk, exceed
-    `ceiling`; this aggregate check instead catches several members each
-    individually under `ceiling` but summing past it.
+    Hashing pulls one chunk at a time, so at most one chunk's rows are in memory. The pooled ceiling
+    check runs once at the end, so a conversion refusal such as `rate_coverage_gap` preempts it, and
+    nothing is stored before it passes. It catches members that are each under `ceiling` but sum
+    past it.
     """
     frame_sha256 = stream_frame_sha256(streamer.stream_rows())
 
@@ -969,9 +763,6 @@ def _assemble_group_outcome(
         applied_window = _merge_latest_windows(streamer.latest_windows)
     else:
         applied_window = compute_applied_window(requests[0].window, year_bounds)
-    # Every member shares one role set (`_check_group_role_agreement`) and one
-    # requested window (the same identity's scope), so the first
-    # member's copy of each stands in for the whole group here.
     shared_roles = requests[0].declared_roles
     coverage = Coverage(
         rows=streamer.totals.rows,
@@ -1021,43 +812,17 @@ def generate_group(
     ceiling: int,
     member_concurrency: int,
     rate_cache: RateTableCache | None = None,
-    # Named `coverage_index`, not `coverage`, only in this one function:
-    # `_assemble_group_outcome` already binds the local name `coverage` to
-    # a `dfo_data_tools.materialise.vocabulary.window.Coverage` (the row/dimension/window report,
-    # `GroupOutcome.coverage`'s field), a different type sharing the
-    # more natural name. Every other function in this module keeps the
-    # shorter `coverage: CoverageIndex | None = None` parameter name. This
-    # is the only one with a same-scope collision to avoid.
+    # `coverage_index`, as this function already binds `coverage` to a `Coverage`.
     coverage_index: CoverageIndex | None = None,
     deadline: float | None = None,
     progress: RowProgress | None = None,
 ) -> GroupOutcome:
-    """Runs once for `len(requests) >= 2` and returns one `GroupOutcome` for the group, with one
-    facet selection shared by every member, pooled coverage folded from every member's surviving
-    rows, and exactly one `content_version`-worthy digest bounded by exactly one ceiling check over
-    the pooled total.
+    """One outcome, facet selection, digest and pooled ceiling check for a group of two or more
+    members.
 
-    Runs in four phases, each of which raises before the later phases'
-    work is attempted: `_probe_group_members` probes every member's
-    facet candidates. `_plan_group_members` resolves the group's one shared facet
-    selection and each member's conversion plan, raising
-    `DefaultFacetUndefinedError`/`FacetNotAvailableError`/
-    `MaterialisationUsageError`/`NonCurrencyUnitError` as appropriate, and is
-    skipped for `_empty_group_plan` when no member's probe returned a candidate
-    (`GroupOutcome.probe_empty`).
-    `order_group_by_dcid` reorders the members by bare `stat_var` and
-    plans the shared SDMX chunks; and `_assemble_group_outcome` drives
-    `GroupRowStreamer`'s chunked fetch to completion and raises
-    `OverCeilingError` on either a raw-fetch guard breach, a mid-stream
-    per-chunk breach, or the final pooled-coverage breach. See each
-    function's docstring for its phase's rationale.
-
-    `coverage_index` is forwarded to `_probe_group_members`; `progress` is forwarded to
-    `GroupRowStreamer`, incremented once per closed row chunk by that
-    chunk's row count. `deadline`, when supplied, is one absolute
-    `time.monotonic()` timestamp forwarded to every phase's SDMX/graph
-    calls, each of which honours whichever of its transport timeout
-    and this deadline expires first.
+    Phases: probe, plan, order by dcid, fetch. `deadline` is absolute monotonic time for every
+    phase's reads. Raises `DefaultFacetUndefinedError`, `FacetNotAvailableError`,
+    `MaterialisationUsageError`, `NonCurrencyUnitError` or `OverCeilingError`.
     """
     probed = _probe_group_members(
         requests,
@@ -1142,17 +907,11 @@ def _family_election(
     probed: Sequence[MemberProbe],
     coverage: CoverageIndex | None,
 ) -> tuple[int | None, SharedYear | None]:
-    """The one year a `latest` group serves every `latest` member (`family_latest_year`, or
-    `shared_probe_year` over `probed`, the members' probes in request order, where they share one,
-    which is given beside it),
-    elected before any chunk is dispatched. None for a group with no `latest` member and for
-    one the index elects no year for.
+    """The one year a `latest` group serves, elected before dispatch, or `None`.
 
-    Each member counts the observation group of the facets it dispatches. A member whose role-shaped
-    conversion leaves out the rows of entities no single currency names counts without the
-    observation group of those its election counts (`elected_entities`), read here in one currency read
-    for every member, as `servable_rows` leaves them out of the member's rows. A member the
-    group's election leaves unserved counts nothing."""
+    Each member counts the facets it dispatches. A role-shaped conversion counts without entities
+    that no single currency names, as `servable_rows` leaves their rows out.
+    """
     counted: dict[int, tuple[str, tuple[str, ...]]] = {}
     resolving_plan: MemberConversionPlan | None = None
     for index, ((position, request), plan) in enumerate(
@@ -1212,16 +971,7 @@ def _family_election(
 
 
 def _merge_latest_windows(windows: Sequence[AppliedWindow | None]) -> AppliedWindow | None:
-    """Group-level applied window for `window.kind == "latest"`, spanning the earliest
-    through the latest year any member served.
-
-    Each entry of `windows` is one member's applied window, computed by
-    `GroupRowStreamer._record_member` from the rows it serves, `None` when it serves none.
-    A `latest` group serves one period for the whole read (`GroupRowStreamer`), so every
-    window names the same year and the merge states that year. A stored `latest` frame whose
-    window spans several years refuses a sum across its statistical variables
-    (`dfo_apis.datasets.frames.groupby.refuse_mixed_latest_sum`).
-    """
+    """A `latest` group serves one period, so every window names the same year."""
     start_years: list[int] = []
     end_years: list[int] = []
     for member_window in windows:

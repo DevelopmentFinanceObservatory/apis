@@ -1,5 +1,3 @@
-"""Pins latency selection, aggregation, artifact output, and CLI exits without live calls."""
-
 from __future__ import annotations
 
 import asyncio
@@ -53,7 +51,6 @@ def _response(
 
 
 def _fake_resolve(outcomes):
-    """A resolve callable returning each outcome in turn; an Exception is raised."""
     calls = iter(outcomes)
 
     async def resolve(request: ResolveRequest) -> ResolveResponse:
@@ -72,11 +69,6 @@ def _run(seconds: float, status: str = "definite", *, warning_codes=None, timed_
         "warning_codes": list(warning_codes or []),
         "timed_out": timed_out,
     }
-
-
-# ---------------------------------------------------------------------------
-# default_selection / select_cases
-# ---------------------------------------------------------------------------
 
 
 def test_default_selection_picks_only_cases_whose_why_has_a_timing_claim():
@@ -103,11 +95,6 @@ def test_select_cases_none_uses_the_default_selection():
     assert [c.id for c in m.select_cases(cases, None)] == ["claim"]
 
 
-# ---------------------------------------------------------------------------
-# summarize_runs
-# ---------------------------------------------------------------------------
-
-
 def test_summarize_runs_computes_the_min_and_max_wall_clock():
     runs = [_run(67.0), _run(98.5), _run(12.25)]
 
@@ -128,8 +115,7 @@ def test_summarize_runs_flags_a_status_flip_between_runs():
 
 
 def test_summarize_runs_ignores_errored_runs_when_deciding_a_status_flip():
-    """An errored run is an outage, not the engine answering differently: four
-    errors and one status is a single observed status, so status_flip is False."""
+    """An errored run is an outage, not a different answer, so it flips no status."""
     runs = [_run(0.1, "error"), _run(0.2, "error"), _run(1.0, "definite")]
 
     row = m.summarize_runs(runs)
@@ -157,11 +143,6 @@ def test_summarize_runs_of_no_runs_reports_zero_timings():
     assert row["min_seconds"] == 0.0
     assert row["max_seconds"] == 0.0
     assert row["status_flip"] is False
-
-
-# ---------------------------------------------------------------------------
-# probe_case: the injected resolve callable and per-run readings
-# ---------------------------------------------------------------------------
 
 
 def test_probe_case_records_status_warning_codes_and_timed_out():
@@ -193,8 +174,6 @@ def test_probe_case_records_an_errored_run_and_keeps_going():
 
 
 def test_probe_case_builds_the_eval_runner_request_shape():
-    """The request handed to resolve is the one the eval runner builds for this
-    case, so a timing taken here describes the same call the gate makes."""
     seen: list[ResolveRequest] = []
 
     async def resolve(request: ResolveRequest) -> ResolveResponse:
@@ -208,11 +187,6 @@ def test_probe_case_builds_the_eval_runner_request_shape():
     assert dumped["input"]["kind"] == "raw_text"
     assert dumped["input"]["query"] == "aid disbursements to Kenya"
     assert dumped["response_options"]["include_skills"] is True
-
-
-# ---------------------------------------------------------------------------
-# render_report
-# ---------------------------------------------------------------------------
 
 
 def _artifact(cases: dict, *, deadline: float = 45.0) -> dict:
@@ -266,13 +240,7 @@ def test_render_report_says_so_when_no_status_changed_between_runs():
     assert "no case changed status between runs" in m.render_report(artifact)
 
 
-# ---------------------------------------------------------------------------
-# measure: artifact shape and byte stability
-# ---------------------------------------------------------------------------
-
-
 async def _stub_resolve(request: ResolveRequest) -> ResolveResponse:
-    """A resolve callable that never runs: measure() is driven with a stubbed probe_case."""
     raise AssertionError("not called -- probe_case is stubbed in these tests")
 
 
@@ -284,8 +252,6 @@ def _stub_probe_case(records: dict[str, dict]):
 
 
 def test_measure_writes_a_stable_artifact(tmp_path, monkeypatch):
-    """Two identical measurements produce byte-identical artifacts, and the
-    written JSON round-trips to the returned dict."""
     cases = [_case("b"), _case("a")]
     monkeypatch.setattr(
         m,
@@ -325,7 +291,6 @@ def test_measure_writes_a_stable_artifact(tmp_path, monkeypatch):
 
 
 def test_measure_writes_the_artifact_after_every_case(tmp_path, monkeypatch):
-    """A crash between cases leaves the already-probed results on disk."""
     cases = [_case("g1"), _case("g2")]
     out_path = tmp_path / "latency.json"
     seen_before_g2: dict = {}
@@ -357,8 +322,7 @@ def test_measure_writes_the_artifact_after_every_case(tmp_path, monkeypatch):
 
 
 def test_measure_records_no_measurement_date(tmp_path, monkeypatch):
-    """Wall-clock timings are machine-dependent, so the artifact pins what it
-    ran against (the engine build) and never when."""
+    """The artifact records the engine build and never when it ran."""
     monkeypatch.setattr(m, "probe_case", _stub_probe_case({"a": m.summarize_runs([])}))
     out_path = tmp_path / "latency.json"
 
@@ -375,11 +339,6 @@ def test_measure_records_no_measurement_date(tmp_path, monkeypatch):
 
     assert "measured_at" not in artifact
     assert "measured_at" not in out_path.read_text()
-
-
-# ---------------------------------------------------------------------------
-# main: dry-run, empty selection, deadline default
-# ---------------------------------------------------------------------------
 
 
 def test_main_dry_run_lists_the_selected_ids_without_building_a_client(monkeypatch, capsys):
@@ -421,8 +380,6 @@ def test_main_exits_non_zero_when_ids_match_nothing(monkeypatch):
 def test_main_measures_with_the_configured_deadline(
     tmp_path, monkeypatch, search_settings, fake_live_clients
 ):
-    """With no --deadline-seconds, the deadline recorded is the engine's own
-    configured resolve deadline."""
     search_settings(request_timeout_s=45.0)
     monkeypatch.setattr(m, "load_cases", lambda: [_case("deferred-claim", why="Takes 67 seconds.")])
     monkeypatch.setattr(m, "_acquire_latency_resolvekit", lambda: object())
@@ -466,8 +423,7 @@ def test_main_records_a_deadline_seconds_override(tmp_path, monkeypatch, fake_li
 
 
 def test_main_resolves_with_the_shared_skills_index(tmp_path, monkeypatch, fake_live_clients):
-    """The eval request asks for skills, so the timed call carries the skills index built on
-    the run's graph client and the timing includes skill matching."""
+    """The eval request asks for skills, so the timing includes skill matching."""
     monkeypatch.setattr(m, "load_cases", lambda: [_case("deferred-claim", why="Takes 67 seconds.")])
     monkeypatch.setattr(m, "_acquire_latency_resolvekit", lambda: object())
     monkeypatch.setattr(m, "release_shared", lambda shared: None)

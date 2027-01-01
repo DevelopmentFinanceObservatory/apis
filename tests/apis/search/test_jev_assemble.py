@@ -1,5 +1,6 @@
-"""Jev assembly: each threshold's cut-off, the behaviours a rewrite loses silently, and the
-house policies on answer sets no dev item reaches."""
+"""Jev assembly: each threshold's cut-off, the behaviours a rewrite loses silently, and the house
+policies on answer sets no dev item reaches.
+"""
 
 from __future__ import annotations
 
@@ -163,7 +164,6 @@ def _binding(output: _UniversalBindOutput, prop: str) -> SlotBindingDraft:
     return next(b for b in output.bindings if f"{b.axis}:{b.property_dcid}" == prop)
 
 
-# One menu of two shapes on the sector slot, for the value thresholds.
 _SECTORS = _shape(0, slots=[("how", "crsPurpose", _CODES)])
 
 
@@ -178,8 +178,6 @@ def _sector_values(nouls: Mapping[str, float]) -> tuple[str, str, tuple[str, ...
 
 @dataclass(frozen=True)
 class _Cut:
-    """One threshold: a scenario reading one decision, and the answer that crosses it."""
-
     scenario: Callable[[Mapping[str, float]], object]
     qid: str
     below: float
@@ -210,9 +208,6 @@ def _near_elect(nouls: Mapping[str, float]) -> object:
 
 
 def _alternates(shapes: list[ShapeDraft], elect: Mapping[int, float], best: float):
-    """The alternates of a menu whose elected shape 0 scores `best`, near enough to the
-    threshold under test that the near-best bar on alternates passes both sides of it."""
-
     def read(nouls: Mapping[str, float]) -> object:
         output, _conf = _assemble(_request(shapes), _answers({"m|0": best, **nouls}, elect=elect))
         return output.also_plausible or None
@@ -228,8 +223,6 @@ def _near_alt(nouls: Mapping[str, float]) -> object:
 
 
 def _nominated(nouls: Mapping[str, float]) -> object:
-    """The plausible shapes and the alternates of two shapes measuring the phrase equally
-    well, shape 0 elected at 0.5."""
     answers = _answers({"m|0": 0.9, "m|1": 0.9}, elect={0: 0.5, 1: nouls["elect|1"]})
     output, conf = _assemble(_request([_shape(0), _shape(1, population="Place")]), answers)
     return sorted(conf.plausible), output.also_plausible
@@ -295,8 +288,8 @@ _CUTS = {
         [1],
     ),
     "near_alt": _Cut(_near_alt, "elect|1", 0.33, 0.34, [0], [0, 1]),
-    # A plausible shape is nominated at 0.9 of the elected shape's election, Gemini's
-    # rated-pool bar (`gemini.RATED_POOL_FRACTION`).
+    # A plausible shape is nominated at 0.9 of the elected shape's election, Gemini's rated-pool
+    # bar.
     "nominated": _Cut(_nominated, "elect|1", 0.425, 0.45, ([0, 1], None), ([0, 1], [1])),
     "measure_value": _Cut(
         _elected(_PERSON_AND_PLACE, {0: 0.6, 1: 0.4}, {"m|0": 0.9, "m|1": 0.9}),
@@ -419,8 +412,6 @@ def test_a_one_member_slot_binds_its_member(named: float, evidence: str):
     ],
 )
 def test_a_tie_binds_the_chosen_row_on_its_own_slot(chosen: str, bound: str):
-    """ "budget support" ties a cooperation modality with a CRS purpose, and the row Jev
-    chooses binds on its own code system's slot whichever row the tie lists first."""
     index = get_index()
     rows = tuple(
         QualifierMatch(
@@ -611,8 +602,6 @@ def test_the_form_sets_aside_divided_shapes_only_when_the_phrase_states_none():
 
 @pytest.mark.parametrize(("measure", "also"), [(0.8, []), (0.81, [1])])
 def test_an_alternate_stands_only_near_the_best_measure_score(measure: float, also: list[int]):
-    """An alternate scoring under 0.9 of the best measure score is a weaker reading, the
-    bar a Gemini nomination clears on its rating (`gemini.nominated_near_best`)."""
     shapes = [_shape(0), _shape(1, population="Place")]
     answers = _answers({"m|0": 0.9, "m|1": measure}, elect={0: 0.52, 1: 0.48})
 
@@ -656,9 +645,6 @@ _GDP_VALUE_ADDED = _shape(2, population="EconomicProduction", measured="valueAdd
 def test_jev_names_real_terms_at_the_policy_bar_only_where_a_policy_chooses(
     shapes: list[ShapeDraft], real: float, elected: int
 ):
-    """`nominal_vs_va` chooses a price basis among output shapes only beside a value-added
-    shape, so "GDP in constant prices" over nominal and real GDP alone narrows to real
-    terms at the ordinary bar, and beside value added only above `policy_value`."""
     nouls = {f"m|{i}": 0.9 for i in range(len(shapes))} | {"mv|RealValue": real}
     answers = _answers(nouls, elect={0: 0.4, 1: 0.3, 2: 0.3})
 
@@ -669,10 +655,6 @@ def test_jev_names_real_terms_at_the_policy_bar_only_where_a_policy_chooses(
 
 @pytest.mark.parametrize("named", [0.5, 0.79])
 def test_the_dataset_policy_owns_no_measure_axis_on_the_bind(named: float):
-    """The bind runs no `default_dataset` (`phase_rank_bind._STEP_POLICIES`), so a
-    recipient's house dataset, which alone tells the person shape from the place shape,
-    does not raise the bar for naming a population to `policy_value`: a population named
-    over `measure_value` keeps the shapes that hold it."""
     house = get_index().house_defaults()
     shapes = [
         _shape(0, datasets=(house["recipient"],)),
@@ -687,8 +669,6 @@ def test_the_dataset_policy_owns_no_measure_axis_on_the_bind(named: float):
 
 
 def test_only_a_shape_measuring_the_phrase_above_ask_is_elected():
-    """The one shape over `ask` wins though another, under it, holds nearly all the
-    election."""
     shapes = [_shape(0), _shape(1, population="Place")]
     answers = _answers({"m|0": 0.12, "m|1": 0.2}, elect={0: 0.97, 1: 0.03})
 
@@ -698,8 +678,6 @@ def test_only_a_shape_measuring_the_phrase_above_ask_is_elected():
     assert conf.pool is not None and conf.pool.measuring == (1,)
 
 
-# A CRS shape with a sector and a type of finance, and a DAC2a shape stating the type of
-# finance in its own taxonomy, with no sector; `net_vs_gross` prefers the DAC2a shape.
 _CRS_LOANS = _shape(
     0,
     population="FinancialFlow",
@@ -724,9 +702,6 @@ _DAC2A_LOANS = _shape(
     [pytest.param(0.0, 1, id="loans-alone-moves"), pytest.param(0.9, 0, id="health-loans-stays")],
 )
 def test_another_taxonomy_holds_only_as_many_named_values_as_it_states(health: float, elected: int):
-    """DAC2a reads "loans" on its own type of finance, which stands for the CRS shape's
-    loan, so a policy moves "loans" there. "Health loans" names a sector too, which DAC2a
-    states nowhere, so the CRS pick keeps both."""
     answers = _answers(
         {
             "m|0": 0.9,
@@ -760,8 +735,6 @@ def test_a_request_without_a_query_asks_no_query_question():
 
 
 def test_the_all_question_s_examples_each_name_a_slot_by_its_plain_name():
-    """A ``requested_all`` claim stands only on a phrase naming the slot's plain name
-    (`bind.validate_requested_all_bindings`), so each example the question gives names one."""
     plain_names = {d.plain_name for d in get_index().declarations.values()}
     _state, questions = bind_request(jev_menu(_request([_SECTORS], dropped=("in total",))))
     instructions = str(questions[f"all|{_SECTOR}|0"].get("instructions"))
@@ -781,8 +754,6 @@ def test_the_frame_states_a_form_only_when_the_question_names_one():
     assert frame_stated_form(framed("level", "default")) is None
     assert frame_stated_form(framed("per_person", "reader")) == "per_person"
 
-
-# -- span ownership ----------------------------------------------------------------------
 
 _POSITION: tuple[Axis, str, list[str]] = (
     "how",
@@ -831,9 +802,8 @@ def _ids_member(**constraints: str) -> dict[str, str]:
     return {"financialPositionType": "AmountOutstanding", **constraints}
 
 
-# The IDS debt-stock members as the recorded Kenya, Zambia and Bangladesh binds read them.
-# No member holds the guarantee-status aggregate beside a debtor type, nor a private
-# non-guaranteed debtor beside private creditors, nor a loan beside commercial banks.
+# No member has the guarantee-status aggregate beside a debtor type, a private non-guaranteed debtor
+# beside private creditors, or a loan beside commercial banks.
 _IDS_MEMBERS = (
     _ids_member(guaranteeStatus="PublicOrPubliclyGuaranteed"),
     _ids_member(idsDebtorType="IDSDebtorTypePS"),
@@ -861,9 +831,6 @@ def _span_answers(
     spans: Mapping[str, str | tuple[str, float]],
     **nouls: float,
 ) -> JevAnswers:
-    """Both rounds' answers over `request`: each slot value of `named`, keyed by its slot
-    (``axis:property``) and dcid, at its probability, and each span answer of `spans`,
-    keyed by value dcid or ``measure``, at 1.0 or at the probability given beside it."""
     menu = jev_menu(request)
     props: dict[str, tuple[Axis, str]] = {}
     asked: dict[str, float] = {}
@@ -900,11 +867,9 @@ _KENYA = "public and publicly guaranteed external debt stocks"
 def test_two_values_on_one_stretch_keep_the_likelier_claim_held_or_not(
     debtor, creditor, asked, kept
 ):
-    """ "private sector" names the private debtor and the private creditors. The claim with
-    the larger log-odds of the phrase asking for its part and naming its value in those
-    words, logit(p_part x p_n x p_span), stays,
-    whether or not a member holds it beside the guarantee status, so a typed value stays
-    against a weaker one that happens to fit the data."""
+    """The larger log-odds claim stays, whether or not a member has it, so a typed value beats a
+    weaker one that fits the data.
+    """
     request = _request(
         [_IDS], variable="not publicly guaranteed external debt owed by the private sector"
     )
@@ -932,9 +897,7 @@ def test_two_values_on_one_stretch_keep_the_likelier_claim_held_or_not(
 
 
 def test_two_weak_claims_on_one_stretch_keep_one():
-    """Both claims on "private sector" weigh below even odds (logit(0.8 x 0.55) and
-    logit(0.75 x 0.55)). A value is dropped only for one that keeps the words, so the
-    likelier stays and the user's words still narrow the answer."""
+    """Both claims weigh below even odds, and a value is dropped only for one that keeps the words."""
     request = _request([_IDS], variable="external debt owed by the private sector")
     answers = _span_answers(
         request,
@@ -972,9 +935,9 @@ def test_two_weak_claims_on_one_stretch_keep_one():
     ],
 )
 def test_a_value_in_the_measure_s_words_stays_only_where_members_hold_it(population, bound):
-    """A loan in the measure's "debt" stays only beside a value a member holds it with.
-    With no complete population nothing is known, so it stays and the engine refuses
-    loudly."""
+    """With no complete population nothing is known, so the value stays and the engine refuses
+    loudly.
+    """
     request = _request([_IDS], variable="external debt to commercial banks")
     answers = _span_answers(
         request,
@@ -1005,8 +968,6 @@ def test_a_value_in_the_measure_s_words_stays_only_where_members_hold_it(populat
     ],
 )
 def test_a_value_without_words_of_its_own_stays_only_where_it_narrows_nothing(population, bound):
-    """Jev infers a loan (0.73) beside "commercial banks" and finds no words for it. It
-    stays only when every member holding what the bind keeps holds a loan too."""
     request = _request([_IDS], variable="external debt to commercial banks")
     answers = _span_answers(
         request,
@@ -1050,10 +1011,6 @@ _NET = _shape(
     ],
 )
 def test_one_concept_on_two_properties_keeps_both_values(population, bound):
-    """ "Net flows" names one concept stored as a netting basis and what the flow is net of
-    (`test_source_code._CONCESSIONAL_NET`). Every member that is net is net of principal
-    repayments, so binding the second narrows nothing and both stay. Without a complete
-    population no value is exempt."""
     request = _request([_NET], variable="net ODA flows")
     answers = _span_answers(
         request,
@@ -1187,9 +1144,6 @@ _LABELLED = replace(
     ],
 )
 def test_a_union_the_phrase_writes_out_holds_its_words(variable, named, spans, members, bound):
-    """A value named by part of a run that writes out a drafted union's label drops, whatever
-    Jev's probabilities, and the union stays even where no member has it. Any other value
-    keeps its own words."""
     request = _request([_LABELLED], variable=variable)
     several = {f"several|{pid}": 0.9 for pid, _value in named}
     parts = {f"part|{pid}": 0.9 for pid, _value in named}
@@ -1202,8 +1156,6 @@ def test_a_union_the_phrase_writes_out_holds_its_words(variable, named, spans, m
 
 
 def test_the_span_round_asks_only_for_a_shape_naming_values_on_two_slots():
-    """One named slot asks nothing more. Two ask which words name each value and the
-    measure, keyed by slot and value."""
     request = _request([_IDS], variable=_KENYA)
     one = _span_answers(request, {("how:guaranteeStatus", "PublicOrPubliclyGuaranteed"): 0.97}, {})
     two = _span_answers(
@@ -1230,8 +1182,6 @@ def test_the_span_round_asks_only_for_a_shape_naming_values_on_two_slots():
 
 
 def test_the_house_policies_weigh_the_drafts_the_span_rule_leaves():
-    """The pick's public-sector debtor shares its words with the guarantee status, so a
-    shape without a debtor slot holds every value the bind keeps."""
     seen: list[Mapping[int, bool] | None] = []
 
     def recording(pool, *, ratings=None, holds=None, drafts=None):
@@ -1261,8 +1211,6 @@ def test_the_house_policies_weigh_the_drafts_the_span_rule_leaves():
 
 
 def test_a_word_written_twice_pays_for_one_value_each_time():
-    """ "private" names the debtor at its first occurrence and the creditors at its second,
-    so neither claim takes the other's words."""
     request = _request([_IDS], variable="private sector debt to private creditors")
     answers = _span_answers(
         request,
@@ -1285,8 +1233,6 @@ def test_a_word_written_twice_pays_for_one_value_each_time():
 
 
 def test_three_claims_on_a_word_written_twice_keep_two():
-    """The debtor takes the first "private", so the creditors and the non-guaranteed status
-    contest the second. Each pair fits, but the three together do not: the lightest drops."""
     request = _request([_IDS], variable="private sector debt to private creditors")
     answers = _span_answers(
         request,
@@ -1322,8 +1268,6 @@ _HEALTH_AND_LOANS = _shape(
 
 
 def test_a_value_named_by_the_measure_s_own_words_stays_where_no_member_holds_it():
-    """ "loans" is the measure's whole span and the finance type's: the user chose it, so it
-    stays though only health grants and education loans exist, and the engine refuses."""
     request = _request([_HEALTH_AND_LOANS], variable="health loans")
     answers = _span_answers(
         request,
@@ -1349,8 +1293,6 @@ def test_a_value_named_by_the_measure_s_own_words_stays_where_no_member_holds_it
 
 
 def test_each_value_of_a_set_pays_for_its_own_words():
-    """A set's value Jev finds no words for is judged alone and leaves the set; the value
-    the phrase names stays."""
     request = _request([_HEALTH_AND_LOANS], variable="health loans")
     answers = _span_answers(
         request,
@@ -1375,7 +1317,6 @@ def test_each_value_of_a_set_pays_for_its_own_words():
 
 
 def test_a_set_keeps_the_value_no_other_claim_contests():
-    """B's words are its own; A and C claim the same word, so one of them stays."""
     shape = _shape(0, slots=[("how", "p", ["A", "B"]), ("how", "q", ["C", "D"])])
     request = _request([shape], variable="x y")
     answers = _span_answers(
@@ -1393,11 +1334,6 @@ def test_a_set_keeps_the_value_no_other_claim_contests():
 
 
 def _owners_by_enumeration(worded: Sequence[Claim], reserved: frozenset[int]) -> set[Claim]:
-    """Step 1 of the span rule over every subset of `worded`: the maximal word-consistent
-    subset with the largest sum of w, ties to the first sorted (property, value) list.
-    Occurrences of two slots clash on a shared word, of one slot when one strictly
-    contains the other."""
-
     def clash(a: Claim, o: frozenset[int], b: Claim, q: frozenset[int]) -> bool:
         return bool(o & q) if a.slot != b.slot else o < q or q < o
 
@@ -1427,8 +1363,6 @@ def _owners_by_enumeration(worded: Sequence[Claim], reserved: frozenset[int]) ->
 
 
 def _random_claims(rng: random.Random) -> tuple[list[Claim], frozenset[int]]:
-    """Up to eight claims on two or three slots over four words, each written once, twice or
-    not read, some spanning two words, and an anchor on one word half the time."""
     slots = rng.randint(2, 3)
     claims = []
     for k in range(rng.randint(1, 8)):
@@ -1444,7 +1378,6 @@ def _random_claims(rng: random.Random) -> tuple[list[Claim], frozenset[int]]:
 
 @pytest.mark.parametrize("seed", range(200))
 def test_the_word_owners_are_the_heaviest_maximal_subset_of_every_subset(seed: int):
-    """The search in groups (`owning_claims`) keeps what enumerating every subset keeps."""
     claims, reserved = _random_claims(random.Random(seed))
 
     owners = owning_claims(claims, reserved, Search(SPAN_SEARCH_BUDGET))
@@ -1463,8 +1396,6 @@ def test_the_word_owners_are_the_heaviest_maximal_subset_of_every_subset(seed: i
 def test_a_value_whose_words_contain_another_s_of_its_slot_takes_them(
     spans: dict[str, str], kept: list[str]
 ):
-    """Two values of one slot on the same words coexist as a set, but a value whose words
-    lie strictly within another's names no second value: the heavier keeps the words."""
     shape = _shape(0, slots=[("how", "p", ["A", "B"]), ("how", "q", ["C"])])
     request = _request([shape], variable="public or publicly guaranteed debt")
     answers = _span_answers(
@@ -1480,8 +1411,6 @@ def test_a_value_whose_words_contain_another_s_of_its_slot_takes_them(
 
 
 def test_tied_word_owners_fall_to_the_first_sorted_list_across_groups():
-    """Two groups of two claims contending for one word each, every claim weighing 1: each
-    group keeps its claim on the first property, as the whole subset's sorted list does."""
     claims = [
         Claim(0, "p0", "a", 1.0, (frozenset({0}),)),
         Claim(1, "p1", "b", 1.0, (frozenset({0}),)),
@@ -1496,8 +1425,6 @@ def test_tied_word_owners_fall_to_the_first_sorted_list_across_groups():
 
 
 def test_twenty_values_claiming_one_word_settle_within_the_search_budget():
-    """Ten values of each of two slots all claim "x": the heavier slot keeps every one,
-    and the span rule settles it without passing its budget."""
     ps = [f"P{i}" for i in range(10)]
     qs = [f"Q{i}" for i in range(10)]
     shape = _shape(0, slots=[("how", "p", ps), ("how", "q", qs)])
@@ -1527,8 +1454,7 @@ _ONE_GUARANTEE = replace(
 
 
 def test_a_named_one_member_value_contests_its_words_by_weight():
-    """The one-member guarantee status and the public-sector debtor both read "public". The
-    guarantee status weighs more and keeps the word, so the debtor is left unbound."""
+    """The one-member guarantee status weighs more and keeps the word."""
     request = _request([_ONE_GUARANTEE], variable="public debt")
     answers = _span_answers(
         request,
@@ -1595,9 +1521,6 @@ def test_a_named_one_member_value_that_loses_its_words_stays_as_the_slot_s_only_
     ],
 )
 def test_a_value_the_matcher_fixed_keeps_its_words_whatever_jev_weighs(shape, start, bound):
-    """The matcher fixed the guarantee status from "public"; the debtor reading the same word
-    loses however likely Jev rates it, and so when the status is the slot's only value and
-    Jev does not name it. A match read from other text reserves no words."""
     match = QualifierMatch(
         code_system="guaranteeStatus",
         code_dcid="PublicOrPubliclyGuaranteed",
@@ -1635,13 +1558,11 @@ _AMOUNT_MODALITIES = replace(
     slot_taxonomy={f"how:{_MODALITY}": ["CRSCooperationModalityB021"]},
 )
 _EVERY_MODALITY = {"mv|grantEquivalent": 0.58, f"all|how:{_MODALITY}|0": 0.9}
-# An imputed multilateral flow, its own dataset, and the amount of the donor house default.
 _IMPUTED = replace(
     _shape(0, population="FinancialFlow", measured="attributedAmount", qualifier="Nominal"),
     datasets=("provenance/ONEImputedMultilateralSectors",),
 )
 _DONOR_DEFAULT_AMOUNT = replace(_AMOUNT, datasets=("provenance/OECDDAC1",))
-# One flow amount from the CRS, and from the recipient and donor house defaults.
 _CRS_AMOUNT = replace(
     _shape(0, population="FinancialFlow", measured="amount", qualifier="Nominal"),
     datasets=("provenance/OECDCreditorReportingSystem",),
@@ -1786,18 +1707,9 @@ def test_the_pool_holds_a_convention_variant_the_election_sets_aside(
     pool: list[int],
     rules: list,
 ):
-    """ "education grants" with no start year: Jev elects grant equivalent 0.92 to 0.075, and
-    the amount shape, measuring the phrase within `near`, still reaches `amount_vs_ge`,
-    which keeps the amount. "Total" names no slot, so Jev's claim that it asks for every
-    modality is demoted before the holds check, and the amount shape still reaches the
-    policy. "Across all modalities" asks for the one the amount shape lacks, so the policy
-    keeps grant equivalent. A shape of another reading that the election sets aside stays
-    out, and so does another measure that has data where the lead has none, or that the
-    house default dataset of a donor question publishes beside an imputed lead, since data
-    at the places and the house default are no convention between measures. Between two
-    tables of one reading the house default chooses: "bilateral ODA to Kenya" elects the
-    CRS 0.92 to DAC2a's 0.075, and DAC2a, the recipient house default, joins the pool and
-    is elected. DAC1, the donor house default, stays out of a recipient question."""
+    """ "Total" names no slot, so Jev's claim that it asks for every modality is demoted before the
+    holds check.
+    """
     answers = _answers({"m|0": 0.86, "m|1": 0.81, **nouls}, elect={0: 0.92, 1: 0.075})
 
     output, conf = _assemble(
@@ -1832,8 +1744,6 @@ def test_the_part_asks_when_electq_puts_none_above_every_shape(none: float, asks
 def test_a_reading_of_another_base_is_no_alternate(
     form: str | None, elected: int, also: list[int] | None
 ):
-    """A phrase stating a form elects the shape dividing by its base and offers no other
-    base. A phrase stating none elects the plain measure and offers no ratio."""
     answers = _answers({"m|0": 0.9, "m|1": 0.9}, elect={0: 0.45, 1: 0.55})
 
     output, _conf = _assemble(_request(_PLAIN_AND_DIVIDED), answers, form=form)
@@ -1866,8 +1776,6 @@ def test_the_bind_result_carries_each_shape_s_scores():
 def test_the_bind_result_is_none_first_when_it_elects_under_none(
     measure: float, none: float, none_first: bool
 ):
-    """A shape measuring the phrase above `decline` is elected though ``electq`` puts
-    ``none`` above it, and the result says so; a part that asks elects nothing to doubt."""
     shapes = [_shape(0), _shape(1, population="Place")]
     answers = _answers(
         {"m|0": measure, "m|1": measure - 0.1},

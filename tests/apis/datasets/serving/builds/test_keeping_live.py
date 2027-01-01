@@ -1,7 +1,6 @@
-"""Keeping a v2 version (`keeping.keep`, `release`, `recover_keeps`), and Presentation's pin and
-the datasets pin door's pin of a v2 version, against a migrated Postgres clone. Buckets are
-directories (`DirectoryObjects`, `DirectoryCopies`), so a child killed mid-keep
-(`_keep_crash_child`) leaves the objects it copied."""
+"""Keeping a v2 version, and pinning one, against a migrated Postgres clone. Buckets are
+directories, so a child killed mid-keep leaves the objects it copied.
+"""
 
 from __future__ import annotations
 
@@ -105,7 +104,6 @@ def copies(working: DirectoryObjects, tmp_path: Path) -> DirectoryCopies:
 def _publish(
     store: LiveDatasetStore, working: DirectoryObjects, *, expires_at: datetime | None = None
 ) -> v2.Version:
-    """Write the version's two files to the working bucket and its dataset and version rows."""
     files: dict[v2.FileFormat, v2.RecordedFile] = {}
     for format_, data in _FILES.items():
         name = f"{_VERSION}/job_1.1/{format_}"
@@ -151,7 +149,6 @@ def _read_version(store: LiveDatasetStore, version_id: str) -> tuple[v2.Version,
 
 
 def _pinned_bytes(copies: DirectoryCopies, version: v2.Version) -> dict[str, bytes]:
-    """Each file of the version read where `file_location` resolves it."""
     roots = {Tier.pinned: copies.target.root, Tier.working: copies.source.root}
     found = {}
     for format_ in version.files:
@@ -222,7 +219,6 @@ def test_a_keep_of_a_gone_version_answers_version_expired_and_acknowledges_no_ho
     assert version.kept_at is None
     assert version.expires_at is not None
     assert holds == []
-    # Nothing is left for the `recover` task to retry.
     assert keeping.recover_keeps(store, copies, older_than=timedelta(0)) == (
         keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
     )
@@ -244,8 +240,7 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
                 replaced_by=_REPLACEMENT,
             )
         else:
-            # The version reads `middle`, which reads `root`. `root` is withdrawn, and both
-            # others inherit its withdrawal, as the takedown of `root` writes it.
+            # The version reads `middle`, which reads `root`, whose takedown the other two inherit.
             middle = "cv_" + "4" * 32
             tx.execute(
                 "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
@@ -273,8 +268,7 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
 
 
 class _HookedCopies:
-    """`DirectoryCopies` that runs `before` once, ahead of the first copy. The other copies wait for
-    it to end, and a `before` that raises fails every copy, so none lands beside the failure."""
+    """A `before` that raises fails every copy, so none lands beside the failure."""
 
     def __init__(self, copies: DirectoryCopies, before: Callable[[], None]) -> None:
         self._copies = copies
@@ -301,9 +295,9 @@ def _fail() -> None:
 
 @pytest.mark.parametrize("row", ["unexpired", "expired-before-recover", "unbuilt-marked"])
 def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies, row):
-    """`recover` finishes the keep, also when the row's `expires_at` passed after the keep
-    placed its `hold`, and also on an expired row no release built that carries a mark, as a
-    v1 pin's version stored over a kept, expired row is: every pending keep is `recover`'s."""
+    """Every pending keep is `recover`'s, also past the row's `expires_at` and on an expired, marked
+    row no release built, as a v1 pin's version stored over a kept, expired row is.
+    """
     _publish(store, working)
 
     with pytest.raises(keeping.KeepUnfinished):
@@ -412,7 +406,6 @@ def test_a_release_during_the_copy_leaves_the_version_kept_and_expiring(store, w
     _publish(store, working)
 
     def release() -> None:
-        # A first keep's hold is placed, so the release ends it before the mark.
         assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
 
     keeping.keep(store, _HookedCopies(copies, release), version_id=_VERSION, holder=_HOLDER)
@@ -441,8 +434,6 @@ def test_a_version_holding_a_pin_gets_no_expiry_when_its_last_component_leaves(
 
 
 def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2.RecordedFile]:
-    """Expire the version, then refresh it with files a second build wrote, as publication
-    does for a rebuild that returns the same `cv_`."""
     files: dict[v2.FileFormat, v2.RecordedFile] = {}
     for format_, data in _FILES.items():
         name = f"{_VERSION}/job_2.1/{format_}"
@@ -475,7 +466,6 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
 
 
 def _read_by_the_version(store: LiveDatasetStore, input_id: str) -> None:
-    """Add the version `input_id`, and make it the one input of the version under test."""
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
@@ -519,10 +509,9 @@ def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files
     "old_objects",
     [
         pytest.param("kept", id="the-copy-finishes"),
-        # The copy then finds its source gone, which ends no hold of the rebuilt row.
         pytest.param("deleted", id="the-old-source-is-gone"),
-        # A takedown of an input the first build read tombstones the first build's objects. The
-        # rebuilt version reads another input, and stands.
+        # A takedown of an input the first build read tombstones its objects. The rebuilt version
+        # reads another input, and stands.
         pytest.param("tombstoned", id="the-old-input-is-withdrawn"),
     ],
 )
@@ -561,7 +550,6 @@ def test_a_keep_copies_the_files_a_rebuild_gave_the_version_during_its_copy(
 
 
 def test_a_keep_copies_a_file_prepared_during_its_copy(store, working, copies):
-    """A publication queues the version's xlsx and the pass that keeps it together."""
     _publish(store, working)
     name = f"{_VERSION}/job_2.1/xlsx"
     prepared = v2.RecordedFile(name, len(b"sheet"), hashlib.sha256(b"sheet").hexdigest())
@@ -601,8 +589,6 @@ def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(store, working,
 
 
 class _RecordingStore:
-    """`store`, recording the locks each of its transactions takes."""
-
     def __init__(self, store: LiveDatasetStore) -> None:
         self._store = store
         self.records: list[TransactionRecord] = []
@@ -644,10 +630,9 @@ _INPUT = "cv_" + "4" * 32
 def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
     found_at: str | Exception, withdrawn: str, store, working, copies, monkeypatch
 ):
-    """The keep's copy finds the withdrawal, of the version or of an input, in its write
-    registration, or as a tombstone under the name of a copy or of its source, or as a deleted
-    source. It ends the version's unkept `hold` rows in a transaction that locks the version row
-    first, so no transaction of the keep locks a `hold` row out of order."""
+    """The keep ends the unkept `hold` rows in a transaction that locks the version row first, so no
+    transaction of the keep locks a `hold` row out of order.
+    """
     _publish(store, working)
     _read_by_the_version(store, _INPUT)
     copying = copies
@@ -726,8 +711,6 @@ def _keeping(store: LiveDatasetStore, copies: DirectoryCopies) -> KeepingDeps:
 
 
 def _frame_store(store: LiveDatasetStore, copies: DirectoryCopies) -> LiveFrameStore:
-    """A frame store whose v1 records hold no version and whose v1 artefact store and reference
-    writer fail any call, so a pin that reached the v1 copy fails."""
     no_v1 = NoV1Artifacts()
     return LiveFrameStore(
         snapshots=FakeSnapshotReader(),
@@ -802,11 +785,7 @@ def test_a_v1_pin_of_an_expired_v2_version_refuses_expired(store, working, copie
     assert _read(store)[1] == []
 
 
-# -- Stored v2 frames -------------------------
-
-
 def _built(store: LiveDatasetStore, working: DirectoryObjects) -> v2.Version:
-    """A v2 version a worker build published from the fake feed, its files in `working`."""
     deps = build_deps(store)
     dataset = register_definition(deps)
     jobs = LiveJobStore(store=store, backlog_max=20, deadline_seconds=3_600)
@@ -899,11 +878,7 @@ def test_a_load_of_an_expired_unkept_v2_version_refuses_expired(
     assert raised.value.reason == "expired"
 
 
-# -- `list-frame-references` over a v2 version ---------------------------------------------------
-
-
 def _disposition(store, working, copies, version) -> references.FrameReferenceDisposition:
-    """The pair's disposition, with each bucket's objects the directories under its name."""
     roots = {"working-bucket": working.root, "pinned-bucket": copies.target.root}
     return references.frame_disposition(
         store,
@@ -980,8 +955,6 @@ def test_a_card_on_an_expired_unkept_v2_version_is_expired(store, working, copie
     )
 
 
-# -- Pin budgets -------------------------
-
 _PIN_SECRET = "first-party-pin-key"
 
 
@@ -997,7 +970,6 @@ def _ledger(store: LiveDatasetStore, *, pin_budget: int = 10, pin: int = 10) -> 
 
 
 def _spent(store: LiveDatasetStore) -> dict[tuple[str, str], int]:
-    """Each `(key, kind)` the allowance ledger holds a count for, with the count."""
     with store.transaction() as tx:
         rows = tx.fetch_all("SELECT caller_key, kind, count FROM datasets.caller_allowance")
     return {(row["caller_key"], row["kind"]): row["count"] for row in rows}
@@ -1008,7 +980,6 @@ def _digest(version: v2.Version, format_: v2.FileFormat) -> str:
 
 
 def _keep_spend(store: LiveDatasetStore) -> Callable[[Transaction], v2.HoldCharge | None]:
-    """The pin door's `spend` for a granted caller, over a limit ledger on `store`."""
     return functools.partial(
         spend_keep_units, _ledger(store), caller=None, clock=lambda: datetime.now(UTC)
     )
@@ -1029,7 +1000,6 @@ def test_a_keep_retried_during_its_copy_pays_once(store, working, copies):
         store, _HookedCopies(copies, retry), version_id=_VERSION, holder=_HOLDER, spend=spend
     )
 
-    # The first call placed the hold and paid; the retry copied every file.
     assert (first.placed, first.copied) == (True, 0)
     assert paid == [1]
     assert _read(store)[0].kept_at is not None
@@ -1038,8 +1008,6 @@ def test_a_keep_retried_during_its_copy_pays_once(store, working, copies):
 def _caller_spend(
     store: LiveDatasetStore, key: str, *, pin: int = 10
 ) -> Callable[[Transaction], v2.HoldCharge | None]:
-    """The pin door's `spend` for the address caller `key`, over a limit ledger on `store`
-    that admits `pin` pins per caller."""
     return functools.partial(
         spend_keep_units,
         _ledger(store, pin=pin),
@@ -1055,10 +1023,9 @@ def _charge(key: str) -> dict[str, str]:
 def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowance(
     store, working, copies
 ):
-    """Two holders keep one unkept version at once, as two creates with one write token do,
-    the second's copy failing: each is charged once through its own caller's allowance, a third whose caller has no pin
-    left is refused and places no `hold` row, and a release after the version is kept gives
-    nothing back."""
+    """As two creates with one write token do. Each holder is charged once, a third with no pin left
+    places no `hold` row, and a release after the keep gives nothing back.
+    """
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
 
@@ -1100,8 +1067,6 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
 
 
 def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(store, working, copies):
-    """A second holder keeps, its copy fails, and it releases while the first holder's copy runs: the second
-    caller's units come back and the first caller's charge stands once the version is kept."""
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
 
@@ -1136,9 +1101,6 @@ def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(store, 
 def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_back(
     store, working, copies
 ):
-    """A slot's free keep, which pays nothing, holds the version unkept; a user then pays for
-    a keep and releases during its copy: the user's units come back and the free hold stays
-    uncharged."""
     _publish(store, working)
     slot = Holder(kind="share", id="FreeSlot:1")
     with pytest.raises(keeping.KeepUnfinished):
@@ -1160,7 +1122,6 @@ def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_bac
 
 
 def _slot_keep_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
-    """The slot pass's keep, which is given no `spend`, whose copy fails."""
     with pytest.raises(keeping.KeepUnfinished):
         keeping.keep(
             store,
@@ -1171,8 +1132,6 @@ def _slot_keep_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
 
 
 def _component_pin_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
-    """A component pin through a frame store with no allowances, as `reconcile-slot-holds`
-    builds one, whose copy fails."""
     frames = LiveFrameStore(
         snapshots=FakeSnapshotReader(),
         artifacts=NoV1Artifacts(),  # ty: ignore[invalid-argument-type]
@@ -1197,8 +1156,6 @@ def _component_pin_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> No
 def test_a_free_keep_during_a_paid_copy_takes_no_charge(
     store, working, copies, monkeypatch, free_keep
 ):
-    """A keep that pays nothing, placed while a paid copy runs, records no charge, and when
-    the payer releases before the copy finishes the payer's units come back."""
     _publish(store, working)
 
     def free_keep_and_release() -> None:
@@ -1245,8 +1202,6 @@ def test_a_keep_s_units_roll_back_with_its_hold_and_a_retry_spends_once(store, w
 
 
 def _charges(store: LiveDatasetStore) -> list[tuple[str | None, dict[str, str] | None]]:
-    """Each `hold` row of the version, oldest first: when it was released, as text, and its
-    charge."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT released_at IS NULL AS live, charge FROM datasets.hold "
@@ -1260,7 +1215,6 @@ _CHARGE = {"pin_budget": "all"}
 
 
 def _unfinished_keep(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
-    """A paid keep whose copy failed transiently: the hold and its charge stay."""
     with pytest.raises(keeping.KeepUnfinished):
         keeping.keep(
             store,
@@ -1299,9 +1253,7 @@ def test_an_unfinished_keep_s_charge_comes_back_once_whatever_ends_its_hold(
 
     end(store, copies)
 
-    # The hold ended with its charge given back, in the transaction that ended it.
     assert (_charges(store), _spent(store)) == ([("ended", None)], {})
-    # Nothing ends it again, so nothing comes back twice.
     assert keeping.recover_keeps(store, copies, older_than=timedelta(0)).expired == 0
     assert not keeping.release(store, version_id=_VERSION, holder=_HOLDER)
     assert _spent(store) == {}
@@ -1335,8 +1287,6 @@ def test_a_finished_keep_s_charge_stands_through_the_release_of_its_hold(store, 
 
 
 def _two_paid_keeps_unfinished(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
-    """Two holders' paid keeps, each with a failed copy: two live rows on the unkept version,
-    each charged."""
     _unfinished_keep(store, copies)
     with pytest.raises(keeping.KeepUnfinished):
         keeping.keep(
@@ -1351,7 +1301,6 @@ def _two_paid_keeps_unfinished(store: LiveDatasetStore, copies: DirectoryCopies)
 
 
 def _takedown_ends_unkept_holds(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
-    """Takedown's statements for an unkept version."""
     with store.transaction() as tx:
         v2.lock_version(tx, _VERSION)
         v2.insert_withdrawal(
@@ -1372,8 +1321,9 @@ def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, c
 
 
 def test_migration_holds_and_a_later_payer_keep_the_same_version_for_free(store, working, copies):
-    """Migrated pins and cited frames use keep without a spend callback. A paying
-    holder arriving after that first copy must never be charged either."""
+    """Migrated pins and cited frames keep without a spend callback, and a paying holder after that
+    first copy must never be charged.
+    """
     _publish(store, working)
     pin = Holder(kind="pin", id="migrated")
     cited = Holder(kind="component", id="cmp_cited")
@@ -1392,7 +1342,6 @@ def test_migration_holds_and_a_later_payer_keep_the_same_version_for_free(store,
 
 
 def _copy_of(store: LiveDatasetStore, version_id: str, *, expires: str = "NULL") -> str:
-    """A second version of the dataset, kept as `_VERSION` is."""
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
@@ -1466,7 +1415,6 @@ def test_settling_refunds_each_row_it_ends_on_a_version_not_yet_kept(store, work
 
 @pytest.mark.parametrize("state", ["unkept", "expired", "gone", "withdrawn"])
 def test_settling_places_no_row_on_a_version_that_cannot_be_kept(store, working, copies, state):
-    """Each is `refused` but a withdrawn one, which no holder can need."""
     _publish(store, working)
     needed = _VERSION
     if state != "unkept":
@@ -1505,8 +1453,6 @@ def test_settling_leaves_a_row_placed_after_the_rows_were_read(store, working, c
 def test_two_settles_of_one_version_wait_for_each_other_and_leave_it_kept(
     store, working, copies, first_ends
 ):
-    """One ends the version's last row while another places one. Whichever is first, the version
-    has a live row and no expiry after both."""
     _publish(store, working)
     keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
     needs = [{_HOLDER: ()}, {_OTHER: [_VERSION]}]

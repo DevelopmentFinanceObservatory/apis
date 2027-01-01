@@ -1,5 +1,3 @@
-"""Takedown reaches components and parent pages when a writer is in flight."""
-
 from __future__ import annotations
 
 import hashlib
@@ -103,7 +101,6 @@ _SECOND_INPUT = "cv_" + "4" * 32
 _HEAD = "cv_" + "5" * 32
 
 
-# The commit of the image that runs a takedown and serves.
 _COMMIT = "a" * 40
 
 
@@ -113,7 +110,6 @@ def no_shared_rows(monkeypatch) -> None:
 
 
 def _over_the_stores(monkeypatch, store, copies, presentation):
-    """Point the takedown commands at the databases and buckets of the test."""
     buckets = {Tier.working: copies.source, Tier.pinned: copies.target}
     settings = SimpleNamespace(artifact_bucket_working="working", artifact_bucket_pinned="pinned")
     artifacts = SimpleNamespace(
@@ -130,7 +126,6 @@ def _over_the_stores(monkeypatch, store, copies, presentation):
     }.items():
         for module in (upkeep, takedown_command, takedown_reports):
             monkeypatch.setattr(module, name, value, raising=False)
-    # The files of these stores hold no frame, so a row is taken as one of its version.
     monkeypatch.setattr(takedown_command, "rows_checked", lambda *_, **__: {})
 
 
@@ -199,8 +194,6 @@ def test_operator_can_take_down_a_share_after_a_v2_edit(presentation, store, cop
             )
         }
     assert codes[page] == old_id
-    # A code minted for a page names no v1 share, so the command refuses it. The code of a page made
-    # from a share is that share's id, which the command takes down.
     assert references.take_down_share(codes[native]) == 1
     assert legacy.read_share(share_id=old_id).id == old_id
     for _ in range(2):
@@ -652,7 +645,6 @@ def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
     monkeypatch.setenv("CLOUDFLARE_PURGE_API_TOKEN", "local-test-token")
     _over_the_stores(monkeypatch, store, copies, presentation)
     monkeypatch.setattr(takedown_command, "purge_dataset_files", purge)
-    # The version map names `legacy`, and no record does, so there is nothing of it to close.
     for dry_run in (True, False, False):
         result = takedown_command.takedown_command(
             version=_INPUT,
@@ -717,12 +709,10 @@ def test_operator_withdraw_finishes_once_and_uses_its_own_audit_tags(
 def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     presentation, store, copies, monkeypatch, capsys, components, exit_code
 ):
-    """A card draws on the version. With component takedown off, the run counts it, leaves it
-    drawn and exits `TAKEDOWN_AFTERMATH_NOT_RUN`, and so it does when the count cannot be read.
-    A job with no Presentation database user cannot read the shares either, and exits 1. Its last
-    line then has the command to repeat, which `recover` names too until the card is withdrawn.
-    With component takedown on and the edge purge off, as a deployment with no edge cache sets
-    it, the run withdraws the card and exits 0."""
+    """With component takedown off a drawn card makes the run exit `TAKEDOWN_AFTERMATH_NOT_RUN`,
+    also when the count cannot be read. With it on and the edge purge off, as with no edge cache,
+    it exits 0.
+    """
     import json
 
     _write(presentation, store, copies, _SOURCE)
@@ -777,7 +767,6 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     else:
         assert "datasets_takedown_unfinished" not in {line["event"] for line in lines}
     if components in ("off", "off-count-unread"):
-        # The card draws on `_DERIVED`, whose withdrawal came with the one of `_INPUT`.
         # The rows stay in force, so the command that `recover` names has none.
         command = command.replace(" --rows=variable=Aid", "")
         assert unfinished == [upkeep.UnfinishedTakedown(_INPUT, 1, False, command + "COMMIT")]
@@ -831,7 +820,6 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
 
 
 def _serve(presentation, version, minute):
-    """Record that slot 1 of the live share `liveOneA` served `version`."""
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
@@ -847,12 +835,9 @@ def _serve(presentation, version, minute):
 def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     presentation, store, copies, tmp_path, monkeypatch, capsys, mapped
 ):
-    """The slot served `_DERIVED` once and shows `_OTHER` now. It is mapped before or after the
-    takedown runs with components off, or mapped on `_DERIVED` and edited since. The repeat with
-    components on leaves it up, and a slot that still shows `_DERIVED` goes. The revision that
-    drew `_DERIVED` gives no rows. A slot mapped `before` or `edited` has `_DERIVED` among its
-    versions, so `STILL_DRAWS` alone keeps it up. One mapped `after` has no withdrawn version in
-    its history (`slot_history`)."""
+    """A slot mapped before or edited since has `_DERIVED` among its versions, so `STILL_DRAWS`
+    alone keeps it up; one mapped after has no withdrawn version in its history.
+    """
 
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     map_fixtures._card_revision(presentation, 1, _OTHER)
@@ -871,8 +856,7 @@ def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     status, lines = run()
     stale = mapped == "before"
     [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
-    # A page saved with a slot on `_DERIVED` still draws on it, and no takedown withdraws a page.
-    # With components off the copies at the edge are left too, so each run exits 4.
+    # With components off the edge copies are left too, so each run exits 4.
     left = {"before": (4, 2), "after": (4, 0), "edited": (4, 1)}
     assert (status, line["drawn_components"]) == left[mapped]
     assert map_fixtures._map(presentation, store, copies).deferred == 0
@@ -911,8 +895,6 @@ def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
 def test_a_live_slot_that_moves_while_the_takedown_runs_stays_up(
     presentation, store, copies, monkeypatch, capsys
 ):
-    """The slot shows `_DERIVED` when the run lists what draws on it, and `_OTHER` by the time the
-    run locks its component."""
     from dfo_apis.presentation.components import withdraw
 
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
@@ -950,7 +932,6 @@ _COMPONENTS_LEFT = "components and pages that draw on these versions are not wit
 
 
 def _claimed(line, member, sentence):
-    """The count of the one sentence of `line[member]` that is a count and `sentence`, or 0."""
     found = [each.split(" ", 1)[0] for each in line[member] if each.split(" ", 1)[1] == sentence]
     assert len(found) <= 1, line[member]
     return int(found[0]) if found else 0
@@ -960,8 +941,6 @@ def _claimed(line, member, sentence):
 def test_the_last_line_claims_what_the_stores_and_routes_hold(
     presentation, store, copies, monkeypatch, capsys
 ):
-    """Each count on the last line of a takedown is compared with what the routes serve and the
-    databases hold, first with components off, then on, then with nothing left."""
     import shlex
 
     from dfo_apis.maintenance import cli
@@ -982,7 +961,6 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
         _hold_v1_version(tx, *analysis, roots=[(_DATASET, _INPUT)])
 
     def components():
-        """The components that draw on the versions, by whether they are withdrawn."""
         with presentation.transaction() as tx:
             rows = tx.fetch_all(
                 "SELECT DISTINCT c.id, c.withdrawn_at IS NOT NULL AS gone "
@@ -1037,7 +1015,6 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
             cards = {card for line in named for card in line["component_ids"]}
             assert _claimed(last, "not_done", _OLD_CARDS_LEFT) == len(cards)
             assert cards == {old}
-            # No sentence speaks for the API as a whole.
             assert not any("API" in each for each in (*last["done"], *last["not_done"]))
             return last
 
@@ -1061,7 +1038,6 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
             client.read(shares["untraced"])
         status, lines = run(accept_unnamed=1)
         last = lines[-1]
-        # The accepted share is still public, as the line says, and the old card is left.
         assert status == 4
         assert (
             _claimed(
@@ -1074,7 +1050,6 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
         assert rows_of(shares["unnamed"], "unnamed")
         assert len(last["not_done"]) == 1
 
-        # The step named withdraws the old card, which closes its read and leaves nothing undone.
         [step] = last["next"]
         monkeypatch.setattr(
             cli,
@@ -1091,7 +1066,6 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
 
 
 def _publish_head(store, copies):
-    """Store `_HEAD`, a version with no inputs, as the newest version of `_DATASET`."""
     name = f"{_HEAD}/job_1.1/csv"
     data = (_HEAD + "\n").encode()
     with copies.source.create(
@@ -1135,8 +1109,6 @@ def _slot_pass_deps(monkeypatch, presentation, store, copies, frames):
 def test_a_takedown_judges_a_live_component_by_the_version_it_shows(
     presentation, store, copies, tmp_path
 ):
-    """One live component has moved off `_DERIVED`. One still shows it and has a newer version to
-    move to. A fixed one draws on it for good."""
     _publish_head(store, copies)
 
     def made(key, version=None):
@@ -1182,7 +1154,6 @@ def test_a_takedown_judges_a_live_component_by_the_version_it_shows(
         row = writer_fixtures._component(presentation, component.component_id)
         assert (row["withdrawn_at"] is not None) is (component is fixed)
     client = _component_client(store, presentation, tmp_path)
-    # The fixture stores no frame of `_OTHER`, so the read gets past the withdrawal and stops there.
     shown = client.get(f"/v2/components/{moved.component_id}")
     assert (shown.status_code, shown.json()["detail"]) == (503, "The version's frame is not ready.")
     earlier = client.get(f"/v2/components/{waiting.component_id}")
@@ -1197,14 +1168,7 @@ _FIGURE = "Aid rose to 812"
 def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     presentation, store, copies, tmp_path, monkeypatch, capsys, draws
 ):
-    """The slot pass has moved the share to `_HEAD` and the component pass has not run when
-    `_DERIVED` is taken down. The takedown queues that pass and leaves the slot up, closed at its
-    own address and absent from the public list. The repeat finds it moved, or withdraws it when
-    the pass could not draw `_HEAD`.
-
-    A pass job that failed did not try the slot, so the repeat queues it again. The share and its
-    card have a title stating a figure, which the share's page and the slot's two addresses give
-    until the takedown."""
+    """A pass job that failed did not try the slot, so the repeat queues it again."""
 
     share_id = "liveOneA"
     monkeypatch.setitem(
@@ -1330,10 +1294,6 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
 def test_a_second_takedown_names_the_slot_that_waited_for_the_version_it_withdraws(
     presentation, store, copies, tmp_path, monkeypatch, capsys
 ):
-    """`_INPUT` is taken down and its slot has a job to move to `_HEAD`, which is then taken down
-    too. The slot answers 410 throughout, both the dry run and the run name it, and `recover`
-    names the first takedown."""
-
     share_id = "liveOneA"
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     map_fixtures._card_revision(presentation, 1, _DERIVED)
@@ -1459,8 +1419,6 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
 
 
 class _CountedStore:
-    """`store`, counting its transactions, or failing each one while `down`."""
-
     def __init__(self, store):
         self.store, self.opened, self.down = store, 0, False
 
@@ -1472,11 +1430,9 @@ class _CountedStore:
 
 
 def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copies, presentation):
-    """The versions come from the recipe, from the record's inputs, or from both, at any depth.
-    An analysis with neither is refused, for another cause than a withdrawal. A recorded sum among
-    them is judged by the version it sums, so revoking the sum alone withdraws nothing, also when
-    the recipe names it by the id its dataset was posted under. That id can be bound to two
-    datasets that hold one sum with different bases, and revoking either base withdraws it."""
+    """A recipe can name a summed version by the id its dataset was posted under, and that id can be
+    bound to two datasets holding one sum with different bases.
+    """
     posted, second = "spec_" + "9" * 32, "spec_" + "8" * 32
     old = (_OLD_DATASET, _OLD_VERSION)
     summed = (_OLD_DATASET, "cv_" + "9" * 32)
@@ -1601,7 +1557,6 @@ _SECOND_CARD = "cmp_second"
 
 
 def _two_card_share(presentation, old_id, *, mode, owner, revision=1):
-    """Record a share revision with `_CARD` on `_DERIVED` and `_SECOND_CARD` on `_OTHER`."""
     map_fixtures._share(
         presentation, old_id, mode=mode, owner=owner, kind="canvas", revision=revision
     )
@@ -1614,7 +1569,6 @@ def _two_card_share(presentation, old_id, *, mode, owner, revision=1):
 
 
 def _expire(store, version):
-    """Expire a version no one holds any more."""
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.hold SET released_at = now() "
@@ -1646,7 +1600,6 @@ def _share_operations(presentation, store, frames, *, cards=None):
 
 
 def _stored_card(presentation, store, frames, monkeypatch, version):
-    """Store a bar chart on `version` and make it the card that `_share` shows."""
     card = exports._create(
         member="bar_chart",
         frame_store=frames,
@@ -1666,7 +1619,6 @@ def _set_payload(presentation, share_id, payload):
         )
 
 
-# A card in the first slot, and what a person called it and another card.
 _HELD = {
     "widgets": [{"id": "held", "kind": "chart", "turn": 1, "slot": 0}],
     "titles": {"held": "55.3 million", "typed": "Mine"},
@@ -1703,7 +1655,6 @@ def _withdraw_lines(capsys, component, *, erase_text=False):
 def test_a_card_in_a_share_shows_again_once_its_version_is_issued_again(
     presentation, store, copies, monkeypatch, capsys
 ):
-    """A stored card has no withdrawal of its own, and a chart that the takedown withdrew does."""
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     frames = FakeFrameStore()
     _stored_card(presentation, store, frames, monkeypatch, _INPUT)
@@ -1747,9 +1698,9 @@ def test_a_card_in_a_share_shows_again_once_its_version_is_issued_again(
 def test_an_operator_takes_over_a_withdrawal_and_stored_shares_withhold_the_card(
     presentation, store, copies, monkeypatch, capsys, cause
 ):
-    """An owner's withdrawal, or a takedown's, leaves a stored share as it was. The operator's
-    replaces it once and keeps the first cause, through a function that is the one way the
-    runtime role can change a cause."""
+    """An operator's withdrawal replaces an earlier one once and keeps the first cause, through the
+    one function by which the runtime role can change a cause.
+    """
     _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     drawn = _write(
         presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
@@ -1793,7 +1744,6 @@ def test_an_operator_takes_over_a_withdrawal_and_stored_shares_withhold_the_card
 def test_a_slot_card_refuses_only_a_frame_that_was_taken_down(
     presentation, store, copies, monkeypatch, gone
 ):
-    """The card has no v2 component, as on a deployment with the component features off."""
     frames = FakeFrameStore()
     _stored_card(presentation, store, frames, monkeypatch, _OTHER)
     map_fixtures._share(presentation, "oldOneAb", version=_OTHER)
@@ -1861,12 +1811,10 @@ def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
         assert mapping.reconcile_owners(presentation, {old_id: "account"}) == {"named": 1}
 
     if gone == "withdrawn" and mode == "live" and change != "owner":
-        # A stored page would show the card closed for good, so each run lists the share again.
         for _ in range(2):
             outcomes = map_fixtures._map(presentation, store, copies).outcomes
             waiting = [(each.old_id, each.code) for each in outcomes if each.result == "deferred"]
             assert waiting == [(old_id, "version_withdrawn")]
-        # The old link stays on v1, and a page stored before gains nothing.
         assert mapping.mapped_component_id(presentation, old_id) is None
         if page is not None:
             assert writer_fixtures._component(presentation, page)["current_revision"] == 1
@@ -1887,7 +1835,7 @@ def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
         assert shown.status_code == 200, shown.text
         first, available = shown.json()["items"]
         if gone == "input-expired":
-            # The saved frame is readable, so the page shows it and holds it.
+            # The saved frame is readable, so the page shows it and places a `hold` on it.
             assert first["drawn_on"]["version"] == _DERIVED
             first = first["id"]
         assert isinstance(first, str)
@@ -1943,7 +1891,6 @@ def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
         assert edited.status_code == 200, edited.text
         assert _holders(store, _DERIVED) == {holder}
 
-        # A new component, and a citation, still need every input.
         new = client.post("/v2/components", json={**body, "title": "New"}, headers=headers)
         cited = client.post("/v2/components", json={**body, "kind": "citation"}, headers=headers)
         assert {(reply.status_code, reply.json()["code"]) for reply in (new, cited)} == {
@@ -2024,7 +1971,6 @@ _OLD_VERSION = "cv_" + "e" * 32
 
 
 def _chat_card(card_id, frame=None, **members):
-    """A card as the website stores one with no slot: its values beside the frame it drew."""
     named = {"frame": {"spec_id": frame[0], "content_version": frame[1]}} if frame else {}
     data = {"rows": [{"year": 2020, "value": f"stored rows of {card_id}"}]}
     return {"id": card_id, "kind": "chart", "turn": 1, "data": data, **named, **members}
@@ -2037,8 +1983,6 @@ _TYPED = {"id": "typed", "kind": "text", "title": "Mine", "body": "What I make o
 
 
 def _conversation(*widgets, made="cmp_unstored", **members):
-    """The payload of a "Chat + Canvas" share, in the members the website stores. Each text the
-    assistant wrote says so."""
     return {
         "title": "How did it change?",
         "messages": [
@@ -2078,9 +2022,9 @@ def _conversation(*widgets, made="cmp_unstored", **members):
 def test_a_page_loses_the_words_about_a_card_its_slot_was_given_before(
     presentation, store, copies, monkeypatch, capsys, by
 ):
-    """Two slots were given `_CARD` on `_DERIVED` at first: a change put another card in one and
-    emptied the other. A third was given the other card, on clean data, and served `_DERIVED`
-    later, so its title goes and the words about the card as shared stay."""
+    """Two slots were given `_CARD` on `_DERIVED` at first. A third served `_DERIVED` only later, so
+    its title goes and the words about the card as shared stay.
+    """
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     replaced, emptied, later = "liveOneA", "oldOneAb", "liveTwoA"
     map_fixtures._card_revision(presentation, 1, _DERIVED)
@@ -2131,12 +2075,10 @@ def test_a_page_loses_the_words_about_a_card_its_slot_was_given_before(
 def test_an_operator_who_withdraws_one_slot_leaves_the_same_card_elsewhere(
     presentation, store, copies, monkeypatch, capsys
 ):
-    """The share shows one card in two slots and keeps a stored copy of it."""
     _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     frames = FakeFrameStore()
     card = _stored_card(presentation, store, frames, monkeypatch, _OTHER)
     share_id = "liveOneA"
-    # The mapping gives slots a component only in a `card` or `canvas` share.
     map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="canvas")
     with presentation.transaction() as tx:
         tx.execute(
@@ -2170,7 +2112,6 @@ def test_an_operator_who_withdraws_one_slot_leaves_the_same_card_elsewhere(
 
 
 def _title_card(presentation, title):
-    """Give every revision of the card `_share` shows the title `title`."""
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.component_revision SET stored_intent = stored_intent || %s "
@@ -2180,7 +2121,6 @@ def _title_card(presentation, title):
 
 
 def _edit_selection(presentation, component_id, version):
-    """Store the revision that an edit of the selection makes, now drawn on `version`."""
     with presentation.transaction() as tx:
         current = component_revision(tx, component_id)
         state = merged_state(current, {"select": {"limit": 1}})
@@ -2218,8 +2158,6 @@ def _writes_of(presentation, component):
 def test_taking_a_share_down_erases_its_text(
     presentation, store, copies, monkeypatch, capsys, owner
 ):
-    """The share's own text goes with it, and so do the copies in /v2 when nobody owns them. A
-    share taken down before the store erased anything waits for the command."""
     from dfo_apis.maintenance import references
     from dfo_apis.presentation.store import provider
 
@@ -2255,7 +2193,6 @@ def test_taking_a_share_down_erases_its_text(
         owner is not None
     ] * 2
     assert _FIGURE in _text_of(presentation, card)
-    # A page made from a share without its text maps as any other.
     assert map_fixtures._map(presentation, store, copies).deferred == 0
 
     for apply, found in ((False, 1), (True, 1), (True, 0)):
@@ -2332,8 +2269,6 @@ def test_an_operator_erases_the_text_of_a_chart_with_its_withdrawal(
 def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     presentation, store, copies, tmp_path, monkeypatch, capsys, edited
 ):
-    """The slot has a component of its own, which stays open in the store. No address gives its
-    rows or its title, whether or not its owner has changed the selection since."""
     share_id = "liveOneA"
     _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     map_fixtures._card_revision(presentation, 1, _OTHER)
@@ -2397,7 +2332,6 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
 
 
 def _count_transactions(monkeypatch, store):
-    """Every transaction opened on a store of this type from now on, as a list that grows."""
     opened = []
     transaction = type(store).transaction
 
@@ -2421,7 +2355,6 @@ def _listed_titles(client):
 def test_the_public_list_reads_as_often_for_many_pages_as_for_one(
     presentation, store, copies, tmp_path, monkeypatch, kind, title
 ):
-    """The title of a `canvas` share can be its card's or the editor's own."""
     map_fixtures._card_revision(presentation, 1, _DERIVED)
     _title_card(presentation, _FIGURE)
     with monkeypatch.context() as patch:
@@ -2455,8 +2388,7 @@ def test_the_public_list_reads_as_often_for_many_pages_as_for_one(
 def test_the_public_list_asks_for_a_bounded_amount_of_payload_at_a_time(
     presentation, store, copies, tmp_path, monkeypatch
 ):
-    """Each statement asks for payloads of at most the bound together, or for one larger one, and
-    every payload is still read: the last share names a withdrawn version."""
+    """Each statement asks for at most the payload bound, or one larger payload."""
     bound = 1000
     monkeypatch.setattr(mapped_titles, "_PAYLOAD_BYTES", bound, raising=False)
     map_fixtures._card_revision(presentation, 1, _OTHER)
@@ -2511,9 +2443,6 @@ def test_the_public_list_asks_for_a_bounded_amount_of_payload_at_a_time(
 def test_a_list_leaves_out_the_titles_that_the_shares_routes_leave_out(
     presentation, store, copies, tmp_path, monkeypatch, capsys, by
 ):
-    """The shares show a clean card and a withdrawn one, each alone or in a `canvas` share with its
-    title, and one share names the withdrawn version outside its cards. Each page is judged beside
-    the others as it is alone, and as its share is."""
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     map_fixtures._card_revision(presentation, 1, _DERIVED)
     _title_card(presentation, _FIGURE)
@@ -2568,8 +2497,6 @@ def test_a_list_leaves_out_the_titles_that_the_shares_routes_leave_out(
 def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
     presentation, store, copies
 ):
-    """The edit drops the card from the slot's state and leaves the card's title. The slot draws
-    clean data when the version the card was written on is taken down."""
     map_fixtures._card_revision(presentation, 1, _DERIVED)
     _title_card(presentation, _FIGURE)
     map_fixtures._share(presentation, "liveOneA", version=_DERIVED, mode="live")
@@ -2592,7 +2519,6 @@ def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
 def test_a_copy_of_a_card_takes_no_title_that_its_reads_leave_out(
     presentation, store, copies, tmp_path, monkeypatch
 ):
-    """A copy is made in v2, so nothing takes its title away later."""
     from dfo_apis.v2 import component_edits, component_writes
 
     map_fixtures._card_revision(presentation, 1, _DERIVED)
@@ -2603,7 +2529,6 @@ def test_a_copy_of_a_card_takes_no_title_that_its_reads_leave_out(
     assert card is not None
     _edit_selection(presentation, card, _OTHER)
     with presentation.transaction() as tx:
-        # A share edited in v2 leaves its cards to any page.
         tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")
     _takedown(store, copies, presentation)
     owner = install_signer(tmp_path, monkeypatch)(sub="account")
@@ -2653,7 +2578,6 @@ def test_a_card_loses_its_title_to_a_takedown_during_the_payload_reads(
 
 
 def test_a_payload_read_ends_at_the_deadline_and_gives_its_connection_back(presentation):
-    """Another transaction holds the table, so the first statement waits until its timeout."""
     share = {"id": "liveOneA", "kind": "card", "title": _FIGURE}
     free = threading.Event()
     held = threading.Event()
@@ -2672,7 +2596,6 @@ def test_a_payload_read_ends_at_the_deadline_and_gives_its_connection_back(prese
         with request_deadline(started + 0.5), pytest.raises(DeadlinePassed):
             mapped_titles._readings(presentation, [share])
         assert time.monotonic() - started < 5
-        # The cancelled statement left the connection usable and its timeout behind.
         with presentation.transaction(deadline=time.monotonic() + 5) as tx:
             assert tx.fetch_one("SHOW statement_timeout")["statement_timeout"] == "0"
     finally:
@@ -2685,8 +2608,6 @@ def test_a_payload_read_ends_at_the_deadline_and_gives_its_connection_back(prese
 def test_a_share_given_more_cards_loses_a_title_copied_from_a_withdrawn_one(
     presentation, store, copies, tmp_path, monkeypatch, capsys, by, title
 ):
-    """A live share of one card on `_DERIVED` was given a second one on `_OTHER`, which makes it a
-    `canvas` share and leaves its title. A title of the editor's own stays."""
     share_id = "liveOneA"
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     map_fixtures._card_revision(presentation, 1, _DERIVED)
@@ -2733,8 +2654,6 @@ def test_a_share_given_more_cards_loses_a_title_copied_from_a_withdrawn_one(
 
 
 def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
-    """Run `admin takedown` of `_INPUT` over the test's stores, giving its exit status and lines."""
-
     monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "true")
     monkeypatch.setenv("DFO_EDGE_PURGE_DATASET_FILES", "false")
     monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
@@ -2761,8 +2680,6 @@ def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
 
 
 def _hold_v1_version(tx, dataset, version, *, base=None, roots=None, inputs=None):
-    """Record a v1 version, one that groups `base`, or an analysis frame: `roots` go in its recipe
-    and `inputs` are the versions its record lists."""
     tx.execute(
         "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
         "schema_version, immutable_body, recorded_at, base_content_version) "
@@ -2779,7 +2696,6 @@ def _hold_v1_version(tx, dataset, version, *, base=None, roots=None, inputs=None
 
 
 def _withheld_words(page):
-    """Assert `page` has none of the assistant's words and all of the person's."""
     assert "assistant:" not in json.dumps(page)
     asked, reply, answered, *clicked = page["messages"]
     assert [message["turn"] for message in clicked] == [3, 4]
@@ -2792,7 +2708,6 @@ def _withheld_words(page):
 
 
 def _reported(lines, event):
-    """The share counts of the `event` line and the share ids named, by where they show it."""
     [line] = [line for line in lines if line.get("event") == event]
     named = {}
     for each in lines:
@@ -2809,8 +2724,6 @@ def _reported(lines, event):
 def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_versions(
     presentation, store, copies, monkeypatch, capsys
 ):
-    """Each share is stored before the takedown, all but two with their rows in their payload and
-    no slot. The run takes down `_INPUT`, from which `_DERIVED` is derived."""
     from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 
     posted = "spec_" + "d" * 32
@@ -2854,10 +2767,9 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         _chat_card("grouped", grouped),
         _chat_card("posted-grouped", (posted, grouped[1])),
         _chat_card("ref-v1", ref=ref_v1),
-        # A v1 version in a link has no dataset beside it, so the component revision decides.
+        # A version 1 version in a link has no dataset beside it, so the component revision decides.
         _chat_card("ref-linked", ref=ref_v1, info={"url": f"https://x.test/{_OLD_VERSION}"}),
         _chat_card("ref-v2", ref=ref_v2),
-        # A card that shows a 0 names its version as any other does.
         {**zero, "ref": ref_v1},
         _chat_card("computed", computed),
     ]
@@ -2866,7 +2778,6 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         # An old version id names a version only beside its dataset.
         _chat_card("same-id", ("spec_" + "c" * 32, _OLD_VERSION)),
         _chat_card("elsewhere", elsewhere),
-        # One with no value shows nothing.
         {"id": "empty", "kind": "table", "turn": 1, "rows": [], "value": None},
         {"id": "note", "kind": "text", "turn": 1, "title": "Note", "body": "assistant: 55.3"},
     ]
@@ -2882,7 +2793,6 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         ),
         "untraced": _conversation(_chat_card("untraced", untraced)),
         "no-recipe": _conversation(_chat_card("no-recipe", lost_step)),
-        # The card shown drew on a clean version, and one the page once showed on a withdrawn one.
         "replaced": _conversation({**clean[0], "replaced": [drawn.component_id]}),
         "remade": _conversation(clean[0], made=map_fixtures._CARD),
     }
@@ -2905,16 +2815,13 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
             return client.read(share_id)
 
         ids = {name: create(payload) for name, payload in payloads.items()}
-        # The card of each is in a slot, and one of the two has words about it.
         slotted, talked = "oldOneAb", "oldTwoAb"
         map_fixtures._share(presentation, slotted, version=_DERIVED)
         map_fixtures._share(presentation, talked, version=_DERIVED, kind="conversation")
         payloads["talked"] = _conversation({"id": "held", "kind": "chart", "turn": 1, "slot": 0})
         ids["talked"] = talked
         _set_payload(presentation, talked, payloads["talked"])
-        # A live slot named while it showed a withdrawn version, which shows a clean one now.
         moved, steady = "liveOneA", "liveTwoA"
-        # Its slot shows an analysis computed from a withdrawn version.
         analysed = "oldTwoAc"
         map_fixtures._share(
             presentation, analysed, dataset=computed[0], version=computed[1], kind="canvas"
@@ -2944,7 +2851,6 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         for name, payload in payloads.items():
             assert read(ids[name]).json()["payload"] == payload
 
-        # Only the exact counts settle the shares no run can clear, and the old card is left then.
         for accepted, not_done in (
             ({}, 2),
             ({"accept_unnamed": 3}, 2),
@@ -2964,7 +2870,6 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
                 ids["no-recipe"]: ["@".join(lost_step)],
             }
 
-        # A create refuses what a read withholds, by the same rule, and names the cards.
         lost = [widget["id"] for widget in withdrawn]
         kept = [widget["id"] for widget in clean]
         elsewhere = [("/payload", None)]
@@ -2982,7 +2887,6 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
             assert (problem.status, problem.code) == (404, "frame_unavailable")
             named = [(issue.pointer, issue.member) for issue in problem.issues]
             assert named == issues, name
-        # An expired version is not a withdrawn one.
         with store.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' "
@@ -3019,7 +2923,6 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
 def test_an_expired_version_that_a_share_still_shows_is_compared(
     presentation, store, copies, monkeypatch, capsys
 ):
-    """The share has its values, so they are public after the version's files are gone."""
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     with _share_operations(presentation, store, FakeFrameStore()) as client:
         payload = _conversation(_chat_card("late", (_DATASET, _OTHER)))
@@ -3039,7 +2942,6 @@ def test_an_expired_version_that_a_share_still_shows_is_compared(
 def test_recover_names_the_v1_version_whose_takedown_left_a_component(
     presentation, store, copies, monkeypatch
 ):
-    """The v1 root has no withdrawal, and the version it closed has its reason."""
     from dfo_apis.maintenance import upkeep
 
     _write(presentation, store, copies, _SOURCE)
@@ -3109,7 +3011,6 @@ def _create_share(client, payload, kind="conversation"):
 
 
 def _record_rows(store, rows):
-    """Record the rows digest of each version, given as the character it repeats."""
     with store.transaction() as tx:
         for version, digit in rows.items():
             tx.execute(

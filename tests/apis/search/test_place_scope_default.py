@@ -1,9 +1,3 @@
-"""Test the default country scope for standard queries without a named place.
-
-`resolve_variable` runs with a fixed shape election so these cases cover scope
-selection and data checks, not shape ranking.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -113,17 +107,12 @@ _DETECT: dict = {DETECT_QUERY: {"svs": [SV]}}
 
 
 class FixedBindLLM:
-    """Elects the sole candidate shape with no constraint bindings, unconditionally."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=None), None
 
 
 class OpenSlotsBindLLM:
-    """Elects the sole candidate shape and drafts each slot of `properties` unbound, as a
-    reply that names no value of them does."""
-
     def __init__(self, *properties: str) -> None:
         self.properties = properties
 
@@ -139,9 +128,6 @@ class OpenSlotsBindLLM:
 
 
 class _CountingFakeGraph(FakeGraph):
-    """Count presence and observation probes, including requested entity IDs, and record the
-    default scope's availability reads (`availability_reads`)."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.presence_calls = 0
@@ -169,8 +155,6 @@ class _CountingFakeGraph(FakeGraph):
 
 
 class _RaiseOnChildPlacesBatch(FakeGraph):
-    """Simulate an Earth enumeration failure after shape binding."""
-
     def child_places_batch(
         self,
         parent_dcids,
@@ -181,7 +165,7 @@ class _RaiseOnChildPlacesBatch(FakeGraph):
         raise GraphInfraError("simulated Earth-enumeration transport failure")
 
 
-# The graph names a provenance on every facet it serves; `select_facet` refuses one without.
+# `select_facet` refuses a facet with no provenance.
 OBS_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
 
 
@@ -240,13 +224,7 @@ def make_graph(*, obs: dict, children: dict | None = None, cls=FakeGraph) -> Fak
     )
 
 
-# ---------------------------------------------------------------------------
-# (a) single shape, real data -> definite, CoverageExact, place_scope_defaulted
-# ---------------------------------------------------------------------------
-
-
 def test_single_shape_with_data_is_definite_with_real_country_count():
-    """Two of three countries have data; coverage counts only those two."""
     obs = {
         f"{SV}|country/A1": [
             {
@@ -281,16 +259,7 @@ def test_single_shape_with_data_is_definite_with_real_country_count():
     assert defaulted[0].message == _EVERY_PLACE_MESSAGE
 
 
-# ---------------------------------------------------------------------------
-# (i) no country carries data, but Earth itself does -> worldwide fallback
-# ---------------------------------------------------------------------------
-
-
 def test_earth_only_data_resolves_worldwide_via_per_pair_series():
-    """Earth-only data resolves as a worldwide total through the per-pair path.
-
-    Coverage has no place-count dimension, and the scope takes one availability read and no
-    presence read."""
     obs = {
         f"{SV}|Earth": [
             {
@@ -341,14 +310,7 @@ def test_earth_only_data_resolves_worldwide_via_per_pair_series():
     assert "worldwide" in sentence_from_plan(plan)
 
 
-# ---------------------------------------------------------------------------
-# (ii) both Earth and countries carry data -> every place, Earth included
-# ---------------------------------------------------------------------------
-
-
 def test_earth_data_alongside_country_data_scopes_every_place_with_earth():
-    """Availability lists both countries and Earth, so the scope is every place, Earth last,
-    from one availability read and no presence read."""
     obs = {
         f"{SV}|country/A1": [
             {
@@ -395,14 +357,7 @@ def test_earth_data_alongside_country_data_scopes_every_place_with_earth():
     assert defaulted[0].message == _EVERY_PLACE_MESSAGE
 
 
-# ---------------------------------------------------------------------------
-# (b) multiple shapes -> candidates, each with real (probe-derived) has_data
-# ---------------------------------------------------------------------------
-
-
 class _CandidatesBindLLM:
-    """Elect the first shape and mark the second as plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
@@ -412,9 +367,8 @@ _SV_A = "TEST/PlaceScopeDefault_Population"
 _SV_B = "TEST/PlaceScopeDefault_Household"
 _CANDIDATES_NODES: dict = {
     _SV_A: _NODES[SV],
-    # A genuinely distinct five-tuple (populationType differs) so this groups
-    # into a SECOND ShapeDraft, not the same shape as _SV_A. Its label holds every word of
-    # _SV_A's, so the query picks neither and the nomination is a rival (status rule 2(b)).
+    # A different `populationType` makes a second shape. Its label has every word of `_SV_A`'s, so
+    # the query picks neither and the nomination is a rival (status rule 2(b)).
     _SV_B: {
         "label": "Test Household Population",
         "type": "StatisticalVariable",
@@ -431,11 +385,6 @@ _CANDIDATES_DETECT: dict = {DETECT_QUERY: {"svs": [_SV_A, _SV_B], "cosine_scores
 
 
 def test_multiple_shapes_yield_candidates_with_probe_derived_has_data():
-    """Each candidate's `has_data` comes from its own observation probe.
-
-    SV_A has data at A1; SV_B has none. Each StatVar's availability is read once, and no
-    presence read runs.
-    """
     obs = {
         f"{_SV_A}|country/A1": [
             {
@@ -445,7 +394,6 @@ def test_multiple_shapes_yield_candidates_with_probe_derived_has_data():
                 "provenanceId": OBS_PROVENANCE,
             }
         ],
-        # SV_B carries no observations anywhere in the default scope.
     }
     graph = _CountingFakeGraph(
         nodes=_CANDIDATES_NODES,
@@ -469,9 +417,6 @@ def test_multiple_shapes_yield_candidates_with_probe_derived_has_data():
 
 
 def test_multiple_shapes_both_with_real_data_yield_two_real_candidates():
-    """Both shapes carry real data at distinct default-scope countries: both
-    survive as candidates, each with its own real CoverageExact, and each StatVar's
-    availability is read once."""
     obs = {
         f"{_SV_A}|country/A1": [
             {
@@ -508,15 +453,7 @@ def test_multiple_shapes_both_with_real_data_yield_two_real_candidates():
         assert spec.resolved.coverage.has_data is True
 
 
-# ---------------------------------------------------------------------------
-# (c) no country in the default scope has data -> no_observations
-# ---------------------------------------------------------------------------
-
-
 def test_no_country_has_data_reports_no_observations_flagged_match():
-    """No place named, a confirmed shape, but no Earth-listed country carries
-    data for it: honest no_data (genuine data gap), never a fabricated
-    definite from SV existence."""
     graph = make_graph(obs={})
     result = run(graph=graph)
 
@@ -526,10 +463,6 @@ def test_no_country_has_data_reports_no_observations_flagged_match():
     assert result.gate == NO_MEMBER_HAS_DATA_AT_PLACE
     assert any(w.code == PLACE_SCOPE_DEFAULTED for w in result.warnings)
 
-
-# ---------------------------------------------------------------------------
-# (d) no member asserts the bound property -> no_matching_slice, zero probes
-# ---------------------------------------------------------------------------
 
 _BOUND_SV = "TEST/PlaceScopeDefault_BareIncidence"
 _BOUND_DETECT_QUERY = "test place scope bare incidence"
@@ -543,11 +476,8 @@ _BOUND_NODES: dict = {
             "populationType": {"nodes": [{"dcid": "TestIncidenceEvent"}]},
             "measuredProperty": {"nodes": [{"dcid": "testIncidence"}]},
             "statType": {"nodes": [{"dcid": "measuredValue"}]},
-            # A bare aggregate: silent on testSex entirely (no
-            # constraintProperties entry for it), so it cannot back a
-            # testSex=Female claim -- fully_bound_members asks only whether
-            # the property is ASSERTED at all, and this member asserts
-            # nothing on that axis.
+            # No `testSex` constraint at all: `fully_bound_members` asks only whether the property
+            # is asserted.
             "constraintProperties": {"nodes": []},
         },
     },
@@ -558,9 +488,9 @@ _BOUND_OLD_SV = "TEST/PlaceScopeDefault_OldIncidence"
 
 
 def _bound_family_catalogue() -> FakeCatalogue:
-    """Holds the bare aggregate and two unrecalled siblings, one asserting `testSex=Female`
-    and one `testAge=Old`, so the shape recall builds from the aggregate has a `testSex` and
-    a `testAge` slot and its family no member asserting both (`derive.held_family`)."""
+    """The bare aggregate and two unrecalled siblings, so the family has `testSex` and `testAge`
+    slots and no member asserting both (`derive.held_family`).
+    """
 
     def target(dcid: str, *types: str) -> dict:
         return {"nodes": [{"dcid": dcid, "name": dcid, "types": list(types)}]}
@@ -601,8 +531,6 @@ def _bound_family_catalogue() -> FakeCatalogue:
 
 
 class _BindFemaleLLM:
-    """Bind `testSex=Female`, which the bare aggregate does not assert."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
@@ -622,9 +550,6 @@ class _BindFemaleLLM:
 
 
 class _BindFemaleOldLLM:
-    """Bind `testSex=Female` and `testAge=Old`, which no member of the family asserts
-    together."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -648,9 +573,6 @@ class _BindFemaleOldLLM:
 def test_no_member_asserts_bound_property_reports_no_matching_slice_zero_probes(
     bind_catalogue,
 ):
-    """The `testSex` and `testAge` bindings, slots of the shape's family that no member
-    asserts together, reject every member before any probe: the recalled aggregate asserts
-    neither, and each sibling asserts one."""
     bind_catalogue(_bound_family_catalogue())
     obs = {
         f"{_BOUND_SV}|country/A1": [
@@ -698,10 +620,6 @@ def test_no_member_asserts_bound_property_reports_no_matching_slice_zero_probes(
 
 
 def test_a_value_bound_on_an_aggregate_without_its_slot_is_disclosed():
-    """Recall builds only the bare aggregate, which has no `testSex` slot, and the bind
-    model binds `testSex=Female` on it, which no word of the question names. The stray
-    value is dropped and the aggregate answers, departing `measure_not_applied` under
-    Female."""
     obs = {
         f"{_BOUND_SV}|country/A1": [
             {
@@ -741,13 +659,7 @@ def test_a_value_bound_on_an_aggregate_without_its_slot_is_disclosed():
     assert [fact.asked for fact in result.departure_facts.values()] == ["Female"]
 
 
-# ---------------------------------------------------------------------------
-# (e) enumeration/presence failure fails closed
-# ---------------------------------------------------------------------------
-
-
 def test_scope_enumeration_failure_propagates_as_graph_infra_error():
-    """An enumeration failure propagates instead of using StatVar existence as data."""
     graph = make_graph(obs={}, cls=_RaiseOnChildPlacesBatch)
 
     with pytest.raises(GraphInfraError):
@@ -788,9 +700,6 @@ def _dated_facet(facet_id: str, provenance: str, years: range) -> dict:
     ids=["since_2021", "dateless_two_sources"],
 )
 def test_the_scope_lists_the_places_its_plan_serves(obs: dict, date_request) -> None:
-    """A1's data ends in 2019 ("since 2021"), or lies on another source than the facet the
-    scope read elects (dateless): either way the plan serves A2 alone, and the scope lists
-    A2 alone, the place coverage counts."""
     result = run(graph=make_graph(obs=obs), date_request=date_request)
 
     assert result.status == "definite", result
@@ -838,10 +747,9 @@ _SINCE_2016 = DateRequest(window=TimeWindow(start_year=2016, end_year=None), lat
 def test_a_range_elects_the_facet_covering_the_most_places_inside_it(
     obs: dict, sentence_years: str
 ) -> None:
-    """Over every year `fW` covers more places than `fU`, but since 2016 it holds a point at
-    A1 alone, while `fU` holds one at A2 and A3: the plan elects `fU`, and the scope,
-    coverage and sentence state its two places. It does so whether `fU` holds more points
-    inside the years than `fW` or fewer: places lead the election."""
+    """`fW` covers more places over every year but only A1 since 2016: places inside the range lead
+    the election.
+    """
     result = run(graph=make_graph(obs=obs), date_request=_SINCE_2016)
 
     assert result.status == "definite", result
@@ -855,10 +763,9 @@ def test_a_range_elects_the_facet_covering_the_most_places_inside_it(
 
 
 def test_a_clipped_scope_window_notes_where_the_served_series_starts() -> None:
-    """Inside 2015 to 2020 `fW` and `fU` each hold a point at two places, and `fU`'s span
-    covers five of the years against `fW`'s two, so the plan serves `fU` from 2016. `fW`
-    publishes 2015 at A1 and A2, so the sentence and its `year_unavailable` departure state
-    where the served series runs."""
+    """`fU`'s span covers more of 2015 to 2020 than `fW`'s, so the plan serves `fU` from 2016 while
+    `fW` publishes 2015.
+    """
     obs = {
         f"{SV}|country/A1": [_dated_facet("fW", OBS_PROVENANCE, range(2010, 2017))],
         f"{SV}|country/A2": [
@@ -884,10 +791,6 @@ def test_a_clipped_scope_window_notes_where_the_served_series_starts() -> None:
     ] == ["2016 to 2020"]
 
 
-# ---------------------------------------------------------------------------
-# nearest-real relaxations of a placeless shape probe their own default scope
-# ---------------------------------------------------------------------------
-
 _RELAX_BOTH = "TEST/PlaceScopeDefault_FemaleAdult"
 _RELAX_SEX = "TEST/PlaceScopeDefault_MaleAdult"
 _RELAX_AGE = "TEST/PlaceScopeDefault_FemaleSenior"
@@ -911,8 +814,6 @@ def _relax_sv(label: str, sex: str, age: str) -> dict:
 
 
 class _BindFemaleAdultLLM:
-    """Bind `gender=Female` and `age=Years15Onwards`."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -933,12 +834,6 @@ class _BindFemaleAdultLLM:
 def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_members(
     monkeypatch, fell_back: bool
 ) -> None:
-    """The bound female adult count has data nowhere, so the shape in play's default scope
-    is empty. Dropping the gender binding admits the male adult count, which has data
-    worldwide alone; dropping the age binding admits the female senior count, held in one
-    country. Each relaxation is probed over the default scope of the members it admits, as
-    a resubmit of it is, so both are suggested: the first as a worldwide total. One whose
-    place check fell back states no rows."""
     if fell_back:
         _fall_back(monkeypatch, _RELAX_AGE)
     graph = FakeGraph(
@@ -992,13 +887,11 @@ def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_m
 
 
 def _coverage(spec) -> tuple[str, ...]:
-    """The kind of `spec`'s coverage, then the label of each dimension it counts."""
     coverage = spec.resolved.coverage
     return (coverage.kind, *(dim.label for dim in getattr(coverage, "dimensions", None) or ()))
 
 
 def _fall_back(monkeypatch, *stat_vars: str) -> None:
-    """The default scope of each of `stat_vars` is a fallback of this request alone."""
     read = default_presence.read_default_presence
 
     def presence(**kwargs):
@@ -1008,8 +901,6 @@ def _fall_back(monkeypatch, *stat_vars: str) -> None:
 
 
 def scope_sdmx(graph: FakeGraph) -> FakeSdmxClient:
-    """The SDMX client of a place-less run. Its availability names the places `graph` holds
-    data at, so the default scope is every place the graph's observations name."""
     return FakeSdmxClient(
         observations={}, availability={}, scope_availability=graph.scope_availability
     )
@@ -1023,8 +914,6 @@ _CITY = "wikidataId/Q3870"
 
 
 def _scope_messages(result: RegionResult) -> dict[str | None, str]:
-    """Each `PLACE_SCOPE_DEFAULTED` message by the StatVar of the Spec it names, or by `None`
-    for the answer's own."""
     specs = {
         spec.spec_id: spec
         for spec in (*result.specs, *((result.alternate_match,) if result.alternate_match else ()))
@@ -1035,10 +924,6 @@ def _scope_messages(result: RegionResult) -> dict[str | None, str]:
         if w.code == PLACE_SCOPE_DEFAULTED
     }
 
-
-# ---------------------------------------------------------------------------
-# A shape whose members a mint serves differently from the members recall holds
-# ---------------------------------------------------------------------------
 
 SV_FEMALE = "TEST/PlaceScopeDefault_PopulationFemale"
 TOTAL_AND_PART_NODES: dict = {
@@ -1061,9 +946,9 @@ def _one_point(year: str) -> list[dict]:
 
 
 def test_a_shape_with_a_total_and_its_part_is_scoped_over_the_total_its_mint_serves():
-    """The total and its female part share the shape, and `gender` reads `aggregate`, so the
-    total dominates the part and the mint serves the total alone. The part's data in A2
-    stays out of the answer's scope, which is the total's own country."""
+    """`gender` reads `aggregate`, so the total dominates its female part and the mint serves the
+    total alone.
+    """
     graph = FakeGraph(
         nodes=TOTAL_AND_PART_NODES,
         detect={DETECT_QUERY: {"svs": [SV, SV_FEMALE], "cosine_scores": [0.9, 0.89]}},
@@ -1091,12 +976,9 @@ def test_a_shape_with_a_total_and_its_part_is_scoped_over_the_total_its_mint_ser
     ids=["slot-left-out", "slot-drafted-unbound"],
 )
 def test_a_recalled_part_answers_as_the_total_its_mint_serves(llm):
-    """Recall holds the female part alone and `gender` stays unbound. The mint resolves the
-    emitted identity by its walk to the total and its part, and serves the total, so the
-    answer lists the total and is scoped over the total's own country. A reply drafting
-    `gender` unbound leaves a slot whose sampled taxonomy holds `Female` alone, so the
-    engine claims it from the sample, and the walk, which reads the family with the claim
-    open, refutes it on the total."""
+    """A slot left unbound has a sampled taxonomy of `Female` alone, which the walk over the whole
+    family refutes on the total.
+    """
     graph = FakeGraph(
         nodes=TOTAL_AND_PART_NODES,
         detect={DETECT_QUERY: {"svs": [SV_FEMALE], "cosine_scores": [0.9]}},
@@ -1129,10 +1011,6 @@ def test_a_recalled_part_answers_as_the_total_its_mint_serves(llm):
     assert [entity.ref for entity in spec.resolved.scope.members] == ["country/A1"]
 
 
-# ---------------------------------------------------------------------------
-# A shape whose served members hold data at different places -> each member at its own
-# ---------------------------------------------------------------------------
-
 _U_FEMALE = "TEST/PlaceScopeDefault_PopulationFemaleOnly"
 _U_OVER65 = "TEST/PlaceScopeDefault_PopulationOver65"
 
@@ -1151,8 +1029,6 @@ def _member_node(name: str, prop: str, value: str) -> dict:
 
 
 class _ProbeLogGraph(FakeGraph):
-    """Records the StatVars and places of every observation probe."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.probes: list[tuple[list[str], list[str]]] = []
@@ -1166,17 +1042,10 @@ class _ProbeLogGraph(FakeGraph):
     "answer", ["elected", "elected_slots_drafted", "alternate", "lone_alternate"]
 )
 def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatch):
-    """The shape serves two members neither of which dominates the other: `_U_FEMALE` holds
-    data in A1 and `_U_OVER65` in A2. The shape answers as the elected one, as an alternate
-    beside the elected Household shape, or as the lone alternate of an elected shape with no
-    data. One batch reads both members at the union of their scopes. Elected or as an
-    alternate, which settles the reply on its own shape as a question electing it does, the
-    shape leaves both open and serves both, each counted at its own country. Its two places
-    preview through a scope-wide SDMX read, which this test's SDMX double holds no rows for. A reply
-    drafting `gender` and `age` unbound, or leaving both out, leaves each a slot whose
-    sampled taxonomy holds one value, so the engine claims both from the sample, and the
-    walk over the members' arcs, which reads the family with both claims open, refutes each
-    on the member that asserts the other."""
+    """Neither member dominates the other.
+
+    The two places preview through a scope-wide SDMX read, which this test's double has no rows for.
+    """
     elected = answer in ("elected", "elected_slots_drafted")
 
     def facet(year: str) -> list[dict]:
@@ -1197,7 +1066,6 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
     if answer == "alternate":
         obs[f"{_SV_B}|country/A3"] = facet("2021")
     if answer == "lone_alternate":
-        # As in `test_an_alternate_that_answers_states_its_own_scope`.
         monkeypatch.setattr(
             candidate_collapse,
             "_handle_sparse_survivors",
@@ -1244,8 +1112,6 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
     assert [entity.ref for entity in spec.resolved.scope.members] == places
     assert ([_U_FEMALE, _U_OVER65], ["country/A1", "country/A2"]) in graph.probes
     if answer == "lone_alternate":
-        # Its two places preview through the scope-wide SDMX read, as the elected answer's do,
-        # which the SDMX double holds no rows for.
         observations = spec.resolved.observations
         assert observations is not None and observations.omitted is not None
         assert observations.omitted.reason == "observations_no_points"
@@ -1253,10 +1119,6 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
 
 @pytest.mark.parametrize("fell_back", [False, True])
 def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_back: bool):
-    """SV_A holds data in A1 and at a city, SV_B at that city and at Earth. Availability lists
-    the city, so each default scope is every place its StatVar holds data at. Each candidate
-    counts and states what its own mint serves: SV_A its country and the city, SV_B the city
-    and Earth. Where SV_B's place check fell back, it alone states no count."""
     if fell_back:
         _fall_back(monkeypatch, _SV_B)
     obs = {
@@ -1279,7 +1141,6 @@ def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_bac
     by_stat_var = {spec.resolved.members[0].ref.ref: spec for spec in result.specs}
     assert {sv: _stated(spec) for sv, spec in by_stat_var.items()} == {
         _SV_A: _WHOLE,
-        # The scope lists the city and Earth, so the words of a cut check name no countries.
         _SV_B: ("every place that could be checked", _FELL_BACK[1], ("breadth", "places"))
         if fell_back
         else _WHOLE,
@@ -1292,16 +1153,12 @@ def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_bac
         for sv, spec in by_stat_var.items()
         if spec.resolved.scope is not None
     } == {_SV_A: ["country/A1", _CITY], _SV_B: [_CITY, "Earth"]}
-    # Both scopes are every place, so the answer's one warning states the alternate's too,
-    # unless the alternate's fell back.
     messages = _scope_messages(result)
     assert not fell_back or "the countries with data" in messages.pop(_SV_B)
     assert messages == {None: _EVERY_PLACE_MESSAGE}
 
 
 def _alternate_only_run() -> RegionResult:
-    """SV_A, elected, holds data nowhere. SV_B, the alternate, holds data at a city and at
-    Earth, so its scope is every place: the city and Earth."""
     obs = {f"{_SV_B}|{_CITY}": _one_point("2021"), f"{_SV_B}|Earth": _one_point("2021")}
     graph = FakeGraph(
         nodes=_CANDIDATES_NODES,
@@ -1318,14 +1175,12 @@ def test_a_lone_alternate_match_states_its_own_scope_beside_the_elected_one():
 
     assert result.status == "no_data"
     assert result.alternate_match is not None
-    # Both scopes are every place, so the answer's one warning states the alternate's too.
     assert _scope_messages(result) == {None: _EVERY_PLACE_MESSAGE}
 
 
 def test_an_alternate_that_answers_states_its_own_scope(monkeypatch):
     # A lone nominated alternate rides on the refusal of an elected shape with no data
-    # (`candidate_collapse._handle_sparse_survivors`); this lets it answer, to read the
-    # scope it states.
+    # (`candidate_collapse._handle_sparse_survivors`); this lets it answer.
     monkeypatch.setattr(
         candidate_collapse,
         "_handle_sparse_survivors",
@@ -1339,20 +1194,11 @@ def test_an_alternate_that_answers_states_its_own_scope(monkeypatch):
     assert _scope_messages(result) == {None: _EVERY_PLACE_MESSAGE}
 
 
-# ---------------------------------------------------------------------------
-# The scope reads run under the request's deadline
-# ---------------------------------------------------------------------------
-
-
 def _is_place_check(dcids) -> bool:
-    """Whether a `node_arcs_many` read is the default scope's check of listed places."""
     return any(dcid.startswith("country/") or dcid == "Earth" for dcid in dcids)
 
 
 class _DeadlineLogGraph(FakeGraph):
-    """Records the deadline of each default-scope graph read: Earth's countries, then the
-    check of the places availability lists."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.scope_reads: list[tuple[str, float | None]] = []
@@ -1368,7 +1214,7 @@ class _DeadlineLogGraph(FakeGraph):
 
 
 def test_the_scope_reads_run_under_the_request_deadline():
-    # Sooner than the place check's own window, so the request's deadline bounds that read.
+    # Sooner than the place check's window, so the request's deadline bounds that read.
     graph = make_graph(obs={f"{SV}|country/A1": _one_point("2020")}, cls=_DeadlineLogGraph)
     deadline = time.monotonic() + place_scope.PLACE_CHECK_SECONDS / 2
 
@@ -1396,19 +1242,15 @@ def test_a_scope_the_request_deadline_leaves_unread_propagates_as_a_timeout():
         run(graph=graph, sdmx=scope_sdmx(graph), deadline=time.monotonic() + 0.5)
 
 
-# A read that outlives the test's wait would hang it, so the hold has a ceiling.
 _HOLD_CEILING_S = 30.0
-# The timeout and its cancellation finish while the read is held. The bound is far above
-# scheduler delay on a loaded shard and far below the hold, which a cancellation waiting
-# for the read would reach.
+# Far above scheduler delay and far below the hold, which a cancellation waiting for the read would
+# reach.
 _CANCEL_BOUND_S = 5.0
 
 
 class _HeldAvailability(ScopeAvailability):
-    """Holds each availability read until `release` is set, and records where it ran.
-
-    A read on the event-loop thread cannot be held without hanging the test, so it
-    returns at once and sets `ran_on_loop`.
+    """A read on the event-loop thread cannot be held without hanging the test, so it returns at
+    once and sets `ran_on_loop`.
     """
 
     def __init__(self, *, data) -> None:
@@ -1430,8 +1272,6 @@ class _HeldAvailability(ScopeAvailability):
 
 
 class _SlowPresenceGraph(FakeGraph):
-    """Answers the default scope's availability reads slowly (`_HeldAvailability`)."""
-
     @functools.cached_property
     def scope_availability(self) -> _HeldAvailability:
         return _HeldAvailability(data=super().scope_availability.pairs)
@@ -1439,9 +1279,8 @@ class _SlowPresenceGraph(FakeGraph):
 
 @pytest.mark.parametrize("answer", ["definite", "candidates"])
 def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
-    # The buffered route bounds the pipeline with `asyncio.wait_for`, whose timer fires only
-    # while the event loop runs. A scope read on the loop thread would hold the loop, and the
-    # request with it, until the read returned.
+    # `asyncio.wait_for`'s timer fires only while the loop runs, so a scope read on the loop thread
+    # would hold the request until it returned.
     obs = {f"{_SV_A}|country/A1": _one_point("2020"), f"{_SV_B}|country/A2": _one_point("2021")}
     if answer == "definite":
         graph = make_graph(obs={f"{SV}|country/A1": _one_point("2020")}, cls=_SlowPresenceGraph)
@@ -1461,8 +1300,8 @@ def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
     async def deadline_passes_during_the_read() -> None:
         task = asyncio.ensure_future(_resolve(graph=graph, llm=llm, sdmx=scope_sdmx(graph)))
         try:
-            # The deadline starts counting only once the read is in progress, so no
-            # scheduler delay can move it ahead of the read.
+            # The deadline starts only once the read is in progress, so scheduler delay cannot move
+            # it ahead.
             started = await asyncio.to_thread(availability.started.wait, _HOLD_CEILING_S)
             assert started, "the availability read never ran, so nothing was slow"
             assert not availability.ran_on_loop, "the read ran on the event-loop thread"
@@ -1478,8 +1317,6 @@ def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
 
 
 class _FailedPlaceCheckGraph(FakeGraph):
-    """Fails the default scope's check of listed places while `failing`."""
-
     failing = True
 
     def node_arcs_many(self, dcids, *, properties, deadline=None):
@@ -1489,8 +1326,6 @@ class _FailedPlaceCheckGraph(FakeGraph):
 
 
 def _stated(spec) -> tuple[str, tuple[int | None, bool, int | None, bool], tuple[str, ...]]:
-    """The words of the answer's place scope, its download's rows, whether they are exact,
-    its series and whether it states a window, and its coverage's kind and dimensions."""
     resolved = spec.resolved
     assert resolved.download is not None
     (words,) = (a.text for a in assumptions_for(spec) if a.kind == "place_scope")
@@ -1512,7 +1347,6 @@ _FELL_BACK = ("every country with data", (None, False, None, False), ("bare",))
     [
         ("wait", _FELL_BACK),
         ("node_check", _FELL_BACK),
-        # A list past the cap is countries for every request, the mint's too.
         (
             "too_large",
             (
@@ -1526,9 +1360,6 @@ _FELL_BACK = ("every country with data", (None, False, None, False), ("bare",))
 def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
     monkeypatch, cause: str, stated
 ) -> None:
-    """The variable has a row at a country and one at a city. A request whose place read
-    outran its wait or failed its check covers the country and states no rows, and the next
-    request covers both places and counts them."""
     cls = {"wait": _SlowPresenceGraph, "node_check": _FailedPlaceCheckGraph}.get(cause, FakeGraph)
     graph = make_graph(
         obs={f"{SV}|{p}": _one_point("2020") for p in ("country/A1", _CITY)}, cls=cls
@@ -1544,9 +1375,7 @@ def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
             if isinstance(graph, _SlowPresenceGraph):
                 graph.scope_availability.release.set()
     assert _stated(first.spec) == stated
-    # A degraded answer is kept in no cache.
     assert first.degraded is first.spec.resolved.scope.unsettled is (stated is _FELL_BACK)
-    # The mark is the engine's own: the wire states the scope as it always does.
     assert set(first.spec.resolved.scope.model_dump()) == {"axis", "members"}
 
     if isinstance(graph, _FailedPlaceCheckGraph):
@@ -1558,8 +1387,6 @@ def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
 
 @pytest.mark.parametrize("settled", [False, True])
 def test_only_a_scope_that_settled_states_the_years_with_data(settled: bool) -> None:
-    """The city's year is earlier than the country's. An answer whose place check failed covers
-    the country alone, so it cannot say when the data begin or which years have none."""
     graph = make_graph(
         obs={f"{SV}|country/A1": _one_point("2020"), f"{SV}|{_CITY}": _one_point("2015")},
         cls=_FailedPlaceCheckGraph,
@@ -1572,8 +1399,6 @@ def test_only_a_scope_that_settled_states_the_years_with_data(settled: bool) -> 
 
 
 class _OneFailedAvailability(ScopeAvailability):
-    """Times out each availability read of `_U_OVER65`."""
-
     def availability_values(self, *, variables, **kwargs) -> list[str]:
         if _U_OVER65 in variables:
             raise TimeoutError("the read ran past its bound")
@@ -1581,8 +1406,6 @@ class _OneFailedAvailability(ScopeAvailability):
 
 
 def _two_members(other_place: str, *, fell_back: bool) -> dict[str, Any]:
-    """The clients of a run over two members. `_U_FEMALE` is listed at a country and a city and
-    `_U_OVER65` at `other_place`, whose availability read times out when `fell_back`."""
     obs = {
         f"{_U_FEMALE}|country/A1": _one_point("2020"),
         f"{_U_FEMALE}|{_CITY}": _one_point("2020"),
@@ -1619,16 +1442,11 @@ def _two_members(other_place: str, *, fell_back: bool) -> dict[str, Any]:
 def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_rows(
     other_place: str, fell_back: bool
 ) -> None:
-    """One member is listed at a country and a city. The other's read failed, so the part
-    covers no more than countries for it, and says so of the whole, including when that
-    member's one place is a city and it has no row in the answer."""
     result = run(**_two_members(other_place, fell_back=fell_back))
 
-    # The served places are counted under the label of the served members' own scope.
     dimension = "countries" if other_place == "country/A2" else "places"
     assert _stated(result.spec) == (
         (
-            # The scope holds a city, so the words name no countries.
             "every place that could be checked",
             _FELL_BACK[1],
             ("breadth", dimension),
@@ -1647,8 +1465,6 @@ def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_ro
 def test_no_cache_stores_an_answer_that_lost_a_member_to_a_fallback(
     fell_back: bool,
 ) -> None:
-    """A member whose place read timed out and whose one place is a city has no row, so the
-    answer does not name it. A later request can, so the response cache keeps nothing."""
     city = "wikidataId/Q64"
     cache = ResponseCache()
     request = ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)]))
@@ -1667,15 +1483,12 @@ def test_no_cache_stores_an_answer_that_lost_a_member_to_a_fallback(
 
 
 async def _menus(resolving: Coroutine[Any, Any, RegionResult]) -> list:
-    """The slot menus of an answer."""
     async with scoped_concurrency():
         result = await resolving
         return [menu for spec in result.specs for menu in spec.resolved.slot_options]
 
 
 def _open_gender_clients(*stat_vars: str) -> dict[str, Any]:
-    """The clients of a run over `stat_vars`, each with a row at one country. `_RELAX_SEX` and
-    `_RELAX_AGE` are one family, whose open gender slot lists Male and Female."""
     obs = {f"{sv}|country/A1": _one_point("2020") for sv in stat_vars}
     graph = FakeGraph(
         nodes={
@@ -1710,8 +1523,6 @@ def _open_gender_clients(*stat_vars: str) -> dict[str, Any]:
 def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
     monkeypatch, door: str, fell_back: bool
 ) -> None:
-    """A pick would read the places the answer lacks, so its option states no rows, whether
-    the answer's own plan or the option probe counted it."""
     svs = [_RELAX_SEX, _RELAX_AGE]
     if fell_back:
         _fall_back(monkeypatch, *svs)
@@ -1741,7 +1552,6 @@ def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
     assert {option.value.ref.ref for option in options} >= {"Male", "Female"}
     assert any(option.served_rows for option in options) is not fell_back
     assert not (fell_back and any(option.coverage for option in options))
-    # The mark `/v2` offers an edit by is in no dump.
     assert not any("counted" in o.model_dump(context=ROW_IDENTITY_CONTEXT) for o in options)
 
 
@@ -1750,8 +1560,6 @@ def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
 def test_an_answer_on_a_countries_fallback_says_so_to_the_engine_alone(
     monkeypatch, held: bool, unsettled: bool
 ) -> None:
-    """A definite answer's scope and a refusal's search are marked when the place check fell
-    back for this request alone, the part is degraded, and the v1 wire has neither mark."""
     read = default_presence.read_default_presence
 
     def presence(**kwargs):
@@ -1773,8 +1581,6 @@ def test_an_answer_on_a_countries_fallback_says_so_to_the_engine_alone(
 
 
 class _Listed:
-    """A store of passed caps that lists `SV`."""
-
     def listed(self, series: Collection[SeriesList]) -> set[SeriesList]:
         return {entry for entry in series if entry.stat_var == SV}
 
@@ -1783,8 +1589,6 @@ class _Listed:
 
 
 class _ServerErrorAvailability(_HeldAvailability):
-    """Holds each availability read, then fails it with a 500."""
-
     def availability_values(self, **kwargs) -> list[str]:
         super().availability_values(**kwargs)
         raise SdmxHttpError("internal", upstream_status=500)
@@ -1797,8 +1601,6 @@ class _ServerErrorPresenceGraph(FakeGraph):
 
 
 class _ReadAndBindLLM(ReadingLLM):
-    """Reads the question as `DETECT_QUERY` and elects its sole shape."""
-
     def __init__(self) -> None:
         super().__init__(target(measures=[DETECT_QUERY]))
 
@@ -1811,11 +1613,9 @@ class _ReadAndBindLLM(ReadingLLM):
 def test_a_settled_countries_answer_is_whole_and_its_repeat_is_a_cache_hit(
     monkeypatch, listed: bool
 ) -> None:
-    """The variable has a row at a country and one at a city, and no read of its places ends
-    within the wait. A listed variable takes its countries at once, so the first answer is
-    settled. An unlisted one's first answer is unsettled and kept in no cache, and once its
-    read has ended in a 500 the next answer is settled. A settled answer states its counts,
-    and a repeat of the question comes from the cache."""
+    """A listed variable takes its countries at once, so its first answer is settled; an unlisted
+    one's is settled only after its read ends.
+    """
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
     graph = make_graph(
         obs={f"{SV}|{p}": _one_point("2020") for p in ("country/A1", _CITY)},
@@ -1842,8 +1642,6 @@ def test_a_settled_countries_answer_is_whole_and_its_repeat_is_a_cache_hit(
         return response
 
     def stated(response: ResolveResponse) -> tuple[bool, bool, int | None, int | None, str]:
-        """Whether the scope is unsettled and the served part partial, its places and rows,
-        and the words of its place scope."""
         (engine,) = response.parts
         assert isinstance(engine, DefinitePart) and engine.spec.resolved.scope is not None
         (part,) = project(response, context=CONTEXT)["parts"]
@@ -1904,7 +1702,6 @@ def test_a_refusal_is_unfinished_only_where_more_places_could_answer_it(reason, 
     stated = stating_lost_reads(refusal, DegradedReads(unsettled={SV}))
 
     assert (stated.degraded, stated.search_unfinished) == (True, marked)
-    # A read lost elsewhere says nothing of the places, but one the refusal rests on does.
     assert not stating_lost_reads(refusal, DegradedReads(reads=["labels"])).search_unfinished
     lost = DegradedReads(reads=["presence"], unfinished=["presence"])
     assert stating_lost_reads(refusal, lost).search_unfinished

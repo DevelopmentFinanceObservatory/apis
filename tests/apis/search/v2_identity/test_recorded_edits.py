@@ -1,13 +1,3 @@
-"""Every edit a recorded answer offers is one route 5 stores, and every source a recorded
-answer offers is a ready action.
-
-Each answer of the recorded client exchanges is projected as route 4 projects it,
-and each edit its parts offer posts to route 5 over a store holding the recorded bases, all
-spec1, under the packaged taxonomy. A `set` and `clear` edit applies to the base's import,
-and a scope option edit (`options`) compiles over the coverage of the release the tests
-bind, the release route 4 checked it against.
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,8 +23,6 @@ from tests.apis.v2.options_support import StoredDatasets
 
 
 def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
-    """The spec1 bases of the recorded answers, as the registry stores them, and the
-    edits their projected answers offer."""
     stored: dict[str, StoredDefinition] = {}
     offered: list[dict[str, Any]] = []
     for case, response in _recorded_responses():
@@ -46,7 +34,7 @@ def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
             dataset_id, document = named_dataset(part_v1.spec)
             recomputed = recompute_identity(document)
             if recomputed.spec_id != dataset_id:
-                # A recording with a placeholder id, which no store holds.
+                # A placeholder id, which no store has.
                 continue
             stored[dataset_id] = StoredDefinition(
                 spec_id=dataset_id,
@@ -64,7 +52,6 @@ def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
 
 
 def _client(store: StoredDatasets) -> TestClient:
-    """Route 5 and 6 over `store`, its edit checks over an empty graph."""
     runtime = SimpleNamespace(**vars(store.runtime()), admission=_Admitted())
     return TestClient(build_v2_app([RouteGroup.DATASETS], datasets=runtime))  # type: ignore[arg-type]
 
@@ -86,10 +73,6 @@ def test_every_edit_a_recorded_answer_offers_stores_on_route_5():
 
 
 def test_every_source_a_recorded_answer_offers_is_an_edit_route_5_stores_or_a_stored_dataset():
-    """Each available source a part does not read from carries one action: an edit, which
-    route 5 stores, or the dataset its row's identity mints, which route 4 stores before it
-    sends the answer and route 6 then serves. CRS beside DAC2a, and IATI, are other
-    families, so the recordings offer datasets."""
     stored, _ = _recorded()
     store = StoredDatasets(stored)
     client = _client(store)
@@ -125,9 +108,7 @@ def test_every_source_a_recorded_answer_offers_is_an_edit_route_5_stores_or_a_st
 
 
 def _example_actions() -> list[tuple[str, dict[str, Any]]]:
-    """Every ready request the packaged contract's examples hold: each `next` with its body,
-    and each `edit`, which posts to route 5. A POST `next` without a body is the request whose
-    body the caller writes (`NextRequest.body`), so it is left out."""
+    """A POST `next` without a body is left out, since the caller writes it (`NextRequest.body`)."""
     found: list[tuple[str, dict[str, Any]]] = []
 
     def walk(node: object, path: str) -> None:
@@ -148,9 +129,6 @@ def _example_actions() -> list[tuple[str, dict[str, Any]]]:
 
 
 def test_every_example_action_in_the_contract_executes_on_routes_5_and_6():
-    """Each example `next` and `edit` posts or reads on the real routes with no
-    `request_invalid`. The examples name placeholder ids, so each reads as a recorded spec1
-    base the store holds."""
     recorded, _ = _recorded()
     actions = _example_actions()
     named = sorted({i for _, a in actions for i in re.findall(r"spec_[0-9a-f]{32}", json.dumps(a))})

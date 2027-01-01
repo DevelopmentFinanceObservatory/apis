@@ -1,5 +1,3 @@
-"""Run record tags: the case file, each case tag by axis, the intent and the answerability."""
-
 from __future__ import annotations
 
 import pytest

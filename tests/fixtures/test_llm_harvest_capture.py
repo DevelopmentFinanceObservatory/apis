@@ -1,8 +1,3 @@
-"""Tests for FakeLLM hit/miss logging and the harvest outcome plugin.
-
-Harvest paths use pytest temporary files.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +16,7 @@ from tests.fixtures.keys import fixture_key
 
 pytest_plugins = ["pytester"]
 
-# Every test here drives FakeLLM, or a pytester run in this process, into a miss on purpose.
+# Every test here misses on purpose.
 pytestmark = pytest.mark.llm_misses_expected
 
 
@@ -30,7 +25,6 @@ class _Schema(BaseModel):
 
 
 def test_env_unset_hit_returns_fixture_unchanged(monkeypatch):
-    """With logging unset, a hit returns the stored response and zero usage."""
     monkeypatch.delenv(HARVEST_MISS_PATH_ENV, raising=False)
     key = fixture_key(_Schema, "sys", "prompt")
     llm = FakeLLM(responses={key: {"value": "ok"}})
@@ -44,7 +38,6 @@ def test_env_unset_hit_returns_fixture_unchanged(monkeypatch):
 
 
 def test_env_unset_miss_raises_keyerror_and_writes_nothing(monkeypatch, tmp_path):
-    """With logging unset, a miss raises KeyError without writing a record."""
     monkeypatch.delenv(HARVEST_MISS_PATH_ENV, raising=False)
     llm = FakeLLM(responses={})
 
@@ -55,7 +48,6 @@ def test_env_unset_miss_raises_keyerror_and_writes_nothing(monkeypatch, tmp_path
 
 
 def test_miss_raises_missingfixtureerror_that_is_a_keyerror(monkeypatch):
-    """MissingFixtureError exposes the missing key and remains a KeyError."""
     monkeypatch.delenv(HARVEST_MISS_PATH_ENV, raising=False)
     llm = FakeLLM(responses={})
 
@@ -88,12 +80,11 @@ def test_env_set_miss_appends_one_wellformed_line_and_still_raises(monkeypatch, 
     assert record["system"] == "the system"
     assert record["prompt"] == "the prompt"
     assert record["key"] == fixture_key(_Schema, "the system", "the prompt")
-    # Miss records include the prompt fields needed to recreate the key.
+    # Misses record the prompt fields needed to recreate the key.
     assert set(record) == {"key", "outcome", "schema_name", "system", "prompt"}
 
 
 def test_env_set_hit_appends_a_hit_line_carrying_only_the_key(monkeypatch, tmp_path):
-    """Hit records contain only the key and outcome for pruning."""
     miss_path = tmp_path / "misses.jsonl"
     monkeypatch.setenv(HARVEST_MISS_PATH_ENV, str(miss_path))
     key = fixture_key(_Schema, "sys", "prompt")
@@ -110,7 +101,6 @@ def test_env_set_hit_appends_a_hit_line_carrying_only_the_key(monkeypatch, tmp_p
 
 
 def test_env_set_two_misses_append_two_lines(monkeypatch, tmp_path):
-    """Each miss appends one line; the harvest handles deduplication."""
     miss_path = tmp_path / "misses.jsonl"
     monkeypatch.setenv(HARVEST_MISS_PATH_ENV, str(miss_path))
     llm = FakeLLM(responses={})
@@ -145,15 +135,11 @@ def test_missing_fixture():
 _XDIST_ROWS = pytest.mark.parametrize(
     "xdist_args", [pytest.param([], id="serial"), pytest.param(["-n", "2"], id="xdist")]
 )
-"""Serial runs and xdist runs, where each worker classifies its failures in its own process."""
 
 
 def _runpytest(pytester, *args: str):
-    """Run pytester in-process, or in a subprocess under xdist.
-
-    Xdist workers take the controller's `sys.path` from when xdist was imported, which in this
-    process lacks the repo root, so the plugin would not import. A subprocess controller started
-    with the repo root on `PYTHONPATH` passes it on.
+    """Under xdist, workers take the controller's `sys.path`, which here lacks the repo root, so a
+    subprocess controller with it on `PYTHONPATH` is needed.
     """
     if "-n" not in args:
         return pytester.runpytest(*args)
@@ -164,7 +150,6 @@ def _runpytest(pytester, *args: str):
 def _run_generated_pass(
     pytester, *, outcome_path: Path | None, xdist_args: list[str] | None = None
 ) -> dict:
-    """Run three generated tests and parse the plugin summary."""
     pytester.makepyfile(test_generated=_GENERATED_TESTS)
     args = ["-q", *(xdist_args or []), "-p", "tests._harvest_outcome_plugin"]
     if outcome_path is not None:
@@ -205,7 +190,6 @@ def test_plugin_summary_records_each_failure_type_and_the_fixture_key(pytester, 
 
 
 def test_plugin_writes_nothing_when_the_outcome_path_is_unset(pytester):
-    """An unset output path leaves ordinary pytest runs inert."""
     _run_generated_pass(pytester, outcome_path=None)
 
     assert sorted(p.name for p in pytester.path.iterdir() if p.is_file()) == ["test_generated.py"]
@@ -227,7 +211,6 @@ def test_passes_call_but_fails_teardown(teardown_raises):
 
 
 def test_plugin_records_a_teardown_error_the_call_phase_never_saw(pytester):
-    """A teardown error follows a passing call and still appears in the summary."""
     pytester.makepyfile(test_generated=_TEARDOWN_FAILURE_TEST)
     outcome_path = pytester.path / "out.json"
     pytester._monkeypatch.setenv(OUTCOME_PATH_ENV, str(outcome_path))
@@ -279,8 +262,7 @@ def test_xfails():
 
 @_XDIST_ROWS
 def test_plugin_reports_every_test_that_ran_whatever_its_outcome(pytester, xdist_args):
-    """Setup errors, skips and xfails each count as reported, so a complete run reports as many
-    tests as it collected."""
+    """Setup errors, skips and xfails count as reported, so a complete run reports all it collected."""
     pytester.makepyfile(test_generated=_SKIP_AND_SETUP_ERROR_TESTS)
     outcome_path = pytester.path / "out.json"
     pytester._monkeypatch.setenv(OUTCOME_PATH_ENV, str(outcome_path))
@@ -293,8 +275,9 @@ def test_plugin_reports_every_test_that_ran_whatever_its_outcome(pytester, xdist
 
 @_XDIST_ROWS
 def test_plugin_records_a_module_that_fails_to_import(pytester, xdist_args):
-    """A module raising at import is a failure with an empty exception type, which the harvest
-    refuses. Under xdist the run carries on past it, so the summary is the only record."""
+    """An import failure has an empty exception type, which the harvest refuses. Under xdist the
+    summary is its only record.
+    """
     pytester.makepyfile(
         test_broken="raise ImportError('broken at import')",
         test_fine="def test_passes():\n    assert True\n",
@@ -345,10 +328,7 @@ def test_unrelated_assertion_after_a_clean_test():
 
 @_XDIST_ROWS
 def test_plugin_counts_the_misses_logged_while_each_failing_test_ran(pytester, xdist_args):
-    """A failure after a logged miss carries the miss count; an unrelated failure carries zero.
-
-    Under xdist each worker logs to its own harvest file, never to the shared path.
-    """
+    """Under xdist each worker logs to a separate harvest file."""
     pytester.makepyfile(test_generated=_COLLATERAL_TESTS)
     outcome_path = pytester.path / "out.json"
     harvest_path = pytester.path / "misses.jsonl"
@@ -371,12 +351,8 @@ def test_plugin_counts_the_misses_logged_while_each_failing_test_ran(pytester, x
 
 
 def test_plugin_loads_without_search_graph_base():
-    """The harvest child starts pytest with the plugin and no SEARCH_GRAPH_BASE.
-
-    Pytest imports `-p` plugins before `tests/conftest.py` sets its offline placeholder, so an
-    engine import in the plugin's chain fails at startup. A fresh interpreter is needed because
-    this process has already imported the engine settings. Collecting one small module keeps the
-    run to a few seconds.
+    """Pytest imports `-p` plugins before `tests/conftest.py` sets the offline placeholder, so an
+    engine import in the plugin's chain fails at startup. A fresh interpreter shows it.
     """
     repo_root = Path(__file__).resolve().parents[2]
     env = {

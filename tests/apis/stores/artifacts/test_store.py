@@ -1,5 +1,3 @@
-"""Pin `LiveArtifactStore` writes, reads, copies, signed URLs, and cache behaviour over fake GCS."""
-
 from __future__ import annotations
 
 import hashlib
@@ -99,7 +97,6 @@ def test_deduplicated_put_leaves_the_stored_objects_cache_control_untouched():
     data = b"already stored elsewhere"
     first = store.put(data, tier=Tier.working)
     bucket = client.buckets["dev-fin-observatory-datasets-working"]
-    # Simulate cache metadata written by another client.
     bucket.cache_control[first.object_name] = "public, max-age=0"
 
     second = store.put(data, tier=Tier.working)
@@ -109,7 +106,6 @@ def test_deduplicated_put_leaves_the_stored_objects_cache_control_untouched():
 
 
 def test_both_writers_of_a_duplicate_still_record_inventory():
-    # Both writers record the same digest; the inventory upsert is idempotent.
     client = FakeGCSClient()
     inventory = RecordingArtifactInventory()
     store = _store(client, inventory)
@@ -240,7 +236,6 @@ def test_constructor_rejects_a_buckets_mapping_missing_a_tier():
 
 
 def test_signed_location_url_refuses_a_cross_tier_stored_bucket():
-    # A location must name its tier's configured bucket.
     client = FakeGCSClient()
     inventory = RecordingArtifactInventory()
     store = _store(client, inventory)
@@ -327,7 +322,6 @@ def test_copy_moves_an_object_to_the_destination_tiers_bucket_and_records_it():
     assert result.size_bytes == len(data)
     assert result.deduplicated is False
     assert client.buckets[_BUCKETS[Tier.pinned]].objects[written.digest] == data
-    # Copy retains the source object.
     assert client.buckets[_BUCKETS[Tier.working]].objects[written.digest] == data
     recorded = [c for c in inventory.calls if c["tier"] == Tier.pinned]
     assert len(recorded) == 1
@@ -336,10 +330,6 @@ def test_copy_moves_an_object_to_the_destination_tiers_bucket_and_records_it():
 
 
 class _FakeClock:
-    """A settable `time.monotonic` stand-in: tests move `now` forward
-    explicitly rather than sleeping.
-    """
-
     def __init__(self, start: float = 0.0) -> None:
         self.now = start
 
@@ -523,7 +513,6 @@ def test_signed_location_url_drops_stale_cache_entries_on_insert(monkeypatch):
         response_disposition='attachment; filename="test.csv"',
     )
 
-    # Expired entries are removed when a new cache entry is inserted.
     cached_keys = list(store._url_cache)
     assert len(cached_keys) == 1
     assert cached_keys[0][1] == second_artifact.digest
@@ -557,7 +546,7 @@ def test_signed_location_url_cache_timestamp_predates_signing_latency(monkeypatc
     )
     assert len(calls) == 1
 
-    # The window is measured from before signing; signing latency puts this entry past expiry.
+    # The window is measured from before signing, so signing latency puts this entry past expiry.
     clock.now = pre_sign_time + SIGNED_URL_REUSE_WINDOW.total_seconds() + 1
     store.signed_location_url(
         stale_artifact.digest,
@@ -624,8 +613,6 @@ def test_copy_raises_artifact_not_found_when_the_source_tier_has_no_such_digest(
 
 
 def test_a_copy_given_its_source_reads_no_location():
-    """A caller that holds the working copy's bucket and object name copies from there, so a
-    digest the inventory has no row for still copies."""
     client = FakeGCSClient()
     store = _store(client, RecordingArtifactInventory())
     client.bucket(_BUCKETS[Tier.working]).objects["held-name"] = b"held"
@@ -754,7 +741,7 @@ def test_a_cached_url_for_another_object_name_is_not_reused_for_a_location_in_ha
 
 
 def test_a_pinned_dedupe_without_a_location_row_reads_no_object_metadata():
-    # Pinned bytes never expire, so a failing metadata read cannot turn a dedupe into an error.
+    # Pinned bytes never expire, so a failing metadata read cannot fail a dedupe.
     client = FakeGCSClient()
     store = _store(client, RecordingArtifactInventory())
     data = b"pinned orphan"
@@ -775,8 +762,7 @@ def test_a_pinned_dedupe_without_a_location_row_reads_no_object_metadata():
 
 @pytest.mark.parametrize("stored", [True, False], ids=["present", "absent"])
 def test_an_existence_read_bounds_its_attempts_and_retries(stored: bool):
-    """A caller has a work permit through the read, so it takes seconds, where the library's
-    defaults take a minute."""
+    """A caller keeps a work permit through the read."""
     client = FakeGCSClient()
     store = _store(client, RecordingArtifactInventory())
     bucket = client.bucket(_BUCKETS[Tier.pinned])

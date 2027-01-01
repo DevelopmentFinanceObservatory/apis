@@ -1,5 +1,3 @@
-"""The candidates `answer` timer starts after unit election and scope-member fetch."""
-
 from __future__ import annotations
 
 import pytest
@@ -17,12 +15,11 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Advance the shared fake clock only after candidate preparation returns.
 _PREP_DURATION_MS = 300
 
 
 def test_answer_step_excludes_prepare_candidate_context_time(monkeypatch):
-    """The 300 ms fake-clock jump occurs during preparation, so the answer timer must read 0."""
+    """The clock jumps during preparation, so the answer timer must read 0."""
     clock = [0]
 
     def _fake_now_ms() -> int:

@@ -1,10 +1,3 @@
-"""`expand_skill` against a `FakeSkillsGraph`: descent depth and hop
-distances, which hierarchy property carried each step, excluded roots,
-the depth and node bounds, a property attachment's dead end, a capped
-page surfacing as a warning rather than being swallowed, and a
-budget-exhausted page excluding the whole skill.
-"""
-
 from __future__ import annotations
 
 from dfo_data_tools.indexes.skills_index.expand import expand_skill
@@ -170,8 +163,7 @@ def test_budget_exhausted_page_excludes_the_whole_skill():
 
 
 def test_a_read_after_an_exhausted_page_is_never_made():
-    """`isPartOf` sorts first and exhausts its page budget, which excludes the skill, so the
-    walk stops before `subClassOf`, whose read would have raised."""
+    """`isPartOf` sorts first, so the walk stops before `subClassOf`, whose read would have raised."""
     graph = FakeSkillsGraph(
         budget_exhausted={("A", "isPartOf")}, failing_subject_reads={("A", "subClassOf")}
     )

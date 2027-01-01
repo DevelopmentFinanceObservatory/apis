@@ -1,7 +1,6 @@
-"""Pins what a parsed request's query leaves out (`parsed_fields.parsed_exclusions`): the
-parser's negated qualifiers and excluded entities read as the raw-text door reads Gemini's
-exclusion read, so the fan-out gets the blanked query and the stretches each part discloses.
-Each body is the parser service's reply for the corpus case it is named after."""
+"""A parsed request's negated qualifiers and excluded entities read as the raw-text door reads
+Gemini's exclusion read. Each body is the parser's reply for the corpus case it is named after.
+"""
 
 from __future__ import annotations
 
@@ -26,7 +25,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalog
 
 
 def _read(query: str, *qualifiers: str, entities: list[dict] | None = None, **part: object) -> dict:
-    """The parser's reply to `query`, one part on ODA to Kenya unless `part` says otherwise."""
     return {
         "kind": "parsed",
         "raw_query": query,
@@ -94,8 +92,6 @@ _READS = {
 
 
 def _interpret(case: str, *, query: bool = True) -> InterpretedPart:
-    """The one part of `case` as the parsed door reads it, with the case's query or, as a
-    resubmit posts it, none."""
     inp = ParsedInput.model_validate(_READS[case])
     (read,) = interpret_parts(
         inp.parts, pointer_prefixes=["/input/parts/0"], query=(inp.raw_query or "") if query else ""
@@ -104,13 +100,11 @@ def _interpret(case: str, *, query: bool = True) -> InterpretedPart:
 
 
 def _blanked(case: str) -> str:
-    """The query of `case` with each admitted stretch blanked (`parsed_exclusions`)."""
     inp = ParsedInput.model_validate(_READS[case])
     return parsed_exclusions(inp.parts, query=inp.raw_query or "").text
 
 
 def _codes(read: InterpretedPart) -> tuple[str, ...]:
-    """The codes the requirements judging `read`'s answers leave out."""
     return tuple(
         code
         for requirement in read.exclusions.requirements
@@ -162,11 +156,6 @@ def _dropped_warnings(read: InterpretedPart) -> list[str]:
 def test_what_the_parse_leaves_out_is_a_stretch_its_part_discloses(
     case: str, text: str, stretch: str, codes: tuple[str, ...]
 ) -> None:
-    """A negated qualifier or an excluded place is blanked from the query and qualifies the
-    part as the raw-text door's stretch, with the requirements that judge the answer on it.
-    It neither reaches the bind as a phrase nor warns before the answer is judged. Posted
-    with no query, as a resubmit posts it, the part leaves out the same things, read from
-    its own words (`parsed_fields.part_words`)."""
     read = _interpret(case)
     assert _blanked(case) == text
     assert [s.phrase for s in read.exclusions.stretches] == [stretch]
@@ -212,7 +201,6 @@ def test_a_measure_the_question_leaves_out_is_found(
 
 
 def test_a_place_left_out_with_no_cue_before_it_is_disclosed() -> None:
-    """The name of a country is a label by itself, and no reason to drop it in silence."""
     kenya = ParsedEntity(text="Kenya", role_text="destination", excluded=True)
     part = ParsedPart(variable_text="aid", entities=[kenya])
     read = parsed_exclusions([part], query="aid to Kenya")
@@ -221,8 +209,7 @@ def test_a_place_left_out_with_no_cue_before_it_is_disclosed() -> None:
 
 
 def test_a_negated_qualifier_a_label_holds_with_the_measure_joins_it() -> None:
-    """ "official development assistance excluding debt relief" is DAC2a aid type 250's
-    label, so the qualifier is the measure's words and leaves nothing out."""
+    """The qualifier is DAC2a aid type 250's label, so it leaves nothing out."""
     read = _interpret("exclusion-control-oda-debt-relief-label")
     assert read.variable_text == "official development assistance excluding debt relief"
     assert read.exclusions.stretches == ()
@@ -256,10 +243,6 @@ _WORLD_BANK_LEFT_OUT = {
 def test_an_excluded_organisation_leaves_its_source_out(
     bind_catalogue: Callable[[Catalogue], None], read: dict, phrases: list[str]
 ) -> None:
-    """The World Bank, excluded by its bare name, is a source the part's scope leaves out
-    and an organisation whose parties a reading may still count, as on the raw-text door,
-    whether its reader posts it as a place or as a source. Excluded as a publisher of data, it
-    is a source alone. A client that posts the part's restatement with no query reads the same."""
     rows = [
         ProvenanceRow(
             id=f"provenance/{name}",
@@ -291,10 +274,6 @@ def test_an_excluded_organisation_leaves_its_source_out(
 
 
 def test_with_no_query_a_negated_qualifier_is_read_from_its_part() -> None:
-    """A client posting no query, as a resubmit does, leaves out what its part's negated
-    qualifier names, read from the part's own words: "aid excluding loans" judges its
-    answer on loans, and the phrase neither reaches the bind nor warns as not applied. It
-    qualifies the part that posts it alone: a sibling's answer is judged on nothing."""
     read, sibling = interpret_parts(
         [
             ParsedPart(variable_text="aid", qualifiers=["excluding loans"]),

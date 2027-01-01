@@ -1,13 +1,8 @@
 """RFC 9457 problems for `/v2`.
 
-A problem's status and action come from the contract's code registry
-(`dfo_apis.contract.code_rules`), so one code has one status and one action on every route.
-A problem whose action is `retry` has `retry_after` and the `Retry-After` header. Every problem
-is `no-store`, and a problem answering a request a limit counted has that count's
-`X-RateLimit-*` headers (`record_rate_headers`). A store that could not answer, such as a
-connection borrow that times out (`PoolTimeoutError`), a wait the request's deadline ended
-(`DeadlinePassed`) or a cut statement, answers a retryable `503 service_unavailable` wherever it
-is raised.
+Status and action come from the contract's code registry, so one code has one of each on every
+route. Every problem is `no-store`, and a store that could not answer is a retryable `503
+service_unavailable` wherever it is raised.
 """
 
 from __future__ import annotations
@@ -34,15 +29,11 @@ logger = logging.getLogger(__name__)
 PROBLEM_JSON = "application/problem+json"
 TYPE_BASE = "https://developmentfinance.org/codes/"
 DEFAULT_RETRY_AFTER_SECONDS = 1
-"""`retry_after` of a retryable problem whose raiser names no wait: v1's shortest
-`Retry-After` (`dfo_data_tools.platform.wire.problem.BACKPRESSURE_HEADERS`)."""
+"""v1's shortest `Retry-After`."""
 _RATE_HEADERS = "v2_rate_headers"
-"""The `request.state` attribute `record_rate_headers` writes."""
 
 
 def record_rate_headers(request: Request, headers: Mapping[str, str]) -> None:
-    """Record the `X-RateLimit-*` headers of the limit that counted `request`, which every
-    problem answering it includes."""
     setattr(request.state, _RATE_HEADERS, dict(headers))
 
 
@@ -51,14 +42,7 @@ def _rate_headers(request: Request) -> dict[str, str]:
 
 
 class ProblemError(Exception):
-    """Raised inside a `/v2` request to answer with the problem for `code`.
-
-    `pointer` is the JSON Pointer to the body member at fault and `parameter` the name of the
-    query parameter at fault. `cause` narrows the code and `params` holds the values the
-    problem names. `next_requests` is the problem's `next`, a list of `next_request` items, and
-    `alternatives` its `alternatives`, the edits a 422 offers in place of the request. `headers`
-    adds response headers, such as `Allow` on a 405.
-    """
+    """Raised inside a `/v2` request to answer with the problem for `code`."""
 
     def __init__(
         self,
@@ -91,7 +75,6 @@ class ProblemError(Exception):
 
 _WRITE_METHODS = frozenset({"POST", "PATCH"})
 NEXT_METHODS = frozenset({"GET", "POST", "PATCH", "DELETE"})
-"""The methods a `next` item names."""
 
 
 def next_request(
@@ -103,9 +86,7 @@ def next_request(
 ) -> dict[str, Any]:
     """One `next` item, the contract's `NextRequest`.
 
-    A POST or PATCH has exactly one of `body`, which makes it a ready request, and
-    `body_schema`, the name of the request schema whose body the caller writes, such as
-    `DatasetCreateRequest`. A GET or DELETE has neither.
+    A POST or PATCH has exactly one of `body` and `body_schema`, a GET or DELETE neither.
 
     Raises:
         ValueError: the item breaks that rule.
@@ -119,14 +100,7 @@ def next_request(
 
 
 def check_next_request(item: object) -> dict[str, Any]:
-    """`item` as a `next` item, checked by the rule `next_request` states: an object with
-    exactly `NextRequest`'s members, a `method` of `NEXT_METHODS` and a text `href`.
-
-    Raises:
-        ValueError: `item` is not an object, lacks `method` or `href`, holds a member
-            `NextRequest` lacks or a `method` or `href` of another type or value, or breaks the
-            rule.
-    """
+    """Raises `ValueError` unless `item` is a well-formed `next` item."""
     if not isinstance(item, Mapping):
         raise ValueError(f"a next item is an object: {item!r}")
     missing = {"method", "href"} - set(item)
@@ -161,8 +135,7 @@ def problem_body(
     next_requests: Sequence[Mapping[str, Any]] | None = None,
     alternatives: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """The problem object for `code`, with its status and action from the registry, as a
-    response body or a failed job's `problem` has it. A retryable problem has `retry_after`.
+    """The problem object for `code`, for a response body or a failed job's `problem`.
 
     Raises:
         KeyError: the contract registers no code `code`.
@@ -211,12 +184,7 @@ def problem_response(
     alternatives: Sequence[Mapping[str, Any]] | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> Response:
-    """The `application/problem+json` response for `code` (`problem_body`), `no-store`, with
-    `Retry-After` on a retryable problem.
-
-    Raises:
-        KeyError: the contract registers no code `code`.
-    """
+    """Raises `KeyError` for a code the contract does not register."""
     body = problem_body(
         code,
         detail=detail,
@@ -241,17 +209,14 @@ def problem_response(
 
 
 def include_routes(app: FastAPI, router: APIRouter) -> None:
-    """Include `router` in `app` and record its routes in `app.state.offered_routes`, which the
-    `Allow` header of a 405 and the public read paths (`mount.public_read_paths`) read.
+    """Include `router` in `app` and record its routes for `Allow` on a 405 and the public read
+    paths.
 
-    FastAPI includes a router as one entry that does not list the router's routes, in `app` and
-    in a router alike, so the routes recorded are those of `router` and of every router it
-    includes.
+    FastAPI includes a router as one entry that does not list its routes, hence the record.
 
     Raises:
-        ValueError: a router `router` includes has a prefix, which its routes' paths lack, or a
-            route declares its body as a model outside a `CheckedBodyRoute`, so FastAPI would parse
-            text the store cannot hold.
+        ValueError: a nested router has a prefix, which its routes' paths lack, or a route takes a
+            model body outside a `CheckedBodyRoute`, so it could parse text the store cannot hold.
     """
     routes = tuple(_leaf_routes(router.routes))
     for route in routes:
@@ -262,7 +227,6 @@ def include_routes(app: FastAPI, router: APIRouter) -> None:
 
 
 def _leaf_routes(routes: Sequence[BaseRoute]) -> Iterator[BaseRoute]:
-    """Every route in `routes`, with an included router replaced by the routes it contains."""
     for route in routes:
         included = getattr(route, "original_router", None)
         if included is None:
@@ -275,8 +239,6 @@ def _leaf_routes(routes: Sequence[BaseRoute]) -> Iterator[BaseRoute]:
 
 
 def _allowed_methods(request: Request) -> str:
-    """Every method a route recorded by `include_routes` offers on the request's path, and `HEAD`
-    beside `GET`."""
     methods: set[str] = set()
     for route in getattr(request.app.state, "offered_routes", ()):
         if isinstance(route, Route) and route.methods:
@@ -289,8 +251,7 @@ def _allowed_methods(request: Request) -> str:
 
 
 def _log_cause(problem: ProblemError) -> None:
-    """Log what a server error was raised over, which its response does not say, `from None`
-    included. The types and the place alone: a message can quote a question."""
+    """Log types and place alone, `from None` causes included: a message can quote a question."""
     causes: list[BaseException] = []
     cause = problem.__cause__ or problem.__context__
     while cause is not None and cause not in causes:
@@ -339,7 +300,6 @@ async def _on_store_error(request: Request, exc: Exception) -> Response:
     from dfo_apis.stores.database.connection import store_is_unavailable
 
     if not store_is_unavailable(exc):
-        # Answered and logged as any other exception (`_on_unhandled`).
         raise exc
     # The class and SQLSTATE alone: a driver's message can quote the statement.
     logger.warning("v2_store_unavailable error=%s", safe_diagnostics(exc))
@@ -362,14 +322,6 @@ async def _on_http(request: Request, exc: Exception) -> Response:
 
 
 def _located(loc: Sequence[int | str]) -> tuple[str | None, str | None]:
-    """The `pointer` and the `parameter` naming the field a FastAPI error location names.
-
-    The leading part says where the field is. A body field is named by `pointer`, its JSON
-    Pointer, so `("body", "definition", "rows")` is `/definition/rows`. Any other field, a
-    query parameter or a header, is named by `parameter`, so `("query", "limit")` and
-    `("query", "id", 0)` are `limit` and `id`. A location with no field, such as a body that
-    is not JSON, names neither.
-    """
     if not loc[1:]:
         return None, None
     if loc[0] != "body":
@@ -395,11 +347,6 @@ async def _on_unhandled(request: Request, _exc: Exception) -> Response:
 
 
 def install_problem_handlers(app: FastAPI) -> None:
-    """Answer every failure of a request `app` serves with a `/v2` problem: a raised
-    `ProblemError` as its code, a routing 404 as `not_found`, a method the path does not offer
-    as `method_not_allowed` with `Allow`, a malformed request as `request_invalid`, a
-    store that could not answer (`connection.store_is_unavailable`) as `service_unavailable`,
-    and any other exception as `internal_error`."""
     # Imported here: the search surface sends problems without loading the store packages.
     import pg8000.exceptions
 

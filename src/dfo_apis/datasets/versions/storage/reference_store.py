@@ -1,18 +1,7 @@
 """Implements `ArtifactReferenceWriter` on `datasets.artifact_reference`.
 
-References are unique by principal, digest, subject, version, and kind. A repeat pin leaves a live
-row's `created_at` unchanged. A removed row is reactivated with a fresh timestamp. Database
-failures and empty `RETURNING` results raise `DatasetsStoreUnavailable`, whose message gives the
-principal as its `key_digest`, since a principal can name a component by its id.
-
-`claim_reference_unless_revoked` checks the revocation of the version and of its base version,
-under the subject id and every id in `revoked_under`, in the upsert statement, and under
-`lock_version_links` checks that the version still links the digest, so a pin completes only
-for a digest the version keeps. A pin naming a served id honours revocations under it, and a
-pin naming a posted id passes both ids. No reference ends: the pin migration converts each to a
-`hold` row (`dfo_apis.maintenance.pin_migration`), and the expiry of a v2 version reads the rows
-that stand (`v2_versions.mark_expired_kept`). `holds_reference` asks whether any row, live
-or removed, names a version.
+A pin completes only for a version that is not revoked and still links the digest. Errors name a
+principal by `key_digest`, since a principal can name a component by its id.
 """
 
 from __future__ import annotations
@@ -34,16 +23,12 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
-# The pin door writes `pin` to the free-text kind column.
 PIN_REFERENCE_KIND = "pin"
 
 
 def _revocations(
     subject_id: str, content_version: str, revoked_under: Sequence[str]
 ) -> tuple[str, tuple[str, ...]]:
-    """The `FROM ... WHERE` clause selecting the revocations of a version and of the base
-    version it collapses from, under `subject_id` and every id in `revoked_under`, and its
-    parameters."""
     subjects = tuple(dict.fromkeys((subject_id, *revoked_under)))
     sql = (
         "FROM datasets.version_revocation "
@@ -55,8 +40,6 @@ def _revocations(
 
 
 class LiveArtifactReferenceWriter:
-    """`dfo_apis.stores.dataset_records.snapshot.ArtifactReferenceWriter` over a `DatasetStore`."""
-
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store
 
@@ -80,9 +63,8 @@ class LiveArtifactReferenceWriter:
         changed = False
         try:
             with self._store.transaction() as tx:
-                # Under the lock, a re-render either replaced the link already, and this
-                # refuses, or sees the pinned location this reference's caller wrote, and
-                # keeps the link.
+                # Under the lock, a re-render either has replaced the link, and this refuses, or
+                # sees the pinned location and keeps the link.
                 lock_version_links(tx, subject_id=subject_id, content_version=content_version)
                 linked = tx.fetch_one(
                     "SELECT 1 AS linked FROM datasets.version_artifact "
@@ -96,9 +78,7 @@ class LiveArtifactReferenceWriter:
                         content_version=content_version,
                         artifact_digest=artifact_digest,
                     )
-                # Revocation check and upsert share a statement snapshot, and the check covers
-                # the version and its base version. Removed rows reactivate. Live rows remain
-                # unchanged and do not return any row.
+                # One statement, so the revocation check and the upsert share a snapshot.
                 row = tx.fetch_one(
                     "INSERT INTO datasets.artifact_reference "
                     "(principal, artifact_digest, subject_id, content_version, reference_kind, "
@@ -121,8 +101,8 @@ class LiveArtifactReferenceWriter:
                     ),
                 )
                 if row is None:
-                    # The version's revocation wins over its base version's, and one under
-                    # `subject_id` over one under another id.
+                    # The version's revocation wins over its base's, and `subject_id` over other
+                    # ids.
                     revoked = tx.fetch_one(
                         f"SELECT reason {revocations_sql} "
                         "ORDER BY CASE WHEN content_version = %s THEN 0 ELSE 1 END, "
@@ -151,8 +131,6 @@ class LiveArtifactReferenceWriter:
                 else:
                     changed = True
         except (SnapshotRevoked, ArtifactNotFound):
-            # Raised inside the `with` block above before any write, or after the insert
-            # statement's WHERE NOT EXISTS suppressed it, so the rollback discards nothing.
             raise
         except Exception as exc:
             # Raise after leaving the handler so the wrapped error has no `__context__`.
@@ -165,7 +143,6 @@ class LiveArtifactReferenceWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         if row is None:
-            # Non-revoked writes should return a row. This typed error catches store anomalies.
             raise DatasetsStoreUnavailable(
                 f"recording artifact_reference for pin digest {key_digest('pin', principal)} artifact_digest "
                 f"{artifact_digest!r} subject_id {subject_id!r} content_version "

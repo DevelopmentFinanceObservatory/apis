@@ -1,8 +1,5 @@
-"""Pins `gs://` reads, conditional writes, and deletion against a fake GCS client.
-
-A missing object reads as `FileNotFoundError`, which every caller catches; a raw
-`google.api_core.exceptions.NotFound` would crash a first publish with no `current.json`.
-Each test pairs a `gs://` condition with the assertion `test_uri.py` makes for its `file://` twin.
+"""`gs://` behaviour must match `file://`. A missing object reads as `FileNotFoundError`, which
+callers catch.
 """
 
 from __future__ import annotations
@@ -37,9 +34,6 @@ def _uri(*parts: str) -> str:
     return f"gs://{BUCKET}/{joined}"
 
 
-# --- read_uri_bytes / write_uri_bytes ---------------------------------------
-
-
 def test_read_uri_bytes_raises_file_not_found_for_a_missing_gs_object(gs_bucket):
     with pytest.raises(FileNotFoundError):
         read_uri_bytes(_uri("current.json"))
@@ -49,9 +43,6 @@ def test_read_uri_bytes_returns_what_was_written(gs_bucket):
     uri = _uri("current.json")
     write_uri_bytes(uri, b"hello")
     assert read_uri_bytes(uri) == b"hello"
-
-
-# --- read_uri_bytes_and_generation / write_uri_bytes_if_unchanged ----------
 
 
 def _generation(uri: str) -> str | None:
@@ -84,9 +75,6 @@ def test_write_uri_bytes_if_unchanged_requires_absence_when_expected_generation_
     assert write_uri_bytes_if_unchanged(uri, b"first", expected_generation=None) is True
     assert read_uri_bytes(uri) == b"first"
 
-    # A second write also claiming "nothing there yet" loses: the object
-    # now exists -- the same `PreconditionFailed` GCS returns for a
-    # `file://` mismatch, caught here and turned into `False`.
     assert write_uri_bytes_if_unchanged(uri, b"second", expected_generation=None) is False
     assert read_uri_bytes(uri) == b"first"
 
@@ -115,12 +103,8 @@ def test_write_uri_bytes_if_unchanged_succeeds_when_the_generation_still_matches
 
 
 def _make_first_attempt_commit_then_412(monkeypatch) -> None:
-    """Patches `FakeBlob.upload_from_string` so the single call this
-    module's code makes behaves the way `google.cloud.storage`'s own
-    default retry does when a conditional upload's first attempt commits
-    but its response is lost: the write lands, and `PreconditionFailed`
-    still reaches the caller, because the library's own retry resent the
-    request and met the object its first attempt just created.
+    """Mimics GCS's default retry after a lost response: the write lands and `PreconditionFailed`
+    still reaches the caller.
     """
     real_upload = FakeBlob.upload_from_string
 
@@ -160,10 +144,7 @@ def test_write_uri_bytes_if_unchanged_reports_success_for_a_generation_matched_r
 def test_write_uri_bytes_if_unchanged_still_reports_failure_when_a_different_object_won_the_race(
     gs_bucket, monkeypatch
 ):
-    """The re-read `_write_gs_if_unchanged` does on a `PreconditionFailed`
-    must not turn every precondition failure into a success: an object a
-    different writer landed, with different bytes, still refuses.
-    """
+    """A different writer's object with different bytes must still refuse after the re-read."""
     uri = _uri("current.json")
     write_uri_bytes(uri, b"first")
     current_generation = _generation(uri)
@@ -173,9 +154,6 @@ def test_write_uri_bytes_if_unchanged_still_reports_failure_when_a_different_obj
 
     assert published is False
     assert read_uri_bytes(uri) == b"concurrent"
-
-
-# --- list_uri_object_times ---------------------------------------------------
 
 
 def test_list_uri_object_times_is_empty_for_a_base_that_does_not_exist(gs_bucket):
@@ -213,11 +191,8 @@ def test_download_uri_to_path_writes_the_object_and_refuses_a_missing_one(gs_buc
         download_uri_to_path(_uri("parts", "gone"), tmp_path / "local")
 
 
-# --- the shared client -------------------------------------------------------
-
-
 def test_concurrent_calls_build_one_client(gs_bucket, monkeypatch, tmp_path):
-    """The build sleeps, so without the lock every first call would build its own client."""
+    """The build sleeps, so without the lock every first call would build a client."""
     from google.cloud import storage
 
     build = storage.Client
@@ -243,9 +218,6 @@ def test_concurrent_calls_build_one_client(gs_bucket, monkeypatch, tmp_path):
     assert len(built) == 1
 
 
-# --- delete_uri_prefix -------------------------------------------------------
-
-
 def test_delete_uri_prefix_is_a_no_op_for_a_prefix_that_does_not_exist(gs_bucket):
     delete_uri_prefix(_uri("versions", "gone"))  # must not raise
 
@@ -261,13 +233,7 @@ def test_delete_uri_prefix_removes_every_object_under_the_prefix(gs_bucket):
 
 
 def test_delete_uri_prefix_tolerates_a_blob_already_gone_by_delete_time(gs_bucket, monkeypatch):
-    """Two prune runs racing the same stamp: this run's own `list_blobs`
-    already returned `a.txt`'s blob handle when a concurrent run deletes it
-    first -- `delete_uri_prefix`'s own docstring guarantee ("two prune runs
-    racing the same stamp is not an error") must hold even though `gs://`
-    lists then deletes each blob individually, a wider race window than
-    `file://`'s single `path.exists()` check plus `shutil.rmtree`.
-    """
+    """`gs://` lists then deletes blob by blob, so a racing prune can remove one first."""
     write_uri_bytes(_uri("versions", "s1", "a.txt"), b"x")
     write_uri_bytes(_uri("versions", "s1", "b.txt"), b"y")
 

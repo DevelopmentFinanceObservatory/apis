@@ -1,6 +1,4 @@
-"""Tests options-surface membership and response assembly with derived populations.
-
-Covers place, facet, and directional options, coverage probes, refusals, and wire fields."""
+"""Options-surface membership and response assembly with derived populations."""
 
 from __future__ import annotations
 
@@ -70,11 +68,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# These synthetic five-tuples are absent from the code index, so tests use graph enumeration.
-# Life expectancy has one subject member; gender has two constrained members.
-# ---------------------------------------------------------------------------
-
 _LIFE_EXPECTANCY_SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": "Person",
@@ -133,9 +126,6 @@ _GENDER_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
 def _subjects_from_arcs(
     arcs: dict[str, dict[str, tuple[str, ...]]],
 ) -> dict[tuple[str, str], SubjectPage]:
-    """Builds reverse-query entries from `arcs` for `FakeGraphReader`.
-
-    Forward-arc confirmation applies five-tuple and slot filters."""
     by_measured_property: dict[str, list[str]] = {}
     for dcid, node_arcs in arcs.items():
         for measured_property in node_arcs.get("measuredProperty", ()):
@@ -149,7 +139,6 @@ def _subjects_from_arcs(
 
 
 def _reader(arcs: dict, *, facets: dict | None = None) -> FakeGraphReader:
-    """Builds a reader for population enumeration and optional facet probes."""
     return FakeGraphReader(arcs=arcs, subjects=_subjects_from_arcs(arcs), facets=facets or {})
 
 
@@ -196,9 +185,6 @@ def _place_request(
 
 
 def _materialise_graph_for(graph: FakeGraph, *, arcs: dict) -> FakeGraphReader:
-    """Builds materialise facets from `graph._obs` so presence and facet reads share fixture
-    data. A facet holds the fixture's dates, which a read returns only when it asks for them
-    (`FakeGraphReader`), short of its count when the fixture lists fewer than `obsCount`."""
     facets: dict[tuple[str, str], list[MaterialiseFacet]] = {}
     for key, raw_list in graph._obs.items():
         if "|" not in key:
@@ -206,8 +192,8 @@ def _materialise_graph_for(graph: FakeGraph, *, arcs: dict) -> FakeGraphReader:
         sv, entity = key.split("|", 1)
         facets[(sv, entity)] = [
             MaterialiseFacet(
-                # The mixer names every facet. A fixture without `facetId` takes the position
-                # id `FakeGraph.observation_facets` gives the same facet.
+                # The mixer names every facet, so a fixture without `facetId` takes the id
+                # `FakeGraph.observation_facets` gives it.
                 facet_id=raw.get("facetId") or f"f{i}",
                 provenance_id=raw.get("provenanceId"),
                 measurement_method=raw.get("measurementMethod"),
@@ -250,10 +236,6 @@ def _options_response(
     )
 
 
-# ---------------------------------------------------------------------------
-# observationAbout scopes enumerate places with data for the resolved population.
-# ---------------------------------------------------------------------------
-
 _PLACE_NODES = {
     "country/GTM": {"label": "Guatemala", "type": "Country"},
     "country/USA": {"label": "United States", "type": "Country"},
@@ -269,9 +251,7 @@ _PLACE_NODES = {
     "wikidataId/Q466061": {"label": "Petén Department", "type": "AdministrativeArea1"},
 }
 
-# Graph containment. The `children` scope reads it for a country's departments. A region's
-# children come from the membership policy, so Aruba under `africa` and `antarctica` is never
-# listed.
+# A region's children come from the membership policy, so Aruba under `africa` is never listed.
 _PLACE_CHILDREN = {
     "africa": {"Country": ["country/ABW"]},
     "antarctica": {"Country": ["country/ABW"]},
@@ -288,7 +268,7 @@ _PLACE_CHILDREN = {
     },
 }
 
-# The graph names a provenance on every facet it serves; `select_facet` refuses one without.
+# `select_facet` refuses a facet without provenance.
 _OBS_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
 
 _PLACE_OBS = {
@@ -336,15 +316,11 @@ class TestObservationAboutPeersScope:
         _target, resp = _options_response(req, graph=_place_graph())
         assert resp.options.truncated is False
         dcids = {i.value.ref.ref for i in resp.options.items}
-        # GTM, USA, ABW have data; VAT does not.
         assert dcids == {"country/GTM", "country/USA", "country/ABW"}
         labels = {i.value.ref.ref: i.value.ref.label for i in resp.options.items}
         assert labels["country/GTM"] == "Guatemala"
 
     def test_continent_anchor_empty_result_is_valid(self):
-        """Neither continent in the fixture (africa, asia) has data -- the
-        peers enumeration correctly reports a valid, empty result rather
-        than a refusal."""
         req = _place_request(entities={"observationAbout": ["africa"]})
         _target, resp = _options_response(req, graph=_place_graph())
         assert resp.options.items == []
@@ -360,7 +336,6 @@ class TestObservationAboutPeersScope:
         assert exc_info.value.status == 400
 
     def test_no_bound_entity_defaults_to_country(self):
-        """With no anchor, peer options default to countries with data."""
         req = _place_request(entities={})
         _target, resp = _options_response(req, graph=_place_graph())
         dcids = {i.value.ref.ref for i in resp.options.items}
@@ -423,10 +398,6 @@ class TestObservationAboutPeersScope:
         assert by_dcid["country/GTM"].coverage.observation_count == 65
 
 
-# ---------------------------------------------------------------------------
-# Union membership admits a candidate with data for either gender member.
-# ---------------------------------------------------------------------------
-
 _DEPT_UNION_OBS = {
     f"{_GENDER_SV_MALE}|wikidataId/Q178136": [
         {
@@ -444,7 +415,6 @@ _DEPT_UNION_OBS = {
             "provenanceId": _OBS_PROVENANCE,
         },
     ],
-    # Amatitlán has data for one member and qualifies under union membership.
     f"{_GENDER_SV_MALE}|wikidataId/Q21296012": [
         {
             "earliestDate": "2010",
@@ -453,14 +423,11 @@ _DEPT_UNION_OBS = {
             "provenanceId": _OBS_PROVENANCE,
         },
     ],
-    # Petén has no matching member and is excluded.
 }
 
 
 class TestObservationAboutChildrenScope:
     def test_country_anchor_department_union(self):
-        """Union across the two resolved StatVars: Sololá (both members) and
-        Amatitlán (one member only) both qualify; Petén (neither) does not."""
         req = _place_request(
             shape=_GENDER_SHAPE,
             slots=_GENDER_SLOTS,
@@ -475,11 +442,9 @@ class TestObservationAboutChildrenScope:
 
     @pytest.mark.parametrize("region", ["africa", "undata-geo/G00134000"])
     def test_region_anchor_lists_the_policys_countries_with_data(self, declare_regions, region):
-        """A region's children are the countries the membership policy holds for it that
-        hold data, the members an answer binds for it: Guatemala and the United States, not
-        Vatican City (no data), and not Aruba, which only the graph's containment holds. The
-        policy decides what is a region, whatever its graph type: dev types the Americas a
-        `GeoRegion`, a type the children scope otherwise refuses."""
+        """Aruba is held only by the graph's containment. The policy decides what is a region: dev
+        types the Americas a `GeoRegion`, which the children scope otherwise refuses.
+        """
         declare_regions({region: ["country/GTM", "country/USA", "country/VAT"]})
         req = _place_request(entities={"observationAbout": [region]}, scope="children")
         _target, resp = _options_response(req, graph=_place_graph())
@@ -487,8 +452,6 @@ class TestObservationAboutChildrenScope:
         assert resp.options.truncated is False
 
     def test_region_the_policy_does_not_hold_lists_no_children(self):
-        """Antarctica holds no country under the membership policy, so its children scope
-        lists none, whatever its graph containment holds."""
         req = _place_request(entities={"observationAbout": ["antarctica"]}, scope="children")
         _target, resp = _options_response(req, graph=_place_graph())
         assert resp.options.items == []
@@ -539,15 +502,9 @@ class TestObservationAboutChildrenScope:
         assert resp.options.truncated is False
 
 
-# ---------------------------------------------------------------------------
-# A range probe reads dates: complete dates give an exact count, short ones breadth.
-# ---------------------------------------------------------------------------
-
-
 class TestObservationAboutWindowedCoverage:
     def test_windowed_request_demotes_to_breadth_not_an_exact_count(self):
-        """The fixture lists none of its facets' 65 dates, as a dated read short of a
-        facet's count returns, so the window's count is a breadth estimate."""
+        """The fixture lists none of its facets' 65 dates, as a short dated read returns."""
         req = _place_request(
             entities={"observationAbout": ["country/GTM"]},
             requested_window=IdentityWindowRange(start_year=2015, end_year=2019),
@@ -562,8 +519,6 @@ class TestObservationAboutWindowedCoverage:
         assert item.coverage.has_data is True
 
     def test_windowed_request_counts_the_points_a_dated_probe_reads_in_the_window(self):
-        """A range request's coverage probe reads dates, so a facet listing every date
-        counts its points inside 2015 to 2019 exactly."""
         years = [str(year) for year in range(2010, 2021)]
         obs = {
             **_PLACE_OBS,
@@ -588,10 +543,6 @@ class TestObservationAboutWindowedCoverage:
         assert isinstance(item.coverage, CoverageExact)
         assert item.coverage.observation_count == 5
 
-
-# ---------------------------------------------------------------------------
-# A bound facet narrows membership; a candidate needs a matching facet on one member.
-# ---------------------------------------------------------------------------
 
 _UNIT_BOUND_OBS = {
     f"{_LIFE_EXPECTANCY_SV}|country/GTM": [
@@ -649,7 +600,6 @@ _TWO_SV_UNIT_BOUND_OBS = {
             "provenanceId": _OBS_PROVENANCE,
         },
     ],
-    # GTM's second StatVar only carries a EUR facet.
     f"{_GENDER_SV_FEMALE}|country/GTM": [
         {
             "earliestDate": "2010",
@@ -708,8 +658,6 @@ class TestObservationAboutFacetBoundMembership:
     def test_a_facet_bound_read_carries_dates_only_for_coverage_under_a_range(
         self, include_coverage, requested_window, dated
     ):
-        """Membership judges a facet by its axes, so a read for membership alone reads no
-        dates; a read that also states coverage under a range reads them."""
         graph = _place_graph(obs=_UNIT_BOUND_OBS)
         materialise_graph = _materialise_graph_for(graph, arcs=_LIFE_EXPECTANCY_ARCS)
         req = _unit_bound_request(
@@ -719,9 +667,6 @@ class TestObservationAboutFacetBoundMembership:
         assert materialise_graph.facet_reads == [("observation_facets_batch_many", dated)]
 
     def test_membership_admitted_when_any_one_population_member_satisfies(self):
-        """GTM qualifies from its first StatVar's USD facet.
-        Its second StatVar has only EUR, and union membership still admits it.
-        USA has USD facets on both StatVars."""
         req = _unit_bound_request(shape=_GENDER_SHAPE, slots=_GENDER_SLOTS)
         graph = _place_graph(obs=_TWO_SV_UNIT_BOUND_OBS)
         _target, resp = _options_response(req, graph=graph, population_arcs=_GENDER_ARCS)
@@ -733,14 +678,9 @@ class TestObservationAboutFacetBoundMembership:
         _target, resp = _options_response(req, graph=_place_graph(obs=_UNIT_BOUND_OBS))
         by_dcid = {i.value.ref.ref: i for i in resp.options.items}
         assert set(by_dcid) == {"country/GTM"}
-        # The USD facet contributes 5 observations.
-        # The EUR facet's 100 observations fall outside the binding.
         assert by_dcid["country/GTM"].coverage.observation_count == 5
 
     def test_a_null_method_pin_counts_only_the_facets_with_no_method(self):
-        """Guatemala carries a recorded series with no method and an Estimated projection.
-        Under a pin on the facets that declare no method, its coverage counts the recorded
-        series' 5 observations and none of the projection's 3."""
         obs = {
             f"{_LIFE_EXPECTANCY_SV}|country/GTM": [
                 {
@@ -769,12 +709,10 @@ class TestObservationAboutFacetBoundMembership:
         assert by_dcid["country/GTM"].coverage.observation_count == 5
 
     def test_a_national_currency_pin_offers_only_places_with_a_facet_in_their_own(self):
-        """Guatemala carries a quetzal series and the United States a dollar series, each
-        its own currency. Aruba carries only a dollar series while the graph names the
-        Aruban florin its currency, as WEO holds Panama's GDP in dollars beside the balboa.
-        Vatican City, given the dollar as its currency here, carries only constant 2015
-        dollars, which the answer never serves as its own currency. Pinning each place's own currency offers
-        Guatemala and the United States."""
+        """Aruba has only a dollar series while its currency is the florin, as WEO holds Panama's GDP
+        in dollars beside the balboa. Vatican City, given the dollar here, has only constant 2015
+        dollars, never served as its currency.
+        """
         from types import MappingProxyType
 
         from dfo_apis.search.retrieval.units.conversion_catalogue import (
@@ -816,8 +754,6 @@ class TestObservationAboutFacetBoundMembership:
         ]
 
     def test_a_null_method_pin_offers_only_places_with_a_facet_declaring_no_method(self):
-        """Guatemala carries a recorded series with no method; the United States only an
-        Estimated projection. Pinning the facets that declare no method offers Guatemala."""
         obs = {
             f"{_LIFE_EXPECTANCY_SV}|country/GTM": [
                 {"earliestDate": "2010", "latestDate": "2014", "obsCount": 5},
@@ -843,10 +779,6 @@ class TestObservationAboutFacetBoundMembership:
         ids=["elected_dataset", "no_election"],
     )
     def test_a_pin_offers_only_places_the_members_elected_dataset_serves(self, elected, offered):
-        """Guatemala's facet is the WHO dataset's and the United States' another dataset's.
-        A member whose family elected WHO is read from WHO alone, as a mint reads it, so a
-        pin that both facets satisfy offers Guatemala only, and its coverage counts the WHO
-        facet. With no election both places are offered and ranking picks the larger facet."""
         obs = {
             f"{_LIFE_EXPECTANCY_SV}|country/GTM": [
                 {
@@ -906,7 +838,6 @@ class TestObservationAboutFacetBoundMembership:
 
         by_dcid = {i.value.ref.ref: i for i in resp.options.items}
         assert sorted(by_dcid) == offered
-        # Coverage counts the one source the plan elects: WHO's, or the larger by ranking.
         expected_count = 5 if elected is not None else 15
         assert by_dcid["country/GTM"].coverage.observation_count == expected_count
 
@@ -917,10 +848,6 @@ class TestObservationAboutFacetBoundMembership:
         dcids = {i.value.ref.ref for i in resp.options.items}
         assert dcids == {"country/GTM", "country/USA"}
 
-
-# ---------------------------------------------------------------------------
-# A set binding requires every member on one StatVar's facet list.
-# ---------------------------------------------------------------------------
 
 _SET_BOUND_SINGLE_SV_OBS = {
     f"{_LIFE_EXPECTANCY_SV}|country/GTM": [
@@ -960,8 +887,7 @@ _SET_BOUND_TWO_SV_OBS = {
             "provenanceId": _OBS_PROVENANCE,
         },
     ],
-    # GTM's second StatVar carries only EUR -- neither of GTM's two StatVars
-    # carries both members on its own, even though pooling across both would.
+    # Neither of GTM's StatVars has both members on its own, although pooling across both would.
     f"{_GENDER_SV_FEMALE}|country/GTM": [
         {
             "earliestDate": "2010",
@@ -1019,31 +945,17 @@ def _set_bound_request(
 
 class TestObservationAboutSetBindingMembership:
     def test_partial_member_on_a_stat_var_excludes_the_candidate(self):
-        """GTM's only StatVar carries USD but not EUR -- a `{USD, EUR}`
-        binding excludes it even though its one USD facet would satisfy an
-        any-member reading. USA, whose StatVar carries both members, stays."""
         req = _set_bound_request(["USD", "EUR"])
         _target, resp = _options_response(req, graph=_place_graph(obs=_SET_BOUND_SINGLE_SV_OBS))
         dcids = {i.value.ref.ref for i in resp.options.items}
         assert dcids == {"country/USA"}
 
     def test_multi_stat_var_split_members_excludes_the_candidate(self):
-        """A `{USD, EUR}` binding where GTM's first StatVar carries only USD
-        and its second carries only EUR must exclude GTM: neither StatVar's
-        own facet list covers both members, even though pooling facets
-        ACROSS the two StatVars would -- unaffected by the any-one-StatVar
-        union fix, since NEITHER StatVar individually satisfies the set.
-        USA, whose every StatVar carries both members, stays."""
         req = _set_bound_request(["USD", "EUR"], shape=_GENDER_SHAPE, slots=_GENDER_SLOTS)
         graph = _place_graph(obs=_SET_BOUND_TWO_SV_OBS)
         _target, resp = _options_response(req, graph=graph, population_arcs=_GENDER_ARCS)
         dcids = {i.value.ref.ref for i in resp.options.items}
         assert dcids == {"country/USA"}
-
-
-# ---------------------------------------------------------------------------
-# Presence reads use the SDMX byte cap and return typed refusals on cap trips.
-# ---------------------------------------------------------------------------
 
 
 class _SpyPresenceGraph(FakeGraph):
@@ -1097,10 +1009,6 @@ class TestObservationAboutPresenceReadIsBounded:
         assert exc_info.value.pointer == "/for/role"
 
 
-# ---------------------------------------------------------------------------
-# Directional options use the declared role and filter by the opposite anchor.
-# ---------------------------------------------------------------------------
-
 _DIRECTIONAL_SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": "EconomicActivity",
@@ -1136,8 +1044,6 @@ def _directional_graph() -> FakeGraph:
 
 
 _DIRECTIONAL_GROUP = "TESTFIXTURE/OptionsSurfaceRoleAxes/DevelopingCountries"
-"""A recipient group the fixture code index does not list, so it carries no kind whatever
-its graph type."""
 
 
 def _directional_request(
@@ -1167,9 +1073,6 @@ def _directional_coverage_rows(
     noise: list[tuple[str, str]] = (),
     facet_id: str = "f1",
 ) -> list[CoverageRow]:
-    """Builds role-axis coverage rows crossed with opposite anchors.
-
-    `noise` adds a separate-facet pair to test opposite-anchor filtering."""
     coverage_role = "recipient" if role == "destination" else "donor"
     opposite = opposite_dcids or [_DIRECTIONAL_UNBOUND_DONOR]
     rows: list[CoverageRow] = [
@@ -1227,8 +1130,9 @@ class TestDirectionalOptions:
         assert "country/XYZ" in warning.message
 
     def test_a_failed_un_read_is_named_without_a_label_read(self, monkeypatch):
-        """The door holds no member names, so the warning names the failed variable `""`
-        with no read of the deployment that just failed."""
+        """The door has no member names, so the warning names the failed variable "" without reading
+        the deployment that just failed.
+        """
         build_set = surface._directional_options_set
 
         def failing(*args, **kwargs):
@@ -1250,8 +1154,6 @@ class TestDirectionalOptions:
         assert warning.params["variable_labels"] == [""]
 
     def test_destination_request_returns_coverage_members_with_labels(self, monkeypatch):
-        """Each member carries the party kind the fixture code index lists for it, and a group
-        the index does not list carries none."""
         rows = _directional_coverage_rows(
             role="destination",
             members=["country/KEN", "country/UGA", "DACAfrica", _DIRECTIONAL_GROUP],
@@ -1267,7 +1169,6 @@ class TestDirectionalOptions:
         assert resp.options.truncated is False
 
     def test_destination_request_is_windowed_by_the_requested_window(self, monkeypatch):
-        """A 2015-2025 window includes Uganda's 2020 row and excludes Kenya's 2010 row."""
         rows = [
             (_DIRECTIONAL_SV_DCID, "f1", _DIRECTIONAL_UNBOUND_DONOR, "country/KEN", [2010]),
             (_DIRECTIONAL_SV_DCID, "f1", _DIRECTIONAL_UNBOUND_DONOR, "country/UGA", [2020]),
@@ -1284,9 +1185,7 @@ class TestDirectionalOptions:
             role="origin",
             members=["country/DEU", "country/FRA"],
             opposite_dcids=[_DIRECTIONAL_DEST_DCID],
-            # A donor with data only at a DIFFERENT recipient: proves the
-            # bound-destination filter actually narrows the coverage
-            # lookup, not merely that the seeded members come back.
+            # A donor with data only at another recipient shows the filter narrows the lookup.
             noise=[("country/JPN", "country/UGA")],
         )
         _target, resp, _sdmx = _directional_response(
@@ -1301,19 +1200,6 @@ class TestDirectionalOptions:
         )
         assert resp.options.items == []
         assert resp.options.truncated is False
-
-
-# ---------------------------------------------------------------------------
-# A role-bearing population served end to end through the mounted route,
-# proving the whole app wiring (materialise_graph population derivation,
-# typed anchors, the directional coverage read) composes correctly -- not
-# just the unit-level pieces above.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# A bound-facet read is required for membership and propagates on failure.
-# ---------------------------------------------------------------------------
 
 
 class _FailingFacetsGraphReader(FakeGraphReader):
@@ -1358,18 +1244,6 @@ class TestFacetBoundMembershipFetchFailsClosed:
             )
 
 
-# ---------------------------------------------------------------------------
-# Optional coverage failures return candidates with a warning.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# The wire must accept the published alias `for` only. `for_` is the internal
-# Python attribute name; a client that discovers and posts it directly must
-# be rejected exactly like any other undeclared field.
-# ---------------------------------------------------------------------------
-
-
 class TestForAliasWireRejection:
     def test_model_validate_rejects_the_python_attribute_name(self):
         with pytest.raises(pydantic.ValidationError):
@@ -1379,16 +1253,6 @@ class TestForAliasWireRejection:
                     "for_": {"role": "observationAbout"},
                 }
             )
-
-
-# ---------------------------------------------------------------------------
-# Route timing starts before target resolution.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Facet reads are chunked and concurrency-limited, with no StatVar-count cap.
-# ---------------------------------------------------------------------------
 
 
 class TestFacetReadNoLongerBoundedByScopeMaxMembers:
@@ -1401,8 +1265,6 @@ class TestFacetReadNoLongerBoundedByScopeMaxMembers:
             req, graph=graph, materialise_graph=materialise_graph, population_arcs=_GENDER_ARCS
         )
 
-        # test_membership_admitted_when_any_one_population_member_satisfies'
-        # own known-good result: no precheck exists to change it.
         dcids = {i.value.ref.ref for i in resp.options.items}
         assert dcids == {"country/GTM", "country/USA"}
 
@@ -1421,14 +1283,10 @@ class TestFacetReadNoLongerBoundedByScopeMaxMembers:
         )
 
         assert resp.options.items, "the candidate list must still be returned"
-        # The probe ran, and real coverage attached.
         assert any(item.coverage is not None for item in resp.options.items)
         assert OPTION_COVERAGE_PROBE_FAILED not in [w.code for w in resp.warnings]
 
     def test_deadline_is_threaded_into_the_facet_read(self):
-        """The deadline passed to compute_options reaches
-        observation_facets_via_materialise's chunked read."""
-
         class _DeadlineCapturingGraphReader(FakeGraphReader):
             def __init__(self, *args, **kwargs) -> None:
                 super().__init__(*args, **kwargs)
@@ -1475,10 +1333,9 @@ class TestFacetReadNoLongerBoundedByScopeMaxMembers:
 
 
 def test_place_options_read_the_variables_whole_breadth_once_by_the_request_deadline():
-    """Each place option is a one-place plan over the same variables, and each ties at its
-    place. A failed breadth read is never stored, so a read per option would start a profile
-    flight per place; the request's binding reads the variable once, by the request's
-    deadline, and every later tie reuses the failure."""
+    """A failed breadth read is never stored, so a read per option would start a profile flight per
+    place.
+    """
     places = ["country/FRA", "country/DEU", "country/KEN"]
     eur = MaterialiseFacet(
         facet_id="fEUR",

@@ -38,13 +38,10 @@ logger = logging.getLogger(__name__)
 CURRENCY_UNIT_OF_MEASURE_ISO_CODES: Final[Mapping[str, str]] = MappingProxyType(
     {"USDollar": "USD", "Euro": "EUR", "CanadianDollar": "CAD", "IndianRupee": "INR"}
 )
-"""ISO 4217 codes for the four plain currencies base Data Commons types `CurrencyUnitOfMeasure`.
+"""ISO 4217 codes for the four `CurrencyUnitOfMeasure` currencies of base Data Commons.
 
-The graph gives these nodes no `iso4217AlphaCode` and no `CurrencyUnit` type, so the
-`currency_units` read never sees them, yet base Data Commons facets report units in them. Their
-`shortDisplayName` is display text ("USD/hr" on a sibling), so it cannot stand in for the code.
-`currency_units` merges this map under the graph's own codes; an ontology overlay that gives
-these nodes an `iso4217AlphaCode` can replace it.
+The graph gives them no `iso4217AlphaCode` and no `CurrencyUnit` type, yet facets report units in
+them, and their `shortDisplayName` is display text.
 """
 
 
@@ -52,8 +49,7 @@ _CURRENCY_CLASS: Final[str] = "Currency"
 
 
 _ISO_4217_SHAPE: Final = re.compile(r"[A-Z]{3}")
-"""A `Currency` member's dcid is its ISO 4217 code. A few legacy members carry four letters
-(`MYAD`), which no ISO code has."""
+"""A `Currency` dcid is its ISO 4217 code, except a few four-letter legacy ones (`MYAD`)."""
 
 
 ARC_SPEC_MAX_PAGES = 200
@@ -72,11 +68,11 @@ ENUM_MEMBERS_TYPEOF_MAX_PAGES = 200
 
 
 class _NodeLists:
-    """The node lists one paged walk reads in turn. A token belongs to the list it was given
-    for, so a list with a node past its cap is dropped for the nodes the walk still needs, from
-    their first page. Those with an arc on a page of the list are read apart from those with none:
-    most of them are complete, and they are then read once more in place of once for each later
-    node that passes its cap."""
+    """The node lists one paged walk reads in turn.
+
+    A token belongs to the list it was given for, so a list with a node past its cap is dropped for
+    the remaining nodes, from their first page.
+    """
 
     def __init__(self, nodes: Sequence[str]) -> None:
         self.nodes = list(nodes)
@@ -85,13 +81,11 @@ class _NodeLists:
         self._later: list[list[str]] = []
 
     def unfinished(self, token: str | None) -> list[str]:
-        """The nodes whose listing may go on after the page that gave `token`."""
         later = [node for nodes in self._later for node in nodes]
         return later if token is None else [*self.nodes, *later]
 
     def turn(self, token: str | None, *, met: Collection[str], capped: Collection[str]) -> bool:
-        """Move past the page that gave `token` and listed arcs of `met`. False when no page is
-        left to read."""
+        """Move past the page that gave `token`. False when no page is left to read."""
         self._met.update(met)
         if token is not None:
             left = [node for node in self.nodes if node not in capped]
@@ -110,9 +104,10 @@ class _NodeLists:
 
 
 class ArcWalks:
-    """Reads that follow `nextToken` to exhaustion over one arc expression: containment,
-    reverse arcs, closures and rosters, with the Earth-country and currency-unit memos that
-    `single_value_cache_enabled` gates. `cache_lock` is the client's one cache lock."""
+    """Reads that follow `nextToken` to exhaustion over one arc expression.
+
+    `cache_lock` is the client's one cache lock.
+    """
 
     def __init__(
         self,
@@ -142,14 +137,11 @@ class ArcWalks:
         *,
         deadline: float | None = None,
     ) -> dict[str, list[str]]:
-        """Query `<-containedInPlace+{typeOf:<child_type>}` for each parent. The mixer times out
-        when one request names two or more non-trivial parents, so parents are fetched separately
-        and in order. `child_type` accepts positional or keyword form.
+        """Child places of each parent.
 
-        Empty results map to `[]`. Pages follow top-level `nextToken` up to
-        `ARC_SPEC_MAX_PAGES`. A non-empty `Earth`/`Country` result is memoised when
-        `single_value_cache_enabled` is true. An empty one is read again on the next call: Earth
-        has every country, so a listing naming none is a failed read. Other calls are uncached.
+        Parents are fetched one at a time, because the mixer times out when one request names two or
+        more non-trivial ones. An empty `Earth`/`Country` listing is a failed read and is not
+        memoised.
         """
         if not parent_dcids:
             return {}
@@ -228,15 +220,11 @@ class ArcWalks:
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        """Return distinct subjects pointing to `dcid` via `property`, in first-occurrence order.
-        Follow `nextToken` until exhaustion or the `(max_results + 1)`th subject confirms
-        truncation.
-        More than `NODE_SUBJECTS_MAX_PAGES` pages raises the read error. A token the walk has
-        already followed, or `NODE_SUBJECTS_STUCK_PAGE_LIMIT` consecutive fresh-token pages with
-        no entry, raises `GraphNotAdvancingError`. A page of entries advances the walk even when
-        every entry repeats a subject read before, as a listing that names a subject once per
-        declaring provenance does. `filters` narrows subjects by value-bound arcs. One absolute
-        `deadline` bounds every page. The walk has only the subjects' dcids.
+        """Distinct subjects pointing to `dcid` via `property`, in first-occurrence order.
+
+        A page that only repeats earlier subjects still advances the walk, as a listing naming a
+        subject once per declaring provenance does. A repeated token or too many empty pages raises
+        `GraphNotAdvancingError`.
         """
         dcids, truncated = self._walk_subjects(
             dcid,
@@ -257,9 +245,7 @@ class ArcWalks:
         max_results: int,
         deadline: float | None = None,
     ) -> ArcSubjectPage:
-        """`node_subjects` with each subject's names and declaring provenances
-        (`ArcSubject`), folded over every entry for the subject on the pages read. Paging,
-        cap, truncation, guards and `deadline` are `node_subjects`'s."""
+        """`node_subjects` with each subject's names and declaring provenances."""
         facts = ArcSubjectFold()
         dcids, truncated = self._walk_subjects(
             dcid,
@@ -281,10 +267,6 @@ class ArcWalks:
         deadline: float | None,
         fold: Callable[[str, dict], None] | None,
     ) -> tuple[tuple[str, ...], bool]:
-        """The reverse-arc walk `node_subjects` documents: the distinct subject dcids in
-        first-occurrence order, capped at `max_results`, and whether the walk proved
-        truncation. `fold`, where given, receives each subject's dcid and wire entry as the
-        page arrives. The walk itself does not keep any entry."""
         spec = reverse_arc_spec(property, filters)
         dcids: list[str] = []
         seen: set[str] = set()
@@ -353,18 +335,9 @@ class ArcWalks:
         max_results: int,
         deadline: float | None = None,
     ) -> dict[str, tuple[tuple[str, ...], SubjectsCoverageFlag]]:
-        """Read incoming `<-{property}` subjects for each lead dcid in one or more `/v2/node` POSTs.
-        Return every input dcid with `(subjects, coverage)`. Subjects are distinct, ordered, capped
-        at `max_results`, and deduplicated across provenances. A missing lead or empty reverse arc
-        returns `((), "complete")`. An extra confirmed subject gives `"capped"`.
+        """Incoming `<-{property}` subjects of each lead, with a coverage flag, over one token walk.
 
-        Pages share one `nextToken` walk. A token belongs to the list of nodes it was given
-        for, so once a lead caps, the walk reads the rest from their first page (`_NodeLists`). A
-        repeated token raises the read error. After `NODE_SUBJECTS_MANY_MAX_PAGES`,
-        uncapped leads return `"budget_exhausted"`. Capped leads retain `"capped"`.
-
-        Empty reverse arcs are ordinary leaf results. One absolute `deadline` bounds every page.
-        The walk has only the subjects' dcids.
+        A lead still unfinished at the page cap returns `"budget_exhausted"`, without raising.
         """
         return self._walk_subjects_many(
             dcids, property=property, max_results=max_results, deadline=deadline, fold=None
@@ -378,10 +351,7 @@ class ArcWalks:
         max_results: int,
         deadline: float | None = None,
     ) -> dict[str, tuple[tuple[ArcSubject, ...], SubjectsCoverageFlag]]:
-        """`node_subjects_many` with each subject's names and declaring provenances
-        (`ArcSubject`), folded over every entry for the subject on the pages read for its
-        lead. Paging, per-lead cap, coverage flags, guards and `deadline` are
-        `node_subjects_many`'s."""
+        """`node_subjects_many` with each subject's names and declaring provenances."""
         facts: dict[str, ArcSubjectFold] = {}
 
         def fold(lead: str, subject: str, entry: dict) -> None:
@@ -407,10 +377,6 @@ class ArcWalks:
         deadline: float | None,
         fold: Callable[[str, str, dict], None] | None,
     ) -> dict[str, tuple[tuple[str, ...], SubjectsCoverageFlag]]:
-        """The shared-token walk `node_subjects_many` documents: for each distinct lead, its
-        distinct subject dcids in first-occurrence order, capped at `max_results`, with the
-        lead's coverage flag. `fold`, where given, receives the lead, the subject's dcid and
-        its wire entry as the page arrives. The walk itself does not keep any entry."""
         if not dcids:
             return {}
         unique_dcids = list(dict.fromkeys(dcids))
@@ -478,22 +444,10 @@ class ArcWalks:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, InArcs]:
-        """Read the incoming arcs of every `dcids` node through every one of `properties` with
-        the bracket form `<-[p]`, one walk per property, the properties in turn. Return every
-        input dcid with its `InArcs`. Each subject includes its name, types and provenances. A
-        subject is distinct within a property and capped at `max_results` per node and property.
-        A further subject marks the property in `InArcs.capped`. A missing node or one with no
-        in-arcs maps to an empty `InArcs`. `max_total` caps a property's subjects summed over
-        every node: once a walk has that many, it does not send any further page and marks the
-        property capped for each node whose listing it may not have finished.
+        """The incoming arcs of each dcid, one bracket-form `<-[p]` walk per property.
 
-        A property's pages share one `nextToken` walk, which ends once the token is gone or
-        every node is capped under that property. Once a node is capped, the walk reads the rest
-        from their first page, since a token belongs to the nodes it was given for (`_NodeLists`). So one property with many subjects pages no further than its cap, whatever
-        values the other properties contain. A repeated token or more than
-        `NODE_SUBJECTS_MANY_MAX_PAGES` pages in one walk raises the read error. A front-door
-        refusal walks the property again over two halves of the dcids. `max_bytes` caps each
-        decoded response, and one absolute `deadline` bounds every page.
+        `max_results` caps subjects per node and property. `max_total` caps a property's subjects
+        over all nodes, and marks unfinished nodes capped. `max_bytes` caps each decoded response.
         """
         if not dcids:
             return {}
@@ -540,10 +494,6 @@ class ArcWalks:
         max_bytes: int | None,
         deadline: float | None,
     ) -> dict[str, tuple[InArcFold, bool]]:
-        """One `<-[property]` walk of `node_in_arcs`: each dcid's fold and whether its listing
-        stopped at `max_results`, or may not have finished when the walk stopped at
-        `max_total` subjects. A front-door refusal of any page walks the dcids again as two
-        halves (`read_refused_halves`)."""
         spec = f"<-[{property}]"
         folds = {dcid: InArcFold() for dcid in dcids}
         capped: set[str] = set()
@@ -614,11 +564,7 @@ class ArcWalks:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> tuple[ArcTarget, ...]:
-        """Read the transitive targets of `dcid` through `property` with `->{property}+`: every
-        node reachable by following the arc one or more times, each with its name, types and
-        provenances (`ArcTarget`), in the order the graph answers. A missing node or one with
-        no such arc returns `()`. Paging, repeated-token and page-bound errors, `max_bytes` and
-        `deadline` are `_post_arc_spec_paged`'s."""
+        """Every node reachable from `dcid` by `->{property}+`, `()` when there is none."""
         reject_unsafe_property_token(property)
         key = f"{property}+"
         merged = self._post_arc_spec_paged(
@@ -628,10 +574,6 @@ class ArcWalks:
         return parse_arc_targets(arcs, [key])[key]
 
     def child_dcids(self, parent_dcid: str) -> list[str]:
-        """dcids of nodes whose `->isPartOf` points to `parent_dcid`,
-        distinct, first-occurrence order. `[]` when the parent is absent or
-        has no children.
-        """
         body = self._transport.post(NODE_PATH, {"nodes": [parent_dcid], "property": "<-isPartOf"})
         node_data = body.get("data", {}).get(parent_dcid)
         arcs = (node_data or {}).get("arcs", {}) if node_data is not None else {}
@@ -644,10 +586,6 @@ class ArcWalks:
         )
 
     def typeof_members_paged(self, class_dcids: list[str]) -> dict[str, list[str]]:
-        """Page `<-typeOf` members to exhaustion. Repeated tokens or more than
-        `ENUM_MEMBERS_TYPEOF_MAX_PAGES` pages raise the read error. Reverse-arc fan-out requires
-        paging.
-        """
         seen_per_class: dict[str, set[str]] = {dcid: set() for dcid in class_dcids}
         members: dict[str, list[str]] = {dcid: [] for dcid in class_dcids}
         tokens_seen: set[str] = set()
@@ -689,15 +627,11 @@ class ArcWalks:
         raise self._read_error_cls(str(capped)) from capped
 
     def currency_units(self, *, deadline: float | None = None) -> dict[str, str]:
-        """Map currency unit dcids to ISO 4217 alpha-3 codes, from three sources in rising
-        precedence: `CURRENCY_UNIT_OF_MEASURE_ISO_CODES`. The base Data Commons `Currency`
-        members, which the graph names by their code (`INR`, `KES`) but does not give an
-        `iso4217AlphaCode`, each mapped to its dcid when it is three capital letters; and
-        the `CurrencyUnit` members' `->iso4217AlphaCode`. One paged `<-typeOf` read lists both
-        classes. Drop and log `CurrencyUnit` members with other than one code. An empty
-        `CurrencyUnit` roster raises the read error. Cache one generation-scoped value when
-        `single_value_cache_enabled`. An absolute monotonic `deadline` bounds every page, and
-        expiry raises the deadline error before the next one. Only a complete read is cached.
+        """Map currency unit dcids to ISO 4217 codes, cached only when the read is complete.
+
+        Precedence rises from `CURRENCY_UNIT_OF_MEASURE_ISO_CODES`, to `Currency` members (named by
+        their code but without `iso4217AlphaCode`), to `CurrencyUnit` members' `iso4217AlphaCode`.
+        An empty `CurrencyUnit` roster raises the read error.
         """
         stamp = self._generation.stamp()
         if self._single_value_cache_enabled:
@@ -770,11 +704,6 @@ class ArcWalks:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict:
-        """Page a composed arc expression until exhaustion, merging nodes by dcid and property in
-        page order. Repeated tokens or more than `ARC_SPEC_MAX_PAGES` pages raise the read
-        error. Every page's POST takes the absolute monotonic `deadline`, and `max_bytes` caps
-        each page (`post_capped_bytes`).
-        """
         merged: dict[str, dict] = {}
         token: str | None = None
         for _ in range(ARC_SPEC_MAX_PAGES):
@@ -806,7 +735,7 @@ class ArcWalks:
         raise self._read_error_cls(str(capped)) from capped
 
     def cache_stats(self) -> dict[str, int]:
-        """The two memos' counters and entry counts. The caller holds the cache lock."""
+        """The caller has the cache lock."""
         return {
             "earth_countries_hits": self._earth_countries_counters.hits,
             "earth_countries_misses": self._earth_countries_counters.misses,
@@ -817,6 +746,6 @@ class ArcWalks:
         }
 
     def clear_caches(self) -> None:
-        """Forget both memos. The caller holds the cache lock."""
+        """The caller has the cache lock."""
         self._earth_countries_cache = None
         self._currency_units_cache = None

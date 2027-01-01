@@ -1,9 +1,4 @@
-"""Resolve the items of a page that a write names: a new page, a revised one or one it fixes.
-
-An item of a new page is the id of a component, a component as the item states it, or a new
-component (`new_items`). A revision takes ids alone (`edited_items`), and a fix takes the items as
-they are (`fixed_items`). Every item at fault is listed in one refusal (`items_refused`).
-"""
+"""Resolve the items of a page that a write names. Every item at fault is listed in one refusal."""
 
 from __future__ import annotations
 
@@ -54,9 +49,9 @@ def _item_unpublished() -> ProblemError:
 
 
 def items_refused(problems: Mapping[int, ProblemError]) -> ProblemError:
-    """The refusal of a page for the `problems` of its items, keyed by place in page order. It is
-    the first problem that the same request sent again would meet again, or the first of all where
-    a repeat may clear every one. It names its item, and `params.items` lists every problem."""
+    """One refusal listing every problem, led by the first that a repeat of the request would meet
+    again.
+    """
     listed = [
         item_problem(problem, f"/items/{place}{problem.pointer or ''}")
         for place, problem in problems.items()
@@ -72,7 +67,6 @@ def items_refused(problems: Mapping[int, ProblemError]) -> ProblemError:
 def visible_members(
     tx: Transaction, caller: V2Caller, item_ids: Collection[str], *, page_id: str | None
 ) -> dict[str, ComponentRevision]:
-    """Those of `item_ids` that `caller` may put on a page, by id."""
     external_slots = external_legacy_slots(tx, list(item_ids), page_id=page_id)
     asked = [(item_id, None) for item_id in item_ids if item_id not in external_slots]
     members = {
@@ -88,7 +82,8 @@ def visible_members(
 @dataclass(frozen=True, slots=True)
 class NewItem:
     """An item of a new page: how the page refers to it, the create that makes it when the page
-    does, and the version the page keeps for it when it saves its drawing."""
+    does, and the version the page keeps for it when it saves its drawing.
+    """
 
     item: PageItem
     create: Edit | None = None
@@ -97,9 +92,6 @@ class NewItem:
 
 @dataclass(frozen=True, slots=True)
 class _Draft:
-    """The component a new page makes for an item, whether the page saves its drawing, and whether
-    its source is `copied` from a component the item shows."""
-
     body: dict[str, Any]
     saved: bool
     copied: bool = False
@@ -113,11 +105,7 @@ def new_items(
     payload: dict[str, Any],
     key: str,
 ) -> list[NewItem]:
-    """The items of the page `payload` asks for, in order, the new ones drawn.
-
-    Raises:
-        ProblemError: the refusal of every item at fault (`items_refused`).
-    """
+    """Raises the refusal of every item at fault (`items_refused`)."""
     listed = payload.get("items", [])
     if not listed:
         return []
@@ -128,7 +116,7 @@ def new_items(
     named = {item if isinstance(item, str) else item.get("from") for item in listed} - {None}
     with presentation.transaction() as tx:
         found = visible_members(tx, caller, named, page_id=None)
-    # A copy has no v1 card to lose its title with, so it takes none that may not be shown.
+    # A copy has no v1 card to lose its title with, so it takes no title that may not be shown.
     shown = {
         component.id: component
         for component in without_withdrawn_titles(
@@ -139,8 +127,8 @@ def new_items(
     published = payload.get("published", True)
     members: list[NewItem] = []
     problems: dict[int, ProblemError] = {}
-    # An item at fault does not stop the others from being drawn, so one refusal names them all.
-    # The contract bounds a page to 24 items, and the request deadline bounds their drawing.
+    # Go on past a faulty item so one refusal names them all. The contract bounds a page to 24
+    # items.
     for place, item in enumerate(listed):
         try:
             checked = _checked_item(caller, shown, item, published=published, originals=originals)
@@ -170,9 +158,6 @@ def _checked_item(
     published: bool,
     originals: Mapping[Frame, str],
 ) -> NewItem | _Draft:
-    """What a new page has for `item`. Raises the refusal of all that is known before the item is
-    drawn. `shown` are the components the caller may put on the page, `originals` the versions of
-    their original frames (`original_versions`), and `published` is the page's."""
     if isinstance(item, Mapping) and "from" not in item:
         body = {"published": True, **{key: item[key] for key in item if key != "saved"}}
         if published and not body["published"]:
@@ -199,10 +184,9 @@ def _shown_as(
     *,
     originals: Mapping[Frame, str],
 ) -> NewItem | _Draft:
-    """The page item that shows `component` as `item` states it: `component` itself, or a copy
-    that `caller` owns. The copy is for an item whose words or view differ, that is to follow the
-    dataset of a component drawn on one version (`live`), or that saves a drawing of another owner,
-    who alone may keep that drawing."""
+    """The page item that shows `component` as `item` states it: `component` itself, or a copy that
+    `caller` owns. Only a drawing's owner may keep it, so saving another's drawing takes a copy.
+    """
     if item["revision"] != component.revision:
         raise ProblemError(
             "request_invalid", detail="The item changed. Read it again.", cause="item_changed"
@@ -250,11 +234,11 @@ def _shown_as(
 
 
 def _changes(component: ComponentRevision, item: Mapping[str, Any]) -> dict[str, Any]:
-    """The title, text and view of `item` that differ from those of `component`, each within what
-    a revision takes and compared as it would be stored. A mapped component can have longer words,
-    which stay as they are. Where `item` has a `note`, the text is that of the component with the
-    note after it. Only the words that `item` states are checked (`written_text`), and the text the
-    component has stands as it is stored."""
+    """The title, text and view of `item` that differ from `component`'s, compared as stored.
+
+    Only words `item` states are checked, since a mapped component can have longer words than a
+    revision takes.
+    """
     own = {"title": "", "text": "", "view": component.kind, **component.editing_state}
     stated = {
         name: item[name]
@@ -288,8 +272,6 @@ def _made(
     saved: bool,
     copied: bool,
 ) -> NewItem:
-    """The page item for a component that is made from `body` along with the page. With `saved`,
-    the item stays at the revision and version the component is made at."""
     component_id = mint_v2_component_id()
     create = component_edit(
         runtime=runtime, caller=caller, body=body, key=key, copied=copied
@@ -314,9 +296,6 @@ def _saved(
     drawn_on: str | None,
     originals: Mapping[Frame, str],
 ) -> NewItem:
-    """The page item that stays at `revision` of a component and at the version it draws there.
-    Where the component still draws its original frame, whose version `originals` has, the item
-    saves that frame."""
     if drawn_on is None:
         return NewItem(PageItem(id=component_id, revision=revision))
     original = original_frame(state)
@@ -344,8 +323,7 @@ def saved_items(tx: Transaction, page: ComponentRevision) -> tuple[PageItem, ...
 
 
 def _with_readers(tx: Transaction, items: Collection[PageItem]) -> set[tuple[str, int | None]]:
-    """Those of `items` that readers of a page can see, or could until they were withdrawn. A
-    withdrawal leaves an item its place."""
+    """Those of `items` that readers of a page can see, or could until they were withdrawn."""
     found = component_revisions(tx, [(item.id, item.revision) for item in items])
     return {ref for ref, member in found.items() if member.public or member.withdrawn}
 
@@ -359,9 +337,7 @@ def edited_items(
     *,
     published: bool,
 ) -> tuple[PageItem, ...]:
-    """The items `requested` of `page`, which has `refs` and is `published` with them. Distinct
-    drawings of the same card keep their saved order, and an item the page has already shown its
-    readers keeps its place."""
+    """An item the page has already shown its readers keeps its place."""
     saved: dict[str, deque[PageItem]] = defaultdict(deque)
     for item in refs:
         saved[item.id].append(item)
@@ -408,10 +384,10 @@ def fixed_items(
     refs: tuple[PageItem, ...],
     key: str,
 ) -> tuple[tuple[PageItem, ...], list[Edit], tuple[str, ...]]:
-    """Pin the page's unpinned items that the caller owns. Returns the items with those pinned, the
-    edits that fix the live ones on the version they draw, and those versions, which the page must
-    keep. An item whose source already has its version does not need an edit, and is kept as a saved
-    drawing is."""
+    """Pin the page's unpinned items that the caller owns.
+
+    Returns the pinned items, the edits that fix the live ones, and the versions the page must keep.
+    """
     with presentation.transaction() as tx:
         live = [(item.id, item.revision) for item in refs if item.revision is None]
         originals = {each.id: each for each in component_revisions(tx, live).values()}

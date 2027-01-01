@@ -1,16 +1,5 @@
-"""The members a mint serves for an identity are the ones the rule in
-`tests.data_tools.indexes.statvar_members.role_grid` elects.
-
-`POST /api/datasets/{id}/members` serves what `resolve_definition_members` resolves for the
-identity and `check_reproducible` admits. Each cell of the role grid becomes the identity
-Search mints for it: its bound keys as entities and, as open roles, the open keys the rule
-admits. Three paths resolve it: the fixture code index, a synthetic index that holds one
-population, and the graph walk over a graph that holds one. A family several datasets
-publish (`role_grid.SHARED`) is asked of an index holding it, naming each dataset and
-naming none.
-
-The fixture grid is `role_grid.sampled_fixture_cells` with `_SAMPLED_SLOTS` single-value
-bindings per population. The index paths ask each cell naming the dataset and naming none.
+"""The members a mint serves for an identity are the ones the rule in `statvar_members.role_grid`
+elects, from the fixture code index, a synthetic index and the graph walk.
 """
 
 from __future__ import annotations
@@ -71,7 +60,6 @@ _PATH_LABELS = {
     SYNTHETIC_INDEX: LABELS,
     WALK: LABELS,
 }
-"""The labels each path's grid holds."""
 
 
 def _cells(path: str) -> tuple[Cell, ...]:
@@ -79,10 +67,7 @@ def _cells(path: str) -> tuple[Cell, ...]:
 
 
 def minted_identity(cell: Cell, *, named: bool, open_roles: Collection[str] | None = None) -> dict:
-    """The identity minted for `cell`: an entity under each bound key, `open_roles` as its
-    open roles, by default the open keys the rule admits, and the dataset in the provenance
-    facet when `named`. The bound slot is `exact`, so a parent code names its own rows and
-    not its descendants'."""
+    """The bound slot is `exact`, so a parent code names the parent's rows and not its descendants'."""
     if open_roles is None:
         open_roles = cell.expected.keys - cell.bound
     return _identity(
@@ -97,8 +82,6 @@ def minted_identity(cell: Cell, *, named: bool, open_roles: Collection[str] | No
 def shared_identity(
     cell: SharedCell, *, dataset: str | None, open_roles: Collection[str] | None = None
 ) -> dict:
-    """The identity minted for `cell` of a family several datasets publish, naming
-    `dataset` or none. `open_roles` default to the open keys the rule admits for it."""
     if open_roles is None:
         open_roles = _shared_election(cell, dataset).keys - cell.bound
     return _identity(
@@ -107,7 +90,6 @@ def shared_identity(
 
 
 def _shared_election(cell: SharedCell, dataset: str | None) -> Election:
-    """What the rule elects for `cell` naming `dataset`, which then holds a row, or none."""
     election = cell.expected.election if dataset is None else cell.named(dataset)
     assert election is not None
     return election
@@ -159,7 +141,6 @@ def _identity(
 
 
 def population_graph(cell: Cell) -> FakeMintGraphReader:
-    """A graph holding `cell`'s population."""
     five_tuple = cell.population.five_tuple
     return FakeMintGraphReader(
         arcs={
@@ -178,8 +159,6 @@ def population_graph(cell: Cell) -> FakeMintGraphReader:
 
 
 def served(cell: Cell, path: str, *, named: bool, open_roles: Collection[str] | None = None):
-    """What the mint serves for `cell`'s identity on `path` (`minted_identity`): the member
-    dcids with the family's count and digest, or the code of its refusal."""
     identity = minted_identity(cell, named=named, open_roles=open_roles)
     index: CodeIndex = (
         synthetic_index(cell.population.name) if path == SYNTHETIC_INDEX else fixture_index()
@@ -191,9 +170,6 @@ def served(cell: Cell, path: str, *, named: bool, open_roles: Collection[str] | 
 def shared_served(
     cell: SharedCell, *, dataset: str | None, open_roles: Collection[str] | None = None
 ):
-    """What the mint serves for `cell`'s identity (`shared_identity`) from an index holding
-    its family: the member dcids, the family's count and digest and the elected dataset, or
-    the code of its refusal."""
     return _served(
         shared_identity(cell, dataset=dataset, open_roles=open_roles),
         shared_index(cell.family.name),
@@ -228,16 +204,13 @@ def _served(identity: dict, index: CodeIndex, graph: FakeMintGraphReader):
 
 
 def expected_served(cell: Cell):
-    """What the rule says the mint serves for `cell`'s identity. A tie refuses
-    `role_signature_incompatible`. Members that do not place a key the identity names
-    refuse `definition_not_reproducible`: the rule reads every row when none places the
-    bound keys. Else the rule's members, with the count and digest of its family."""
+    """Members that do not place a key the identity names refuse `definition_not_reproducible`: the
+    rule reads every row when none places the bound keys.
+    """
     return _expected_served(cell.expected, cell.rows)
 
 
 def shared_expected_served(cell: SharedCell, *, dataset: str | None):
-    """What the rule says the mint serves for `cell`'s identity naming `dataset`, which
-    then holds a row, or none (`expected_served`), with the dataset it elects."""
     elected = cell.expected.dataset if dataset is None else dataset
     outcome = _expected_served(_shared_election(cell, dataset), cell.rows[elected])
     return outcome if isinstance(outcome[0], str) else (*outcome, elected)
@@ -261,9 +234,6 @@ def _expected_served(expected: Election, rows: Sequence[Row]):
     ],
 )
 def test_the_mint_serves_the_members_the_rule_elects(path: str, label: str):
-    """The mint serves the rule's members and states its family, refuses
-    `role_signature_incompatible` only where the rule ties, and refuses
-    `definition_not_reproducible` only where no row places a key the identity names."""
     found = [cell for cell in _cells(path) if cell.expected.label == label]
     assert found, f"the {path} grid holds no cell labelled {label!r}"
     asked = (True,) if path == WALK else (True, False)
@@ -283,8 +253,6 @@ def test_the_mint_serves_the_members_the_rule_elects(path: str, label: str):
 
 @pytest.mark.parametrize("path", _PATH_LABELS)
 def test_each_path_refuses_and_serves(path: str):
-    """Each path's grid holds identities the rule serves and ones it refuses as not
-    reproducible, and the synthetic ones hold ties, so no outcome goes unread."""
     outcomes = {
         outcome if isinstance(outcome[0], str) else ("served",)
         for outcome in map(expected_served, _cells(path))
@@ -295,9 +263,6 @@ def test_each_path_refuses_and_serves(path: str):
 
 @pytest.mark.parametrize("case", DATASET_CASES)
 def test_the_mint_serves_a_shared_family_from_the_dataset_the_rule_elects(case: str):
-    """For a family several datasets publish, an identity naming no dataset is served from
-    the dataset the rule elects, with the members and family of that dataset's own
-    reading, and one naming a dataset from that dataset's."""
     found = [cell for cell in shared_cells() if cell.expected.case == case]
     assert found, f"the shared grid holds no cell of the case {case!r}"
     asked = [

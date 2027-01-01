@@ -1,5 +1,3 @@
-"""Test provenance source refs and `resolved_sources` in a definite response."""
-
 from __future__ import annotations
 
 import pytest
@@ -30,14 +28,8 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Integration test: resolved_sources populated end-to-end
-# ---------------------------------------------------------------------------
-
-
 class TestResolvedSourcesEndToEnd:
     def test_definite_response_has_resolved_sources(self):
-        """A definite response includes the fixture's World Development Indicators source."""
         result = offline_resolve(
             make_request("life expectancy in Kenya"), pac=True, sdmx=FakeSdmxClient()
         )
@@ -50,10 +42,6 @@ class TestResolvedSourcesEndToEnd:
         labels = {s.ref: s.label for s in sources}
         assert labels["dc/base/WorldDevelopmentIndicators"] == "WorldDevelopmentIndicators"
 
-
-# ---------------------------------------------------------------------------
-# Catalogue rows: label, source and Data Commons
-# ---------------------------------------------------------------------------
 
 _HUMAN_CRS = ProvenanceRow(
     id="dc/base/HumanCRS",
@@ -73,14 +61,11 @@ _UN_WHO = ProvenanceRow(
 
 
 def _source_refs(dcids: list[str], graph: FakeGraph) -> list[ProvenanceRef]:
-    """The refs a part's sources carry, built as grounding builds them."""
     return provenance_refs(dcids, provenance_labels(dcids, graph, deadline=None))
 
 
 class TestCatalogueRows:
     def test_listed_provenance_takes_the_row_and_reads_no_label(self, bind_catalogue):
-        """A listed provenance carries the row's name, source and Data Commons; only the
-        unlisted one is read from the graph."""
         bind_catalogue(restrictive_catalogue(provenances=[_HUMAN_CRS]))
         graph = _LabelSpyGraph(
             nodes={
@@ -155,8 +140,6 @@ _IMPUTED = "provenance/ONEImputedMultilateralSectors"
 def test_a_composite_facet_keeps_what_its_component_tables_share(
     bind_catalogue, rows: list[ProvenanceRow], expected: tuple[str | None, str | None]
 ):
-    """A composite's provenance facet keeps the Data Commons and source only where every
-    component table's catalogue row names the same one, and carries no document route."""
     bind_catalogue(restrictive_catalogue(provenances=rows))
     composite = DECLARED_COMPOSITES[CRS_INCLUSIVE]
 
@@ -170,8 +153,6 @@ def test_a_composite_facet_keeps_what_its_component_tables_share(
 
 
 def test_the_bilateral_composite_facet_reads_apart_from_its_plain_table():
-    """The facet label of `DAC2A_BILATERAL`, whose declared label is its table's, carries the
-    composite's measure noun, as its bundle does."""
     composite = DECLARED_COMPOSITES[DAC2A_BILATERAL]
 
     ref = composite_facet_ref(composite, index=get_index())
@@ -181,8 +162,6 @@ def test_the_bilateral_composite_facet_reads_apart_from_its_plain_table():
 
 
 class _LabelSpyGraph(FakeGraph):
-    """Record every `node_labels_batch` and `node_arc_targets_many` call."""
-
     def __init__(self, *, nodes: dict) -> None:
         super().__init__(nodes=nodes, obs={}, detect={}, resolve={})
         self.label_reads: list[list[str]] = []

@@ -1,44 +1,13 @@
-"""Builds the base variable table, the withheld variable set and the topic
-table from the graph.
+"""Builds the base variable table, withheld variable set and topic table from the graph.
 
-No arc leads from a provenance to its variables, so the job finds them from
-the observation data. It chooses scan places, then makes two passes over them.
+No arc leads from a provenance to its variables, so two passes over observations at scan places find
+them: pass 1 lists each place's variables, pass 2 reads their facets. A variable with facets only
+under other non-DFO provenances is withheld. Topics are walked as search walks them, with admission
+applied at load.
 
-1. Scan places are every country (`Earth <-containedInPlace+{typeOf:Country}`),
-   Earth, every place of an aggregate type (`AGGREGATE_PLACE_TYPES`), and
-   each registry entry's scan level. Admitted base provenances publish at
-   continents, UN geographic regions, the European Union and the WHO regions
-   typed `GeoRegion`. Countries and Earth are always kept. Any other place is
-   kept when pass 1 finds a variable there, which drops most of the 1,236
-   `undata-geo/*` regions.
-2. Pass 1 reads each place's variable list with a place-only
-   `/v2/observation` read, several places per request. The mixer answers it
-   from its existence table. The answer lists variables only and ignores
-   filters.
-3. Pass 2 reads, per scan place, the variables pass 1 found there by name,
-   selecting `facet` with no domain filter, and splits each variable's
-   facets by provenance into admitted base, DFO's and the rest. A facet of a
-   series the registry excludes under its provenance is one of the rest. A variable
-   is kept under each admitted base provenance whose facet appears, and its
-   bit for the place is set, as is the place's bit of each such provenance.
-   A variable with a facet under one of the rest
-   at some scan place and none under an admitted base provenance at any is
-   withheld. DFO's facets count towards neither table, so a variable whose
-   facets are all DFO's is in neither, as is a variable with no facet at
-   any scan place, which covers the variables pass 1 lists that have no data.
-
-The topic table maps every Topic on our mixer to every leaf of its walk.
-The walk is `topic_walk.walk_topics`, the one search runs at query time, with
-its depth limit and no member cap. A topic with no leaves is left out. The
-loaded catalogue applies admission and the member cap
-(`CatalogueTables.admit_topic`), as search does, so the table reads no
-DFO data.
-
-Cloud Run answers a response over 32 MiB with an empty HTTP 500 after the
-mixer has done the work, so batches split in half on a 5xx, a request
-timeout and the byte cap, down to one item. A single item is retried on
-transient errors. A read that still fails, or the build deadline, raises
-`EnumerationError`, and the job refuses to publish.
+Cloud Run answers a response over 32 MiB with an empty 500, so batches split on a 5xx, timeout or
+byte cap down to one item. A read that still fails raises `EnumerationError` and nothing is
+published.
 """
 
 from __future__ import annotations
@@ -76,7 +45,7 @@ from dfo_data_tools.platform.publication.jobs import emit
 OBSERVATION_PATH: Final[str] = "/v2/observation"
 
 RESPONSE_CAP_BYTES: Final[int] = 32 * 1024 * 1024
-"""Cloud Run's response limit. A larger response arrives as an empty 500."""
+"""A larger response arrives as an empty 500."""
 
 AGGREGATE_PLACE_TYPES: Final[tuple[str, ...]] = (
     "Continent",
@@ -84,21 +53,16 @@ AGGREGATE_PLACE_TYPES: Final[tuple[str, ...]] = (
     "ContinentalUnion",
     "GeoRegion",
 )
-"""Place types of the regional aggregates scanned beside the countries."""
-
 _EARTH: Final[str] = "Earth"
 MAX_SUBJECTS: Final[int] = 100_000
-"""Ceiling on one `<-typeOf` listing. A longer one fails the build."""
+"""A listing longer than this fails the build."""
 
 
 class EnumerationError(Exception):
-    """A graph read failed after retries and splitting, a listing was
-    truncated, or the build deadline passed."""
+    """A graph read failed, a listing was truncated, or the build deadline passed."""
 
 
 class EnumerationGraph(ArcsReader, Protocol):
-    """The `dfo_data_tools.datacommons.graph.client.GraphClient` reads the enumeration uses."""
-
     def child_places_batch(
         self, parent_dcids: Sequence[str], child_type: str, *, deadline: float | None = None
     ) -> dict[str, list[str]]: ...
@@ -114,13 +78,9 @@ class EnumerationGraph(ArcsReader, Protocol):
 
 @dataclass(frozen=True, slots=True)
 class EnumerationSettings:
-    """`concurrency` bounds requests in flight in each pass. On dev, pass 2
-    read about 20,000 pairs a second at 16. Pass 1 names up to
-    `places_per_request` places per read, and the ten largest US states
-    come to 20 MB. Pass 2 names up to `variables_per_request` variables per
-    read, up to 11.4 MB for Germany. A single-item read is tried
-    `max_attempts` times, waiting `retry_backoff_seconds[i]` after attempt
-    `i + 1`."""
+    """`concurrency` bounds requests in flight per pass. The per-request sizes keep responses under
+    Cloud Run's limit. `retry_backoff_seconds[i]` follows attempt `i + 1`.
+    """
 
     concurrency: int = 16
     places_per_request: int = 10
@@ -148,9 +108,6 @@ class EnumerationSettings:
 
 @dataclass(frozen=True, slots=True)
 class PassStats:
-    """One pass: requests sent (retries and split halves included), batches
-    split, (variable, place) pairs read, and wall time."""
-
     requests: int
     splits: int
     pairs: int
@@ -159,8 +116,7 @@ class PassStats:
 
 @dataclass(frozen=True, slots=True)
 class EnumerationStats:
-    """What a build read, emitted as `origin_catalogue_enumerated`.
-    `candidate_places` were read in pass 1. `scan_places` survived it."""
+    """`candidate_places` were read in pass 1 and `scan_places` survived it."""
 
     candidate_places: int
     scan_places: int
@@ -182,19 +138,11 @@ def build_base_tables(
     settings: EnumerationSettings | None = None,
     deadline: float | None = None,
 ) -> BaseTables:
-    """Builds the base variable, withheld variable and topic tables, and
-    emits `EnumerationStats` as the `origin_catalogue_enumerated` event. Emits the warning
-    `origin_catalogue_excluded_series_not_held` naming each pair of the registry's
-    `series_exclusions` no scan place has data for: a misspelt id excludes nothing, and a series
-    its publisher dropped needs no entry.
+    """Warns on `series_exclusions` pairs no scan place has data for, since a misspelt id excludes
+    nothing.
 
-    `admitted_base_provenances` are the provenance table's base rows, the
-    provenances pass 2 admits facets under. `dfo_provenances` are DFO's
-    provenance ids, whose facets neither admit nor withhold a variable. `scan_levels` is the
-    registry's. `deadline` is an absolute `time.monotonic()` value bounding the build.
-
-    Raises `EnumerationError` when a read fails for good or the deadline
-    passes, and `ValueError` for an empty or non-base provenance set.
+    DFO's facets neither admit nor withhold a variable. `deadline` is absolute `time.monotonic()`.
+    Raises `EnumerationError`, and `ValueError` for an empty or non-base provenance set.
     """
     run = _Run(graph=graph, settings=settings or EnumerationSettings(), deadline=deadline)
     admitted = _admitted_ids(admitted_base_provenances)
@@ -254,8 +202,7 @@ def build_base_tables(
 
 
 def _admitted_ids(provenances: Mapping[str, ProvenanceRow]) -> frozenset[str]:
-    """The admitted base provenance ids, refusing an empty set, under which
-    every variable with data would be withheld, and a non-base row."""
+    """Refuses an empty set, which would withhold every variable with data, and a non-base row."""
     if not provenances:
         raise ValueError("no admitted base provenances; pass 2 would withhold every variable")
     for provenance_id, row in provenances.items():
@@ -265,8 +212,9 @@ def _admitted_ids(provenances: Mapping[str, ProvenanceRow]) -> frozenset[str]:
 
 
 def _candidate_places(run: _Run, registry: Registry) -> tuple[tuple[str, ...], frozenset[str]]:
-    """Every place pass 1 reads, in bit order (Earth, countries, then the
-    rest by dcid), and the places kept whatever pass 1 finds."""
+    """In bit order: Earth, countries, then the rest by dcid, plus the places kept whatever pass 1
+    finds.
+    """
     countries = run.child_places(_EARTH, "Country")
     always = frozenset({_EARTH, *countries})
     others: set[str] = set()
@@ -283,8 +231,6 @@ def _candidate_places(run: _Run, registry: Registry) -> tuple[tuple[str, ...], f
 
 
 def _topic_table(run: _Run) -> tuple[int, dict[str, tuple[str, ...]]]:
-    """Walks every Topic and keeps each with leaves. Returns the root count
-    and the table."""
     roots = sorted(set(run.places_of_type("Topic")))
     run.check_deadline()
     try:
@@ -301,10 +247,9 @@ def _topic_table(run: _Run) -> tuple[int, dict[str, tuple[str, ...]]]:
 
 
 type _Facets = tuple[set[str], bool, set[str]]
-"""One variable's facets at one place: the admitted base provenances among
-them less those the registry excludes the variable under, whether any is
-under another provenance that is not DFO's, and the provenances among them
-the registry excludes the variable under."""
+"""One variable's facets at one place: admitted provenances less excluded ones, whether any is under
+another non-DFO provenance, and the excluded ones.
+"""
 
 
 class _SplitBatch(Exception):
@@ -313,8 +258,6 @@ class _SplitBatch(Exception):
 
 @dataclass
 class _Run:
-    """One build's graph, settings, deadline and request counters."""
-
     graph: EnumerationGraph
     settings: EnumerationSettings
     deadline: float | None
@@ -327,7 +270,6 @@ class _Run:
             raise EnumerationError("the catalogue build passed its deadline")
 
     def close_pass(self, started: float, *, pairs: int) -> PassStats:
-        """The counters since the last call, as one pass's stats."""
         with self._lock:
             stats = PassStats(
                 requests=self._requests,
@@ -339,7 +281,6 @@ class _Run:
         return stats
 
     def child_places(self, parent: str, place_type: str) -> list[str]:
-        """`<-containedInPlace+{typeOf:<place_type>}` of `parent`."""
         try:
             return self.graph.child_places_batch([parent], place_type, deadline=self.deadline)[
                 parent
@@ -348,7 +289,6 @@ class _Run:
             raise EnumerationError(f"listing {place_type} in {parent!r} failed: {exc}") from exc
 
     def places_of_type(self, place_type: str) -> tuple[str, ...]:
-        """Every `<-typeOf` subject of `place_type`, refusing a truncated list."""
         try:
             page = self.graph.node_subjects(
                 place_type, property="typeOf", max_results=MAX_SUBJECTS, deadline=self.deadline
@@ -359,10 +299,8 @@ class _Run:
             raise EnumerationError(f"{place_type!r} has more than {MAX_SUBJECTS} instances")
         return page.dcids
 
-    # --- Pass 1 --------------------------------------------------------------
-
     def pass1(self, places: Sequence[str]) -> dict[str, list[str]]:
-        """Each place's variables, sorted. Strings are shared across places."""
+        """Strings are shared across places."""
         canonical: dict[str, str] = {}
         variables_at: dict[str, list[str]] = {}
         groups = _chunks(places, self.settings.places_per_request)
@@ -384,8 +322,6 @@ class _Run:
                     found[place].append(variable)
         return found
 
-    # --- Pass 2 --------------------------------------------------------------
-
     def pass2(
         self,
         scan_places: Sequence[str],
@@ -395,11 +331,6 @@ class _Run:
         dfo: frozenset[str],
         excluded: Mapping[str, frozenset[str]],
     ) -> tuple[dict[str, BaseVariable], dict[str, int], frozenset[str], frozenset[tuple[str, str]]]:
-        """The base variable table, admitted provenances and place bits per
-        variable. The place bits of each admitted provenance with one,
-        the withheld variables, and the pairs of `excluded` with data at a
-        scan place. `excluded` maps a variable to the admitted provenances
-        the registry excludes it under."""
         size = self.settings.variables_per_request
         tasks = [
             (bit, place, variables[i : i + size])
@@ -461,10 +392,6 @@ class _Run:
         dfo: frozenset[str],
         excluded: Mapping[str, frozenset[str]],
     ) -> dict[str, _Facets]:
-        """Each variable with a facet at `place`, mapped to the admitted
-        provenances among its facets', which may be none, whether one of its
-        facets is under a provenance neither admitted nor DFO's, or one
-        `excluded` maps the variable to, and those of the last kind."""
         body = self._read(
             {
                 "select": ["variable", "entity", "facet"],
@@ -488,11 +415,7 @@ class _Run:
                 found[variable] = (held, not present <= held | dfo, refused)
         return found
 
-    # --- Reads ---------------------------------------------------------------
-
     def _split_reads[T](self, items: Sequence[str], read: Callable[[Sequence[str]], T]) -> list[T]:
-        """`read(items)`, or the reads of its halves, recursively, when it
-        raises `_SplitBatch`."""
         try:
             return [read(items)]
         except _SplitBatch:
@@ -502,11 +425,10 @@ class _Run:
             return self._split_reads(items[:mid], read) + self._split_reads(items[mid:], read)
 
     def _read(self, payload: dict, *, splittable: bool) -> dict:
-        """One observation read. A 5xx, a request timeout or the byte cap on
-        a splittable read raises `_SplitBatch`, since a smaller read may
-        succeed. A transport error, a malformed reply or a 429 is retried, and so is a 5xx or
-        timeout on a single item. Anything else, a read out of attempts, or
-        the build deadline raises `EnumerationError`."""
+        """A 5xx, timeout or byte cap on a splittable read raises `_SplitBatch`, as a smaller read
+        may succeed. Transport errors, malformed replies, 429s and a single item's 5xx or timeout
+        are retried. Anything else, or no attempts left, raises `EnumerationError`.
+        """
         backoff = self.settings.retry_backoff_seconds
         attempt = 0
         while True:
@@ -544,9 +466,7 @@ class _Run:
                 time.sleep(pause)
 
     def _run_all[T, R](self, tasks: Sequence[T], fn: Callable[[T], R]) -> Iterator[R]:
-        """`fn` over `tasks` with `settings.concurrency` in flight, yielding
-        results as they finish. The first failure cancels what has not
-        started and is raised once the running tasks end."""
+        """The first failure cancels what has not started and is raised once running tasks end."""
         executor = ThreadPoolExecutor(max_workers=self.settings.concurrency)
         try:
             for future in as_completed([executor.submit(fn, task) for task in tasks]):

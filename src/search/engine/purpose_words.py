@@ -1,5 +1,4 @@
-"""The words of the names of purpose codes: those no other name holds, those that only follow
-another word, and the pairs of words other names hold."""
+"""Words of the names of purpose codes."""
 
 from __future__ import annotations
 
@@ -17,21 +16,17 @@ from dfo_data_tools.indexes.code_index.tokens import words_of
 
 @per_index
 def code_name_words(index: CodeIndex) -> Mapping[str, tuple[str, ...]]:
-    """The folded words of each label and synonym of the codes of `index`, in order. Each text
-    is split once, however many codes it names."""
     texts = {text for row in index.codes for text in names_of(row)}
     return {text: tuple(map(fold_word, words_of(text))) for text in texts}
 
 
 def names_of(row: CodeRow) -> tuple[str, ...]:
-    """The label and synonyms of `row`."""
     return (row.label, *row.synonyms)
 
 
 @per_index
 def purpose_only_words(index: CodeIndex) -> frozenset[str]:
-    """The folded words that the names of purpose codes hold and no name of another code
-    system does: "secondary", and neither "bilateral" nor "development"."""
+    """Words in purpose code names and in no name of another code system: "secondary"."""
     words = code_name_words(index)
     purposes: set[str] = set()
     others: set[str] = set()
@@ -43,8 +38,7 @@ def purpose_only_words(index: CodeIndex) -> frozenset[str]:
 
 @per_index
 def other_name_pairs(index: CodeIndex) -> frozenset[tuple[str, str]]:
-    """Each two adjacent folded words in a name of a code that is no purpose, neither of them a
-    function word: "multilateral organisations", "budget support"."""
+    """Adjacent word pairs in the names of codes that are no purpose, function words excluded."""
     words = code_name_words(index)
     joining = {fold_word(word) for word in FUNCTION_WORDS}
     return frozenset(
@@ -59,9 +53,7 @@ def other_name_pairs(index: CodeIndex) -> frozenset[tuple[str, str]]:
 
 @per_index
 def following_words(index: CodeIndex) -> frozenset[str]:
-    """The folded words that the names of purpose codes hold only after another word that says
-    which: "resource" in "mineral resources" and "water resources". "Reconstruction" opens a
-    name, and "governance" follows only "and" in "business environment and governance"."""
+    """Words that purpose names hold only after another word: "resource" in "water resources"."""
     words = code_name_words(index)
     joining = {fold_word(word) for word in FUNCTION_WORDS}
     names = [

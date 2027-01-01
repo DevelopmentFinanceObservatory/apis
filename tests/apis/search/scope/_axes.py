@@ -1,9 +1,5 @@
-"""A small synthetic set of axis tables over one aid identity, for the scope rules' tests.
-
-Sector offers CRS 120 + 130 or 120 alone, region the members with or without Africa's
-residual bucket, and measure basis gross, net or grant equivalents. Two declared conflicts
-tie the axes together: grant equivalents exclude the residual bucket, and net excludes
-CRS 120 alone. The base identity holds the first option of every axis.
+"""Synthetic axis tables over one aid identity. Grant equivalents exclude the residual bucket, and
+net excludes CRS 120 alone. The base identity takes the first option of every axis.
 """
 
 from __future__ import annotations
@@ -63,7 +59,6 @@ def _option(option_id: str, binding, availability: OptionAvailability = _AVAILAB
 
 
 def tables(*, grant_equivalent_published: bool = True) -> tuple[AxisTable, ...]:
-    """The three axis tables, grant equivalents unpublished when asked."""
     sector = AxisTable(
         axis="sector",
         options=(
@@ -134,7 +129,6 @@ def facts(*, grant_equivalent_published: bool = True) -> CompileFacts:
 
 
 def explicit(option_id: str) -> Entry:
-    """An explicit entry read from the request's words."""
     return Entry(
         axis=option_axis(option_id),
         option_id=option_id,
@@ -144,7 +138,6 @@ def explicit(option_id: str) -> Entry:
 
 
 def switch(option_id: str) -> Entry:
-    """An explicit entry a switch made on the axis's choice."""
     return Entry(
         axis=option_axis(option_id),
         option_id=option_id,
@@ -154,7 +147,6 @@ def switch(option_id: str) -> Entry:
 
 
 def carried(option_id: str) -> Entry:
-    """A carried entry from an earlier part's switch."""
     return Entry(
         axis=option_axis(option_id),
         option_id=option_id,

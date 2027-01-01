@@ -1,6 +1,3 @@
-"""An answer over a dataset whose current stored version is withdrawn states what was asked
-and nothing read from the data (`search.engine.withheld_figures`)."""
-
 from __future__ import annotations
 
 import ast
@@ -119,11 +116,9 @@ _DONORS_TO_ETHIOPIA = {
     (dac2a.DAC2A_MEMBER, dac2a.FRA, dac2a.ETH): 100,
     (dac2a.DAC2A_MEMBER, dac2a.DEU, dac2a.ETH): 200,
 }
-# Gross grants, an aid type beside the total ODA the questions ask for.
 _OTHER_AID_TYPE = (
     "Amount_FinancialFlow_Gross_Disbursement_DACTypeOfFinanceGrants_DAC2aAidType201_Nominal"
 )
-# Each question names a group, so its answer counts the group's members.
 _GROUP_QUESTIONS = {
     "every-donor": (
         lambda: dac2a.fresh_request(
@@ -162,7 +157,6 @@ def _group_answer(monkeypatch: pytest.MonkeyPatch, question: str) -> Resolution:
 
 
 def _stated(part: Part) -> str:
-    """What a reader sees of `part`: its sentence, departures and coverage line."""
     lines = [part.rendered_sentence or "", *(departure.text for departure in part.departures)]
     if isinstance(part, DefinitePart):
         lines += [
@@ -173,7 +167,6 @@ def _stated(part: Part) -> str:
 
 
 def _digits(text: str) -> set[str]:
-    """The numbers in `text`, without the digit of a table's name such as DAC2a."""
     return set(re.findall(r"(?<![A-Za-z\d])\d+", text))
 
 
@@ -183,9 +176,6 @@ def _digits(text: str) -> set[str]:
 def test_a_withheld_group_answer_holds_no_digit_the_question_lacks(
     monkeypatch: pytest.MonkeyPatch, question: str, cached: bool, code: str
 ) -> None:
-    """The question's own years may stand. An answer stored before the takedown is worded as
-    one computed after it. A dataset that could not be checked is worded as a withdrawn one,
-    and `code` is both the omission's reason and the part's warning."""
     response: ResolveResponse = _group_answer(monkeypatch, question)
     computed = response
     if cached:
@@ -220,7 +210,6 @@ def test_a_withheld_group_answer_holds_no_digit_the_question_lacks(
     assert {(row.years, row.series) for row in shown.sources} <= {(None, None)}
     fresh = withhold(computed, known).shown.parts[0]
     assert _stated(shown) == _stated(fresh)
-    # The definition and the names it bound are the question's.
     assert shown.spec.definition == part.spec.definition
 
 
@@ -229,7 +218,6 @@ _CONTRACT = Path(__file__).parents[3] / "contract"
 
 
 def _resolutions(document: object) -> Iterator[Resolution]:
-    """Every resolution in a recording, less those it breaks on purpose."""
     if isinstance(document, dict):
         if document.get("kind") == "resolution" and isinstance(document.get("parts"), list):
             with suppress(ValueError):
@@ -256,10 +244,6 @@ def _recorded_answers() -> list[tuple[str, Resolution]]:
 
 
 def _with_source_ids(response: Resolution) -> Resolution:
-    """`response` with the id of each source row that states years and the identity the engine
-    serves under it, which no recording holds: the part's own on the current row, else the
-    row's."""
-
     def named(row: PartSource, part: DefinitePart | NoDataPart) -> PartSource:
         if row.years is None:
             return row
@@ -306,11 +290,9 @@ _NOT_FROM_THE_DATA = re.compile(
     """,
     re.VERBOSE,
 )
-"""Where a withheld part may hold a number that its question and its definition do not."""
 
 
 def _numbers(value: object, path: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
-    """Each number in `value`, a part as JSON, with the path it stands at."""
     if isinstance(value, dict):
         for key, item in value.items():
             yield from _numbers(item, (*path, key))
@@ -325,8 +307,6 @@ def _numbers(value: object, path: tuple[str, ...] = ()) -> Iterator[tuple[str, s
 
 
 def _asked_numbers(response: Resolution, part: Part) -> set[str]:
-    """The numbers of the question, and the years, units and names its definitions bind. A
-    candidates part also counts its readings."""
     held = {number for _, number in _numbers(response.query_echo.raw_query or "")}
     for spec in iter_response_specs([part]):
         window = spec.definition.identity.requested_window
@@ -340,8 +320,7 @@ def _asked_numbers(response: Resolution, part: Part) -> set[str]:
 
 
 def _left(response: Resolution, part: Part) -> set[tuple[str, str]]:
-    """The numbers of the withheld `part` that only the data can have given. A zero is the
-    neutral value of a count the wire requires."""
+    """A zero is the neutral value of a count the wire requires."""
     asked = _asked_numbers(response, part) | {"0"}
     return {
         (path, number)
@@ -358,9 +337,6 @@ def test_the_recordings_hold_every_resolution() -> None:
 def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checked(
     caplog: pytest.LogCaptureFixture, case: str, response: Resolution
 ) -> None:
-    """Each recorded answer, which lost the facts its renderer read, is worded again, says why
-    each of its Specs has no figure and holds no number that only the data can have given, in
-    any field of `/api` or in what `/v2` makes of it."""
     answer = withhold(response, None)
 
     assert "withholding_failed" not in caplog.text
@@ -378,14 +354,12 @@ def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checke
             assert part.spec.resolved.headline is None
             assert part.spec.resolved.rendered_sentence
         assert _left(response, part) == set()
-    # The neutral values pass the contract's own checks.
     dumped = answer.shown.model_dump(mode="json")
     assert Resolution.model_validate(dumped).model_dump(mode="json") == dumped
     with edit_checks.unchecked():
         projected = project_named(answer.shown, context=CONTEXT)
         before = project(response, context=CONTEXT)
     assert schema_errors(projected.answer) == []
-    # A withheld part names the datasets it named before, on both APIs.
     assert [[s.spec_id for s in iter_response_specs([p])] for p in answer.shown.parts] == [
         [s.spec_id for s in iter_response_specs([p])] for p in response.parts
     ]
@@ -397,19 +371,16 @@ def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checke
     for part in projected.answer["parts"]:
         for candidate in part.get("candidates", []):
             assert candidate["dataset"] in _withheld_datasets(candidate)
-        # A candidate's warning stands on the candidate alone.
         assert _withheld_datasets(part) == ([part["dataset"]] if "dataset" in part else [])
     assert withhold(response, frozenset({"spec_" + "0" * 32})).shown is response
 
 
 def _withheld_datasets(node: dict[str, Any]) -> list[dict[str, str]]:
-    """The dataset each withdrawal warning of a `/v2` part or candidate names."""
     codes = {"observations_withdrawn", "withdrawal_check_failed"}
     return [w["dataset"] for w in node.get("warnings", []) if w["code"] in codes]
 
 
 def _named_datasets(part: dict[str, Any]) -> list[object]:
-    """The dataset of a `/v2` part, then of each of its candidates."""
     return [part.get("dataset"), *(c.get("dataset") for c in part.get("candidates", []))]
 
 
@@ -418,7 +389,6 @@ def _recorded(case: str) -> Resolution:
 
 
 def test_a_withheld_answer_names_none_of_the_variables_it_serves() -> None:
-    """The read plan names the variables that hold data, which `/v2` lists in a warning."""
     recorded = next(r for _, r in RECORDED if isinstance(r.parts[0], DefinitePart))
     response = recorded.model_copy(deep=True)
     part = cast(DefinitePart, response.parts[0])
@@ -433,8 +403,6 @@ def test_a_withheld_answer_names_none_of_the_variables_it_serves() -> None:
 
 
 def test_a_part_with_one_withdrawn_candidate_warns_of_that_one() -> None:
-    """On `/api` the part warns and names the candidate. On `/v2` the candidate alone warns. The
-    other candidate stays as it was."""
     response = _recorded("weo-005")
     (part,) = response.parts
     assert isinstance(part, CandidatesPart)
@@ -458,7 +426,6 @@ def test_a_part_with_one_withdrawn_candidate_warns_of_that_one() -> None:
 
 
 def test_a_withdrawn_reading_of_an_ambiguous_name_warns_on_its_candidate() -> None:
-    """`/v2` reads each reading of an ambiguous name as an answer of its own."""
     asked = next(
         response
         for _, response in RECORDED
@@ -481,8 +448,6 @@ def test_a_withdrawn_reading_of_an_ambiguous_name_warns_on_its_candidate() -> No
 
 
 def test_a_part_keeps_its_figures_beside_a_withdrawn_equivalent_reading() -> None:
-    """On `/api` the part's warning names the reading and not the part's dataset. `/v2` lists no
-    equivalent reading, so its answer is the one before the takedown."""
     response = _recorded("choose-option-beside-definite")
     before = response.parts[0]
     assert isinstance(before, DefinitePart)
@@ -511,8 +476,6 @@ _SOURCE_FIXTURES = ("_coverage", "_extender_release", "listing")
 
 @pytest.mark.usefixtures(*_SOURCE_FIXTURES)
 def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> None:
-    """ODA to Kenya reads DAC2a and lists IATI, whose dataset is withdrawn, beside it. The row
-    keeps its name and its request, and the rest of the part stays. `/v2` states no year of a source."""
     response = _oda_to_kenya()
     assert isinstance(response, Resolution)
     (before,) = response.parts
@@ -548,8 +511,6 @@ def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> Non
 def test_a_cached_answer_still_says_which_dataset_each_source_states(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Where withdrawn datasets are checked, with `/v2` mounted or not. A takedown of an
-    unrelated dataset then leaves every source its years."""
     cache = two_part_deps(monkeypatch, _Reader(())).response_cache
     assert cache is not None
     _oda_to_kenya(cache)
@@ -559,8 +520,6 @@ def test_a_cached_answer_still_says_which_dataset_each_source_states(
 
 
 def _beside(part: Part) -> dict[str, set[tuple[str, str]]]:
-    """The years and counts `part` states of each dataset it does not answer with, by the
-    dataset's id, each with the place it stands at."""
     found: dict[str, set[tuple[str, str]]] = {}
 
     def add(spec_id: str | None, place: str, *stated: object) -> None:
@@ -591,13 +550,9 @@ def _beside(part: Part) -> dict[str, set[tuple[str, str]]]:
 
 
 _ANY_PLACE = frozenset({WithheldRows(version_id="cv_other", stat_var="sv/unlisted")})
-"""A named row that every dataset can have whose variables are not known."""
 
 
 def test_a_recorded_part_states_nothing_of_another_dataset_that_is_withdrawn() -> None:
-    """Every dataset a recorded part names beside its own is withdrawn in turn. Its years and
-    counts go, and those of the other datasets, the part's figures and its sentence stay. Those of
-    every one that can have a named row go too, and a row of another measure takes none."""
     places: Counter[str] = Counter()
     for case, response in RECORDED:
         for index, part in enumerate(response.parts):
@@ -629,7 +584,7 @@ def test_a_recorded_part_states_nothing_of_another_dataset_that_is_withdrawn() -
                 shown = without_others(part, frozenset(), rows=rows)
                 assert _beside(shown) == left, case
                 assert [s.resolved.headline for s in iter_response_specs([shown])] == headlines
-    # The recordings hold no derived whole.
+    # No recording has a derived whole.
     assert places.keys() >= {"source", "component", "measure"}, places
 
 
@@ -670,8 +625,6 @@ def test_a_candidate_keeps_its_figures_beside_its_own_withdrawn_equivalent_readi
 def test_a_part_that_cannot_be_rebuilt_goes_out_bare_and_is_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Every recorded answer, with the rebuilding of every part and of the answer failing."""
-
     def fail(*_: object, **__: object) -> None:
         raise LookupError("a field with no ruling")
 
@@ -691,7 +644,7 @@ def test_a_part_that_cannot_be_rebuilt_goes_out_bare_and_is_logged(
         assert [p.status for p in answer.shown.parts] == [p.status for p in response.parts]
         for part, held in zip(answer.shown.parts, response.parts, strict=True):
             assert _left(response, part) == set(), case
-            # The check may have worked, and a fault does not clear in a minute.
+            # A fault does not clear in a minute.
             assert "minute" not in part.model_dump_json(), case
             # A refusal that states nothing of the data is not rebuilt.
             if part != held and not isinstance(part, UnsupportedPart):
@@ -704,13 +657,11 @@ def test_a_part_that_cannot_be_rebuilt_goes_out_bare_and_is_logged(
 
 
 def test_the_walk_finds_the_figures_of_a_recorded_answer() -> None:
-    """Most recorded answers state a number that only their data gave."""
     found = [case for case, answer in RECORDED if any(_left(answer, p) for p in answer.parts)]
     assert len(found) > len(RECORDED) / 2
 
 
 def test_a_refusal_that_dates_the_data_it_did_not_find_loses_the_years_unchecked() -> None:
-    """It names no dataset, so no set of withdrawn ones can hold it."""
     (response,) = [answer for case, answer in PANEL if case == "weo-032"]
     assert [d.code for d in response.parts[0].departures] == ["year_unavailable"]
     (shown,) = cast(Resolution, withhold(response, None).shown).parts
@@ -722,8 +673,6 @@ def test_a_refusal_that_dates_the_data_it_did_not_find_loses_the_years_unchecked
 def test_a_withheld_composite_states_no_year_its_tables_serve(
     monkeypatch: pytest.MonkeyPatch, time_text: str
 ) -> None:
-    """Its components state the years each serves, and its provider options the years they
-    cover, the active one's label included."""
     composite.previewed_composite(monkeypatch)
     # The imputed table ends in 2020 and the bilateral one goes on.
     provider._cover(monkeypatch, range(2005, 2021))
@@ -781,8 +730,6 @@ def test_a_withheld_provider_option_states_no_year(option: Option) -> None:
 
 
 def test_an_option_that_moves_the_destination_states_no_year_in_its_label() -> None:
-    """The label of an option that reads developing countries in place of all recipients says
-    so after its years."""
     recipients = (provider._ALL_RECIPIENTS, provider._DEVELOPING)
     identity = provider._dac2a_identity("Gross", destination=provider._ALL_RECIPIENTS)
 
@@ -801,8 +748,6 @@ def test_an_option_that_moves_the_destination_states_no_year_in_its_label() -> N
 
 
 def test_every_field_an_answer_can_hold_has_a_ruling() -> None:
-    """A field added to one of these models, or to a new one inside them, fails here until
-    `withheld_fields.FIELDS` says what becomes of it."""
     unread, seen = list(models_in(ResolveResponse)), set()
     unruled: set[str] = set()
     while unread:
@@ -827,17 +772,14 @@ def test_every_field_an_answer_can_hold_has_a_ruling() -> None:
             if name not in row.emptied
             for inner in models_in(info.annotation)
         ]
-    # A withheld Spec's preview is built new, from the reason alone.
     assert unruled == {SpecObservations.__name__}
-    # A row for a model nothing holds rules on nothing.
+    # A row for an unused model rules on nothing.
     held_models = {m.__pydantic_generic_metadata__["origin"] or m for m in seen}
-    # `IdentitySlot.binding` holds one at version 2, which its annotation leaves out.
+    # `IdentitySlot.binding` has one at version 2, which its annotation leaves out.
     assert FIELDS.keys() - held_models == {IdentityBindingAbsent}
 
 
 def test_a_figure_of_two_datasets_or_of_an_unknown_one_goes() -> None:
-    """A derived whole states the years its part and its whole both serve. A row that does not
-    know its dataset cannot be checked, and stays while nothing is withdrawn."""
     ids = ["spec_" + digit * 32 for digit in "123"]
     part, whole = (
         DerivedSide(spec_id=spec_id, option_id="provider:bilateral", populations={})
@@ -859,8 +801,6 @@ def test_a_figure_of_two_datasets_or_of_an_unknown_one_goes() -> None:
 
 
 def _holds_a_number(annotation: object) -> bool:
-    """Whether a field annotated `annotation` holds a number, a model of numbers that takes its
-    dataset from the field, or a model the table does not list."""
     if isinstance(annotation, TypeAliasType):
         return _holds_a_number(annotation.__value__)
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
@@ -871,8 +811,6 @@ def _holds_a_number(annotation: object) -> bool:
 
 
 def test_every_number_says_which_dataset_it_was_read_from() -> None:
-    """A field that can hold a number fails here until its row in `withheld_fields.FIELDS` says
-    whether it may speak of another dataset than the part's own, and how that one is named."""
     undecided, unnamed = set(), set()
     for model, row in FIELDS.items():
         if not isinstance(row, Row):
@@ -890,7 +828,7 @@ def test_every_number_says_which_dataset_it_was_read_from() -> None:
             if whose is Whose.UNNAMED
         }
     assert undecided == set()
-    # It reaches a reader of a part beside a withdrawn dataset, since no row names it.
+    # It reaches a reader beside a withdrawn dataset, since no row names it.
     assert unnamed == {"Departure.text"}
 
 
@@ -898,7 +836,6 @@ _UNRELATED = frozenset({"spec_" + "f" * 32})
 
 
 def _pick(spec: Spec, pick: Pick) -> Spec:
-    """The answer the search door gives when `pick` of `spec` is described."""
     axis, value = pick
     if axis != "scope":
         binding = SlotBinding(slot=axis, state="value", refs=[value])
@@ -915,8 +852,6 @@ def _pick(spec: Spec, pick: Pick) -> Spec:
 def test_an_option_loses_its_rows_and_years_while_the_dataset_a_pick_of_it_reads_is_withdrawn(
     monkeypatch: pytest.MonkeyPatch, time: str
 ) -> None:
-    """Each option that states rows or years is picked at the search door, and the dataset
-    served is withdrawn. That option states them no more, and every other one still does."""
     provider._cover(monkeypatch, range(2016, 2024))
     spec = provider._ask("health aid from the United States to Kenya", time=time)
     part = DefinitePart(status="definite", variable_text="health aid", spec=spec)
@@ -931,7 +866,6 @@ def test_an_option_loses_its_rows_and_years_while_the_dataset_a_pick_of_it_reads
         assert stated_picks(shown.spec) == left
         assert shown.spec.resolved.headline == spec.resolved.headline
         assert "observations_withdrawn" not in {w.code for w in shown.warnings}
-    # A set that cannot be read hides them all.
     (unchecked,) = withhold(_answer_of(part), None).shown.parts
     assert stated_picks(unchecked.spec) == {}
 
@@ -940,8 +874,6 @@ def test_an_option_loses_its_rows_and_years_while_the_dataset_a_pick_of_it_reads
 def test_an_option_loses_its_rows_and_years_where_its_pick_can_have_a_named_row(
     monkeypatch: pytest.MonkeyPatch, withdrawn: frozenset[str]
 ) -> None:
-    """The aid of the United States to Kenya does not serve the row's variable, and a pick of
-    another purpose or provider scope can. The option in force reads the answer itself."""
     provider._cover(monkeypatch, range(2016, 2024))
     spec = provider._ask("health aid from the United States to Kenya", time="2015-2020")
     response = _answer_of(_definite(spec))
@@ -975,14 +907,12 @@ def _answer_of(part: Part) -> Resolution:
 
 
 def _serving(spec: Spec, variable: str | None, preview: SpecObservations | None = None) -> Spec:
-    """`spec` serving `variable`, or not saying what it serves, with `preview`."""
     resolved = spec.resolved.model_copy(update={"observations": preview})
     served = None if variable is None else frozenset({variable})
     return spec.model_copy(update={"resolved": resolved.stating_served_variables(served)})
 
 
 def _bound_to(spec: Spec, place: str) -> Spec:
-    """`spec` with `place` bound in its definition, under the id it had."""
     identity = spec.definition.identity.model_copy(
         update={"entities": {"observationAbout": [place]}}
     )
@@ -991,7 +921,6 @@ def _bound_to(spec: Spec, place: str) -> Spec:
 
 
 def _unnamed() -> Spec:
-    """A Spec of a variable that no row names."""
     (part,) = _recorded("weo-005").parts
     assert isinstance(part, CandidatesPart)
     return _serving(part.candidates.specs[1], "sv/other")
@@ -1048,12 +977,12 @@ _PLACES: dict[str, Callable[[Spec], Part]] = {
         ],
     ),
 }
-"""A part that holds a Spec in each field of a part that can."""
 
 
 def test_every_field_that_holds_a_spec_is_one_a_named_row_is_tested_in() -> None:
-    """`iter_response_specs` alone says which Specs are withheld. A field added for a Spec fails
-    here until `_PLACES` has it, and the next test then fails until that function yields it."""
+    """`iter_response_specs` alone says which Specs are withheld, so a new Spec field must be in
+    `_PLACES` and yielded by it.
+    """
     unread, seen, holding = list(models_in(Part)), set(), set()
     while unread:
         model = unread.pop()
@@ -1085,7 +1014,6 @@ _KENYA, _FRANCE = "country/KEN", "country/FRA"
 def test_a_spec_that_can_have_a_named_row_shows_no_figure(
     place: str, variable: str | None, bound: str, preview: SpecObservations | None, kept: bool
 ) -> None:
-    """Wherever a part holds it, computed or restored from the cache."""
     (recorded,) = _recorded("weo-005").parts
     assert isinstance(recorded, CandidatesPart)
     spec = _bound_to(_serving(recorded.candidates.specs[0], variable, preview), bound)
@@ -1121,8 +1049,6 @@ def test_a_spec_that_can_have_a_named_row_shows_no_figure(
 def test_a_fault_in_the_comparison_costs_the_figures_of_that_part_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The part is rebuilt bare by the comparison that failed."""
-
     def fail() -> None:
         raise LookupError("no code index")
 
@@ -1144,8 +1070,6 @@ def test_a_fault_in_the_comparison_costs_the_figures_of_that_part_alone(
 
 
 def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset() -> None:
-    """The inclusive scope conflicts with the active measure basis, a default, so a switch to
-    it compiles with another basis."""
     moved = 0
     for _, response in RECORDED:
         for spec in iter_response_specs(response.parts):
@@ -1189,9 +1113,6 @@ def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset()
 def test_a_switch_moves_at_most_one_default_of_another_axis(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`withheld_options._switches` moves one default at a time. Of the declared conflicts, only
-    those of the inclusive scope with a measure basis make a switch to an option that states
-    years move one."""
     stale = (
         "a conflict between scope options is declared that withheld_options._switches was not "
         "written for: a switch that moves two defaults reads a dataset it does not look up"
@@ -1225,8 +1146,6 @@ def test_a_switch_moves_at_most_one_default_of_another_axis(
 def _failing_at(
     monkeypatch: pytest.MonkeyPatch, call: int | None, *, own: BaseIdentity | None = None
 ) -> list[int]:
-    """Make the calculation of a content fail at `call`, or each time but for `own`, and list the
-    calls."""
     calls: list[int] = []
 
     def failing(identity: BaseIdentity, *, sources: Collection[str]) -> frozenset[str]:
@@ -1242,7 +1161,6 @@ def _failing_at(
 def test_an_option_loses_its_years_when_one_id_of_a_switch_cannot_be_worked_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The id that failed can be the withdrawn dataset's, whichever of a switch's ids it is."""
     (part,) = _recorded("answer-definite-fetch").parts
     assert isinstance(part, DefinitePart)
     held = part.spec.resolved.model_copy(update={"slot_options": [], "entity_options": []})
@@ -1261,7 +1179,6 @@ def test_an_option_loses_its_years_when_one_id_of_a_switch_cannot_be_worked_out(
 def test_a_fault_in_the_options_is_logged_once_and_warned_of(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The answer keeps its own figures, and the part warns."""
     response = _recorded("answer-definite-fetch")
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
@@ -1279,7 +1196,6 @@ def test_a_fault_in_the_options_is_logged_once_and_warned_of(
     assert shown.spec.resolved.headline == part.spec.resolved.headline
     code = "withdrawal_check_failed"
     (warned,) = [w for w in shown.warnings if w.code == code]
-    # It names no dataset, since no dataset's own figures are left out.
     assert warned.spec_id is None
     with edit_checks.unchecked():
         projected = project(answer, context=CONTEXT)
@@ -1300,9 +1216,6 @@ def test_a_fault_in_the_options_is_logged_once_and_warned_of(
 def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
     monkeypatch: pytest.MonkeyPatch, time: str | None, named_row: bool
 ) -> None:
-    """A part that lists each donor says when the official donors' total ends. The total is
-    asked for by name, and the dataset served is withdrawn. The year goes from every text."""
-
     def asked(time: str | None) -> Resolution:
         part = {"entities": [whole.TO_ETHIOPIA], "variable": whole.VARIABLE}
         response = whole._resolve(part | ({"time": time} if time else {}))
@@ -1471,14 +1384,12 @@ def test_a_field_with_no_ruling_is_not_shown(
         without_data(GraphRef(ref="country/KEN", label="Kenya"))
     response = _recorded("crs-001")
     withhold(response, None)
-    # The line names the field, so whoever reads the alert knows what to rule on.
     unruled = {record.json_fields.get("unruled") for record in caplog.records}
     assert "GraphRef.label is not in withheld_fields.FIELDS" in unruled
 
 
 def test_every_code_says_whether_a_withheld_part_keeps_it() -> None:
     assert DEPARTURES.keys() == set(get_args(DepartureCode))
-    # An answer states these three as the reason of an omitted preview, never as a warning.
     only_reasons = {
         "observations_clients_unavailable",
         "observations_no_points",
@@ -1488,8 +1399,6 @@ def test_every_code_says_whether_a_withheld_part_keeps_it() -> None:
 
 
 def test_a_response_level_warning_stays_for_the_part_that_states_its_figures() -> None:
-    """The response repeats a warning of its clean part, which stays, and one of its withheld
-    part, which goes."""
     answers = dict(PANEL)
     withheld, clean = (answers[case].parts[0] for case in ("crs-001", "crs-025"))
     assert isinstance(withheld, DefinitePart)
@@ -1516,8 +1425,6 @@ def test_a_response_level_warning_stays_for_the_part_that_states_its_figures() -
 
 
 class _Reader:
-    """The set of withdrawn datasets, counting its lookups."""
-
     def __init__(self, ids: Iterable[str] | None, *, rows: Iterable[WithheldRows] = ()) -> None:
         self.ids = None if ids is None else frozenset(ids)
         self._rows = frozenset(rows)
@@ -1535,7 +1442,6 @@ class _Reader:
 
 
 def _with_preview(monkeypatch: pytest.MonkeyPatch) -> tuple[Resolution, DefinitePart]:
-    """What France gave each recipient, answered with its preview, and the answer's part."""
     dac2a.patched_coverage(monkeypatch, dac2a.HELD)
     graph, sdmx = dac2a.materialise()
     response = offline_resolve(
@@ -1557,7 +1463,6 @@ def _with_preview(monkeypatch: pytest.MonkeyPatch) -> tuple[Resolution, Definite
 
 
 def _states_no_figure(shown: ResolveResponse) -> None:
-    """The one part of `shown`, whose Spec is withheld, holds only the years asked about."""
     asked = {"2019", "2021"}
     assert isinstance(shown, Resolution)
     (part,) = shown.parts
@@ -1594,7 +1499,6 @@ def test_an_answer_states_a_withdrawn_part_without_figures_anywhere(
 def test_an_answer_that_can_have_a_named_row_states_no_figure_anywhere(
     monkeypatch: pytest.MonkeyPatch, stat_var: str, provider: str, kept: bool
 ) -> None:
-    """The question is what France gave each recipient, and the named row is of one of them."""
     response, _part = _with_preview(monkeypatch)
     row = WithheldRows(
         version_id="cv_other",
@@ -1620,7 +1524,6 @@ def test_an_answer_that_names_no_withdrawn_dataset_passes_unchanged(
 
 
 def two_part_request() -> dict[str, Any]:
-    """France's ODA to every recipient, then every donor's to Ethiopia."""
     france, ethiopia = dac2a.SCENARIOS["H1"](), _GROUP_QUESTIONS["every-donor"][0]()
     parts = [*france.input.parts, *ethiopia.input.parts]  # ty: ignore[unresolved-attribute]
     both = france.input.model_copy(update={"parts": parts})
@@ -1628,8 +1531,6 @@ def two_part_request() -> dict[str, Any]:
 
 
 def two_part_deps(monkeypatch: pytest.MonkeyPatch, reader: _Reader) -> SearchDeps:
-    """The offline engine over both parts' rows and France's rows of one other aid type, which
-    a menu of the first part offers, with a response cache and `reader`."""
     held = {
         **dac2a.HELD,
         **_DONORS_TO_ETHIOPIA,

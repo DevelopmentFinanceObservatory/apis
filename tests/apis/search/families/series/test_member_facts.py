@@ -1,7 +1,3 @@
-"""Protocol tests for member facts. Graph arcs and fixture index rows must
-yield the same five-tuple, constraints, and declared roles.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -23,7 +19,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _arcs_from_row(row: StatVarRow) -> dict:
-    """Build graph-shaped arcs from the typed fields in `row`."""
     arcs: dict = {
         "measuredProperty": {"nodes": [{"dcid": row.measured_property}]},
         "constraintProperties": {"nodes": [{"dcid": p} for p in row.constraint_properties]},
@@ -43,7 +38,6 @@ def _arcs_from_row(row: StatVarRow) -> dict:
 
 
 def _real_crs_row() -> StatVarRow:
-    """Return a fixture row with a qualifier and at least 3 constraints."""
     index = get_index()
     for row in index.statvars:
         if row.measurement_qualifier and len(row.constraint_properties) >= 3:
@@ -78,14 +72,12 @@ def test_read_declared_roles_agrees_between_arcs_and_index_sources():
 
 
 def test_index_sourced_member_reports_no_unresolved_constraints():
-    """Packaged rows contain resolved facts, so unresolved constraints are empty."""
     row = _real_crs_row()
 
     assert IndexMemberFacts(row=row).read_unresolved_constraints() == frozenset()
 
 
 def test_arcs_sourced_member_still_reports_unresolved_constraints():
-    """A declared constraint node without a dcid is unresolved."""
     arcs = {
         "constraintProperties": {"nodes": [{"dcid": "crsPurpose"}]},
         "crsPurpose": {"nodes": [{}]},  # present, but no dcid/value: unresolved
@@ -95,8 +87,6 @@ def test_arcs_sourced_member_still_reports_unresolved_constraints():
 
 
 class _DatasetMembers:
-    """The one read `IndexMemberFacts.read_dataset` makes of a code index."""
-
     def __init__(self, members: dict[str, tuple[str, ...]]) -> None:
         self._members = members
         self.memos: dict[object, object] = {}
@@ -106,8 +96,6 @@ class _DatasetMembers:
 
 
 def test_each_index_elects_through_its_own_dataset_members(monkeypatch: pytest.MonkeyPatch):
-    """A row read under a new release's index takes that index's dataset members, also after
-    the same row was read under the one before, and each recorded dataset set reads its own."""
     row = _real_crs_row()
     both = dataclasses.replace(row, datasets=("elected", "other"))
     alone = dataclasses.replace(row, datasets=("elected",))

@@ -1,8 +1,7 @@
-"""Read-only registry interface and its stored definition records.
-Missing ids return `None`. A quarantined id raises `IdentityQuarantined` even when a row
-exists, and so does an id that `datasets.spec_alias` binds to a quarantined served id.
-`read_served_spec_ids` reads the served ids `datasets.spec_alias` binds to a posted id.
-Calls are synchronous, so async callers must use a worker thread.
+"""Read-only registry interface. Synchronous, so async callers use a worker thread.
+
+A quarantined id, or one `datasets.spec_alias` binds to a quarantined served id, raises
+`IdentityQuarantined` even when a row exists.
 """
 
 from __future__ import annotations
@@ -31,8 +30,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class StoredDefinition:
-    """Stored canonical identity projection and matching registry bytes and digest."""
-
     spec_id: str
     schema_version: int
     identity: Mapping[str, object]
@@ -45,46 +42,22 @@ class SpecReader(Protocol):
     def read_definition(
         self, spec_id: str, *, schema_version: int | None = None
     ) -> StoredDefinition | None:
-        """Return the requested or highest stored version, or `None` if absent.
-
-        Raises `IdentityQuarantined` when `spec_id` or a served id bound to it is quarantined,
-        for the first such id in sorted order.
-        """
+        """The requested or highest version, or None. Raises `IdentityQuarantined`."""
         ...
 
     def read_definitions(self, spec_ids: Sequence[str]) -> dict[str, StoredDefinition]:
-        """Read ids in one query, selecting each highest version and omitting missing ids.
-
-        Raises `IdentityQuarantined` when one of `spec_ids` or a served id bound to one is
-        quarantined, for the first such id in sorted order.
-        """
+        """Missing ids are omitted. Raises `IdentityQuarantined`."""
         ...
 
     def read_served_spec_ids(self, spec_id: str) -> tuple[str, ...] | None:
-        """The served ids bound to the posted id `spec_id`, newest binding first, or `None`
-        for an unregistered id. A registered id with no binding returns an empty tuple.
-
-        Raises `IdentityQuarantined` when `spec_id` or a served id bound to it is quarantined,
-        for the first such id in sorted order.
-        """
+        """Newest binding first, None for an unregistered id. Raises `IdentityQuarantined`."""
         ...
 
 
 def read_stored_definitions(
     tx: Transaction, spec_ids: Sequence[str], *, schema_version: int | None = None
 ) -> tuple[set[str], dict[str, StoredDefinition]]:
-    """Inside `tx`, the quarantined ids that refuse a read of `spec_ids` (`_quarantined`) and
-    the stored definition of each registered one, at `schema_version` or its highest stored
-    version.
-
-    An identity version 2 definition is read from its registry bytes, which are the canonical
-    bytes written once at registration, proved by themselves (`identity.stored_identity`) and
-    decoded (`registry_projection`), with no alias table, taxonomy or graph read.
-
-    Raises:
-        StoredBytesMismatch: the registry bytes of an identity version 2 id do not hash to
-            that id.
-    """
+    """The refusing ids and the stored definitions, inside `tx`. Raises `StoredBytesMismatch`."""
     placeholders = ", ".join(["%s"] * len(spec_ids))
     quarantined_ids = _quarantined(tx, spec_ids)
     registry_rows = tx.fetch_all(
@@ -142,13 +115,7 @@ def read_stored_definitions(
 
 
 def held_v2_bytes(tx: Transaction, spec_id: str) -> bytes | None:
-    """Inside `tx`, the identity version 2 bytes the registry holds under `spec_id`, proved by
-    themselves (`identity.stored_identity`), or `None` when it holds no version 2 row there.
-
-    Raises:
-        StoredBytesMismatch: the bytes do not hash to `spec_id`.
-        IdentityError: as `identity.stored_identity` raises.
-    """
+    """The proved version 2 bytes under `spec_id`, or None."""
     row = tx.fetch_one(
         "SELECT identity_bytes FROM datasets.spec_registry "
         "WHERE spec_id = %s AND identity_version = '2'",
@@ -160,18 +127,13 @@ def held_v2_bytes(tx: Transaction, spec_id: str) -> bytes | None:
 
 
 def refused_ids(tx: Transaction, spec_ids: Sequence[str]) -> set[str]:
-    """The ids among `spec_ids` whose read refuses inside `tx`: every one that is quarantined
-    or bound by an alias to a quarantined served id (`_quarantined`). It is the test
-    `read_stored_definitions` applies to one id, so every door applies one rule."""
     if not spec_ids or not _quarantined(tx, spec_ids):
         return set()
     return {spec_id for spec_id in spec_ids if _quarantined(tx, [spec_id])}
 
 
 def _quarantined(tx: Transaction, spec_ids: Sequence[str]) -> set[str]:
-    """The quarantined ids among `spec_ids` and the served ids `datasets.spec_alias` binds to
-    them, read in one statement. A read under a posted id refuses when any of them is
-    quarantined, so every door applies one rule."""
+    """The one quarantine rule for every door: the ids and the served ids bound to them."""
     placeholders = ", ".join(["%s"] * len(spec_ids))
     rows = tx.fetch_all(
         "SELECT subject_id FROM datasets.identity_quarantine "
@@ -183,8 +145,6 @@ def _quarantined(tx: Transaction, spec_ids: Sequence[str]) -> set[str]:
 
 
 class LiveSpecReader:
-    """`DatasetStore` reader using one read-only transaction per call and schema-qualified SQL."""
-
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store
 

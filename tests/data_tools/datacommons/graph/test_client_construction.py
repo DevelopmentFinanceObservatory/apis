@@ -1,5 +1,3 @@
-"""Pins `GraphClient` constructor bounds and exception-class validation without network calls."""
-
 from __future__ import annotations
 
 import httpx
@@ -41,7 +39,6 @@ def test_cap_error_cls_must_be_a_graph_cap_exceeded_error_subclass() -> None:
 
 
 def test_a_deadline_error_cls_subclass_is_accepted_as_a_read_error_cls_too() -> None:
-    """A `GraphReadError` subclass can serve as both read and deadline error type."""
     GraphClient(
         base_url="http://fake/core/api",
         read_error_cls=GraphDeadlineExceededError,
@@ -51,7 +48,7 @@ def test_a_deadline_error_cls_subclass_is_accepted_as_a_read_error_cls_too() -> 
 
 
 _DCP = "https://dfo-dev-dc-datacommons-service-abc123-nn.a.run.app"
-# An unsigned JWT whose `exp` is far in the future; the minter reads `exp` unverified.
+# An unsigned JWT with a far-future `exp`, which the minter reads unverified.
 _ID_TOKEN = "h.eyJleHAiOiA0MTAyNDQ0ODAwfQ.s"
 
 
@@ -91,8 +88,7 @@ def test_run_app_hosts_get_a_cloud_run_id_token(
 def test_a_failed_mint_is_retried_then_raised_as_the_read_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A mint failure is a transport error. The minter remembers it, so the retries fail
-    without asking again, and no request is sent."""
+    """The minter remembers the failure, so retries send no request."""
     audiences: list[str] = []
 
     def refuse(audience: str) -> str:

@@ -1,5 +1,3 @@
-"""Verification names a persisted pair and preserves the runner's no-write admission."""
-
 import hashlib
 import json
 from contextlib import nullcontext

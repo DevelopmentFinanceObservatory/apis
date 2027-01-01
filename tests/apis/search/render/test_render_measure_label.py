@@ -1,5 +1,3 @@
-"""Checks precedence, duplicate suppression, and token metadata for measure labels."""
-
 from __future__ import annotations
 
 import pytest
@@ -28,7 +26,6 @@ from tests.apis.search.render._helpers import (
 
 
 def _flow_type_slot(label: str) -> Slot:
-    """Build a bound how slot for the financial-flow measure axis."""
     return Slot(
         key=_slot_key("how", "financialFlowType", "CRS Flow Type", "flow type"),
         binding=BindingValue(
@@ -54,13 +51,11 @@ def _purpose_slot(label: str) -> Slot:
 
 
 def test_measure_label_replaces_the_composed_what_phrase():
-    """Without a bound what slot, use the measure label as the sentence subject."""
     spec = _spec(measure_label="gross disbursements")
     assert _rendered(spec) == "Gross disbursements."
 
 
 def test_measure_label_suppresses_measure_extra_tokens():
-    """A measure label replaces the separate stat-type and qualifier tokens."""
     spec = _spec(
         measurement_qualifier=_ref("Nominal", "Nominal"),
         measure_label="gross disbursements",
@@ -69,7 +64,6 @@ def test_measure_label_suppresses_measure_extra_tokens():
 
 
 def test_measure_label_axes_suppress_the_matching_bound_how_slots():
-    """Measure axes stay empty; the ordinary purpose slot still renders."""
     spec = _spec(
         slots=[
             _flow_type_slot("disbursement"),
@@ -86,7 +80,6 @@ def test_measure_label_axes_suppress_the_matching_bound_how_slots():
 
 
 def test_measure_suppressed_slot_keeps_its_chip_backing():
-    """A suppressed measure axis retains its token metadata."""
     slot = _flow_type_slot("disbursement")
     spec = _spec(
         slots=[slot],
@@ -103,8 +96,6 @@ def test_measure_suppressed_slot_keeps_its_chip_backing():
 
 
 def test_unlabelled_path_is_unchanged_by_measure_label_axes_alone():
-    """Without a measure label, property-based wording, a qualifier that is no price
-    basis, and how slots render normally."""
     spec = _spec(
         measurement_qualifier=_ref("AgeAdjusted", "Age adjusted"),
         slots=[_flow_type_slot("disbursement")],
@@ -115,7 +106,6 @@ def test_unlabelled_path_is_unchanged_by_measure_label_axes_alone():
 
 
 def test_measure_label_used_with_a_bound_what_slot_defers_to_it():
-    """A bound what slot takes precedence over `measure_label`."""
     from tests.apis.search.render._helpers import _what_slot
 
     spec = _spec(
@@ -162,8 +152,6 @@ def _unit_request(**request) -> dict[str, IdentityFacetBinding]:
     ],
 )
 def test_the_heading_never_states_a_price_basis(measurement_qualifier, facets, identity_facets):
-    """Current or constant prices belong to the unit, so neither a unit request nor a
-    price-basis qualifier reaches the heading."""
     spec = _spec(
         measure_label="gross disbursements",
         measurement_qualifier=measurement_qualifier,

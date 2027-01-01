@@ -31,8 +31,7 @@ _DECLARED = {_DOLLARS: 2015}
 def _served(
     base: dict[tuple[str, str], str], *, ratio: float = 2.0
 ) -> dict[tuple[str, str], dict[str, float]]:
-    """Values of each variable of `base` and of its pair, equal in the year it gives alone, and at
-    `ratio` to each other in the others."""
+    """Each pair is equal in the year `base` gives alone and at `ratio` in the others."""
     years = ("2015", "2016", "2017")
     values = {}
     for (name, place), equal in base.items():
@@ -85,7 +84,6 @@ def test_local_currency_has_a_base_year_for_each_place():
 
 
 def _with_no_value_in_the_base_year(count: int) -> dict[tuple[str, str], dict[str, float]]:
-    """The values without those of 2015 of `count` series of Kenya."""
     values = _served(_all_at("2015"))
     for name in _NAMES[:count]:
         del values[f"{name}_KD", _KEN]["2015"]
@@ -93,7 +91,6 @@ def _with_no_value_in_the_base_year(count: int) -> dict[tuple[str, str], dict[st
 
 
 def _in_no_year(count: int, *, ratio: float) -> dict[tuple[str, str], dict[str, float]]:
-    """The values with `count` series of Kenya that equal their pair in no year."""
     return _served(_all_at("2015")) | _served(
         {(name, _KEN): "" for name in _NAMES[:count]}, ratio=ratio
     )
@@ -127,7 +124,6 @@ def test_a_place_whose_series_share_no_base_year_is_listed_and_fails_the_check_u
         {_KEN: found} if found else {}
     )
     assert len(_problems(_IN_LOCAL, values, declared={})) == bool(found)
-    # An entry that the values do not bear out fails too, and so does one for the other cause.
     for stated in ("differ", "not_checked"):
         problems = _problems(_IN_LOCAL, values, declared={}, listed={_KEN: stated})
         assert len(problems) == (stated != found)
@@ -176,13 +172,12 @@ def test_a_graph_that_answers_nothing_fails_the_check(monkeypatch):
     "answer",
     [
         httpx.Response(503),
-        # The World Bank answers an indicator it does not know with 200 and a message.
+        # The World Bank answers an unknown indicator with 200 and a message.
         httpx.Response(200, json=[{"message": [{"id": "120", "value": "Invalid value"}]}]),
     ],
     ids=["down", "message"],
 )
 def test_the_check_fails_where_the_world_bank_gives_no_figures(monkeypatch, answer):
-    """Every other part of the check passes."""
     served = httpx.Client(transport=httpx.MockTransport(lambda _request: answer))
     monkeypatch.setattr(series_prices.httpx, "Client", lambda **_options: served)
     monkeypatch.setattr(series_prices, "_values", lambda _series: {})
@@ -220,7 +215,6 @@ def test_a_figure_listed_as_wrong_that_agrees_or_cannot_be_compared_is_named(
 
 
 def test_the_check_compares_the_refused_and_the_cautioned_years_of_one_place(monkeypatch):
-    """The refused year agrees with the publisher's figure, and the cautioned year does not."""
     listed = {"refuse": frozenset({2017}), "caution": frozenset({2018})}
     values = {("one_CD", _KEN): {"2017": 100.0, "2018": 100.0}}
     monkeypatch.setattr(series_prices, "known_wrong", lambda each: {"one_CD": {_KEN: listed[each]}})
@@ -262,7 +256,6 @@ def test_a_series_that_the_graph_names_anew_is_no_longer_misnamed():
 def _currency_values(
     place: str, official: dict[int, float], converted: dict[int, float]
 ) -> dict[tuple[str, str], dict[str, float]]:
-    """The served values that give `place` these exchange rates, and its output these ones."""
     local, dollars = series_prices._OUTPUT
     return {
         (series_prices._IN_USE, place): {str(year): rate for year, rate in official.items()},
@@ -275,7 +268,7 @@ def _currency_values(
     ("official", "converted", "since"),
     [
         pytest.param({}, {}, 2018, id="as-the-others"),
-        # A currency given up in 2021, whose amounts are served at one fixed rate.
+        # A currency given up in 2021, served at one fixed rate.
         pytest.param({2018: 7.0, 2019: 7.0, 2020: 7.0}, {}, 2021, id="joined"),
         pytest.param({}, {2018: 0.1, 2019: 0.2, 2020: 0.7}, 2021, id="joined-by-output-alone"),
         pytest.param({}, {2020: 1.3}, 2018, id="one-year-at-another-rate"),

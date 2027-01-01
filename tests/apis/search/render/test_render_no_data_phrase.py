@@ -1,5 +1,3 @@
-"""Checks refusal wording across reasons and variable, entity, and qualifier terms."""
-
 from __future__ import annotations
 
 from typing import get_args
@@ -19,8 +17,6 @@ from dfo_apis.search.render.parts.no_data import (
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.scope.sources import SourceReference
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
-
-# Refusal wording by reason.
 
 
 @pytest.mark.parametrize(
@@ -112,11 +108,6 @@ def test_no_data_phrase_unknown_code_falls_back():
     phrase = no_data_phrase("some_future_unknown_code")  # ty: ignore[invalid-argument-type]  # intentionally out-of-type to exercise runtime fallback
     assert phrase == GENERIC_NO_DATA
     assert phrase not in NO_DATA_PHRASES.values()
-
-
-# ---------------------------------------------------------------------------
-# no_data_phrase term interpolation
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -220,9 +211,6 @@ def test_no_data_phrase_variable_term_strips_surrounding_whitespace():
 def test_an_unresolved_whole_set_says_to_ask_for_its_role_in_open_roles(
     entity_terms: list[str], expected: str, open_role: str | None
 ):
-    """Entity text naming a whole set refuses with the way to ask for it: leave it out of
-    entities and name its role in open_roles. A role word the text names is the open_roles
-    value the parsed door maps to a flow axis."""
     assert no_data_phrase("entity_not_resolved", entity_terms=entity_terms) == expected
     if open_role is not None:
         assert role_axis_for_text(open_role) is not None
@@ -476,12 +464,6 @@ def test_no_data_phrase_ignores_terms_without_interpolated_form(reason, terms, e
     assert no_data_phrase(reason, **terms) == expected
 
 
-# ---------------------------------------------------------------------------
-# role_axis: a role-bearing query's own open flow axis, named directly for
-# reason=="no_observations" instead of the generic phrase.
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("role_axis", "expected"),
     [
@@ -508,13 +490,6 @@ def test_no_data_phrase_role_axis_ignored_by_every_other_reason():
     )
 
 
-# ---------------------------------------------------------------------------
-# no_observations: naming the concept that came up empty. variable_term
-# names the query's own raw wording; elected_stat_vars, when supplied,
-# names the graph-confirmed StatVar(s) instead when each has a graph name.
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("variable_term", "expected"),
     [
@@ -528,8 +503,6 @@ def test_no_data_phrase_role_axis_ignored_by_every_other_reason():
 def test_no_data_phrase_no_observations_never_names_a_stat_var_by_its_dcid(
     variable_term: str | None, expected: str | None
 ):
-    """A StatVar whose label is its dcid has no graph name: the request's words stand in,
-    else the term-free phrase."""
     dcid = "AttributedAmount_FinancialFlow_Gross_Disbursement_Nominal"
     phrase = no_data_phrase(
         "no_observations",
@@ -546,7 +519,6 @@ def test_no_data_phrase_no_observations_names_variable_term():
 
 
 def test_no_data_phrase_no_observations_prefers_elected_stat_vars_over_variable_term():
-    """Graph-confirmed StatVar labels take precedence over raw query wording."""
     assert (
         no_data_phrase(
             "no_observations",
@@ -576,7 +548,7 @@ def test_no_data_phrase_no_observations_joins_multiple_elected_stat_vars():
 
 
 def test_no_data_phrase_no_observations_bounds_a_large_elected_set():
-    """A 10,000-member set stays bounded. Naming 3,808 variants once produced 547,111 characters."""
+    """A 10,000-member set stays bounded; naming 3,808 variants once produced 547,111 characters."""
     small = no_data_phrase(
         "no_observations",
         elected_stat_vars=[GraphRef(ref="SV_0", label="flow variant 0")],
@@ -587,14 +559,12 @@ def test_no_data_phrase_no_observations_bounds_a_large_elected_set():
             GraphRef(ref=f"SV_{i}", label=f"flow variant {i}") for i in range(10_000)
         ],
     )
-    # Length may grow for the count, not once per member.
     assert len(huge) < len(small) + 500
     assert huge.endswith("9,997 more in the indicators checked.")
     assert huge.count("flow variant") == 3
 
 
 def test_no_data_phrase_no_observations_prefers_variable_term_over_a_large_elected_set():
-    """When 10,000 StatVars exceed the cap, use the query term (3,812 CRS variants in Q05)."""
     assert (
         no_data_phrase(
             "no_observations",
@@ -608,7 +578,6 @@ def test_no_data_phrase_no_observations_prefers_variable_term_over_a_large_elect
 
 
 def test_no_data_phrase_no_observations_names_every_member_at_or_under_the_cap():
-    """Name every member when the set fits within the cap."""
     assert (
         no_data_phrase(
             "no_observations",
@@ -634,11 +603,6 @@ def test_no_data_phrase_no_observations_no_concept_no_axis_falls_back_to_plain_p
         no_data_phrase("no_observations", variable_term="   ")
         == "No matching data for this query in the indicators checked."
     )
-
-
-# ---------------------------------------------------------------------------
-# no_data_phrase qualifier_terms interpolation (reason=="qualifier_not_bound")
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -674,10 +638,6 @@ def test_no_data_phrase_qualifier_not_bound_single_term(text, named, disposition
 
 
 def test_no_data_phrase_qualifier_not_bound_no_vocabulary_form_has_no_advice_on_unbound():
-    """The advice sentence ("Try the question without it") is specific to
-    no_vocabulary: there is nothing the reader can do about an unbound term,
-    since the vocabulary does carry it and this binder just didn't apply
-    it."""
     qualifier = ResolvedQualifier(text="debt relief", named=[], slot=None, disposition="unbound")
     phrase = no_data_phrase("qualifier_not_bound", qualifier_terms=[qualifier])
     assert phrase == '"debt relief" names a category the search could not apply to this query.'
@@ -737,7 +697,6 @@ _CLIMATE_FINANCE = GraphRef(ref="provenance/ONEClimateFinance", label="ONE Data 
     ],
 )
 def test_no_data_phrase_qualifier_not_bound_names_the_datasets_holding_a_term(held_by, expected):
-    """An unbound term another dataset records (`ResolvedQualifier.held_by`) names it."""
     qualifiers = [
         ResolvedQualifier(text=text, named=[], disposition="unbound", held_by=datasets)
         for text, datasets in held_by.items()
@@ -746,7 +705,6 @@ def test_no_data_phrase_qualifier_not_bound_names_the_datasets_holding_a_term(he
 
 
 def test_no_data_phrase_qualifier_not_bound_unbound_wins_over_mixed_dispositions():
-    """An unbound term selects the unbound wording for a mixed set."""
     qualifiers = [
         ResolvedQualifier(text="budget support", named=[], slot=None, disposition="unbound"),
         ResolvedQualifier(text="untied", named=[], slot=None, disposition="no_vocabulary"),
@@ -788,8 +746,6 @@ def test_no_data_phrase_qualifier_terms_ignored_by_every_other_reason():
     ids=["one", "two", "three", "two-written-alike"],
 )
 def test_entity_ambiguous_plan_marks_each_wording_as_a_slot_token(entity_terms, roles):
-    """Each ambiguous wording is its own slot token, carrying the role the request gave
-    it, and the plan joins to the phrase the message reads under the same roles."""
     candidates = ["International Bank for Reconstruction and Development", "IDA"]
     plan = no_data_sentence_plan(
         "entity_ambiguous",

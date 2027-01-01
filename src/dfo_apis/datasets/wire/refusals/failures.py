@@ -1,11 +1,8 @@
-"""Classify the store, graph, SDMX, artefact and frame failures a Datasets door meets that are not
-refusals. A retry may clear them, or they are faults on this side.
+"""Classify the failures a Datasets door meets that are not refusals: a retry may clear them, or
+they are faults on this side.
 
-Each `_Failure` row identifies its classes, the code and detail the problem includes, whether a retry
-can clear it, and the line it logs, if any. A failure maps by its most specific class, so a row
-for a subclass outranks its base's whatever the order. The rows read as the mint words them.
-Classifying logs nothing: each problem names its line (`ProblemSpec.log`), which the request
-path logs (`dfo_data_tools.platform.wire.problem.log_problem`).
+A failure maps by its most specific class, whatever the row order. Classifying logs nothing, since
+the request path logs `ProblemSpec.log`.
 """
 
 from __future__ import annotations
@@ -52,7 +49,6 @@ _LOOKUP_FAILED = "reading the artifact inventory failed; retry"
 class _Failure(NamedTuple):
     classes: tuple[type[BaseException], ...]
     code: str
-    # `{exc}` stands for the exception's message.
     detail: str
     retryable: bool
     log: str | None = None
@@ -140,7 +136,6 @@ _FAILURES = (
 
 
 def _sdmx_cap_exceeded(exc: SdmxCapExceededError) -> ProblemSpec:
-    # A read past a caller's cap is a size refusal, as the raw-fetch guard's `OverCeilingError` is.
     detail = (
         f"the SDMX read was aborted after {exc.observed} {exc.cap_kind}, past its cap of "
         f"{exc.cap} {exc.cap_kind}"
@@ -150,7 +145,6 @@ def _sdmx_cap_exceeded(exc: SdmxCapExceededError) -> ProblemSpec:
 
 
 def _record_conflict(exc: ArtifactRecordConflictError) -> ProblemSpec:
-    # Render attaches the subject and version. Other raise sites leave them unset.
     log = (
         f"Datasets artifact write hit a record conflict for subject "
         f"{getattr(exc, 'subject_id', None)}, content_version "
@@ -162,8 +156,7 @@ def _record_conflict(exc: ArtifactRecordConflictError) -> ProblemSpec:
 
 
 def _mixed_grain(exc: MixedGrainError) -> ProblemSpec:
-    # A facet stating no observation period dated its rows at two grains. The problem includes
-    # the catch-all's code and no detail.
+    # A facet stating no observation period dated its rows at two grains.
     return ProblemSpec(
         registered_status("internal_error"),
         "internal_error",
@@ -174,8 +167,7 @@ def _mixed_grain(exc: MixedGrainError) -> ProblemSpec:
 
 
 def _inventory_failed(exc: ArtifactInventoryError) -> ProblemSpec:
-    # A failed write orphans the uploaded bytes and logs the reconciliation marker. A failed
-    # lookup has no bucket or object.
+    # A failed write orphans the uploaded bytes and logs the reconciliation marker.
     if exc.bucket is None or exc.object_name is None:
         log = "artifact inventory lookup failed"
         return _Failure((), "service_unavailable", _LOOKUP_FAILED, True, log).classify(exc)
@@ -190,8 +182,8 @@ def _inventory_failed(exc: ArtifactInventoryError) -> ProblemSpec:
 
 
 def _variable_breadth_unread(exc: VariableBreadthUnreadError) -> ProblemSpec:
-    # A mint stores its election, so it refuses rather than record the facet the unit's name
-    # would pick. A retry reads a transient failure again. A defect would fail alike.
+    # A mint stores its election, so it refuses rather than record the facet the unit's name would
+    # pick.
     if not exc.transient:
         spec = _Failure((), "internal_error", "{exc}", retryable=False).classify(exc)
         return spec._replace(
@@ -204,7 +196,6 @@ def _variable_breadth_unread(exc: VariableBreadthUnreadError) -> ProblemSpec:
     )
 
 
-# Each function takes the one class it is keyed by. `Any` fits the contravariant slot.
 _CLASSIFIERS: dict[type, Callable[[Any], ProblemSpec]] = {
     **{cls: failure.classify for failure in _FAILURES for cls in failure.classes},
     SdmxCapExceededError: _sdmx_cap_exceeded,
@@ -216,7 +207,6 @@ _CLASSIFIERS: dict[type, Callable[[Any], ProblemSpec]] = {
 
 
 def classify_failure(exc: BaseException) -> ProblemSpec | None:
-    """Classify `exc` by its most specific class with a row, or return `None`."""
     for cls in type(exc).__mro__:
         if cls in _CLASSIFIERS:
             return _CLASSIFIERS[cls](exc)

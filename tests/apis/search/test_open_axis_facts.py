@@ -1,5 +1,3 @@
-"""Tests open-constraint facts from served members and their publication on `ResolvedSpec`."""
-
 from __future__ import annotations
 
 import pytest
@@ -44,10 +42,7 @@ def _index_members(*dcids: str) -> dict[str, IndexMemberFacts]:
 
 
 def _arcs_from_real_row(dcid: str) -> dict:
-    """A node_arcs-shaped dict asserting the same constraints as the real
-    fixture row `dcid`, proving open_constraint_axes reads ArcsMemberFacts
-    (recall-sourced) identically to IndexMemberFacts (index-sourced), the
-    one property the MemberFacts protocol exists to guarantee."""
+    """Recall-sourced `ArcsMemberFacts` must read identically to `IndexMemberFacts`."""
     row = next(r for r in get_index().statvars if r.dcid == dcid)
     return {
         "constraintProperties": {"nodes": [{"dcid": p} for p in row.constraint_properties]},
@@ -57,11 +52,6 @@ def _arcs_from_real_row(dcid: str) -> dict:
 
 def _fact(axes: tuple[OpenAxisFact, ...], prop: str) -> OpenAxisFact:
     return next(a for a in axes if a.property == prop)
-
-
-# ---------------------------------------------------------------------------
-# open_constraint_axes
-# ---------------------------------------------------------------------------
 
 
 def test_members_sharing_one_value_publish_it_as_not_varying():
@@ -122,20 +112,12 @@ def test_a_member_with_no_constraint_properties_at_all_publishes_nothing():
     assert open_constraint_axes({}, members, value_labels={}) == ()
 
 
-# ---------------------------------------------------------------------------
-# _open_axis_facts: the wire-facing adapter
-# ---------------------------------------------------------------------------
-
-
 def test_no_open_axis_publishes_none_not_an_empty_list():
     assert _open_axis_facts(()) is None
 
 
 def test_an_axis_every_member_declares_nothing_for_still_publishes_its_own_entry():
-    # Distinct from the no-axis case above: this axis is present in the
-    # OpenAxisFact tuple _open_axis_facts is handed (some member's arc named
-    # it, per open_constraint_axes' own contract), it is simply undeclared
-    # on every one of these particular members.
+    # Unlike the no-axis case, the axis is in the facts here and these members do not declare it.
     facts = (OpenAxisFact(property="crsCooperationModality", member_values={"a": None, "b": None}),)
 
     published = _open_axis_facts(facts)
@@ -170,8 +152,6 @@ def test_varying_axis_publishes_varies_true():
 
 
 def test_agreed_value_absent_when_every_member_declares_nothing():
-    # Here, `varies=False` means every member omits the axis.
-    # The published value is None.
     facts = (
         OpenAxisFact(
             property="crsCooperationModality", member_values={"a": None, "b": None, "c": None}
@@ -227,7 +207,6 @@ def test_each_declared_value_publishes_its_member_count():
 
 
 def test_values_tied_on_member_count_order_by_label():
-    """The composer's `ranked_values` rule: ties order by label, whatever the dcids' order."""
     facts = (
         OpenAxisFact(
             property="undataSex",
@@ -243,7 +222,6 @@ def test_values_tied_on_member_count_order_by_label():
 
 
 def _un_member_arcs(arc_name: str | None) -> dict:
-    """A UN System member asserting Sex=Male, with or without the name its `->*` arc carries."""
     node = {"dcid": "undata/SEX-M"} | ({"name": arc_name} if arc_name is not None else {})
     return {
         "constraintProperties": {"nodes": [{"dcid": "undataSex"}]},
@@ -256,9 +234,9 @@ def _un_member_arcs(arc_name: str | None) -> dict:
     [("Male", "Male population"), ("Male population", "Male")],
 )
 def test_a_value_the_code_index_lacks_publishes_its_label_and_not_its_arc_name(names):
-    """The graph returns a node's names in no fixed order, and the `->*` arc carries one of
-    them. The published label is the shape's value label, the node's `display_name` that
-    one batched `node_labels_batch` read gives, whichever name the arc carries."""
+    """The graph returns a node's names in no fixed order, so the label is the node's
+    `display_name`, whichever name the arc carries.
+    """
     members = {"sv": ArcsMemberFacts(arcs=_un_member_arcs(names[0]))}
     facts = open_constraint_axes({}, members, value_labels={"undata/SEX-M": "Male population"})
 
@@ -300,8 +278,7 @@ def test_a_value_with_no_label_publishes_its_dcid():
 def test_a_constant_value_the_code_index_lacks_renders_from_its_label(
     prop: str, value: str, label: str, expected: str
 ):
-    """The live graph names `undata/AGE-M24T59` "24 to 59 months old" and names
-    `GrossDomesticProduction` by its own dcid, which the renderer humanises."""
+    """The live graph names `GrossDomesticProduction` by its dcid, which the renderer humanises."""
     arcs = {
         "constraintProperties": {"nodes": [{"dcid": prop}]},
         prop: {"nodes": [{"dcid": value, "name": label}]},
@@ -313,11 +290,6 @@ def test_a_constant_value_the_code_index_lacks_renders_from_its_label(
     spec = _spec(slots=[_what_slot("ODA Grants")], open_axis_facts=published)
 
     assert render_sentence(spec) == expected
-
-
-# ---------------------------------------------------------------------------
-# The field is absent from identity.
-# ---------------------------------------------------------------------------
 
 
 def test_open_axis_facts_never_affects_spec_id():
@@ -338,7 +310,6 @@ def test_open_axis_facts_never_affects_spec_id():
 
 
 def test_open_axis_facts_forbids_extra_fields():
-    # `extra="forbid"` makes an unexpected field a validation error.
     with pytest.raises(ValidationError):
         OpenConstraintAxisFact(
             property="p", varies=False, distinct_count=0, undeclared_count=0, extra="nope"

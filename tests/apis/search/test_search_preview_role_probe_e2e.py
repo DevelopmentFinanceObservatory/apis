@@ -1,8 +1,3 @@
-"""A role-bearing StatVar with one named recipient returns observations through the preview path.
-
-The test uses a hand-built SDMX client to verify the real fetch filters and request count.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,12 +33,8 @@ _KEN = "country/KEN"
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 _MATERIALISE_BASE_URL = "https://example.org/core/api"
 
-# The StatVar family declares both provider/recipient (see its
-# observationProperties arc below), so the real SDMX wire carries a column
-# for both regardless of which one this query bound -- only "recipient" is
-# named here. The preview reads "provider" open and takes each planned
-# series' rows by its provider dcid, so every row carries the provider the
-# coverage index holds for this pair.
+# The series has both role columns though only "recipient" is bound. The preview reads "provider"
+# open and matches rows by the provider dcid the coverage index has.
 _NOR = "country/NOR"
 _CSV_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,provider,recipient,unit,measurementMethod,"
@@ -80,24 +71,17 @@ def _csv_body() -> str:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
 
 def test_single_named_recipient_role_bearing_shape_gets_its_series(monkeypatch):
-    """The preview fetch returns the recipient's series without a probe-failure warning."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(_SV_DCID, "f1", _NOR, _KEN, [2019, 2020])],
         role_names={_SV_DCID: RoleNames(donor="provider", recipient="recipient")},
-        # Must match the CSV body's own `provenance` cell for facet_id
-        # "f1" exactly: the delivered rows survive only under the facet
-        # select_facet actually elects, so a mismatched provenance here
-        # elects a facet the real fetch never reports, filtering every row
-        # away and delivering zero points.
+        # Must match the CSV body's `provenance` cell for f1, or every row is filtered away.
         facet_metadata={"f1": FacetMetadata(provenance_id="dc/base/SearchPreviewRoleProbeE2E")},
     )
     body = _csv_body()
@@ -108,10 +92,7 @@ def test_single_named_recipient_role_bearing_shape_gets_its_series(monkeypatch):
         assert params.get("c[variableMeasured]") == _SV_DCID
         assert params.get("c[recipient]") == _KEN
         requests.append(request)
-        # c[TIME_PERIOD] (present on the LATEST-scoped facet probe, absent
-        # on the real fetch) is the only param that varies between the two
-        # requests probe_facets/materialise_preview issue for this pair --
-        # both are answered identically here, from the same body.
+        # The facet probe and the real fetch differ only in `c[TIME_PERIOD]`, and get the same body.
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
     materialise_sdmx = MaterialiseSdmxClient(
@@ -187,8 +168,6 @@ def test_single_named_recipient_role_bearing_shape_gets_its_series(monkeypatch):
     assert len(observations.series) >= 1
     assert observations.series[0].total_obs == 2
 
-    # One real SDMX call for this one pair: candidates come from `coverage`,
-    # an in-memory lookup, so no facet probe call precedes
-    # materialise_preview's own real, unbounded series read.
+    # Candidates come from `coverage`, so no facet probe precedes the series read.
     time_periods = [r.url.params.get("c[TIME_PERIOD]") for r in requests]
     assert time_periods == [None]

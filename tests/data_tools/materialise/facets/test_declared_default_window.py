@@ -1,10 +1,5 @@
-"""A graph-declared default facet is honoured whatever the window, and one spec selects the
-same facet as a single member, under a unit request, and as a group member.
-
-The declared facet `facetDeclared` covers 1990-2000. `facetRecent` covers 2015-2024 with more
-observations, so a 2020-2024 window reaches only `facetRecent`. The two differ only on the
-axis the policy declares, so the other axes, ranked in the window, still fit the declared
-facet jointly.
+"""`facetDeclared` covers 1990-2000; `facetRecent` covers 2015-2024 with more observations, so a
+2020-2024 window reaches only the latter. They differ only on the axis the policy declares.
 """
 
 from __future__ import annotations
@@ -116,7 +111,6 @@ def test_a_declared_default_outside_the_window_serves_as_a_member_and_in_a_group
 
 
 def test_without_a_declared_default_the_window_elects_the_facet_it_reaches():
-    """The control: with no declared policy, the window step picks `facetRecent` on both paths."""
     member, group = _member_and_group(
         "provenance", FacetBinding(state="unbound"), _PROVENANCE_CANDIDATES, FakeGraphReader()
     )
@@ -125,8 +119,7 @@ def test_without_a_declared_default_the_window_elects_the_facet_it_reaches():
     assert member.basis == group.basis == "deployment_fallback"
 
 
-# The declared provenance's facet is recorded and ends in 2000; another provenance's
-# Estimated projection covers 2020-2032. The two differ on method as well as provenance.
+# The other provenance's `Estimated` projection differs on method too.
 _RECORDED = Facet(
     facet_id="facetRecorded",
     provenance_id="PROV_DECLARED",
@@ -154,10 +147,9 @@ _SDMX_HEADER = (
 
 
 def test_axes_left_to_fallback_follow_the_declared_default_as_a_member_and_in_a_group():
-    """The declared provenance wins whatever the window, so the method the fallback picks is
-    the declared facet's own: recorded, though only the other provenance's projection reaches
-    2027. Taking the method from the window instead pairs the declared provenance with a
-    method it never reports, and no facet serves that pair."""
+    """Taking the method from the window would pair the declared provenance with a method it never
+    reports.
+    """
     graph = _graph("provenance", "PROV_DECLARED")
     candidates = [_RECORDED, _PROJECTED]
 
@@ -184,9 +176,6 @@ def test_axes_left_to_fallback_follow_the_declared_default_as_a_member_and_in_a_
 
 
 def test_a_2027_preview_fetches_the_declared_facet_alone():
-    """The declared default wins before window narrowing, so a 2027 preview dispatches the
-    declared recorded facet though its points end in 2000, and never the other provenance's
-    projection: the window then filters the declared facet's points."""
     fetched: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -232,10 +221,7 @@ def test_a_2027_preview_fetches_the_declared_facet_alone():
 
 
 def test_a_unit_request_follows_the_other_axes_declared_defaults():
-    """The declared provenance reports pounds and ends in 2000; the other provenance's
-    projection reports euros into 2032. A current US dollar request has no native match, so
-    its unit comes from the ranked pool, which keeps only the declared provenance's facet
-    before the 2027 window narrows it: pounds, dispatched from the declared facet."""
+    """The ranked pool keeps only the declared provenance's facet before the 2027 window narrows it."""
     declared = replace(_RECORDED, unit="CurrencyGBP")
     projected = replace(_PROJECTED, unit="CurrencyEUR")
     request = group_request(

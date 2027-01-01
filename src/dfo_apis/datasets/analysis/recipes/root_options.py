@@ -1,20 +1,6 @@
 """How a dataset root of an analysis is read, and the mint `options` a root record states.
 
-`RootRendering` is a root's rendering: `without_party_totals`, the enrichment `columns` and a
-`groupby` sum. `mint_options` writes it as the mint `options` the v1 API recorded and
-mints with, its columns sorted and listed once and `groupby.by` sorted. `canonical_options`
-reads stored options back through both, so options the v1 API wrote come back unchanged, and
-`stated_options` is the form a recipe's root options take in the canonical recipe
-(`recipe_store.form_faults`).
-
-`DatasetRoot` is a dataset version read in a rendering, and `record_rendering` the rendering a
-stored recipe's root record states, `None` when the analysis runner does not read it. A
-recipe's verdict (`replay_verdict`) and the canonical form both read a root through it.
-`read_options` are the mint options of the file a root record's frame was computed from, which
-an archived replay reads where `options`, the request a refresh mints from, have moved since.
-
-The analysis runner (`analysis`, `analysis_roots`) and the recipe store both read these, so
-they live apart from either.
+Options the v1 API wrote must come back unchanged, since they are part of a stored root's identity.
 """
 
 from __future__ import annotations
@@ -38,12 +24,9 @@ UNREADABLE_BODY: tuple[type[Exception], ...] = (
     ValueError,
     AnalysisRefused,
 )
-"""What reading a stored or sent recipe body that is no recipe raises: a member missing or an
-index out of range (`LookupError`), a member of another type (`TypeError`,
-`AttributeError`), a value a model or the frame grammar refuses (`ValueError`, which
-`pydantic.ValidationError` and `dfo_frame_grammar.FrameError` are), or a tree the engine
-refuses (`AnalysisRefused`). Every reader of a recipe body that must answer for a malformed one
-catches these, and no other, so a store or programming fault still surfaces."""
+"""What reading a stored or sent body that is no recipe raises. Every reader that must answer for a
+malformed body catches these and no other, so a store or programming fault still surfaces.
+"""
 
 # The bare frame-layout Parquet data-mcp mints a frame with.
 BASE_OPTIONS: Mapping[str, Any] = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -55,16 +38,13 @@ ROOT_MINT_OPTIONS = frozenset(
 
 
 READ_OPTIONS = "read_options"
-"""The member of a recipe root record holding the mint `options` it stated when its frame was
-read, written by `maintenance normalise-recipes` on each root whose `options` it rewrites and on
-no other. With the `dataset` version, `frame`, `enrichment_stamp` and `artifact_digest` it names
-the file the stored frame was computed from. No hash reads it."""
+"""The member of a recipe root record holding the mint `options` of the file its frame was read
+from, where `maintenance normalise-recipes` has since rewritten `options`. No hash reads it.
+"""
 
 
 def read_options(record: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The mint options of the file the recipe root record `record` read: its `READ_OPTIONS`
-    where the sweep rewrote its request, else its `options`, which then still state that file.
-    `null` or left out reads as `{}`, as every reader of a root's options reads it."""
+    """`READ_OPTIONS` where the record has it, else `options`; `null` or absent reads as `{}`."""
     options = record[READ_OPTIONS] if READ_OPTIONS in record else record.get("options")
     return {} if options is None else cast("Mapping[str, Any]", options)
 
@@ -85,7 +65,6 @@ class RootRendering(BaseModel):
 
     @classmethod
     def of_options(cls, options: Mapping[str, Any]) -> RootRendering:
-        """The rendering a root record's mint `options` state, `columns` as listed."""
         return cls(
             without_party_totals=options.get("without_party_totals") is True,
             columns=tuple(options.get("columns") or ()),
@@ -97,8 +76,9 @@ ARTIFACT_DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
 
 
 def artifact_digest_field() -> Any:
-    """A root's `artifact_digest`: the frame-layout file its record names. Left out of every dump
-    when unset, so such a root's form states only its pair and rendering."""
+    """Left out of every dump when unset, so an unpinned root's form states only its pair and
+    rendering.
+    """
     return Field(
         default=None,
         pattern=ARTIFACT_DIGEST_PATTERN,
@@ -121,14 +101,9 @@ class DatasetRoot(BaseModel):
 
 
 def record_rendering(record: object) -> RootRendering | None:
-    """The rendering the recipe root record `record` states, as the analysis runner reads it:
-    the rendering of the v1 API's request for its mint `options` (`canonical_options`), which
-    must be a mapping, `null` or left out reading as `{}`, with `columns` and `groupby.by` lists
-    of names (`options_malformed`). So a record data-mcp wrote with no options, or with the
-    rendering members alone, reads the bare frame-layout Parquet, and the sweep writes it as
-    that request; one stating another file, as `format: "csv"`, does not read. `None` for any
-    record the runner does not read, such as one whose options state a pivot. It reads `record`
-    alone and raises nothing a record can cause."""
+    """The rendering the analysis runner reads for a recipe root record, or `None` for one it does
+    not read. It reads `record` alone and raises nothing a record can cause.
+    """
     if not isinstance(record, Mapping):
         return None
     options = record.get("options")
@@ -143,10 +118,9 @@ def record_rendering(record: object) -> RootRendering | None:
 def mint_options(rendering: RootRendering) -> dict[str, Any]:
     """The mint `options` a root of `rendering` is read with.
 
-    `columns` are sorted and each listed once, the order `frame_ref_for` names the frame by, so
-    the frame pair, the frame-layout file, the record and the recipe's normal form all see one
-    order, and two roots that list the same columns in another order are one root. `groupby.by`
-    is sorted for the same reason."""
+    `columns`, each listed once, and `groupby.by` are sorted so that roots listing them in another
+    order are one root, with one frame name, record and normal form.
+    """
     options: dict[str, Any] = dict(BASE_OPTIONS)
     if rendering.columns:
         options["columns"] = sorted(set(rendering.columns))
@@ -159,18 +133,14 @@ def mint_options(rendering: RootRendering) -> dict[str, Any]:
 
 
 _ROUTE_BASE_OPTIONS = mint_options(RootRendering())
-"""The members every root request the v1 API wrote holds: the frame-layout Parquet
-file of `BASE_OPTIONS`."""
 
 
 def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
-    """`options` as the v1 API wrote a root's request (`mint_options` of
-    `RootRendering.of_options`): each frame-layout member `options` leave out taken from
-    `_ROUTE_BASE_OPTIONS`, `columns` sorted, listed once and dropped when empty, and
-    `groupby.by` sorted. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
-    other than the v1 API's, which the v1 API's request cannot say, or a rendering
-    `RootRendering` refuses. This is the one place a stated root's options are defaulted, so
-    the runner reads a root (`record_rendering`) exactly where the canonical form states it."""
+    """`options` as the v1 API wrote a root's request, or `None` when that request cannot say them.
+
+    This is the one place a stated root's options are defaulted, so the runner reads a root exactly
+    where the canonical form states it.
+    """
     if (stated := filled_options(options)) is None:
         return None
     try:
@@ -180,10 +150,9 @@ def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def filled_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
-    """`options` with each frame-layout member they leave out taken from `_ROUTE_BASE_OPTIONS`,
-    every member they state as stated, in its order: the mint options of the file a root of
-    these options read. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
-    other than the v1 API's."""
+    """`options` with absent frame-layout members defaulted and stated ones untouched, or `None`
+    when they name a file other than the v1 API's.
+    """
     if not set(options) <= ROOT_MINT_OPTIONS:
         return None
     stated = {**_ROUTE_BASE_OPTIONS, **options}
@@ -193,9 +162,6 @@ def filled_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
-    """`options` with `columns` sorted and listed once and `groupby.by` sorted, as
-    `mint_options` writes them, every other member as given, for options the v1 API's request
-    cannot say."""
     rewritten = dict(options)
     if isinstance(columns := rewritten.get("columns"), list):
         rewritten["columns"] = sorted({str(column) for column in columns})
@@ -207,8 +173,6 @@ def sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def options_malformed(options: Mapping[str, Any]) -> bool:
-    """Whether `options` state `columns`, or a `groupby` and its `by`, that are no list of
-    column names, which no reader of a root's options reads and no form of them sorts."""
     if "columns" in options and not _names(options["columns"]):
         return True
     if "groupby" not in options:
@@ -218,13 +182,9 @@ def options_malformed(options: Mapping[str, Any]) -> bool:
 
 
 def _names(value: object) -> bool:
-    """Whether `value` is a list of column names."""
     return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
 
 def stated_options(options: Mapping[str, Any]) -> dict[str, Any]:
-    """The form a recipe root's `options` take in the canonical recipe: the v1 API's request for
-    them (`canonical_options`) where it can say them, else their columns and `groupby.by`
-    sorted (`sorted_options`)."""
     canonical = canonical_options(options)
     return sorted_options(options) if canonical is None else canonical

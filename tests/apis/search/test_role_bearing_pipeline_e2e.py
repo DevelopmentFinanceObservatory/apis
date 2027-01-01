@@ -1,5 +1,4 @@
-"""End-to-end tests for role-bearing resolution through resolve_variable.
-Synthetic fixtures use role names absent from the deployed corpus."""
+"""Synthetic fixtures use role names absent from the deployed corpus."""
 
 from __future__ import annotations
 
@@ -72,13 +71,12 @@ _USA = "country/USA"
 _TWN = "country/TWN"
 _MHL = "country/MHL"
 
-# Coverage rows use donor/recipient columns. RoleNames stores each fixture's declared names.
+# Coverage rows use donor/recipient columns.
 _CREDITOR_DEBTOR_ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
 _PROVIDER_RECIPIENT_ROLE_NAMES = RoleNames(donor="provider", recipient="recipient")
 
 
 def _years(n: int, *, start: int = 2018) -> list[int]:
-    """n distinct years for a coverage row, starting at `start`."""
     return list(range(start, start + n))
 
 
@@ -89,7 +87,6 @@ def _facet(
     provenance_id: str | None = None,
     unit: str | None = None,
 ) -> Facet:
-    """Build a summary facet with one 2020 point and an indexable facet_id."""
     return Facet(
         earliest_date="2015",
         latest_date="2020",
@@ -103,7 +100,6 @@ def _facet(
 
 
 def _dated_facet(dates: list[str], *, facet_id: str = "f1") -> Facet:
-    """Build a facet with dated points for observation-series counts."""
     return Facet(
         earliest_date=dates[0],
         latest_date=dates[-1],
@@ -115,7 +111,6 @@ def _dated_facet(dates: list[str], *, facet_id: str = "f1") -> Facet:
 
 
 def _materialise_points(dates: list[str]) -> tuple[tuple[str, float], ...]:
-    """Convert dated facet points to the materialisation fixture format."""
     return tuple((d, float(i)) for i, d in enumerate(dates))
 
 
@@ -129,16 +124,12 @@ def declaring_arcs(*, observation_properties: list[str]) -> dict:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
 
 class _CandidatesBindLLM:
-    """Elects the first shape while returning the second as plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
@@ -201,10 +192,6 @@ def run(
 
 
 def test_destination_wording_resolves_on_the_destination_axis(monkeypatch):
-    """A lone place named with "to" binds the destination role.
-
-    The scope-default hook stays inert for a role-bearing shape.
-    The coverage-backed confirmation makes no SDMX call."""
     captured: dict = {}
     real_materialise = materialise_step_module.materialise
 
@@ -236,9 +223,7 @@ def test_destination_wording_resolves_on_the_destination_axis(monkeypatch):
 
 
 def test_origin_wording_resolves_on_the_origin_axis(monkeypatch):
-    """ "From Norway to Kenya" binds each place to its own role and excludes the self-flow row.
-
-    The where slot carries Kenya, so resubmission preserves the destination."""
+    """The where slot has Kenya, so a resubmit keeps the destination."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
@@ -274,11 +259,7 @@ def test_origin_wording_resolves_on_the_origin_axis(monkeypatch):
 
 
 def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
-    """A plural provider filter keeps the second provider's USD facet.
-
-    The first-scalar path would report facet_not_available. The read plan confirms the unit,
-    so an answer without a preview reads no observations to decide it.
-    """
+    """The first-scalar path would report `facet_not_available`."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
@@ -286,7 +267,7 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
             (SV_DCID, "f2", _USA, _KEN, _years(3)),
         ],
         role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
-        # f2 sorts first and carries USD. The matching facet belongs to provider two.
+        # f2 sorts first and has USD. The matching facet belongs to provider two.
         facet_metadata={
             "f1": FacetMetadata(provenance_id="dc/base/RBSrcOther", unit="CurrencyEUR"),
             "f2": FacetMetadata(provenance_id="dc/base/RBSrc", unit="CurrencyUSD"),
@@ -314,8 +295,6 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
         )
 
     monkeypatch.setattr(preview_dispatch, "_build_observations", _unit_match)
-    # Conversion uses a separate materialise client.
-    # This test checks the entity list in the fetch.
     materialise_body = csv_header(["creditor", "debtor"]) + csv_row(
         stat_var=SV_DCID,
         role_dcids=[_USA, _KEN],
@@ -356,7 +335,7 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
 
 
 def test_candidate_filtering_keeps_every_named_provider(monkeypatch):
-    """Both candidate shapes depend on the second provider. Each filter keeps both origins."""
+    """Both candidate shapes depend on the second provider."""
     captured: list[list[str]] = []
     real_observation_entities = candidate_grounding_module.answer_observation_entities
 
@@ -430,7 +409,6 @@ def test_candidate_filtering_keeps_every_named_provider(monkeypatch):
 
 
 def test_self_flow_preserves_both_directional_roles(monkeypatch):
-    """One resolved DCID can occupy both ends of a fresh role-bearing flow."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(SV_DCID, "f1", _NOR, _NOR, _years(3))],
@@ -457,10 +435,7 @@ def test_self_flow_preserves_both_directional_roles(monkeypatch):
 
 
 def test_origin_wording_observation_series_excludes_the_origin_self_flow(monkeypatch):
-    """The series excludes the Norway-to-Norway row.
-
-    Observation fetching builds a separate role map.
-    """
+    """Observation fetching builds a separate role map."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
@@ -518,10 +493,6 @@ def test_origin_wording_observation_series_excludes_the_origin_self_flow(monkeyp
 
 
 def test_no_directional_wording_refuses_role_not_resolved():
-    """A lone place without directional wording returns role_not_resolved.
-
-    No observation read runs.
-    """
     sdmx = FakeSdmxClient(
         observations={SV_DCID: {(("debtor", _KEN),): [_facet()]}},
     )
@@ -542,9 +513,6 @@ def test_no_directional_wording_refuses_role_not_resolved():
 
 
 def test_unplaceable_declared_role_refuses_role_incompatible_before_bind():
-    """A shape whose one role is on no flow axis cannot place Kenya as the recipient "aid
-    to Kenya" asks for, so no reading is admissible: the part refuses role_incompatible
-    without a bind call and flags nothing, on the region result and on the wire part."""
     sdmx = FakeSdmxClient(observations={})
     result = run(
         entities=["Kenya"],
@@ -577,9 +545,7 @@ def test_unplaceable_declared_role_refuses_role_incompatible_before_bind():
 
 
 def test_unresolved_second_entity_refuses_role_not_resolved_instead_of_guessing():
-    """Taiwan has no role preposition while the Marshall Islands has "to".
-
-    Return role_not_resolved for this ambiguity. role_incompatible would misstate the schema."""
+    """`role_incompatible` would misstate the schema: the direction is ambiguous."""
     sdmx = FakeSdmxClient(observations={})
     result = run(
         entities=["Taiwan", "Marshall Islands"],
@@ -593,7 +559,6 @@ def test_unresolved_second_entity_refuses_role_not_resolved_instead_of_guessing(
     )
     assert result.status == "no_data", result
     assert result.no_data_reason == "role_not_resolved"
-    # crs-010: the refusal names the place whose direction the query does not tell.
     assert result.unresolved_entity_names == ("Taiwan",)
     assert len(sdmx.series_calls) == 0
 
@@ -601,9 +566,9 @@ def test_unresolved_second_entity_refuses_role_not_resolved_instead_of_guessing(
 def test_role_bearing_shape_the_index_does_not_carry_is_held_to_the_unknown_score_floor(
     monkeypatch,
 ):
-    """A role-bearing shape whose members the code index does not hold has only its recall
-    score to claim the question with, so a score of 0.5 falls under the 0.65 floor and the
-    variable is not resolved. The exemption belongs to shapes the index carries."""
+    """The index lacks this shape, so only its recall score claims the question, and 0.5 is under
+    the 0.65 floor.
+    """
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(SV_DCID, "f1", "country/FRA", _KEN, _years(3))],
@@ -625,8 +590,6 @@ def test_role_bearing_shape_the_index_does_not_carry_is_held_to_the_unknown_scor
 
 
 def test_role_axis_placement_binds_every_named_place(monkeypatch):
-    """Ten origins and one destination all bind on their axes. No place is dropped, so the
-    destination is read and the answer has its data."""
     donor_names = [f"Donor{i}" for i in range(10)]
     donor_dcids = [f"country/D{i}" for i in range(10)]
     resolve = dict(zip(donor_names, donor_dcids, strict=True))
@@ -650,7 +613,6 @@ def test_role_axis_placement_binds_every_named_place(monkeypatch):
         coverage=FakeCoverageService(index).snapshot(),
     )
     assert result.status == "definite", result
-    # The fixture runs no member walk, so no warning concerns the places.
     assert [w.code for w in result.warnings] == ["membership_unverified"]
     assert sorted((e.ref, e.role) for e in result.specs[0].resolved.entities) == sorted(
         [(_KEN, "destination"), *((dcid, "origin") for dcid in donor_dcids)]
@@ -676,10 +638,9 @@ def _relax_arcs(*, purpose_value: str) -> dict:
 
 
 class _BindLLMWithConstraint:
-    """Elects shape index 0, drafting one bound what-slot constraint that
-    matches only the no-data member. The primary resolve confirms a
-    real StatVar with no observations, exactly the no_observations state
-    _suggest_nearest_real's relaxation runs on."""
+    """Binds a constraint matching only the no-data member, the state `_suggest_nearest_real`
+    relaxes.
+    """
 
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
@@ -693,9 +654,7 @@ class _BindLLMWithConstraint:
 
 
 def _relaxed_usa_to_kenya(monkeypatch, date_request: DateRequest | None):
-    """Resolve "aid from USA to Kenya", whose bound purpose has no data, so the answer
-    carries a nearest-real suggestion relaxing it. A USA-to-USA row poisons a misbound
-    destination."""
+    """A USA-to-USA row poisons a misbound destination."""
     # The suggestion's preview is read under this budget, which a loaded machine can use up.
     monkeypatch.setattr(settings(), "fail_open_read_budget_s", 60.0)
     role_query = "aid from USA to Kenya"
@@ -779,16 +738,12 @@ def _relaxed_usa_to_kenya(monkeypatch, date_request: DateRequest | None):
 
 
 def test_relaxation_binds_the_correct_destination_when_origin_named_first(monkeypatch):
-    """Nearest-real coverage for "aid from USA to Kenya" must bind Kenya as destination.
-
-    The higher-count USA-to-USA poison row tests coverage and series independently.
-    """
+    """The higher-count USA-to-USA row tests coverage and series independently."""
     result = _relaxed_usa_to_kenya(monkeypatch, None)
     assert result.status == "no_data", result
     assert result.no_data_reason == "no_observations"
     assert result.nearest_real
     for nr in result.nearest_real:
-        # Coverage and observations use separate reads, so check both role splits.
         assert nr.resolved.coverage.kind == "exact"
         assert nr.resolved.coverage.observation_count == 3, (
             "the USA-to-USA self-flow row confirmed the suggestion's coverage "
@@ -825,8 +780,6 @@ def test_relaxation_binds_the_correct_destination_when_origin_named_first(monkey
 def test_a_nearest_real_suggestion_counts_the_points_its_preview_serves(
     monkeypatch, date_request, served
 ):
-    """The suggestion's preview reads the plan its relaxation built: coverage counts and
-    dates exactly the points it serves under each kind of request."""
     result = _relaxed_usa_to_kenya(monkeypatch, date_request)
     assert result.nearest_real
     for nr in result.nearest_real:
@@ -849,9 +802,6 @@ def test_a_suggestion_of_an_answer_leaving_the_unshown_out_reads_no_preview(monk
 
 
 def test_resolved_entities_carry_their_directional_role(monkeypatch):
-    """Resolved entities use origin/destination labels.
-
-    This holds when the shape declares creditor/debtor."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(SV_DCID, "f1", _NOR, _KEN, _years(3))],
@@ -876,19 +826,14 @@ def test_resolved_entities_carry_their_directional_role(monkeypatch):
 def test_declared_role_outside_the_wire_vocabulary_still_names_the_entity_via_its_axis(
     monkeypatch,
 ):
-    """The series uses the destination wire role for a shape's debtor entity, and the origin
-    wire role for the creditor the open origin's series binds.
-
-    EntityRoleKey exposes observationAbout, origin, and destination."""
+    """`EntityRoleKey` exposes only `observationAbout`, origin and destination."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(SV_DCID, "f1", "country/FRA", _KEN, [2018, 2019, 2020])],
         role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
-        # Match facet provenance to the materialisation fixture for selection.
         facet_metadata={"f1": FacetMetadata(provenance_id="dc/base/RoleBearingE2EDebtor")},
     )
     sdmx = FakeSdmxClient(observations={})
-    # The open origin reads one series per creditor, binding both roles.
     materialise_graph, materialise_sdmx, _requests = build_materialise_double(
         {
             (SV_DCID, (("creditor", "country/FRA"), ("debtor", _KEN))): [
@@ -924,16 +869,11 @@ def test_declared_role_outside_the_wire_vocabulary_still_names_the_entity_via_it
 
 
 def test_origin_only_data_never_confirms_as_a_definite_destination_answer(monkeypatch):
-    """Norway has 8 observations for other destinations but none for Kenya.
-
-    Coverage binds both roles, so the request returns no_observations.
-    """
     origin_only_rows = [
         (SV_DCID, "f1", _NOR, "country/OTHER_A", [2018, 2019, 2020, 2021, 2022]),
         (SV_DCID, "f2", _NOR, "country/OTHER_B", [2015, 2016, 2017]),
     ]
 
-    # With the recipient unbound, Norway has 8 observations.
     origin_only_index = build_coverage_index(
         origin_only_rows, role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES}
     )
@@ -960,15 +900,10 @@ def test_origin_only_data_never_confirms_as_a_definite_destination_answer(monkey
     assert result.status == "no_data", result
     assert result.no_data_reason == "no_observations"
     assert not result.nearest_real
-    # Every nearest-real probe keeps the recipient bound through coverage.
     assert sdmx.series_calls == []
 
 
-# Cite and narrow sources from discovered role indexes.
-
-
 def test_a_named_source_removes_a_broader_role_coverage_series(monkeypatch):
-    """Role-bearing coverage admits source B before ranking source A's larger series."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
@@ -1001,9 +936,6 @@ def test_a_named_source_removes_a_broader_role_coverage_series(monkeypatch):
 
 
 def test_discovered_scope_cites_the_one_source_its_variable_serves(monkeypatch):
-    """Two discovered recipients hold facets from two sources. The variable serves one group
-    across them, so resolved_sources cites that source alone and the scope lists the
-    recipient it covers."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
@@ -1040,10 +972,7 @@ def test_discovered_scope_cites_the_one_source_its_variable_serves(monkeypatch):
 def test_narrowing_a_discovered_scope_drops_sources_and_citations_together(
     monkeypatch, search_settings
 ):
-    """A USD binding removes source/B/EUR from the role index and citations.
-
-    At pair cap 1, the preview reads points separately from the coverage index.
-    """
+    """At pair cap 1 the preview reads points separately from the coverage index."""
     search_settings(obs_preview_max_pairs=1)
     _donor = "TESTFIXTURE/RoleBearingPipelineE2E/UnboundDonor"
     _auto_coverage_index_1 = patch_coverage(
@@ -1070,8 +999,6 @@ def test_narrowing_a_discovered_scope_drops_sources_and_citations_together(
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    # Conversion uses a separate materialise client with a fixed native-USD response.
-    # This test measures source narrowing.
     materialise_body = csv_header(["debtor"]) + csv_row(
         stat_var=SV_DCID,
         role_dcids=[_KEN],
@@ -1114,10 +1041,7 @@ def test_narrowing_a_discovered_scope_drops_sources_and_citations_together(
 
 
 def test_zero_observation_resolve_returns_an_editable_flagged_carrier(monkeypatch):
-    """An empty bound pair returns an editable no-observations carrier.
-
-    A stocked control confirms the lookup succeeds for the same shape.
-    """
+    """The stocked control shows the lookup succeeds for the same shape."""
     entities = ["Norway", "Kenya"]
     arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
 
@@ -1163,7 +1087,6 @@ def test_zero_observation_resolve_returns_an_editable_flagged_carrier(monkeypatc
 
 
 def test_bound_destination_open_origin_warns_about_the_open_origin_axis(monkeypatch):
-    """A bound destination with an open origin reports the two-provider scope."""
     role_query = "aid to Kenya"
 
     _auto_coverage_index_1 = patch_coverage(
@@ -1207,7 +1130,6 @@ def _candidates_with_flagged_alt(
     unverified: bool,
     open_origin: bool = False,
 ):
-    """Run two candidate shapes and set flags on the alternate's materialisation."""
     role_query = "aid from Norway to Kenya"
     alt_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     alt_arcs["measuredProperty"] = {"nodes": [{"dcid": "amountAlt"}]}
@@ -1280,10 +1202,6 @@ def _candidates_with_flagged_alt(
 
 
 def test_an_alt_shape_with_unverified_roles_warns_on_a_candidates_part(monkeypatch):
-    """An unverified alternate role declaration adds a warning to the candidates response.
-
-    A verified control emits no such warning.
-    """
     control = _candidates_with_flagged_alt(monkeypatch, unverified=False)
     assert control.status == "candidates", control
     assert [w.code for w in control.warnings if w.code == "role_declaration_unverified"] == []
@@ -1296,7 +1214,6 @@ def test_an_alt_shape_with_unverified_roles_warns_on_a_candidates_part(monkeypat
 
 
 def test_an_alt_shape_with_an_open_origin_warns_on_candidates(monkeypatch):
-    """#664. A bound-destination/open-origin alternate adds a candidates warning."""
     control = _candidates_with_flagged_alt(monkeypatch, unverified=False, open_origin=False)
     assert [w.code for w in control.warnings if w.code == "role_scope_defaulted"] == []
 
@@ -1308,10 +1225,6 @@ def test_an_alt_shape_with_an_open_origin_warns_on_candidates(monkeypatch):
 
 
 def test_zero_observation_bound_destination_open_origin_still_warns(monkeypatch):
-    """Open-origin warnings accompany zero-observation carriers and definite answers.
-
-    The stocked control emits the same warning.
-    """
     role_query = "aid to Kenya"
     arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
 
@@ -1357,7 +1270,6 @@ def test_zero_observation_bound_destination_open_origin_still_warns(monkeypatch)
 
 
 def test_both_axes_bound_emits_no_role_scope_defaulted_warning(monkeypatch):
-    """Binding both axes emits no open-origin warning or role-axis fact."""
     role_query = "aid from Norway to Kenya"
 
     _auto_coverage_index_1 = patch_coverage(

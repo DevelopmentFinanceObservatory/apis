@@ -1,8 +1,6 @@
-"""Every workflow that applies a store's migrations to a CI Postgres container creates each
-role those migrations grant to by name first, since the container holds none of the roles
-Terraform provisions in a real environment and Postgres refuses a grant to a missing role.
-Roles a migration names through a `{{...}}` substitution come from the workflow's own
-settings, so only the literal names are checked here."""
+"""A CI Postgres container lacks the roles Terraform provisions, and Postgres refuses a grant to a
+missing role. Only literal role names are checked, not `{{...}}` substitutions.
+"""
 
 import re
 from pathlib import Path
@@ -26,7 +24,6 @@ _STORES = (
 
 
 def _granted_roles(migrations_dir: str) -> set[str]:
-    """The roles the migrations in `migrations_dir` grant to by a literal name."""
     granted: set[str] = set()
     for migration in (_ROOT / migrations_dir).glob("*.sql"):
         code = "\n".join(

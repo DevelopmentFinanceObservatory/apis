@@ -1,20 +1,8 @@
-"""Pins or releases the serving graph release, the rollback for a bad one, and
-retries inputs the builder recorded as failed:
+"""Pin or release the serving graph release, or retry inputs the builder recorded as failed:
 
-    python -m dfo_data_tools.release.jobs.hold set <release_id>
-    python -m dfo_data_tools.release.jobs.hold clear
-    python -m dfo_data_tools.release.jobs.hold retry
+    python -m dfo_data_tools.release.jobs.hold set <release_id> | clear | retry
 
-`set` fixes the pointer at a published release. The builder skips build ticks while
-the override is set and suppresses stale-release logs. `clear` unfreezes the pointer. The builder's
-next tick republishes the release from its newest inputs. `retry` drops the
-last failed inputs from the builder's state file, so the next tick builds them
-again, as after a transient fault recorded as a finding. All three act on
-`GRAPH_RELEASE_URI`, or on `--local-dir`, and take the builder's lease, so
-pruning cannot delete the selected release and a tick cannot read a partially
-written state file. All three refuse if a build has the lease. `set` and
-`clear` also refuse, with nothing written, once too little of their lease
-remains for the pointer write to finish inside it.
+All three take the builder's lease, so pruning cannot delete the selected release.
 """
 
 from __future__ import annotations
@@ -40,19 +28,13 @@ from dfo_data_tools.release.jobs.job import StateConflict, clear_failed
 from dfo_data_tools.release.jobs.publish import HoldError, clear_hold, hold_release
 
 LEASE_TTL_SECONDS: Final[float] = 900.0
-"""How long the hold's lease lasts. It leaves 480 s before the write
-deadline, which covers the manifest and pointer reads at their worst case
-(180 s each, as below), so a slow but healthy hold still lands. A hold
-killed mid-run keeps builds waiting this long."""
+"""A hold killed mid-run keeps builds waiting this long."""
 
 WRITE_MARGIN_SECONDS: Final[float] = 420.0
-"""The lease time that must remain when the pointer write starts. The write
-is one conditional upload and, on a failed precondition, one confirming
-read. The GCS client retries each for up to 120 s and the last attempt can
-run its 60 s request timeout past that, so each takes at most 180 s. The
-other 60 s covers clock skew between this host and the builder that judges
-the lease lapsed. A builder that reclaims the lapsed lease therefore finds
-the pointer write finished, so its prune keeps the release the hold names."""
+"""Lease time that must remain when the pointer write starts: the write and its confirming read take
+up to 180 s each, plus 60 s of clock skew. A builder reclaiming the lease then finds the write
+finished, so its prune keeps the held release.
+"""
 
 
 class HoldSettings(AliasOnlySettings):

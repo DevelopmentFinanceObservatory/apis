@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# Starts a Cloud Run job execution, or waits for one and reads its exit code, so
-# a deploy step can start several and wait for each by name. A scheduled run of
-# the same job can start meanwhile, so the newest execution may be another run's.
+# Starts a Cloud Run job execution, or waits for one by name. The newest execution may be another
+# run's, since a scheduled run of the same job can start meanwhile.
 #
-#   cloud_run_job.sh start JOB [ARGS]
-#     Starts an execution of JOB, with its args overridden to the comma-separated
-#     ARGS when given, and prints the execution's name. Fails when none started.
-#   cloud_run_job.sh wait NAME
-#     Waits for the execution NAME and prints its task's exit code, 0 on success.
-#     Any code it could read exits 0 here, so the caller must compare the printed
-#     code. Fails, printing nothing, on an empty NAME, when the execution has not
-#     finished in WAIT_SECONDS, and when a failed execution has no non-zero exit
-#     code, as after a cancellation.
+#   cloud_run_job.sh start JOB [ARGS]  prints the execution's name. ARGS are comma-separated.
+#   cloud_run_job.sh wait NAME         prints the task's exit code, 0 on success.
 #
-# stdout holds only the name or the code. Why a command failed goes to stderr as
-# a `::warning::`, and the caller decides whether the deploy stops.
+# `wait` exits 0 for any code it could read, so the caller must compare the printed code. It
+# fails, printing nothing, on an empty NAME, a timeout, or a failed execution without a non-zero
+# exit code, as after a cancellation. Messages go to stderr.
 #
-# Env:
-#   REGION        Cloud Run region (vars.REGION) -- required
-#   PROJECT_ID    GCP project id (vars.PROJECT_ID) -- required
-#   WAIT_SECONDS  how long `wait` waits (default 2100, which outlasts the search
-#                 catalogue job's 1800-second task timeout)
-#   POLL_SECONDS  seconds between reads (default 5)
+# Env: REGION and PROJECT_ID (required), WAIT_SECONDS (default 2100, which outlasts the search
+# catalogue job's 1800-second task timeout) and POLL_SECONDS (default 5).
 
 set -euo pipefail
 

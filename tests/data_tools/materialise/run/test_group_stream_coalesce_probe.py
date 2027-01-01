@@ -1,9 +1,4 @@
-"""Streaming group output matches a single-chunk run under out-of-order fetch completion.
-
-Four members form three chunks across two entity scopes. An event makes the `Stat_B` chunk
-finish before the earlier `Stat_A`/`Stat_C` chunk; `Stat_C` must wait for `Stat_B` in dcid order.
-The caller supplies members in `C, A, D, B` order to check dispatch order is internal.
-"""
+"""Streaming group output matches a single-chunk run when chunks complete out of order."""
 
 from __future__ import annotations
 
@@ -28,7 +23,7 @@ from tests.data_tools.materialise._group_support import (
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
-# B is the only member bound to `_OTHER_ENTITY`, so it forms its own chunk.
+# B alone is bound to `OTHER_ENTITY`, so it forms a separate chunk.
 _MEMBERS = (
     ("Stat_A", ENTITY, "100"),
     ("Stat_B", OTHER_ENTITY, "200"),
@@ -76,7 +71,6 @@ def _requests_in_shuffled_order() -> list:
 
 
 def _sdmx_client_plain() -> SdmxClient:
-    """Builds a client whose requests return without a barrier."""
     bodies = _bodies()
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -94,7 +88,6 @@ def _sdmx_client_plain() -> SdmxClient:
 
 
 def _sdmx_client_with_inversion() -> tuple[SdmxClient, threading.Event]:
-    """Makes the `Stat_B` response finish before the earlier `Stat_A`/`Stat_C` chunk."""
     bodies = _bodies()
     b_answered = threading.Event()
 

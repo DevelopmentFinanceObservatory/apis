@@ -1,6 +1,3 @@
-"""The kinds each flow role takes, derived from the fixture code index's parties
-(`dfo_apis.search.models.terms.role_kinds`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -28,8 +25,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_each_axis_takes_the_kinds_of_the_parties_listed_on_it():
-    """Recipients take the continents and subregions DAC regional totals hold; providers,
-    whose totals hold only groups, take neither."""
     kinds = role_kinds(get_index())
 
     assert kinds["origin"] == {"country", "organisation", "group", "aggregate"}
@@ -60,8 +55,6 @@ def test_each_axis_takes_the_kinds_of_the_parties_listed_on_it():
 def test_only_entities_no_party_row_or_membership_classes_are_read(
     entities: dict[str, list[str]], read: list[str], refused: tuple[str, str | None] | None
 ):
-    """A party listed on the role's axis and a region the membership policy holds take
-    their kind without a graph read."""
     reads: list[list[str]] = []
 
     def read_types(dcids: list[str]) -> dict[str, None]:
@@ -78,8 +71,6 @@ def test_only_entities_no_party_row_or_membership_classes_are_read(
 
 
 def test_an_axis_the_index_lists_no_party_on_is_not_judged():
-    """With no party on an axis the rule has no kinds to judge by, so it reads and refuses
-    nothing there."""
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -118,11 +109,9 @@ def test_an_axis_the_index_lists_no_party_on_is_not_judged():
 
 
 def test_both_doors_judge_a_node_by_the_kind_of_all_its_types():
-    """A node typed `("Place", "Country")` that the index lists on no axis is a place other
-    than a country by its first type alone and a country by all its types, the kind the
-    resolver gives it (`Entity.kind`). The resubmit judges all its types, and a first answer
-    the kind its place node carries from resolution (`PlaceNode.of_entity`), so both take it
-    as a provider."""
+    """By its first type alone `("Place", "Country")` is a place other than a country; by all its
+    types it is a country.
+    """
     index = get_index()
     dcid, types = "country/ZZZ", ("Place", "Country")
     assert dcid not in index.parties

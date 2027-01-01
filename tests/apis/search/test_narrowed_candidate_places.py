@@ -1,13 +1,5 @@
-"""A candidate keeps the place binding it was admitted with after the role-class election
-narrows it.
-
-The election (`bound_values.elected_role_class_shape`) can narrow a debt shape holding a
-recipient-only total and its by-creditor variants to the by-creditor class, which requires
-both roles. Kenya, named with no direction, binds as the recipient on the shape as admitted
-and would bind to no role on the narrowed one. Each candidate carries the place context it
-was bound with into grounding (`candidates._Candidate.place`), and an alternate binds the
-undirected place on the axis of the elected shape's binding as admitted
-(`ResolveState.elected_place_roles`).
+"""A candidate keeps the place binding it was admitted with after the role-class election narrows
+it: a place with no direction would bind to no role on the narrowed shape.
 """
 
 from __future__ import annotations
@@ -75,9 +67,6 @@ _GUARANTEED = SlotBindingDraft(
 
 
 class _BindLLM:
-    """Elects the first menu shape, binding `guarantee` when asked, and lists the second as
-    also plausible."""
-
     def __init__(self, *, bind_guarantee: bool) -> None:
         self._bindings = [_GUARANTEED] if bind_guarantee else []
 
@@ -128,8 +117,8 @@ def _resolve(recalled: list[str], *, bind_guarantee: bool):
             id="the-elected-shape-narrowed-by-a-bound-guarantee",
         ),
         pytest.param(
-            # Recall order picks no member: the alternate settles the reply, which drafts
-            # no guarantee, on its shape, and reads the total as a question electing it does.
+            # Recall order picks no member: the alternate settles the reply, which drafts no
+            # guarantee, on its shape.
             [GNI_PPP, BY_CREDITOR_GUARANTEED, BY_CREDITOR, TOTAL],
             False,
             TOTAL,
@@ -170,10 +159,6 @@ _SERVICE_NODE = role_node(
 
 
 def test_a_two_role_alternate_binds_the_place_where_the_elected_shape_bound_it():
-    """The bound guarantee narrows the elected debt shape to its by-creditor class, which
-    requires both roles. The by-creditor debt-service alternate takes Kenya on the axis the
-    elected shape bound it under before the narrowing, the destination, and stays a
-    candidate."""
     recalled = [TOTAL, BY_CREDITOR, BY_CREDITOR_GUARANTEED, _SERVICE]
     graph = FakeGraph(
         nodes={**_NODES, _SERVICE: _SERVICE_NODE},

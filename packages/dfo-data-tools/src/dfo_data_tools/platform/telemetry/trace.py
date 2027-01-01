@@ -1,9 +1,4 @@
-"""Request trace IDs shared by diagnostics, problem bodies, and logs.
-
-Two `ContextVar`s include per-request IDs from app middleware to exception
-handlers, response helpers, and log records: the platform's minted trace
-ID, and the Cloud Trace ID the load balancer sent with the request.
-"""
+"""Request trace ids: the platform's minted one and the load balancer's Cloud Trace id."""
 
 from __future__ import annotations
 
@@ -19,27 +14,22 @@ _cloud_trace: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "dfo_cloud_trace_id", default=None
 )
 
-# `TRACE_ID/SPAN_ID;o=OPTIONS`, with the span and options parts optional.
+# `TRACE_ID/SPAN_ID;o=OPTIONS`, with the span and options optional.
 _CLOUD_TRACE_CONTEXT_RE = re.compile(r"([0-9a-f]{1,32})(?:/|;|$)", re.IGNORECASE)
 # W3C `version-traceid-parentid-flags`.
 _TRACEPARENT_RE = re.compile(r"[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}", re.IGNORECASE)
 
 TRACE_ID_HEADER = "x-dfo-trace-id"
-"""Response header carrying this request's trace_id, on every response from
-every surface except one marked shared-cacheable (`Cache-Control: public`):
-such a response is stored and replayed by a shared or private cache for its
-whole freshness lifetime, so it carries no per-request identifier rather
-than falsifying one on every later request served from that cache entry.
-Lowercase, as every `x-dfo-*` header is written."""
+"""On every response except one marked `Cache-Control: public`, which a cache would replay to later
+requests.
+"""
 
 
 def new_trace_id() -> str:
-    """Mint a fresh trace ID as 32 lowercase hexadecimal characters."""
     return uuid.uuid4().hex
 
 
 def set_trace_id(trace_id: str) -> contextvars.Token[str | None]:
-    """Bind `trace_id` and return a token for `reset_trace_id`."""
     return current.set(trace_id)
 
 
@@ -48,7 +38,7 @@ def reset_trace_id(token: contextvars.Token[str | None]) -> None:
 
 
 def get_trace_id() -> str:
-    """Return the current trace ID, minting and binding one outside a request context."""
+    """Mints and binds one outside a request context."""
     trace_id = current.get()
     if trace_id is None:
         trace_id = new_trace_id()
@@ -57,12 +47,7 @@ def get_trace_id() -> str:
 
 
 def cloud_trace_id_from_headers(headers: Mapping[str, str]) -> str | None:
-    """Return the Cloud Trace ID from `X-Cloud-Trace-Context`, else from `traceparent`.
-
-    Cloud Run's front end sets both headers on every request. `headers` must
-    look up names case-insensitively, as Starlette's `Headers` does. Returns
-    `None` when neither header includes a well-formed, non-zero trace ID.
-    """
+    """`headers` must look names up case-insensitively. `None` without a well-formed, non-zero id."""
     candidates = (
         (headers.get("x-cloud-trace-context"), _CLOUD_TRACE_CONTEXT_RE),
         (headers.get("traceparent"), _TRACEPARENT_RE),
@@ -77,7 +62,6 @@ def cloud_trace_id_from_headers(headers: Mapping[str, str]) -> str | None:
 
 
 def set_cloud_trace_id(trace_id: str | None) -> contextvars.Token[str | None]:
-    """Bind the request's Cloud Trace ID and return a token for `reset_cloud_trace_id`."""
     return _cloud_trace.set(trace_id)
 
 
@@ -86,13 +70,11 @@ def reset_cloud_trace_id(token: contextvars.Token[str | None]) -> None:
 
 
 def get_cloud_trace_id() -> str | None:
-    """Return the Cloud Trace ID bound to the current request, or `None` outside one."""
     return _cloud_trace.get()
 
 
 @contextmanager
 def continuing_cloud_trace(headers: Mapping[str, str]) -> Generator[None]:
-    """Bind the Cloud Trace ID `headers` include, for a service another of ours calls."""
     token = set_cloud_trace_id(cloud_trace_id_from_headers(headers))
     try:
         yield
@@ -101,9 +83,7 @@ def continuing_cloud_trace(headers: Mapping[str, str]) -> Generator[None]:
 
 
 def outbound_trace_headers() -> dict[str, str]:
-    """The W3C `traceparent` that continues the current request's Cloud Trace in a call it makes,
-    empty outside a request. The span ID is random, since no span is recorded here, and the
-    sampled flag is off, so the header links log lines and records no trace."""
+    """The sampled flag is off, so the header links log lines and records no trace."""
     trace_id = _cloud_trace.get()
     if trace_id is None:
         return {}
@@ -111,5 +91,5 @@ def outbound_trace_headers() -> dict[str, str]:
 
 
 def _span_id() -> str:
-    """A random span ID. W3C Trace Context makes an all-zero one invalid."""
+    """An all-zero span id is invalid."""
     return f"{secrets.randbelow(2**64 - 1) + 1:016x}"

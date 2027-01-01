@@ -1,12 +1,5 @@
-"""Differential tests: `compute_series_statistics_table` and the sink's figures fold against
-string-keyed oracles over the same frames.
-
-The oracle sorts on the frame's own string and float columns, joins four group-bys on
-sentinel-filled string keys, and folds figures row by row. Seeded frames cover several
-series per variable, gaps, null facet and role cells, single-period series, mixed grains,
-tied values and periods, signed zeros, NaN and overflowing changes, over whole and chunked
-tables. Each case asserts equal statistics tables, an equal Parquet file digest and equal
-figures, dictionary order included.
+"""`compute_series_statistics_table` and the figures fold must match string-keyed oracles on seeded
+frames: equal tables, Parquet digests and figures, dictionary order included.
 """
 
 from __future__ import annotations
@@ -70,7 +63,6 @@ def _oracle_key(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray
 
 
 def _oracle_table(frame: Frame) -> pa.Table:
-    """The string-keyed `compute_series_statistics_table` this module checks against."""
     columns = frame.columns
     table = frame.table
     row_count = table.num_rows
@@ -192,8 +184,6 @@ def _oracle_table(frame: Frame) -> pa.Table:
 
 
 class _OracleFold(FiguresFold):
-    """The row-by-row figures fold this module checks against."""
-
     def add(self, table: pa.Table) -> None:
         stat_vars = table.column("stat_var").to_pylist()
         facets = [json.loads(text) for text in table.column("facet").to_pylist()]
@@ -261,14 +251,8 @@ def _random_frame(
     refs: Sequence[str] = _REFS,
     null_refs: bool = False,
 ) -> Frame:
-    """A seeded frame drawing every cell from small pools, so series hold several rows,
-    values tie, and facet cells are often null.
-
-    `Frame.build` refuses two rows sharing a grain, so repeated grains are dropped before
-    the build, then a tenth of the rows are repeated with fresh values, ties on series and
-    period. Sentinel-text role refs, null ones too when `null_refs`, NaN and overflowing
-    values, which the build also refuses, are set on a few rows after it. A statistics
-    table with a null ref cannot be written, since `entities` refs are not nullable.
+    """`Frame.build` refuses repeated grains, sentinel role refs, NaN and overflow, so those are set
+    after the build. A table with a null ref cannot be written.
     """
     rng = random.Random(seed)
     drawn: dict[str, dict[str, object]] = {}
@@ -365,9 +349,8 @@ def test_seeded_frames_with_continuations_match_the_oracle(seed):
 
 @pytest.mark.parametrize("seed", range(3))
 def test_many_entities_fold_in_first_appearance_order_like_the_oracle(seed):
-    # Arrow's `group_by` reorders its keys once a table holds more than about a hundred,
-    # so a frame with several hundred (role, ref, variable) triples and fold groups
-    # catches a fold that reads groups in `group_by` order.
+    # Arrow's `group_by` reorders keys past about a hundred, which catches a fold that relies on its
+    # order.
     refs = tuple(f"dcid:country/R{i}" for i in range(80))
     frame = _random_frame(seed, roles=_ROLES, rows=1500, refs=refs)
 
@@ -395,8 +378,7 @@ def test_single_period_series_and_cross_grain_ties_match_the_oracle():
             )
         ],
     )
-    # Rows repeating a grain, which `Frame.build` refuses: a signed-zero tie on TGO's
-    # 2016 and an equal value on GHA's 2020.
+    # Rows repeating a grain, which `Frame.build` refuses.
     repeated = frame.table.take([2, 4])
     repeated = repeated.set_column(
         repeated.schema.get_field_index("value"), "value", pa.array([-0.0, 1.0])

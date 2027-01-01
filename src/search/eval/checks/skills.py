@@ -1,8 +1,4 @@
-"""``skills``: whether a definite part matched any published guide, and which.
-
-Reads ``parts[].guides`` on each definite part the case's ``definite.skills`` block applies to
-and the answer's ``guides``. Every guide any part names must be in the answer's list.
-"""
+"""`skills`: which published guides a definite part matched."""
 
 from __future__ import annotations
 
@@ -26,8 +22,6 @@ from search.eval.checks.base import (
 def skills(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part's guides are present or absent as expected, include every expected id, and
-    every guide a part names is in the answer's list."""
     if not isinstance(block, DefiniteExpect) or block.skills is None or part.status != "definite":
         return NA
     return _native_skills(block, part, response, ctx)
@@ -36,10 +30,9 @@ def skills(
 def _native_skills(
     block: DefiniteExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Score the public guide projection. The answer does not say when the app's guide index is
-    down or partial, so a run that proves the index (``guide_index_complete``) scores every
-    expectation. Without such a proof a missing guide is no evidence, and only the guides
-    the part names are scored."""
+    """The answer does not say when the app's guide index is down or partial, so a missing guide
+    counts against the part only when `guide_index_complete`.
+    """
     if ctx.guide_index_complete is False:
         return unverifiable("the guide index is not known complete")
     if not ctx.schema.has("parts[].guides") or not ctx.schema.has("guides"):

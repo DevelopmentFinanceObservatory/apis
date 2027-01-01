@@ -1,109 +1,32 @@
 name: Deploy
 
-# The deploy steps every environment runs. deploy-dev.yml and deploy-prod.yml
-# call this workflow and choose only the triggers and the GitHub Environment.
-# Every project, region, registry, service, and job name comes from that
-# environment's variables, so one variable name means the same thing in `dev`
-# and `production`. See deploy/README.md for the full list.
+# The deploy steps every environment runs. The `deploy-*.yml` callers choose the triggers and the
+# GitHub Environment, whose variables name every project, service and job. deploy/README.md lists
+# the variables and says what `infra` owns: this workflow only swaps the image on services and
+# jobs that exist.
 #
-# The `deploy` job resolves its own target commit rather than trusting the
-# commit that triggered it. On a push or a workflow_dispatch the target is
-# `github.sha`, unless a rollback dispatch names `target_sha`, an ancestor of
-# `github.sha`. The deploy scripts always come from `github.sha`, the commit
-# whose workflow runs, so a rollback to an older commit runs the reviewed
-# scripts of the newer one. On workflow_run the target is the triggering branch's current
-# tip: if that tip is the run's own `head_sha`, this run's CI success already
-# proves the tip is green; otherwise the job asks the GitHub API for CI's
-# newest run against that tip and only proceeds when it is
-# `completed`/`success`. A tip whose CI is still running or failed deploys
-# nothing. A still-running tip triggers its own workflow_run once it
-# completes, and a failed tip has no green commit to deploy. This is what
-# keeps concurrent runs harmless: whichever run actually executes resolves the
-# same tip and reconciles the service to it, so an older commit's run never
-# ships an older commit over a newer one.
+# The `deploy` job resolves its target commit. After a CI run it is the branch's current tip, and
+# only when CI has passed for that tip, so concurrent runs reconcile to the same commit and an
+# older run never replaces a newer one. The deploy scripts always come from `github.sha`, so a
+# rollback runs the newer, reviewed scripts.
 #
-# Whether the target needs a deploy is decided by
-# `.github/scripts/deploy_decide.sh`, which asks whether the revision serving
-# the apis service runs the target's code. When the service is in the state a
-# finished deploy leaves (traffic follows a ready latest revision, no
-# `candidate` tag), the serving commit is the template's image tag, and a
-# target equal to it, or one whose diff from it touches none of the watched
-# paths, skips every later step. Any other state is unknown, and the target
-# deploys: a deploy that stopped part-way is recovered by the next run, which
-# starts again from the build. A serving tag that isn't a commit this checkout
-# knows (a placeholder image, or a since-deleted branch) can't be compared, so
-# the job deploys rather than risk skipping a real change. A manual rollback
-# holds only while the calling workflow is disabled (deploy/README.md).
+# `.github/scripts/deploy_decide.sh` decides whether the target needs a deploy. Any state other
+# than a finished deploy of the same code deploys, so the next run recovers one that stopped
+# part-way. A dispatch always deploys. A manual rollback lasts only while the calling workflow is
+# disabled.
 #
-# On workflow_dispatch the decide step still reads the service, so an
-# unreadable service fails loudly, but deploys regardless of the diff.
-# Dispatch exists to force a redeploy of exactly the dispatched commit, for
-# example to re-run the migration jobs or roll back, and a dispatch of the
-# commit already serving, or of one differing only outside the watched paths,
-# still has to deploy.
-#
-# This workflow only swaps the image on Cloud Run services and jobs that
-# already exist. `infra` owns creating and configuring them; see
-# deploy/README.md for the full division of responsibility.
-#
-# The apis service moves to an image only after both migration jobs
-# (vars.JOB_DATASETS_MIGRATE, vars.JOB_PRESENTATION_MIGRATE), the datasets
-# maintenance job (vars.JOB_DATASETS_MAINTENANCE), the origin catalogue
-# candidate job (vars.JOB_ORIGIN_CATALOGUE_CANDIDATE), the search catalogue job
-# (vars.JOB_SEARCH_CATALOGUE), the graph release job
-# (vars.JOB_GRAPH_RELEASE), and the datasets worker service
-# (vars.SERVICE_WORKER) have moved onto that same image: build and push the
-# SHA-tagged image, point each job at it, run both migration jobs, make sure a
-# compatible origin catalogue is published, then update the worker service,
-# then the apis service. Each job is pointed at the new image before it
-# executes, so a job still on the `gcr.io/cloudrun/hello` placeholder a fresh
-# project starts with never runs as the placeholder. The two migration jobs are idempotent. Given an image
-# with nothing new to apply, each reports nothing to apply and exits 0, so
-# every deploy runs both rather than trying to detect whether any is needed.
-# The datasets maintenance job is pointed at the new image after both
-# migrations (and on v2 after the probe) and left to its Scheduler, and runs `check-families` once
-# the apis service has moved.
-# The deploy stages the new revision with no traffic, probes that revision by
-# name at its tagged URL, and moves traffic to it by name, so its background
-# builds finish before readers arrive and, in production and v2, a revision that
-# answers an error or does not answer never serves (see the warm step). The
-# environment must set vars.JOB_DATASETS_MAINTENANCE, and the upfront variable
-# check refuses the deploy when it is missing.
-# The origin catalogue candidate job is pointed at the new image on every
-# deploy and builds only when no compatible artifact is published for the
-# image's format. The scheduled origin catalogue job
-# (vars.JOB_ORIGIN_CATALOGUE) moves to the new image right after traffic
-# does, and the same step points the graph release and search catalogue jobs
-# at the image string the new revision records (see their steps below). It
-# also points the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE), which
-# a dfo-ai release from before `/v2` executes as its recipe gate when it
-# deploys, at that string, so the gate runs the code that serves, on a rollback
-# too. dfo-ai's later releases run no gate. The deploy never executes that job,
-# and an environment that leaves the variable unset skips its update with a
-# notice naming the variable. The
-# graph release job is pointed at the new image and left to its Scheduler; the deploy first checks that the new image
-# opens the published release and builds one when it does not (see its step).
-# The search catalogue job is pointed at the new image and run once on it,
-# waiting for it, then verified to have a build published, before the worker
-# and the apis service move (see its steps). A failed step stops the job
-# before any step after it runs, so a failed migration or artifact build leaves
-# both services on their current image. Two steps run after a failure: one
-# makes traffic follow the latest revision once traffic has moved, and one
-# returns the graph release and search catalogue jobs to the serving image
-# when traffic has not moved (see those steps).
+# The order is a safety rule. The migrations run first, then a compatible origin catalogue, graph
+# release and search catalogue are published, then the candidate revision is staged without
+# traffic and probed, then the worker moves, then traffic, then the scheduled jobs. A job is
+# pointed at the new image before it executes, so the placeholder image of a new project never
+# runs. A failed step leaves both services on their current image.
 #
 # One check decides every forward deploy and every rollback: the newer image's
-# `verify-compatible`, for both stores, against the other image's migration
-# manifest (.github/scripts/deploy_compatibility.sh). A forward deploy runs it
-# in the incoming image against the serving image's manifest before either
-# `migrate up`. A rollback runs it in the newest image deployed here, the one
-# the migration jobs hold, against the target's
-# manifest, which git builds from the target commit, once before the build,
-# again right before the target's apis revision is staged, and a last time
-# right before traffic moves, and runs no migration job of the target. A refusal, or a check that could not run, stops the run unless
-# the dispatch's override_compatibility passes it (deploy/README.md). No value
-# passes a code in `NEVER_OVERRIDE` (src/dfo_apis/stores/database/migrate.py)
-# or a deploy that drops a protection the serving commit states.
+# `verify-compatible`, for both stores, against the other image's migration manifest
+# (.github/scripts/deploy_compatibility.sh). A refusal, or a check that could not run, stops the
+# run unless the dispatch's `override_compatibility` passes it. No value passes a code in
+# `NEVER_OVERRIDE` (src/dfo_apis/stores/database/migrate.py) or a deploy that drops a protection
+# the serving commit states.
 
 on:
   workflow_call:
@@ -139,40 +62,30 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # GitHub's own limit, stated so the steps below are read against it. The
-    # origin catalogue ensure step can run two job executions in a row (build,
-    # verify), each bounded by its job's 7200-second task timeout, so it can
-    # take up to 14400 of this limit's 21600 seconds. The job
-    # runs with no task retries (dfo-infra sets max retries 0 on both origin
-    # catalogue jobs), so one execution is one attempt.
+    # GitHub's limit. The origin catalogue step can run two executions in a row, each bounded by
+    # its job's 7200-second task timeout.
     timeout-minutes: 360
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
       id-token: write
-      # Queries the GitHub API for CI's run against the branch tip, below.
+      # To query CI's run against the branch tip.
       actions: read
     steps:
       - name: Resolve the commit to deploy
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
-          # The branch the triggering CI run ran on. The caller's
-          # workflow_run filter limits it to one branch.
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           TARGET_SHA: ${{ inputs.target_sha }}
           ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
-          # The branch the environment deploys from.
           DEPLOY_BRANCH: ${{ inputs.environment == 'production' && 'main' || inputs.environment }}
         run: |
           set -euo pipefail
-          # A dispatched commit, the tip or the older commit a rollback names,
-          # must be on the environment's branch. This guards against a
-          # mistyped target_sha. It binds only refs whose workflow carries it;
-          # what binds every ref is the Environment's deployment-branch rule
-          # and the deployer's Workload Identity binding to the branch
-          # (deploy/README.md). Pushes and CI runs deploy that branch already.
+          # This guards against a mistyped target_sha, and binds only refs whose workflow has it.
+          # What binds every ref is the Environment's deployment-branch rule and the deployer's
+          # Workload Identity binding to the branch (deploy/README.md).
           if [[ -n "$TARGET_SHA" && ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::target_sha must be a full 40-character commit, not '$TARGET_SHA'."
             exit 1
@@ -188,8 +101,8 @@ jobs:
                 ;;
             esac
           fi
-          # A v2 rollback may wait for environment approval after the caller
-          # checked the tip, and a push to v2 meanwhile would deploy over it.
+          # A v2 rollback may wait for environment approval after the caller checked the tip, and
+          # a push to v2 meanwhile would deploy over it.
           if [[ "${{ inputs.environment == 'v2' }}" == true && "$ROLLBACK" == true ]]; then
             tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v2" --jq '.object.sha')"
             if [[ "$tip" != "$GITHUB_SHA" ]]; then
@@ -197,8 +110,6 @@ jobs:
               exit 1
             fi
           fi
-          # A named target deploys only as a rollback dispatch, and only an
-          # ancestor of the commit whose workflow runs.
           if [[ -n "$TARGET_SHA" ]]; then
             if [[ "$ROLLBACK" != true && "$TARGET_SHA" != "$GITHUB_SHA" ]]; then
               echo "::error::target_sha names another commit than $GITHUB_SHA, which deploys only with rollback selected."
@@ -237,7 +148,6 @@ jobs:
           head_sha="$HEAD_SHA"
 
           if [ "$tip" = "$head_sha" ]; then
-            # This run's own CI success already proves the tip is green.
             echo "sha=$tip" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -254,11 +164,7 @@ jobs:
             echo "sha=" >> "$GITHUB_OUTPUT"
           fi
 
-      # `infra` defines the Cloud Run service and job names; the deploy
-      # environment carries them as variables. See deploy/README.md. All of
-      # them are checked here, before the build and either migration job run,
-      # so a missing variable fails fast rather than after burning a full
-      # build plus two migrations.
+      # Checked before the build and the migrations, so a missing variable fails fast.
       - name: Resolve image ref
         id: image
         if: steps.target.outputs.sha != ''
@@ -300,14 +206,12 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ steps.target.outputs.sha }}
-          # Full history: the decide step below diffs the live commit against
-          # the target, and the live commit can be an arbitrary number of
-          # commits back.
+          # The decide step diffs the live commit against the target, and the live commit can be
+          # any number of commits back.
           fetch-depth: 0
 
-      # The checkout is the target, which on a rollback is an older commit.
-      # Every script a later step runs comes from the commit whose workflow
-      # runs instead, so the steps and their scripts are reviewed together.
+      # On a rollback the checkout is an older commit. The scripts come from the commit whose
+      # workflow runs, so the steps and their scripts are reviewed together.
       - name: Take the deploy scripts from the workflow's commit
         if: steps.target.outputs.sha != ''
         run: |
@@ -320,12 +224,8 @@ jobs:
           [ -x "$scripts/deploy_decide.sh" ] || { echo "::error::$GITHUB_SHA has no deploy scripts."; exit 1; }
           echo "DEPLOY_SCRIPTS=$scripts" >> "$GITHUB_ENV"
 
-      # The catalogue and graph release steps run their modules from the
-      # dfo_data_tools package, so a rollback target whose tree has no such
-      # package (the layout with `origin_catalogue` and `graph_release` at the
-      # top level) cannot run them. The step reads the target's tree in the
-      # clone and refuses such a target before the run changes anything.
-      # deploy/README.md gives the manual route for it.
+      # The catalogue and graph release steps run modules of the `dfo_data_tools` package, so they
+      # cannot run a target from before it. deploy/README.md gives the manual route.
       - name: Refuse a rollback target without the dfo_data_tools package
         if: steps.target.outputs.sha != '' && github.event_name == 'workflow_dispatch' && inputs.rollback
         env:
@@ -353,9 +253,6 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         if: steps.target.outputs.sha != ''
 
-      # Asks whether the revision serving the apis service runs the target's
-      # code, and gates every later step on `deploy=true`. See the script for
-      # the full decision.
       - name: Decide whether to deploy
         id: decide
         if: steps.target.outputs.sha != ''
@@ -368,19 +265,10 @@ jobs:
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
         run: '"$DEPLOY_SCRIPTS/deploy_decide.sh"'
 
-      # A job writes only its own image's format root, so the scheduled origin
-      # catalogue, graph release and search catalogue jobs must run the image
-      # the apis service serves. A run that stopped between the traffic move
-      # and the origin catalogue job's update, or whose update failed, leaves
-      # that job on the previous image. A run whose runner was lost before
-      # traffic moved leaves the graph release and search catalogue jobs on
-      # the new image, since the step that returns them did not run. The
-      # decide step then deploys. This step reads the serving revisions from
-      # status.traffic, and points each job at their image when it runs
-      # another, before anything else moves, so the jobs write the served roots
-      # even if this run stops early. Traffic split across revisions running
-      # different images has no one serving image, and the step warns and
-      # leaves every job as it is. See .github/scripts/deploy_reconcile.sh.
+      # A job writes only its image's format root, so the scheduled jobs must run the image the
+      # apis service serves. An earlier run that stopped part-way can leave them on another image.
+      # This runs before anything else moves, so the jobs write the served roots even if this run
+      # stops early.
       - name: Point the scheduled jobs at the serving image
         id: reconcile
         if: steps.decide.outputs.deploy == 'true'
@@ -391,8 +279,8 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
 
-      # The registry login also serves the rollback check, which reads the
-      # serving image's build commit from its config.
+      # The registry login also serves the rollback check, which reads the serving image's build
+      # commit from its config.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.decide.outputs.deploy == 'true'
 
@@ -403,15 +291,9 @@ jobs:
           username: oauth2accesstoken
           password: ${{ steps.auth.outputs.access_token }}
 
-      # A rollback first asks the newest image deployed here whether the target
-      # can run beside both stores, before the build and the catalogue steps, so
-      # a refusal costs no build. That image is the one each migration job holds,
-      # and its `verify-compatible` runs as an execution of the job, against the
-      # target's manifest, which git builds from the target commit. A target
-      # equal to the serving image's build commit means an earlier run moved
-      # traffic, and the step passes so the rerun carries on. The step outputs
-      # the serving image, and the second check stops unless it still serves. See
-      # .github/scripts/deploy_compatibility.sh.
+      # This runs before the build and the catalogue steps, so a refusal costs no build. A target
+      # equal to the serving image's build commit means an earlier run moved traffic, and the step
+      # passes so the rerun can finish.
       - name: Check the store can take the rollback target
         id: rollback_check
         if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
@@ -426,12 +308,8 @@ jobs:
           OVERRIDE: ${{ inputs.override_compatibility }}
         run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
-      # The image every job below runs is the image this step just pushed.
-      # Pointing a job at anything else exits 0 without touching the database.
-      #
-      # The tag and DFO_BUILD_COMMIT both name the resolved target, so the
-      # x-dfo-commit header the service answers with identifies the code
-      # actually running.
+      # The tag and DFO_BUILD_COMMIT both name the resolved target, so the `x-dfo-commit` header
+      # identifies the code that runs.
       - id: build
         if: steps.decide.outputs.deploy == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -441,17 +319,11 @@ jobs:
           tags: ${{ steps.image.outputs.image }}
           build-args: DFO_BUILD_COMMIT=${{ steps.target.outputs.sha }}
 
-      # A revision records its image by digest, and the build pushes an image
-      # index, so the stage step below compares a revision's digest with the
-      # index's digest and its linux/amd64 manifest's. Cloud Run records the
-      # linux/amd64 manifest's digest, the last one listed, so the step also
-      # outputs the image by that digest (`image`), the string the decide and
-      # reconcile steps compare a scheduled job's image with. The graph release
-      # and search catalogue jobs take it before the stage step runs. This
-      # step reads the index now,
-      # while the registry login from the auth step is fresh: the access token
-      # expires an hour after that step, and the jobs between here and the
-      # stage step can run longer.
+      # The build pushes an image index, and Cloud Run records the digest of its linux/amd64
+      # manifest, so the stage step compares a revision's digest with both. `image` is the string
+      # the decide and reconcile steps compare a scheduled job's image with. The index is read
+      # here because the registry access token expires after an hour and the jobs before the stage
+      # step can run longer.
       - name: Read the pushed image's digests
         id: pushed
         if: steps.decide.outputs.deploy == 'true'
@@ -473,23 +345,12 @@ jobs:
           echo "digests=$digests" >> "$GITHUB_OUTPUT"
           echo "image=${IMAGE%:*}@${digests##* }" >> "$GITHUB_OUTPUT"
 
-      # Before either migration runs, the incoming image asks whether the
-      # serving image can run beside both stores once its migrations apply.
-      # Its `verify-compatible` runs as an execution of each migration job,
-      # which the step points at the incoming image with its `up` args,
-      # against the serving image's manifest, which git builds from the
-      # serving image's DFO_BUILD_COMMIT. The first deploy of v2 code over a
-      # pre-v2 serving image passes it as any other deploy does. A rollback
-      # skips it: its checks run in the image each migration job holds. See
-      # .github/scripts/deploy_compatibility.sh.
+      # Before either migration runs, the incoming image asks whether the serving image can run
+      # beside both stores once its migrations apply. A rollback skips this, since its checks run
+      # in the image each migration job has.
       #
-      # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
-      # container image in Terraform, so the deploy pipeline is what moves
-      # them onto each new image. `dfo_apis.stores.database.migrate` and
-      # `dfo_apis.presentation.store.migrate` (the jobs' entrypoints) apply only the
-      # migrations not already recorded and exit 0 reporting nothing to do
-      # when there are none, so running the job on every deploy is safe
-      # whether or not this image carries a new migration.
+      # Terraform ignores changes to the migration jobs' image, so only the deploy moves them. The
+      # jobs apply only what is not yet recorded, so every deploy runs both.
       - name: Check the serving image can run beside the new migrations
         id: forward_check
         if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
@@ -505,11 +366,8 @@ jobs:
           OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.override_compatibility || '' }}
         run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
-      # The check leaves both migration jobs on the incoming image when it
-      # passes or is overridden, but an override can carry on from a check that
-      # stopped before it pointed them anywhere. Each job's update here sets
-      # its image and its migrate module's `up` args, so the image and the
-      # module it runs move together whatever the check did.
+      # An override can continue from a check that stopped before it pointed the jobs anywhere, so
+      # each update here sets the image and the `up` args whatever the check did.
       - name: Point the datasets migration job at the new image
         if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
         run: |
@@ -551,15 +409,10 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --wait
 
-      # The datasets maintenance job runs `datasets-maintenance` tasks (the
-      # reconciliation sweep, aging terminal operations) on its own Scheduler,
-      # so the deploy points it at the new image here and executes none. It
-      # moves after both migrations, so its next run finds the schema this
-      # image expects. On v2 and on every rollback it moves later, in the worker
-      # step, so no task of an image the second rollback check has not approved
-      # runs on its schedule. The job and its variable come from `infra`, and
-      # the upfront variable check refuses the deploy when the variable is
-      # missing.
+      # The maintenance job runs on its own Scheduler, so the deploy points it at the new image
+      # and does not execute it. It moves after both migrations so its next run finds the schema
+      # it expects. On v2 and on every rollback it moves in the worker step, so no scheduled task
+      # runs an image the last rollback check has not approved.
       - name: Point the datasets maintenance job at the new image
         id: maintenance
         if: steps.decide.outputs.deploy == 'true' && inputs.environment != 'v2' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
@@ -571,21 +424,11 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # The origin catalogue candidate job has the scheduled origin catalogue
-      # job's template, environment, service account and task timeout, and no
-      # Scheduler. Each deploy points it at the new image and runs the
-      # catalogue check and any build as its executions, so the scheduled job
-      # stays on the serving image until traffic moves (see "Point the
-      # scheduled jobs at the staged revision's image"). The apis service
-      # and the datasets worker load the catalogue through
-      # ORIGIN_CATALOGUE_URI (`dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service()`)
-      # and fail readiness when none can be loaded, so the deploy needs a
-      # compatible build published before either moves. The scheduled job
-      # owns freshness, and a running service reloads a newer build within
-      # ORIGIN_CATALOGUE_RECHECK_SECONDS, so a deploy does not rebuild a
-      # catalogue that is already published. The update also sets the job's
-      # args to the build module, so the image and the module it runs move
-      # together.
+      # The candidate job is the scheduled origin catalogue job without a Scheduler. Checks and
+      # builds on the new image run here, so the scheduled job stays on the serving image until
+      # traffic moves. The services fail readiness when no catalogue loads, so a compatible build
+      # must be published before either moves. The update also sets the args, so the image and the
+      # module it runs move together.
       - name: Point the origin catalogue candidate job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
@@ -597,29 +440,16 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # Two read-only checks of the new image, each an execution of a job that
-      # holds that image. They start together, and the step waits for both
-      # before it acts on either result.
+      # Two read-only checks of the new image, started together.
       #
-      # The held id check reads the datasets store as an execution of the datasets
-      # migration job (dfo_apis.stores.specs.held_digests), and a rollback skips
-      # it, since the target image may not carry it. A `datasets.held_id` record
-      # is safe to serve whatever its import digest: route 5 answers its reason.
-      # A record made under another cutover taxonomy or other aliases than the
-      # new image's means the registry rehearsal must run again under the new
-      # taxonomy and be loaded (`admin load-id-map`, which refuses a rehearsal
-      # made under another one). Exit status 3 means stale records, which the
-      # step reports as a warning and goes on; 4 means the store could not be
-      # read, and 5 that the image's alias table is keyed by a name a stored
-      # definition contains (dfo_apis.stores.specs.alias_keys). Those two, any
-      # other status and a check that could not be read fail the deploy. A
-      # stale result shows in the console as a failed execution of the
-      # migration job, whose max_retries is 0, so it is not retried.
+      # The held id check (`dfo_apis.stores.specs.held_digests`) runs as an execution of the
+      # datasets migration job. A rollback skips it, since the target image may not have it. Stale
+      # records are safe to serve, so status 3 is a warning: run the registry rehearsal again
+      # under the new taxonomy and load it with `admin load-id-map`. Any other failure, including
+      # an alias table keyed by a name a stored definition contains, fails the deploy.
       #
-      # The other asks whether an origin catalogue the new image can load is
-      # published. The step outputs its exit code, or `unread` when the check did
-      # not start, finish or report a code. Only 0 means published: anything
-      # else runs the next step, which builds and checks again.
+      # The other asks whether an origin catalogue the new image can load is published. Only
+      # output 0 means published: anything else, `unread` included, runs the next step.
       - name: Check the held ids and the origin catalogue
         id: origin_check
         if: steps.decide.outputs.deploy == 'true'
@@ -632,7 +462,6 @@ jobs:
         run: |
           set -euo pipefail
           run_job="$DEPLOY_SCRIPTS/cloud_run_job.sh"
-          # The held id check's exit statuses (STALE_EXIT and ALIAS_KEY_HELD_EXIT).
           stale_exit=3
           alias_key_held_exit=5
 
@@ -671,33 +500,12 @@ jobs:
               ;;
           esac
 
-      # `python -m dfo_data_tools.indexes.origin_catalogue.build.verify` loads the catalogue from
-      # ORIGIN_CATALOGUE_URI with the loader the services call at startup and
-      # exits non-zero unless a compatible build loads from this image's
-      # format root. It runs as an execution of the candidate job with its
-      # args overridden, so it reads the Terraform-provisioned
-      # ORIGIN_CATALOGUE_URI the scheduled job shares.
-      #
-      # The step above runs it first. It passes whenever the new image's format
-      # root holds a compatible build, however old, and this step is skipped. The
-      # first deploy and a format bump have no build in the new format root,
-      # so that check fails, the build job (`python -m dfo_data_tools.indexes.origin_catalogue.build.job`)
-      # runs on the candidate job, and a second verify confirms the build
-      # published one, all before traffic moves. With no earlier build to
-      # carry forward, that build is a full one, bounded by the job's
-      # 7200-second task timeout. The job exits 1 on a refused or failed
-      # build, and 0 without publishing when it skips, discards its build or
-      # loses the publish race, so the second verify is what checks that a
-      # compatible catalogue exists. This path has no earlier build to carry
-      # the UN rows forward from, so a UN outage also fails the build (see
-      # deploy/origin-catalogue.md). A build failure, or a second verify
-      # failure, fails the step and stops the deploy with both services and
-      # the scheduled job on their current image. The step runs two job
-      # executions, one after another, and waits on nothing else, so
-      # each execution's task timeout bounds it and it sets no timeout of its
-      # own. The jobs run with no task retries (dfo-infra sets max retries 0 on
-      # both origin catalogue jobs), so a timeout or a failure ends the
-      # execution at once.
+      # Runs when the new format root has no compatible build, as on a first deploy or a format
+      # bump. The build job exits 0 without publishing when it skips, discards its build or loses
+      # the publish race, so a second verify decides. With no earlier build to take the UN rows
+      # from, a UN outage also fails the build (deploy/origin-catalogue.md). The step sets no
+      # timeout because each execution's task timeout bounds it, and the jobs have no task
+      # retries.
       - name: Ensure a compatible origin catalogue is published
         if: steps.decide.outputs.deploy == 'true' && steps.origin_check.outputs.origin != '0'
         run: |
@@ -713,17 +521,9 @@ jobs:
             --wait \
             --args=-m,dfo_data_tools.indexes.origin_catalogue.build.verify
 
-      # The graph release job moves onto the new image on every deploy so its
-      # scheduled ticks (Cloud Scheduler, every 2 minutes) build with the new
-      # code. It moves only once the origin catalogue its builds read is published
-      # in the new image's format, so no tick on the new image fails for want of
-      # one. It takes the image by its linux/amd64 manifest digest, and the
-      # step after the traffic move points it at the string the staged
-      # revision records. A deploy that stops before traffic moves returns it to the
-      # serving image (see "Return every job and the worker
-      # to the serving image"). The update also sets the job's args to the
-      # build module, so the image and the module it runs move together.
-      # deploy/graph-release.md covers the job.
+      # The job moves only once the origin catalogue its builds read is published in the new
+      # image's format, so no scheduled tick fails for want of one. It takes the image by its
+      # linux/amd64 digest. The args move with the image.
       - name: Point the graph release job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
@@ -735,16 +535,9 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # The search catalogue job (`python -m search.catalogue.job`) builds the
-      # example sentences GET /internal/search/catalogue serves. It moves onto the
-      # new image here, so the check below and the runs a graph release publish
-      # starts use the new code. It takes the image by its linux/amd64 manifest
-      # digest, the step after the traffic move points it at the string the
-      # staged revision records, and a deploy that stops before traffic moves
-      # returns it to the serving image. After a graph release format bump, a run
-      # of this job that starts before the release is built below finds none in
-      # the new format, logs `search_catalogue_job_failed` and exits 1, which
-      # leaves traffic and the serving image's catalogue as they are.
+      # After a graph release format bump, a run that starts before the release is built finds
+      # none in the new format, logs `search_catalogue_job_failed` and exits 1, which leaves
+      # traffic and the serving image's catalogue as they are.
       - name: Point the search catalogue job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
@@ -755,10 +548,8 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # Two more read-only checks, started together: whether the graph release
-      # and the search catalogue the new image reads are published. The step
-      # outputs each exit code, or `unread`, as the first checks do. Only 0 means
-      # published: anything else makes the steps below build and check again.
+      # Only output 0 means published: anything else, `unread` included, makes the steps below
+      # build and check again.
       - name: Check the graph release and the search catalogue
         id: release_checks
         if: steps.decide.outputs.deploy == 'true'
@@ -780,29 +571,14 @@ jobs:
             echo "search=$search_code"
           } >> "$GITHUB_OUTPUT"
 
-      # `python -m dfo_data_tools.release.jobs.verify` opens the release GRAPH_RELEASE_URI's
-      # pointer names for the new image's format through
-      # `dfo_data_tools.release.serving.service.ReleaseService`, building the serving views and
-      # the origin view, and exits non-zero unless they build and the release
-      # was built from the new image's builder code hash and declarations hash
-      # (outcome `stale_inputs`, unless the pointer is held). It runs as an
-      # execution of the graph release job with its args overridden, so it reads
-      # the job's GRAPH_RELEASE_URI and GRAPH_RELEASE_WITHHOLD_DATASETS.
+      # Every serving process fails startup without a release it can open. Verify also fails a
+      # release built from other builder code or declarations (`stale_inputs`, unless the pointer
+      # is held).
       #
-      # Every serving process fails startup without a release it can open, so
-      # the step above runs it on every deploy, and this step is skipped when it
-      # passes. A format bump has no pointer in the new format, and a release
-      # the new view code refuses or built from other declarations or builder
-      # code fails too, so the build job runs once on the new image and a second
-      # verify checks what it published. The build runs with `--wait-for-lease`.
-      # While a scheduled tick holds the lease, it runs the tick again every 30
-      # seconds for up to 1830 seconds (one lease and one poll). It then builds
-      # once the holder is done, or exits `inputs_built` when the holder
-      # published these inputs. `--task-timeout=3630s` is that wait plus the
-      # 1800-second build the lease allows. A tick exits 0 on a gate finding, an
-      # unavailable dependency or a wait that ran out, so the second verify
-      # decides. A build failure, or a second verify failure, fails the step and
-      # stops the deploy with both services on their current image.
+      # `--wait-for-lease` retries every 30 seconds for up to 1830 seconds (one lease and one
+      # poll) while a scheduled tick has the lease. `--task-timeout=3630s` is that wait plus the
+      # 1800-second build the lease allows. A tick exits 0 on a gate finding, an unavailable
+      # dependency or a wait that ran out, so a second verify decides.
       - name: Ensure a compatible graph release is published
         if: steps.decide.outputs.deploy == 'true' && steps.release_checks.outputs.graph != '0'
         run: |
@@ -822,29 +598,17 @@ jobs:
             exit 1
           fi
 
-      # The build key includes the image's commit, and the format root is keyed
-      # by the catalogue format and the graph release format, so a bump of either
-      # starts an empty root that the serving image never reads. The deploy runs
-      # the job once on the new image before traffic moves. The run builds in
-      # about 90 seconds, or exits at once when the new image's root already
-      # carries its key. A run started by a graph release publish may hold the
-      # lease. This run waits for it and then builds what the pointers name.
+      # The format root is keyed by the catalogue format and the graph release format, so a bump
+      # of either starts an empty root. The candidate revision loads the catalogue as it starts
+      # and looks again only after SEARCH_CATALOGUE_RECHECK_SECONDS (300), and the warm probe does
+      # not read that route, so one staged over an empty root would answer 503 after taking
+      # traffic.
       #
-      # The candidate revision loads the search catalogue as it starts and looks
-      # again only after SEARCH_CATALOGUE_RECHECK_SECONDS (300), so one staged
-      # over an empty root would answer 503 on /internal/search/catalogue after
-      # taking traffic, and the warm probe does not read that route. The build
-      # therefore runs beside the stage and warm steps only when all three
-      # artefact checks exited 0: a loadable build of the served release is
-      # published, and nothing it reads was rebuilt. In every other case this
-      # step waits for the build and stops the deploy unless verify finds a
-      # loadable build, with exit 0, or 4 for a build of another release, which
-      # the step after the warm probe settles. A candidate that loaded the
-      # published build before this one finished can serve the previous commit's
-      # example sentences until its next look, 300 seconds after it loaded them
-      # or at the first request after that. A build still running when a later
-      # step fails writes only under its lease, and the next run's build waits
-      # for that lease.
+      # The build therefore runs beside the stage and warm steps only when all three artefact
+      # checks exited 0. Otherwise this step waits for it and stops the deploy unless verify exits
+      # 0, or 4 for a build of another release, which the step after the warm probe settles. A
+      # build still running when a later step fails writes only under its lease, and the next
+      # run's build waits for that lease.
       - name: Start the search catalogue build on the new image
         id: search_build
         if: steps.decide.outputs.deploy == 'true'
@@ -876,15 +640,10 @@ jobs:
               ;;
           esac
 
-      # The serving image kept writing while the target built, so on a
-      # rollback the serving image's check runs again, against the store as it
-      # is now, in the image the first check read. It runs before the stage
-      # step: the staged revision's startup queues the datasets move facts
-      # sweep, an operation row and a Cloud Task, so the target writes to the
-      # store from the moment its revision starts. Before this check nothing
-      # moves onto the target that can write to either store or that a caller
-      # or a schedule can reach; only the three artefact jobs above, which hold
-      # no store credential, run it.
+      # The serving image kept writing while the target built, so a rollback checks the store
+      # again. This must run before the stage step: a staged revision's startup queues the
+      # datasets move facts sweep, so the target writes to the store from the moment its revision
+      # starts.
       - name: Check the store can still take the rollback target
         id: rollback_check_again
         if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
@@ -901,26 +660,15 @@ jobs:
           OVERRIDE: ${{ inputs.override_compatibility }}
         run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
-      # Image-only update against the service `infra` already defined. This
-      # step uses `gcloud run services update`, not `gcloud run services
-      # replace`, since replace takes a full manifest and would fight
-      # `infra` for ownership of scaling, secrets, and the runtime service
-      # account. `infra` keeps lifecycle.ignore_changes on the container
-      # image in Terraform for the same reason, and replacing the manifest
-      # here would fight that too. This step runs only once both migration
-      # jobs above have exited 0, so the service never serves an image ahead
-      # of the schema it expects. `--no-traffic` creates the revision with no
-      # traffic and pins the traffic to the revision serving now, by name. The
-      # step then reads the revision the update created, the latest created
-      # one, and fails unless it runs one of the digests the build pushed: an
-      # `infra` apply that lands during the update can create a revision from
-      # the image its plan refreshed. It then tags the revision
-      # `candidate` with `update-traffic`, which gives it a URL of its own and
-      # moves the tag off any older revision. `--tag` on the
-      # update would make gcloud name the template revision, which the infra
-      # repository's Terraform does not ignore, so every later apply would
-      # clear the name and create a revision. The cost is a second call. The
-      # step outputs the revision's name, and every later step acts on it.
+      # `services update` and not `services replace`: a full manifest would fight `infra` for
+      # scaling, secrets and the runtime service account. `--no-traffic` pins traffic to the
+      # revision serving now.
+      #
+      # The step fails unless the latest created revision runs a digest the build pushed, since an
+      # `infra` apply during the update can create a revision from the image its plan refreshed.
+      # The tag is a second call because `--tag` on the update makes gcloud name the template
+      # revision, which Terraform does not ignore, so every later apply would clear the name and
+      # create a revision. Every later step acts on the revision by name.
       - name: Stage the new revision with no traffic
         id: stage
         if: steps.decide.outputs.deploy == 'true'
@@ -960,29 +708,12 @@ jobs:
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
-      # The candidate revision builds the skills index, the Graph schema
-      # document and the UN terms body beside serving, and Cloud Run throttles
-      # the CPU of an instance with no request in flight, so a revision nobody
-      # calls stalls those builds until its first readers pay for them. This
-      # step calls the candidate's tagged URL before traffic moves, as the
-      # deployer with an ID token for the service URL: the routes whose
-      # handlers wait on those builds, and the stated-scope check.
-      # Each route retries a 502, 503, 504 or 429, or no answer, for up to 300
-      # seconds. A route that never answers at all within its deadline is an
-      # error everywhere and ends the probe, since a revision that answers no
-      # request within its deadline has hung. On dev, a route still slow at
-      # its deadline, an answer of 401 or 403, or an unreadable URL or token
-      # warns and the deploy goes on. In v2 and production (REQUIRE_PROBE) each of
-      # those is an error, so every route must answer 200. Any other status is
-      # an error everywhere, except a 404 `origin_not_served` from the UN
-      # terms route, which a deployment with the UN origin off answers and
-      # which skips that route. A candidate without its tagged URL is an
-      # error, since no other URL reaches it. The probe reads `GET /v2`, which
-      # must answer 200 in every environment, and the `/readyz/v2/` routes when
-      # Search and Graph also mount. A rollback to an image with the setting
-      # DFO_V2_MOUNT_SERVICE reads it from the revision, and one that serves
-      # `/api` probes that image's own routes. See
-      # .github/scripts/deploy_warm.sh.
+      # Cloud Run throttles the CPU of an instance with no request in flight, which stalls the
+      # startup builds of a revision nobody calls. This step calls the candidate's tagged URL so
+      # they finish before readers arrive. A route that never answers is an error everywhere. In
+      # v2 and production (REQUIRE_PROBE) every route must answer 200, while dev warns on a slow
+      # route. A 401 or 403, or an unreadable URL or token, warns on dev only when the revision
+      # does not mount /v2. See .github/scripts/deploy_warm.sh.
       - name: Warm the candidate revision
         id: warm
         if: steps.decide.outputs.deploy == 'true'
@@ -997,9 +728,8 @@ jobs:
           REQUIRE_PROBE: ${{ inputs.environment == 'production' || inputs.environment == 'v2' }}
         run: '"$DEPLOY_SCRIPTS/deploy_warm.sh"'
 
-      # Traffic moves on `warm`, and on dev also on `slow`, `forbidden` or
-      # `unavailable`. Any other status, an empty one included, fails the run
-      # with the previous revision still serving.
+      # Any status not listed, an empty one included, fails the run with the previous revision
+      # still serving.
       - name: Fail on errors the candidate revision answered while warming
         if: steps.decide.outputs.deploy == 'true'
         env:
@@ -1019,18 +749,11 @@ jobs:
           echo "::error::The candidate revision answered a probe with an error, or could not be probed where the probe is required. Traffic stays on the previous revision. See the 'Warm the candidate revision' step."
           exit 1
 
-      # A refused or failed build exits non-zero, and some runs exit 0 without
-      # publishing (a key refused within six hours, a wait that ran out, a lapsed
-      # lease), so the run's exit status decides nothing. A failed run logs a
-      # warning, and `python -m search.catalogue.verify`, an execution of the same
-      # job with its args overridden, decides. It exits non-zero unless a loadable
-      # build of the graph release the new image serves is published at the new
-      # image's format root, which stops the deploy before the worker and traffic
-      # move. A run that fails at unchanged formats therefore passes on
-      # an earlier build of the same release (deploy/search-catalogue.md).
-      # A verify that exits 4 (`release_mismatch`: a graph release published
-      # after the run started) runs the job and verify again, up to two more
-      # rounds. Any other exit, or a mismatch after the last round, fails the step.
+      # Some builds exit 0 without publishing (a key refused within six hours, a wait that ran
+      # out, a lapsed lease), so the run's exit status decides nothing and `python -m
+      # search.catalogue.verify` decides. A failed run at unchanged formats therefore passes on an
+      # earlier build of the same release. Exit 4 (`release_mismatch`: a graph release published
+      # after the run started) runs both again, up to two more rounds.
       - name: Wait for the search catalogue build and verify it
         if: steps.decide.outputs.deploy == 'true'
         env:
@@ -1065,15 +788,8 @@ jobs:
           echo "::error::Search catalogue verify still reports release_mismatch after 2 retries."
           exit 1
 
-      # The last rollback check, after the warm probe and the search catalogue
-      # verify, and before the worker,
-      # the maintenance job and traffic move, so on a rollback nothing that
-      # writes to a store or serves a caller runs the target before a check
-      # approves it, and only the seconds of the worker, maintenance and
-      # traffic updates lie between this check and the switch. A forward
-      # deploy keeps the same order: its worker has no reason to move before
-      # this point. A refusal stops the run before any of them moves, and the
-      # return step points every job back at the serving image.
+      # The last rollback check runs before the worker, the maintenance job and traffic move, so
+      # nothing that writes to a store or serves a caller runs an unapproved target.
       - name: Check the store can take the rollback target before traffic moves
         id: rollback_check_last
         if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
@@ -1090,18 +806,9 @@ jobs:
           OVERRIDE: ${{ inputs.override_compatibility }}
         run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
-      # The async operations worker (the `infra` repository's google_cloud_run_v2_service
-      # .datasets_worker) runs the same image as the apis service. It moves
-      # onto the new one after the candidate revision passes its probe and
-      # right before traffic moves, because an in-flight or newly-enqueued
-      # operation must run against the schema and graph release this deploy
-      # just brought current. The probe calls only skills, graph schema and
-      # stated-scope routes, none of which enqueue an operation or call the
-      # worker, so the probe needs the previous worker no less than the new
-      # one, and a failed probe leaves the worker on the serving image.
-      # Image-only update, with traffic following the new revision at once.
-      # `infra` owns the service's own scaling/secrets/runtime-service-account
-      # config via lifecycle.ignore_changes on the container image.
+      # The worker moves after the probe and right before traffic, because an operation must run
+      # against the schema and graph release this deploy brought current. The probed routes never
+      # enqueue an operation, so a failed probe leaves the worker on the serving image.
       - name: Point the datasets worker at the new image
         id: worker
         if: steps.decide.outputs.deploy == 'true'
@@ -1110,8 +817,8 @@ jobs:
           ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
         run: |
           set -euo pipefail
-          # Keep scheduled cleanup on the serving image until the v2 probe
-          # passes, and on a rollback until the second check approves.
+          # Scheduled cleanup stays on the serving image until the v2 probe passes, and on a
+          # rollback until the last check approves.
           if [[ "$DEPLOY_ENVIRONMENT" == v2 || "$ROLLBACK" == true ]]; then
             gcloud run jobs update "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
               --image="${{ steps.image.outputs.image }}" \
@@ -1125,8 +832,7 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # Moves all traffic to the probed revision by name, so no other
-      # revision can take it before the release check.
+      # By name, so no other revision can take the traffic before the release check.
       - name: Move traffic to the candidate revision
         id: move
         if: steps.decide.outputs.deploy == 'true'
@@ -1140,37 +846,14 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # A job writes only its own image's format root. Until traffic moves the
-      # apis service reads the previous image's root, which the scheduled
-      # origin catalogue job (Cloud Scheduler, every 15 minutes) keeps fresh
-      # while it runs the previous image. Moving the job here, right after
-      # the apis service starts reading the new root, keeps it refreshing the
-      # root the serving image reads. The step points all three scheduled
-      # jobs at the staged revision's image, the string the revision records
-      # and the decide and reconcile steps compare with the serving revision's
-      # image. The graph release and search catalogue jobs already run the
-      # new image by digest, and this update leaves them on the revision's own
-      # string, so a finished deploy ends every scheduled job on it whichever
-      # digest Cloud Run recorded. A deploy that stops before traffic moves
-      # leaves the origin catalogue job on the serving image. A deploy that
-      # stops between the worker update and the traffic move leaves the worker
-      # reading the new format root, which nothing refreshes until the next
-      # deploy, while the scheduled job keeps the apis service's root current.
-      # A failed update lets the steps after it run, and the last step fails
-      # the run. A job then runs another image than the serving one, so the
-      # next run of any commit deploys and its reconcile step moves the job.
-      # The origin catalogue and graph release updates also set each job's
-      # args to its build module, so the image and the module move together.
-      # The reference gate job, when the environment names it, moves last,
-      # image only: a dfo-ai release from before `/v2` executes it as its
-      # recipe gate when it deploys, so it runs the code that serves once
-      # traffic has moved, on a rollback too. No step of this deploy executes
-      # it, so a rollback target whose image lacks
-      # `datasets-maintenance reference-gate` still deploys, and the gate then
-      # refuses the deploy of such a dfo-ai release. The decide step reads its image with the
-      # scheduled jobs', so a run that left it behind deploys again and this
-      # step moves it. The reconcile step leaves it out, since it moves only
-      # after traffic.
+      # A job writes only its image's format root, and the apis service reads the new root from
+      # the traffic move on, so the jobs move here. They take the image string the staged revision
+      # records, which the decide and reconcile steps compare. A failed update lets the steps
+      # after it run, and the last step fails the run.
+      #
+      # The reference gate job is image only and is never executed here. A dfo-ai release from
+      # before `/v2` runs it as its recipe gate, so it must run the code that serves, on a
+      # rollback too. The reconcile step leaves it out, since it moves only after traffic.
       - name: Point the scheduled jobs at the staged revision's image
         id: scheduled_job
         if: steps.decide.outputs.deploy == 'true'
@@ -1204,11 +887,9 @@ jobs:
             echo "::notice::vars.JOB_DATASETS_REFERENCE_GATE is unset, so the reference gate job keeps its image."
           fi
 
-      # A source the graph adds is in no family of the image's identity
-      # taxonomy, and an answer pinned to it is refused until
-      # `scripts/identity_taxonomy.py` extends the taxonomy. The new image is
-      # no worse than the one it replaces, so a failure here lets the steps
-      # after it run, and the last step fails the run.
+      # An answer pinned to a source in no family is refused until `scripts/identity_taxonomy.py`
+      # extends the taxonomy. The new image is no worse than the one it replaces, so a failure
+      # lets the steps after it run, and the last step fails the run.
       - name: Check every source has a family
         id: check_families
         if: steps.decide.outputs.deploy == 'true'
@@ -1221,10 +902,9 @@ jobs:
             --wait \
             --args=check-families
 
-      # Traffic follows the latest revision again, so a revision `infra`
-      # creates for a configuration change serves at once, as before this
-      # deploy, and the `candidate` tag goes in the same update. A tag left by
-      # a failed run makes the next run deploy (see the decide step).
+      # Traffic follows the latest revision again, so a revision `infra` creates for a
+      # configuration change serves at once. A `candidate` tag left by a failed run makes the next
+      # run deploy.
       - name: Follow the latest revision again
         id: follow
         if: steps.decide.outputs.deploy == 'true'
@@ -1237,14 +917,8 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # An `infra` apply that updates the apis service sends the traffic and the
-      # image its plan refreshed, so one that overlaps this deploy can put the
-      # previous traffic or the previous image back. This step fails the run
-      # unless traffic follows the latest revision at 100 percent and that
-      # revision runs the released image, which a revision `infra` creates for
-      # a configuration change after the move also does. A failure leaves
-      # traffic as the step found it, pinned or on another image, and the next
-      # run deploys.
+      # An `infra` apply that overlaps this deploy sends the traffic and image its plan refreshed,
+      # so it can put the previous ones back.
       - name: Check the released image serves
         if: steps.decide.outputs.deploy == 'true'
         env:
@@ -1274,15 +948,9 @@ jobs:
           fi
           echo "Revision $serving serves all traffic as the latest revision and runs the released image."
 
-      # The scheduled jobs' update and the family check continue on error, so a
-      # failure there still makes traffic follow the latest revision and checks
-      # the released image. This step then fails the run and names each of them
-      # that failed. Traffic already follows the latest revision without the
-      # `candidate` tag. After a failed scheduled jobs update, a job runs
-      # another image than the serving one, so a rerun of the same commit
-      # deploys and points a scheduled job at the serving image before anything
-      # else moves. The reference gate job moves after the rerun's own traffic
-      # move.
+      # The jobs update and the family check continue on error so that traffic still follows the
+      # latest revision. This step then fails the run. A rerun of the same commit deploys, because
+      # a job runs another image than the serving one.
       - name: Fail on a failed jobs update or family check
         if: steps.decide.outputs.deploy == 'true'
         env:
@@ -1301,18 +969,11 @@ jobs:
           fi
           exit "$failed"
 
-      # A failure after the move, in the follow step, would leave traffic
-      # pinned by name, so a revision `infra` creates for a configuration change would serve nothing until a deploy
-      # succeeds. This step makes traffic follow the latest revision again and
-      # keeps the `candidate` tag, so the next run still deploys. A cancelled
-      # run skips it: a cancellation can land before Cloud Run received the
-      # move, and following the latest revision then would serve the
-      # candidate while the scheduled origin catalogue job writes the previous
-      # format root. A cancelled run leaves traffic pinned and the tag in
-      # place, so the next run deploys, and its reconcile step first points
-      # the scheduled jobs at whatever serves. A failed scheduled jobs update
-      # fails the run only in the step above, after the follow step
-      # succeeded, so it does not run this step.
+      # Without this, a failed follow step leaves traffic pinned by name, and a revision `infra`
+      # creates would serve nothing. The `candidate` tag stays, so the next run deploys. A
+      # cancelled run skips it: a cancellation can land before Cloud Run received the move, and
+      # following the latest revision would then serve the candidate while the scheduled origin
+      # catalogue job writes the previous format root.
       - name: Follow the latest revision after a failure
         if: failure() && steps.move.outcome == 'success' && steps.follow.outcome != 'success'
         run: |
@@ -1323,29 +984,14 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # Until traffic moves, everything runs the image the apis service serves.
-      # A deploy that fails or is cancelled before the move would otherwise
-      # leave the jobs it pointed at the new image there: the graph release and
-      # search catalogue jobs refreshing roots the serving image does not read,
-      # the origin catalogue candidate job, and the maintenance job running its
-      # tasks on its schedule. The two migration jobs stay as they are: they have
-      # no schedule, and a rollback's check runs in the image they hold, which
-      # must stay the newest one deployed when an older one serves. The forward
-      # check returns them itself when it stops a deploy. On a rollback that
-      # would leave the target's code running beside a store the second check
-      # refused. This step runs after a failure or a cancellation whenever the
-      # traffic move did not succeed, and points each of those jobs at the image
-      # the serving revisions run, read again from status.traffic, when it runs
-      # another (.github/scripts/deploy_reconcile.sh). When the worker step ran,
-      # it points the worker back at that image too. A cancellation that landed
-      # after Cloud Run received the move finds the new image serving and
-      # leaves everything on it. Traffic split across revisions running
-      # different images leaves the jobs and the worker as they are with a
-      # warning. A runner lost before this step leaves them on the new image,
-      # and the next run's decide and reconcile steps move the scheduled ones. A
-      # job the run had not moved yet already runs the serving image, so nothing
-      # changes for it. An execution started on the new image, such as a graph
-      # release tick or the search catalogue build, runs to its end.
+      # Until traffic moves, everything must run the serving image. Otherwise the jobs would
+      # refresh roots that image does not read, and a rollback would leave the target's code
+      # running beside a store the check refused. The migration jobs stay: they have no schedule,
+      # and a rollback's check runs in the image they have, which must be the newest one deployed.
+      #
+      # The serving image is read again from status.traffic, so a cancellation that landed after
+      # Cloud Run received the move leaves everything on the new image. If the runner is lost
+      # before this step, the next run's reconcile step moves the scheduled jobs.
       - name: Return every job and the worker to the serving image
         if: (failure() || cancelled()) && steps.decide.outputs.deploy == 'true' && steps.move.outcome != 'success'
         env:
@@ -1360,12 +1006,10 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
           set -uo pipefail
-          # The worker goes back whether or not every job did, and the step
-          # fails at the end when any part failed.
+          # The worker goes back whether or not every job did.
           failed=0
-          # A revision the run staged keeps no `candidate` URL after a refusal
-          # or a failure, so nothing reaches it. Traffic stays pinned by name,
-          # so the next run still deploys again.
+          # Removing the tag leaves a refused or failed revision without a URL. Traffic stays
+          # pinned by name, so the next run still deploys.
           if [ "$STAGE_STEP" != skipped ] && [ -n "$STAGE_STEP" ]; then
             tags="$(gcloud run services describe "$SERVICE" \
               --region="$REGION" \

@@ -1,5 +1,6 @@
-"""Register the Datasets fixtures the maintenance tests run under, two of them autouse, and
-the slot pass world with the Presentation fixtures it reads."""
+"""The Datasets fixtures, two of them autouse, and the slot pass world with its Presentation
+fixtures.
+"""
 
 from tests.apis.datasets.support.fixtures import (  # noqa: F401 -- registers the fixtures
     refused_held_transactions,

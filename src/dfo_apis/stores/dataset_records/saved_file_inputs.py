@@ -1,5 +1,3 @@
-"""Read exact historical artefacts and judge their recorded input closure."""
-
 from __future__ import annotations
 
 import re
@@ -49,7 +47,6 @@ def _arrays(pairs: set[Pair]) -> tuple[list[str], list[str]]:
 def _expand_roots(
     tx: Transaction, *, dataset_id: str, version_id: str, ids: Sequence[str]
 ) -> saved_frames.FrameLineage:
-    """Expand original pairs, provable rendering names, aliases, and v2 inputs in batches."""
     pairs: set[Pair] = {(subject, version_id) for subject in ids}
     unknown = False
     if dataset_id.startswith("ops_"):
@@ -171,7 +168,7 @@ def _standing(
     ids: Sequence[str],
     inputs: saved_frames.FrameLineage,
 ) -> FileRefusal | saved_frames.SavedFrameRefusal | None:
-    """Judge quarantine, exact pair and same-data withdrawals before unknown inputs."""
+    """Quarantine and withdrawals are judged before unknown inputs."""
     related = dataset_blocks.built_from(tx, *(subject for subject, _ in inputs.pairs if subject))
     if tx.fetch_one(
         "SELECT 1 FROM datasets.identity_quarantine WHERE subject_id = ANY(%s) LIMIT 1",
@@ -225,7 +222,6 @@ def _standing(
 def version_refusal(
     tx: Transaction, *, dataset_id: str, version_id: str, ids: Sequence[str]
 ) -> FileRefusal | saved_frames.SavedFrameRefusal | None:
-    """Why no file of the version may be served, or `None` where its files may."""
     inputs = _expand_roots(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
     return _standing(tx, dataset_id=dataset_id, version_id=version_id, ids=ids, inputs=inputs)
 

@@ -1,8 +1,5 @@
-"""Vectorised uint64 popcount and set-bit positions.
-
-Integer arithmetic avoids float64 rounding, which can misplace bit 63 beyond
-float64's 53-bit exact-integer range. Results match Python's integer methods
-across all 64 bits.
+"""Vectorised uint64 popcount and set-bit positions, in integer arithmetic since float64 misplaces
+bits beyond 2^53.
 """
 
 from __future__ import annotations
@@ -13,18 +10,13 @@ _ONE = np.uint64(1)
 
 
 def popcount64(values: np.ndarray) -> np.ndarray:
-    """Bits set in each uint64 element, as uint64, so that a caller can add the
-    counts of several words. Matches `int.bit_count()` element-wise.
-    """
+    """As uint64, so a caller can add the counts of several words."""
     return np.bitwise_count(values.astype(np.uint64, copy=False)).astype(np.uint64)
 
 
 def bit_length64(values: np.ndarray) -> np.ndarray:
-    """Position of the highest set bit, plus one. Returns 0 for a zero element.
-    Matches `int.bit_length()` element-wise. Vectorized "smear right"
-    (OR each element with itself shifted right by 1, 2, 4, ... 32) fills
-    every bit below the highest set one, turning the bit-length question
-    into a popcount.
+    """Like `int.bit_length()`. Smearing right fills every bit below the highest, so a popcount
+    answers.
     """
     x = values.astype(np.uint64, copy=True)
     for shift in (1, 2, 4, 8, 16, 32):
@@ -33,11 +25,7 @@ def bit_length64(values: np.ndarray) -> np.ndarray:
 
 
 def lowest_set_bit_index64(values: np.ndarray) -> np.ndarray:
-    """Position of the lowest set bit (0-indexed). Undefined for a zero
-    element (returns 64, `popcount64` of an all-ones 64-bit value).
-    Every caller in this package only calls this on values already
-    filtered to nonzero.
-    """
+    """Undefined for a zero element (returns 64)."""
     x = values.astype(np.uint64, copy=True)
     lsb = x & ((~x) + _ONE)
     return popcount64(lsb - _ONE)

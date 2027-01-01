@@ -1,5 +1,3 @@
-"""A query parameter an operation does not declare is refused on every route the `/v2` app mounts."""
-
 from __future__ import annotations
 
 import re
@@ -24,7 +22,6 @@ _TEMPLATE = re.compile(r"\{[^}]*\}")
 
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
-    """Every group, with each first-party caller admitted."""
     monkeypatch.setattr(service, "granted_route_class", lambda _check: CheckedBodyRoute)
     return _every_group(monkeypatch)
 

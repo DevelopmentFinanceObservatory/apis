@@ -1,18 +1,9 @@
 """The check of a sum over codes that lacks one whose amount is not known.
 
-A derived build reads an input that keeps codes apart with one row for each code, and a step adds
-the codes up, directly or after other steps, or over a stored calculation that keeps them apart
-(`summed_codes`). Version 1 sums such codes as it reads the input, and refuses a total that lacks
-one (`missing_members`) unless the dataset declares that a code with no row counts as zero
-(`absent_member_reads_zero`). A dataset whose members report overlapping accounts counts it as zero
-only in a year its reporting organisation has data for
-(`reporter_checks.ReporterCheck.refuse_unknown_absence`). `check_added_codes` makes the same
-checks, with the same code, over the base rows that each step adds: those of the periods, parties
-and codes that the steps under it leave.
-
-Version 1 sums no code system that its declaration does not call summable, such as the aid types of
-DAC1, so it has no rule for a code that is absent there. Most often there was nothing to report. The
-sum is served, and `AbsentCodes` names the codes and the parties without them.
+A step that adds codes up is checked as version 1 checks the codes it sums as it reads an input,
+over the base rows the steps under it leave. Version 1 has no rule for a code absent from a code
+system that is not declared summable, where there was most often nothing to report, so that sum is
+served and `AbsentCodes` names the codes and the parties without them.
 """
 
 from __future__ import annotations
@@ -69,10 +60,9 @@ _COMPARISONS = {
 
 @dataclass(frozen=True)
 class SummedCodes:
-    """One step's sum over codes of a base version: the code systems whose codes it adds up
-    (`added`) and those it keeps apart (`kept`), the depth its read rolls each up to (`levels`), and
-    what the steps under it leave of the rows, the engine's predicates by the version's columns
-    (`predicates`)."""
+    """One step's sum over codes of a base version. `predicates` are what the steps under it leave
+    of the rows.
+    """
 
     added: frozenset[str]
     kept: frozenset[str] = frozenset()
@@ -82,8 +72,7 @@ class SummedCodes:
 
 @dataclass(frozen=True)
 class AbsentCodes:
-    """The codes that a sum lacks (`codes`) and the parties it lacks them for in some year, each a
-    member of every role the rows have several of (`parties`), with how many totals lack it."""
+    """The codes a sum lacks and the parties it lacks them for, with how many totals lack it."""
 
     codes: Counter[str] = field(default_factory=Counter)
     parties: Counter[tuple[str, ...]] = field(default_factory=Counter)
@@ -107,8 +96,7 @@ class LeftOut:
     counted: Sequence[CountedRows]
 
     def taken_from(self, rows: pa.Table, *, cells: Sequence[str]) -> pa.Table:
-        """`rows` without those of a total whose cell, by the columns `cells`, none of `counted`
-        has."""
+        """`rows` without those of a total whose cell none of `counted` has."""
         totals = np.zeros(rows.num_rows, dtype=bool)
         for role, parties in self.parties.items():
             if role in rows.column_names:
@@ -132,9 +120,6 @@ class LeftOut:
 
 @dataclass(frozen=True)
 class ComputedTree:
-    """A computed tree (`run.evaluate.Evaluation.tree`), whose periods are literal, and the roots
-    it numbers."""
-
     tree: Mapping[str, Any]
     roots: Sequence[ResolvedRoot]
 
@@ -142,16 +127,17 @@ class ComputedTree:
 def summed_codes(
     computed: ComputedTree, *, stored: Callable[[str], ComputedTree | None]
 ) -> tuple[dict[str, list[SummedCodes]], frozenset[str]]:
-    """The sums over codes that the steps of `computed` make of the rows of each base version, and
-    the versions `computed` reads of which a row reaches its result outside those sums. `stored`
-    gives the tree of a version that is itself a calculation, `None` for a base version and for one
-    that is not known. A step that adds rows chosen by their value, as the first of a rank, adds the
-    codes that were chosen, so none is absent."""
+    """The sums over codes the steps of `computed` make of each base version's rows, and the
+    versions whose rows reach the result outside those sums. `stored` gives the tree of a version
+    that is a calculation, else `None`. A step that chooses rows by value adds the codes chosen,
+    so none is absent.
+    """
     found: dict[str, list[SummedCodes]] = {}
 
     def add(under: ComputedTree, node: Mapping[str, Any], read: _Read) -> set[str]:
-        """Note the sums that a step making `read` of the result of `node` makes, and return the
-        versions of `under` with a row there that none of them adds."""
+        """Note the sums over the result of `node`, and return the versions with a row none of them
+        adds.
+        """
         if "root" not in node:
             below = dict(_below(node, read))
             missed: set[str] = set()
@@ -178,8 +164,6 @@ def summed_codes(
         return set() if slots else {version_id}
 
     def visit(node: Mapping[str, Any]) -> set[str]:
-        """Note the sums of every step of `node`, and return the versions with a row that reaches
-        its result through none of them."""
         if "root" in node:
             return _versions(computed, node)
         adding = dict(_adding(node["op_spec"]))
@@ -196,8 +180,9 @@ def summed_codes(
 
 
 def rows_of_totals(computed: ComputedTree) -> dict[str, list[tuple[Mapping[str, Any], ...]]]:
-    """What the steps of `computed` leave of the rows of each version they read as totals, with no
-    code apart: the predicates of each way from the result down to one."""
+    """What the steps of `computed` leave of the rows of each version they read as totals: the
+    predicates of each way from the result down to one.
+    """
     found: dict[str, list[tuple[Mapping[str, Any], ...]]] = {}
 
     def visit(node: Mapping[str, Any], read: _Read) -> None:
@@ -223,7 +208,6 @@ def rows_of_totals(computed: ComputedTree) -> dict[str, list[tuple[Mapping[str, 
 
 
 def _versions(under: ComputedTree, node: Mapping[str, Any]) -> set[str]:
-    """The versions that `node` of the tree `under` is computed from."""
     if "root" in node:
         return {under.roots[node["root"]].dataset.content_version}
     return {each for child in node["inputs"].values() for each in _versions(under, child)}
@@ -231,8 +215,7 @@ def _versions(under: ComputedTree, node: Mapping[str, Any]) -> set[str]:
 
 @dataclass(frozen=True)
 class _Read:
-    """What a sum reads of a result: the columns it keeps apart and the predicates its rows pass,
-    both by that result's column names."""
+    """The columns a sum keeps apart and the predicates its rows pass, by the result's column names."""
 
     kept: frozenset[str]
     predicates: tuple[Mapping[str, Any], ...] = ()
@@ -241,13 +224,11 @@ class _Read:
         return replace(self, predicates=(*self.predicates, *predicates))
 
     def only(self, columns: Collection[str]) -> _Read:
-        """This read with the predicates on `columns` alone."""
         return replace(
             self, predicates=tuple(each for each in self.predicates if each["column"] in columns)
         )
 
     def across(self, names: Mapping[str, str]) -> _Read:
-        """This read of one side of a step, whose column of each output column is in `names`."""
         names = {**names, TIME_PERIOD_COLUMN: TIME_PERIOD_COLUMN}
         return _Read(
             kept=frozenset(names[column] for column in self.kept if column in names),
@@ -260,7 +241,6 @@ class _Read:
 
 
 def _adding(op_spec: Mapping[str, Any]) -> list[tuple[str, frozenset[str]]]:
-    """Each input slot of a step whose rows it adds up, with the columns it keeps apart there."""
     verb, parameters = op_spec["verb"], op_spec["parameters"]
     if verb == Verb.AGGREGATE:
         return [(PRIMARY_SLOT, frozenset(parameters["group_by"]))]
@@ -275,8 +255,7 @@ def _adding(op_spec: Mapping[str, Any]) -> list[tuple[str, frozenset[str]]]:
 
 
 def _below(node: Mapping[str, Any], read: _Read) -> list[tuple[str, _Read]]:
-    """The input slots of `node` whose rows make those `read` of its result, with what is read
-    there. None where the step chose its rows by their value."""
+    """`None` for the slots of a step that chose its rows by their value."""
     verb, parameters = node["op_spec"]["verb"], node["op_spec"]["parameters"]
     match verb:
         case Verb.FILTER:
@@ -328,14 +307,12 @@ def _below(node: Mapping[str, Any], read: _Read) -> list[tuple[str, _Read]]:
 
 
 def _among_ranked(parameters: Mapping[str, Any], read: _Read) -> _Read:
-    """What a rank of `parameters` reads for those `read` of its result: every row that a row there
-    is ranked among, which are those of its partition and period."""
+    """A rank reads every row in the partition and period of a row of its result."""
     return read.only({TIME_PERIOD_COLUMN, *(parameters.get("partition_by") or ())})
 
 
 def _by_place(predicate: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`predicate`, a `place_level` one by the column of its places: no version stores the type
-    column that the step reads."""
+    """No version stores the type column the step reads, so the place column stands for it."""
     if predicate["kind"] != "place_level":
         return predicate
     role = enrichment_role(predicate["column"], roles=TYPED_ROLES)
@@ -348,9 +325,7 @@ def of_members(
     *,
     types: Callable[[pa.ChunkedArray], pa.ChunkedArray],
 ) -> tuple[Mapping[str, Any], ...]:
-    """`predicates` with each `place_level` one, by the column of its places, as the
-    `category_match` of the places of `rows` at that level. `types` gives the type cells of a
-    column of places."""
+    """`predicates` with each `place_level` one restated as a match of the places of `rows`."""
 
     def at_level(each: Mapping[str, Any]) -> Mapping[str, Any]:
         if each["kind"] != "place_level" or each["column"] not in rows.column_names:
@@ -377,8 +352,6 @@ def _of_period(comparison: str, period: str) -> dict[str, Any]:
 
 
 def passes(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.ChunkedArray:
-    """Whether each of `rows` passes each of the engine's `predicates` on a column of text they
-    have, a `place_level` one stated by its members (`of_members`)."""
     passed = pa.chunked_array([pa.repeat(pa.scalar(True), rows.num_rows)])
     for each in predicates:
         if each["column"] not in rows.column_names:
@@ -394,7 +367,6 @@ def passes(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.Chunke
 
 
 def _selected(predicates: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[str]]:
-    """The codes that `predicates` leave of each code system they name."""
     selected: dict[str, frozenset[str]] = {}
     for each in predicates:
         if each["column"].startswith(KEPT_AXIS_PREFIX):
@@ -405,8 +377,7 @@ def _selected(predicates: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[st
 
 
 def differing_systems(refs: Iterable[str], code_index: CodeIndex) -> frozenset[str]:
-    """The code systems of which the statistical variables `refs` have different codes, so a total
-    of their amounts adds those codes."""
+    """The code systems in which `refs` differ, which a total of their amounts therefore adds."""
     rows = [row for ref in refs if (row := code_index.statvar_by_dcid(_bare(ref))) is not None]
     return frozenset(
         system
@@ -416,8 +387,7 @@ def differing_systems(refs: Iterable[str], code_index: CodeIndex) -> frozenset[s
 
 
 def may_lack_a_code(index: CodeIndex, dataset: str | None) -> bool:
-    """Whether a total of `dataset`, or of one not known, can lack a code of unknown amount: unless
-    it counts every code with no row as zero."""
+    """A dataset that is not known can lack one."""
     return not absent_member_reads_zero(index, dataset) or reports_overlapping_accounts(
         index, dataset
     )
@@ -432,15 +402,12 @@ def check_added_codes(
     resolved: Iterable[str] = (),
     left_out: LeftOut | None = None,
 ) -> AbsentCodes:
-    """Check each of `sums` over the rows it adds of the stored `frame` of a base version, against
-    the release's `coverage`. `resolved` names the `dcid:` statistical variables its definition
-    resolved to, so one with no row in any year is missed as well. Returns the codes absent from
-    the sums over a code system that is not declared summable, without the group totals `left_out`
-    of them.
+    """Check each of `sums` over the rows of the stored `frame` it adds, and return the codes absent
+    from sums over systems not declared summable. `resolved` names the definition's `dcid:`
+    variables, so one with no row in any year is missed too.
 
     Raises:
-        RollupNotSummableError: A total lacks a code, and the dataset does not say that it counts as
-            zero there.
+        RollupNotSummableError: A total lacks a code the dataset does not count as zero.
     """
     table = frame.table
     plan = build_decode_plan(frame, index=code_index, extra_refs=resolved)
@@ -518,9 +485,9 @@ def _absent(
     composite: CompositeDeclaration | None,
     code_index: CodeIndex,
 ) -> AbsentCodes:
-    """The codes that the totals of `summed` over `rows` lack. A total is a cell of `rows` with the
-    codes of each system kept apart, and one of a spliced `composite` expects the variables of the
-    component that serves its year alone."""
+    """A total of a spliced `composite` expects the variables of the component serving its year
+    alone.
+    """
     splices = composite is not None and components_splice(composite)
     expected: dict[tuple[str | None, ...], list[str]] = {}
     for ref, codes in sorted(lookup.items()):
@@ -586,10 +553,7 @@ def _refuse_any_absent(
     composite: CompositeDeclaration | None,
     code_index: CodeIndex,
 ) -> None:
-    """Refuse a sum over the `selected` codes of `rows` that keeps the code systems `kept` apart,
-    where one of its totals lacks a statistical variable. `rows` has the `stat_var` of each row and
-    the columns that tell one total from another beside the kept codes. A cell of a spliced
-    `composite` has the variables of the one component that serves its year."""
+    """A cell of a spliced `composite` has the variables of the one component serving its year."""
     cells = [name for name in rows.column_names if name != STAT_VAR_COLUMN]
     if composite is not None and components_splice(composite):
         splice = SpliceCheck(

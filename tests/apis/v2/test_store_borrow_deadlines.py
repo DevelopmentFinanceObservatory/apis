@@ -1,9 +1,3 @@
-"""Each `/v2` store read that runs under a bound request deadline ends its connection borrow by
-that deadline, so with the pool exhausted it gives up when its request answers 503 and frees
-its worker thread. The store applies the deadline
-(`tests/apis/stores/database/test_store.py::test_a_transaction_ends_its_borrow_by_the_bound_request_deadline`).
-The work a request must finish after its deadline borrows for the configured timeout."""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,8 +37,6 @@ _DATASET = "spec_" + "a" * 64
 
 
 class _ExhaustedSource:
-    """Record each borrow timeout and refuse the borrow, as an exhausted pool does."""
-
     connect_timeout = 30.0
 
     def __init__(self) -> None:
@@ -64,8 +56,6 @@ def _store(source: _ExhaustedSource) -> LiveDatasetStore:
 
 
 def _bound(read: Callable[[LiveDatasetStore], Any]) -> Callable[[LiveDatasetStore], Any]:
-    """`read` inside a request deadline `_CUT` from now, as routes 4 and 7 bind it."""
-
     def run(store: LiveDatasetStore) -> Any:
         with request_deadline(time.monotonic() + _CUT):
             return read(store)
@@ -74,7 +64,6 @@ def _bound(read: Callable[[LiveDatasetStore], Any]) -> Callable[[LiveDatasetStor
 
 
 def _base_answer_describe(store: LiveDatasetStore) -> Any:
-    """Route 4's base answer, which hands `described_part` its request budget."""
     now = time.monotonic()
     budget = RequestBudget(start_ms=0, soft=now + _CUT, hard=now + _CUT, day=date(2026, 12, 18))
     return asyncio.run(
@@ -83,7 +72,6 @@ def _base_answer_describe(store: LiveDatasetStore) -> Any:
 
 
 def _withdrawn_datasets(store: LiveDatasetStore) -> Any:
-    """The read of the withdrawn datasets, which `WithdrawnDatasets` starts with its budget."""
     reader = WithdrawnDatasets(named=lambda held: frozenset())
     reader._store = store
     return reader._read(time.monotonic() + _CUT)
@@ -100,7 +88,6 @@ def _withdrawal() -> Edit:
 
 
 def _component_write(store: LiveDatasetStore) -> Any:
-    """A component write's Presentation transactions end their borrows by its route's deadline."""
     return write_component(
         presentation=store,
         datasets=store,
@@ -110,14 +97,11 @@ def _component_write(store: LiveDatasetStore) -> Any:
 
 
 def _chart_lineage(store: LiveDatasetStore) -> Any:
-    """A chart's lineage read for a derived version (`chart.chart_manifest`), which route 18's
-    drawing makes."""
     derived = cast(Any, version_stand_in(manifest=None, inputs=("cv_" + "d" * 26,)))
     return chart_manifest(derived, datasets=store)
 
 
 def _component_read(store: LiveDatasetStore) -> Any:
-    """Routes 17 and 18 run their reads under `run_read`'s timeout, bound as the deadline."""
     return asyncio.run(
         components.run_read(
             components._sample,
@@ -169,9 +153,6 @@ def test_a_v2_read_under_a_bound_deadline_borrows_no_longer_than_it_leaves(
 def test_a_committed_write_cut_at_its_settle_borrow_answers_as_written(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A write that commits and then finds the pool exhausted ends its Datasets settle borrow by
-    its deadline and answers with the committed revision, its intent left committed for
-    `recover_component_writes` to settle."""
     edit = _withdrawal()
     pending = write._Intent(
         intent_key="intent",

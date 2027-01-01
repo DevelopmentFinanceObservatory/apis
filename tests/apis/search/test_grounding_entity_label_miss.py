@@ -1,5 +1,3 @@
-"""Checks that missing labels preserve confirmed entity and where-slot dcids."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -53,7 +51,6 @@ def _shape_with_where_slot() -> ShapeDraft:
 
 
 def test_label_miss_keeps_entity_with_dcid_echo_label():
-    """A missing label falls back to the dcid while retaining both entities."""
     nodes = {
         "country/USA": {"label": "United States", "type": "Country"},
         "country/ZZZ": {"type": "Country"},  # confirmed node, no ->name arc
@@ -73,8 +70,7 @@ def test_label_miss_keeps_entity_with_dcid_echo_label():
 
 
 class _TypesBeforeLabelsGraph(FakeGraph):
-    """Holds the first label read until the types read arrives, so a label read that
-    starts before the types read is issued times out."""
+    """Holds the first label read until the types read arrives, so reading them in series times out."""
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -92,7 +88,6 @@ class _TypesBeforeLabelsGraph(FakeGraph):
 
 
 def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
-    """The types of the bound entities are requested while the label read is in flight."""
     pool = ThreadPoolExecutor(max_workers=1)
     monkeypatch.setattr(refs, "_LABEL_POOL", pool)
     graph = _TypesBeforeLabelsGraph(
@@ -114,7 +109,6 @@ def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyP
 
 
 def test_scope_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
-    """The types of a scope's members are requested while the label read is in flight."""
     pool = ThreadPoolExecutor(max_workers=1)
     monkeypatch.setattr(refs, "_LABEL_POOL", pool)
     graph = _TypesBeforeLabelsGraph(
@@ -143,8 +137,6 @@ def test_scope_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPa
 def test_a_scope_is_read_beside_grounding_only_where_that_adds_no_request(
     bound_unit, reading, named, early
 ):
-    """An answer that can still refuse, or that names one of its scope's members, leaves the
-    scope read to the Spec's build."""
     state = SimpleNamespace(bound_unit_outcome=bound_unit, reading=reading, elected_plan=None)
     mat_result = SimpleNamespace(
         scope_member_dcids=["country/GHA", "country/KEN"], coverage_form=None
@@ -190,8 +182,7 @@ def _raise_infra() -> None:
 
 
 def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():
-    """A served member with no name stays among the answer's members. Dropping it left a
-    definite answer whose one member had no name with no member (`assemble` refuses that)."""
+    """Dropping the unnamed member left a definite answer with no member, which `assemble` refuses."""
     nodes = {
         "Count_Person": {"label": "Total population", "type": "StatisticalVariable"},
         "dc/unnamed": {"type": "StatisticalVariable"},  # served, no ->name arc
@@ -250,9 +241,7 @@ def test_no_warning_when_all_labels_resolve():
 
 @pytest.mark.parametrize("dcid", ["country/JPN", "country/UKR"])
 def test_a_place_the_mixer_names_only_in_a_batch_grounds_with_its_name(dcid):
-    """The dev mixer answers a one-dcid `->name` read empty for some named places. Grounding one
-    of them when the client reads every dcid alone still labels it by its name and warns of no
-    unresolved label."""
+    """The dev mixer answers a one-dcid `->name` read empty for some named places."""
     graph = lone_name_client(
         {"country/JPN": "Japan", "country/UKR": "Ukraine"}, single_arc_batch_chunk_size=1
     )
@@ -273,7 +262,6 @@ def test_a_place_the_mixer_names_only_in_a_batch_grounds_with_its_name(dcid):
 
 
 def test_spec_id_distinguishes_two_different_missed_entities():
-    """The dcid fallback preserves distinct entity ids in the minted spec id."""
     graph = FakeGraph(nodes={})  # every dcid below is an unresolved label miss
 
     def _spec_id_for(dcid: str) -> str:
@@ -291,7 +279,6 @@ def test_spec_id_distinguishes_two_different_missed_entities():
 
 
 def test_where_slot_value_label_miss_keeps_dcid_echoed_binding():
-    """A missing label preserves the recipient binding with its dcid as label."""
     nodes = {
         "DevelopmentFinanceRecipient": {"label": "Recipient"},
         "country/ZZZ": {"type": "Country"},  # confirmed node, no ->name arc
@@ -326,7 +313,6 @@ def test_where_slot_value_label_miss_keeps_dcid_echoed_binding():
 
 
 def test_where_slot_set_label_miss_retains_both_values():
-    """A missing label preserves both entities and where-slot values."""
     nodes = {
         "DevelopmentFinanceRecipient": {"label": "Recipient"},
         "country/USA": {"label": "United States", "type": "Country"},
@@ -363,7 +349,6 @@ def test_where_slot_set_label_miss_retains_both_values():
 
 
 def test_where_value_not_in_roles_with_label_miss_stays_omitted():
-    """A label fallback requires a resolve-confirmed dcid in `roles`."""
     nodes = {
         "DevelopmentFinanceRecipient": {"label": "Recipient"},
         "country/ZZZ": {"type": "Country"},  # confirmed node, no ->name arc
@@ -396,7 +381,6 @@ _PROVISIONAL_SCHEME = "ProvisionalScheme"
 
 
 def _shape_with_constraint_slot() -> ShapeDraft:
-    """A shape whose elected SV explicitly constrains the provisional dcid."""
     constraint_key = SlotKeyDraft(axis="what", property_dcid=_CONSTRAINT_PROPERTY, label="Scheme")
     return dataclasses.replace(
         SHAPE_DRAFT,
@@ -411,7 +395,6 @@ def _shape_with_constraint_slot() -> ShapeDraft:
 
 
 def test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid():
-    """An exact elected-SV constraint arc confirms the unlabeled filter value."""
     shape = _shape_with_constraint_slot()
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
     binding = SlotBindingDraft(
@@ -448,9 +431,9 @@ def _scheme_arcs(scheme: str) -> dict:
 def test_constraint_value_absent_from_recalled_arcs_stays_when_a_served_member_asserts_it(
     monkeypatch, sv_dcids, kept
 ):
-    """#1059: a bound value no label names and no recalled arc carries stays bound under
-    its dcid when a member the answer serves asserts it, since materialise narrowed to
-    those members. A member materialise read but does not serve is no evidence."""
+    """#1059: materialise narrowed to the members asserting a bound value; a member read but not
+    served is no evidence.
+    """
     monkeypatch.setattr(grounding, "get_index", lambda: _FakeCodeIndex({}))
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
     binding = SlotBindingDraft(
@@ -487,9 +470,6 @@ class _FakeCodeRow:
 
 
 class _FakeCodeIndex:
-    """Minimal dfo_data_tools.indexes.code_index.model.query.CodeIndex stand-in: only code_by_dcid, the
-    one method _ground_answer's node_labels_batch-miss fallback reads."""
-
     def __init__(self, rows: dict[str, str]) -> None:
         self._rows = rows
 
@@ -499,11 +479,6 @@ class _FakeCodeIndex:
 
 
 def test_constraint_value_uses_index_label_when_graph_omits_it(monkeypatch):
-    """node_labels_batch omits _PROVISIONAL_SCHEME (absent from the graph
-    fixture's own nodes); the fixture code index carries it, so _ground_answer's
-    label fallback renders the index's own label instead of the dcid echo
-    test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid pins for
-    an index-less dcid."""
     monkeypatch.setattr(
         grounding, "get_index", lambda: _FakeCodeIndex({_PROVISIONAL_SCHEME: "Grant"})
     )
@@ -527,9 +502,6 @@ def test_constraint_value_uses_index_label_when_graph_omits_it(monkeypatch):
 
 
 def test_constraint_value_index_miss_still_echoes_dcid(monkeypatch):
-    """The index fallback is scoped to dcids the index actually carries: a
-    dcid it doesn't know still falls back to the dcid echo, unchanged from
-    test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid."""
     monkeypatch.setattr(grounding, "get_index", lambda: _FakeCodeIndex({}))
     shape = _shape_with_constraint_slot()
     graph = FakeGraph(nodes={_CONSTRAINT_PROPERTY: {"label": "Scheme"}})
@@ -550,7 +522,6 @@ def test_constraint_value_index_miss_still_echoes_dcid(monkeypatch):
 
 
 def test_constraint_set_keeps_labelled_and_evidenced_values_in_input_order():
-    """A set drops invented unlabeled dcids while preserving its valid input order."""
     graph = FakeGraph(
         nodes={
             _CONSTRAINT_PROPERTY: {"label": "Scheme"},

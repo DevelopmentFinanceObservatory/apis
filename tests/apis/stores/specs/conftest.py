@@ -1,6 +1,3 @@
-"""Provides a domain-level SQL double over shared in-memory registry state.
-Its lock serialises transactions for concurrent-insert tests."""
-
 from __future__ import annotations
 
 import json
@@ -11,19 +8,10 @@ from dataclasses import dataclass, field
 
 
 def shape_for(tag: str) -> dict:
-    """A schema-valid described-arm `shape` union (`kind: "statvar_schema"`)
-    carrying `tag` as its sole `population_type` member -- a convenience for
-    tests that need a distinguishing, hash-affecting shape without spelling
-    out all five schema members.
-    """
     return {"kind": "statvar_schema", "population_type": tag}
 
 
 def minimal_identity(**overrides: object) -> dict:
-    """A minimal valid spec1 identity-core document, overridable per test --
-    mirrors `tests/apis/search/models/terms/test_identity_vectors.py`'s own `_minimal_document`
-    shape.
-    """
     doc: dict = {
         "identity_version": "spec1",
         "shape": shape_for("test_shape"),
@@ -36,25 +24,14 @@ def minimal_identity(**overrides: object) -> dict:
 
 
 def identity_of_encoded_size(*, encoded_bytes: int) -> dict:
-    """A schema-valid `minimal_identity()` document whose compact JSON
-    encoding (`json.dumps(..., separators=(",", ":"), ensure_ascii=False)`,
-    the same encoding `dfo_apis.stores.specs.identity.recompute_identity` measures
-    against its byte cap) is exactly `encoded_bytes` long -- built by padding
-    one `entities` role with filler refs, so a caller can construct a
-    document sitting exactly at, or one byte past, that cap.
-
-    For `n` refs of equal length `filler_length` (all but a shorter or
-    longer last one to close the exact gap), a JSON array of ASCII strings
-    with no internal whitespace encodes to `sum(len(ref)) + 3n + 1` bytes
-    (2 bracket bytes, 2 quote bytes per ref, `n - 1` comma bytes).
+    """A `minimal_identity()` whose compact JSON is exactly `encoded_bytes` long, for the byte cap
+    of `recompute_identity`.
     """
     document = minimal_identity(entities={"provider": []})
     base_length = len(
         json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     )
-    # `entities: {"provider": []}` costs 2 bytes ("[]") in that base; the
-    # padded list below replaces it, so the list's own encoded length must
-    # close the remaining gap.
+    # The base document's empty list costs 2 bytes, which the padded list replaces.
     target_list_length = encoded_bytes - base_length + 2
     assert target_list_length >= 2, "encoded_bytes is smaller than the unpadded document"
 
@@ -82,11 +59,6 @@ def identity_of_encoded_size(*, encoded_bytes: int) -> dict:
 def wire_definition_for(
     *, spec_id: str, identity: Mapping[str, object], schema_version: int = 1
 ) -> dict:
-    """A minimal register-call wire definition envelope: `schema_version`
-    and `spec_id` alongside the identity-core document under `identity` --
-    matching the shape `tests/conftest.py::minimal_spec` already uses
-    elsewhere in this repo for a spec's `definition` member.
-    """
     return {"schema_version": schema_version, "spec_id": spec_id, "identity": dict(identity)}
 
 
@@ -95,20 +67,12 @@ class FakeRegistryState:
     spec_registry: dict[str, dict] = field(default_factory=dict)
     spec_definition: dict[tuple[str, int], dict] = field(default_factory=dict)
     identity_quarantine: list[dict] = field(default_factory=list)
-    # (posted_spec_id, served_spec_id) rows, oldest binding first.
     spec_alias: list[tuple[str, str]] = field(default_factory=list)
-    # `v2_dataset` ids, each with its identity version.
     v2_dataset: dict[str, str] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 class FakeTransaction:
-    """Recognises the closed set of literal SQL statements
-    `dfo_apis.stores.specs.registry.LiveSpecRegistry`/`dfo_apis.stores.specs.reader.LiveSpecReader`
-    issue, by table name and statement kind, and mutates `FakeRegistryState`
-    in place -- never a generic SQL executor.
-    """
-
     def __init__(self, state: FakeRegistryState) -> None:
         self._state = state
 
@@ -223,7 +187,6 @@ class FakeTransaction:
 
         if "INSERT INTO datasets.spec_alias" in sql:
             posted_spec_id, served_spec_id = params
-            # Both columns reference `spec_registry`.
             assert posted_spec_id in s.spec_registry and served_spec_id in s.spec_registry
             if (posted_spec_id, served_spec_id) not in s.spec_alias:
                 s.spec_alias.append((posted_spec_id, served_spec_id))
@@ -248,11 +211,6 @@ class FakeTransaction:
 
 
 class FakeDatasetStore:
-    """Structurally satisfies `dataset_store.DatasetStore`. Build two
-    instances over the SAME `FakeRegistryState` (via the `state=` constructor arg) to
-    simulate two pool-borrowed connections seeing the same durable rows.
-    """
-
     def __init__(self, state: FakeRegistryState | None = None) -> None:
         self.state = state if state is not None else FakeRegistryState()
 
@@ -260,6 +218,6 @@ class FakeDatasetStore:
     def transaction(
         self, *, deadline: float | None = None
     ) -> Generator[FakeTransaction, None, None]:
-        # Serialises each transaction's full body -- see module docstring.
+        # Serialises each transaction's whole body, for the concurrent-insert tests.
         with self.state.lock:
             yield FakeTransaction(self.state)

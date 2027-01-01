@@ -1,6 +1,5 @@
-"""An open-ended window means recorded data: `dfo_data_tools.materialise.vocabulary.window.election_window` ends an
-open range at the current year, and the datasets adapter applies it where it builds a
-request, so one window governs the request's facet elections and the rows it reads.
+"""An open-ended window ends at the current year, and one window governs both facet elections and
+the rows read.
 """
 
 from __future__ import annotations
@@ -40,9 +39,6 @@ def _range(start: int | None, end: int | None, *, end_unstated: bool = False) ->
 def test_an_open_end_stops_at_the_current_year_and_every_other_window_is_kept(
     requested: RequestedWindow, last_year: int | None, elects_under: RequestedWindow
 ) -> None:
-    """Under a 2026 clock an open end stops at 2026, unless the range starts later: then it
-    runs to the caller's last year, or stays open. Each window it ends is marked as
-    stating no end year. A closed range, `latest` and `all` are kept."""
     assert election_window(requested, clock_year=2026, last_year=last_year) == elects_under
 
 
@@ -88,12 +84,6 @@ def test_a_datasets_request_elects_and_reads_under_one_clamped_window(
     reads: RequestedWindow,
     elected: str,
 ) -> None:
-    """The projection holds as many observations as the recorded series and reaches further.
-    Under a 2026 clock the datasets adapter turns an identity's "since 2016" into 2016 to
-    2026, the one window its request elects and reads under, so the recorded series, the
-    only one with a point to 2026, is elected and no later year is read. A closed future
-    range and an open one starting in the future keep their years and elect the
-    projection."""
     monkeypatch.setattr(window_module, "current_year", lambda: 2026)
     request = MaterialisationRequest(
         stat_var=f"dcid:{_SV}",

@@ -1,6 +1,3 @@
-"""Which members of a new calculation the graph has no node for (`derive._not_in_graph`), over the
-graph client and a mixer that answers as the case says."""
-
 from __future__ import annotations
 
 import json
@@ -21,8 +18,7 @@ _FRONT_DOOR = "<html><head><title>403</title>403 Forbidden</head></html>"
 
 
 class _Mixer:
-    """Answers `/v2/node` with a node for each id but the `absent`, the `omitted`, which it leaves
-    out, and the `hidden`, empty in a read of several. `asked` has the ids of each request."""
+    """Leaves out the `omitted` ids, and gives the `hidden` ones empty in a read of several."""
 
     def __init__(self, *, absent=(), omitted=(), hidden=(), fault=None):
         self.absent, self.omitted, self.hidden, self.fault = absent, omitted, hidden, fault

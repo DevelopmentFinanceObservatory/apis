@@ -1,9 +1,5 @@
-"""`world_bank_definition` over every WDI and IDS StatVar description on the dev graph.
-
-`fixtures/world_bank_descriptions.json.gz` holds the `description` values of the 2,898
-World Development Indicators StatVars (`worldBank/`) and the 1,073 International Debt
-Statistics StatVars, as `scripts/record_world_bank_descriptions.py` records them. A graph read
-takes a StatVar's first value (`dfo_apis.graph.nodes.card_definition._first`), so these cases do too.
+"""The fixture has every WDI and IDS StatVar `description` on the dev graph. A graph read takes the
+first value (`card_definition._first`), so these cases do too.
 """
 
 from __future__ import annotations
@@ -31,9 +27,7 @@ def _first(group: str) -> dict[str, str]:
 
 
 def test_every_wdi_definition_leaves_out_its_one_series_code() -> None:
-    """Every WDI description ends in one series code note, 497 of them with a source note
-    holding parentheses of its own. Cut, 2,788 leave a definition and 110 leave nothing, since
-    their description is the note alone."""
+    """497 source notes hold parentheses of their own, and 110 descriptions are the note alone."""
     descriptions = _first("wdi")
     defined = {dcid: world_bank_definition(dcid, text) for dcid, text in descriptions.items()}
 
@@ -81,8 +75,7 @@ def test_a_wdi_definition_is_its_description_before_the_series_code(
 
 
 def test_no_ids_statvar_takes_a_definition_from_its_description() -> None:
-    """IDS descriptions are series titles. Their StatVars sit outside the `worldBank/`
-    namespace, and none carries the series code note either."""
+    """IDS descriptions are series titles."""
     descriptions = _first("ids")
 
     assert len(descriptions) == 1_073

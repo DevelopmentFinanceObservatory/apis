@@ -1,5 +1,3 @@
-"""Runs a read that the service gives a thread of its own on the thread that starts it."""
-
 from __future__ import annotations
 
 import asyncio
@@ -10,8 +8,7 @@ from typing import Any
 
 
 class InlineReads:
-    """Runs each related read on the thread that starts it, under a copy of its context, and
-    returns it settled."""
+    """Runs each related read on the starting thread, under a copy of its context."""
 
     def start(self, read: Callable[[], Any], *, deadline: float) -> asyncio.Future[Any]:
         return settled(asyncio.get_running_loop().create_future(), read)

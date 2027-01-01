@@ -1,6 +1,6 @@
-"""Taking a v2 version down (`builds.takedown`), proving its objects tombstones, and what
-publication does with a withdrawn `cv_` (`builds.publication`), against a migrated Postgres
-clone with both buckets in directories."""
+"""Taking a v2 version down, and what publication does with a withdrawn `cv_`, against a migrated
+Postgres clone with both buckets in directories.
+"""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ _BASE = "cv_" + "a" * 32
 _DERIVED = "cv_" + "b" * 32
 _TWICE_DERIVED = "cv_" + "c" * 32
 _REPLACEMENT = "cv_" + "d" * 32
-# How long a test lets a blocked transaction sit before it releases the one holding the lock.
+# How long a test lets a blocked transaction sit before it releases the one with the lock.
 _BLOCKED = 0.5
 
 
@@ -105,8 +105,6 @@ def buckets(tmp_path: Path) -> dict[Tier, DirectoryObjects]:
 
 
 def _publish(store, jobs, buckets, dataset: str, version_id: str, **fields) -> Published:
-    """Publish `version_id` with one CSV in both buckets, plus a losing attempt's object in the
-    working bucket."""
     name = f"{version_id}/job.1/data.csv"
     for bucket in buckets.values():
         with bucket.create(name, grant=grant_for(bucket, name), content_type="text/csv") as sink:
@@ -134,7 +132,6 @@ def _publish(store, jobs, buckets, dataset: str, version_id: str, **fields) -> P
 
 
 def _live(buckets: Mapping[Tier, DirectoryObjects]) -> dict[Tier, list[str]]:
-    """The names in each bucket that are not tombstones."""
     return {tier: bucket.live_names() for tier, bucket in buckets.items()}
 
 
@@ -149,7 +146,6 @@ def _withdrawals() -> list[tuple]:
 
 
 def _copy_version(version_id: str, *, of: str = _BASE, inputs: str = "{}") -> None:
-    """Insert `version_id` as a copy of the version `of`, with no files and `inputs`."""
     _sql(
         "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
         "release_read_at, facts, files, inputs) SELECT %s, dataset_id, built_at, "
@@ -162,7 +158,6 @@ def _copy_version(version_id: str, *, of: str = _BASE, inputs: str = "{}") -> No
 
 
 def _take_down(store, buckets, version_id: str = _BASE, **options):
-    """`take_down`, and the end of a search that found no other version."""
     outcome = take_down(
         store,
         buckets,
@@ -183,7 +178,6 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
     derived_dataset = register_definition(deps, window={"kind": "latest"})
     _publish(store, jobs, buckets, base_dataset, _BASE)
     _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
-    # A version derived from the derived one, which is not its dataset's latest.
     _copy_version(_TWICE_DERIVED, of=_DERIVED, inputs='{"y": "' + _DERIVED + '"}')
     _copy_version(_REPLACEMENT)
     unrelated = "cv_" + "e" * 32
@@ -194,7 +188,6 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
     ) as sink:
         sink.write(b"z")
     with store.transaction() as tx:
-        # A keep whose copy has not finished: the takedown ends its hold.
         v2.insert_hold(tx, version_id=_DERIVED, holder_kind="component", holder_id="cmp_a")
 
     outcome = _take_down(store, buckets, replaced_by=_REPLACEMENT)
@@ -241,18 +234,16 @@ def test_a_second_takedown_changes_nothing(store, jobs, buckets):
 @pytest.fixture(autouse=True)
 def imports_to_no_other_id(monkeypatch) -> None:
     """The definition these tests register over a fake graph names a role no version 2 definition
-    has, so a run would report it as not covered. `test_unmapped_takedown_live` tests the ids a
-    definition imports to, and that report."""
+    has, so a run would report it as not covered.
+    """
     monkeypatch.setattr(dataset_ids, "_computed", lambda *_: frozenset())
 
 
-# The commit of the image that runs a takedown and serves.
 _COMMIT = "a" * 40
 
 
 def leave_rows_uncompared(monkeypatch) -> None:
-    """The rows of a command count as rows of its version, and the search finds no version with one and
-    leaves none unread, for a test whose files hold no frame."""
+    """For a test whose files have no frame."""
     monkeypatch.setattr(takedown_command, "rows_checked", lambda *_, **__: {})
     monkeypatch.setattr(
         takedown_command, "find_matches", lambda *_, **__: Matches(found={}, unread={}, compared=0)
@@ -260,7 +251,7 @@ def leave_rows_uncompared(monkeypatch) -> None:
 
 
 def stored_file(buckets: Mapping[Tier, object]) -> Callable[..., bytes]:
-    """`LiveArtifactStore.get` over directories, which keep a v1 file under its digest."""
+    """Directories keep a v1 file under its digest."""
 
     def get(*, artifact_digest: str, tier: Tier) -> bytes:
         path = cast(DirectoryObjects, buckets[tier]).root / artifact_digest
@@ -272,13 +263,10 @@ def stored_file(buckets: Mapping[Tier, object]) -> Callable[..., bytes]:
 
 
 ROWS = (WithheldRows(version_id="", stat_var="Aid"),)
-"""The rows of a command whose test is about something else."""
 
 
 @pytest.fixture
 def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, object]]]]:
-    """`takedown_command` over `store` and the buckets each call names, returning its exit
-    status and the lines it emitted."""
     leave_rows_uncompared(monkeypatch)
     lines: list[dict[str, object]] = []
     current: dict[Tier, object] = {}
@@ -292,8 +280,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(takedown_command, "LiveArtifactInventory", lambda store: None)
     monkeypatch.setattr(takedown_command, "shared_pool", lambda: None)
     monkeypatch.setattr(takedown_command, "close_shared_pool", lambda: None)
-    # These takedowns have no Presentation store, so nothing is drawn on their versions and no
-    # share shows them.
+    # These takedowns have no Presentation store, so no share shows their versions.
     monkeypatch.setattr(takedown_command, "presentation_shared_pool", lambda: None)
     monkeypatch.setattr(takedown_command, "close_presentation_pool", lambda: None)
     monkeypatch.setattr(
@@ -325,8 +312,9 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         unread: str | OnUnread | None = None,
         **options: object,
     ) -> tuple[int, list[dict[str, object]]]:
-        """`matches`, a count, and `unread`, an action, stand for the approval of the list that a dry
-        run names now, when it has that many matches."""
+        """`matches`, a count, and `unread`, an action, stand for the approval of the list that a
+        dry run names now.
+        """
         if isinstance(matches, int) or isinstance(unread, str):
             _, planned = run(buckets, version, replaced_by, dry_run=True, rows=rows, **options)
             codes = next((each["approvals"] for each in planned if "approvals" in each), {})
@@ -416,8 +404,6 @@ def test_a_takedown_the_checks_refuse_writes_nothing_and_exits_1(
 
 
 class _ForbiddenOn:
-    """A bucket whose tombstone of `name` is forbidden; every other call reaches `bucket`."""
-
     def __init__(self, bucket: DirectoryObjects, name: str) -> None:
         self._bucket = bucket
         self._name = name
@@ -614,9 +600,6 @@ def test_a_refused_latest_build_of_a_withdrawn_cv_counts_as_the_check(store, job
 
 
 def test_a_refused_latest_build_of_an_inherited_withdrawal_leaves_the_head(store, jobs, buckets):
-    """A version that inherits its input's withdrawal says nothing about the sources a build
-    of it read, so a refused `latest` build of it leaves an available head, its check and its
-    stale mark as they were."""
     deps = build_deps(store)
     base_dataset = register_definition(deps)
     derived_dataset = register_definition(deps, window={"kind": "latest"})
@@ -688,7 +671,7 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     mark = v2.mark_stale_where_latest
 
     def paused(tx, version_id, **also):
-        # Inside the takedown's transaction, holding the version row and its withdrawal row.
+        # Inside the takedown's transaction, with the version row and its withdrawal row locked.
         locked.set()
         assert release.wait(10)
         return mark(tx, version_id, **also)
@@ -792,7 +775,6 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
 
 
 def _copies(buckets: Mapping[Tier, DirectoryObjects]) -> DirectoryCopies:
-    """Copies from the working bucket into the pinned bucket's directory."""
     return DirectoryCopies(buckets[Tier.working], buckets[Tier.pinned].root)
 
 
@@ -801,7 +783,7 @@ def test_a_takedown_deletes_the_copies_of_a_kept_version_and_those_a_repair_repl
 ):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
-    # The version's own file is in the working bucket alone until the keep copies it.
+    # The version's file is in the working bucket alone until the keep copies it.
     buckets[Tier.pinned].delete(f"{_BASE}/job.1/data.csv")
     keeping.keep(
         store, _copies(buckets), version_id=_BASE, holder=keeping.Holder("component", "cmp_a")
@@ -836,8 +818,6 @@ def test_a_takedown_deletes_the_copies_of_a_kept_version_and_those_a_repair_repl
 
 @pytest.fixture
 def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str, object]]]]:
-    """`run_recover` over `store`, `jobs` and the buckets each call names, returning its
-    failure count and the lines it emitted."""
     lines: list[dict[str, object]] = []
 
     class _Artifacts:
@@ -853,7 +833,7 @@ def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str,
     def run(buckets: Mapping[Tier, DirectoryObjects]) -> tuple[int, list[dict[str, object]]]:
         lines.clear()
         monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
-        # These tests hold only the Dataset store, whatever the caller's environment names.
+        # These tests have only the Dataset store, whatever the caller's environment names.
         monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
         monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
         monkeypatch.setattr(
@@ -880,7 +860,6 @@ def _purges() -> list[tuple]:
 def _register(
     store, version_id: str, tier: write_grants.WriteTier, name: str, *, inputs: tuple[str, ...] = ()
 ) -> WriteGrant:
-    """Register `name` as a writer does, and return its grant."""
     with store.transaction() as tx:
         grant = write_grants.register(tx, version_id, tier, [name], inputs=inputs)
     assert isinstance(grant, WriteGrant)
@@ -919,8 +898,7 @@ def test_a_copy_in_flight_at_the_takedown_fails_and_the_keep_ends_withdrawn(
     copy = copies.copy
 
     def taken_down_mid_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        # The keep registered the name; the takedown commits and tombstones it before the
-        # copy's object lands in the pinned bucket.
+        # The keep registered the name; the takedown tombstones it before the copy's object lands.
         outcome = _take_down(store, buckets)
         assert outcome.withdrawn == [_BASE]
         return copy(object_name, grant=grant, size=size, sha256=sha256)
@@ -981,8 +959,8 @@ def test_registered_names_are_tombstoned_unwritten_and_under_a_derived_attempt(
     _publish(store, jobs, buckets, dataset, _BASE)
     unwritten = f"{_BASE}/job.2/data.xlsx"
     _register(store, _BASE, "working", unwritten)
-    # A derived attempt with no version row: one registered pinned copy that landed, and an
-    # object no registration names, which the listing of its prefix finds.
+    # A derived attempt with no version row: one registered pinned copy that landed, and an object
+    # no registration names, which the listing of its prefix finds.
     attempt = "cv_" + "9" * 32
     copied = f"{attempt}/job.1/data.csv"
     grant = _register(store, attempt, "pinned", copied, inputs=(_BASE,))
@@ -1019,7 +997,6 @@ def test_a_registered_name_with_no_tombstone_leaves_the_version_unpurged(
 
     outcome = _take_down(store, failing)
 
-    # Every listed object is a tombstone; the registered name has none.
     assert _live(buckets) == _EMPTY
     assert outcome.failed == [f"working:{unwritten}"]
     assert outcome.withdrawing == [_BASE]
@@ -1070,9 +1047,7 @@ def test_a_purge_needs_every_bucket(store, jobs, buckets):
 def test_a_takedown_killed_inside_its_transaction_writes_nothing_and_a_rerun_withdraws_the_tree(
     store, jobs, buckets, recover, monkeypatch
 ):
-    """Takedown withdraws the named version and every version derived from it in one
-    transaction, so a process killed inside it leaves no withdrawal, and a rerun withdraws
-    the whole tree at once."""
+    """Takedown withdraws the version and everything derived from it in one transaction."""
     deps = build_deps(store)
     base_dataset = register_definition(deps)
     derived_dataset = register_definition(deps, window={"kind": "latest"})
@@ -1096,8 +1071,8 @@ def test_a_takedown_killed_inside_its_transaction_writes_nothing_and_a_rerun_wit
     rerun = _take_down(store, buckets)
 
     assert (rerun.withdrawn, rerun.already) == ([_BASE, _DERIVED, _TWICE_DERIVED], [])
-    # From the commit of the named version's withdrawal, every version derived from it reads
-    # as withdrawn, and a build over one of them is refused.
+    # From the commit of the named version's withdrawal, every derived version reads as withdrawn
+    # and a build over one is refused.
     with store.transaction() as tx:
         problems = [
             version_problem(
@@ -1135,8 +1110,8 @@ def test_a_takedown_waiting_past_its_time_limit_writes_nothing_and_a_rerun_withd
     store, jobs, buckets, command
 ):
     """The takedown's transaction is bounded as a whole, a row lock after the retention lock
-    included: a version row another transaction holds fails the run within the limit, with
-    nothing written and the lock named, and a rerun after the holder ends goes on."""
+    included.
+    """
     deps = build_deps(store)
     base_dataset = register_definition(deps)
     derived_dataset = register_definition(deps, window={"kind": "latest"})
@@ -1169,10 +1144,9 @@ def test_a_takedown_waiting_past_its_time_limit_writes_nothing_and_a_rerun_withd
 
 
 def test_a_takedown_locks_the_closure_s_dataset_rows_in_id_order(store, jobs, buckets):
-    """Route 5 and the daily delete take dataset rows in `dataset_id` order, and so does the
-    takedown's stale mark: a transaction holding the lower dataset row that then takes the
-    higher one commits while the takedown waits, where the order of the closure's versions
-    would deadlock the two."""
+    """Route 5 and the daily delete take dataset rows in `dataset_id` order, and so must the
+    takedown's stale mark: the order of the closure's versions would deadlock.
+    """
     deps = build_deps(store)
     low, high = sorted(
         [register_definition(deps), register_definition(deps, window={"kind": "latest"})]
@@ -1217,8 +1191,8 @@ def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_
     deps = build_deps(store)
     base_dataset = register_definition(deps)
     derived_dataset = register_definition(deps, window={"kind": "latest"})
-    # The input sorts above the version derived from it, so a publication reading both locks
-    # the derived row first.
+    # The input sorts above the version derived from it, so a publication reading both locks the
+    # derived row first.
     base, derived, reader = "cv_" + "e" * 32, _DERIVED, _TWICE_DERIVED
     _publish(store, jobs, buckets, base_dataset, base)
     _copy_version(derived, of=base, inputs='{"x": "' + base + '"}')
@@ -1228,7 +1202,7 @@ def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_
         mark = v2.mark_stale_where_latest
 
         def paused_takedown(tx, version_id, **also):
-            # Inside the named version's transaction, holding its row lock.
+            # Inside the named version's transaction, with its row lock taken.
             locked.set()
             assert release.wait(10)
             return mark(tx, version_id, **also)
@@ -1238,7 +1212,7 @@ def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_
         insert = publication.insert_file_jobs
 
         def paused_publication(tx, **kwargs):
-            # Inside the publication transaction, holding both input rows `FOR SHARE`.
+            # Inside the publication transaction, with both input rows locked `FOR SHARE`.
             locked.set()
             assert release.wait(10)
             return insert(tx, **kwargs)

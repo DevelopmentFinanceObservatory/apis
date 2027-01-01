@@ -1,5 +1,3 @@
-"""The eligible corpus as one Pydantic Evals dataset."""
-
 from __future__ import annotations
 
 import json
@@ -31,7 +29,6 @@ ALL_CHECKS = frozenset(CHECK_NAMES)
 
 
 def make_case(**fields) -> Case:
-    """A minimal valid case; ``fields`` override it."""
     raw = {
         "id": "case-1",
         "query": "population of Kenya",
@@ -125,8 +122,9 @@ def test_the_digest_ignores_order_and_moves_with_cases_and_expectations():
 
 
 def test_every_case_s_inputs_survive_a_json_round_trip_with_their_digest():
-    """A Langfuse item stores the inputs as JSON, and a push checks the stored input's
-    digest against the run record's, so every case's inputs must round-trip exactly."""
+    """A push checks the stored input's digest against the run record's, so inputs must round-trip
+    JSON exactly.
+    """
     cases = [case for cases in load_case_files().values() for case in cases]
     assert {case.door for case in cases} == {"raw_text", "parsed", "dataset_resubmit"}
 
@@ -160,8 +158,7 @@ def test_the_digest_refuses_a_case_without_corpus_metadata():
 
 
 def test_the_digest_moves_with_a_case_s_known_failures():
-    """``answer`` leaves known-failure checks out, so adding one changes the score a run
-    gives an identical answer, and the digest must show the rule changed."""
+    """`answer` leaves known failures out, so adding one changes the score of an identical answer."""
     plain = make_case(id="a")
     known = make_case(id="a", known_failure={"issue": 1, "checks": ["entities"]})
     other = make_case(id="a", known_failure={"issue": 1, "checks": ["measure"]})
@@ -174,7 +171,6 @@ def test_the_digest_moves_with_a_case_s_known_failures():
 
 
 def test_the_digest_moves_when_a_case_changes_file():
-    """A run's results are grouped by case file, so moving a case moves both files' rates."""
     a, b, c = make_case(id="a"), make_case(id="b"), make_case(id="c")
 
     before = corpus_digest(

@@ -1,8 +1,4 @@
-"""`import dfo_client_contract` loads nothing beyond the standard library.
-
-Checked against `sys.modules` in a fresh interpreter, so a transitive import
-counts, and modules the test process has already imported do not.
-"""
+"""Checked in a fresh interpreter, so modules the test process already imported do not count."""
 
 from __future__ import annotations
 

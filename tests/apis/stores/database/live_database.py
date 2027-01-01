@@ -1,17 +1,8 @@
-"""The Postgres database each live dataset_store test runs against.
+"""The Postgres database of each live test: a clone of `DFO_DATASET_STORE_LIVE_DSN`, so no test sees
+another's rows and xdist gives the result a serial run does.
 
-`DFO_DATASET_STORE_LIVE_DSN` names a database with every migration applied. Each test gets a
-copy of it, cloned as a template when the test starts and dropped when it ends. A test sees no
-row, sequence or migration bookkeeping row another test left, whatever order pytest-xdist runs
-them in and whichever worker runs them, so `-n 4` gives the result a serial run does. The
-DSN's role needs CREATEDB and a login on the `postgres` database, and nothing may be connected
-to the template while a test clones it.
-
-Roles belong to the cluster, not a database, so a test that creates one takes `cluster_lock`.
-
-CI runs the live tests on every run: ci.yml calls migrations.yml, which sets this DSN and
-`DFO_PRESENTATION_STORE_LIVE_DSN`. `tests/ci/test_live_tests_run_in_ci.py` fails when a live
-test file is in none of its steps.
+The DSN's role needs CREATEDB and a login on `postgres`, and nothing may be connected to the
+template during a clone. Roles are cluster-wide, so a test creating one takes `cluster_lock`.
 """
 
 from __future__ import annotations
@@ -33,8 +24,7 @@ from dfo_apis.stores.database.connection import connect
 
 SERVER_DSN = os.environ.get("DFO_DATASET_STORE_LIVE_DSN")
 
-# Advisory locks belong to one database, so this one is taken in the maintenance database,
-# which every worker reaches.
+# Advisory locks belong to one database, so this one is taken in the maintenance database.
 _CLUSTER_LOCK_KEY = 7_104_220_618
 _MAINTENANCE_DATABASE = "postgres"
 
@@ -48,7 +38,6 @@ def _template_database() -> str:
 
 
 def database_name() -> str:
-    """The name of the database the running test uses, which `live_database` has made."""
     assert _active is not None, "a live test needs the `live_database` fixture"
     return _active
 
@@ -56,8 +45,6 @@ def database_name() -> str:
 def connect_to(
     database: str, *, timeout: float = CONNECT_TIMEOUT_SECONDS
 ) -> Callable[[], pg8000.legacy.Connection]:
-    """A connect callable for `database` on the server `SERVER_DSN` names, whose dial and
-    socket reads give up after `timeout` seconds."""
     assert SERVER_DSN
     parts = urlsplit(SERVER_DSN)
     return lambda: cast(
@@ -76,15 +63,10 @@ def connect_to(
 
 
 def connect_live() -> pg8000.legacy.Connection:
-    """A connection to the database this process's live tests use."""
     return connect_to(database_name())()
 
 
 def connect_live_as(role: str) -> Callable[[], pg8000.legacy.Connection]:
-    """A connect callable for the database this process's live tests use, whose connection
-    acts as `role` (`SET ROLE`) for its whole session: every statement after it runs with
-    `role`'s privileges alone. The DSN's role must be a member of `role` or a superuser."""
-
     def connect() -> pg8000.legacy.Connection:
         connection = connect_live()
         connection.autocommit = True
@@ -96,7 +78,6 @@ def connect_live_as(role: str) -> Callable[[], pg8000.legacy.Connection]:
 
 
 def live_params() -> dict[str, str]:
-    """The `DATASET_STORE_*` settings that reach `connect_live`'s database as the DSN's role."""
     assert SERVER_DSN
     parts = urlsplit(SERVER_DSN)
     return {
@@ -110,9 +91,7 @@ def live_params() -> dict[str, str]:
 
 @contextmanager
 def cluster_lock() -> Iterator[pg8000.legacy.Connection]:
-    """A connection to the maintenance database, in autocommit, holding the cluster-wide
-    lock until the block exits. Take it around anything that changes a role or clones a
-    database, which Postgres runs one at a time per object and fails on a race."""
+    """Take around anything that changes a role or clones a database, which fails on a race."""
     admin = connect_to(_MAINTENANCE_DATABASE)()
     admin.autocommit = True
     try:
@@ -127,7 +106,6 @@ def cluster_lock() -> Iterator[pg8000.legacy.Connection]:
 
 @pytest.fixture
 def live_database() -> Iterator[str]:
-    """A copy of the DSN's database for one test, dropped when the test ends."""
     global _active
     name = f"{_template_database()}_t{uuid4().hex[:12]}"
     with cluster_lock() as admin:
@@ -142,8 +120,6 @@ def live_database() -> Iterator[str]:
 
 
 def wait_for_a_lock(waiter: threading.Thread) -> None:
-    """Returns once `waiter` has ended or a session of the test's database waits on a lock,
-    and fails the test when neither happens within ten seconds."""
     connection = connect_live()
     # A transaction reads one snapshot of `pg_stat_activity`, so each read takes its own.
     connection.autocommit = True

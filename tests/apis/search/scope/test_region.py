@@ -1,7 +1,3 @@
-"""The region axis rule over the packaged code index: a summed recipient region offers its
-residual buckets beside its members, a ranking offers them unavailable, and a switch round
-trips to the base spec_id."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -149,10 +145,7 @@ def test_residuals_are_kept_out_of_member_lists_by_party_kind():
 def test_a_residual_is_read_on_the_axis_of_the_role_that_binds_it(
     published, dataset_kinds, axis, residual
 ):
-    """A party is a residual on an axis where every dataset that publishes it there lists it
-    as one: a recipient-side residual such as "Africa, unallocated by country" on a recipient
-    role, and a donor-side one such as IDS's unidentified creditors on a creditor role. A
-    role on no flow axis holds none."""
+    """A party is a residual on an axis where every dataset that publishes it there lists it as one."""
     party = PartyRow(
         dcid="Unallocated", kind="residual", published=published, dataset_kinds=dataset_kinds
     )
@@ -164,8 +157,6 @@ def test_a_residual_is_read_on_the_axis_of_the_role_that_binds_it(
 
 @pytest.mark.parametrize("group", [_AFRICA, None], ids=["by-group", "by-residuals-held"])
 def test_a_summed_region_holds_its_residuals_by_default(group):
-    """A recipient role holding Africa's members and residuals takes the residual option by
-    default, found by the role's group or, with none posted, by the residuals it holds."""
     scope = _scope(_SUMMED, group=group)
 
     choice = _region(scope)
@@ -183,8 +174,6 @@ def test_a_summed_region_holds_its_residuals_by_default(group):
 
 
 def test_a_switch_to_the_members_round_trips_to_the_base_spec_id():
-    """Switching a summed region to its members drops the residuals; switching back from
-    the same base returns the base's own spec_id."""
     base_id = identity_spec_id(_SUMMED)
 
     members = _scope(_SUMMED, [switch(_MEMBERS)])
@@ -197,9 +186,6 @@ def test_a_switch_to_the_members_round_trips_to_the_base_spec_id():
 
 
 def test_a_stored_definition_names_its_region_by_its_members():
-    """With no group and no residual held, exactly a region's members name it for a stored
-    definition, and nowhere else. A list short of one member or holding one more names
-    none."""
     africa = _members("africa")
     lists = [africa, africa[1:], [*africa, "country/IND"]]
 
@@ -228,7 +214,6 @@ def test_a_stored_definition_names_its_region_by_its_members():
         ("EuropeanUnion", 0, EntityGroup(ref="EuropeanUnion", label="European Union")),
         ("groups/BRICS", 0, EntityGroup(group_id="groups/BRICS", label="BRICS")),
         ("GroupOfSeven", 1, None),
-        # A few places are named one by one.
         ("groups/OECD.DAC.Region.NorthernAmerica", 0, None),
     ],
 )
@@ -254,9 +239,6 @@ def test_two_regions_with_the_same_members_name_neither(monkeypatch: pytest.Monk
 
 
 def test_every_region_named_by_its_members_switches_there_and_back_twice():
-    """Each summing region the source publishes residuals for offers both options on its
-    members alone. Switching to the option not active, four times, alternates between the
-    same two datasets."""
     stored = {"group": None, "regions_by_members": True}
 
     def switched(base: BaseIdentity) -> BaseIdentity:
@@ -282,8 +264,6 @@ def test_every_region_named_by_its_members_switches_there_and_back_twice():
 
 
 def test_a_ranking_offers_the_residuals_unavailable():
-    """A ranking over the recipients reads Africa's members alone. The residual option is
-    unavailable, `residuals_need_summed_region`, and a switch to it refuses."""
     scope = _scope(_LISTED, operations=(_RANK,))
     refused = build_part_scope(
         base=_LISTED, entries=[switch(_ALL)], records={}, facts=_facts(operations=(_RANK,))
@@ -300,8 +280,6 @@ def test_a_ranking_offers_the_residuals_unavailable():
 
 
 def test_members_asked_for_by_name_keep_them_and_can_switch_to_the_sum():
-    """ "African countries" summed: the explicit members-only entry holds the members; a
-    switch to the residuals from the same base adds those the served dataset publishes."""
     words = explicit(_MEMBERS)
 
     kept = _scope(_LISTED, [words])
@@ -318,15 +296,12 @@ def test_members_asked_for_by_name_keep_them_and_can_switch_to_the_sum():
     ids=["the-total-itself", "one-country", "residuals-alone"],
 )
 def test_no_region_axis_where_the_role_reads_no_summed_members(destination):
-    """A role binding the region's total, a lone country, or only residuals settles no
-    region axis."""
     scope = _scope(_identity(destination), group=None)
 
     assert "region" not in [c.axis for c in scope.choices]
 
 
 def test_a_resolver_group_finds_its_total_by_registry_id():
-    """Asia (DAC), a registry group with no graph node, finds its total by group id."""
     asia = EntityGroup(label="Asia (DAC)", group_id="groups/OECD.DAC.Region.Asia")
     base = _identity(_members("groups/OECD.DAC.Region.Asia"))
 
@@ -338,15 +313,11 @@ def test_a_resolver_group_finds_its_total_by_registry_id():
 
 
 def test_a_regions_members_are_those_of_the_policy_in_force(monkeypatch: pytest.MonkeyPatch):
-    """Members read while another policy is in force do not stay once it is undone."""
     with monkeypatch.context() as patch:
         declare_regions(patch, {"SubSaharanAfrica": ["country/GHA"]})
         assert policy_members("SubSaharanAfrica") == {"country/GHA"}
 
     assert policy_members("SubSaharanAfrica") == set(_members("SubSaharanAfrica"))
-
-
-# A graph region the OECD counts with other members reads both ways.
 
 
 def _members(ref: str) -> list[str]:
@@ -355,8 +326,6 @@ def _members(ref: str) -> list[str]:
 
 
 def _oecd_case(row: RegionReading) -> tuple[BaseIdentity, BaseIdentity, EntityGroup]:
-    """The part summed as the OECD counts `row`'s region on the CRS, its group as the answer
-    names it, and the part holding the graph region's members."""
     total = get_index().parties[row.total]
     assert total.totals is not None
     residuals = published_residuals(total, datasets=(_CRS,), index=get_index())
@@ -367,10 +336,6 @@ def _oecd_case(row: RegionReading) -> tuple[BaseIdentity, BaseIdentity, EntityGr
 
 @pytest.mark.parametrize("row", REGION_READINGS, ids=[row.region for row in REGION_READINGS])
 def test_a_region_the_oecd_counts_otherwise_offers_both_readings_and_round_trips(row):
-    """Summed on the CRS, a graph region the OECD counts with other members holds the OECD's
-    region by default, labelled with the OECD's member count. The other option is the graph
-    region's member countries; a switch to it binds them and a switch back returns the base
-    spec_id. A region whose members the two count alike differs by its residuals alone."""
     summed, listed, group = _oecd_case(row)
     total = get_index().parties[row.total]
     assert total.totals is not None
@@ -399,8 +364,6 @@ def test_a_region_the_oecd_counts_otherwise_offers_both_readings_and_round_trips
 
 
 def test_a_region_beside_another_country_keeps_its_axis():
-    """Africa and India summed hold all of Africa's places, so the reader can leave the regional
-    amounts out."""
     base = _identity([*_AFRICA_MEMBERS, *_AFRICA_RESIDUALS, "country/IND"])
 
     members = _scope(base, [switch(_MEMBERS)])
@@ -413,8 +376,6 @@ def test_a_region_beside_another_country_keeps_its_axis():
 
 @pytest.mark.parametrize("entries", [[], [switch(_ALL)]], ids=["read", "switched"])
 def test_a_list_short_of_a_place_in_the_region_has_no_region_axis(entries):
-    """A definition stored with the Middle East's UN members alone leaves out Palestine, so
-    neither option describes it: it reads no region, and a switch to one is refused."""
     group = "groups/OECD.DAC.Region.MiddleEast"
     held = [dcid for dcid in _members(group) if dcid != "country/PSE"]
     assert len(held) == len(_members(group)) - 1
@@ -434,8 +395,9 @@ def test_a_list_short_of_a_place_in_the_region_has_no_region_axis(entries):
 
 
 def test_sub_saharan_africa_as_the_oecd_counts_it_adds_sudan_and_the_residuals():
-    """The OECD's sub-Saharan Africa holds Sudan, which the graph region does not. The graph
-    region holds territories the DAC lists no aid for, such as Réunion."""
+    """The OECD's sub-Saharan Africa includes Sudan, which the graph region does not. The graph
+    region includes territories the DAC lists no aid for, such as Réunion.
+    """
     row = next(r for r in REGION_READINGS if r.region == "SubSaharanAfrica")
     summed, _listed, group = _oecd_case(row)
 
@@ -451,8 +413,6 @@ def test_sub_saharan_africa_as_the_oecd_counts_it_adds_sudan_and_the_residuals()
 
 @pytest.mark.parametrize("row", REGION_READINGS, ids=[row.region for row in REGION_READINGS])
 def test_a_ranking_over_a_region_the_oecd_counts_otherwise_reads_the_graphs_members(row):
-    """Ranked, the part holds the graph region's members, named by the graph node, and the
-    OECD's region is unavailable."""
     _summed, listed, _group = _oecd_case(row)
     node = EntityGroup(ref=row.region, label=row.name)
 
@@ -463,7 +423,6 @@ def test_a_ranking_over_a_region_the_oecd_counts_otherwise_reads_the_graphs_memb
 
 
 def test_a_region_the_oecd_counts_otherwise_has_no_axis_off_dac_data():
-    """A dataset counting no DAC region leaves the graph region as it is: no region axis."""
     row = next(r for r in REGION_READINGS if r.region == "SubSaharanAfrica")
     _summed, listed, _group = _oecd_case(row)
     facts = ScopeFacts(
@@ -483,9 +442,6 @@ def test_a_region_the_oecd_counts_otherwise_has_no_axis_off_dac_data():
 
 
 def test_every_region_reading_names_a_summing_dac_total_and_a_graph_region():
-    """Each declared reading pairs a graph region the membership policy holds with a DAC
-    total that sums the registry group it holds (`TOTAL_GROUPS`), and no graph region
-    already keys a total of its own."""
     index = get_index()
     policy = shared_membership_policy()
     for row in REGION_READINGS:

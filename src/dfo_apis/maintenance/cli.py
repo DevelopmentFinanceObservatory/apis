@@ -633,7 +633,7 @@ It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line with
 the count of each outcome (`equal`, `rendering_unproven`, `differs`, `roots_unreadable`,
-`over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`, as `recipe_replay`
+`over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`, as `ReplayOutcome`
 defines them) per family (`compare`, `sum_of`, `other`) and in total, and in
 `read_options_recipes` per outcome the recipes with a root whose `options`
 `normalise-recipes` rewrote, which the replay reads by the `read_options` the sweep recorded,
@@ -1099,15 +1099,14 @@ _ANALYSIS_VERSION = re.compile(r"ops_[0-9a-f]{6,64}@ocv_[0-9a-f]{6,64}")
 
 
 def _taken_version(value: str) -> str:
-    """The version an `admin takedown` names. An analysis passes, since the run refuses it with the
-    versions it was computed from."""
+    """An analysis passes, since the run refuses it with the versions it was computed from."""
     if not any(each.fullmatch(value) for each in (VERSION_ID, API_VERSION, _ANALYSIS_VERSION)):
         raise argparse.ArgumentTypeError(f"{value!r} is neither a cv_ id nor spec_...@cv_...")
     return value
 
 
 def cited_accept_flag(value: str) -> AcceptEntry:
-    """A `DATASET_ID@VERSION_ID=REASON` flag: `cited-frames-gate --accept`, or `--accept-blocked`."""
+    """A `DATASET_ID@VERSION_ID=REASON` flag."""
     pair, _, reason = value.partition("=")
     dataset_id, _, version_id = pair.partition("@")
     if not dataset_id or not version_id or not reason.strip():
@@ -1116,7 +1115,6 @@ def cited_accept_flag(value: str) -> AcceptEntry:
 
 
 def _instant(value: str) -> datetime:
-    """An ISO 8601 instant with its offset from UTC."""
     instant = datetime.fromisoformat(value)
     if instant.tzinfo is None:
         raise argparse.ArgumentTypeError(f"{value} has no UTC offset, such as Z")
@@ -1162,9 +1160,6 @@ def _component_id(value: str) -> str:
 
 
 def _pinned_inputs(parser: argparse.ArgumentParser, *names: str) -> None:
-    """Add `--bucket BUCKET`, then `--NAME OBJECT` and `--NAME-sha256 HEX` for each of `names`:
-    an object of the bucket the command reads and the SHA-256 of its bytes
-    (`conversation_export.read_pinned_object`)."""
     parser.add_argument(
         "--bucket",
         required=True,
@@ -1187,8 +1182,6 @@ def _pinned_input(parser: argparse.ArgumentParser, name: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command line of `datasets-maintenance`: each command's flags, and as its `run`
-    default the function it calls with them."""
     parser = argparse.ArgumentParser(prog="datasets-maintenance")
     tasks = parser.add_subparsers(dest="task", required=True)
     tasks.add_parser(
@@ -1725,8 +1718,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="write the lines to this new local file or new gs://bucket/object in place of stdout",
     )
     references.set_defaults(run=list_frame_references)
-    # No argument: the job runs this task alone and reads its exceptions from its
-    # definition, so an execution without overrides can run nothing else.
+    # No argument: the job reads its exceptions from its definition, so an execution without
+    # overrides can run nothing else.
     tasks.add_parser(
         "reference-gate",
         help=(

@@ -1,9 +1,5 @@
-"""An answer states one list of sources: the facets its read plan serves.
-
-`trace.resolved_sources`, the sentence's source and coverage's source count all read
-`read_plan.facets_served` of the answer's plan, on the standard route and the four role
-routes (named or discovered destinations, read per pair or in bulk), on a first answer, an
-unchanged resubmit of it, an also-plausible candidate and under a unit request or filter.
+"""`trace.resolved_sources`, the sentence's source and coverage's source count all read the facets
+the answer's read plan serves, on every route.
 """
 
 from __future__ import annotations
@@ -110,8 +106,7 @@ def nodes() -> dict:
 
 
 def two_source_rows(flow: str = FLOW, unserved_years: range = range(2016, 2019)) -> list:
-    """Aland and Bland hold `f1` for 2010 to 2020, and Aland a second facet `f9` the
-    2015 to 2020 plan serves no point from: a shorter series the election ranks below `f1`."""
+    """`f9` is a shorter series the election ranks below `f1`, so the plan serves no point of it."""
     return [
         (flow, "f1", CREDITOR, ALAND, list(range(2010, 2021))),
         (flow, "f1", CREDITOR, BLAND, list(range(2010, 2021))),
@@ -123,8 +118,6 @@ TWO_SOURCES = {"f1": FacetMetadata(provenance_id=IDS), "f9": FacetMetadata(prove
 
 
 class BindLLM:
-    """Elects shape index 0, with `also_plausible` shapes kept as candidates."""
-
     def __init__(self, also_plausible: tuple[int, ...] = ()) -> None:
         self._also_plausible = list(also_plausible)
 
@@ -137,7 +130,6 @@ class BindLLM:
 
 
 def spy_plans(monkeypatch, module) -> list[ReadPlan | None]:
-    """Record the plan of every answer `module` filters (`facets.filter_answer`)."""
     plans: list[ReadPlan | None] = []
     real = module.filter_answer
 
@@ -165,8 +157,9 @@ def role_answer(
     unit_text: str | None = None,
     options: EngineOptions | None = None,
 ):
-    """Debt flows to Aland and Bland, named as destinations or discovered on the open
-    axis, read per pair or, with `bulk`, in one read. Returns the result and its index."""
+    """With `discovered`, the destinations are on the open axis; with `bulk`, they are read in one
+    read.
+    """
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
     index = patch_coverage(
         monkeypatch,
@@ -218,7 +211,6 @@ def resubmit(
     sdmx: FakeSdmxClient | None = None,
     options: EngineOptions | None = None,
 ):
-    """Post `spec`'s own identity back, with `facets` added as a new binding."""
     identity = spec.definition.identity
     if facets is not None:
         identity = BaseIdentity.model_validate(
@@ -239,8 +231,6 @@ def resubmit(
 
 
 def _stated_sources(spec: Spec) -> tuple[list[str], int | None, str]:
-    """What `spec` states about its sources: `resolved_sources`, coverage's source count
-    and the sentence."""
     resolved = spec.resolved
     dims = {d.label: d.count for d in resolved.coverage.dimensions or []}
     return (
@@ -251,7 +241,6 @@ def _stated_sources(spec: Spec) -> tuple[list[str], int | None, str]:
 
 
 def _assert_cites(spec: Spec, plan: ReadPlan | None, expected: list[str]) -> str:
-    """`spec` states exactly `expected`, the sources `plan` serves. Returns the sentence."""
     assert plan is not None
     assert citable_source_ids(facets_served(plan)) == expected
     sources, count, sentence = _stated_sources(spec)
@@ -260,11 +249,6 @@ def _assert_cites(spec: Spec, plan: ReadPlan | None, expected: list[str]) -> str
     for dcid, label in LABELS.items():
         assert (label in sentence) == (dcid in expected), sentence
     return sentence
-
-
-# ---------------------------------------------------------------------------
-# A first answer and an unchanged resubmit of it state the same sources.
-# ---------------------------------------------------------------------------
 
 
 @ROUTES
@@ -292,10 +276,6 @@ def test_an_unchanged_role_resubmit_states_the_sources_its_first_answer_did(
     assert _stated_sources(again.specs[0]) == _stated_sources(first.specs[0])
 
 
-# ---------------------------------------------------------------------------
-# A unit request and a unit filter cite what the plan serves under that unit.
-# ---------------------------------------------------------------------------
-
 USD = "CurrencyUSD"
 _UNIT_ARCS = {
     FLOW: {"measurementQualifier": ("Nominal",)},
@@ -306,9 +286,6 @@ _UNIT_ARCS = {
 
 @dataclass(frozen=True)
 class _DollarCase:
-    """Which of the two sources report US dollars, and the facet a "USD" request serves:
-    its id, source, places and years inside 2015 to 2020."""
-
     metadata: dict[str, FacetMetadata]
     facet_id: str
     source: str
@@ -328,7 +305,7 @@ DOLLAR_CASES = {
         places=(ALAND, BLAND),
         years=range(2015, 2021),
     ),
-    # IDS reports no unit, so the plan under the request serves Alternative at Aland.
+    # IDS reports no unit, so the plan serves Alternative at Aland.
     "runner_up_alone": _DollarCase(
         metadata={
             "f1": FacetMetadata(provenance_id=IDS),
@@ -344,7 +321,6 @@ _DOLLARS = pytest.mark.parametrize("dollars", list(DOLLAR_CASES))
 
 
 def dollar_options(case: _DollarCase, flows: tuple[str, ...] = (FLOW,)) -> EngineOptions:
-    """Materialise doubles serving each flow's dollar facet at the places it covers."""
     fixture = ObsFacetFixture(facet_id=case.facet_id, provenance_id=case.source, unit=USD)
     bodies = {
         flow: csv_header(["creditor", "debtor"])
@@ -377,7 +353,6 @@ def dollar_options(case: _DollarCase, flows: tuple[str, ...] = (FLOW,)) -> Engin
 
 
 def dollar_series(case: _DollarCase, flows: tuple[str, ...] = (FLOW,)) -> FakeSdmxClient:
-    """The bulk read's rows: each flow's dollar facet at the places it covers."""
     years = [str(y) for y in case.years]
     facet = Facet(
         facet_id=case.facet_id,
@@ -403,9 +378,6 @@ def dollar_series(case: _DollarCase, flows: tuple[str, ...] = (FLOW,)) -> FakeSd
 def test_a_unit_request_cites_the_sources_its_plan_serves(
     monkeypatch, search_settings, discovered: bool, bulk: bool, dollars: str
 ) -> None:
-    """A "USD" request states the one source its plan serves in dollars: IDS when both
-    report dollars, although Alternative holds dollars in the same years, and Alternative
-    when it alone does, although the unfiltered plan serves IDS."""
     case = DOLLAR_CASES[dollars]
     plans = spy_plans(monkeypatch, phase_answer)
 
@@ -431,8 +403,6 @@ def test_a_unit_request_cites_the_sources_its_plan_serves(
 def test_a_unit_filter_cites_the_sources_the_narrowed_plan_serves(
     monkeypatch, search_settings, discovered: bool, bulk: bool
 ) -> None:
-    """IDS reports US dollars and Alternative euros. The first answer serves and cites IDS;
-    a resubmit posting the euro unit serves Alternative at Aland, and cites it alone."""
     first, index = role_answer(
         monkeypatch,
         search_settings,
@@ -453,11 +423,6 @@ def test_a_unit_filter_cites_the_sources_the_narrowed_plan_serves(
     assert again.status == "definite", (again.status, again.no_data_reason)
     (plan,) = plans
     _assert_cites(again.specs[0], plan, [ALT])
-
-
-# ---------------------------------------------------------------------------
-# An also-plausible candidate cites its own plan's sources.
-# ---------------------------------------------------------------------------
 
 
 def candidate_rows() -> list[CoverageRow]:
@@ -518,19 +483,12 @@ def test_an_also_plausible_candidate_under_a_unit_request_cites_its_plan(
         _assert_cites(spec, plan, [case.source])
 
 
-# ---------------------------------------------------------------------------
-# A plan whose facets carry no provenance cites nothing.
-# ---------------------------------------------------------------------------
-
-
 @ROUTES
 @pytest.mark.parametrize("second_source", [False, True], ids=["one_facet", "sourced_runner_up"])
 def test_a_plan_serving_no_provenance_cites_nothing(
     monkeypatch, search_settings, discovered: bool, bulk: bool, second_source: bool
 ) -> None:
-    """`f1` carries no provenance at either place. With `second_source`, Aland also holds
-    the shorter `f9` from Alternative, which no plan elects: the role index lists that
-    source and the answer does not cite it."""
+    """With `second_source` the role index lists a source no plan elects, which must not be cited."""
     plans = spy_plans(monkeypatch, phase_answer)
 
     result, _index = role_answer(
@@ -553,17 +511,11 @@ def test_a_plan_serving_no_provenance_cites_nothing(
     )
 
 
-# ---------------------------------------------------------------------------
-# The standard route.
-# ---------------------------------------------------------------------------
-
 USD_SOURCE, EUR_SOURCE = "dc/base/UsdSource", "dc/base/EurSource"
 _STANDARD_LABELS = {USD_SOURCE: "USD Source", EUR_SOURCE: "EUR Source"}
 
 
 def fertility(monkeypatch, *, time_text: str | None = None) -> tuple[Spec, ReadPlan | None]:
-    """Kenya's fertility rate, which holds USD Source for 2018 to 2020 and EUR Source for
-    2015 to 2016. Returns the answer and its plan."""
     plans = spy_plans(monkeypatch, phase_answer)
     result = parsed.resolve_parsed(
         [parsed.fertility_kenya_part(time_text=time_text)],
@@ -586,8 +538,7 @@ def _assert_cites_standard(spec: Spec, plan: ReadPlan | None, expected: list[str
 
 @pytest.mark.parametrize("time_text", ["latest", "2018 to 2020", None], ids=str)
 def test_a_standard_answer_cites_the_sources_its_plan_serves(monkeypatch, time_text) -> None:
-    """EUR Source holds no point the plan serves under a latest, a 2018 to 2020 or a
-    dateless request, so the sentence and `resolved_sources` name USD Source alone."""
+    """EUR Source has no point the plan serves under these date requests."""
     spec, plan = fertility(monkeypatch, time_text=time_text)
 
     _assert_cites_standard(spec, plan, [USD_SOURCE])
@@ -637,7 +588,6 @@ def test_an_unchanged_standard_resubmit_states_the_sources_its_first_answer_did(
 
 
 def test_a_standard_unit_filter_cites_the_sources_the_narrowed_plan_serves(monkeypatch) -> None:
-    """A resubmit posting the euro unit serves EUR Source's two points and cites it alone."""
     first, _plan = fertility(monkeypatch)
 
     again, plan = resubmit_fertility(
@@ -646,10 +596,6 @@ def test_a_standard_unit_filter_cites_the_sources_the_narrowed_plan_serves(monke
 
     _assert_cites_standard(again, plan, [EUR_SOURCE])
 
-
-# ---------------------------------------------------------------------------
-# Two named places, each served by its own source.
-# ---------------------------------------------------------------------------
 
 _POPULATION = "Count_Person"
 _ZETA, _YPSILON = "country/ZZZ", "country/YYY"
@@ -731,7 +677,6 @@ def _two_place_resubmit(spec: Spec, obs: dict, *, facets: dict | None = None):
     )
 
 
-# Zeta's WDI series has a gap and its Projections run 2021 to 2030; Ypsilon holds WDI alone.
 # WDI covers both places, so it is the variable's one source, and Projections serves nothing.
 _PROJECTION_AT_ZETA = {
     f"{_POPULATION}|{_ZETA}": [
@@ -744,9 +689,6 @@ _PROJECTION_AT_ZETA = {
 
 @pytest.mark.parametrize("places", [("Zeta", "Ypsilon"), ("Ypsilon", "Zeta")], ids="-".join)
 def test_a_two_place_resubmit_cites_the_source_its_first_answer_cites(monkeypatch, places) -> None:
-    """However the places were named, a first answer and its resubmit cite WDI alone, the
-    source covering both places, and neither cites the Projections only Zeta holds, so the
-    sentence and `resolved_sources` agree on both."""
     plans = spy_plans(monkeypatch, phase_answer)
     first = _two_place_answer(_PROJECTION_AT_ZETA, places, None)
     assert first.status == "definite", (first.status, first.no_data_reason)
@@ -762,7 +704,7 @@ def test_a_two_place_resubmit_cites_the_source_its_first_answer_cites(monkeypatc
         assert render_sentence(spec).endswith(", 2010 to 2020. WDI.")
 
 
-# Zeta holds WDI for 2000 to 2018 and UN data for 2019 to 2022; Ypsilon WDI alone.
+# Zeta has WDI for 2000 to 2018 and UN data for 2019 to 2022; Ypsilon WDI alone.
 _UN_RECENT_AT_ZETA = {
     f"{_POPULATION}|{_ZETA}": [
         _facet("fw", _WDI, list(range(2000, 2019))),
@@ -774,9 +716,6 @@ _UN_RECENT_AT_ZETA = {
 
 @pytest.mark.parametrize("places", [("Zeta",), ("Zeta", "Ypsilon")], ids="-".join)
 def test_a_pinned_source_with_no_point_in_the_years_names_the_span_it_runs(places) -> None:
-    """Up to 2012 the answer serves WDI. Pinning UN data, which runs 2019 to 2022, leaves no
-    point in those years: the resubmit answers `no_observations` with the note an unpinned
-    window answer gives, naming the years asked and the span the pinned series runs."""
     until_2012 = DateRequest(window=TimeWindow(start_year=None, end_year=2012), latest=False)
     first = _two_place_answer(_UN_RECENT_AT_ZETA, places, until_2012)
     assert first.status == "definite", (first.status, first.no_data_reason)
@@ -797,8 +736,6 @@ def test_a_pinned_source_with_no_point_in_the_years_names_the_span_it_runs(place
 
 @pytest.mark.parametrize("places", [("Zeta", "Ypsilon"), ("Ypsilon", "Zeta")], ids="-".join)
 def test_a_two_place_answer_and_its_resubmit_name_their_places_in_one_order(places) -> None:
-    """However the places were named, a first answer and its resubmit state them in the one
-    place order, by dcid: the where slot, the entities and the sentence agree."""
     first = _two_place_answer(_PROJECTION_AT_ZETA, places, None)
     again = _two_place_resubmit(first.specs[0], _PROJECTION_AT_ZETA)
 

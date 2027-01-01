@@ -1,5 +1,4 @@
-"""The composer's title wording, its caveat sentences, its source pipeline steps, its lead
-sentence and its install footprint."""
+"""The composer's titles, caveat sentences, source pipeline steps, leads and install footprint."""
 
 from __future__ import annotations
 
@@ -93,7 +92,6 @@ from tests.data_tools.description.text.test_accept_compose import (
 
 
 def _with_short_name(dcid: str, short_name: str | None) -> Vocabulary:
-    """Today's words, with `dcid`'s code row carrying `short_name`."""
     words = todays_words()
     index = CodeIndex(
         stamp=words.index.stamp,
@@ -189,7 +187,6 @@ def test_a_fixed_value_named_as_its_id_keeps_its_name() -> None:
 
 
 def _with_parties(parties: list[PartyRow], labels: dict[str, str]) -> Vocabulary:
-    """Today's words, with the index listing `parties` and the vocabulary labelling `labels`."""
     words = todays_words()
     index = CodeIndex(
         stamp=words.index.stamp,
@@ -269,9 +266,9 @@ _KIND_LABELS = {
 def test_an_open_flow_role_counts_its_values_by_party_kind(
     dimension: str, values: dict[str, int], kinds: dict[str, Any]
 ) -> None:
-    """A flow role's `about.varies` entry splits its values as search counts an open role's
-    members, and names one group total: a total other than the side's whole total first,
-    then the one most variables hold."""
+    """One group total is named: a total other than the side's whole total first, then the one most
+    variables hold.
+    """
     variables = variable_facts(
         [
             DimensionFacts(
@@ -294,9 +291,9 @@ def test_an_open_flow_role_counts_its_values_by_party_kind(
 
 
 def _party_kinds_description() -> dict[str, Any]:
-    """The description of a version whose open providers hold three parties and three group
-    totals, one of them the side's whole total, as the kit's `description-party-kinds` vector
-    records it."""
+    """Three parties and three group totals, one the side's whole total, as the kit's
+    `description-party-kinds` vector has them.
+    """
     held = {
         "country/FRA": 2,
         "country/DEU": 2,
@@ -322,8 +319,7 @@ def _party_kinds_description() -> dict[str, Any]:
 
 
 def test_the_kits_party_kinds_vector_is_the_composers_description() -> None:
-    """The kit's accepted `party_kinds` vector is this composer's description, so the kit
-    pins the shape dfo-apis serves. The released vector's three links name `/api` routes."""
+    """The kit pins the shape dfo-apis serves. The released vector's links name `/api` routes."""
     served = _party_kinds_description()
     vector = _kit_vector("description-party-kinds")
     for part in (
@@ -368,9 +364,6 @@ _SECTOR_VALUES = [{"value": EDUCATION, "variables": 1}, {"value": HEALTH, "varia
     ],
 )
 def test_title_names_each_code_of_a_set_binding(sector: dict[str, Any], title: str) -> None:
-    """A dimension narrowed to a set names its codes as a list after the property's
-    connective, whether it still varies or a collapse summed it to the set's total. A record
-    stored before sets were recorded holds no `within_set` and keeps its title."""
     from dfo_data_tools.description.text.compose import describe_version
 
     dimension = {
@@ -396,8 +389,6 @@ def test_title_names_each_code_of_a_set_binding(sector: dict[str, Any], title: s
 def test_a_dimension_no_variable_holds_a_value_of_is_served_only_while_partial(
     partial: bool, served: bool
 ) -> None:
-    """The definition leaves it open but it varies over nothing, unless a variable that left
-    the index may have held a value."""
     empty = DimensionFacts(
         property="dacTypeOfFinance",
         within=None,
@@ -424,9 +415,6 @@ def _kit_vector(name: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("recorded", [True, False], ids=["pipeline-recorded", "control-unread"])
 def test_source_pipeline_steps_lead_the_versions_steps(recorded: bool) -> None:
-    """Each pipeline step the mint read is served as a `source_step` ahead of the mint's own
-    steps, as the kit's vector serves it, and its gap goes. A pipeline the mint did not read
-    stays a gap."""
     from dfo_data_tools.description.text.compose import describe_version
 
     vector = _kit_vector("description-source-pipeline-steps")
@@ -465,9 +453,6 @@ def test_source_pipeline_steps_lead_the_versions_steps(recorded: bool) -> None:
 
 @pytest.mark.parametrize("over", [False, True], ids=["control-at-the-bound", "one-past-it"])
 def test_pipeline_steps_past_a_cards_room_serve_as_unknown(over: bool) -> None:
-    """Pipeline steps that would carry a card drawn from the version past the kit's step
-    bound serve as the `steps.source_pipeline` gap, in the version's description and the
-    card's, and the mint's and card's steps serve whole."""
     from dfo_data_tools.description.records.steps import MAX_CARD_STEPS, MAX_SERVED_STEPS
 
     room = MAX_SERVED_STEPS - MAX_CARD_STEPS - 1
@@ -605,7 +590,6 @@ def test_reporters_summed_sentence_is_the_kit_vectors() -> None:
 
 
 def test_reporters_combined_sentence_is_the_kit_vectors() -> None:
-    """The frame-wide caveat names nothing and counts the reporting organisations."""
     record = quotient_record().model_copy(
         update={"caveats": [CaveatFact(kind="reporters_combined", count=2)]}
     )
@@ -636,7 +620,6 @@ def test_caveat_without_a_label_is_worded_by_its_dcid_with_a_gap() -> None:
 
 
 def test_card_caveat_is_worded_over_the_series_it_draws() -> None:
-    """A card keeps a caveat's drawn series and words only those."""
     caveat = CaveatFact(
         kind="provisional", series=[BASIC_HEALTH[0], HEALTH_POLICY[0]], periods=["2024"]
     )
@@ -708,9 +691,6 @@ def test_card_caveat_names_only_the_places_it_draws(
     recipients: list[str],
     served: list[tuple[list[str], list[str], int | None]],
 ) -> None:
-    """A version holding four recipients has a gap on Zimbabwe and Ecuador, which hold no
-    data. A card that draws only some of the recipients keeps the places it draws. A card
-    that draws all four keeps the gap's places and count whole."""
     record = dataset_record(
         variables=variable_facts(WORKED_DIMENSIONS),
         caveats=[caveat],
@@ -748,10 +728,6 @@ def test_card_caveat_names_only_the_places_it_draws(
 def test_card_reporters_caveat_counts_the_publishers_it_draws(
     reporters: int | None, served: list[int]
 ) -> None:
-    """A version sets the figures of three reporting organisations side by side. A card counts
-    the reporting organisations of the rows it draws (`SelectionFacts.reporting_organisations`)
-    and states the caveat with that count where it draws two or more, whichever recipients it
-    draws. Drawn rows with no reporter column keep the version's count."""
     record = dataset_record(
         variables=variable_facts(WORKED_DIMENSIONS),
         caveats=[CaveatFact(kind="reporters_combined", count=3)],
@@ -769,8 +745,6 @@ def test_card_reporters_caveat_counts_the_publishers_it_draws(
 
 
 def test_source_pipeline_steps_serve_as_the_kit_vector_does() -> None:
-    """The record behind the kit's `description-source-pipeline-steps` vector serves that
-    vector's steps, gaps and freshness, member for member."""
     vector = _kit_vector("description-source-pipeline-steps")
     pipeline = [
         PipelineStep(title=step["params"]["title"], description=step["params"]["description"])
@@ -790,8 +764,7 @@ def test_source_pipeline_steps_serve_as_the_kit_vector_does() -> None:
 
     assert served["steps"] == vector["steps"]
     assert served["gaps"] == vector["gaps"]
-    # The vector leaves `partial_periods` out, meaning no judgement was recorded, which a
-    # description under a schema holding the member states as null.
+    # The vector leaves `partial_periods` out, which a schema with the member states as null.
     stated = {"partial_periods": None} if description_blocks.STATES_PARTIAL_PERIODS else {}
     assert served["freshness"] == {**stated, **vector["freshness"]}
 
@@ -814,8 +787,7 @@ def test_importing_the_composer_loads_no_reader_or_extra():
 
 @pytest.mark.parametrize("kind", ["dataset", "computed"])
 def test_an_unknown_series_count_serves_null_with_its_gap(kind: str) -> None:
-    """A backfilled computed version whose frame no tier holds has no series count; the
-    description serves `about.series` as `null` with its gap and nothing else changes."""
+    """A backfilled version whose frame no tier has."""
     record = (
         dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
         if kind == "dataset"
@@ -835,8 +807,6 @@ def test_an_unknown_series_count_serves_null_with_its_gap(kind: str) -> None:
 
 
 def test_an_open_dimension_with_unknown_values_serves_a_null_count_with_its_gap() -> None:
-    """A backfilled version whose series statistics are not held records its open role with
-    unknown values; the description serves its count as `null` with a gap and no values."""
     record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
     known = checked_version_description(record)
     assert record.variables is not None and record.variables.dimensions is not None
@@ -861,7 +831,6 @@ def test_an_open_dimension_with_unknown_values_serves_a_null_count_with_its_gap(
 
 
 def _words_labelling(labels: dict[str, str]) -> Vocabulary:
-    """Today's words, with `labels` read from the graph beside them."""
     words = todays_words()
     return build_vocabulary(
         index=INDEX,
@@ -874,8 +843,6 @@ def _words_labelling(labels: dict[str, str]) -> Vocabulary:
 
 
 def test_a_graph_label_longer_than_a_served_label_is_clipped() -> None:
-    """A label read from today's graph is served at most 512 characters long, ending in "…",
-    as the kit's schema bounds it."""
     caveat = CaveatFact(kind="coverage_gap", entities=["country/NGA"])
     record = quotient_record().model_copy(update={"caveats": [caveat]})
 
@@ -957,10 +924,6 @@ def _crediting(*refs: str) -> Evidence:
 def test_a_citation_line_credits_the_publishers_then_the_dfo(
     record: DescriptionRecord, text: str
 ) -> None:
-    """The line credits the organisations that first published the data and the year, then
-    names the DFO as the route: "via" where it passes their figures through, "processed by"
-    where it converted, summed or computed them. A computed version given none of its inputs'
-    records credits its inputs."""
     served = checked_version_description(
         record, _words_labelling({_WDI: "World Development Indicators"})
     )
@@ -980,8 +943,6 @@ def test_a_citation_line_credits_the_publishers_then_the_dfo(
     ],
 )
 def test_a_card_cites_its_own_steps(steps: list[Step], route: str) -> None:
-    """A card over a version whose figures are as published cites the DFO as the route, and
-    one whose change computes a difference cites it as having processed them."""
     record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
 
     card = checked_card_description(
@@ -999,8 +960,6 @@ _WORLD_BANK = "dc/s/WorldBank"
 
 
 def _input_record(version: VersionRef, *refs: str) -> DescriptionRecord:
-    """The record of the dataset version `version` names, crediting the sources `refs` name
-    under a licence named for each."""
     sources = [
         SourceEvidence(
             ref=ref, name=None, licence=f"{ref} licence", downloaded=None, pipeline_steps=None
@@ -1016,8 +975,6 @@ def _input_record(version: VersionRef, *refs: str) -> DescriptionRecord:
 
 
 def _words_with_wdi() -> Vocabulary:
-    """Today's words, with World Development Indicators named and published by the World
-    Bank."""
     words = todays_words()
     return build_vocabulary(
         index=INDEX,
@@ -1064,9 +1021,6 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
     credited: list[tuple[str, str]],
     text: str,
 ) -> None:
-    """A quotient of two inputs, and a card drawing two of its series, which name no source,
-    list each source its inputs credit once, with its publisher, licence, series and
-    document, ahead of the inputs and their description links, and cite those sources."""
     inputs = [
         _input_record(ODA, "provenance/OECDCreditorReportingSystem"),
         _input_record(GNI, *gni_sources),
@@ -1117,9 +1071,9 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
 def test_a_computed_version_over_a_composite_counts_its_series_towards_the_table(
     composite: str, tables: list[str], series: int | None
 ) -> None:
-    """A filter keeps its input's provenance cells, which name the composite, while the input
-    credits the component tables. The composite's series count towards its one table; which of
-    several tables each series draws on is not recorded."""
+    """A filter keeps its input's cells, which name the composite, while the input credits the
+    component tables.
+    """
     record = computed_record(
         steps=[retrieve("s1", ODA), _on("filter", "s1", predicates=[_VALUE_ABOVE])],
         caveats=[],
@@ -1137,9 +1091,7 @@ def test_a_computed_version_over_a_composite_counts_its_series_towards_the_table
 
 
 def test_a_source_named_only_by_its_dcid_is_unnamed_wherever_it_is_worded() -> None:
-    """An import may give a node its own dcid as its name, and the label read answers it. The
-    dcid names nothing, so the source's label and citation, and the step that chose it, call
-    it unnamed and `gaps` names each label. A name the step stored still names its source."""
+    """An import may give a node its dcid as its name, which names nothing."""
     chosen, other = "provenance/SelfNamed", "provenance/AlsoSelfNamed"
     choice = Choice(
         chosen=StepRef(ref=chosen),
@@ -1165,9 +1117,9 @@ def test_a_source_named_only_by_its_dcid_is_unnamed_wherever_it_is_worded() -> N
 
 
 def test_a_computed_versions_credits_past_the_schemas_bound_keep_the_most_drawn() -> None:
-    """Two inputs crediting 32 sources each would make 66 entries, past the 64 the kit's
-    schema allows. Both inputs stay, with the 62 credits most series draw on: the two the
-    version's series name besides those naming none, though listed last, are among them."""
+    """Two inputs of 32 sources each make 66 entries, past the schema's 64. The two the series name,
+    though listed last, must survive.
+    """
     oda_refs = [f"provenance/Oda{n:02d}" for n in range(32)]
     gni_refs = [f"provenance/Gni{n:02d}" for n in range(32)]
     drawn_most = gni_refs[-2:]
@@ -1222,9 +1174,6 @@ _POP = VersionRef(
 
 
 def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -> None:
-    """A join of ODA per GNI and ODA per person: a card drawing only ODA per GNI credits the
-    sources of the ODA and GNI inputs, lists those two inputs, and leaves the population
-    input and its source out of its sources and citation line."""
     per_gni = quotient_step().model_copy(update={"stat_var": "OdaPerGni"})
     per_person = quotient_step().model_copy(
         update={
@@ -1277,8 +1226,7 @@ def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -
 
 
 def test_a_citation_line_past_its_bound_is_clipped() -> None:
-    """Five sources whose names are each a full served label make a citation line past the
-    2,048 characters the kit's schema bounds `cite.text` to, so the line is clipped."""
+    """Five full-length source names pass the 2,048 bound on `cite.text`."""
     refs = [f"provenance/Source{n}" for n in range(5)]
     sources = [
         SourceEvidence(ref=ref, name=None, licence=None, downloaded=None, pipeline_steps=None)
@@ -1299,9 +1247,7 @@ def test_a_citation_line_past_its_bound_is_clipped() -> None:
 
 
 def test_a_source_card_names_its_sources_clipped_as_the_kit_vector_does() -> None:
-    """The twenty sources of the kit's `description-source-card-twenty-sources` vector join
-    to a name past the 512 characters its schema bounds `title`, `about.name` and `cite.title`
-    to, so the card serves the joined names clipped, each name whole in its `sources`."""
+    """The kit vector's twenty sources join past the 512 bound."""
     from dfo_data_tools.description.text.compose import describe_source_card
 
     vector = _kit_vector("description-source-card-twenty-sources")
@@ -1345,9 +1291,6 @@ _GAP_PLACES = [f"country/G{n:02d}" for n in range(60)]
 def test_a_coverage_gap_naming_more_than_fifty_places_serves_fifty_and_counts_all(
     path: str, named: list[str], count: int | None
 ) -> None:
-    """A record keeps every place a coverage gap left without data; the description names 50
-    and counts the 60. A card names only the place it draws, though the record lists it last,
-    and carries no count, which counts across the whole version."""
     caveat = CaveatFact(kind="coverage_gap", entities=_GAP_PLACES)
     record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS), caveats=[caveat])
 
@@ -1361,9 +1304,6 @@ def test_a_coverage_gap_naming_more_than_fifty_places_serves_fifty_and_counts_al
 
     assert [entity["ref"] for entity in served["entities"]] == named
     assert served.get("count") == count
-
-
-# Lead
 
 
 _NGA, _SSD, _SOM = "country/NGA", "country/SSD", "country/SOM"
@@ -1390,8 +1330,7 @@ def _reporting(
     source: str = CRS,
     method: str | None = None,
 ):
-    """A drawn series of `variable` to `recipient` whose latest reported value is `value` at
-    `period`."""
+    """A drawn series whose latest reported value is `value` at `period`."""
     coordinates = {"stat_var": variable}
     if recipient is not None:
         coordinates["recipient"] = recipient
@@ -1425,7 +1364,6 @@ _GROSS_MID = "official development assistance (gross disbursements)"
 def _ranked(
     high: str, high_value: str, low: str, low_value: str, *, subject: str = _GROSS_MID
 ) -> str:
-    """The several-series sentence for 2020, without its full stop."""
     return (
         f"In 2020, {high} had the highest {subject}, at {high_value} (current prices), and {low}"
         f" the lowest, at {low_value} (current prices)"
@@ -1666,7 +1604,6 @@ _OPS_INPUT = VersionRef(
 
 
 def _input(version: VersionRef, variable: str | None) -> DescriptionRecord:
-    """The held record of input `version`, which resolved to `variable` (`None` for several)."""
     return dataset_record(
         variables=variable_facts([], variable=variable, fixed=[]),
         id=version.id,
@@ -1701,8 +1638,7 @@ def _one_series(
     name: str = "s_one",
     **coordinates: str,
 ) -> DrawnSeries:
-    """A drawn series of `variable` at `coordinates`, by default to Nigeria, reporting `value`
-    in `unit` at `period`."""
+    """By default to Nigeria."""
     held = coordinates or {"recipient": _NGA}
     drawn = drawn_series(
         name,
@@ -1713,31 +1649,27 @@ def _one_series(
 
 
 def _on(op: str, step_input: str, step_id: str = "s2", unit: Unit = None, **params: Any) -> Step:
-    """Step `step_id` applying `op` with `params` to `step_input`, stating `unit` when given."""
     stated = {} if unit is None else {"unit": unit}
     return Step(id=step_id, op=op, input=step_input, params=params, **stated)
 
 
 def _pair(op: str, first: str, second: str, unit: Unit = None) -> Step:
-    """Two-sided step `s3`: numerator and denominator for a quotient or share, left and
-    right otherwise."""
+    """Numerator and denominator for a quotient or share, left and right otherwise."""
     roles = ("numerator", "denominator") if op in ("quotient", "share") else ("left", "right")
     stated = {} if unit is None else {"unit": unit}
     return Step(id="s3", op=op, inputs=dict(zip(roles, (first, second), strict=True)), **stated)
 
 
 def _over(*versions: VersionRef) -> list[Step]:
-    """A retrieve `s1`, `s2`, ... of each of `versions`."""
     return [retrieve(f"s{n}", version) for n, version in enumerate(versions, start=1)]
 
 
 def _retrieved(**update: Any) -> list[Step]:
-    """A retrieve `s1` of ODA carrying `update`."""
     return [retrieve("s1", ODA).model_copy(update=update)]
 
 
 _REPORTERS_SUMMED_SCHEMA = 4
-"""The first schema version a record whose step carries `reporters_summed` takes."""
+"""The first schema version a record with `reporters_summed` takes."""
 _VALUE_ABOVE = {"column": "value", "op": "gt", "operand": 1_000_000}
 _FROM_2010 = {"column": "time_period", "op": "ge", "operand": "2010"}
 _RECIPIENT_IN = {"kind": "category_match", "column": "recipient", "values": [_NGA]}
@@ -1981,12 +1913,9 @@ def test_a_computed_card_leads_only_with_stored_values(
     series: list[DrawnSeries],
     lead: str | None,
 ) -> None:
-    """A card drawn from a computed version leads as a dataset version's card does when its
-    steps are one retrieve of a held `spec_` input followed by filters and per-period
-    ranks with a limit, which keep its stored values, with the label of the measure of the
-    version it retrieves as the subject. A rank limit, a value filter, or a filter on a column that is
-    neither the variable nor an entity role drops the count of series reporting and any
-    sentence naming several. Any other chain leaves the lead a gap."""
+    """Filters and per-period ranks with a limit keep stored values. A rank limit, value filter or
+    filter on another column drops the count reporting and any sentence naming several.
+    """
     versions = [step.input for step in steps if isinstance(step.input, VersionRef)]
     record = DescriptionRecord.model_validate(
         computed_record(steps=[], caveats=[], inputs=versions).model_dump()
@@ -2144,8 +2073,7 @@ def test_a_value_reads_in_words(value: float, unit: Unit, words: str | None) -> 
 
 
 def test_a_value_per_person_reads_per_person() -> None:
-    """A composed unit over a variable the code index lists as a count of people reads "per
-    person"; one over a constrained count keeps its label."""
+    """Only a variable the code index lists as a count of people reads "per person"."""
     from dfo_data_tools.description.text.lead_text import value_words
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
@@ -2183,9 +2111,7 @@ def test_a_value_per_person_reads_per_person() -> None:
 def test_a_version_s_description_over_the_gaps_cap_warns_once_per_process(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A version whose description holds more gaps than the kit's cap, here two sums of 64
-    variables no vocabulary labels, logs a warning the first time this process describes it
-    and at DEBUG after that, each record carrying the count."""
+    """Warns once per process, then at DEBUG."""
     from dfo_data_tools.description.text import compose
 
     monkeypatch.setattr(compose, "OVER_CAP_WARNED", set())

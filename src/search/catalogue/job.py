@@ -1,75 +1,12 @@
 """Builds and publishes the search catalogue: `python -m search.catalogue.job`.
 
-A run:
-
-1. computes the build key from the origin catalogue build id and the graph
-   release id the two pointers name, `DFO_BUILD_COMMIT` and a digest of
-   `examples.toml`, and exits without loading the catalogue or opening the
-   release when `current.json` already includes it
-   (`search_catalogue_job_noop`) or `refused.json` refused it within
-   `REFUSAL_RETRY_SECONDS` (`search_catalogue_job_still_refused`).
-2. takes the create-only lease `lease.json` at the format root, which lapses
-   `LEASE_TTL_SECONDS` after it was taken. While another run's lease is active,
-   it logs `search_catalogue_job_waiting` and tries again every
-   `_LEASE_POLL_SECONDS` for up to `LEASE_WAIT_SECONDS`, which outlasts any
-   lease, then exits (`search_catalogue_job_skipped`, reason
-   `lease_wait_exhausted`);
-3. exits (`search_catalogue_job_skipped`) when the published build is from a
-   run that started later (reason `superseded`), or, after waiting, when the
-   holder published or refused the key the pointers now give (reason
-   `settled_while_waiting`).
-4. loads the origin catalogue build `ORIGIN_CATALOGUE_URI` names, under
-   the serving surfaces' `ORIGIN_CATALOGUE_*` settings, binds the served
-   graph release, and checks the key again against the catalogue it loaded
-   and the release it bound.
-5. finds each example's places with data (`search.catalogue.presence`) and
-   counts publishers, countries and aid (`search.catalogue.counts`);
-6. runs each example through the search engine in-process, with the
-   origin catalogue build and the served graph release bound, at its
-   default place and at the test
-   places where it has data (`search.catalogue.check`), trying a run that
-   raised, timed out or had its preview read fail once more. When a run
-   still fails in the engine, the job logs `search_catalogue_job_failed`
-   at `ERROR` and exits 1 without publishing or recording a refusal, so
-   the next run builds again. A line that fails presence or any
-   other run, including one the engine refused as input, drops out and
-   logs `search_catalogue_line_dropped` at `WARNING`.
-7. refuses to publish when fewer than `FLOOR` lines pass, logging
-   `search_catalogue_job_refused` at `ERROR`, recording the key in
-   `refused.json` and exiting 1, so the last published build keeps
-   serving.
-8. publishes the build, stamped with the run's start, with a conditional
-   `current.json` write, unless less than `_PUBLISH_MARGIN_SECONDS` of its
-   lease is left (`search_catalogue_job_skipped`, reason `lease_lost`).
-
-Every run prunes builds nothing can still be reading. Every run that exits
-0 logs `search_catalogue_job_heartbeat` last, naming the published build
-and its age.
-
-A run started while another builds waits for it and then loads the newest
-inputs, so every run ends with the inputs its pointers name published,
-refused or built by a later run. Runs are ordered by when their process
-started, read from the task's clock. The deploy starts its run after the job
-moves to the new image, so a run of the old image whose process starts before
-the deploy's run never publishes over it. An old-image execution created
-before the job moved but whose container starts after the deploy run's can
-still publish the old commit's build over the new one. The next run on the new
-image replaces it.
-
-The run reads coverage from the bound release's coverage view, and the
-release id fills the build inputs' `coverage_build_id`. The bound release
-never moves, so step 8 publishes a build of the release the run bound. A run
-with no release to bind, because `GRAPH_RELEASE_URI` is unset, no release is
-published or the release's views do not build, logs
-`search_catalogue_job_failed` with the `reason` and exits 1. The first two end
-the run before it takes the lease.
-
-Environment: `SEARCH_CATALOGUE_URI` (`gs://` or `file://`),
-`ORIGIN_CATALOGUE_URI` and `GRAPH_RELEASE_URI` are required, with the
-engine's settings (`GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, ...).
-The checks run as `/v2` answers.
-`SEARCH_CATALOGUE_MAX_CONCURRENCY` bounds concurrent engine calls (default
-4).
+A run whose build key is already published or recently refused does nothing. A lease lets one run
+build at a time, and a later run waits for it, so every run ends with the inputs its pointers name
+published, refused or built by a later run. Runs are ordered by process start, read from the task's
+clock. An old-image execution that starts after the deploy's run can still publish the old commit's
+build, which the next run replaces. A run that still fails in the engine after a retry publishes
+nothing and records no refusal. Fewer than `FLOOR` passing lines records a refusal and leaves the
+last build serving.
 """
 
 from __future__ import annotations
@@ -153,43 +90,31 @@ IDENTITY_VERSION: Final = 2
 """The identity version the run's searches issue, as `/v2` answers do."""
 
 FLOOR: Final[int] = 5
-"""The fewest passing lines a build publishes."""
-
 _MAX_RUN_SECONDS: Final[float] = 1800.0
-"""The job's task timeout and the pruning grace period, well above the 80 to 95
-seconds a live build takes for its counts and about 16 engine calls."""
+"""The job's task timeout and the pruning grace period."""
 
 LEASE_TTL_SECONDS: Final[float] = 600.0
-"""How long a lease holds. A run whose lease lapsed before it publishes drops
-its build, so a lease outlives its holder's build or no build publishes; a
-build takes 80 to 95 seconds after loading."""
+"""A run drops its build if its lease lapsed, so a lease must outlast a build, which takes 80 to 95
+seconds after loading.
+"""
 
 _LEASE_POLL_SECONDS: Final[float] = 15.0
-"""How often a waiting run tries the lease again."""
-
 _PUBLISH_MARGIN_SECONDS: Final[float] = 30.0
-"""The least lease a run must have left to publish, so its pointer write lands
-before another run can reclaim the lease and read the pointer."""
+"""So the pointer write lands before another run can reclaim the lease and read the pointer."""
 
 LEASE_WAIT_SECONDS: Final[float] = LEASE_TTL_SECONDS + _LEASE_POLL_SECONDS
-"""How long a run waits for another run's lease: one lease and one poll, so a
-dead holder's lease lapses within the wait. The job's task timeout is
-`_MAX_RUN_SECONDS`, so a run that waits this long still has 1185 seconds to
-load, build and publish."""
+"""One lease and one poll, so a dead holder's lease lapses within the wait."""
 
 REFUSAL_RETRY_SECONDS: Final[float] = 6 * 3600.0
-"""How long a refused key stays refused. A run with that key inside the
-window makes no engine calls; the first run after it builds again, since an
-engine or graph outage can refuse a build whose inputs would pass."""
+"""A refusal expires because an engine or graph outage can refuse inputs that would pass."""
 
 
 class CatalogueFloorError(Exception):
-    """Fewer than `FLOOR` lines passed, so the run published nothing."""
+    """Fewer than `FLOOR` lines passed, so nothing was published."""
 
 
 class CatalogueEngineError(Exception):
-    """A check run still failed in the engine after its retry, so the run
-    published nothing and recorded no refusal."""
+    """A check run failed in the engine after its retry, so nothing was published or recorded."""
 
 
 class ReleaseUnavailable(Exception):
@@ -212,15 +137,11 @@ class JobSettings(AliasOnlySettings):
 
 
 class CoverageSource(Protocol):
-    """Where the engine reads the coverage index, which
-    `dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage` provides."""
-
     def snapshot(self) -> CoverageSnapshot: ...
 
 
 type PlaceNames = Callable[[Sequence[str]], Mapping[str, str]]
-"""Maps place dcids to the name a template is filled with, leaving out a
-place the graph names nothing for."""
+"""Names by place dcid, leaving out places the graph names nothing for."""
 
 
 async def run(
@@ -238,12 +159,10 @@ async def run(
     lease: Lease,
     clock: Callable[[], float] = time.time,
 ) -> None:
-    """Run one build with `started_at` and an acquired `lease`. The caller binds
-    `catalogue` for `resolve` to read.
-    Raises `CatalogueFloorError` after logging and recording a refused
-    build, and `CatalogueEngineError` after logging a check run the engine
-    failed twice; a no-op, a still-refused key, a lost lease or a lost publish
-    race returns, and a run that returns logs its heartbeat last."""
+    """Run one build with an acquired `lease`. The caller binds `catalogue` for `resolve` to read.
+
+    Raises `CatalogueFloorError` or `CatalogueEngineError`.
+    """
     await _build(
         settings,
         examples=examples,
@@ -268,11 +187,10 @@ def nothing_to_build(
     identity_version: IdentityVersion,
     clock: Callable[[], float] = time.time,
 ) -> bool:
-    """Whether a run with `inputs` and `identity_version` has nothing to build: the published build
-    includes their key, or a build with it was refused within
-    `REFUSAL_RETRY_SECONDS`. When so, logs the no-op and the heartbeat, as
-    `run` would. `main` asks this with the ids the origin catalogue's and the
-    graph release's pointers name, so an unchanged run loads neither."""
+    """Whether the published build has the key of `inputs`, or it was refused recently.
+
+    Logs the no-op and heartbeat when so.
+    """
     published, _ = read_pointer(settings.artifact_uri)
     key = build_key(inputs, identity_version=identity_version)
     if not _settled(settings, key, published=published, clock=clock):
@@ -288,8 +206,6 @@ def _settled(
     published: CataloguePointer | None,
     clock: Callable[[], float],
 ) -> bool:
-    """Whether a run with `key` has nothing to build. Logs why and prunes
-    when so."""
     if published is not None and published.key == key:
         emit(
             "search_catalogue_job_noop",
@@ -314,7 +230,6 @@ def _settled(
 def _refusal_of(
     settings: JobSettings, key: str, *, clock: Callable[[], float]
 ) -> CatalogueRefusal | None:
-    """The refusal of `key` recorded within `REFUSAL_RETRY_SECONDS`, if any."""
     refusal = read_refusal(settings.artifact_uri)
     if (
         refusal is None
@@ -333,8 +248,7 @@ def _take_lease(
     clock: Callable[[], float],
     sleep: Callable[[float], None],
 ) -> tuple[Lease | None, bool]:
-    """The lease and whether the run waited for it, or `(None, True)` when
-    another run's lease blocked acquisition for all of `LEASE_WAIT_SECONDS`."""
+    """`(None, True)` when another run's lease blocked for all of `LEASE_WAIT_SECONDS`."""
     lease = acquire_lease(root, build_id=version, ttl_seconds=LEASE_TTL_SECONDS, now=clock)
     if lease is not None:
         return lease, False
@@ -359,9 +273,6 @@ def _skip_reason(
     identity_version: IdentityVersion,
     clock: Callable[[], float],
 ) -> str | None:
-    """Why the run can skip building after acquiring the lease, or `None`: a run that
-    started later published (`superseded`), or, after a wait, the holder
-    published or refused the key the pointers now give (`settled_while_waiting`)."""
     published, _ = read_pointer(settings.artifact_uri)
     if published is not None and published.started_at > started_at:
         return "superseded"
@@ -391,7 +302,6 @@ async def _build(
     lease: Lease,
     clock: Callable[[], float],
 ) -> None:
-    """`run` without the heartbeat."""
     covered = coverage.snapshot()
     inputs = BuildInputs(
         origin_catalogue_build_id=catalogue.build_id,
@@ -419,7 +329,7 @@ async def _build(
         inputs=inputs,
         clock=clock,
     )
-    # Elapsed time since lease acquisition, including catalogue loading.
+    # Includes catalogue loading.
     leased_seconds = round(clock() - (lease.expires_at - LEASE_TTL_SECONDS), 1)
     # A run whose lease lapsed may share the format root with the run that reclaimed it.
     if clock() >= lease.expires_at - _PUBLISH_MARGIN_SECONDS:
@@ -462,8 +372,6 @@ async def _assemble(
     inputs: BuildInputs,
     clock: Callable[[], float],
 ) -> CatalogueArtifact:
-    """The build, `CatalogueEngineError` when a check run failed in the
-    engine, or `CatalogueFloorError` when fewer than `FLOOR` lines pass."""
     presence: dict[int, frozenset[str]] = {}
     for example in examples.examples:
         try:
@@ -584,7 +492,6 @@ def _drop(example: Example, *, reason: str, **fields: object) -> None:
 
 
 def _bounded(resolve: Resolve, *, limit: int) -> Resolve:
-    """`resolve` with at most `limit` calls in flight."""
     gate = asyncio.Semaphore(limit)
 
     async def bounded(request: ResolveRequest) -> ResolveResponse:
@@ -601,9 +508,6 @@ def _prune(settings: JobSettings, clock: Callable[[], float]) -> None:
 
 
 def _heartbeat(settings: JobSettings, *, clock: Callable[[], float]) -> None:
-    """Logs `search_catalogue_job_heartbeat` with the published build and
-    its age in seconds, all `None` when nothing is published, and the age
-    `None` at `WARNING` when the build is unreadable."""
     published, _ = read_pointer(settings.artifact_uri)
     if published is None:
         emit(
@@ -636,12 +540,12 @@ def _heartbeat(settings: JobSettings, *, clock: Callable[[], float]) -> None:
 def _pointer_inputs(
     settings: JobSettings, *, examples: ExampleSet, commit: str
 ) -> BuildInputs | None:
-    """The build inputs the origin pointer and the graph release's pointer
-    name, or `None` when the origin pointer is missing or malformed. The
-    release pointer is read first, so a run with no release raises
-    `ReleaseUnavailable` regardless of the origin pointer. The loaded
-    catalogue and the bound release decide the key a build includes. These
-    only let an unchanged run skip loading them."""
+    """The build inputs the two pointers name, or None for a missing or malformed origin pointer.
+
+    The release pointer is read first, so a run with no release raises `ReleaseUnavailable` whatever
+    the origin pointer says. The loaded catalogue and bound release decide the key a build records;
+    these only let an unchanged run skip loading them.
+    """
     served = pointed_release_id()
     origin = read_origin_pointer(settings.origin_catalogue_uri)
     if origin is None:
@@ -656,10 +560,10 @@ def _pointer_inputs(
 
 
 def pointed_release_id() -> str:
-    """The release id the pointer under `GRAPH_RELEASE_URI` names. Reads the
-    pointer alone, so an unchanged run opens no release. Raises
-    `ReleaseUnavailable` when the variable is unset or blank
-    (`release_uri_missing`) and when no release is published (`no_release`)."""
+    """Reads the pointer alone, so an unchanged run opens no release.
+
+    Raises `ReleaseUnavailable` when the variable is blank or no release is published.
+    """
     uri = release_uri()
     if uri is None:
         raise ReleaseUnavailable("release_uri_missing", f"{URI_ENV_VAR} is not set")
@@ -673,9 +577,7 @@ def pointed_release_id() -> str:
 
 
 def _release_service() -> ReleaseService:
-    """`get_release_service()`, raising `ReleaseUnavailable` when
-    `GRAPH_RELEASE_URI` is unset or blank (`release_uri_missing`), no release
-    is published (`no_release`) or its views do not build (`views_refused`)."""
+    """Raises `ReleaseUnavailable` with the reason when there is no usable release."""
     # The modules import NumPy and pyarrow, which an unchanged run never needs.
     from dfo_data_tools.release.serving.service import ReleaseUriMissingError, get_release_service
     from dfo_data_tools.release.serving.views import ViewRefused
@@ -691,8 +593,7 @@ def _release_service() -> ReleaseService:
 
 
 def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
-    """The published origin catalogue build, loaded under the settings the
-    serving surfaces read, so the engine admits what users' requests admit."""
+    """Loaded under the serving surfaces' settings, so the engine admits what users' requests admit."""
     env = CatalogueSettings()
     return load_catalogue(
         settings.origin_catalogue_uri,
@@ -703,9 +604,6 @@ def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
 
 @contextmanager
 def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
-    """The live engine's buffered resolve with one set of clients for the
-    run, and the graph's place names. It answers as `/v2` does. Closes the
-    clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
@@ -799,13 +697,11 @@ def main(
                 _heartbeat(settings, clock=clock)
                 return 0
             catalogue = _load_origin_catalogue(settings)
-            # The release is bound before the engine is built, since its construction reads
-            # the code index.
+            # Bind the release before building the engine, whose construction reads the code index.
             with (
                 bound_served_release(_release_service()),
                 _live_engine() as (resolve, place_names),
                 bound_catalogue(catalogue),
-                # The job's answers belong to the service, metered by no request.
                 unmetered(),
             ):
                 asyncio.run(

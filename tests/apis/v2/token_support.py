@@ -1,5 +1,3 @@
-"""A disposable website signer for `/v2` access tests."""
-
 import json
 import time
 from collections.abc import Callable

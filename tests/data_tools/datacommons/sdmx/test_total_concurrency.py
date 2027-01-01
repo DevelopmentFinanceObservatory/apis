@@ -1,5 +1,3 @@
-"""Test the per-client GET semaphore across calls, including single-chunk reads."""
-
 from __future__ import annotations
 
 import threading
@@ -21,7 +19,7 @@ _BASE_URL = "https://datacommons.one.org/core/api"
 _CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 _ENTITIES = {"observationAbout": ["country/USA"]}
 
-# A 72-byte budget fits each 10-character variable used below.
+# Fits one 10-character variable per request.
 _BUDGET_ONE_PER_CHUNK = 72
 
 
@@ -55,8 +53,7 @@ def _wait_until(predicate, *, timeout: float = 5.0, interval: float = 0.005) -> 
 
 
 def test_call_concurrency_reaches_but_never_exceeds_chunk_concurrency(keyed_concurrent_transport):
-    # Set both limits to 3. The barrier proves all 3 workers run concurrently;
-    # its 5s timeout fails if the pool starts fewer.
+    # The barrier proves all 3 workers run at once.
     n = 3
     variables = [f"V{i:09d}" for i in range(n)]
     bodies = {var: _header("observationAbout") + _row(var, "country/USA") for var in variables}
@@ -90,7 +87,7 @@ def test_call_concurrency_reaches_but_never_exceeds_chunk_concurrency(keyed_conc
 
 
 def test_several_concurrent_calls_never_exceed_the_total(keyed_concurrent_transport):
-    # Four single-chunk calls isolate the shared cap of 2 across top-level calls.
+    # Single-chunk calls share the cap across top-level calls.
     variables = [f"V{i:09d}" for i in range(4)]
     bodies = {var: _header("observationAbout") + _row(var, "country/USA") for var in variables}
     release = {var: threading.Event() for var in variables}
@@ -115,7 +112,6 @@ def test_several_concurrent_calls_never_exceed_the_total(keyed_concurrent_transp
     for worker in workers:
         worker.start()
     try:
-        # Confirm two GETs overlap before asserting a third stays queued.
         _wait_until(lambda: transport.peak_concurrent >= 2)
         time.sleep(0.05)
         assert transport.peak_concurrent == 2
@@ -132,7 +128,6 @@ def test_several_concurrent_calls_never_exceed_the_total(keyed_concurrent_transp
 
 
 def test_no_deadlock_when_concurrent_calls_outnumber_the_total(keyed_concurrent_transport):
-    # Six calls queue behind 2 slots; each must finish within its 5s join timeout.
     variables = [f"V{i:09d}" for i in range(6)]
     bodies = {var: _header("observationAbout") + _row(var, "country/USA") for var in variables}
     transport = keyed_concurrent_transport(bodies)
@@ -167,8 +162,7 @@ def test_no_deadlock_when_concurrent_calls_outnumber_the_total(keyed_concurrent_
 def test_get_waiting_for_a_slot_past_the_deadline_raises_the_deadline_error(
     keyed_concurrent_transport,
 ):
-    # The first call holds the sole slot; the second call's 0.08s deadline
-    # expires while it waits, before its GET reaches the transport.
+    # The second call's deadline expires while it waits for the only slot.
     hold_var = "HHHHHHHHHH"
     wait_var = "WWWWWWWWWW"
     bodies = {
@@ -204,9 +198,7 @@ def test_get_waiting_for_a_slot_past_the_deadline_raises_the_deadline_error(
                 deadline=time.monotonic() + 0.08,
             )
 
-        # The waiting call never got a slot, so its GET never reached the
-        # transport at all -- the deadline fired on the semaphore wait
-        # itself, not on a request that was issued and then ran long.
+        # The deadline fired on the semaphore wait, so the GET was never sent.
         assert all(_variable_measured(r) != wait_var for r in transport.requests)
     finally:
         release[hold_var].set()
@@ -236,9 +228,9 @@ def _take(slots: ClaimedSlots, claim: GetClaim | None) -> bool:
 
 
 def test_claimed_slots_keep_a_reserve_for_gets_a_caller_waits_on():
-    """Four slots and a reserve of one. Reads whose callers leave after taking every slot leave
-    one slot for a GET a caller waits on, and none for an ordinary GET or a GET no caller waits
-    on. A read whose callers left starts no further GET."""
+    """Abandoned reads may take every slot but the reserve, which only a GET a caller waits on may
+    use.
+    """
     slots = ClaimedSlots(4, reserve=1)
     left = [GetClaim(waited=True) for _ in range(4)]
     assert all(_take(slots, claim) for claim in left)

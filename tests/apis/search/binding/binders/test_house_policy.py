@@ -1,5 +1,3 @@
-"""House policies: fact extraction, the part's context, the eight policies and the tie-break."""
-
 from __future__ import annotations
 
 import json
@@ -52,7 +50,6 @@ _WANTED: Mapping[HouseDefaultCase, str] = {
 }
 
 
-# The dataset each kind of question's measure basis convention reads.
 _CONVENTION_DATASETS: Mapping[HouseDefaultCase, str] = {
     "sector": "provenance/OECDCreditorReportingSystem",
     "recipient": "provenance/OECDDAC2A",
@@ -161,8 +158,8 @@ _BY_DATASET = (
             1,
             id="data-at-the-named-places",
         ),
-        # commit_vs_disb runs before default_dataset, so a donor's loan disbursements in
-        # one dataset win over the commitments the donor default dataset publishes.
+        # commit_vs_disb runs before default_dataset, so a donor's loan disbursements in one dataset
+        # beat the donor default dataset's commitments.
         pytest.param(
             (
                 _facts(
@@ -240,8 +237,6 @@ def test_the_choice_names_the_policies_that_fired_and_the_pool_in_the_binders_or
 def test_the_policies_choose_only_among_the_shapes_that_hold_the_picks_constraints(
     holds: Mapping[int, bool] | None, survivor: int, dropped: set[int]
 ):
-    """A recipient question prefers DAC2a, but a DAC2a shape that does not hold a value the
-    binder recognised on its CRS pick is set aside before the dataset policy runs."""
     pool = PolicyPool(measuring=(0, 1, 2))
 
     choice = apply_house_policies(_BY_DATASET, pool, _ctx(case="recipient"), chosen=0, holds=holds)
@@ -268,8 +263,7 @@ def test_a_policy_narrows_only_when_some_not_all_candidates_fit(
 
 
 def test_a_money_shape_beside_a_un_series_does_not_raise_the_bar_for_a_named_value():
-    """The binder asks `chooses_on` of facts without measure scores, so the pair's measured
-    property stays open to a value the phrase names."""
+    """The binder asks `chooses_on` of facts without measure scores."""
     facts = tuple(replace(f, measure=None) for f in (_DECLARED_FLOW, _SDG_SERIES))
 
     assert not chooses_on(facts, _ctx(), "measuredProperty")
@@ -302,7 +296,6 @@ def test_the_context_says_when_the_part_states_a_form():
 
 
 def _survivors_of_two() -> tuple[ShapeFacts, ...]:
-    """Shapes 0 and 2 have data at the named places; shape 1 does not."""
     return tuple(_facts(i, available=i != 1) for i in range(3))
 
 
@@ -419,8 +412,6 @@ def test_shape_facts_read_the_reading_slots_dataset_and_availability():
 
 
 def _packaged_flow(measured_property: str, *slot_properties: str) -> ShapeDraft:
-    """A FinancialFlow shape with no recalled members and no stamped datasets, so its slot
-    properties select its family in the fixture index."""
     return ShapeDraft(
         shape_id=measured_property,
         label=measured_property,
@@ -473,7 +464,6 @@ def test_shape_facts_read_the_datasets_of_the_packaged_family(
 
 
 def test_a_sector_question_prefers_crs_over_the_imputed_attribution():
-    """An opt-in table is its own dataset, so the imputed attribution fits no house default."""
     index = get_index()
     facts = shape_facts([_IMPUTED, _CRS_AMOUNT], [], [0, 1], code_index=index)
     context = Context(
@@ -606,10 +596,6 @@ def test_the_part_names_the_kind_of_question_its_default_dataset_answers(
     expected: HouseDefaultCase | None,
     wanted: str | None,
 ):
-    """A part's convention dataset is the one its basis convention reads. A place named
-    without a direction gives a part outside a sector no convention until the direction
-    settles, so the kind's house default stands. One that names no place and no line of the total
-    reads the providers' dataset."""
     context = context_of(
         _frame(places=places),
         qualifiers,
@@ -642,10 +628,6 @@ def test_an_open_axis_and_a_breakdown_name_the_kind_of_question(
     breakdown_systems: tuple[str, ...],
     expected: HouseDefaultCase,
 ):
-    """ "Top recipients of US aid" names only a donor and asks every recipient or ranks
-    them, so it is a recipient question as "US aid to Kenya" is, and is counted on the
-    recipient's basis convention. A breakdown by a sector system makes it a sector
-    question as a sector code does."""
     context = context_of(
         _frame(places={"United States": ("origin",)}, open_axes=open_axes, operations=operations),
         [],
@@ -669,7 +651,7 @@ _ODA_SHAPES = (
 )
 
 
-# A donor's grant equivalents and amounts, both DAC1's.
+# A donor's grant equivalents and amounts are both DAC1's.
 _DONOR_SHAPES = tuple(replace(s, datasets=(_CONVENTION_DATASETS["donor"],)) for s in _ODA_SHAPES)
 
 
@@ -686,11 +668,6 @@ _DONOR_SHAPES = tuple(replace(s, datasets=(_CONVENTION_DATASETS["donor"],)) for 
 def test_a_place_without_a_direction_leaves_the_measure_to_the_house_default_dataset(
     places: Mapping[str, tuple[str, ...]], shapes: tuple[ShapeFacts, ...], expected: int
 ):
-    """ "ODA in Ethiopia in 2020" names its place without a direction, so the conventions
-    elect no basis until the shape settles, and the 2020 window alone would pick grant
-    equivalents. `amount_vs_ge` keeps both, and the recipient default (DAC2a) picks the
-    amount "ODA to Ethiopia in 2020" is counted on. Where the house default publishes
-    neither shape, the window decides."""
     index = get_index()
     context = context_of(
         _frame(window=TimeWindow(start_year=2020, end_year=2020), places=places),
@@ -705,7 +682,6 @@ def test_a_place_without_a_direction_leaves_the_measure_to_the_house_default_dat
     assert apply_house_policies(shapes, pool, context, chosen=1).survivor == expected
 
 
-# Every ODA shape a bare "ODA" recalls: the recipient's and the donor's.
 _ALL_ODA_SHAPES = (*_ODA_SHAPES, *(replace(s, index=s.index + 2) for s in _DONOR_SHAPES))
 
 
@@ -720,10 +696,6 @@ _ALL_ODA_SHAPES = (*_ODA_SHAPES, *(replace(s, index=s.index + 2) for s in _DONOR
 def test_a_place_without_a_direction_read_on_an_axis_is_its_directed_twin(
     place: str, axis: RoleAxis, year: int, expected: int
 ):
-    """A place named without a direction whose axis a rule settles
-    (`undirected.settle_undirected_axis`) is the question its directed twin asks, with the same
-    kind, basis and wanted dataset, and the same elected shape. "ODA in Ethiopia in 2020" is
-    DAC2a's net receipts, and "ODA in Germany in 2023" DAC1's grant equivalents."""
     index = get_index()
     window = TimeWindow(start_year=year, end_year=year)
 
@@ -751,9 +723,6 @@ def test_a_place_without_a_direction_read_on_an_axis_is_its_directed_twin(
 def test_a_restricted_part_without_a_direction_keeps_the_convention_its_datasets_read(
     directions: list[str],
 ):
-    """A part admitting a restriction code is a restricted part whatever direction its place
-    takes, and where its datasets lack the CRS it takes the convention of the first one a
-    convention reads, here DAC2a's net receipts."""
     basis = elect_part_basis(
         datasets=["provenance/OECDDAC2A"],
         directions=directions,
@@ -811,10 +780,6 @@ def test_a_part_that_names_no_place_takes_the_providers_convention_for_the_plain
     ],
 )
 def test_a_pool_no_convention_dataset_publishes_elects_no_basis(datasets, basis):
-    """The policies elect a basis only for a pool a dataset the conventions read publishes,
-    as the part's basis record does, so a pool served elsewhere keeps the house default. A
-    recipient's pool the CRS alone publishes takes the CRS's own gross convention, since
-    the recipient's net convention is DAC2a's."""
     context = context_of(
         _frame(places={"Kenya": ("destination",)}),
         [],
@@ -872,12 +837,9 @@ def _audit_cases() -> list[dict]:
     "case", _audit_cases(), ids=lambda case: f"{case['item']}-{case['policy']}"
 )
 def test_each_policy_keeps_the_shapes_the_label_audit_kept(case: dict):
-    """Policy steps the label audit recorded on dev, corpus, planner and synthetic items, each
-    with the facts of the shapes it saw and the shapes it kept, replayed under the measure
-    basis the conventions give the item's kind of question and window. A window the audit
-    recorded as starting before 2018 is replayed as lying before it, which elects the basis
-    a window crossing 2018 does on every shape. `data_at_places` keeps every shape with data
-    at the named places, as the engine's policy does."""
+    """Policy steps the label audit recorded on dev, corpus, planner and synthetic items. A window
+    recorded as starting before 2018 is replayed as lying before it, which elects the same basis.
+    """
     dataset_case = case["context"]["dataset_case"]
     pre_ge = case["context"]["pre_ge"]
     basis = (
@@ -1042,9 +1004,6 @@ def test_each_policy_keeps_the_shapes_the_label_audit_kept(case: dict):
 def test_a_policy_keeps_every_shape_outside_the_pair_it_compares(
     policy: PolicyName, facts: tuple[ShapeFacts, ...], context: Context, expected: list[int]
 ):
-    """A policy judges only the shapes its convention compares and keeps every other one,
-    so `amount_vs_ge` keeps an imputed multilateral flow beside the amount it prefers to
-    grant equivalent."""
     kept = apply_policy(policy, facts, context)
 
     assert [f.index for f in kept] == expected

@@ -1,11 +1,5 @@
-"""`two_sided.sum_side` and `two_sided.pair_periods` have one side's cells a column
-at a time. These tests compare them, on random frames and observation groups, with the
-per-cell rules they implement: a dict of each (key, period)'s values summed by
-`sums.summed_total`, keys in order of their first row and each key's periods in
-order of theirs, and a per-key walk of the periods two sides share. They also
-compare `run_share_of` and `run_quotient_of`, whose division, refusals,
-coverage, exclusion records and pooled parties read those columns, with a walk
-of one matched cell at a time.
+"""Compares the columnar `two_sided` sums and pairing, on random frames, with a walk of one cell at
+a time.
 """
 
 from __future__ import annotations
@@ -67,19 +61,17 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
 )
 from dfo_analysis_engine.vocabulary.sums import summed_total
 
-# Ties, signed zeros, and magnitudes whose sums cancel or overflow; and a
-# pool where several cells overflow, so the one refused depends on the order
-# cells are read in.
+# Ties, signed zeros and cancelling or overflowing magnitudes. Several cells can overflow, so the
+# one refused depends on read order.
 _VALUES = (1.0, 1.0, -1.0, 0.1, 0.2, 0.3, 0.0, -0.0, 1e16, -1e16, 3.5, 1e308, -1e308)
 _OVERFLOWING = (1.0, 1e308, 1e308)
 _ROLES = ("donor", "recipient", "sector")
 
 
 def _random_frame(rng: random.Random) -> Frame:
-    """Rows over three roles and a handful of periods, some leaving `unit`
-    unbound so a side excludes them, with several rows in many cells. Some
-    rows have a twin declaring `measurementMethod`, a second row of the same
-    entity."""
+    """Some rows leave `unit` unbound so a side excludes them, and some have a twin declaring
+    `measurementMethod`.
+    """
     values = _OVERFLOWING if rng.random() < 0.3 else _VALUES
     rows = []
     for donor in range(rng.randint(1, 4)):
@@ -107,9 +99,6 @@ def _random_frame(rng: random.Random) -> Frame:
 def _per_cell(
     frame: Frame, *, entity: Mapping[str, str], by: Sequence[str]
 ) -> tuple[dict[Key, dict[str, float]], dict[Key, dict[str, int]], dict[Key, dict[str, int]]]:
-    """Each (key, period)'s sum, row count and entity count, read row by row
-    from the rows `sum_side` narrows `frame` to. Raises `NonFiniteCellError` for
-    the first sum that is not finite, key by key."""
     frame, _ = without_party_totals(
         frame,
         (column for column in role_columns(frame) if column not in entity),
@@ -143,7 +132,6 @@ def _per_cell(
 
 
 def _bits(series: Mapping[Key, Mapping[str, float]]) -> list[tuple[Key, list[tuple[str, str]]]]:
-    """`series` with every value as its exact bits, keys and periods in order."""
     return [(key, [(p, v.hex()) for p, v in values.items()]) for key, values in series.items()]
 
 
@@ -189,7 +177,6 @@ def _per_key_pairing(
     paired_keys: Sequence[Key],
     pooled: bool,
 ) -> dict[str, object]:
-    """The pairing walked key by key over each side's `{period: value}` observations."""
     groups: list[Key] = [()] if pooled else list(paired_keys)
     shared: dict[Key, tuple[str, ...]] = {}
     denominator_shared: set[tuple[Key, str]] = set()
@@ -253,8 +240,6 @@ def _random_series(rng: random.Random, keys: Sequence[Key]) -> dict[Key, dict[st
 
 
 def _random_keys(rng: random.Random, width: int, count: int) -> list[Key]:
-    """`count` distinct keys of `width` columns drawn from a small pool, so
-    two draws share some keys and multi-column keys share a first value."""
     pool = [
         tuple(f"dcid:K{index // 3**at % 3}" if at else f"dcid:K{index}" for at in range(width))
         for index in range(12)
@@ -286,8 +271,7 @@ def test_column_pairing_matches_the_per_key_walk(
         CellCodes.from_mapping(numerator),
         CellCodes.from_mapping(denominator),
     )
-    # `share_of` adds the pooled key `()` to a denominator with no row.
-    # `quotient_of` pairs against one with no key at all.
+    # `share_of` adds the pooled key `()` to an empty denominator and `quotient_of` does not.
     if denominator_shape == "pooled_empty" and rng.random() < 0.5:
         denominator_cells = denominator_cells.with_key(())
 
@@ -324,8 +308,6 @@ def test_column_pairing_matches_the_per_key_walk(
 
 
 class _CountingKeys(tuple[tuple[str, ...], ...]):
-    """A tuple of keys that counts membership tests and passes over it."""
-
     contains = 0
     passes = 0
 
@@ -339,11 +321,9 @@ class _CountingKeys(tuple[tuple[str, ...], ...]):
 
 
 def test_split_keys_reads_a_tuple_of_keys_once() -> None:
-    """100,000 keys a side, half shared, the denominator is a tuple
-    `Cells.keys` is. A test of each numerator key against the tuple scans it,
-    some 9e9 comparisons. One pass into a set takes about 0.05 s. The tuple
-    counts its membership tests and passes, so the check passes on a slow
-    runner."""
+    """Testing each numerator key against the tuple would scan it. The tuple counts its membership
+    tests and passes, so the check does not depend on the runner's speed.
+    """
     numerator = [(f"dcid:D{index % 1000}", f"dcid:R{index}") for index in range(100_000)]
     denominator = _CountingKeys(
         (f"dcid:D{index % 1000}", f"dcid:R{index}") for index in range(149_999, 49_999, -1)
@@ -357,10 +337,8 @@ def test_split_keys_reads_a_tuple_of_keys_once() -> None:
     assert unmatched == numerator[:50_000]
 
 
-# Values whose sums and ratios reach every refusal and edge of division: a
-# denominator of exactly zero (alone, or as 1.0 beside -1.0), a near-zero one
-# whose quotient overflows, a numerator whose per cent overflows where its
-# quotient does not, and a zero numerator over a negative denominator.
+# Reaches every edge of division: a denominator of exactly zero or near it, a per cent that
+# overflows where its quotient does not, and a zero numerator over a negative denominator.
 _DIVISION_VALUES = (1.0, -1.0, 2.5, 0.1, 0.2, 0.3, 7.0, -3.0)
 _DIVISION_HAZARDS = (0.0, 5e-324, 1e-300, 1e307, 1.5e306)
 _FLOW_ROLES = ("financingProvider", "financingRecipient", "sector")
@@ -372,10 +350,7 @@ _PARTY_COLUMNS = (
 
 
 def _division_frame(rng: random.Random, *, hazard: float) -> Frame:
-    """Rows over the two flow party roles and a sector and a handful of
-    periods, as `_random_frame` builds them, each value a hazard with
-    probability `hazard`. A side summing across a party role pools its
-    parties (`SideSums.pooled_over`)."""
+    """A side summing across a party role pools its parties."""
     rows = []
     for donor in range(rng.randint(1, 3)):
         for recipient in range(rng.randint(1, 3)):
@@ -402,9 +377,7 @@ def _division_frame(rng: random.Random, *, hazard: float) -> Frame:
 
 @dataclass(frozen=True, kw_only=True)
 class _OldSide:
-    """One side's cells as `SideSums` had them before the sums moved to
-    columns: per key, each period's sum, row count and entity count in order
-    of first row, and the narrowed rows behind each (key, period)."""
+    """One side's cells built row by row, as the oracle for the columnar sums."""
 
     sums: dict[Key, dict[str, float]]
     rows: dict[Key, dict[str, int]]
@@ -414,7 +387,6 @@ class _OldSide:
 
 
 def _old_side(side: SideSums, frame: Frame, by: Sequence[str]) -> _OldSide:
-    """`side`'s cells read row by row from its narrowed rows."""
     table = side.table
     entity_columns = entity_roles(frame)
     columns = {
@@ -450,7 +422,6 @@ def _old_record_cells(
     columns: Sequence[str],
     cells: Sequence[tuple[Key, str]],
 ) -> Exclusions:
-    """`two_sided.record_cells` as it read one (key, period) at a time."""
     rows = [sums.rows[key][period] for key, period in cells]
     return record_counted_exclusion(
         exclusions,
@@ -465,7 +436,6 @@ def _old_record_cells(
 
 
 def _old_pooled_over(sums: _OldSide, cells: Sequence[tuple[Key, str]]) -> tuple[PooledParties, ...]:
-    """`SideSums.pooled_over` as it took each (key, period)'s rows."""
     rows = [sums.cell_rows[cell] for cell in dict.fromkeys(cells)]
     table = sums.side.table
     contributing = table.take(pa.array([r for held in rows for r in held], type=pa.int64()))
@@ -475,7 +445,6 @@ def _old_pooled_over(sums: _OldSide, cells: Sequence[tuple[Key, str]]) -> tuple[
 def _old_coverage(
     cells: Sequence[tuple[Key, str]], *, keyed: bool, denominator: _OldSide, pooled: bool
 ) -> ResultCoverage:
-    """`two_sided.result_coverage` as it walked the result's (key, period) cells."""
     periods_by_key: dict[Key, set[str]] = {}
     groups: set[tuple[Key, str]] = set()
     for key, period in cells:
@@ -513,8 +482,6 @@ def _old_two_sided(
     numerator_by: tuple[str, ...],
     pooled: bool,
 ) -> dict[str, object]:
-    """What `run_share_of` or `run_quotient_of` returned when each walked
-    its matched cells one at a time, from the same summed sides."""
     denominator_columns = () if pooled else numerator_by
     numerator_side = sum_side(
         numerator_frame,
@@ -700,7 +667,6 @@ def _new_two_sided(
     numerator_by: tuple[str, ...],
     pooled: bool,
 ) -> dict[str, object]:
-    """`run_share_of` or `run_quotient_of`'s result in `_old_two_sided`'s terms."""
     arguments = {
         "stat_var": "dcid:Y",
         "numerator_entity": numerator_entity,
@@ -763,7 +729,6 @@ def _new_two_sided(
 
 
 def _outcome(run: Callable[[], dict[str, object]]) -> dict[str, object]:
-    """`run`'s result, or the refusal it raised as its class name and fields."""
     try:
         return run()
     except (
@@ -781,10 +746,6 @@ def _outcome(run: Callable[[], dict[str, object]]) -> dict[str, object]:
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 @pytest.mark.parametrize("seed", range(200))
 def test_two_sided_verbs_match_the_per_cell_walk(seed: int, verb: str) -> None:
-    """Every result, refusal, coverage count, exclusion record and pooled
-    party count of the two verbs, against the walk of one matched cell at a
-    time that they replaced, on random frames keyed by none, one or two
-    roles, over a keyed, pooled or empty pooled denominator."""
     rng = random.Random(seed)
     hazard = rng.choice((0.0, 0.0, 0.05, 0.2))
     numerator_frame = _division_frame(rng, hazard=hazard)
@@ -792,7 +753,6 @@ def test_two_sided_verbs_match_the_per_cell_walk(seed: int, verb: str) -> None:
     numerator_by = tuple(rng.sample(_FLOW_ROLES[:2], rng.randint(0, 2)))
     pooled = not numerator_by or rng.random() < 0.4
     numerator_entity = {"sector": "dcid:S0"} if rng.random() < 0.3 else {}
-    # A pooled denominator bound to a sector no row has has no cell.
     denominator_entity = {"sector": "dcid:S9"} if pooled and rng.random() < 0.15 else {}
     arguments = {
         "numerator_entity": numerator_entity,
@@ -806,7 +766,6 @@ def test_two_sided_verbs_match_the_per_cell_walk(seed: int, verb: str) -> None:
     )
     actual = _outcome(lambda: _new_two_sided(verb, numerator_frame, denominator_frame, **arguments))
 
-    # The frame's rows are the results, each keyed by its `(column, value)` pairs.
     frame_rows = actual.pop("frame_rows", None)
     if frame_rows is not None:
         assert frame_rows == sorted(

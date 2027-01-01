@@ -1,18 +1,8 @@
 """Step records: what was done to a result, one step per operation, in order.
 
-The models mirror the `spec-kit` repository's `steps.schema.json` member for member. A step
-list the schema accepts validates here, and one it refuses is refused here, with two
-exceptions: a count written as a float with no fraction, such as `3.0`, which the schema reads as an
-integer and these models refuse, and a rank's left-out count on a role its `params.rank_by`
-does not list, which breaks a structure rule (`unranked_role_not_ranked`) these models also
-check, so a stored record breaking it is refused on read. `op`, `policy` and `left_out[].reason` are bounded names,
-so an operation or reason absent from the kit's list still validates.
-
-Optional fields appear in dumps only after they are set. The schema allows `null` for
-a unit the data does not declare. The structure rules (unique ids, inputs that name an earlier step, the
-count and size bounds) belong to `dfo_descriptions.check_steps`, since they span the list.
-`MAX_COMPUTED_STEPS` is the kit's count bound less the steps a card adds, so a card drawn
-from the longest computation a published frame may record stays within the kit's bound.
+The models mirror `spec-kit`'s `steps.schema.json` and must agree with it, except that they refuse a
+count written as a float, and a rank's count of unranked members on a role it does not rank. `op`,
+`policy` and reasons are open names. List-wide rules belong to `dfo_descriptions.check_steps`.
 """
 
 from __future__ import annotations
@@ -36,22 +26,17 @@ from dfo_data_tools.description.records.stored import (
 )
 
 StepId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
-"""A step's id, unique within its list."""
-
 CONTINUE_SERIES_OP = "continue_series"
-"""The op of a dataset version's step that continues its series past their last period with
-the same source's estimates. Its `params.method` names the continuing `measurementMethod`."""
+"""A dataset step continuing series with the same source's estimates (`params.method`)."""
 
 MAX_SERVED_STEPS = 64
-"""The `spec-kit` repository's bound on one step list (`dfo_descriptions.MAX_STEPS`), which a
-description's served steps meet as a stored list does."""
+"""Must match `dfo_descriptions.MAX_STEPS`."""
 
 MAX_CARD_STEPS = 2
-"""The most steps a card serves after its version's: its selection and a stat card's change."""
+"""A card's selection and a stat card's change."""
 
 MAX_COMPUTED_STEPS = MAX_SERVED_STEPS - MAX_CARD_STEPS
-"""The most steps a computed version holds, so that a card drawn from it serves at most
-`MAX_SERVED_STEPS`. A computed version holds no source pipeline steps."""
+"""Leaves room for a card's steps within the kit's bound."""
 
 
 class StepRef(Stored):
@@ -82,7 +67,6 @@ class VersionRef(Stored):
 
 
 StepInput = StepId | VersionRef
-"""One input: an earlier step's id, or a version."""
 
 
 class SimpleUnit(Stored):
@@ -148,12 +132,8 @@ class ComposedUnit(Stored):
 
 
 Unit = SimpleUnit | ComposedUnit | None
-"""A unit; `None` when the data declares none."""
-
 
 Role = Annotated[str, StringConstraints(pattern=r"^[a-z][A-Za-z0-9]{0,63}$")]
-"""A graph role's name, the bare lower-camel-case property a flow names its party by, such
-as `financingProvider`."""
 
 
 class LeftOut(Stored):
@@ -230,10 +210,7 @@ class Summed(Stored):
 _Choices = Annotated[dict[Name, Canonical], Field(max_length=32), AfterValidator(sorted_keys)]
 
 RoleColumn = Annotated[str, StringConstraints(min_length=1, max_length=64)]
-"""A frame's role column, such as `donor` or `observationAbout`."""
-
 _Side = Annotated[dict[RoleColumn, Text], Field(max_length=16), AfterValidator(sorted_keys)]
-"""The entity ref, such as `dcid:country/GBR`, each of a side's role columns holds."""
 
 
 class Step(Stored):
@@ -294,9 +271,7 @@ class Step(Stored):
 
     @model_validator(mode="after")
     def _unranked_members_on_ranked_roles(self) -> Self:
-        """The schema's rule that only a rank counts unranked members, and the kit's structure
-        rule (`check_steps`, `unranked_role_not_ranked`) that it counts them on a role of its
-        `params.rank_by`."""
+        """Only a rank counts unranked members, and only on a role of `params.rank_by`."""
         if not isinstance(self.left_out, list):
             return self
         counted = {gap.role for gap in self.left_out if gap.unranked_members is not MISSING}

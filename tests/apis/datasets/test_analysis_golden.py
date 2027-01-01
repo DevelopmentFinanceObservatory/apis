@@ -1,6 +1,3 @@
-"""The analysis runner reproduces each recorded recipe's output from its recorded root frames
-(`tests/fixtures/analysis_golden`, written by `datasets-maintenance record-recipe-golden`)."""
-
 from __future__ import annotations
 
 import json
@@ -56,8 +53,6 @@ def test_a_recorded_recipe_keeps_its_hashes(case: Path) -> None:
 
 
 def _stored_quotient(stores: Stores) -> FrameRef:
-    """Store the aid and population roots and the quotient run over them, with its recipe, and
-    return the run's pair."""
     for spec_id, content_version, frame in (
         (AID, AID_V1, aid_frame()),
         (POPULATION, POPULATION_V1, population_frame()),
@@ -77,7 +72,6 @@ def _stored_quotient(stores: Stores) -> FrameRef:
 
 
 def _emitted(capsys: pytest.CaptureFixture[str], event: str) -> list[dict[str, Any]]:
-    """The JSON lines the recording emitted under `event`."""
     return [json.loads(line) for line in capsys.readouterr().out.splitlines() if event in line]
 
 
@@ -110,10 +104,7 @@ def test_a_recorded_recipe_replays_to_its_stored_output(
 def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A root stored as a frame1 document recorded one byte past the largest document whose
-    decode fits the job's budget (`maintenance.job_budget.job_budget_bytes`) is past the decode bound,
-    and the recording locates every root before it reads one, so the case is skipped with its
-    document never requested."""
+    """The recording locates every root before it reads one, so the document is never requested."""
     stores = Stores()
     ref = _stored_quotient(stores)
     digest = link_frame1_only(
@@ -156,8 +147,6 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
 def test_a_recipe_that_does_not_parse_is_skipped_by_its_verdict_and_the_recording_goes_on(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The verdict reads such a body as no recipe the runner walks (`body_unreadable`), so the
-    recording leaves it as one it cannot read."""
     stores = Stores()
     _stored_quotient(stores)
     tree = step(

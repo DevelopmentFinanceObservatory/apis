@@ -1,23 +1,9 @@
 """Read the deflator base year the live conversion tables declare.
 
-A constant-price ask that names no year completes to the year in which every
-conversion table's deflator value is 100. Each table provenance named by
-`RECIPE_BODIES[*].table_provenance` declares it in `deflatorBaseYear`, and one
-`node_arcs_many` read fetches it from all of them with their
-`lastDataRefreshDate`.
-
-A provenance qualifies under the same rule the rate-table loader applies: it
-must exist and include `lastDataRefreshDate`, since a table without one cannot
-load. It must also declare exactly one base year, and every provenance must
-declare the same one. Any other state raises `TableBaseYearError`, which Search
-serves as 501 `capability_unavailable`. A transport failure raises the graph
-client's error.
-
-The first year read is kept for the life of the graph client, which is the
-life of the process in production. A failed read is not kept, so the next ask
-reads again. Rebasing leaves every ratio of deflator values unchanged, so a
-completed request converts correctly against later tables whatever year they
-declare.
+A constant-price ask naming no year completes to the year in which the deflators are 100. Anything
+but one base year shared by every table provenance is a 501. The first year read is kept; a failed
+read is not. Rebasing leaves ratios unchanged, so a completed request converts correctly against
+later tables.
 """
 
 from __future__ import annotations
@@ -38,8 +24,6 @@ _REFRESH_PROPERTY = "lastDataRefreshDate"
 TABLE_PROVENANCES: tuple[str, ...] = tuple(
     sorted({recipe.table_provenance for recipe in RECIPE_BODIES.values()})
 )
-"""Every conversion-table provenance this deployment's recipes read."""
-
 # The graph serves the integer as its decimal text ("2024").
 _YEAR_TEXT_RE = re.compile(r"[0-9]{4}")
 
@@ -57,11 +41,10 @@ _years: weakref.WeakKeyDictionary[EngineGraphClient, int] = weakref.WeakKeyDicti
 
 
 def declared_base_year(graph: EngineGraphClient, *, deadline: float | None = None) -> int:
-    """The base year every conversion-table provenance declares.
+    """The base year every conversion-table provenance declares, read once per `graph` client.
 
-    Reads the graph once per `graph` client and keeps the first year that
-    qualifies. `deadline` bounds the read. Raises `TableBaseYearError` when
-    the provenances do not establish one year.
+    Raises:
+        TableBaseYearError: the provenances do not establish one year.
     """
     with _lock:
         cached = _years.get(graph)
@@ -99,7 +82,6 @@ def _read_base_year(graph: EngineGraphClient, *, deadline: float | None) -> int:
 
 
 def _parse_year(provenance_id: str, values: tuple[str, ...]) -> int:
-    """The one four-digit year in `values`, within the binder's year bounds."""
     if len(values) != 1:
         raise TableBaseYearError(
             f"conversion-table provenance {provenance_id!r} declares {len(values)} "

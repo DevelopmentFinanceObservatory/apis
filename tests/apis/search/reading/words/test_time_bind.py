@@ -1,5 +1,3 @@
-"""Tests time-text parsing, relative ranges, refusals, and conversion to `DateRequest`."""
-
 from __future__ import annotations
 
 import random
@@ -77,10 +75,9 @@ class TestGrammar:
 
 class TestReversedRange:
     def test_reversed_range_is_unparsed(self) -> None:
-        """A reversed range ("2024 to 2015") has no representation in the
-        request grammar -- dates_to_request does not validate start<=end, so
-        passing it through would silently produce an inverted window.
-        Treated as unparsed instead of refused or corrected."""
+        """A reversed range is left unparsed because `dates_to_request` does not check start <= end
+        and would produce an inverted window.
+        """
         dates, warning = parse_time_text("2024 to 2015", current_year=_CURRENT_YEAR)
         assert dates == []
         assert warning is not None
@@ -101,8 +98,7 @@ class TestRelativeSpans:
             ("last one year", 1),
             ("last 20 years", 20),
             ("last twenty years", 20),
-            # Three digits parse, so the fan-out's `last N years` for a long span reaches
-            # the window cap rather than the parser.
+            # Three digits parse, so a long `last N years` reaches the window cap.
             ("last 100 years", 100),
         ],
     )
@@ -180,9 +176,6 @@ class TestRelativeSpans:
         assert dates[0].end == str(_CURRENT_YEAR)
 
     def test_resolves_against_the_caller_supplied_year(self) -> None:
-        """The relative-span rows have no notion of "today" of their own --
-        changing current_year moves the resolved range, proving the module
-        reads no clock."""
         dates, _ = parse_time_text("last 5 years", current_year=2000)
         assert dates[0].start == "1996"
         assert dates[0].end == "2000"
@@ -250,10 +243,6 @@ class TestRelativeSpans:
         ],
     )
     def test_spans_measured_from_now(self, text: str, start: str, trailing: int | None) -> None:
-        """A lead, an article, "past" or "last", a count in digits or words, decades,
-        "recent years" and the Spanish and French forms all close at current_year. A span
-        counted back trails its count of years; "the past year" and twelve months are one
-        year, and a part year of months rounds up. "This decade" trails nothing."""
         dates, warning = parse_time_text(text, current_year=_CURRENT_YEAR)
         assert warning is None
         assert [(d.kind, d.start, d.end, d.trailing_years) for d in dates] == [
@@ -278,8 +267,6 @@ class TestRelativeSpans:
         ],
     )
     def test_spans_ahead_start_after_now(self, text: str, end: str) -> None:
-        """A span ahead starts the year after current_year, so a forecast over it targets
-        its last year and none of it overlaps the data years."""
         dates, warning = parse_time_text(text, current_year=_CURRENT_YEAR)
         assert warning is None
         assert [(d.kind, d.start, d.end) for d in dates] == [("range", "2027", end)]
@@ -315,14 +302,12 @@ class TestRelativeSpans:
         assert [(d.kind, d.start, d.end) for d in dates] == [("point", year, None)]
 
     def test_relative_wording_needs_a_relative_word(self) -> None:
-        """Leads alone make nothing relative: "in 2015" stays outside the grammar."""
         dates, warning = parse_time_text("in 2015", current_year=_CURRENT_YEAR)
         assert dates == []
         assert warning is not None
         assert warning.code == TIME_TEXT_NOT_PARSED
 
     def test_same_years_anaphor_stays_unparsed(self) -> None:
-        """ "the same years" is resolved by the harness, not this grammar."""
         dates, warning = parse_time_text("the same years", current_year=_CURRENT_YEAR)
         assert dates == []
         assert warning is not None
@@ -335,10 +320,6 @@ class TestRelativeSpans:
         assert warning.code == TIME_TEXT_NOT_PARSED
 
     def test_twenty_one_years_stays_unparsed(self) -> None:
-        """Only "twenty" and below are recognised number words; a two-digit
-        count above the cap this grammar accepts stays unparsed too, since
-        _SPAN_COUNT's digit branch is capped at two digits and 21 is not a
-        recognised number word."""
         dates, warning = parse_time_text("last twenty-one years", current_year=_CURRENT_YEAR)
         assert dates == []
         assert warning is not None
@@ -377,8 +358,6 @@ class TestUnparsed:
         assert warning.severity == "warn"
 
     def test_dates_to_request_treats_unparsed_as_dateless(self) -> None:
-        """dates_to_request([]) already returns None -- unparseable
-        time_text and no time_text at all degrade identically."""
         dates, _ = parse_time_text("garbled nonsense", current_year=_CURRENT_YEAR)
         assert dates_to_request(dates) is None
 

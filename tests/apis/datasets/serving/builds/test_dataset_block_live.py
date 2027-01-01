@@ -1,8 +1,7 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""The block a takedown puts on the dataset of each version it withdraws
-(`stores.database.dataset_blocks`), what publication does under it, and `admin lift-block`,
-against a migrated Postgres clone. Two transactions that race are ordered by events and by the
-lock waits Postgres reports."""
+"""The block a takedown puts on each withdrawn version's dataset, what publication does under it,
+and `admin lift-block`. Racing transactions are ordered by events and Postgres lock waits.
+"""
 
 from __future__ import annotations
 
@@ -96,7 +95,6 @@ def _versions(dataset: str) -> list[str]:
 
 
 def _await_lock_wait(thread: threading.Thread) -> None:
-    """Return once a session of this test's database waits for an advisory lock."""
     deadline = time.monotonic() + 20
     while not _sql(
         "SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'advisory' AND database = "
@@ -110,7 +108,7 @@ def _await_lock_wait(thread: threading.Thread) -> None:
 def test_two_rebuilds_that_each_give_the_version_of_the_other_both_end(
     store, jobs, buckets, monkeypatch
 ):
-    """Each publishes one of the two versions and ends the check of the other, so each locks both."""
+    """Each publishes one version and ends the check of the other, so each locks both."""
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _publish_next(store, jobs, dataset)
@@ -224,7 +222,6 @@ def test_a_build_that_began_before_the_takedown_publishes_before_it_or_not_at_al
     else:
         assert isinstance(outcomes["publication"], Published)
         assert _versions(dataset) == [_NEXT, _BASE]
-    # Whichever came first, the dataset takes no version from here on.
     later = publish_registered(
         store,
         job=_claimed(jobs, dataset),
@@ -254,7 +251,6 @@ def test_a_block_that_ended_refuses_only_a_build_that_began_before(store, jobs, 
 
     assert isinstance(early, Refused)
     assert isinstance(late, Published)
-    # A rerun of the takedown leaves the ended block as it is.
     assert _take_down(store, buckets).blocks == [block]
 
 
@@ -294,10 +290,7 @@ def test_a_lift_that_commits_while_a_publication_waits_does_not_admit_it(store, 
 @pytest.mark.parametrize("blocked", ["old", "new"])
 @pytest.mark.parametrize("binding", ["id_map", "spec_alias"])
 def test_a_block_covers_the_dataset_under_its_other_id(store, jobs, buckets, binding, blocked):
-    """Two ids of one dataset, bound by the id map or by an alias. A takedown under either refuses
-    a build under the other and of a dataset derived from the other, a later takedown under the
-    other whose source is corrected does not call it open, and a lift under the other opens
-    both."""
+    """Bound by the id map or by an alias."""
     deps = build_deps(store)
     ids = {
         "old": register_definition(deps),
@@ -347,8 +340,7 @@ def test_a_block_covers_the_dataset_under_its_other_id(store, jobs, buckets, bin
 
 @pytest.fixture
 def lift(monkeypatch, store):
-    """`admin lift-block` through the CLI, over `store`: its exit status and its line. An `--apply`
-    without `--frees` approves what a dry run lists now."""
+    """An `--apply` without `--frees` approves what a dry run lists now."""
     lines: list[dict[str, object]] = []
     monkeypatch.setattr(takedown_command, "shared_pool", lambda: None)
     monkeypatch.setattr(takedown_command, "close_shared_pool", lambda: None)
@@ -419,7 +411,6 @@ def test_a_lift_opens_the_dataset_and_those_blocked_through_it(store, jobs, buck
     assert blocked() == frozenset()
     assert None not in {_dataset(store, each).stale_at for each in (dataset, derived)}
     assert _sql("SELECT count(*) FROM datasets.withdrawal") == [(2,)]
-    # The version taken down stays refused, and another one is published.
     again = publish_registered(
         store,
         job=_claimed(jobs, dataset),
@@ -510,7 +501,6 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
     _sql(failed_since)
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
     _sql("UPDATE datasets.operation SET state = 'failed', updated_at = now() - interval '25 hours'")
-    # Failed builds that callers asked for do not hold it back.
     _sql("UPDATE datasets.operation SET caller = 'visitor', updated_at = now()")
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
     # One that ran out of memory answers for the next build, so none is queued.
@@ -528,7 +518,6 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
     caps = "UPDATE datasets.operation SET problem = %s"
     _sql(caps + ", updated_at = now()", json.dumps(dict(GUEST_QUEUE_FULL)))
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
-    # A full queue leaves the build to a later run, and the run reports no failure.
     with monkeypatch.context() as patched:
         patched.setattr(LiveJobStore, "create_or_join", _full)
         assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
@@ -541,10 +530,7 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
 def test_a_release_has_every_live_dataset_it_moved_built_through_a_full_queue(
     store, jobs, buckets, monkeypatch
 ):
-    """The queue has one place. The daily task takes it for the oldest dataset, and `recover` goes
-    on with the other, with a build that failed once its wait is over, and with nothing that the
-    served release makes fresh. A release that moved nothing is opened once, and a dataset that has
-    no build to wait for opens none."""
+    """The queue has one place."""
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     deps = build_deps(store)
     first = register_definition(deps)
@@ -633,8 +619,6 @@ def test_a_release_has_every_live_dataset_it_moved_built_through_a_full_queue(
 def test_the_refresh_of_live_datasets_leaves_a_place_for_the_build_of_a_reader(
     store, jobs, buckets, monkeypatch, backlog_max, options
 ):
-    """Five live datasets are due. Each time a build ends, `recover` fills the place again, and a
-    reader's build is queued beside it."""
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     deps = build_deps(store)
     for number in range(5):
@@ -676,7 +660,7 @@ def test_the_refresh_of_live_datasets_leaves_a_place_for_the_build_of_a_reader(
     assert len(refreshed) == 4
 
 
-# v1 versions, whose ids are digests of their rows alone.
+# v1 version ids are digests of their rows alone.
 _V1, _V1_NEXT, _V1_GROUPED, _V1_BUILT = ("cv_" + digit * 32 for digit in "4567")
 
 
@@ -694,7 +678,6 @@ _TRACE = {"facets": [{"axis": "provenance", "ref": "dc/base/OECD_DAC2A"}]}
 
 
 def _describe(version: str) -> None:
-    """Give the v2 `version` the manifest a build stores, which names the provenance of its rows."""
     _sql(
         "UPDATE datasets.v2_version SET manifest = %s::jsonb WHERE id = %s",
         json.dumps({"trace": _TRACE}),
@@ -703,8 +686,6 @@ def _describe(version: str) -> None:
 
 
 def _count_rows(rows: int = 1) -> None:
-    """Give each recorded v1 version of a dataset its number of rows and their provenance, as a
-    production record has."""
     _sql(
         "UPDATE datasets.version_record SET coverage = %s::jsonb, trace = %s::jsonb "
         "WHERE subject_id LIKE 'spec_%%'",
@@ -714,8 +695,6 @@ def _count_rows(rows: int = 1) -> None:
 
 
 def test_a_takedown_of_a_v1_version_closes_it_and_leaves_its_files(store, buckets, command):
-    """No v2 version has the rows. The run revokes the version with its groupings, blocks the
-    dataset, and names the files it leaves, those another version links too apart."""
     deps = build_deps(store)
     dataset = register_definition(deps)
     other = register_definition(deps, window={"kind": "range", "start_year": 2001})
@@ -729,8 +708,8 @@ def test_a_takedown_of_a_v1_version_closes_it_and_leaves_its_files(store, bucket
     ):
         store_version(store, record)
     _count_rows()
-    # One object is this dataset's alone, another dataset's version links the second too, and an
-    # export of that version, which has no link, needs the third. No version links the last.
+    # One object is this dataset's alone, another dataset's version links the second, an export with
+    # no link needs the third, and no version links the last.
     for digest, linked in (("c", [dataset]), ("d", [dataset, other]), ("e", [dataset]), ("f", [])):
         digest = "sha256:" + digest * 64
         _sql(
@@ -788,7 +767,7 @@ def test_a_takedown_of_a_v1_version_closes_it_and_leaves_its_files(store, bucket
         (dataset, minted, "ops")
     ]
     assert (taken["withdrawn"], taken["withdrawing"]) == ([], [])
-    # A repeat needs no rows, and one that was recorded since is all it closes.
+    # A repeat needs no rows, and one recorded since is all it closes.
     writer_late = "cv_" + "c" * 32
     _sql(
         "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
@@ -809,8 +788,6 @@ def test_a_takedown_of_a_v1_version_closes_it_and_leaves_its_files(store, bucket
 def test_a_takedown_closes_the_versions_the_map_binds_and_what_is_made_from_each(
     store, jobs, buckets, command, named
 ):
-    """Naming either of two that the version map binds closes both, the version derived from one and
-    the grouping of the other. A replacement is for a v2 version alone."""
     deps = build_deps(store)
     dataset = register_definition(deps)
     derived = register_definition(deps, window={"kind": "latest"})
@@ -849,8 +826,9 @@ def test_a_takedown_closes_the_versions_the_map_binds_and_what_is_made_from_each
 
 
 def test_an_analysis_closes_with_the_datasets_its_recipe_names(store, buckets, command):
-    """Two datasets have equal rows, so one version id, and an analysis records its inputs by that
-    id alone. After a takedown of one dataset, an analysis of the other stays. Any doubt about the dataset closes an analysis."""
+    """Two datasets with equal rows share one version id, and an analysis records its inputs by that
+    id alone, so any doubt about the dataset closes an analysis.
+    """
     deps = build_deps(store)
     dataset, posted, mapped, other = (
         register_definition(deps, window=window)
@@ -958,8 +936,6 @@ def _revoke(dataset: str, version: str) -> None:
 
 
 def test_a_v1_takedown_blocks_its_own_dataset_and_a_lift_by_the_v2_id_ends_it(store, lift):
-    """Two v1 datasets have the same `cv_`. The takedown of one pair and of the version that
-    groups it blocks that dataset alone, under its v1 id and the v2 id the id map gives it."""
     dataset = register_definition(build_deps(store))
     old_id, other = "spec_" + "7" * 32, "spec_" + "8" * 32
     for subject in (old_id, other):
@@ -999,8 +975,7 @@ def test_a_v1_takedown_blocks_its_own_dataset_and_a_lift_by_the_v2_id_ends_it(st
 
 
 def test_one_limit_covers_every_statement_of_a_takedown(store, monkeypatch):
-    """Three waits that each end inside the limit pass it together, so a takedown cannot hold
-    a publication back for as long as its locks add up to."""
+    """So a takedown cannot delay a publication for as long as its locks add up to."""
     clock = [0.0]
     monkeypatch.setattr(v2_versions, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     with store.transaction() as tx:

@@ -1,9 +1,6 @@
-"""Live staging smoke tests; skipped unless both bucket names are set.
-
-Set `DFO_ARTIFACT_STORE_LIVE_BUCKET_WORKING` and
-`DFO_ARTIFACT_STORE_LIVE_BUCKET_PINNED` to run. The runtime identity needs
-`roles/iam.serviceAccountTokenCreator` on itself. Set
-`DFO_ARTIFACT_STORE_LIVE_REQUIRED` to fail collection if either name is missing.
+"""Live smoke tests, skipped unless both `DFO_ARTIFACT_STORE_LIVE_BUCKET_WORKING` and `_PINNED` are
+set. The runtime identity needs `roles/iam.serviceAccountTokenCreator` on itself.
+`DFO_ARTIFACT_STORE_LIVE_REQUIRED` fails collection instead.
 """
 
 from __future__ import annotations

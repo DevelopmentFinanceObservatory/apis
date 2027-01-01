@@ -1,4 +1,4 @@
-"""Tests code-index label overrides across single and batch graph lookups."""
+"""Code-index label overrides across single and batch graph lookups."""
 
 from dataclasses import dataclass
 
@@ -26,8 +26,6 @@ class _FakeCodeRow:
 
 
 class _FakeCodeIndex:
-    """Implements the `code_by_dcid` method used by the label override."""
-
     def __init__(self, rows: dict[str, str]):
         self._rows = rows
 
@@ -37,8 +35,6 @@ class _FakeCodeIndex:
 
 
 def test_node_labels_batch_prefers_code_index_label_over_raw_graph_name(monkeypatch) -> None:
-    """A code-index label replaces the graph label with its code-system suffix removed."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -62,8 +58,6 @@ def test_node_labels_batch_prefers_code_index_label_over_raw_graph_name(monkeypa
 
 
 def test_node_labels_batch_leaves_non_code_dcid_label_unchanged(monkeypatch) -> None:
-    """Dcids absent from the code index keep the graph label."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -85,7 +79,6 @@ def test_node_labels_batch_leaves_non_code_dcid_label_unchanged(monkeypatch) -> 
 
 
 def test_node_label_and_node_labels_batch_agree_when_label_populates_cache(monkeypatch) -> None:
-    """Single and batch lookups share the cache and code-index label."""
     post_called = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -117,7 +110,6 @@ def test_node_label_and_node_labels_batch_agree_when_label_populates_cache(monke
 
 
 def test_node_label_and_node_labels_batch_agree_when_batch_populates_cache(monkeypatch) -> None:
-    """Batch and single lookups share the cache and code-index label."""
     post_called = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -149,8 +141,6 @@ def test_node_label_and_node_labels_batch_agree_when_batch_populates_cache(monke
 
 
 def test_node_labels_batch_index_override_applies_to_cached_labels_too(monkeypatch) -> None:
-    """The code-index override also corrects labels already in cache."""
-
     def fake_post(self, path, payload, *, deadline=None):
         raise AssertionError("no POST expected: dcid is already cached")
 
@@ -171,7 +161,6 @@ def test_node_labels_batch_index_override_applies_to_cached_labels_too(monkeypat
 
 
 def _nigeria_answers(*answers: dict):
-    """A `post` answering the n-th request with `answers[n]` (the last one repeating)."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -204,8 +193,6 @@ def test_a_posted_place_the_read_drops_once_is_confirmed(monkeypatch) -> None:
 
 
 def test_a_posted_place_the_read_drops_twice_is_a_retryable_infra_error(monkeypatch) -> None:
-    """A read that leaves a posted place out, and leaves it out of the retry too, failed, so
-    `confirm_dcids_present` raises `GraphInfraError` (a retryable 503)."""
     monkeypatch.setattr(transport.GraphTransport, "post", _nigeria_answers({}))
     monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
 

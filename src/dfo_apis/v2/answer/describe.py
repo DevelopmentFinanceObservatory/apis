@@ -1,10 +1,7 @@
-"""`describe`: the answer part for one stored dataset, composed without a model call.
+"""`describe`: the answer part for one stored dataset.
 
-`describe` posts the stored definition to the engine's describe entry
-(`search.engine.entry.describe.DescribeRequest`), at either identity version. The engine
-reads the definition as stored, with no words, elects its members from the identity itself
-and mints the part under the stored id. So no extraction or bind runs and the part states no
-departure from a question.
+The engine reads the definition as stored, with no words, so no model is called and the part states
+no departure from a question.
 """
 
 from dfo_apis.search.models.request import ResolveOptions
@@ -18,18 +15,8 @@ from search.engine.entry.describe import DescribeInput, DescribeRequest
 
 
 async def describe(stored: StoredDefinition, *, context: SearchDeps) -> Part:
-    """The answer part for the stored base definition `stored`.
-
-    `context` gives the engine its clients, caches and memos through `pipeline_deps`. The part's status is the engine's: `definite`, or a
-    refused or empty part with its alternatives.
-
-    Raises:
-        NotDescribable: `stored` is a derived definition (`describe_entry`).
-        dfo_spec_kit.identity.IdentityError: the definition breaks the identity rules.
-        dfo_apis.search.runtime.errors.EngineInputError: the engine refuses the identity
-            outright, such as `requested_option_unavailable`.
-        dfo_apis.search.runtime.errors.MintedQueryMismatch: the engine read another member
-            query than the stored definition's.
+    """Raises `NotDescribable` (derived), `IdentityError`, `EngineInputError` or
+    `MintedQueryMismatch`.
     """
     (part,) = (await describe_resolution(stored, context=context)).parts
     return part
@@ -43,16 +30,10 @@ async def describe_resolution(
     answer: bool = False,
     budget: RequestBudget | None = None,
 ) -> Resolution:
-    """The whole buffered resolution `describe` takes its one part from, with the
-    diagnostics that say whether a read behind it was cut.
+    """The whole buffered resolution behind `describe`.
 
-    `option_coverage` sets `include_option_coverage`, so the part's slot, entity and facet options
-    show what the coverage probes found: every slot option's rows and parent, and every option's
-    coverage. `answer` sets `include_observations` and `include_skills`, the reads a route 4 answer
-    shows: the part's preview and the departures its observations raise, and the answer's `guides`.
-    The run answers under `answer_profile.description`, which says what it counts and leaves out.
-    `budget` is the caller's request budget, whose deadlines the run keeps. Without one the run
-    starts a budget. Raises as `describe` does.
+    `option_coverage` shows what the coverage probes found, `answer` adds the preview and guides.
+    Raises as `describe` does.
     """
     options = (
         ResolveOptions(

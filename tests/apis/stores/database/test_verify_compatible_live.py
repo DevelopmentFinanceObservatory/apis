@@ -1,6 +1,6 @@
-"""`migrate verify-compatible` against a head-migrated Postgres clone, with the other image the
-last pre-v2 image, whose manifests `compatibility/pre_v2_*.json` hold: they were built with
-`git ls-tree` and `git cat-file blob` over that commit's two migration directories."""
+"""`migrate verify-compatible` against a migrated clone. The other image is the last pre-v2 one,
+whose manifests are `compatibility/pre_v2_*.json`.
+"""
 
 from __future__ import annotations
 
@@ -60,7 +60,6 @@ _COMPONENT = "comp_" + "0" * 26
 
 @pytest.fixture
 def store() -> LiveDatasetStore:
-    """The clone with the Presentation store's migrations applied beside the Datasets ones."""
     apply_pending(
         connect=connect_live,
         migrations_dir=presentation_migrate.MIGRATIONS_DIR,
@@ -114,8 +113,6 @@ def _v2_job(store: LiveDatasetStore) -> None:
 
 
 def _v2_definition(tx: Transaction) -> None:
-    """A definition as `registry._register_in` writes an identity version 2 one, with no
-    version built."""
     tx.execute(
         "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
         "identity_digest) VALUES (%s, '2', %s, '')",
@@ -148,8 +145,7 @@ def _v2_version(tx: Transaction) -> None:
 
 
 def _account_pin(tx: Transaction) -> None:
-    # The pin's inventory and version rows play no part in the check, so the clone drops the
-    # foreign keys that would ask for them.
+    # The pin's inventory and version rows play no part, so the clone drops their foreign keys.
     for row in tx.fetch_all(
         "SELECT conname FROM pg_constraint "
         "WHERE conrelid = 'datasets.artifact_reference'::regclass AND contype = 'f'"
@@ -176,8 +172,6 @@ def _v2_component(tx: Transaction) -> None:
 
 
 def _answer_share(tx: Transaction) -> None:
-    """A live share of a v2 answer whose dataset has no version, as `search_parts.answer_payload`
-    writes it: no `v2_version` row exists."""
     payload = {
         "identity_version": 2,
         "query": "aid to Kenya",
@@ -257,7 +251,6 @@ def test_v2_state_refuses_the_pre_v2_image_by_its_kind(store, table, seed, code,
 
 
 def test_a_v2_aware_image_is_not_refused_for_v2_state(store):
-    """The state check guards an image without the v2 marker migration alone."""
     _v2_job(store)
     with store.transaction() as tx:
         _v2_version(tx)
@@ -285,7 +278,6 @@ def test_a_migration_the_store_never_applied_refuses_the_other_image(store):
 
 
 def test_the_incoming_image_checks_the_serving_pre_v2_image_before_it_migrates(store, monkeypatch):
-    """Before `up`, the incoming image's unapplied files need its approval at their digest."""
     with store.transaction() as tx:
         tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version >= '1000'")
     other = read_manifest(
@@ -304,7 +296,6 @@ def _lines(capsys) -> list[dict]:
 
 
 def test_a_forward_deploy_over_the_pre_v2_image_warns_of_v2_state_a_rollback_refuses(store, capsys):
-    """The serving pre-v2 image already runs beside the v2 job; the incoming image replaces it."""
     _v2_job(store)
     run = {
         "other_manifest": _PRE_V2[_BOOKKEEPING_TABLE],
@@ -342,9 +333,6 @@ def _unapproved_pending_file(store: LiveDatasetStore):
 
 
 def _recorded_file_the_image_lacks(store: LiveDatasetStore, *, served: bool):
-    """A file an earlier deploy applied and a later commit removed: `up` refuses it, whether
-    or not the serving image (`served`) still holds it."""
-
     def fault(other: dict[str, str], _monkeypatch) -> tuple[str, str]:
         with store.transaction() as tx:
             tx.execute(
@@ -378,8 +366,6 @@ def test_a_forward_deploy_still_refuses_a_digest_or_approval_fault(store, fault,
 
 
 def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
-    """An image with v2 components but without `1003_component_withdrawal.sql` reads no
-    withdrawal, so even a released v1 withdrawal, which its precondition allows, refuses it."""
     with store.transaction() as tx:
         _v2_component(tx)
         tx.execute(
@@ -407,8 +393,6 @@ def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
 
 
 def _component_withdrawal(tx: Transaction, *, cause: str, mapped: bool = True) -> None:
-    """A withdrawal of a component that a v1 card maps to, unless `mapped` is false. No version
-    was taken down."""
     _v2_component(tx)
     if mapped:
         tx.execute(
@@ -424,8 +408,6 @@ def _component_withdrawal(tx: Transaction, *, cause: str, mapped: bool = True) -
 
 
 def _closed_account(tx: Transaction, *, moved: bool) -> None:
-    """A deleted account with a component left to withdraw, its own or that of a guest `moved` to
-    it."""
     _v2_component(tx)
     owner = ("guest", "visitor") if moved else ("user", "account")
     tx.execute("UPDATE presentation.v2_component SET owner_kind = %s, owner = %s", owner)
@@ -449,7 +431,6 @@ def _withdrawal(tx: Transaction) -> None:
 
 
 def _withdrawn_head(tx: Transaction) -> None:
-    """A lifted block and a withdrawn latest version, as after a lift that no build has followed."""
     _v2_version(tx)
     tx.execute(
         "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
@@ -478,7 +459,6 @@ def _revocation(tx: Transaction) -> None:
 
 
 def _refusal_exit(codes: Collection[str]) -> int:
-    """An owner's withdrawal alone leaves a refusal an operator may override."""
     if set(codes) == {"slot_withdrawals_present"}:
         return OVERRIDABLE["slot_withdrawals_present"]
     return min(NEVER_OVERRIDE[code] for code in codes if code in NEVER_OVERRIDE)
@@ -582,8 +562,6 @@ def _block(tx: Transaction) -> None:
 def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours_it(
     store, tmp_path, capsys, table, seed, codes
 ):
-    """The images hold the same migrations, so only the statement tells them apart. `codes` maps
-    each code the seed gives on the store of `table` to the protection it asks for."""
     if seed is not None:
         with store.transaction() as tx:
             seed(tx)
@@ -623,7 +601,7 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         for code, protection in codes.items()
     }
     assert ran == _refusal_exit(codes)
-    # An image that compares contents and holds a unit to be part of one is refused as one that does not.
+    # An image that takes a unit to be part of a comparison is refused as one that does not compare.
     units = silent | {"honours": ["withdrawn_contents"]}
     assert run(units) == (ran, lines)
     named = {line["refused"]: line.pop("datasets") for line in lines if "datasets" in line}
@@ -659,14 +637,10 @@ def _head_without(directory: Path, *names: str) -> dict[str, str]:
 
 
 def _from(first: str) -> list[str]:
-    """The head's Datasets files from `first` on: an older image lacks every file after the
-    first one it lacks."""
     return [name for name in migrate.migration_manifest() if name >= first]
 
 
 def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
-    """`1021_v2_live_components.sql` is the first file added after account labelling, so an
-    image that has 1003 and lacks 1021, and every file after it, hashes `account:` pins."""
     with store.transaction() as tx:
         _account_pin(tx)
     other = _head_without(migrate.MIGRATIONS_DIR, *_from("1021"))
@@ -706,7 +680,6 @@ def test_withheld_rows_refuse_an_image_that_compares_none(store, lifted):
 
 @pytest.mark.parametrize("lifted", [False, True], ids=["standing", "lifted"])
 def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
-    """An image without 1029 would build and publish a blocked dataset."""
     with store.transaction() as tx:
         _block(tx)
         if lifted:
@@ -732,7 +705,6 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
 
 
 def test_a_refusal_names_the_first_withheld_datasets_and_what_ends_each(store):
-    """A dataset with both a block and a withdrawn latest version counts once, as blocked."""
     with store.transaction() as tx:
         _withdrawn_head(tx)
         for number in range(25):
@@ -763,7 +735,6 @@ def test_a_refusal_names_the_first_withheld_datasets_and_what_ends_each(store):
     ids=["head", "no-head", "head-of-the-id-served-now"],
 )
 def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(store, headed, built):
-    """The count is that of the datasets Search withholds, by the same rule."""
     clean = (built, "cv_" + "4" * 32)
 
     def withheld() -> list[tuple[str, str]]:
@@ -834,7 +805,6 @@ def test_a_dataset_behind_api_is_counted_after_the_lift_until_a_clean_version(st
 def test_a_dataset_behind_api_is_counted_until_v2_has_a_sound_version(
     store, withdrawn, read, counted
 ):
-    """The deploy check and Search count the same ones, by the `/v2` dataset the id map gives."""
     with store.transaction() as tx:
         _withdrawn_head(tx)
         if not withdrawn:
@@ -860,7 +830,6 @@ def test_a_dataset_behind_api_is_counted_until_v2_has_a_sound_version(
 
 
 def test_a_count_that_cannot_be_read_stops_the_deploy(store, tmp_path, capsys):
-    """The migrator cannot read the blocks, so the check approves nothing and names the read."""
     with store.transaction() as tx:
         tx.execute("ALTER TABLE datasets.dataset_block RENAME COLUMN lifted_at TO lifted")
     path = tmp_path / "other.json"
@@ -928,7 +897,6 @@ def test_a_v2_image_is_refused_by_preconditions_and_history(store, seed, lacked,
 
 
 def test_the_check_reads_in_a_read_only_session(store, monkeypatch, capsys):
-    """A state check that writes fails inside the session, and the run is unchecked."""
     writing = migrate.StateCheck(
         "writes", "1000_memo.sql", "SELECT count(*) FROM (SELECT nextval('datasets.memo_purges')) s"
     )

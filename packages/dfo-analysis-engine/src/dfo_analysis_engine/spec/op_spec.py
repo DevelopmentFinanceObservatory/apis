@@ -1,43 +1,11 @@
 """The op-spec schema: the closed verb set every toolkit tool call expands into.
 
-Nine verbs, closed at the `Verb` enum: `aggregate`, `compare`, `growth`,
-`rank`, `share_of`, `join`, `filter`, `sum_of`, and `quotient_of`. Each verb is
-its pydantic model with `frame_ref` plus that verb's keyword-only
-parameters. Every model uses `extra="forbid"` and Pydantic's
-`BaseModel.__init__` refuses positional arguments. `OpSpec` unions
-the nine, discriminated on `verb`, so parsing a verb outside the closed set
-(or a positional call, or an unknown key) refuses at parse time rather than
-reaching an engine.
+The schema fixes the outer shape, refusing unknown keys and positional arguments at parse time. Each
+verb's correctness rules belong to its implementation.
 
-Per-verb parameter *content* is minimal here. Each verb's
-correctness policy (aggregate's null-skip rule, share_of's coverage-match
-rule, and so on) belongs to that verb's implementation, not to this
-schema. This schema locks the outer shape: the verb field, the
-keyword-only/no-positional/no-unknown-key discipline, and the one piece of
-parameter vocabulary shared across verbs today -- `filter`'s row-value
-predicates, closed to `OrderedThresholdPredicate`, `CategoryMatchPredicate` and
-`PlaceLevelPredicate`.
-
-`frame_ref` is `dfo_analysis_engine.spec.frame_ref.FrameRef`: one pair type,
-`{spec_id, content_version}`, naming either a Datasets snapshot or a prior
-toolkit result -- see that model's docstring for the two families it
-accepts.
-
-A period can be stated as rolling. The op-spec keeps the literal period
-(`window_start`, `window_end`, a threshold's `value`), which is all an engine
-reads, and a `rolling` overlay beside it says how that literal follows the
-latest period of the data: `RollingRef` on a window bound of `growth` or
-`rank` (`WindowRolling`) and on a `time_period` threshold of `filter`. The
-overlay is hashed with the literals, so a rolling call and a fixed call over
-the same periods compute the same rows under different `ops_` ids. Nothing in
-this module reads a frame. Whoever builds the call resolves the latest period
-and writes the literals.
-
-An offset, in `RollingRef` and in `RelativeYear`, counts periods at the frame's
-grain: one year on an annual frame, one quarter on a quarterly one.
-`RelativeYear` is named for the annual frames most data has. A `growth` or
-`rank` window takes annual bounds only (`Year`), so a relative bound there
-filled from a month or a quarter, such as `2024-06`, is refused.
+A rolling period keeps its literal, which is all an engine reads, beside a `rolling` overlay saying
+how it follows the latest data. The overlay is hashed, so rolling and fixed calls over the same
+periods get different `ops_` ids. An offset counts periods at the frame's grain.
 """
 
 from __future__ import annotations
@@ -95,13 +63,11 @@ from dfo_analysis_engine.vocabulary.units import unit_json
 MAX_COLUMN_NAME_CHARS = 200
 MAX_CATEGORY_VALUE_CHARS = 500
 _MAX_AGGREGATION_NAME_CHARS = 64
-# The longest period the frame grammar accepts is a day-grain span,
-# YYYY-MM-DD/YYYY-MM-DD, so an interval operand at any grain reaches the
+# The longest period string, a day-grain span, so that an interval operand at any grain reaches the
 # filter's typed interval refusal.
 MAX_ORDERED_THRESHOLD_STRING_CHARS = 21
 MAX_RANK_LIMIT = 1000
-# The furthest a rolling period can sit behind the latest one, since the frame
-# grammar's years run from 0000 to 9999.
+# The frame grammar's years run from 0000 to 9999.
 MIN_ROLLING_OFFSET = -9999
 
 
@@ -138,9 +104,7 @@ class RollingRef(BaseModel):
 
 
 class ParameterInvalid(ValueError):
-    """A request or stored op-spec parameter at `at`, such as `window_start` or
-    `predicates.0.value`, that one of this module's models or rules refuses with
-    `error`."""
+    """A parameter at `at`, such as `window_start`, that a model or rule here refuses with `error`."""
 
     def __init__(self, at: str, error: Exception) -> None:
         self.at = at
@@ -148,7 +112,6 @@ class ParameterInvalid(ValueError):
         super().__init__(f"{at}: {error}")
 
 
-# The offset of a `RelativeYear`, as the model and a tool's listing describe it.
 _RELATIVE_OFFSET_DESCRIPTION = (
     "Periods back from the latest period of the data, at the frame's grain: one year on an "
     "annual frame, one quarter on a quarterly one. 0 is the latest period itself."
@@ -176,13 +139,9 @@ class RelativeYear(BaseModel):
     )
 
     def as_rolling_ref(self) -> RollingRef:
-        """The overlay entry that follows this year: its offset under `ANCHOR_RULE`."""
         return RollingRef(anchor="latest", offset=self.offset, rule=ANCHOR_RULE)
 
 
-# A `RelativeYear` as a tool lists it: the model's schema without its titles, and a
-# description saying where it is taken, since a verb called alone (`calls.call_verb`)
-# refuses it.
 _RELATIVE_YEAR_SCHEMA = {
     "type": "object",
     "description": (
@@ -203,7 +162,6 @@ _RELATIVE_YEAR_SCHEMA = {
     "additionalProperties": False,
 }
 ListedRelativeYear = Annotated[RelativeYear, WithJsonSchema(_RELATIVE_YEAR_SCHEMA)]
-# A `RelativeYear` as a `growth` or `rank` window bound, which takes a year alone.
 _RELATIVE_WINDOW_YEAR_SCHEMA = {
     **_RELATIVE_YEAR_SCHEMA,
     "description": (
@@ -213,7 +171,6 @@ _RELATIVE_WINDOW_YEAR_SCHEMA = {
     ),
 }
 Year = Annotated[str, Field(pattern=r"^[0-9]{4}$")]
-# A window bound: a calendar year, or one relative to the latest year.
 WindowYear = Year | Annotated[RelativeYear, WithJsonSchema(_RELATIVE_WINDOW_YEAR_SCHEMA)]
 
 
@@ -262,8 +219,9 @@ class RootPopulation(BaseModel):
 
     @model_serializer(mode="wrap")
     def _without_unset_levels(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        """Leave `levels` out of every dump while it is empty, so a population
-        without one is spelled, ordered and compared as `{spec_id, bindings}` alone."""
+        """Empty `levels` stay out of every dump, so the population hashes as `{spec_id, bindings}`
+        alone.
+        """
         dumped = handler(self)
         if not dumped["levels"]:
             del dumped["levels"]
@@ -284,9 +242,7 @@ class PairingPopulation(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # The advertised schema gives a side's populations as plain objects, since a
-    # recursive schema keeps every tool schema that has a population from
-    # being inlined. The compiler writes the value, and validation has its shape.
+    # Advertised as plain objects: a recursive schema keeps tool schemas from being inlined.
     pair: Annotated[
         tuple[Populations, Populations],
         WithJsonSchema(
@@ -310,7 +266,6 @@ class PairingPopulation(BaseModel):
 
 
 def _population_kind(value: object) -> str:
-    """`pair` for a pairing population, as a JSON object or a model, else `root`."""
     if isinstance(value, PairingPopulation) or (isinstance(value, Mapping) and "pair" in value):
         return "pair"
     return "root"
@@ -323,9 +278,9 @@ Population = Annotated[
 
 
 def _canonical_populations(populations: tuple[Population, ...]) -> tuple[Population, ...]:
-    """`populations` in its one spelling (`dfo_analysis_engine.spec.rolling`): flat entries
-    ordered by `spec_id`, then pairings, each by its RFC 8785 bytes, with an
-    entry stated twice kept once."""
+    """One spelling: flat entries by `spec_id`, then pairings, each by RFC 8785 bytes, without
+    repeats.
+    """
     keyed = {
         population_order(population.model_dump(mode="json")): population
         for population in populations
@@ -333,13 +288,8 @@ def _canonical_populations(populations: tuple[Population, ...]) -> tuple[Populat
     return tuple(keyed[key] for key in sorted(keyed))
 
 
-# The populations the latest period is taken over: one `RootPopulation` for
-# each root dataset of the recipe a rolling call belongs to, and one
-# `PairingPopulation` for each keyed verb whose two sides both count. The
-# caller builds it, since a call on one branch of a recipe cannot see the other
-# roots, and every rolling call of one recipe includes the same value.
-# `_canonical_populations` gives it one spelling, so the same populations hash
-# the same however they were listed.
+# A call on one branch cannot see the other roots, so the caller builds the populations and every
+# rolling call of one recipe includes the same value.
 Populations = Annotated[
     tuple[Population, ...], Field(min_length=1), AfterValidator(_canonical_populations)
 ]
@@ -377,9 +327,6 @@ class FilterRolling(BaseModel):
 
 
 def _implied_anchor(literal: str, ref: RollingRef) -> str:
-    """The latest period `literal` stands for under `ref`: `literal` moved
-    forward by the periods `ref.offset` puts it behind. `shift_period` refuses
-    a span, and a day at any offset but 0."""
     return shift_period(literal, -ref.offset)
 
 
@@ -389,9 +336,6 @@ def _check_window_rolling(
     window_start: str | RelativeYear | None,
     window_end: str | RelativeYear | None,
 ) -> None:
-    """Refuse an overlay on a bound the op-spec does not state, and two rolling
-    bounds whose literals are not the same latest period at their offsets:
-    `window_start` must be `shift_period(window_end, start.offset - end.offset)`."""
     if rolling is None:
         return
     anchors: set[str] = set()
@@ -414,13 +358,6 @@ def _check_window_rolling(
 
 
 def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> None:
-    """Refuse a window bound `name` that is a `RelativeYear` and is also governed by
-    the rolling overlay's `ref`: a relative bound follows the latest year by itself.
-
-    Raises:
-        ParameterInvalid: at `rolling.<name>`, when `literal` is relative and `ref`
-            is set.
-    """
     if ref is not None and isinstance(literal, RelativeYear):
         raise ParameterInvalid(
             f"rolling.{name}", ValueError(f"must be unset, since {name} is relative")
@@ -428,10 +365,6 @@ def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> 
 
 
 def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
-    """How many periods `end` lies after `start`: years between two calendar
-    years, and periods at the frame's grain between two relative bounds. `None`
-    when that is unknown here: a bound is unset, or one is a year and the other
-    relative."""
     if isinstance(start, RelativeYear) and isinstance(end, RelativeYear):
         return end.offset - start.offset
     if isinstance(start, str) and isinstance(end, str):
@@ -479,11 +412,6 @@ class _OrderedThreshold[V: float | str | RelativeYear](BaseModel):
 
     @model_validator(mode="after")
     def _validate_value(self) -> Self:
-        """A numeric operand must be finite. A string operand against
-        `time_period` must be a well-formed period string. A string operand
-        against any other column passes through unchecked here. A relative
-        year is a `time_period` threshold's value, which follows the latest
-        period with no `rolling` beside it."""
         if isinstance(self.value, RelativeYear):
             if self.column != TIME_PERIOD_COLUMN:
                 raise ValueError(f"a relative year is a {TIME_PERIOD_COLUMN} threshold's value")
@@ -502,14 +430,6 @@ class _OrderedThreshold[V: float | str | RelativeYear](BaseModel):
         return self
 
     def implied_anchor(self) -> str | None:
-        """The latest period a rolling threshold's `value` stands for, `None`
-        when the threshold is fixed.
-
-        Raises:
-            ValueError: `rolling` is set on a column other than `time_period`,
-                over a numeric `value`, or over a period that cannot roll by
-                `rolling.offset`.
-        """
         if self.rolling is None:
             return None
         if self.column != TIME_PERIOD_COLUMN or not isinstance(self.value, str):
@@ -547,13 +467,8 @@ class CategoryMatchPredicate(BaseModel):
     @field_validator("values")
     @classmethod
     def _normalise_values(cls, values: tuple[str, ...]) -> tuple[str, ...]:
-        """NFC-normalise every value, the same normalisation `Frame.build`
-        already applies to every cell it stores. `run_filter` matches a
-        `category_match` verbatim against already-NFC cells, and
-        `dfo_analysis_engine.identity.identity` separately NFC-normalises this same field
-        before hashing -- normalising here, at construction, is the one
-        place that feeds both, so an NFD- and an NFC-spelled predicate include
-        identical values into each.
+        """NFC here, since `run_filter` matches verbatim against NFC cells and hashing normalises
+        too.
         """
         return tuple(unicodedata.normalize("NFC", value) for value in values)
 
@@ -577,22 +492,16 @@ class PlaceLevelPredicate(BaseModel):
     strict: Annotated[bool, HASHED_WHEN_SET] = False
 
 
-# The closed predicate vocabulary: a row-value predicate is one of these
-# shapes, discriminated on `kind`, and nothing else. Scope-narrowing
-# predicates (roles, windows, facet bindings) are out of this grammar
-# They are Datasets-door input, and a verb's parameters
-# cannot express them (see `FilterOpSpec`'s docstring).
+# Role, window and facet scoping is Datasets input that a verb's parameters cannot express.
 Predicate = Annotated[
     OrderedThresholdPredicate | CategoryMatchPredicate | PlaceLevelPredicate,
     Field(discriminator="kind"),
 ]
-# A predicate as a request states it, whose threshold may contain a relative year.
 PredicateRequest = Annotated[
     OrderedThresholdPredicateRequest | CategoryMatchPredicate | PlaceLevelPredicate,
     Field(discriminator="kind"),
 ]
 
-# Rebuilds one predicate from its canonical dict, whichever kind it is.
 PredicateAdapter: TypeAdapter[Predicate] = TypeAdapter(Predicate)
 
 
@@ -609,9 +518,6 @@ class ConvertedUnit(TypedDict):
     deflation_basis: NotRequired[DeflationBasis]
 
 
-# A composed pin as a tool's input schema advertises it. A caller copies one
-# from a `unit_heterogeneous` refusal and never writes one, so the schema
-# states where the object comes from and `_parse_pinned_unit` has its shape.
 _ComposedUnitPin = Annotated[
     dict[str, object],
     WithJsonSchema(
@@ -624,12 +530,6 @@ _ComposedUnitPin = Annotated[
 
 
 def _parse_pinned_unit(value: object) -> UnitCell:
-    """A unit pin as the engines compare it against a frame's `unit` cells:
-    a unit ref stays a string, a converted-unit object becomes the
-    `UnitRequest` a converted cell has, and a composed-unit object the
-    `ComposedUnit` a composed cell has. `unit_cell_from_json` decides
-    which objects are units, the same check a frame's cells pass, so a
-    pin and a cell can never disagree on the shape."""
     if isinstance(value, (UnitRequest, ComposedUnitCell)):
         return value
     if isinstance(value, str):
@@ -652,9 +552,6 @@ def _parse_pinned_unit(value: object) -> UnitCell:
     )
 
 
-# A verb's unit pin: a unit ref, a converted unit, or a composed unit. Each
-# form is exactly what a `unit_heterogeneous` refusal's `fix["units"]` lists,
-# and the op-spec dumps a converted or composed unit as that same object.
 PinnedUnit = Annotated[
     UnitCell,
     PlainValidator(
@@ -679,7 +576,6 @@ type _CellValue = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VAL
 
 
 def _one_spelling(values: tuple[str, ...]) -> tuple[str, ...]:
-    """`values` NFC-normalised, sorted and each once, so one set has one spelling."""
     return tuple(sorted({unicodedata.normalize("NFC", value) for value in values}))
 
 
@@ -696,10 +592,9 @@ class Coverage(BaseModel):
 
 
 MAX_LEFT_OUT_VALUES = 100
-"""The most names one `leave_out` entry takes. A step served with a frame has at most
-`MAX_STEPS_BYTES` (65,536) for all its steps, and one over it is published with none. A
-hundred dcids of up to 80 bytes are about 8 KB, an eighth of that, and more than any source
-lists of donors in one group."""
+"""A step's record is dropped when all steps pass `MAX_STEPS_BYTES`, and this many names takes about
+an eighth of that.
+"""
 
 
 class LeaveOut(BaseModel):
@@ -738,9 +633,7 @@ class LeaveOut(BaseModel):
 
 
 def _one_entry_per_column(entries: tuple[LeaveOut, ...]) -> tuple[LeaveOut, ...]:
-    """`entries` with those of one column merged, in column order. A row goes when any entry
-    matches it, so the split of a column's values between entries means nothing. Merged
-    entries state their coverage when each of them does."""
+    """A row goes when any entry matches, so entries of one column are merged."""
     by_column: dict[str, list[LeaveOut]] = {}
     for entry in entries:
         by_column.setdefault(entry.column, []).append(entry)
@@ -805,8 +698,7 @@ _Column = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
 
 
 def _pairing_mapping(value: object) -> object:
-    """`on` as a mapping: a list identifies each column on both sides, so it is the
-    mapping of each column to itself, and both spellings hash alike."""
+    """A list pairs each column with itself, so both spellings hash alike."""
     if not isinstance(value, list | tuple):
         return value
     if not all(isinstance(column, str) for column in value):
@@ -817,7 +709,6 @@ def _pairing_mapping(value: object) -> object:
 
 
 def _one_other_column_each(on: dict[str, str]) -> dict[str, str]:
-    """Refuse two columns of `data` paired with one column of `other`."""
     paired = list(on.values())
     if len(set(paired)) != len(paired):
         raise ValueError(f"on pairs two columns of data with one column of other: {on}")
@@ -1071,10 +962,6 @@ class _TwoSidedOpSpec(_OpSpecBase):
 
     @model_validator(mode="after")
     def _denominator_by_keys_are_known(self) -> Self:
-        """Every `denominator_by` key must be a column `numerator_by` itself
-        names -- a key outside `numerator_by` names nothing this call could
-        ever key its output by.
-        """
         unknown = sorted(set(self.denominator_by) - set(self.numerator_by))
         if unknown:
             raise ValueError(
@@ -1282,15 +1169,8 @@ class _AnchorKeyUse(BaseModel):
 def with_anchor_key[T: GrowthOpSpec | RankOpSpec | FilterOpSpec](
     op_spec: T, anchor_key: str | None
 ) -> T:
-    """`op_spec`, once `anchor_key` is checked against it.
-
-    An anchor key identifies the stored record of the latest period a rolling
-    call's literals were written from. It is a handle beside the op-spec, so
-    two calls that differ only in their key share one `ops_` id.
-
-    Raises:
-        pydantic.ValidationError: the key is malformed, is missing from a
-            rolling call, or is given to a fixed one.
+    """`op_spec` with `anchor_key` checked. The key sits beside the op-spec, so calls differing only
+    in it share one `ops_` id.
     """
     _AnchorKeyUse(anchor_key=anchor_key, rolling=op_spec.rolling is not None)
     return op_spec
@@ -1309,14 +1189,8 @@ OpSpec = Annotated[
     Field(discriminator="verb"),
 ]
 
-# One shared adapter for parsing an op-spec from wire JSON -- refuses an
-# unrecognised `verb` (outside the closed `Literal` set on every branch) the
-# same way it refuses any other schema violation.
 OpSpecAdapter: TypeAdapter[OpSpec] = TypeAdapter(OpSpec)
 
-# An op-spec as a request states it: `OpSpec`, with a window bound or a `time_period`
-# threshold that may be a `RelativeYear` the analysis door fills. An engine runs only
-# an `OpSpec`.
 OpSpecRequestVariant = (
     AggregateOpSpec
     | CompareOpSpec
@@ -1331,23 +1205,17 @@ OpSpecRequestVariant = (
 OpSpecRequest = Annotated[OpSpecRequestVariant, Field(discriminator="verb")]
 OpSpecRequestAdapter: TypeAdapter[OpSpecRequest] = TypeAdapter(OpSpecRequest)
 
-# The parameters each verb's op-spec declares, by verb.
 DECLARED_PARAMETERS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         str(model.model_fields["verb"].default): frozenset(model.model_fields)
         for model in get_args(get_args(OpSpec)[0])
     }
 )
-# The parameters that give a window bound, a period a rolling overlay can govern.
 WINDOW_BOUNDS = ("window_start", "window_end")
 
 
 def latest_fills(verb: object) -> frozenset[str]:
-    """The literals a rolling reference may govern on `verb`'s op-spec, each of which a
-    `latest` run writes and a stored recipe may therefore leave out: each window bound
-    (`WINDOW_BOUNDS`) the op-spec declares, kept in its parameters, and `value`, kept in
-    an ordered threshold, when it declares `predicates`. A `verb` no op-spec names
-    declares none."""
+    """The literals a `latest` run writes for `verb`, which a stored recipe may therefore leave out."""
     declared = DECLARED_PARAMETERS.get(str(verb), frozenset())
     bounds = declared.intersection(WINDOW_BOUNDS)
     return (bounds | {"value"}) if "predicates" in declared else bounds

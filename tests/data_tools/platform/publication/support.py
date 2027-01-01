@@ -1,7 +1,4 @@
-"""Fakes for the BigQuery reader and the GCS client that `dfo_data_tools.platform.publication` jobs read
-and write through. It imports no pytest, so a release published outside pytest
-(`tests.data_tools.release.support`) can use them; the `gs_bucket` fixture lives in
-`tests.data_tools.platform.publication.fixtures`."""
+"""BigQuery and GCS fakes. No pytest import, so releases published outside pytest can use them."""
 
 from __future__ import annotations
 
@@ -18,13 +15,6 @@ BUCKET = "test-artifact-bucket"
 
 
 class FakeBigQuery:
-    """`dfo_data_tools.platform.publication.jobs.BigQueryReader` fake: `responses` maps a distinctive SQL
-    substring to the rows that query should return, checked in insertion
-    order (first match wins). A call whose SQL matches nothing raises
-    `AssertionError` -- a test wiring up too few canned responses fails
-    loudly rather than silently returning nothing.
-    """
-
     def __init__(self, responses: dict[str, list[dict[str, Any]]]) -> None:
         self._responses = responses
         self.queries: list[str] = []
@@ -50,8 +40,6 @@ def history_row(
     failed: bool = False,
     created_at: datetime = _CREATED_AT,
 ) -> dict[str, Any]:
-    """An `IngestionHistory` row as BigQuery returns it, completed ten minutes
-    after it was created."""
     return {
         "WorkflowExecutionID": execution,
         "Status": status,
@@ -67,9 +55,9 @@ def import_key_responses(
     lock_owner: str | None = None,
     newest: dict[str, Any] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """`FakeBigQuery` responses for the import key: `execution` is the newest
-    successful import, and `newest`, when given, a newer row of another
-    status. The success marker precedes the history marker it contains."""
+    """`newest`, when given, is a newer row of another status. The success marker precedes the
+    history marker it contains.
+    """
     success = history_row(execution)
     return {
         "FROM IngestionLock": [{"LockOwner": lock_owner}],
@@ -86,13 +74,8 @@ class StoredObject:
 
 
 class FakeBlob:
-    """Stands in for `google.cloud.storage.Blob`. `_objects` is the
-    bucket-level dict `_FakeBucket`/`FakeStorageClient` all share, so a
-    blob handle always reads and writes the same live state a fresh
-    `.blob()` call for the same name would. `generation` is what the real
-    client exposes: `None` on a fresh handle, set by a download from that
-    response's generation header, and set on a listed blob from the
-    listing.
+    """Reads and writes the shared bucket dict. Like the real client, `generation` is `None` on a
+    fresh handle until a download or listing sets it.
     """
 
     def __init__(

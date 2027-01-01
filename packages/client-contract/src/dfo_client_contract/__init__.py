@@ -1,11 +1,5 @@
-"""The DFO client contract.
-
-Ships, as package data, what the DFO Python and TypeScript clients read: the
-caller action for each refusal code, the code of each error and warning a
-client raises or issues itself, the website proxy's refusal codes and retired
-routes, the DatasetRef, stored-versions, saved-file and provenance formats with
-their examples, and the client rules with their vectors. Every accessor reads
-the installed files through `importlib.resources`.
+"""The DFO client contract: the codes, formats, examples and rules the Python and TypeScript clients
+read, shipped as package data.
 """
 
 from dfo_client_contract.contract import (

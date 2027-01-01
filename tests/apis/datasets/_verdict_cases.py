@@ -1,14 +1,9 @@
-"""Stored recipe bodies and the verdict each takes (`replay_verdict.replay_verdict`), for every
-surface that reads a stored recipe to judge whether it replays: the computation `diff-recipes`
-and `verify` run, the `normalise-recipes` sweep, and the frame-reference list and the survey
-above them.
+"""Stored recipe bodies and the verdict each takes, for every surface that judges whether a recipe
+replays.
 
-Each case changes the recipe version 1 stored for its tree, `TREE` over the doubles' aid root
-unless it names `COLUMNS_TREE`, a canonical body at schema version 2 (`routed`), and names the
-verdict of the changed body, the code a computation of it answers, and what the sweep does with
-it: `current` for a row at
-version 2, which it does not read, `written` for one it brings to version 2, and `left` for one
-it leaves at version 1, listed with the case's verdict."""
+`swept` is `current` for a version 2 row the sweep does not read, `written` for one it brings to
+version 2 and `left` for one it leaves at version 1.
+"""
 
 from __future__ import annotations
 
@@ -28,23 +23,20 @@ from tests.apis.datasets._analysis_doubles import AID, AID_V1, FakeRootSource, S
 from tests.apis.datasets._v1_runs import run_analysis
 
 TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")
-# The same sum over the aid root read with an enrichment column, which a run records as a
-# root request stating `columns` beside the frame-layout file.
 COLUMNS_TREE = step(
     "aggregate",
     {**dataset(AID, AID_V1), "rendering": {"columns": ["party_kind"]}},
     aggregation="sum",
 )
 
-# A mint scope no registered definition of the aid spec is a fixed point of, so the sweep
-# cannot clear it (`maintenance._scope_fixed_point`).
+# No registered definition of the aid spec is a fixed point of this scope, so the sweep cannot clear
+# it (`normal_form.scope_fixed_point`).
 SCOPE = {"entities": {"observationAbout": ["country/KEN"]}}
 
 type Kind = tuple[Literal["replayable", "settleable", "frozen"], str | None]
 
 
 def kind_of(verdict: Verdict) -> Kind:
-    """`verdict` as its kind and, for `Frozen`, its reason."""
     match verdict:
         case Replayable():
             return ("replayable", None)
@@ -56,10 +48,6 @@ def kind_of(verdict: Verdict) -> Kind:
 
 @dataclass(frozen=True)
 class VerdictCase:
-    """`change` turns the routed body into the case's body; `kind` is its verdict, `computed`
-    what a computation of it answers, `None` when it computes, `swept` what the sweep does with
-    it, and `tree` the tree that was run."""
-
     id: str
     change: Callable[[dict[str, Any]], dict[str, Any]]
     kind: Kind
@@ -86,14 +74,12 @@ def _scoped(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _reproducing(body: dict[str, Any]) -> dict[str, Any]:
-    """`body` at version 1 under the hashes its own tree and roots give, as data-mcp wrote a
-    row."""
+    """Version 1 under the hashes its tree and roots give, as data-mcp wrote a row."""
     normal, key = forms.recipe_hashes(body)
     return {**body, "schema_version": 1, "normal_form_hash": normal, "replay_key": key}
 
 
 def _first_options_as(body: dict[str, Any], options: Any) -> dict[str, Any]:
-    """`body` with its first root's options replaced by `options`, under its own hashes."""
     return _reproducing(_first_root(body, options=options))
 
 
@@ -104,7 +90,6 @@ def _without_options(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _rendering_alone(body: dict[str, Any]) -> dict[str, Any]:
-    """`body` with its first root's options stating the rendering members alone."""
     options = body["roots"][0]["options"]
     rendering = {key: value for key, value in options.items() if key not in _FILE_MEMBERS}
     return _first_options_as(body, rendering)
@@ -116,8 +101,8 @@ _FILE_MEMBERS = ("format", "bundle", "layout")
 CASES: tuple[VerdictCase, ...] = (
     VerdictCase("canonical", lambda body: body, ("replayable", None), None, "current"),
     VerdictCase("unmigrated", _version_1, ("settleable", None), None, "written"),
-    # A root data-mcp recorded with empty or null options, or with the rendering alone, reads
-    # the bare frame-layout Parquet, and the sweep writes the runner's request for it.
+    # A root recorded with empty or null options reads the bare frame-layout Parquet, so the sweep
+    # writes the runner's request.
     VerdictCase(
         "options-empty",
         lambda body: _first_options_as(body, {}),
@@ -140,9 +125,8 @@ CASES: tuple[VerdictCase, ...] = (
         "written",
         tree=COLUMNS_TREE,
     ),
-    # A root with no `options` member reads the same, but the normal form reads each root's
-    # `options`, so its row has no hashes to reproduce and the sweep leaves it
-    # `unreproducible` (`dfo_analysis_engine.spec.recipe.normal_form`).
+    # The normal form reads each root's `options`, so a root without it has no hashes to reproduce
+    # and the sweep leaves it `unreproducible`.
     VerdictCase(
         "options-left-out",
         _without_options,
@@ -150,8 +134,7 @@ CASES: tuple[VerdictCase, ...] = (
         None,
         "left",
     ),
-    # A scope no run reads until the sweep proves and clears it. A row the
-    # sweep left `scope_unverified` stays so, so no retry clears it.
+    # No run reads the scope until the sweep clears it, and a `scope_unverified` row stays so.
     VerdictCase(
         "scope-unverified",
         _scoped,
@@ -178,8 +161,7 @@ CASES: tuple[VerdictCase, ...] = (
         lambda body: _version_1(_first_root(body, rendering_shared=True)),
         ("frozen", "rendering_shared"),
         None,
-        # A marked root is a mint-record copy, whose rewrite needs its version's roles, which
-        # the doubles record none of.
+        # Rewriting a marked root needs its version's roles, which the doubles do not record.
         "left",
     ),
     VerdictCase(
@@ -189,7 +171,6 @@ CASES: tuple[VerdictCase, ...] = (
         "rendering_not_recorded",
         "left",
     ),
-    # A groupby the runner does not parse names no rendering it reads.
     VerdictCase(
         "groupby-unparsed",
         lambda body: _version_1(_first_options(body, groupby={"axis": "x"})),
@@ -204,8 +185,6 @@ CASES: tuple[VerdictCase, ...] = (
         "rendering_not_recorded",
         "current",
     ),
-    # A verb the engine does not parse, so a replay refuses `op_spec_invalid` whatever data it
-    # reads.
     VerdictCase(
         "verb-unsupported",
         lambda body: {
@@ -233,7 +212,6 @@ IDS = [case.id for case in CASES]
 def routed(
     stores: Stores, roots: FakeRootSource, tree: dict[str, Any] = TREE
 ) -> tuple[FrameRef, dict[str, Any]]:
-    """The frame version 1 stored for `tree` and the recipe body it stored with it."""
     frame = run_analysis(tree, source=roots, stores=stores).evaluation.ref
     record = stores.recipe_store.read_recipe(
         spec_id=frame.spec_id, content_version=frame.content_version
@@ -244,7 +222,6 @@ def routed(
 
 
 def hold(stores: Stores, frame: FrameRef, body: dict[str, Any]) -> None:
-    """Hold `body` as the stored recipe of `frame`'s row, under the hashes `body` states."""
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.frame_recipe SET recipe = %s, normal_form_hash = %s, replay_key = %s "

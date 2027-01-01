@@ -1,4 +1,4 @@
-"""Injectable UTC clock for store timestamps and deterministic tests."""
+"""Injectable UTC clock."""
 
 from __future__ import annotations
 

@@ -1,5 +1,3 @@
-"""`1005_citation_kind.sql` over a real Presentation database with rows in the old form."""
-
 from __future__ import annotations
 
 import json
@@ -74,7 +72,6 @@ def _citation_request(component_id: str) -> dict[str, object]:
 
 
 def _revise_request(component_id: str, dedup_key: str) -> dict[str, object]:
-    """A revise of a citation on its own version, which asks for no new citation."""
     owner = Owner(kind="user", subject="account")
     source = {"dataset": _DATASET, "version": _VERSION}
     return Edit(
@@ -185,7 +182,6 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
         }
         for key, request in revises.items():
             _intent(cur, _CITED, _old_form(request, cite=True), settled=key == "revise-settled")
-        # An uncite of a cited source, which no request of the citation kind can make.
         uncite = _old_form(_revise_request(_CITED, "uncite-unsettled"), cite=False)
         _intent(cur, _CITED, uncite, settled=False)
         conn.commit()
@@ -238,10 +234,9 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
 def test_citations_the_image_without_the_kind_writes_after_1005_are_rewritten_by_a_later_file(
     tmp_path,
 ):
-    """The image without the citation kind keeps writing cite flags while it serves beside
-    1005. The migrations after 1005 bring its citation, its create and its uncite of a
-    citation to the citation kind, and leave rows of the citation kind untouched, row
-    versions included."""
+    """The image without the citation kind keeps writing cite flags while it serves beside 1005, so
+    later migrations convert them.
+    """
     through = tmp_path / "through"
     through.mkdir()
     for path in sorted(MIGRATIONS_DIR.glob("*.sql")):

@@ -1,6 +1,3 @@
-"""Route 5, `POST /v2/datasets` (`dfo_apis.v2.definitions`), in process over a migrated
-Postgres clone, with identity version 2 on over the contract's fixture taxonomy."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -87,7 +84,6 @@ _BACKFILL = Path(v2.__file__).with_name("migrations") / "1010_v2_dataset_backfil
 _AI_EDITS = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "ai_client_edits.json").read_text()
 )
-# A family shape with an open party role, posted without `family` or `party_totals`.
 _POSITIVE = {"column": "value", "comparison": ">", "value": 0}
 _FLOW = {
     "identity_version": 2,
@@ -103,16 +99,13 @@ _CONTRACT = Path(__file__).resolve().parents[3] / "contract"
 
 
 def _v1_vector(name: str) -> dict:
-    """The identity version 1 definition of the contract's identity vector `name`."""
     return json.loads((_CONTRACT / "vectors" / "identity" / f"{name}.json").read_bytes())["input"]
 
 
-# A recorded identity version 1 definition of the fixture taxonomy's flow family.
 _V1_FLOW = _v1_vector("binding-states-exact")
 
 
 def _self_hashed(definition: dict) -> dict:
-    """A restore body of `definition` under the id its RFC 8785 bytes hash to."""
     return {"id": mint_spec_id(jcs(definition)), "definition": definition}
 
 
@@ -132,7 +125,6 @@ def client(
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> TestClient:
-    """A datasets group built with identity version 2 on, so it declares route 5."""
     rig = _rig(store, tmp_path)
     _enable_v2_identity(monkeypatch, request)
     app = build_v2_app([RouteGroup.DATASETS], datasets=rig.runtime)
@@ -143,7 +135,6 @@ _JSON = {"Content-Type": "application/json"}
 
 
 def _import(client: TestClient, definition: dict) -> Response:
-    """The first-party import of `definition`."""
     return client.post(
         "/internal/datasets/imports",
         json={"import": definition},
@@ -152,7 +143,6 @@ def _import(client: TestClient, definition: dict) -> Response:
 
 
 def _canonical(definition: dict) -> tuple[str, dict]:
-    """The id and canonical form of `definition`, with no family requirement."""
     canonical = canonicalize(definition, rules=identity_runtime.enabled_rules())
     return mint_spec_id(canonical), json.loads(canonical)
 
@@ -206,8 +196,8 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
     assert "location" not in again.headers
     assert again.json() == body
 
-    # The daily delete removes the dataset row of an unused definition and keeps the registry
-    # row: the id is unknown until the definition is posted again, which stores it now.
+    # The daily delete removes the dataset row and keeps the registry row, so the id is unknown
+    # until posted again.
     _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
     unknown = _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
     restored = client.post("/v2/datasets", json={"id": dataset_id, "definition": canonical})
@@ -224,8 +214,6 @@ def test_an_answer_naming_a_deleted_definition_makes_it_known_again(
 ):
     dataset_id, canonical = _canonical(_V2_DEFINITION)
     assert client.post("/v2/datasets", json={"definition": _V2_DEFINITION}).status_code == 201
-    # The daily delete removes the dataset row of an unused definition and keeps the registry
-    # row.
     _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
     _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
 
@@ -282,7 +270,6 @@ def test_the_unit_that_a_series_is_declared_in_stores_the_dataset_without_one(cl
     asked = client.post("/v2/datasets", json={"definition": {**plain, "unit": unit}})
 
     assert (asked.status_code, asked.json()["id"]) == (200, stored.json()["id"]), asked.text
-    # A stored id names the definition it was made from.
     restore = _self_hashed(_canonical({**plain, "unit": unit})[1])
     assert client.post("/v2/datasets", json=restore).json()["id"] == restore["id"]
 
@@ -398,7 +385,6 @@ def test_every_reader_reads_each_definition_the_route_accepts(
         stored = known_definition(tx, dataset_id).stored
     assert stored is not None
     assert definition_to_build(stored).spec_id == dataset_id
-    # A pinned variable has no question to describe.
     expected = pytest.raises(PinnedVariable) if "variable" in definition["shape"] else nullcontext()
     with expected:
         assert describe_entry(stored).dataset_id == dataset_id
@@ -477,13 +463,12 @@ def test_a_definition_row_in_another_form_reads_as_absent_until_an_answer_names_
     posted = {**_V2_DEFINITION, "roles": {"recipient": ["country/SEN", "country/KEN"]}}
     dataset_id, canonical = _canonical(posted)
     assert canonical["roles"] != posted["roles"]
-    # A row in posted order: the rules canonicalise it to its key, its own bytes do not.
+    # A row in posted order: the rules canonicalise it to its key, its bytes do not.
     _store_definition(store, dataset_id, posted)
 
     with caplog.at_level("WARNING"):
         _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
     assert _row_logs(caplog, dataset_id) == [("dfo_apis.stores.specs.identity", "ERROR")]
-    # Route 4's write of the row an answer naming the dataset keeps.
     named = Named()
     named.put(dataset_id, canonical)
     write_named(store, named.rows_of({"dataset": {"id": dataset_id}}))
@@ -495,7 +480,6 @@ def test_a_definition_row_in_another_form_reads_as_absent_until_an_answer_names_
 
 
 def _row_logs(caplog: pytest.LogCaptureFixture, dataset_id: str) -> list[tuple[str, str]]:
-    """The logger and level of each record at warning or above naming `dataset_id`."""
     return [
         (record.name, record.levelname)
         for record in caplog.records
@@ -558,7 +542,6 @@ def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
 
 
 def test_an_import_answers_the_id_the_importer_gives_the_definition(client: TestClient):
-    # The importer's id for each recorded version 1 definition, over the fixture taxonomy.
     legacy = json.loads((_CONTRACT / "identity-v2" / "legacy.json").read_bytes())
     dataset_id = legacy["binding-states-exact"]
 
@@ -586,7 +569,6 @@ def test_an_import_answers_the_id_the_importer_gives_the_definition(client: Test
     [
         (_v1_vector("shape-statvar-schema-single-member-sparse"), "no_family"),
         (_v1_vector("shape-stat-var-pin-empty-slots"), "pinned_variable"),
-        # A public role named as a version 1 entity key.
         ({**_V1_FLOW, "entities": {"recipient": ["country/KEN"]}}, "placement_error"),
     ],
     ids=["no-family", "pinned-variable", "placement-error"],
@@ -725,7 +707,6 @@ def _share(source: str, of: str, by: str | None = None, name: str = "shared") ->
 
 
 def _doubled(source: str, times: int) -> list[dict]:
-    """Steps that each compare the step before with a year of it, so the tree doubles each time."""
     steps, previous = [], source
     for n in range(times):
         year = {"column": "period", "in": ["2020"]}
@@ -746,7 +727,6 @@ def _derived(client: TestClient, inputs: dict, steps: list | None = None) -> str
 
 
 def _version(store: LiveDatasetStore, dataset_id: str, version_id: str) -> None:
-    """Store a version row of `dataset_id`, as a published build writes it."""
     now = datetime.now(UTC)
     with store.transaction() as tx:
         v2.insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
@@ -939,8 +919,6 @@ def test_a_restored_derive_is_held_to_the_same_depth(client: TestClient):
 
 
 def _fixed_restore(client: TestClient, store: LiveDatasetStore) -> tuple[str, str, dict]:
-    """A base, a stored derive over a fixed version of it, and the derive's restore body,
-    whose bytes are the bytes the registry holds."""
     base = _stored(client, _V2_DEFINITION)
     version = "cv_" + "e" * 32
     _version(store, base, version)
@@ -964,7 +942,6 @@ def test_a_trusted_restore_of_a_derive_is_refused_once_its_input_is(
     base, version, body = _fixed_restore(client, store)
     assert client.post("/v2/datasets", json=body).status_code == 200
     if change == "input-unknown":
-        # As the daily delete leaves it: the registry row without the dataset row.
         _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
         _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", base)
     elif change == "input-quarantined":
@@ -1001,7 +978,6 @@ def test_a_trusted_restore_of_a_derive_reads_no_alias_row_added_after_its_store(
     rules = identity_runtime.enabled_rules()
     added = dataclasses.replace(rules, aliases={**rules.aliases, "country/KEN": "country/KENYA"})
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: added)
-    # The current rules canonicalise the stored filter to another id.
     assert mint_spec_id(canonicalize(body["definition"], rules=added)) != derived
 
     restored = client.post("/v2/datasets", json=body)
@@ -1085,7 +1061,6 @@ def test_a_calculation_reads_a_stored_version_of_a_dataset_that_was_not_carried_
 
 
 def _age(dataset_id: str) -> None:
-    """Make `dataset_id` a definition the daily delete may remove."""
     _sql(
         "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '2 years' "
         "WHERE dataset_id = %s",
@@ -1246,7 +1221,7 @@ def test_the_backfill_gives_a_registry_only_identity_version_2_id_its_dataset_ro
         schema_version=1,
         supplied_spec_id=dataset_id,
     )
-    # The v1 sidecar path registered identity version 2 definitions without a dataset row.
+    # The v1 sidecar path registered version 2 definitions without a dataset row.
     _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
     _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
 
@@ -1285,9 +1260,6 @@ def test_a_derive_replaces_an_old_input_id_by_the_id_the_resolver_gives(
 
 
 class _GraphReads:
-    """The graph of `deps` with the nodes `nodes` besides its own. `asked` has the ids of each
-    read of several."""
-
     def __init__(self, graph: Any, nodes: Collection[str]):
         self._graph, self._nodes = graph, nodes
         self.asked: list[list[str]] = []
@@ -1303,8 +1275,6 @@ class _GraphReads:
 
 @dataclasses.dataclass
 class _Members:
-    """A client over a graph of its own, and the inputs that the steps below read."""
-
     client: TestClient
     graph: _GraphReads
     inputs: dict[str, str]
@@ -1366,7 +1336,7 @@ def test_a_new_calculation_takes_no_name_that_reads_as_text(client: TestClient, 
         problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
         assert problem["pointer"] == pointer
         assert name not in problem["detail"]
-        # A pattern of the schema as Python reads it takes a line feed at the end.
+        # A schema pattern as Python reads it accepts a trailing line feed.
         assert schema_errors("DatasetCreateRequest", body) or name.endswith("\n")
 
     assert _sql("SELECT count(*) FROM datasets.spec_registry") == held
@@ -1451,7 +1421,6 @@ def test_known_members_are_accepted_with_one_graph_read_for_those_no_list_has(me
 def test_a_member_of_a_column_with_no_code_system_is_an_id_that_a_slot_can_have(
     members: _Members, store: LiveDatasetStore
 ):
-    # No input here has such a column, so the check reads the steps by themselves.
     deps = dataclasses.replace(build_deps(store), graph=members.graph)
     checks = EditChecks(code_index=deps.code_index, types=lambda _: {})
     runtime: Any = SimpleNamespace(
@@ -1469,7 +1438,6 @@ def test_a_member_of_a_column_with_no_code_system_is_an_id_that_a_slot_can_have(
         rules: Any = SimpleNamespace(aliases=aliases, recorded_codes={})
         check_slot_codes(checks, {"extra": code}, pointer="/set/slots", rules=rules, kept=kept)
 
-    # A literal, and a node that no graph read here knows.
     for code in ("2.5", "Untyped", "a" * 128):
         bind(code)
         for step in (_keeps("extra", code), _leaves_out("extra", code)):
@@ -1477,7 +1445,6 @@ def test_a_member_of_a_column_with_no_code_system_is_an_id_that_a_slot_can_have(
 
     unavailable = "requested_option_unavailable"
     for text in (_FREE, "said_by_a_caller_\u00e9", "a" * 129, "a:b"):
-        # One that the edited definition binds, under the first name of its node.
         bind(text, kept={"extra": "first \u00e9"}, aliases={text: "first \u00e9"})
         assert refused(lambda text=text: bind(text)) == unavailable
         for step, code in (
@@ -1534,7 +1501,6 @@ def test_a_calculation_names_an_id_that_a_definition_under_its_input_binds(
         _leaves_out("provider", party, source="held"),
     ):
         assert members.post(step).status_code == 201
-    # The filter keeps the id as the data has it, in NFC.
     other = members.post(_keeps("sector", "E\u0301ducation", source="held")).json()
     assert other["definition"]["steps"][0]["where"]["in"] == [named[1]]
     nested = members.post(by)
@@ -1644,7 +1610,6 @@ def test_a_derive_promotes_an_input_known_by_its_definition_row(
 
 
 def _level_axis() -> str:
-    """A code system this deployment's code index rolls up by level."""
     return sorted(level_axes(get_index().declarations))[0]
 
 
@@ -1677,8 +1642,6 @@ def test_an_aggregate_by_a_level_that_cannot_roll_up_answers_rollup_not_summable
 
 
 def _levelled(level: str) -> dict:
-    """The members that make a definition of a flow keep one line per code of two of the code
-    system `level`, with `recipient` bound to one member."""
     measure = {**_FLOW["shape"], "measure": "amountMobilised"}
     codes = sorted(row.dcid for row in get_index().codes if row.code_system == level)[:2]
     return {
@@ -1820,8 +1783,6 @@ def test_a_step_that_names_an_unstated_party_is_given_the_edit_that_opens_it(cli
 def test_a_build_reads_the_lines_a_derive_was_posted_under(
     client: TestClient, store: LiveDatasetStore
 ):
-    """A variable between parties that names no role has no line for each place, at posting
-    and in the build, where every other variable has one."""
     index = get_index()
     between = index.statvars[0].dcid
     inputs = {
@@ -1856,7 +1817,6 @@ def test_a_definition_no_version_of_which_can_build_is_refused(
     base_id = _stored(client, base)
     unbuildable = {**base, **members}
     dataset_id, canonical = _canonical(unbuildable)
-    # Stored by an answer, so a derive and an edit can name it.
     _store_definition(store, dataset_id, canonical)
     registered = _sql("SELECT count(*) FROM datasets.spec_registry")
 
@@ -1943,8 +1903,6 @@ def _stored(client: TestClient, definition: dict) -> str:
 
 
 def _imported(identity: dict) -> dict:
-    """The identity version 2 definition the importer makes of the version 1 `identity`, over
-    the taxonomy the client fixture enables."""
     rules = identity_runtime.enabled_rules()
     reference = Reference(key="ai", spec_id=spec_id_from_value(identity), definition=identity)
     return json.loads(import_base(reference, rules.baseline, rules.working, dict(rules.aliases)))
@@ -1952,9 +1910,6 @@ def _imported(identity: dict) -> dict:
 
 @pytest.mark.parametrize("case", _AI_EDITS["cases"], ids=[c["name"] for c in _AI_EDITS["cases"]])
 def test_an_ai_client_edit_gives_the_definition_its_local_edit_gives(client: TestClient, case):
-    """The `ai` data-mcp client's recorded window and unit edits, made by route 5 on the
-    imported seed, give the imported definition of the identity the client's local edit made,
-    and posting that definition answers the same id."""
     seed = case["seed"]
     assert spec_id_from_value(seed) == case["seed_id"]
     if "window" in case:
@@ -2028,7 +1983,6 @@ def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
         ("recipient", ["country/GTM"], None),
         ("place", ["Togo"], 0),
         ("place", ["country/KEN"], None),
-        # A party the code index lists as a provider alone, with no graph node.
         ("recipient", ["country/KEN", "AdaptationFund"], 1),
     ],
     ids=[
@@ -2072,7 +2026,7 @@ def test_a_role_member_the_role_rule_refuses_answers_422_at_the_member(
         ({"unit": "USD/constant/2024/donor"}, "unit"),
         ({"measurement_method": {"set": ["GrantEquivalent", "Commitments"]}}, "measurement_method"),
         ({"unit": "USD", "measurement_method": "GrantEquivalent"}, None),
-        # A DFO-layer composite the code index declares, with no graph node.
+        # A DFO composite the code index declares, with no graph node.
         ({"provenance": "provenance/ONEDAC2aBilateral"}, None),
     ],
     ids=[
@@ -2136,7 +2090,6 @@ def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
             "requested_option_unavailable",
             "/set/slots/crsPurpose",
         ),
-        # A code of another system the code index holds.
         (
             {"crsPurpose": "CRSCooperationModalityA01"},
             "requested_option_unavailable",
@@ -2148,8 +2101,6 @@ def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
 def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
     client: TestClient, slots: dict, code: str | None, pointer: str | None
 ):
-    """`set.slots` binds the slots it names and keeps the measure and every other slot; a
-    code the code index does not hold in the slot's system is refused at the slot."""
     shape = {**_FLOW["shape"], "slots": {"nettingBasis": "Net"}}
     base_id = _stored(client, {**_FLOW, "family": "test-flow", "shape": shape})
 
@@ -2175,7 +2126,6 @@ def test_only_the_slots_of_an_edit_set_hold_an_id_to_one_form(client: TestClient
     base_id = _stored(client, flow("\u00c9ducation"))
     several = {"set": ["\u00c9ducation", "\u00c9nergie"]}
     assert edited(shape=flow(several)["shape"]).status_code == 201
-    # The base binds the slot to it, here in another Unicode form.
     assert edited(slots={"sector": "E\u0301ducation"}).json()["id"] == base_id
     problem = _problem(
         edited(slots={"sector": "\u00c9nergie"}), 422, "requested_option_unavailable"
@@ -2184,7 +2134,6 @@ def test_only_the_slots_of_an_edit_set_hold_an_id_to_one_form(client: TestClient
 
 
 def test_a_code_the_index_lacks_is_refused_wherever_a_shape_binds_it(client: TestClient):
-    """A build leaves the code out of its figures, so no form stores a definition with it."""
     level = _level_axis()
     base = {**_V2_DEFINITION, **_levelled(level)}
     base_id = _stored(client, base)
@@ -2202,7 +2151,6 @@ def test_a_code_the_index_lacks_is_refused_wherever_a_shape_binds_it(client: Tes
 def test_a_dataset_of_one_named_variable_refuses_the_edits_of_a_scope(
     client: TestClient, store: LiveDatasetStore
 ):
-    """A version 1 dataset may key its roles by the names its variable declares."""
     pinned = {
         **_v1_vector("shape-stat-var-pin-empty-slots"),
         "entities": {"financingProvider": ["country/DEU"]},
@@ -2265,8 +2213,6 @@ def test_an_edit_of_a_mapped_old_base_edits_its_new_dataset(
 def test_a_set_or_clear_of_a_version_1_base_edits_its_import(
     client: TestClient, store: LiveDatasetStore, edit: dict
 ):
-    """A version 1 base takes `set` and `clear` on its import under the cutover taxonomy, so
-    it edits to the dataset the same edit of its import gives. A derived base still refuses."""
     old_id = spec_id_from_value(_V1_FLOW)
     _store_definition(store, old_id, _V1_FLOW)
 
@@ -2288,7 +2234,7 @@ def test_a_set_or_clear_of_a_version_1_base_edits_its_import(
     ("base", "status", "code", "route_6_code"),
     [
         ("spec_" + "c" * 32, 404, "dataset_unknown", "dataset_unknown"),
-        # Route 5 lists no `not_found`, so an unmapped old id is an unknown dataset there.
+        # Route 5 lists no `not_found`, so an unmapped old id is an unknown dataset.
         ("ops_" + "c" * 32, 404, "dataset_unknown", "not_found"),
         ("stored-then-quarantined", 409, "identity_quarantined", "identity_quarantined"),
         ("cv_" + "c" * 32, 400, "request_invalid", None),
@@ -2355,7 +2301,6 @@ def test_a_body_outside_the_request_checks_is_refused(
     response = client.post("/v2/datasets", content=content, headers=headers)
 
     _problem(response, status, code)
-    # A 415 names the media type route 5 takes.
     assert response.headers.get("accept-post") == ("application/json" if status == 415 else None)
 
 
@@ -2414,7 +2359,7 @@ def test_every_counted_response_has_the_rate_headers(client: TestClient):
     assert _rate_headers(again) == ("20", "18", "6")
     _problem(invalid, 400, "request_invalid")
     assert _rate_headers(invalid) == ("20", "17", "9")
-    # The body checks run before the count, so a body they refuse is not counted.
+    # Body checks run before the count, so a refused body is not counted.
     _problem(unchecked, 400, "request_invalid")
     assert "x-ratelimit-limit" not in unchecked.headers
 

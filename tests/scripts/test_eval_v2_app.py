@@ -1,5 +1,3 @@
-"""The head launcher must not replace the service revision being measured."""
-
 import asyncio
 import json
 from contextlib import nullcontext
@@ -156,8 +154,7 @@ def test_each_parser_read_carries_the_id_of_its_question(monkeypatch):
 
 
 def test_the_replay_app_refuses_tasks_and_replays_the_fallback(monkeypatch, tmp_path):
-    """The Datasets surface of the app the launcher serves takes the client that refuses
-    every task, which also turns off its startup sweep, and the app sends eval ids on."""
+    """The client that refuses every task also turns off the startup sweep."""
     from dfo_apis.datasets.doors import surface
     from dfo_apis.search.runtime.clients import parser_service
     from search.eval import reader_bank

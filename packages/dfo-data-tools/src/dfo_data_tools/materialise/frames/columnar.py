@@ -1,5 +1,4 @@
-"""Vectorised filtering, matching, and aggregation over
-`dfo_data_tools.datacommons.sdmx.results.observation_schema` tables."""
+"""Vectorised filtering, matching and aggregation over `observation_schema` tables."""
 
 from __future__ import annotations
 
@@ -45,34 +44,24 @@ from dfo_data_tools.materialise.vocabulary.window import (
     leading_year,
 )
 
-# `dfo_data_tools.datacommons.sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's SDMX
-# component name. Kept as a literal here, the same way `test_observation_
-# schema.py` spells every contract column name, since `dfo_data_tools.datacommons.sdmx.results`
-# exposes no separate `TIME_PERIOD_COLUMN` constant.
+# The wire's SDMX component name, for which there is no exported constant.
 _TIME_PERIOD_COLUMN = "TIME_PERIOD"
 
-# Strip `dcid:` where coverage and member mappings use bare `StatVar` ids.
 _STAT_VAR_REF_PREFIX = "dcid:"
 
-# The columns `admission_mask` reads: a subject-only row's place and its facet id.
 _PLACE_COLUMN = "observationAbout"
 _FACET_ID_COLUMN = "facetId"
 
-# The columns `held_back_mask` judges a row by.
 _PROVENANCE_COLUMN = "provenance"
 _METHOD_COLUMN = "measurementMethod"
 
-# `_NUMERIC_RE` covers `pc.cast`'s signed integers/decimals (including `.5` and `5.`),
-# exponents, and case-insensitive nan/inf/infinity. `observed_values` handles Python `float()`'s
-# extra whitespace and digit-grouping underscores.
+# `pc.cast`'s forms. `observed_values` handles what Python `float()` also accepts.
 _NUMERIC_RE = r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$|^[+-]?(nan|inf|infinity)$"
 
 _EMPTY_STRING_SCALAR = pa.scalar("", type=pa.string())
 
-# The columns that vary within one observation group: its period and value, and the facet's
-# method and attributes, which a continued observation group changes at its last served period. The
-# member provenance that reported a row is an attribute of the observation too: a
-# dataset's observation group is one observation group whichever member reported each of its periods.
+# The columns that vary within one observation group. The member provenance that reported a row is
+# an attribute of the observation, not part of the group.
 _NOT_SERIES_KEYS = frozenset(
     {
         _TIME_PERIOD_COLUMN,
@@ -87,8 +76,7 @@ _TRUE_SCALAR = pa.scalar(True, type=pa.bool_())
 
 
 def as_dictionary_array(array: pa.Array) -> pa.DictionaryArray:
-    """Narrows `pc.dictionary_encode`'s string-array result to `pa.DictionaryArray`,
-    which its stubs type as the input's generic array type."""
+    """Narrows a type the stubs leave generic."""
     if not isinstance(array, pa.DictionaryArray):
         raise TypeError(
             f"pc.dictionary_encode() returned {type(array).__name__}, expected DictionaryArray"
@@ -99,8 +87,7 @@ def as_dictionary_array(array: pa.Array) -> pa.DictionaryArray:
 def as_boolean_array(
     value: pa.Array | pa.ChunkedArray | pa.Scalar | pc.Expression,
 ) -> pa.BooleanArray:
-    """Narrows array comparisons to `pa.BooleanArray`. PyArrow's stubs include scalar and
-    expression results, so chunked table-column results are combined before the type check."""
+    """Combines chunked results first, as the stubs include scalar and expression results."""
     if not isinstance(value, pa.Array | pa.Scalar | pc.Expression):
         value = value.combine_chunks()
     if not isinstance(value, pa.BooleanArray):
@@ -114,8 +101,6 @@ def _map_dictionary_values(
     map_value: Callable[[str | None], object],
     result_type: pa.DataType,
 ) -> pa.Array:
-    """Maps each distinct dictionary value once, then expands results by row index.
-    Combines `pa.ChunkedArray` columns first. Record-batch arrays are already unchunked."""
     if not isinstance(array, pa.Array):
         array = array.combine_chunks()
     dict_array = as_dictionary_array(pc.dictionary_encode(array))
@@ -126,18 +111,14 @@ def _map_dictionary_values(
 
 
 def dataset_cells(batch: pa.RecordBatch) -> pa.RecordBatch:
-    """`batch` with each `provenance` cell with its dataset's id in the bound release's
-    code index (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`), and the `reporting_organisation` cell of
-    each row whose cell that rewrites with the member provenance it had. A row of a
-    declared dataset's member provenance has the dataset's id and names its member, and a
-    plain table's row has its provenance and names none. Each distinct cell is mapped
-    once, and a batch with no member provenance is returned as it is, so a plain table's
-    rows keep their bytes. Every reader of a row's provenance after the read (the
-    selection, the exclusion filter, the frame) reads the dataset. A batch without a
-    `reporting_organisation` column gains one, last, when it has a member's row.
+    """Replace each member `provenance` cell with its dataset's id, naming the member.
+
+    The member goes in `reporting_organisation`, added last if absent. A batch with no member
+    provenance is returned as it is, so a plain table's rows keep their bytes.
 
     Raises:
-        dfo_data_tools.indexes.binding.release.ReleaseNotBound: no graph release is bound."""
+        dfo_data_tools.indexes.binding.release.ReleaseNotBound: no graph release is bound.
+    """
     index = batch.schema.get_field_index(_PROVENANCE_COLUMN)
     if index < 0 or batch.num_rows == 0:
         return batch
@@ -167,9 +148,7 @@ def dataset_cells(batch: pa.RecordBatch) -> pa.RecordBatch:
 def distinct_combinations(
     columns: Sequence[pa.Array | pa.ChunkedArray],
 ) -> tuple[pa.Array, list[tuple[object, ...]]]:
-    """The distinct combinations of `columns`' values, and each row's position among them.
-    Each column joins by encoding the (combination so far, value) codes again, so a code
-    stays below the row count times the column's distinct values."""
+    """Encodes column by column, so a code stays below rows times distinct values."""
     positions: pa.Array | None = None
     combinations: list[tuple[object, ...]] = [()]
     for column in columns:
@@ -195,19 +174,15 @@ def distinct_combinations(
 
 
 def row_positions(count: int) -> pa.Array:
-    """`0` to `count - 1` as `int64`, built in Arrow: a Python `range` of 2,000,000 rows takes
-    about 0.09 s to convert, this about 0.03 s."""
+    """Built in Arrow, which is several times faster than converting a `range`."""
     every = pa.repeat(pa.scalar(True), count)
     return array_kernel("cast", array_kernel("indices_nonzero", every), pa.int64())
 
 
-# The prefix of the row-position column `grouped_in_row_order` adds.
 _FIRST_ROW_COLUMN = "__first_row"
 
 
 def _unused_first_row_column(taken: Sequence[str]) -> str:
-    """`_FIRST_ROW_COLUMN`, prefixed with underscores until neither it nor the `_min`
-    column Arrow generates for it is in `taken`."""
     name = _FIRST_ROW_COLUMN
     while name in taken or f"{name}_min" in taken:
         name = f"_{name}"
@@ -217,11 +192,11 @@ def _unused_first_row_column(taken: Sequence[str]) -> str:
 def grouped_in_row_order(
     table: pa.Table, *, keys: Sequence[str], aggregations: Sequence[tuple[str, str]] = ()
 ) -> pa.Table:
-    """`table.group_by(keys).aggregate(aggregations)`, its groups in order of each group's
-    first row in `table`. Arrow's `group_by` states no output order and, with
-    `use_threads=False` too, reorders its groups once a table has about a hundred
-    distinct keys, so the order comes from each group's smallest row position. The
-    position column takes a name the table does not have."""
+    """Group in order of each group's first row.
+
+    Arrow's `group_by` states no output order and reorders large results even with
+    `use_threads=False`.
+    """
     first_row_column = _unused_first_row_column(table.column_names)
     positions = row_positions(table.num_rows)
     grouped = (
@@ -234,11 +209,9 @@ def grouped_in_row_order(
 
 
 def observed_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
-    """Parses `OBS_VALUE` as `float64` by the rule of `dfo_data_tools.datacommons.sdmx.results.observed_value`:
-    nulls, empty strings, and invalid values become null, and NaN and infinities count as
-    observations. `pc.cast` handles `_NUMERIC_RE` matches, which parse alike, and
-    `observed_value` itself the residual cells, such as those with whitespace or
-    digit-grouping underscores."""
+    """`OBS_VALUE` as `float64`, by `observed_value`'s rule: invalid is null, NaN and infinities
+    count.
+    """
     if not isinstance(values, pa.Array):
         values = values.combine_chunks()
     is_valid = pc.is_valid(values)
@@ -270,23 +243,17 @@ def observed_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
 
 
 def observed_mask(table: pa.Table) -> pa.BooleanArray:
-    """Returns a validity mask from `observed_values`. A true value marks a row whose
-    `OBS_VALUE` cell parses as a float."""
     return pc.is_valid(observed_values(table[VALUE_COLUMN]))
 
 
 def leading_years(table: pa.Table) -> pa.Array:
-    """Returns each `TIME_PERIOD`'s leading year as `int64`. Parses with `int(period[:4])` and
-    returns null for null cells or `ValueError`. Low-cardinality periods are parsed once each
-    through `_map_dictionary_values`, then mapped back to their rows."""
     return _map_dictionary_values(
         table[_TIME_PERIOD_COLUMN], map_value=leading_year, result_type=pa.int64()
     )
 
 
 def range_window_mask(table: pa.Table, *, window: RequestedWindow) -> pa.BooleanArray:
-    """Keeps rows within the requested year bounds. Null or unparseable years pass, as do
-    unstated bounds. Comparisons that return null are filled with `True`."""
+    """Null or unparseable years and unstated bounds pass."""
     years = leading_years(table)
     start_year = pa.scalar(window.start_year, type=pa.int64())
     end_year = pa.scalar(window.end_year, type=pa.int64())
@@ -298,19 +265,13 @@ def range_window_mask(table: pa.Table, *, window: RequestedWindow) -> pa.Boolean
 
 
 def year_mask(table: pa.Table, *, year: int) -> pa.BooleanArray:
-    """Keeps rows whose `TIME_PERIOD` leads with `year`. Null or unparseable years fail."""
+    """Null or unparseable years fail."""
     in_year = as_boolean_array(pc.equal(leading_years(table), pa.scalar(year, type=pa.int64())))
     return as_boolean_array(pc.fill_null(in_year, _FALSE_SCALAR))
 
 
 def latest_rows(table: pa.Table, *, year: int | None = None, pinned: str | None = None) -> pa.Table:
-    """Keeps the rows at the table's latest period (`window.latest_period` over its distinct
-    `TIME_PERIOD`s), in input order. A table with one `StatVar`'s rows keeps the one period
-    its `latest` window serves when it elected no year, and only the observation groups with a row in that period. With
-    `year`, the year the `StatVar` elected, the rows at the newest period in `year` are kept
-    beside them, for `elected_rows` to choose between, or the rows at `pinned` when it is a
-    period of `year` a row has (`window.latest_period`). Rows without a parseable period are
-    dropped. Empty input returns empty."""
+    """Keep the latest period's rows, plus those of `year` or `pinned` for `elected_rows` to choose."""
     periods = table[_TIME_PERIOD_COLUMN]
     distinct = pc.unique(periods).to_pylist()
     kept = [
@@ -322,13 +283,9 @@ def latest_rows(table: pa.Table, *, year: int | None = None, pinned: str | None 
 
 
 def elected_rows(table: pa.Table, *, year: int | None, pinned: str | None = None) -> pa.Table:
-    """The rows a `latest` window serves of `table`, the rows after `latest_rows` of a `StatVar`
-    read alone. These are the rows at the newest period in `year`, the year the `StatVar`
-    elected. For `year=None` or an absent year, return all of `table`. In either
-    case, `latest_rows` supplied only the rows at the newest period overall.
-    A window that pins a period (`pinned`) serves the rows at that period alone, none when
-    no row has it, whatever `year` is.
-    A family member uses `family_rows` and yields an empty table if the year is absent."""
+    """The rows a `latest` window serves: `pinned` if set, else `year`'s newest, else all of
+    `table`.
+    """
     periods = table[_TIME_PERIOD_COLUMN]
     if pinned is not None:
         return table.filter(pc.equal(periods, pa.scalar(pinned, type=pa.string())))
@@ -339,13 +296,9 @@ def elected_rows(table: pa.Table, *, year: int | None, pinned: str | None = None
 
 
 def family_rows(table: pa.Table, *, year: int, pinned: str | None = None) -> pa.Table:
-    """The rows a `latest` read of a family of statistical variables serves of one member's `table`: those
-    at the newest period in `year`, the year the family elected
-    (`dfo_data_tools.materialise.run.served_rows.family_latest_year`), and none when no row falls in `year`.
-    A window that pins a period (`pinned`) serves the rows at that period alone, none when no
-    row has it. A
-    member with no row in the family's year serves nothing, so every member of the read
-    serves the same year."""
+    """As `elected_rows`, but a member with no row in the family's year serves nothing, so every
+    member serves the same year.
+    """
     periods = table[_TIME_PERIOD_COLUMN]
     elected = (
         pinned if pinned is not None else latest_period(pc.unique(periods).to_pylist(), year=year)
@@ -356,15 +309,9 @@ def family_rows(table: pa.Table, *, year: int, pinned: str | None = None) -> pa.
 
 
 def selection_mask(table: pa.Table, *, selections: Mapping[str, FacetSelection]) -> pa.BooleanArray:
-    """For every axis in `selections`, the row's cell in that axis's
-    column (`provenance`, `measurementMethod`, or `unit`, the axis name is
-    already the contract column name, see `dfo_data_tools.materialise.facets.candidates.FACET_AXES`)
-    equals `selection.ref`, a null cell equal to a `None` ref, or the selection's
-    `continued_by`, as `FacetSelection.admits` matches a facet. A row's `provenance` cell
-    has its dataset's id (`dataset_cells`), as a facet's provenance axis value does. A
-    national-currency selection matches every row on its axis, since the
-    probe's place admission (`admission_mask`) restricts each place to its currency. All
-    given axes must agree (an AND across axes). No axes given means every row matches.
+    """Rows matching every selection, as `FacetSelection.admits` matches a facet.
+
+    A national-currency selection matches every row, since `admission_mask` restricts each place.
     """
     mask: pa.BooleanArray | None = None
     for axis, selection in selections.items():
@@ -383,7 +330,6 @@ def selection_mask(table: pa.Table, *, selections: Mapping[str, FacetSelection])
 
 
 def _equal_mask(column: pa.ChunkedArray, ref: str | None) -> pa.BooleanArray:
-    """Whether each cell equals `ref`, a null cell equal to a `None` ref."""
     if ref is None:
         return pc.is_null(column)
     matches = as_boolean_array(pc.equal(column, pa.scalar(ref, type=pa.string())))
@@ -393,13 +339,11 @@ def _equal_mask(column: pa.ChunkedArray, ref: str | None) -> pa.BooleanArray:
 def continuation_mask(
     table: pa.Table, *, selections: Mapping[str, FacetSelection]
 ) -> pa.BooleanArray:
-    """Keeps every row, except that a row of a selection's `continued_by` method is kept
-    only when its period is later than the last period its observation group has under the selected
-    method. an observation group is the rows sharing every column but the period, the value, the
-    method and the facet's attributes. an observation group with no row under the selected
-    method keeps all its continuing rows. So the served value wins any period covered by both methods, and the continuing method serves only the periods after the served observation group ends.
-    Periods compare as strings, which orders periods of one grain; a frame mixing grains is
-    refused later (`errors.MixedGrainError`)."""
+    """Keep a `continued_by` row only after its group's last period under the selected method.
+
+    The served value wins any period both cover. Periods compare as strings, which orders one grain;
+    a frame mixing grains is refused later.
+    """
     selection = next((one for one in selections.values() if one.continued_by is not None), None)
     if selection is None or table.num_rows == 0:
         return pa.array([True] * table.num_rows, type=pa.bool_())
@@ -425,15 +369,12 @@ def continuation_mask(
 
 
 def admission_mask(table: pa.Table, *, admission: RowAdmission) -> pa.BooleanArray:
-    """Keeps a row whose `facetId` was admitted at its `observationAbout`. `CoverageAdmission`
-    keeps every row when its coverage probe was unscoped. A scoped coverage probe checks the
-    facet and its complete provider/recipient pair.
+    """Keep rows admitted at their place, or for role-bearing reads, for their provider and
+    recipient pair.
 
-    Every masked read filters on `c[facetId]` and names the subject places, so a conforming
-    response includes a facet and a place on every row. The parser fills an absent `facetId`
-    column with nulls and maps an empty `facetId` cell or an empty or `NotApplicable` place to
-    null, so under `PlaceAdmission` a null in either column raises `SdmxResponseError`: the
-    row's admission cannot be checked."""
+    Under `PlaceAdmission` a null `facetId` or place raises `SdmxResponseError`, as the row's
+    admission cannot be checked.
+    """
     if isinstance(admission, CoverageAdmission):
         if admission.pairs_by_facet is None:
             return pa.array([True] * table.num_rows, type=pa.bool_())
@@ -457,8 +398,7 @@ def admission_mask(table: pa.Table, *, admission: RowAdmission) -> pa.BooleanArr
                     f"{missing} of {table.num_rows} SDMX rows carry no {column}, so their "
                     "scoped coverage admission cannot be checked"
                 )
-        # Rows repeat a few (facet, provider, recipient) triples, so each distinct one is
-        # checked once. A role the shape lacks reads as "".
+        # A role the shape lacks reads as "".
         donor, recipient = admission.role_names.donor, admission.role_names.recipient
         names = [_FACET_ID_COLUMN, *(name for name in (donor, recipient) if name is not None)]
         positions, combinations = distinct_combinations([table[name] for name in names])
@@ -507,7 +447,6 @@ def survivor_mask(
     window: RequestedWindow,
     admission: RowAdmission,
 ) -> pa.BooleanArray:
-    """Combines `selected_mask` with the admission mask."""
     return pc.and_(
         selected_mask(table, selections=selections, window=window),
         admission_mask(table, admission=admission),
@@ -521,9 +460,6 @@ def selected_mask(
     window: RequestedWindow,
     observed: pa.BooleanArray | None = None,
 ) -> pa.BooleanArray:
-    """Combines facet selection, observed-value and period-exclusion masks (`held_back_mask`), adding
-    a year-range mask only for `window.kind == "range"`. Each mask reads a row alone.
-    `observed` is `observed_mask(table)`, computed here when not given."""
     if observed is None:
         observed = observed_mask(table)
     mask = pc.and_(selection_mask(table, selections=selections), observed)
@@ -534,17 +470,12 @@ def selected_mask(
 
 
 def held_back_mask(table: pa.Table, *, include: frozenset[str]) -> pa.BooleanArray:
-    """Whether each row is one a read opting in to `include` excludes
-    (`dfo_data_tools.indexes.source_facts.held_back`): a projected row unless `include` names `"projected"`, and a row
-    of its source's partial period unless it names `"partial"`. A row is judged by its
-    `provenance`, `measurementMethod` and `TIME_PERIOD` cells, each distinct combination once.
-    A row with no period is kept. The rows a mint reads include their source's provenance,
-    a composite component's included, since a composite composes its components' frames
-    afterwards.
+    """Rows a read opting in to `include` excludes: projected and partial-period rows.
+
+    A row with no period is kept.
 
     Raises:
-        CatalogueNotBound: `include` does not name `"partial"` and no origin catalogue is
-            bound, so the partial cut cannot be judged (`held_back.cut_catalogue`).
+        CatalogueNotBound: partial rows are to be cut and no origin catalogue is bound.
     """
     if table.num_rows == 0 or include >= {"partial", "projected"}:
         return pa.array([False] * table.num_rows, type=pa.bool_())
@@ -568,10 +499,7 @@ def held_back_mask(table: pa.Table, *, include: frozenset[str]) -> pa.BooleanArr
 
 
 def held_back_through(table: pa.Table) -> int | None:
-    """The newest year before every partial period the rows of `table` reach
-    (`held_back.last_year_before`), the year a `latest` read whose newest rows a partial cut
-    excludes serves instead. `None` when no row of `table` reaches one, as for projected
-    rows, which have no actual year under their method."""
+    """`None` when no row reaches a partial period, as for projected rows."""
     if table.num_rows == 0:
         return None
     catalogue = cut_catalogue()
@@ -597,12 +525,7 @@ def held_back_through(table: pa.Table) -> int | None:
 
 
 def share_year_mask(table: pa.Table, *, catalogue: Catalogue) -> pa.BooleanArray:
-    """Whether each row is an annual row of the calendar year its source's partial mark
-    starts in, or of the year before it (`held_back.last_year_before`): the rows a partial
-    year's reported share is counted over (`reported_share`). A row is judged by its
-    `provenance` cell against `catalogue`. A row is false when it names no provenance, when
-    `catalogue` does not document its source or marks nothing in it, or when its period is
-    finer than a year."""
+    """Annual rows of the year the source's partial mark starts in or the year before."""
     if table.num_rows == 0:
         return pa.array([], type=pa.bool_())
     positions, combinations = distinct_combinations(
@@ -626,8 +549,7 @@ def share_year_mask(table: pa.Table, *, catalogue: Catalogue) -> pa.BooleanArray
 
 
 def _partial_year(provenance: str, *, catalogue: Catalogue) -> int | None:
-    """The calendar year `provenance`'s partial mark starts in, `None` when `catalogue` marks
-    none, does not document the source, or the frame grammar cannot read the mark."""
+    """`None` for no mark, an undocumented source or an unreadable mark."""
     try:
         mark = partial_mark(catalogue, provenance)
     except Undocumented:
@@ -639,8 +561,7 @@ def _partial_year(provenance: str, *, catalogue: Catalogue) -> int | None:
 
 
 def period_grains(table: pa.Table) -> frozenset[Literal["year", "month", "day"]]:
-    """The grains of `table`'s `TIME_PERIOD` cells (`parse_time_period`), a span's by its
-    ends. Cells the frame grammar cannot read are skipped. `year` alone when none is left."""
+    """Unreadable periods are skipped; `year` alone when none is left."""
     grains: set[Literal["year", "month", "day"]] = set()
     for period in cast("list[str]", pc.unique(table[_TIME_PERIOD_COLUMN]).drop_null().to_pylist()):
         try:
@@ -653,7 +574,6 @@ def period_grains(table: pa.Table) -> frozenset[Literal["year", "month", "day"]]
 def _distinct_non_null_values(
     values: pa.Array | pa.ChunkedArray,
 ) -> frozenset[str | int]:
-    """Returns the distinct, non-null scalar values from an Arrow column."""
     return frozenset(
         value for value in pc.unique(values).drop_null().to_pylist() if value is not None
     )
@@ -662,9 +582,6 @@ def _distinct_non_null_values(
 def coverage(
     table: pa.Table, *, declared_roles: Sequence[str], applied_window: AppliedWindow | None
 ) -> Coverage:
-    """`rows` is the table row count. `dimensions` lists distinct non-null values per declared
-    role, then `years`. `entity_refs` has the counted values for each label. `window` is
-    `applied_window.as_trace_entry()` or `None`."""
     dimensions: list[dict[str, object]] = []
     entity_refs: dict[str, frozenset[str | int]] = {}
     for role in declared_roles:
@@ -684,9 +601,6 @@ def coverage(
 
 
 def served_entities_by_role(table: pa.Table, *, roles: Sequence[str]) -> dict[str, set[str]]:
-    """The distinct non-null dcid values served in each role column. Only a
-    role with at least one non-null cell gets a key.
-    """
     served: dict[str, set[str]] = {}
     for role in roles:
         distinct = {value for value in table[role].drop_null().to_pylist() if value is not None}
@@ -696,11 +610,6 @@ def served_entities_by_role(table: pa.Table, *, roles: Sequence[str]) -> dict[st
 
 
 def served_year_bounds(table: pa.Table) -> tuple[int, int] | None:
-    """The minimum and maximum of `leading_years(table)`, nulls skipped, the
-    input `window.compute_applied_window` takes as `served_years`. `None`
-    when `table` has no row with a parseable leading year, an empty table
-    included.
-    """
     bounds = pc.min_max(leading_years(table))
     minimum = bounds["min"].as_py()
     maximum = bounds["max"].as_py()
@@ -710,8 +619,7 @@ def served_year_bounds(table: pa.Table) -> tuple[int, int] | None:
 
 
 def newest_period(table: pa.Table) -> str | None:
-    """The newest `TIME_PERIOD` `table` has, as its source states it (`2024`, `2024-06`),
-    None for a table with none. A read serves periods of one grain, which order as text."""
+    """Periods of one grain order as text."""
     if table.num_rows == 0:
         return None
     column = table[_TIME_PERIOD_COLUMN]
@@ -724,19 +632,17 @@ def newest_period(table: pa.Table) -> str | None:
 def dispatched_rows(
     batch: pa.RecordBatch, *, facet_ids: Sequence[str], admission: RowAdmission
 ) -> pa.RecordBatch:
-    """The rows of `batch` from one of `facet_ids`, the facets a member dispatched
-    (`dispatched_mask`)."""
     return batch.filter(dispatched_mask(batch, facet_ids=facet_ids, admission=admission))
 
 
 def dispatched_mask(
     batch: pa.RecordBatch, *, facet_ids: Sequence[str], admission: RowAdmission
 ) -> pa.BooleanArray:
-    """Whether each row of `batch` is from one of `facet_ids`, the facets a member dispatched.
-    A chunk fetches the union of its members' facet ids, so a member's variable can come back
-    under an id only another member dispatched, such as a reissue of the shared facet that only
-    one member's probe reported. A row naming no facet is kept, and under `PlaceAdmission` so is
-    a row naming no `observationAbout`: `admission_mask` refuses both as malformed there."""
+    """Whether each row is from a facet this member dispatched.
+
+    A chunk fetches the union of its members' facet ids. A row with no facet or place is kept, for
+    `admission_mask` to refuse.
+    """
     facet = batch[_FACET_ID_COLUMN]
     keep = as_boolean_array(
         pc.or_(
@@ -750,9 +656,6 @@ def dispatched_mask(
 
 
 def member_indices(batch: pa.RecordBatch, *, index_by_bare_stat_var: Mapping[str, int]) -> pa.Array:
-    """Each row's member index by its bare `variableMeasured`, stripping `dcid:` if present,
-    null for a variable no member measures."""
-
     def _member_index(value: str | None) -> int | None:
         if value is None:
             return None
@@ -766,9 +669,7 @@ def member_indices(batch: pa.RecordBatch, *, index_by_bare_stat_var: Mapping[str
 def split_by_variable(
     batch: pa.RecordBatch, *, index_by_bare_stat_var: Mapping[str, int]
 ) -> dict[int, pa.RecordBatch]:
-    """Routes rows by bare `variableMeasured` (`member_indices`). Returns one batch per
-    distinct member index, including empty batches. Rows with unknown variables are
-    dropped."""
+    """Rows with unknown variables are dropped."""
     target_index = member_indices(batch, index_by_bare_stat_var=index_by_bare_stat_var)
     return {
         member_index: batch.filter(pc.equal(target_index, pa.scalar(member_index, type=pa.int64())))
@@ -777,9 +678,7 @@ def split_by_variable(
 
 
 def strictly_increasing(keys: Sequence[pa.Array]) -> bool:
-    """Whether each row's key, the tuple of `keys`' cells at that row, is lexicographically
-    greater than the previous row's. Arrow orders text by UTF-8 bytes, the code-point order
-    Python compares strings in."""
+    """Arrow orders text by UTF-8 bytes, the order Python compares strings in."""
     if not keys or len(keys[0]) < 2:
         return True
     count = len(keys[0])

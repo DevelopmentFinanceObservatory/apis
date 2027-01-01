@@ -1,7 +1,3 @@
-"""Tests the groupby door's axis checks, StatVar collision refusal, and grammar-frame rules.
-A synthetic non-summable code system covers a declaration no live CRS system uses.
-"""
-
 from __future__ import annotations
 
 import pyarrow as pa
@@ -152,7 +148,6 @@ class TestCollapseAxes:
         assert collapsed == ()
 
     def test_a_declared_not_summable_axis_never_collapses_even_when_decoded_and_unkept(self):
-        # `summable=False` keeps this decoded, unselected axis out of the collapse set.
         collapsed = collapse_axes(
             by=["crsPurpose"],
             decoded_code_systems=("crsPurpose", "crsTypeOfFinance", "futureCodeSystem"),
@@ -179,7 +174,7 @@ class TestRefuseStatVarCollision:
         refuse_stat_var_collision(table, index=index, decoded_code_systems=("crsPurpose",))
 
     def test_distinct_measures_sharing_every_decoded_axis_value_refuse(self):
-        # Gross and net StatVars share decoded axes. `measurement_qualifier` distinguishes them,
+        # Gross and net `StatVars` share decoded axes. `measurement_qualifier` distinguishes them,
         # and the frame omits that field.
         table = _table(
             (
@@ -244,7 +239,6 @@ class TestRefuseStatVarCollision:
 
 class TestRefuseUnknownByAxes:
     def test_a_declared_not_summable_axis_refuses_too(self):
-        # `futureCodeSystem` declares a non-summable axis, which this function refuses.
         try:
             refuse_unknown_by_axes(
                 by=["futureCodeSystem"], declarations={d.code_system: d for d in _DECLARATIONS}
@@ -273,7 +267,6 @@ class TestRefuseUnknownByAxes:
             pytest.param(["crsPurpose"], id="declared-summable-axis"),
             *(pytest.param([role], id=f"role-{role}") for role in sorted(KNOWN_ROLE_NAMES)),
             pytest.param(["stat_var"], id="stat_var"),
-            # `value` is a real frame1 column even though grouping by it changes nothing.
             *(
                 pytest.param([column], id=f"column-{column}")
                 for column in (
@@ -285,7 +278,6 @@ class TestRefuseUnknownByAxes:
                     "status",
                 )
             ),
-            # Role names and code systems can appear together in `by`.
             pytest.param(
                 ["financingRecipient", "crsPurpose"],
                 id="role-alongside-summable-axis",
@@ -296,7 +288,6 @@ class TestRefuseUnknownByAxes:
         refuse_unknown_by_axes(by=by, declarations={d.code_system: d for d in _DECLARATIONS})
 
     def test_a_role_shaped_typo_still_refuses(self):
-        # This typo matches no known role, frame column, `stat_var`, or summable code system.
         try:
             refuse_unknown_by_axes(
                 by=["finiancingRecipient"], declarations={d.code_system: d for d in _DECLARATIONS}
@@ -331,7 +322,6 @@ class TestRefuseDecodeGaps:
             raise AssertionError("expected RollupNotSummableError")
 
     def test_a_ref_present_but_missing_one_code_system_cell_refuses(self):
-        # The ref has a `crsPurpose` cell but lacks `crsTypeOfFinance`.
         try:
             refuse_decode_gaps(
                 lookup={"dcid:SV_A": {"crsPurpose": "Basic health care"}},
@@ -346,10 +336,6 @@ class TestRefuseDecodeGaps:
 
 
 class TestYieldsGrammarFrame:
-    """The sum yields a grammar frame when the frame decodes a summable axis and every decoded
-    axis the sum leaves alone holds one value across the resolved members. A summable axis named
-    in `by` stays on that frame as a grain column (`kept_axes`)."""
-
     def test_by_keeping_a_decoded_axis_still_yields_a_frame_that_keeps_it(self):
         declarations = {d.code_system: d for d in _DECLARATIONS}
         assert yields_grammar_frame(
@@ -364,7 +350,6 @@ class TestYieldsGrammarFrame:
         ) == ("crsPurpose",)
 
     def test_nothing_decoded_at_all_never_yields_a_frame(self):
-        # `stat_var` joins a collapse only when at least one CRS axis is decoded.
         assert not yields_grammar_frame(
             decoded_code_systems=(),
             declarations={d.code_system: d for d in _DECLARATIONS},
@@ -372,8 +357,8 @@ class TestYieldsGrammarFrame:
         )
 
     def test_an_unsummed_axis_holding_one_value_yields_a_frame(self):
-        # Every member carries the same `futureCodeSystem` value, so the column the sum
-        # leaves alone is constant and the rows are one series per entity tuple.
+        # Every member has the same `futureCodeSystem` value, so the column the sum leaves alone is
+        # constant and the rows are one series per entity tuple.
         assert yields_grammar_frame(
             decoded_code_systems=("crsPurpose", "crsTypeOfFinance", "futureCodeSystem"),
             declarations={d.code_system: d for d in _DECLARATIONS},
@@ -384,8 +369,7 @@ class TestYieldsGrammarFrame:
         )
 
     def test_an_unsummed_axis_holding_two_values_yields_no_frame(self):
-        # The sum groups by `futureCodeSystem`, so two values leave two series per entity
-        # tuple and the rows are no grammar frame.
+        # The sum groups by `futureCodeSystem`, so two values leave two series per entity tuple.
         assert not yields_grammar_frame(
             decoded_code_systems=("crsPurpose", "crsTypeOfFinance", "futureCodeSystem"),
             declarations={d.code_system: d for d in _DECLARATIONS},
@@ -496,8 +480,6 @@ _RESOLVED = ("dcid:HealthGrant", "dcid:MalariaGrant")
 def _profile(
     *, stat_vars: int = 2, periods: int | None = 5, within: bool | None = True
 ) -> OutputProfile:
-    """A stored profile of a frame of `stat_vars` StatVars, 3 providers, 4 recipients and
-    `periods` periods, its StatVars all within the trace when `within`."""
     return OutputProfile(
         schema_version=1,
         rows=1_000,
@@ -516,16 +498,13 @@ def _profile(
 
 
 class TestRecordedFoldGroups:
-    """`recorded_fold_groups` bounds a sum's groups by the frame's recorded distinct counts,
-    times the code tuples the kept axes hold, at most the frame's rows."""
-
     @pytest.mark.parametrize(
         ("by", "rows", "profile", "resolved", "groups"),
         [
-            # One finance code kept, or an undecoded StatVar's empty cell: 2 tuples, times 3
+            # One finance code kept, or an undecoded `StatVar`'s empty cell: 2 tuples, times 3
             # providers, 4 recipients and 5 periods. The unit passes through.
             pytest.param(["crsTypeOfFinance"], 10_000, _profile(), _RESOLVED, 120, id="few-groups"),
-            # Two purposes and an empty cell are 3 tuples, held to the frame's 2 StatVars.
+            # Two purposes and an empty cell are 3 tuples, held to the frame's 2 `StatVars`.
             pytest.param(
                 ["crsPurpose"],
                 10_000,
@@ -537,7 +516,7 @@ class TestRecordedFoldGroups:
             pytest.param(
                 ["crsPurpose"], 50, _profile(), _RESOLVED, 50, id="many-groups-at-most-the-rows"
             ),
-            # The traced StatVar decodes no code system, so the frame's one StatVar bounds the
+            # The traced `StatVar` decodes no code system, so the frame's one `StatVar` bounds the
             # tuples: 1, times 3 providers, 4 recipients and 5 periods.
             pytest.param(
                 ["crsPurpose"],
@@ -587,9 +566,9 @@ class TestRecordedFoldGroups:
     @pytest.mark.parametrize(
         ("within", "groups"),
         [
-            # The three traced StatVars decode to one purpose, or to an empty cell: 2 tuples.
+            # The three traced `StatVars` decode to one purpose, or to an empty cell: 2 tuples.
             pytest.param(True, 120, id="within-the-trace-at-the-traced-tuples"),
-            # The frame's 3 StatVars, some outside the trace, may decode to 3 purposes.
+            # The frame's 3 `StatVars`, some outside the trace, may decode to 3 purposes.
             pytest.param(False, 180, id="outside-the-trace-at-the-frame-s-stat-vars"),
             pytest.param(None, 180, id="recorded-before-the-flag-at-the-frame-s-stat-vars"),
         ],
@@ -597,9 +576,6 @@ class TestRecordedFoldGroups:
     def test_a_frame_whose_stat_vars_leave_the_trace_is_bounded_by_its_stat_vars(
         self, within, groups
     ):
-        """A trace of three health StatVars decodes to fewer tuples than the frame's three
-        StatVars, which, outside the trace, can each name another purpose. Only a profile that
-        records its StatVars within the trace takes the trace's tuples."""
         traced = tuple(
             _statvar(f"Health{i}", constraint_properties={"crsPurpose": _PURPOSE_HEALTH.dcid})
             for i in range(3)
@@ -621,7 +597,6 @@ class TestRecordedFoldGroups:
 _NORTH = "provenance/LedgerNorth"
 _SOUTH = "provenance/LedgerSouth"
 _EAST = "provenance/LedgerEast"
-# The overlap policy the checks below count under: a reporter outside it counts as none.
 _OVERLAPPING = frozenset({_NORTH, _SOUTH, _EAST})
 
 
@@ -631,9 +606,6 @@ def _reporter_check(
     members: tuple[str, ...],
     reads_zero: bool = True,
 ) -> ReporterCheck:
-    """A check over `rows` of `(StatVar, recipient, year, reporting organisation)`, expecting
-    every one of `members` in each total, and reading a missing member as zero in every year
-    when `reads_zero`, else in none."""
     check = ReporterCheck(
         cell_columns=("financingRecipient", "time_period"),
         members=members,
@@ -695,17 +667,13 @@ class TestReporterCheck:
         ],
     )
     def test_summed_reporters_counts_the_reporters_of_mixing_totals(self, rows, summed, framed):
-        """`framed_reporters` counts the overlap policy's members the noted rows name, by the
-        rule every count reads (`named_reporters`), whether or not a total mixes them."""
         check = _reporter_check(rows, members=("dcid:A", "dcid:B"), reads_zero=True)
 
         assert (check.summed_reporters(), check.framed_reporters()) == (summed, framed)
 
     @pytest.mark.parametrize("reads_zero", [True, False], ids=["reads-zero", "reads-unknown"])
     def test_only_a_refused_total_is_read_into_python(self, monkeypatch, reads_zero):
-        """Of 20,000 recipients' totals, Kenya's 2022 total alone lacks member B. The check
-        finds and judges it in Arrow, and Python reads that total's one row only to name it
-        when its absence reads unknown and the check refuses."""
+        """Kenya's 2022 total alone, of 20,000, lacks member B, and Python reads only its one row."""
         rows = [
             (stat_var, f"country/R{i}", year, reporter)
             for i in range(20_000)
@@ -748,9 +716,6 @@ def _member_coverage(
     *,
     role_names: dict[str, RoleNames] | None = None,
 ) -> CoverageIndex:
-    """The release coverage of `series`, each `(StatVar, recipient, member provenance, years)`
-    from the USA, a facet per member, every StatVar under `_ROLE_NAMES` unless `role_names`
-    names its own."""
     table, horizon = coverage_table(
         [(v, f"facet{p[-5:]}", "country/USA", to, years) for v, to, p, years in series]
     )
@@ -771,8 +736,6 @@ def _release_coverage(
     provenances: dict[str, str | None],
     role_names: dict[str, RoleNames],
 ) -> CoverageIndex:
-    """The release coverage of `series`, each `(StatVar, donor, recipient, facet, years)`,
-    each facet naming its provenance in `provenances`, None for a facet with no metadata."""
     table, horizon = coverage_table(
         [(v, facet, donor, to, years) for v, donor, to, facet, years in series]
     )
@@ -804,9 +767,6 @@ def _covered_check(
     members: tuple[str, ...],
     cells: tuple[str, ...] = _CELLS,
 ) -> ReporterCheck:
-    """A check over `rows`, each a row's cells with its `stat_var` and `reporter`, reading a
-    missing member as zero only in the years its provenance holds in `index`."""
-
     def reads_zero(provenance: str | None, year: int | None) -> bool:
         return provenance is not None and year in index.provenance_years(provenance)
 
@@ -835,9 +795,6 @@ class TestReporterCheckOverCoverage:
         ids=["coverage-roles", "extra-role-column"],
     )
     def test_a_role_column_coverage_records_none_for_matches_any_value(self, cells):
-        """South files malaria to Kenya in 2021 alone, so Kenya's 2022 total, which holds
-        North's health row, is unknown. A cell column coverage records no role in matches
-        any value, so the extra column leaves South the series' filer."""
         index = _member_coverage(
             [
                 ("SV_health", "country/KEN", _NORTH, [2022]),
@@ -863,9 +820,6 @@ class TestReporterCheckOverCoverage:
         assert "'dcid:SV_malaria'" in str(refused.value)
 
     def test_a_member_coverage_holds_without_role_names_reads_unknown(self):
-        """North holds 2022, so a never-published malaria series would read zero, but the
-        coverage holds malaria with no role names, so its place is unknown and the total
-        refuses."""
         index = _member_coverage(
             [
                 ("SV_health", "country/KEN", _NORTH, [2022]),
@@ -894,12 +848,7 @@ class TestReporterCheckOverCoverage:
         ids=["2-series", "64-series", "8-series-spread", "64-series-spread"],
     )
     def test_the_check_reads_only_counts_and_observed_series(self, monkeypatch, expected, observed):
-        """Every expected series is filed at each of 200 recipients, the unobserved ones in
-        2021 alone, and each recipient's 2022 total holds `observed` of them in rotation,
-        whose filer holds 2022, so every total reads zero. The index returns one count row
-        per recipient and filer and one filer per observed series, the filed absences hold
-        one row per total and filer, and no coverage row is listed, however many series are
-        expected."""
+        """The index must return counts and observed series only, however many series are expected."""
         members = tuple(f"dcid:V{i}" for i in range(expected))
         filer = {i: _NORTH if i % 2 == 0 else _SOUTH for i in range(200)}
         held = {i: {(observed * i + k) % expected for k in range(observed)} for i in range(200)}
@@ -970,9 +919,7 @@ class TestReporterCheckOverCoverage:
     def test_a_series_filed_under_a_facet_naming_no_provenance_reads_unknown(
         self, facet_provenance, refuses
     ):
-        """North holds 2022, so a malaria series no member files would read zero. A facet
-        naming no provenance files malaria at Kenya, so its publisher is unknown and the
-        total refuses. A facet naming a provenance outside the members is ignored."""
+        """A facet naming no provenance has an unknown publisher, so the total refuses."""
         index = _release_coverage(
             [
                 ("SV_health", "country/USA", "country/KEN", "north", [2022]),
@@ -992,9 +939,6 @@ class TestReporterCheckOverCoverage:
         assert "'dcid:SV_malaria'" in str(refused.value)
 
     def test_a_statvar_lacking_a_role_column_matches_any_value_in_it(self):
-        """Malaria records no recipient, so the cell's recipient column matches any value.
-        South files malaria from the USA in 2021 alone, so Kenya's 2022 total, which holds
-        North's health row, is unknown."""
         index = _release_coverage(
             [
                 ("SV_health", "country/USA", "country/KEN", "north", [2022]),
@@ -1016,10 +960,9 @@ class TestReporterCheckOverCoverage:
         assert "'dcid:SV_malaria'" in str(refused.value)
 
     def test_a_statvar_filed_at_two_values_of_an_uncelled_role_counts_once(self):
-        """The cells hold no donor column, so North's health series from the USA and from
-        France are one series at Kenya. Kenya's 2022 total holds it, from South, so North
-        files no absent member there, though North holds 2021 alone. The never-published
-        malaria reads zero because South holds 2022."""
+        """The cells have no donor column, so North's series from the USA and from France are one
+        series at Kenya.
+        """
         index = _release_coverage(
             [
                 ("SV_health", "country/USA", "country/KEN", "north", [2021]),
@@ -1044,8 +987,6 @@ class TestReporterCheckOverCoverage:
         ).refuse_unknown_absence()
 
     def test_the_coverage_read_is_bound_to_the_totals_roles(self, monkeypatch):
-        """An expected member the coverage does not hold leaves the read bound to the short
-        total's recipient."""
         index = _member_coverage([("SV_health", "country/KEN", _NORTH, [2022])])
         bounds: list[object] = []
         filers = CoverageIndex.series_filers

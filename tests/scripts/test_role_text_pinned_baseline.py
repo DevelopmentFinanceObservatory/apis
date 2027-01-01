@@ -1,11 +1,4 @@
-"""Pins the score of corpus/direction/role_text_pinned.py -- the frozen
-pre-redesign flow-direction scanner -- over the full case file, so the
-baseline corpus/direction/README.md records cannot silently drift if the
-case file changes underneath it. Unlike test_eval_role_direction.py, which
-deliberately never runs a real scanner, this test exists specifically to
-run this one frozen scanner and check its numbers, since the whole point of
-freezing it is that its output over these fixed inputs never changes.
-"""
+"""Pins the frozen scanner's score over the case file, the baseline other scanners are judged by."""
 
 from __future__ import annotations
 

@@ -1,73 +1,45 @@
 # Composition (`dfo_apis`)
 
-`dfo_apis` provides the root application factory and composition entrypoint for the service. It mounts the `/v2` routes and the Search, Datasets, Graph, and Presentation surfaces onto the shared `dfo_data_tools.platform` FastAPI application.
+`dfo_apis` composes the service: it mounts the `/v2` routes, and the Search, Datasets, Graph and Presentation surfaces behind them, on the shared HTTP platform in `dfo_data_tools.platform`. The container and `just dev` run the factory `dfo_apis.app:create_v2_app`.
 
----
+A surface loads the stores, clients and caches that the `/v2` routes read, and serves no route. Its prefix, such as `/api/datasets`, stays reserved and answers `404`. [docs/reference.md](../../docs/reference.md) has the settings that mount the surfaces and the route groups.
 
-## Application factory
+## Decisions
 
-The service exposes a zero-argument FastAPI factory at `dfo_apis.app:create_v2_app`, which the container and `just dev` run:
+### The app
 
-```bash
-uvicorn --factory dfo_apis.app:create_v2_app --host 0.0.0.0 --port 8083
-```
+- **Packages of a surface are imported only when it is on.** An installation of the search engine alone then does not need a database driver.
+- **Swaps of published data run inside a request.** Cloud Run gives an instance CPU only while a request is open, so a background swap would starve on a quiet instance. A liveness probe calls `GET /internal/refresh`, which stays open for up to 50 seconds while a newer graph release or origin catalogue loads, or while the first builds after startup finish. Give the probe a 60-second timeout. The route always answers 200, since a failed liveness check would restart an instance that still serves its old data. If the probe stops, ordinary requests start the checks again.
+- **A misspelt `DFO_PUBLIC_EDGE` stops the service.** Any other unknown mount flag counts as off, but reading this one as off would leave a public service unchecked.
+- **On Cloud Run the service needs a first-party caller.** It refuses to start without `DATASETS_SERVICE_TOKEN_AUDIENCE` and an account with a grant other than `records`, because it would refuse the website.
 
-`create_v2_app()` calls `create_app()`, which:
-- Initialises shared platform middleware (proxy headers, trace ID generation and propagation via `x-dfo-trace-id`, and CORS origin handling).
-- Manages the shared `SaturationTrackingExecutor` thread pool.
-- Overrides OpenAPI generation to document RFC 9457 problem detail error envelopes (`application/problem+json`).
-- Registers a merged `/codes/{code}` registry route across all mounted surface catalogues.
-- Mounts active surfaces and `/v2` route groups based on runtime configuration.
+### Answers and definitions
 
-The API app also serves `GET /internal/refresh`, which is absent from its OpenAPI document. Cloud Run gives an instance CPU only while a request is open, so a liveness probe calls the route on every instance, and a due graph release or origin catalogue swap runs while the probe's request is open (`dfo_apis.serving_refresh`). An instance's first call also stays open until the first builds of the skills index, the Graph schema, the UN terms and the variables table have ended, so they have CPU on an instance with no traffic. The route waits up to 50 seconds in all, so give the probe a 60-second timeout. It answers 200 after a failed or unfinished swap or build, and the instance keeps serving what it had. While the probe runs, ordinary requests start no rechecks. If its calls stop, requests start them again after three recheck intervals. The worker app does not serve the route: it swaps before it claims an operation or a v2 job.
+- **An id is stored before it is named.** An answer writes the definition of every dataset id in an event before the event leaves, so no client gets an id that the service does not know.
+- **Every edit offered can be stored.** Search answers and the options route check an edit by the same rules as `POST /v2/datasets` before they offer it.
+- **A stored id is permanent.** All checks that the definition alone decides run before it is stored. Posting a definition back with the bytes already stored is accepted without reading a taxonomy or the graph, so that later changes to those leave it restorable. The inputs of a calculation are still checked.
+- **Cited addresses keep answering.** An old dataset id with an entry in the id map answers `308`, and a version is found by its row, whatever became of its dataset id.
+- **Withdrawn figures are removed after every cache.** A takedown then takes effect without waiting for a cached answer to expire.
+- **Logs have no query text.** They have a keyed digest of the question at most, so no log line can show what someone asked. Keep this in any new line.
 
-The v2 contract, `contract/v2/openapi.yaml`, names the callers of each `/internal/` operation it lists in `x-called-by`. These internal routes are in no contract:
+### Limits and builds
+
+- **A refusal for lack of room costs nothing.** An answer is screened, then takes its place in the instance, and only then spends the caller's limits.
+- **Model spend is reserved before the call.** The most a call can cost is reserved in one statement, so concurrent requests cannot pass the ceiling. When the outcome of a call is unknown, the larger charge stands. No reservation is released twice.
+- **Only the request that starts a build pays for it.** Every limit and takedown check comes before a request joins a job, and a stored version or a joined job uses no build allowance.
+- **An inline build runs only while its request is open**, for the same reason as the swaps. When the wait ends, the worker takes the job.
+
+## Routes outside the contract
+
+`contract/v2/openapi.yaml` names the callers of the `/internal/` operations it lists in `x-called-by`, and their grant in `x-caller`. These routes are in no contract:
 
 | Route | Called by |
 | :--- | :--- |
-| `GET /internal/components/sample` | analytics jobs |
-| `POST /internal/components/delete-account`, `POST /internal/components/move-guest` | `website` |
-| `POST /internal/accounts/key-usage`, `POST /internal/accounts/reset-key-usage` | `website` |
-| `GET /internal/refresh` | the Cloud Run liveness probe |
-| `GET /readyz` | the Cloud Run startup probe |
-| `GET /readyz/v2/schema`, `GET /readyz/v2/un-terms`, `GET /readyz/v2/stated-scope` | the deploy's warm step (`.github/scripts/deploy_warm.sh`) |
+| `GET /internal/components/sample` | Analytics jobs, with the `verify` grant |
+| `POST /internal/components/delete-account`, `POST /internal/components/move-guest` | The website, with `component_accounts` |
+| `POST /internal/accounts/key-usage`, `POST /internal/accounts/reset-key-usage` | The website, with `component_accounts` |
+| `GET /codes/{code}` | Anyone, for the definition of a code. With `DFO_PUBLIC_EDGE` on, service accounts alone |
+| `GET /internal/refresh` | The Cloud Run liveness probe |
+| `GET /readyz`, while `DFO_WARM_BEFORE_READY` is on | The Cloud Run startup probe |
+| `GET /readyz/v2/schema`, `GET /readyz/v2/un-terms`, `GET /readyz/v2/stated-scope` | The deploy's warm step (`.github/scripts/deploy_warm.sh`) |
 | `POST /internal/datasets/operations/{operation_id}/run`, on the worker app | Cloud Tasks |
-
----
-
-## Surface composition
-
-Surfaces are managed through two functions in `dfo_apis.app`:
-
-- `deployed_surfaces()`: Returns surfaces enabled for the current runtime environment. Search mounts unconditionally. Datasets, Graph, and Presentation mount when their respective configuration flags evaluate to `1` or `true`.
-- `all_surfaces()`: Returns every supported surface regardless of runtime configuration. Platform conformance test suites use this function to verify contract compliance across all surfaces.
-
-Gated surface packages are imported lazily inside activation branches. Importing `dfo_apis.app` runs without pulling in database drivers or downstream optional dependencies when those surfaces remain disabled.
-
----
-
-## Mounted surfaces
-
-A surface loads what the `/v2` routes read and serves no route. Its reserved prefix (`/api/search`, `/api/datasets`, `/api/graph`, or `/api/presentation`) answers `404`.
-
-| Surface | Gate Variable | Dependencies and Prerequisites |
-| :--- | :--- | :--- |
-| **Search** | _Always active_ | Gemini API key (`GEMINI_API_KEY`), Data Commons graph client, SDMX client, `dfo_data_tools.materialise` pipeline |
-| **Datasets** | `DFO_DATASETS_SURFACE` | PostgreSQL (`dataset_store`), `DATASET_STORE_RUNTIME_DB_USER`, GCS storage (`DATASETS_ARTIFACT_BUCKET_WORKING`, `DATASETS_ARTIFACT_BUCKET_PINNED`) |
-| **Graph** | `DFO_GRAPH_SURFACE` | `resolvekit`, Data Commons Platform endpoint (`GRAPH_DCP_BASE_URL`) |
-| **Presentation** | `DFO_PRESENTATION_SURFACE` | PostgreSQL (`presentation_store`, `dataset_store`), `PRESENTATION_STORE_RUNTIME_DB_USER`, `DATASET_STORE_RUNTIME_DB_USER`, catalogue release |
-
-The `/v2` route groups mount by their own settings, listed in the [API reference](../../docs/reference.md#mount-settings).
-
----
-
-## Configuration
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `DFO_DATASETS_SURFACE` | `false` | Set to `1` or `true` to load the Datasets surface. |
-| `DFO_GRAPH_SURFACE` | `false` | Set to `1` or `true` to load the Graph surface. |
-| `DFO_PRESENTATION_SURFACE` | `false` | Set to `1` or `true` to load the Presentation surface. |
-| `K_SERVICE` | Set by Cloud Run | Present on every Cloud Run service. Search then resolves one fixed question at startup, before the app serves, so the first visitor finds its tables in memory, and the API service does not start without `DATASETS_SERVICE_TOKEN_AUDIENCE` and an account in `DATASETS_PRINCIPAL_ACCOUNTS` with a grant other than `records`. Leave it unset elsewhere. |
-| `DFO_CORS_ORIGINS` | `""` | Comma-separated list of allowed CORS origins. Dev leaves it empty, which disables CORS headers outside the public reads. Every `/v2` and `/v` `GET` allows any origin whatever it lists. See the `infra` repository's `infra/dfo-dev/apis/README.md` for dev deployment configuration. |
-| `DFO_EXECUTOR_MAX_WORKERS` | `32` | Worker thread capacity for the platform-wide asynchronous thread executor

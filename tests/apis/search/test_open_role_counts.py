@@ -1,10 +1,6 @@
-"""An open role's members split into countable parties and residual members
-(`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`), and every surface that counts the role states the same
-split: the role axis fact, the `role_scope_defaulted` warning, coverage's open-role dimension,
-a composite's scope and the heading. DAC2a's recipients of IDA hold 81 countries and 10
-regional "unallocated" lines beside the totals over them, so the frame holds 91 members, of
-which 10 are residual, and the warning and the heading name 81 recipients and 10 unallocated
-amounts."""
+"""An open role's members split into countable parties and residual members, and every surface
+counting the role states the same split.
+"""
 
 from __future__ import annotations
 
@@ -126,7 +122,6 @@ def test_every_surface_counts_91_members_of_which_10_are_residual() -> None:
     assert (fact.member_count, fact.residual_count) == (91, 10)
     assert (split.member_count, split.party_count, split.residual_count) == (91, 81, 10)
     assert (dim.count, dim.residual_count) == (91, 10)
-    # The scope lists what the frame holds, every member but the total, sorted by ref.
     assert listed == sorted((*_COUNTRIES, *_RESIDUALS))
     assert len(listed or ()) == fact.member_count
     assert "covers all 81 recipients and 10 unallocated amounts with data" in _warning(
@@ -177,7 +172,6 @@ def test_every_surface_counts_91_members_of_which_10_are_residual() -> None:
             "2 unallocated amounts",
             id="recipient-residuals-beside-a-total",
         ),
-        # A side of totals alone counts them all, as the download keeps them.
         pytest.param(
             "destination", (_TOTAL,), (1, None), None, "the one recipient", id="totals-alone"
         ),
@@ -220,13 +214,10 @@ def test_the_heading_and_warning_name_residual_members_by_side(
     assert (fact.member_count, fact.residual_count) == counts
     assert stated == (None if reading is None else (reading, []))
     assert f"covers {warned} with data" in _warning(axis, members)
-    # The wire leaves residual_count out where the side holds no residual member.
     assert ("residual_count" in fact.model_dump(mode="json")) == (counts[1] is not None)
 
 
 def test_a_heading_with_no_fact_splits_its_scope_as_the_fact_does() -> None:
-    """The scope counts its members through the same split, so its total is no party and
-    its residual members are named apart."""
     scope = ResolvedScope(
         axis="destination",
         members=[
@@ -310,7 +301,6 @@ def test_a_heading_names_the_one_party_its_scope_holds_beside_residual_members()
 
 
 def test_a_heading_splits_its_scope_in_the_datasets_the_answer_serves() -> None:
-    """A party that is a total only in a dataset the answer does not serve is a party."""
     elsewhere = "TESTFIXTURE/ElsewhereTotal"
     parties = {
         **_PARTIES,
@@ -342,8 +332,6 @@ def test_a_heading_splits_its_scope_in_the_datasets_the_answer_serves() -> None:
 
 
 def test_a_heading_names_no_lone_party_its_role_axis_fact_does_not_count() -> None:
-    """The scope names one party only where the role's fact, split in the served StatVars'
-    datasets, counts one party too. Otherwise the fact counts the role."""
     stated = open_role_reading(
         "destination",
         _AID.noun("destination"),
@@ -358,8 +346,6 @@ def test_a_heading_names_no_lone_party_its_role_axis_fact_does_not_count() -> No
 
 
 def test_a_heading_splits_its_scope_in_the_datasets_of_the_served_stat_vars() -> None:
-    """The heading reads the datasets the role axis facts are split in, the provenances of
-    the served StatVars, whatever sources the byline cites."""
     facts = SentenceFacts(members=[GraphRef(ref=_SV, label="Flow")], constraint_properties=[])
 
     read: list[frozenset[str]] = []

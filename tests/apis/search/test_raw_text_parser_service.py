@@ -1,7 +1,3 @@
-"""Pins the raw_text door's one read path (`entry.parser_read`): the parser service's
-reading answers through the parsed door, and the Gemini fallback on the parser's contract
-reads every query the service does not answer, through the same door."""
-
 from __future__ import annotations
 
 import asyncio
@@ -69,7 +65,6 @@ def _target(**top: object) -> dict:
 
 
 def _parsed_post() -> ParsedInput:
-    """The parsed door's request the reading of `_QUERY` maps to, as a client would post it."""
     return to_parsed(Target.model_validate(_target()), query=_QUERY)
 
 
@@ -85,10 +80,6 @@ def _ok(target: dict, *, model: str = _MODEL) -> httpx.Response:
 
 
 class _ReadingLLM(FakeLLM):
-    """The recorded bank, with the contract prompt answered by `target` for every query,
-    parsed as a live client parses its reply (`llm_clients.parse`). `reads` lists the
-    fallback's user messages."""
-
     def __init__(self, target: dict | None = None) -> None:
         super().__init__()
         self.target = target if target is not None else _target()
@@ -103,8 +94,6 @@ class _ReadingLLM(FakeLLM):
 
 
 class _ElectingLLM(_ReadingLLM):
-    """Elects the first shape, for a question whose election is not what the test reads."""
-
     async def generate_structured(self, *, prompt: str, system: str, schema):
         if schema is Target:
             return await super().generate_structured(prompt=prompt, system=system, schema=schema)
@@ -121,9 +110,9 @@ def _serve(
     *replies: httpx.Response | type[httpx.TransportError] | None,
     url: str = "http://parser.test",
 ):
-    """Configure the service at `url` to answer `replies` in turn, None hanging past the
-    ceiling and a transport error class raised, and return the list of requests it
-    received. No ID token can be minted, so an https `url` fails as auth."""
+    """In `replies`, None hangs past the ceiling. No ID token can be minted, so an https `url` fails
+    as auth.
+    """
     update = {
         "parser_service_url": url,
         "parser_service_timeout_s": 0.3,
@@ -183,9 +172,6 @@ def _resolve(
 
 
 def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog) -> None:
-    """The parsed door answers the service's reading as the raw_text door would echo it,
-    booking the read as the extract step and as parser_read, and naming the parser as its
-    reader; the fallback is not asked."""
     sent = _serve(monkeypatch, _ok(_target()))
     llm = _ReadingLLM()
     record = ResolveRecord()
@@ -209,8 +195,6 @@ def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog
 
 
 def test_the_log_names_the_corrections_of_the_reading_that_is_used(monkeypatch) -> None:
-    """The parser's second reading has a place that the question does not name, so the fallback
-    reads the question, and what the parser's took is not logged."""
     target = _target()
     target["parts"][0]["sources"] = [{"name": "Ministry of Magic"}]
     invented = {"kind": "point", "start": "1963", "end": "1963"}
@@ -292,15 +276,14 @@ def _open_breaker() -> None:
             1,
             "refused",
         ),
-        # A place the query does not name (`entity_guard`): the misread that turned
-        # "bangladseh" into Canada.
+        # A place the query does not name (`entity_guard`): the misread that turned "bangladseh"
+        # into Canada.
         (
             "http://parser.test",
             [_ok(_target(entities=[{"text": "Canada"}]))],
             1,
             "entity_unsupported",
         ),
-        # A country the query names that the reading has as a source.
         (
             "http://parser.test",
             [_ok(_target(entities=[], parts=[{"measure": "ODA", "sources": [{"name": "Kenya"}]}]))],
@@ -329,9 +312,6 @@ def _open_breaker() -> None:
 def test_the_fallback_reads_what_the_service_does_not(
     monkeypatch, caplog, url, replies, calls, reason
 ) -> None:
-    """Gemini reads the query on the contract prompt, and the parsed door answers its
-    reading; the step, the log line and the request's record name the fallback reader and
-    the reason, and its tokens reach the answer's usage."""
     sent = _serve(monkeypatch, *replies, url=url)
     if reason == "breaker_open":
         _open_breaker()
@@ -353,15 +333,13 @@ def test_the_fallback_reads_what_the_service_does_not(
     logged = [r.getMessage() for r in caplog.records]
     assert any(f"read by {_FALLBACK_READER} (parser {reason})" in m for m in logged)
     assert not any(f"read by {_PARSER_READER}" in m for m in logged)
-    # A refusal logs where the reading failed and how, never the user's words in it.
+    # A refusal logs where the reading failed and how, never the user's words.
     assert not any("European Union" in m or "Canada" in m for m in logged)
 
 
 def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
     monkeypatch, caplog
 ) -> None:
-    """The log names the reader and where the reading failed, never the user's words in it, and
-    the refused call's tokens reach the answer's usage."""
     sent = _serve(monkeypatch, url="")
     # Past the door's 128-character cap on an entity's text.
     long_place = {"text": "European Union " * 10, "role": "origin"}
@@ -384,9 +362,6 @@ def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
 
 
 class _SamplingLLM(_ReadingLLM):
-    """Answers the contract prompt with each of `samples` in turn, raising one that is an
-    exception."""
-
     def __init__(self, *samples: dict | Exception) -> None:
         super().__init__()
         self.samples = list(samples)
@@ -401,11 +376,9 @@ class _SamplingLLM(_ReadingLLM):
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
-# A resolution with no part breaks a rule on the whole reading.
 _BROKEN = {"kind": "resolution", "entities": [{"text": "Kenya"}]}
 
 
-# A reply with no text, which says nothing of the question.
 _EMPTY = LLMOutputInvalid("no text")
 
 
@@ -425,7 +398,6 @@ def test_a_reading_broken_as_a_whole_is_asked_for_once_more(monkeypatch) -> None
         ([_BROKEN, TimeoutError()], QuestionUnread, 2),
         ([_BROKEN, _EMPTY], QuestionUnread, 2),
         ([_EMPTY, _BROKEN], QuestionUnread, 2),
-        # A call that failed or ran out of time is not made again.
         ([LLMInfraError("Gemini API error")], LLMInfraError, 1),
         ([TimeoutError()], TimeoutError, 1),
     ],
@@ -472,7 +444,6 @@ _EXCEPT = "everything but fertility rate in Kenya"
 
 @pytest.mark.parametrize("service", [True, False])
 def test_a_reading_of_what_the_question_leaves_out_is_refused(monkeypatch, service) -> None:
-    """The service's reading goes to the fallback, and the fallback's to the asker."""
     _serve(monkeypatch, *([_ok(_target())] if service else []), url="http://p.test" * service)
     llm = _ReadingLLM()
     with pytest.raises(EngineInputError) as caught:
@@ -482,7 +453,6 @@ def test_a_reading_of_what_the_question_leaves_out_is_refused(monkeypatch, servi
     assert spec is not None
     assert (spec.status, spec.code) == (400, problem.code) == (400, "request_invalid")
     assert spec.detail == problem.detail == str(caught.value)
-    # The two doors name the question's field differently.
     assert spec.pointer is problem.pointer is None
     assert "leaves out fertility rate" in str(caught.value)
 
@@ -501,7 +471,6 @@ _BAD_YEAR = {"kind": "point", "start": "120", "end": "120"}
 
 @pytest.mark.parametrize("service", [True, False])
 def test_a_malformed_field_does_not_lose_the_reading(monkeypatch, service) -> None:
-    """The service's reading and the fallback's go through the same rule."""
     reading = _target(dates=[_BAD_YEAR])
     _serve(monkeypatch, *([_ok(reading)] if service else []), url="http://p.test" * service)
     llm = _ReadingLLM(reading)
@@ -513,10 +482,6 @@ def test_a_malformed_field_does_not_lose_the_reading(monkeypatch, service) -> No
 
 
 def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:
-    """A fallback reading made while the parser failed is stored under no parser key: the
-    next request, which the parser reads, misses, and its repeat hits layer 1.
-    With no service configured, the fallback misses the parser's layer-1 entry, and its
-    repeat is served its own."""
     sent = _serve(monkeypatch, httpx.Response(503), _ok(_target()))
     cache = ResponseCache()
     outcomes = []
@@ -547,15 +512,12 @@ def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:
 def test_a_reading_analysis_helps_still_answers_its_data(
     monkeypatch, studio_routing, route
 ) -> None:
-    """A resolution the parser reads as helped by analysis resolves its parts, and offers
-    Studio only on a request that asks for routing."""
     _serve(monkeypatch, _ok(_target(analysis="helpful")))
     response = _resolve(studio_routing=studio_routing)
     assert response.parts[0].status == "definite"
     assert (response.route.mode if response.route is not None else None) == route
 
 
-# The parser's recorded readings (corpus/readers.jsonl) of two questions for Studio.
 _WHY_AID_FELL = (
     "Why did aid to Ethiopia fall in 2023?",
     {
@@ -589,10 +551,6 @@ _OVERVIEW = (
 def test_a_reading_needing_analysis_moves_to_studio_on_a_routed_request(
     monkeypatch, reading, studio_routing, expected
 ) -> None:
-    """A resolution the parser reads as needing analysis moves to Studio on a request that
-    asks for routing: it declines as requiring analysis with route mode auto, as a
-    requires-analysis reading does. Unrouted, it answers its data with no route. The parser
-    reads "a comprehensive overview" as data, so that question routes nothing."""
     query, target = reading
     _serve(monkeypatch, _ok(target))
     request = ResolveRequest(input=RawTextInput(query=query, studio_routing=studio_routing))
@@ -610,9 +568,6 @@ def test_a_reading_needing_analysis_moves_to_studio_on_a_routed_request(
 
 
 def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
-    """The fan-out of a parser-read query gets the query, its text for a one-part request,
-    and door "raw_text", so the binder frames fields as extraction's and qualifiers read
-    the query."""
     seen: list[InterpretedRequest] = []
     original = parsed_entry.run_parts
 
@@ -637,8 +592,6 @@ def _reply(variable: str, entity: dict, qualifier: str) -> dict:
 def _resolve_query(
     monkeypatch, query: str, reply: dict, *, llm: FakeLLM | None = None
 ) -> tuple[ResolveResponse, list[InterpretedRequest]]:
-    """Resolve `query` with the service answering `reply`, and the requests the fan-out
-    ran."""
     seen: list[InterpretedRequest] = []
     original = parsed_entry.run_parts
 
@@ -667,8 +620,6 @@ def _resolve_query(
     ids=["narrowed", "beside-a-place", "a-role-word"],
 )
 def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, words) -> None:
-    """The same unread set refuses on both doors, and only the caller who posts the parsed
-    part is pointed at its `open_roles` field."""
     entities = [{"text": text} for text in words]
     typed, _ = _resolve_query(
         monkeypatch,
@@ -711,8 +662,6 @@ def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, wo
 def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
     monkeypatch, entity, group
 ) -> None:
-    """A measure that lists no donors or recipients refuses the set rather than answer for
-    every place, whatever the reason, and names a group the asker can type."""
     axis = entity.get("role", "place")
     response, _ = _resolve_query(
         monkeypatch,
@@ -733,8 +682,6 @@ def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
 
 @pytest.mark.usefixtures("subjects_declared")
 def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> None:
-    """ "Every donor's fertility rate" matches a series that marks no donor. The part refuses,
-    names a group to ask for, and sends no sentence of the answer it withdrew."""
     target = {"kind": "resolution", "parts": [{"measure": "fertility rate"}]}
     _serve(monkeypatch, _ok(target))
 
@@ -763,9 +710,7 @@ def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> No
 
 
 def test_a_part_whose_places_are_the_word_donor_refuses_alone(monkeypatch) -> None:
-    """The parser service's recorded reply to "population by country and GDP of every donor"
-    names "donor" as the place of the GDP. That part refuses, and the other answers with the
-    note. The fixture graph has neither measure, so both ask for its fertility rate."""
+    """The fixture graph has neither measure, so both parts ask for its fertility rate."""
     recorded = json.loads((_REPLIES / "population_and_gdp_donor.json").read_text())
     reply = recorded["target"]
     for part in reply["parts"]:
@@ -780,10 +725,6 @@ def test_a_part_whose_places_are_the_word_donor_refuses_alone(monkeypatch) -> No
 
 
 def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
-    """The service's reply to "education aid to Kenya excluding multilateral donors" leaves
-    the stretch out as the raw-text door does: the fan-out reads the query with it blanked,
-    its stated scope reads no bilateral provider from it, the part is judged on it, and the
-    bind never reads it as a term."""
     query = "education aid to Kenya excluding multilateral donors"
     _, seen = _resolve_query(
         monkeypatch,
@@ -803,8 +744,6 @@ def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
 
 
 def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch) -> None:
-    """A definite answer that does not leave the stretch out warns once and departs
-    `measure_not_applied` quoting it, as on the raw-text door."""
     query = "fertility rate in Kenya excluding urban areas"
     response, _ = _resolve_query(
         monkeypatch,
@@ -828,8 +767,6 @@ def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch
     ids=["compared", "joined"],
 )
 def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separate) -> None:
-    """Measures the query compares reach the fan-out as separate parts, as the raw-text
-    door reads them (`source_spans.read_sources`); joined ones may fold into one answer."""
     reply = {
         "kind": "resolution",
         "parts": [{"measure": "health ODA"}, {"measure": "education ODA"}],
@@ -894,7 +831,6 @@ def test_an_axis_word_beside_a_place_refuses_in_the_querys_word(
 def test_a_recipient_s_code_is_refused_by_its_words(
     monkeypatch, query, words, members, stated
 ) -> None:
-    """No place has the name, and the number is no purpose code."""
     reply = {
         "kind": "resolution",
         "parts": [{"measure": "aid", "purpose": ["236"], "members": members}],
@@ -920,7 +856,6 @@ def test_a_recipient_s_code_is_refused_by_its_words(
 def test_a_recipient_s_code_is_refused_beside_another_party(
     monkeypatch, query, place, words, role
 ) -> None:
-    """The reader leaves the code out, whichever side it reads the other party on."""
     entity = {"text": place} if role is None else {"text": place, "role": role}
     reply = {"kind": "resolution", "parts": [{"measure": "aid"}], "entities": [entity]}
     response, _ = _resolve_query(monkeypatch, query, reply)
@@ -935,7 +870,6 @@ def test_a_recipient_s_code_is_refused_beside_another_party(
     [
         ("aid for education", "54 countries in Africa", True),
         ("aid for health", "every country in Africa", True),
-        # Not the members of Africa, so the part refuses the words.
         ("aid for health", "10 countries in Africa", False),
         ("aid for health", "every landlocked country in Africa", False),
     ],
@@ -959,7 +893,6 @@ def test_words_that_ask_for_each_member_are_no_words_of_the_measure(
 
 
 def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) -> None:
-    """A recorded reading, with the sector and the place in no field of their own."""
     query = "Aid from Germany for education to each of the 54 countries in Africa"
     reply = {
         "kind": "resolution",
@@ -992,7 +925,6 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
         ),
         ("Kenya GDP (current LCU)", [None], ["local currency current prices"]),
         ("GDP and debt of Kenya in local currency", [None, None], ["local currency"] * 2),
-        # Of two currencies, the one the reading leaves out is that of the part at its place.
         (
             "GDP in US dollars and debt in local currency, Kenya",
             [{"currency": "USD"}, None],
@@ -1003,7 +935,6 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
             [None, {"currency": "USD"}],
             ["local currency", "USD"],
         ),
-        # The currency that the debt is held in converts nothing.
         ("Kenya's debt denominated in local currency", [None], [None]),
         (
             "Debt denominated in local currency, Kenya, in national currency",
@@ -1030,8 +961,9 @@ def test_a_place_that_counts_its_members_resolves_without_a_side(monkeypatch) ->
 def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(
     monkeypatch, query, units, read
 ) -> None:
-    """A part with no currency answers in US dollars, so words that no reader took would give
-    dollars in silence."""
+    """A part with no currency answers in US dollars, so words no reader took would give dollars in
+    silence.
+    """
     reply = {
         "kind": "resolution",
         "parts": [
@@ -1064,9 +996,6 @@ def test_a_local_currency_that_the_reading_leaves_out_is_read_from_the_question(
 
 
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
-    """A one-part parser read hands the fan-out the query's stretches no field claims, as
-    the raw-text door does, so a code-pinned part with such words keeps the bind read
-    (`phase_rank_bind._pins_on_code`)."""
     query = "DT.TDS.DEGG.CD for Kenya excluding arrears"
     reply = {
         "kind": "resolution",
@@ -1079,8 +1008,6 @@ def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatc
 
 @pytest.mark.usefixtures("subjects_declared")
 def test_the_world_for_each_donor_answers_for_every_place(monkeypatch) -> None:
-    """The World leaves the part as every place. A series that marks no donor answers for the
-    places the query named, where "every donor's fertility rate" alone refuses."""
     reply = {
         "kind": "resolution",
         "parts": [{"measure": "fertility rate", "members": ["place"]}],
@@ -1092,9 +1019,6 @@ def test_the_world_for_each_donor_answers_for_every_place(monkeypatch) -> None:
 
 
 def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> None:
-    """The parser path reads its parts against the query it read them from
-    (`parser_parts.read_parser_parts`, `role_text.states_direction`); a parsed client's same
-    post is read as posted."""
     read: list[str] = []
     interpreted: list[str | None] = []
     original_read, original_interpret = parsed_entry.read_parser_parts, parsed_entry.interpret_parts
@@ -1149,9 +1073,7 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
     ids=["parts", "qualifiers", "breakdowns", "sources", "purpose", "entities"],
 )
 def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, parts, code) -> None:
-    """The parsed door answers the first parts and qualifiers a request admits and warns
-    for the rest; the reading does not fall back as refused."""
-    # A part posting its own places leaves none at the top, which would apply to no part.
+    # A part posting its places leaves none at the top, which would apply to no part.
     entities = [] if any("entities" in part for part in parts) else [{"text": "Kenya"}]
     _serve(monkeypatch, _ok(_target(parts=parts, entities=entities)))
     with caplog.at_level(logging.INFO, logger=_LOGGER):
@@ -1212,10 +1134,6 @@ def test_a_catalogue_reading_scopes_to_its_posted_and_scanned_sources(
     target,
     expected,
 ) -> None:
-    """A catalogue reading's scope keeps every source its parts post, in whatever language
-    the query writes it, and adds the sources the query names that no part posts: an
-    organisation the reading posts as an entity names its source, and one it posts as a party
-    to a topic's flow, as the IMF lending to Kenya, names none."""
     bind_catalogue(catalogue)
     _serve(monkeypatch, _ok(target))
     request = ResolveRequest(input=RawTextInput(query=query))
@@ -1234,9 +1152,6 @@ def test_a_catalogue_reading_scopes_to_its_posted_and_scanned_sources(
 
 
 def test_a_reader_route_yields_its_offer_fresh_and_on_a_layer1_hit(monkeypatch) -> None:
-    """A reader's Studio offer yields the `route` event before `interpretation` on a fresh
-    run, and before `response` on a layer-1 hit, each with its own request's trace id. The
-    reader states no probability, so the event and the response carry none."""
     _serve(monkeypatch, _ok(_target(analysis="helpful")), _ok(_target(analysis="helpful")))
     cache = ResponseCache()
 

@@ -1,5 +1,3 @@
-"""The deployment tolerates publication gaps without installing stale document pairs."""
-
 from __future__ import annotations
 
 import gzip
@@ -86,8 +84,6 @@ def test_cold_start_only_for_absent_or_mismatched_pairs(release, monkeypatch, sc
 def test_swap_stages_before_drain_and_checks_recent_mixer(
     release, tmp_path, monkeypatch, scenario, follows
 ):
-    """With the token following the release, the mixer check reads the forced poll, and the
-    swap's cache clear runs before the new release's documents are seeded."""
     root, _, reader = release
     uri = (tmp_path / "catalogue").as_uri()
     catalogue = CatalogueService(artifact_uri=uri, recheck_seconds=0)

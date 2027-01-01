@@ -27,7 +27,7 @@ def test_prompt_and_schema_versions_match_reviewed_stages() -> None:
 
 def test_model_raw_sample_is_parsed_again_on_replay(tmp_path: Path) -> None:
     def read(bank: Bank) -> tuple[StatedWordsOutput, dict | None]:
-        # The test calls the model client directly, so it is the entry that states the scope.
+        # The test calls the model client directly, so it states the spend scope.
         with spend.unmetered():
             return asyncio.run(
                 BankModel(bank).generate_structured(

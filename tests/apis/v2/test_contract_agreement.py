@@ -1,7 +1,3 @@
-"""Answers the `/v2` document states that no other offline test reaches: route 6 reads no
-credential, a whole create's answer always has `whole`, an option
-states a coverage only with both its years, and an open window's end can be null."""
-
 from __future__ import annotations
 
 import json
@@ -29,8 +25,6 @@ _DATASET = f"spec_{'0' * 32}"
 
 
 def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
-    """The contract lists the classes with a daily limit, and every class the ledger counts by the
-    day is one of them, so a client finds the limit it met. Model spend is listed beside them."""
     limits = [tier for tier in contract()["x-limits"].values() if isinstance(tier, dict)]
     daily = {name for tier in limits for name, limit in tier.items() if "day" in limit}
     allowances = contract()["components"]["schemas"]["ProblemParams"]["properties"]["allowance"]
@@ -78,8 +72,6 @@ def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
     ids=["bad-token", "repeated-authorization", "x-api-key"],
 )
 def test_route_6_reads_no_credential(headers) -> None:
-    """Each request reaches the id check, which refuses the malformed id, so the document
-    lists no 401 unauthenticated on the route."""
     app = build_v2_app([RouteGroup.DATASETS], datasets=SimpleNamespace())  # type: ignore[arg-type]
     response = TestClient(app).get("/v2/datasets/not-an-id", headers=headers)
 
@@ -90,8 +82,6 @@ def test_route_6_reads_no_credential(headers) -> None:
 
 
 def test_each_operation_declares_the_status_of_every_problem_code_it_lists() -> None:
-    """An operation's `default` response admits any problem status, so a served answer alone
-    never shows that a listed code's own status is undeclared."""
     document = contract()
     registry = document["x-problem-registry"]
     undeclared = [
@@ -106,8 +96,6 @@ def test_each_operation_declares_the_status_of_every_problem_code_it_lists() -> 
 
 
 def test_the_first_party_component_reads_list_the_codes_of_the_public_code_they_run() -> None:
-    """The drawing is the public read behind a principal proof, and the legacy drawing passes
-    the admission and the page seats every component read does, whose codes are the listing's."""
     codes = {
         operation["operationId"]: set(operation["x-problem-codes"])
         for item in contract()["paths"].values()
@@ -161,8 +149,6 @@ def test_a_whole_create_always_answers_with_the_whole(monkeypatch, stored, statu
     ids=["open-start", "closed"],
 )
 def test_an_option_of_a_half_open_window_states_no_coverage(window, coverage) -> None:
-    """A place whose one observation has a date with no year in it has data under a range, and
-    its coverage states the range's own years, so a range with no start leaves one year."""
     no_year = Facet(
         obs_count=1,
         earliest_date="undated",

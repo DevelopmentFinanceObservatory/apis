@@ -1,5 +1,3 @@
-"""A catalogue question naming two countries answers with no `scope.place`."""
-
 from __future__ import annotations
 
 import pytest

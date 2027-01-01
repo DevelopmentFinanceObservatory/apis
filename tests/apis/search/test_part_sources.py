@@ -1,10 +1,7 @@
-"""The sources a part lists and the identities they read (`Part.sources`,
-`sources.wire.with_sources`).
+"""The sources a part lists and the identities they read.
 
-The offline tests read `test_minted_sources`' release and coverage: DAC2a's net and gross ODA
-from the UK and France to Kenya, the CRS's basic nutrition and humanitarian disbursements,
-and the FCDO's IATI disbursements to Kenya and Uganda, each in 2022 to 2025. The unit tests
-build parts by hand and mint each from a fixed menu.
+The offline tests read `test_minted_sources`' release and coverage, 2022 to 2025: DAC2a ODA to
+Kenya, CRS disbursements, and FCDO IATI disbursements to Kenya and Uganda.
 """
 
 from __future__ import annotations
@@ -143,7 +140,6 @@ _TO_UGANDA = entity("Uganda", "destination")
 
 
 def _described(identity: BaseIdentity) -> DefinitePart:
-    """The definite part a describe of `identity` answers."""
     part = described(
         identity,
         ResolveOptions(),
@@ -162,7 +158,6 @@ def _definite(parts: Sequence[Part]) -> list[DefinitePart]:
 
 
 def _together(*documents: dict) -> list[DefinitePart]:
-    """The parts of one answer to the definitions `documents`."""
     response = answered_together(
         [BaseIdentity.model_validate(document) for document in documents],
         ResolveOptions(),
@@ -174,7 +169,6 @@ def _together(*documents: dict) -> list[DefinitePart]:
 
 
 def _menu(part: Part) -> list[tuple[str, str, str, bool]]:
-    """Each row's key, kind, status and whether it is current."""
     return [(row.key, row.kind, row.status, row.current) for row in part.sources]
 
 
@@ -184,13 +178,10 @@ def _row(part: Part, key: str) -> PartSource:
 
 
 def _offered(part: Part) -> list[PartSource]:
-    """The rows of `part` another source answers."""
     return [row for row in part.sources if row.status == "offered" and not row.current]
 
 
 def _assert_every_offered_row_answers(part: Part) -> None:
-    """The dataset each offered row reads answers the Spec the row names, on the row's measure
-    label, years and series."""
     offered = _offered(part)
     assert offered
     for row in offered:
@@ -209,10 +200,6 @@ def _assert_every_offered_row_answers(part: Part) -> None:
 
 
 def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
-    """ "ODA to Kenya in 2024" lists every dataset of its quantity in serving order. The
-    answer's own DAC2a row is current; IATI is offered on its gross disbursements, marked as
-    another measure; the others are greyed with their reason and no identity. The dataset
-    each offered row reads answers the row."""
     part = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
 
     assert _menu(part) == [
@@ -234,9 +221,6 @@ def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
 
 
 def test_a_described_part_mints_every_row_with_no_words_and_route_4_offers_them():
-    """A described part has no words, and no row fails to mint: each offered row carries the
-    identity it reads, the dataset that identity defines answers the row, and route 4's source
-    alternatives offer each one."""
     identity = BaseIdentity.model_validate(dac2a("DAC2aAidType216"))
     response = offline_resolve(
         describe_request(identity, ResolveOptions()),
@@ -252,7 +236,6 @@ def test_a_described_part_mints_every_row_with_no_words_and_route_4_offers_them(
     _assert_every_offered_row_answers(described_part)
     offered = _offered(described_part)
     for row in offered:
-        # The v1 wire leaves the identity out.
         assert "identity" not in row.model_dump(mode="json", exclude_none=True)
 
     answer = project(response, context=projection_context(release="r", as_of=date(2024, 6, 1)))
@@ -262,13 +245,11 @@ def test_a_described_part_mints_every_row_with_no_words_and_route_4_offers_them(
         if a["relation"] == "scope" and a["axis"] == "source" and a["available"]
     }
     assert {row.key for row in offered} <= available.keys()
-    # Each carries one action: an edit, or the dataset its identity mints.
     for row in offered:
         assert ("edit" in available[row.key]) != ("dataset" in available[row.key]), row.key
 
 
 def _source_alternatives(response: ResolveResponse) -> list[dict[str, Any]]:
-    """Route 4's `source` alternatives of each part of `response`."""
     answer = project(response, context=projection_context(release="r", as_of=date(2024, 6, 1)))
     return [
         a
@@ -282,9 +263,9 @@ def _source_alternatives(response: ResolveResponse) -> list[dict[str, Any]]:
 def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
     question: str,
 ) -> None:
-    """The response cache `/v2` shares stores each source row's identity beside the v1 bytes, so an
-    answer rebuilt from its entry carries every row's minted identity and offers route 4 the same source alternatives as the answer it stored, a described part's
-    rows included."""
+    """The response cache `/v2` shares stores each source row's identity beside the v1 bytes, so a
+    rebuilt answer must offer the same alternatives.
+    """
     if question == "described":
         response = offline_resolve(
             describe_request(
@@ -318,8 +299,6 @@ def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
 
 
 def test_every_part_of_an_answer_lists_its_own_rows():
-    """Two parts, DAC2a's humanitarian aid and the CRS's: each lists the rows of its own
-    answer, and the dataset each offered row reads answers the row."""
     parts = _together(dac2a("DAC2aAidType216"), crs_humanitarian())
 
     assert [[row.key for row in part.sources if row.current] for part in parts] == [[DAC2A], [CRS]]
@@ -328,9 +307,6 @@ def test_every_part_of_an_answer_lists_its_own_rows():
 
 
 def test_every_part_of_a_question_lists_its_own_rows():
-    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024" answers DAC2a's ODA, its
-    measure elected, and the CRS's basic nutrition aid. The ODA part offers IATI on its own
-    measure, and the answer states the time its rows took to mint."""
     llm = DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,))
     response = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024", llm, _oda_and_nutrition()
@@ -348,10 +324,6 @@ def test_every_part_of_a_question_lists_its_own_rows():
 def test_a_listing_past_the_deadline_leaves_every_part_answered_and_listing_none(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024" answers DAC2a's ODA, its
-    measure elected, and refuses basic nutrition aid. With the sources listing past the
-    deadline, neither part lists a row, and each answers as it would with its rows."""
-
     def past_deadline(*_args: object, **_kwargs: object) -> Resolution:
         raise TimeoutError
 
@@ -370,9 +342,7 @@ def test_a_listing_past_the_deadline_leaves_every_part_answered_and_listing_none
 
 
 def test_a_no_observations_refusal_lists_the_sources_of_its_flagged_series():
-    """DAC2a holds no ODA to Uganda, so the part finds no observations and flags DAC2a's
-    series. IATI holds the FCDO's disbursements to Uganda in 2024 and is offered, and the
-    dataset its row reads answers."""
+    """DAC2a has no ODA to Uganda, and IATI has the FCDO's disbursements to Uganda in 2024."""
     response = resolve(
         "ODA to Uganda in 2024",
         DefaultSeatLLM("ODA", date=IN_2024, entities=(_TO_UGANDA,)),
@@ -390,11 +360,6 @@ def test_a_no_observations_refusal_lists_the_sources_of_its_flagged_series():
     assert iati.status == "offered" and iati.identity is not None
     assert iati.identity.entities["destination"] == [UGA]
     _assert_every_offered_row_answers(part)
-
-
-# ---------------------------------------------------------------------------
-# Unit tests: rows built from fixed menus
-# ---------------------------------------------------------------------------
 
 
 def _identity(population: str) -> dict:
@@ -441,7 +406,6 @@ def _offer(origin: PartOrigin, dataset: str, *, home: bool) -> SourceOffer:
 
 @pytest.fixture
 def fixed_menu(monkeypatch: pytest.MonkeyPatch) -> list[PartOrigin]:
-    """Mints DAC2a (the origin's own) and IATI for every origin, recording each origin."""
     seen: list[PartOrigin] = []
 
     def mint(origin: PartOrigin, **_kwargs: object) -> tuple[MintedSource, ...]:
@@ -453,8 +417,6 @@ def fixed_menu(monkeypatch: pytest.MonkeyPatch) -> list[PartOrigin]:
 
 
 def _region(part: Part, own: dict | None = None) -> RegionResult:
-    """The region a door read `part` from, holding `own`, its answer before any same-shape
-    merge, else its own Spec; it excludes no source."""
     specs = (
         [Spec.model_validate(own) if own is not None else part.spec]
         if isinstance(part, DefinitePart)
@@ -471,8 +433,6 @@ def _region(part: Part, own: dict | None = None) -> RegionResult:
 
 
 def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
-    """`parts` with their sources, built as the doors build them (`wire.part_readings`), each
-    part's region holding its answer before any merge in `own`, else its Spec."""
     regions = [_region(part, spec) for part, spec in zip(parts, own, strict=True)]
     return with_sources(
         parts,
@@ -483,9 +443,6 @@ def _with_sources(parts: list[Part], own: Sequence[dict | None]) -> list[Part]:
 
 
 def test_each_part_mints_from_its_own_answer(fixed_menu: list[PartOrigin]):
-    """A definite part mints its rows from its answer, a part folded into another one from the
-    answer it had before the merge. A refusal with no flagged series lists none, and an
-    unsupported part has no sources."""
     parts = _parts(
         _definite_payload("ODA", _spec("s-ODA")),
         _definite_payload("ODA to Uganda", _spec("s-ODA")),
@@ -515,11 +472,6 @@ def test_each_part_mints_from_its_own_answer(fixed_menu: list[PartOrigin]):
 
 
 def test_same_series_rows_project_the_provenance_facet_options(monkeypatch: pytest.MonkeyPatch):
-    """The Spec's provenance facet options become same_series rows after the minted rows,
-    leaving out a publisher a minted row names, the minted IATI's member publisher the FCDO
-    included. The answer's own provenance is current;
-    another reads the answer's identity with that provenance pinned.
-    Other facet axes stay in facet_options alone."""
     wdi = {"ref": "dataset/WDI", "label": "World Development Indicators"}
     weo = {"ref": "dataset/WEO", "label": "World Economic Outlook"}
     options = [
@@ -559,9 +511,6 @@ def test_same_series_rows_project_the_provenance_facet_options(monkeypatch: pyte
 def test_a_described_part_lists_its_same_series_publishers_with_their_identities(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The publishers a described dataset's Spec lists are its alternatives as for a question:
-    each same_series row carries the stored definition's identity with its provenance pinned,
-    and the answer's own is current."""
     wdi = {"ref": "dataset/WDI", "label": "World Development Indicators"}
     weo = {"ref": "dataset/WEO", "label": "World Economic Outlook"}
     options = [{"value": {"ref": ref, "value_kind": "source"}} for ref in (wdi, weo)]
@@ -593,8 +542,6 @@ def test_a_described_part_lists_its_same_series_publishers_with_their_identities
 
 
 def test_a_part_alone_lists_the_publishers_of_its_own_spec(monkeypatch: pytest.MonkeyPatch):
-    """A part's provenance facet options add same_series rows to that part's list alone: the
-    other part keeps its minted row."""
     wdi = {"ref": "dataset/WDI", "label": "World Development Indicators"}
     weo = {"ref": "dataset/WEO", "label": "World Economic Outlook"}
     options = [{"value": {"ref": ref, "value_kind": "source"}} for ref in (wdi, weo)]
@@ -625,10 +572,6 @@ def test_a_part_alone_lists_the_publishers_of_its_own_spec(monkeypatch: pytest.M
 def test_a_merged_part_lists_the_publishers_of_the_merged_answer_alone(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A merged part's rows follow the merged Spec's provenance options, in that Spec's order.
-    A publisher the part's own answer lists and the merged one withholds adds no row. Every row
-    has the part's own identity."""
-
     def options(*names: str) -> list[dict[str, Any]]:
         refs = [{"ref": f"dataset/{name}", "label": f"Publisher {name}"} for name in names]
         values = [{"value": {"ref": ref, "value_kind": "source"}} for ref in refs]
@@ -668,9 +611,6 @@ def test_a_merged_part_lists_the_publishers_of_the_merged_answer_alone(
 def test_an_answer_with_option_coverage_lists_its_same_series_rows(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Asked with option coverage, "basic nutrition aid to Kenya in 2024" (the CRS) lists its
-    equivalent rows, then the publisher no equivalent row names, offered on the answer's
-    identity with that publisher pinned."""
     other = {"ref": "dataset/OtherPublisher", "label": "Other publisher"}
     options = FacetOptions(
         axis="provenance",
@@ -715,8 +655,6 @@ def test_an_answer_with_option_coverage_lists_its_same_series_rows(
 def test_two_merged_parts_each_list_the_rows_of_their_own_answer(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """DAC2a's ODA from the UK to Kenya and to Uganda answer one merged Spec. Each part mints
-    from its own answer before the merge, so its rows read its own recipient alone."""
     patch_coverage(
         monkeypatch,
         [
@@ -757,8 +695,6 @@ def test_two_merged_parts_each_list_the_rows_of_their_own_answer(
 def test_a_part_whose_sources_raise_lists_nothing_and_the_others_stand(
     at: str, monkeypatch: pytest.MonkeyPatch
 ):
-    """An error while reading one part's origin or listing its rows leaves that part's list
-    empty, logged, and the other part keeps its rows; the answer stands."""
     parts = _parts(
         _definite_payload("ODA", _spec("s-ODA")), _definite_payload("debt", _spec("s-debt", "debt"))
     )
@@ -786,8 +722,6 @@ def test_a_part_whose_sources_raise_lists_nothing_and_the_others_stand(
 def test_sources_finished_while_the_loop_was_held_are_kept(
     monkeypatch: pytest.MonkeyPatch, held_loop: HeldLoop
 ):
-    """Other work holds the loop past the deadline's timer and the sources are built inside
-    the hold, so the answer keeps them."""
     response = Resolution.model_validate(
         base_response(parts=[_definite_payload("ODA", _spec("s-ODA"))])
     )
@@ -813,9 +747,7 @@ def test_sources_finished_while_the_loop_was_held_are_kept(
 
 @pytest.mark.parametrize("case", ["timed-out", "past-deadline", "runs-past", "in-time"])
 def test_sources_list_only_within_the_requests_deadline(case: str, monkeypatch: pytest.MonkeyPatch):
-    """A door lists sources only for a run that did not time out, before its deadline, and
-    stops waiting at the deadline, returning the response unlisted. The slow case sleeps
-    0.3 s in the listing thread."""
+    """The slow case sleeps 0.3 s in the listing thread."""
     response = Resolution.model_validate(
         base_response(parts=[_definite_payload("ODA", _spec("s-ODA"))])
     )
@@ -851,10 +783,7 @@ def test_sources_list_only_within_the_requests_deadline(case: str, monkeypatch: 
 def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA to Kenya from the CRS in 2024" answers the CRS. Its
-    equivalent rows offer the other datasets of its quantity, DAC2a and IATI among them,
-    each as a minted identity that answers its row. The reading names the CRS as
-    the part's source."""
+    """The reading names the CRS as the part's source."""
     graph = minted_graph("ODA", DAC2A_NET_ODA, CRS_DISBURSEMENTS, IATI_DISBURSEMENTS)
     llm = DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,))
     llm._reading["parts"][0]["sources"] = [{"name": "CRS"}]
@@ -873,11 +802,9 @@ def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows(
 def test_a_question_excluding_a_table_offers_no_row_from_it(
     named: str | None, excluded: str, echoed: list[str]
 ):
-    """ "ODA to Kenya in 2024, excluding DAC2a" answers the CRS. DAC2a, the table its
-    bilateral composite reads, greys `source_excluded`, and the part states it in
-    `excluded_sources`. "ODA to Kenya from the CRS in 2024, excluding IATI" states none there,
-    since no composite reads IATI: IATI greys from what the question asked
-    (`PartAsked.excluded_datasets`)."""
+    """No composite reads IATI, so excluding it states nothing in `excluded_sources` and greys it
+    from `PartAsked.excluded_datasets`.
+    """
     mentions = [SourceMention(text=excluded, ref=excluded, polarity="exclude")]
     if named is not None:
         mentions.insert(0, SourceMention(text=named, ref=named, polarity="include"))
@@ -907,9 +834,7 @@ def test_a_question_excluding_a_table_offers_no_row_from_it(
 def test_a_place_edit_of_a_latest_answer_is_served_the_latest_year_of_the_new_place(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA to Kenya, latest year" reads DAC2a's bilateral composite over the one year it
-    elects for Kenya, 2025. The base of its scope keeps the latest window, so an edit of the
-    place to Uganda, where DAC2a holds data to 2023, is served 2023."""
+    """DAC2a's composite elects 2025 for Kenya; for Uganda its data ends in 2023."""
     patch_coverage(
         monkeypatch,
         [
@@ -945,8 +870,7 @@ def test_a_place_edit_of_a_latest_answer_is_served_the_latest_year_of_the_new_pl
 
 
 def test_a_composite_row_for_the_latest_year_is_withheld_under_every_id_it_has():
-    """Beside IATI, DAC2a's bilateral composite reads the latest window and states the figures of
-    the one year it elects. A takedown on `/v2` withdraws that dataset under its version 2 ids."""
+    """A takedown on `/v2` withdraws the dataset under its version 2 ids."""
     document = iati_disbursements() | {"requested_window": {"kind": "latest"}}
     part = _described(BaseIdentity.model_validate(document))
     row = _row(part, DAC2A)
@@ -974,8 +898,6 @@ def test_a_composite_row_for_the_latest_year_is_withheld_under_every_id_it_has()
 
 
 class _NoCallLLM:
-    """A model a described part never calls."""
-
     async def generate_structured(self, *, prompt, system, schema):
         raise AssertionError(f"no model call expected; got {schema.__name__!r}")
 
@@ -984,7 +906,6 @@ _EXCLUDING_THE_FCDO = "excluding the FCDO"
 
 
 def _oda_and_nutrition() -> Any:
-    """The graph of DAC2a's ODA, the CRS's basic nutrition aid and IATI's disbursements."""
     return minted_graph(
         "ODA",
         DAC2A_NET_ODA,
@@ -996,11 +917,6 @@ def _oda_and_nutrition() -> Any:
 def _excluding_the_fcdo(
     monkeypatch: pytest.MonkeyPatch, parties: frozenset[str], *, source: str | None = None
 ) -> list[DefinitePart]:
-    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024", answered by the raw-text
-    door from DAC2a and the CRS, with "excluding the FCDO" read as leaving the FCDO out of
-    both parts as a source, by its bare name, the entity pack storing `parties` for it. The
-    ODA is asked "from `source`" where one is given. The reading posts "excluding the FCDO" on both parts, and the stretch is the one the door
-    would admit."""
     fcdo = ExcludedSource(
         "FCDO",
         "FCDO",
@@ -1034,8 +950,6 @@ def _excluding_the_fcdo(
 
 
 def _exclusion_warnings(part: DefinitePart) -> list[tuple[str | None, dict[str, Any] | None]]:
-    """The spec_id and params of each warning `part` states for an exclusion its question
-    asked."""
     return [
         (warning.spec_id, warning.params)
         for warning in part.warnings
@@ -1056,8 +970,6 @@ _FCDO_ELIGIBLE = {
 def test_each_part_warns_of_an_excluded_organisation_it_may_count(
     monkeypatch: pytest.MonkeyPatch, others: int
 ):
-    """The FCDO, as the UK, may be a provider of both answers, whose parts each warn under
-    their own spec_id, however many parties the entity pack stores for it."""
     owners = frozenset({GBR, FCDO_PARTY, *(f"zz/party/{i:02d}" for i in range(others))})
 
     parts = _excluding_the_fcdo(monkeypatch, owners)
@@ -1070,9 +982,7 @@ def test_each_part_warns_of_an_excluded_organisation_it_may_count(
 def test_a_part_warns_of_an_organisation_for_the_roles_of_the_dataset_it_reads(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The FCDO's one party, the FCDO itself, is no donor of DAC2a or the CRS, so their answers
-    warn nothing. IATI, which the FCDO publishes as a provider, warns that its providers may
-    include the FCDO."""
+    """The FCDO is no donor of DAC2a or the CRS; IATI has it as a provider."""
     party = frozenset({FCDO_PARTY})
     parts = _excluding_the_fcdo(monkeypatch, party)
     assert [_exclusion_warnings(part) for part in parts] == [[], []]
@@ -1084,9 +994,6 @@ def test_a_part_warns_of_an_organisation_for_the_roles_of_the_dataset_it_reads(
 
 
 def test_an_exclusion_that_removed_nothing_is_stated_as_not_applied():
-    """ "ODA to Kenya in 2024, excluding the CRS" answers DAC2a's net ODA, which the CRS's
-    exclusion removed nothing from, so it warns that the exclusion was not applied, with
-    params {exclusion}."""
     question = ParsedPart(
         variable_text="ODA",
         entities=[ParsedEntity(text="Kenya", role_text="to")],
@@ -1108,10 +1015,9 @@ def test_an_exclusion_that_removed_nothing_is_stated_as_not_applied():
 def test_an_excluded_organisation_no_data_comes_from_is_still_counted(
     bind_catalogue: Callable[[Catalogue], None],
 ):
-    """ "ODA to Kenya in 2024 excluding the World Bank" answers DAC2a's total of the official
-    donors. No data the question reads comes from the World Bank, and the total counts its
-    IDA and IBRD, so the warning names it as a provider and the sentence says the figure can
-    include it, also where the reader posts the words as a qualifier."""
+    """The official donors' total counts the World Bank's IDA and IBRD, so the warning says the
+    figure can include it.
+    """
     rows = [
         ProvenanceRow(
             id=ref,
@@ -1178,9 +1084,6 @@ def test_an_excluded_organisation_no_data_comes_from_is_still_counted(
 def test_a_part_warns_of_a_weak_match_beside_its_excluded_organisation(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024", "excluding the FCDO" left
-    out of both, with each reading's match to the words weak. Every part warns
-    retrieval_score_weak and that its providers may include the FCDO."""
     monkeypatch.setattr(phase_election, "_representative_score_is_weak", lambda _score: True)
 
     for part in _excluding_the_fcdo(monkeypatch, frozenset({GBR, FCDO_PARTY})):
@@ -1193,8 +1096,6 @@ _IN_KENYA = entity("Kenya")
 
 
 def test_every_part_states_the_direction_it_read_a_place_on():
-    """ "ODA in Kenya and basic nutrition aid in Kenya in 2024", Kenya named with no
-    direction, so each part reads it as the recipient, the only side holding data."""
     response = resolve(
         "ODA in Kenya and basic nutrition aid in Kenya in 2024",
         DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(_IN_KENYA,)),
@@ -1208,8 +1109,6 @@ def test_every_part_states_the_direction_it_read_a_place_on():
 
 
 def _response_warnings(response: Resolution) -> list[tuple[str, str, str]]:
-    """The response's warnings and each part's, where the parsed door files a dropped
-    qualifier's."""
     warnings = [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
     return sorted(
         (w.code, w.message, json.dumps(w.params, sort_keys=True))
@@ -1219,10 +1118,6 @@ def _response_warnings(response: Resolution) -> list[tuple[str, str, str]]:
 
 
 def test_every_part_states_the_qualifier_the_question_left_unapplied():
-    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states", the
-    reading posting "in fragile states" on both parts, which neither applies, so each part
-    warns that it was not applied, as on the parsed door
-    (`test_every_parsed_part_states_the_qualifier_it_left_unapplied`)."""
     phrase = "in fragile states"
     first = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states",
@@ -1238,9 +1133,6 @@ def test_every_part_states_the_qualifier_the_question_left_unapplied():
 
 
 def test_every_parsed_part_states_the_qualifier_it_left_unapplied():
-    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states", posted as
-    two parsed parts each qualified "in fragile states", which neither applies, so each part
-    warns that it was not applied."""
     query = "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states"
     kenya = [ParsedEntity(text="Kenya", role_text="to")]
     first = offline_resolve(

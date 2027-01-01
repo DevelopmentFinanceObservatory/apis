@@ -1,9 +1,6 @@
-"""A resubmit posting an `entity_groups` entry under a group id the Graph API design retired
-refuses with a pointer at that id, where today it drops the group and its total silently (P6).
-An entry under a current id, the G7's and OECD's graph node ids among them, or naming no
-node, still resubmits, and the G7's id keeps its group.
-
-The rows come from `accept-graph.md`."""
+"""A resubmit posting an `entity_groups` id the Graph API design retired refuses at that id (P6),
+where it would otherwise drop the group and its total silently. Rows come from `accept-graph.md`.
+"""
 
 from __future__ import annotations
 
@@ -130,8 +127,9 @@ def test_a_posted_group_under_a_current_id_or_none_resubmits(group):
 
 
 def test_a_posted_g7_under_its_node_id_keeps_the_group():
-    """The graph's G7 node has no member arcs, so the group is kept only once Search reads its
-    members from the membership registry."""
+    """The graph's G7 node has no member arcs, so Search must read its members from the membership
+    registry to keep the group.
+    """
     region = _resubmit(EntityGroup(ref="GroupOfSeven", label="G7"))
 
     assert region.specs[0].resolved.entity_groups["observationAbout"].ref == "GroupOfSeven"

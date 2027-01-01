@@ -1,8 +1,3 @@
-"""The confirm sample can omit a slot present in the full index population.
-
-The fixture uses a fixture-index row without ``crsCooperationModality`` to pin that
-``derive_shapes`` declares the widened slot."""
-
 from __future__ import annotations
 
 import pytest
@@ -28,7 +23,6 @@ _MEAS_PROP = "amount"
 _PROP_MODALITY = "crsCooperationModality"
 _PROP_PURPOSE = "crsPurpose"
 
-# This fixture-index row omits modality, like a confirm sample missing its siblings.
 _BARE_SV = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSPurposeCode11110_Nominal"
@@ -36,7 +30,6 @@ _BARE_SV = (
 
 
 def _sv_arcs_from_real_row(dcid: str) -> dict:
-    """Builds graph arcs from the fixture index row for ``dcid``."""
     index = get_index()
     row = next(r for r in index.statvars if r.dcid == dcid)
     constraint_props = list(row.constraint_properties)
@@ -53,7 +46,6 @@ def _sv_arcs_from_real_row(dcid: str) -> dict:
 
 
 def test_fixture_sv_really_omits_the_widened_property():
-    """Confirms the fixture row omits ``crsCooperationModality``."""
     row = next(r for r in get_index().statvars if r.dcid == _BARE_SV)
     assert row.measured_property == _MEAS_PROP
     assert _PROP_MODALITY not in row.constraint_properties
@@ -61,7 +53,6 @@ def test_fixture_sv_really_omits_the_widened_property():
 
 
 def test_a_capped_sample_missing_a_property_still_declares_the_index_populations_slot():
-    """The index population declares a slot missing from the single-member confirm sample."""
     arcs = _sv_arcs_from_real_row(_BARE_SV)
     graph = FakeGraph(
         nodes={_BARE_SV: {"label": _BARE_SV, "type": "StatisticalVariable", "arcs": arcs}},
@@ -85,17 +76,11 @@ def test_a_capped_sample_missing_a_property_still_declares_the_index_populations
     taxonomy_key = f"{modality_slot.axis}:{_PROP_MODALITY}"
     assert shape.slot_taxonomy.get(taxonomy_key), "the widened slot must carry realizable values"
 
-    # A property the sample already carried keeps its own ordinary slot,
-    # unaffected by the widening.
     purpose_slot = next((s for s in shape.slot_keys if s.property_dcid == _PROP_PURPOSE), None)
     assert purpose_slot is not None
 
 
 def test_a_crs_sample_declares_the_slots_of_its_own_five_tuples_rows_alone():
-    """The slot keys describe the sample's whole family and nothing beyond it. An identity
-    built from a CRS sample carries every property the CRS rows of the aid five-tuple carry,
-    none that only the DAC1 rows of the same five-tuple carry, and none that only the
-    imputed multilateral rows, on their own five-tuple, carry."""
     index = get_index()
     row = next(r for r in index.statvars if r.dcid == _BARE_SV)
     five_tuple_properties = {

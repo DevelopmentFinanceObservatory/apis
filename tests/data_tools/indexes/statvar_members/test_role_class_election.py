@@ -1,18 +1,5 @@
-"""`elect_role_class` picks the role class that answers the bound role keys.
-
-A member lacking a role its sibling carries is the aggregate over that role: a
-recipient-only debt total beside its by-creditor variant, a provider-only line beside
-provider-and-recipient rows. Role coverage runs first, then the antichain over constraint
-keys, then the role-twin collapse: of two members with equal constraint maps whose role
-sets nest, the one declaring fewer roles survives. Of the members left, those of the
-smallest role set answer when every other role set left contains it and their constraint
-keys are among those of every other member left. An open role key
-joins the bound ones only where a member the bound keys elect, or a role twin of one,
-places it. `enumerate_members` runs the same election on the graph walk.
-
-The IDS fixtures mirror the dev graph: a total declaring `financingRecipient` and a
-by-creditor twin declaring `financingProvider, financingRecipient` with identical
-constraints, plus a lender-named two-role variable in the same five-tuple.
+"""A member lacking a role its sibling has is the aggregate over that role. The IDS fixtures mirror
+the dev graph: a recipient-only total, its by-creditor twin and a lender-named two-role variable.
 """
 
 from __future__ import annotations
@@ -118,9 +105,7 @@ def test_an_open_creditor_elects_the_by_creditor_rows():
 
 
 def test_an_open_origin_no_member_declares_elects_under_the_bound_keys_alone():
-    """A recipient-only total beside a subject-only member of the same constraints, with
-    an open origin. No member covers it, so coverage reads the recipient alone and the
-    subject-only member drops, where keeping every member would tie the two role sets."""
+    """Keeping every member would tie the two role sets."""
     family = {"total": (_FLOW, _RECIPIENT), "subject": (_FLOW, _SUBJECT)}
 
     election = _elect(family, "destination", open_role_keys=("origin",))
@@ -135,7 +120,6 @@ _UNTWINNED = {"total": (_FLOW, _RECIPIENT), "lender": (_DISBURSEMENT, _PAIR)}
 
 
 def _same_map(*role_sets: tuple[str, ...]) -> dict[str, tuple[dict[str, str], tuple[str, ...]]]:
-    """One member per role set, all of one constraint map, so each is a twin of the rest."""
     return {f"m{position}": (_FLOW, roles) for position, roles in enumerate(role_sets)}
 
 
@@ -220,8 +204,6 @@ def test_a_subject_key_elects_the_subject_only_class():
 
 
 def test_no_role_key_elects_the_subject_only_class():
-    """An identity that binds no entity is about its subject. A role-bearing member that
-    asserts fewer constraints, or as many, does not displace the subject-only class."""
     equal_keys = {
         "gdp": ({"activity": "GDP"}, _SUBJECT),
         "gni_received": ({"activity": "GDP"}, _RECIPIENT),
@@ -260,8 +242,6 @@ def test_provider_only_and_recipient_only_members_tie_without_a_role_key():
 
 
 def test_a_provider_only_row_beside_provider_and_recipient_rows():
-    """A DAC 1-style line is the total over recipients: it answers a provider alone, and
-    a bound recipient leaves the two-role rows."""
     members = {
         "line": (_FLOW, _PROVIDER),
         "flow_a": (_FLOW, _PAIR),
@@ -286,8 +266,6 @@ def test_role_keys_no_member_covers_keep_every_member():
 
 
 def test_constraint_keys_reduce_before_roles():
-    """A by-creditor root answers a recipient when the recipient-only class holds only a
-    narrower slice: the slice is dominated on its constraint keys, as it is without roles."""
     members = {
         "by_creditor": (_FLOW, _PAIR),
         "total_guaranteed": (_FLOW_AND_GUARANTEE, _RECIPIENT),
@@ -301,10 +279,9 @@ def test_constraint_keys_reduce_before_roles():
 
 
 def test_a_total_ties_with_a_two_role_member_of_other_constraint_keys():
-    """Neither constraint key set contains the other, so both members survive the
-    antichain. The recipient-only member breaks down by a property the by-creditor member
-    does not hold, so it is not that member's total and the two tie. The by-creditor
-    member answers once the creditor is bound."""
+    """The recipient-only member breaks down by a property the by-creditor member lacks, so it is
+    not its total.
+    """
     members = {
         "total_by_flow": (_FLOW, _RECIPIENT),
         "by_creditor_by_guarantee": ({"guarantee": "Public"}, _PAIR),
@@ -318,8 +295,7 @@ def test_a_total_ties_with_a_two_role_member_of_other_constraint_keys():
     assert _elect(members, "origin", "destination").members == ("by_creditor_by_guarantee",)
 
 
-# IDS disbursements: recipient totals by creditor type, each beside its by-creditor twin,
-# and a lender's series keyed on the financing resource, published by creditor alone.
+# Recipient totals beside by-creditor twins, and a lender's series published by creditor alone.
 _BY_CREDITOR_TYPE = {"flowType": "Disbursement", "creditorType": "Bilateral"}
 _IMF_CREDIT = {"flowType": "Disbursement", "resource": "DebtInstrument"}
 _IDS_DISBURSEMENTS = {
@@ -368,10 +344,9 @@ _IDS_DISBURSEMENTS = {
     ],
 )
 def test_twins_prove_the_recipient_only_members_the_totals(members, role_keys, elected):
-    """The recipient-only members hold another constraint key than the lender's series,
-    which `_keys_inside` alone ties. Each displaced its by-creditor twin, and the lender's
-    series has none, so the recipient-only members are the totals a question binding the
-    recipient alone reads. `None` ties."""
+    """The recipient-only members displaced their twins and the lender's series has none, so they
+    are the totals. `None` ties.
+    """
     election = _elect(members, *role_keys)
 
     assert election.tied is (elected is None)
@@ -387,9 +362,7 @@ def test_twins_prove_the_recipient_only_members_the_totals(members, role_keys, e
     ],
 )
 def test_a_total_answers_only_when_its_keys_are_among_a_two_role_members(by_creditor, tied):
-    """`guarantee` reads `not_declared`, so the total survives beside a by-creditor member
-    holding it. The total answers when the by-creditor member holds every key of the
-    total, and ties when the total holds a key that member lacks."""
+    """`guarantee` reads `not_declared`, so the total survives beside a by-creditor member with it."""
     members = {"total": _FLOW, "by_creditor": by_creditor}
 
     election = elect_role_class(
@@ -412,9 +385,9 @@ _DOMINATED_TOTAL = {
 
 
 def test_a_total_only_a_two_role_member_dominates_stays_a_member():
-    """`guarantee` reads `not_declared`, so the by-creditor member survives beside the
-    total by flow and leaves for it. It then dominates nothing: the members are the
-    antichain of the recipient-only family alone."""
+    """`guarantee` reads `not_declared`, so the by-creditor member survives the antichain and leaves
+    by role.
+    """
     members = {
         "total_by_flow": _FLOW,
         "total_by_guarantee_and_term": {**_FLOW_AND_GUARANTEE, "term": "Long"},
@@ -467,10 +440,7 @@ def test_a_not_declared_property_blocks_dominance_inside_a_role_class():
 
 @pytest.mark.parametrize("open_role_keys", [(), ("origin",)], ids=["no open key", "open creditor"])
 def test_a_total_answers_beside_a_by_creditor_member_of_other_constraint_values(open_role_keys):
-    """Equal constraint keys with another value are a different population, so the total
-    does not displace the by-creditor member as a twin. The total still answers a
-    question that binds no creditor, and an open creditor no twin of the total places is
-    set aside."""
+    """Another value is another population, so the total does not displace the member as a twin."""
     election = _elect(_UNTWINNED, "destination", open_role_keys=open_role_keys)
 
     assert election.members == ("total",)
@@ -531,9 +501,6 @@ _DONOR_FAMILY = ("donor_grants", "donor_grants_public", "donor_loans")
 def test_donor_totals_beside_donor_and_recipient_rows_of_other_values(
     role_keys, open_role_keys, members, family, elected_keys
 ):
-    """A DAC 1-style table: donor totals, and two rows to one recipient at constraint
-    values no total holds. The totals answer until a recipient is bound, and an open
-    recipient no total and no twin of one places is set aside."""
     election = _elect(_DAC1, *role_keys, open_role_keys=open_role_keys)
 
     assert election.members == members
@@ -559,10 +526,7 @@ _KEY_CELLS = [
 def test_an_election_repeats_over_its_family_and_under_its_elected_keys(
     members, role_keys, open_role_keys
 ):
-    """The mint elects over the family Search stated, under the open keys the identity
-    carries, which are the ones the first election read: each repeat returns the same
-    family and members. The mint serves the antichain of the family, which is the
-    election's members unless it ties."""
+    """The mint repeats the election over Search's family with the keys the identity has."""
     election = _elect(members, *role_keys, open_role_keys=open_role_keys)
     family_antichain = antichain_minimal_ids(
         {dcid: frozenset(members[dcid][0]) for dcid in election.family},
@@ -610,7 +574,6 @@ def _quadratic_twin_reference(
     roles_by_id: Mapping[str, tuple[str, ...]],
     constraints_by_id: Mapping[str, Mapping[str, str]],
 ) -> tuple[str, ...]:
-    """Reference: compare every member with every other member."""
     return tuple(
         item_id
         for item_id, roles in roles_by_id.items()
@@ -627,7 +590,6 @@ def _undisplaced(
     roles_by_id: Mapping[str, tuple[str, ...]],
     order: list[str],
 ) -> tuple[str, ...]:
-    """The ids of `order` the election's twin collapse keeps, in their order."""
     displaced = role_elections.displaced_twins(
         role_class_facts(constraints_by_id, roles_by_id), order
     )
@@ -639,8 +601,6 @@ _ROLE_POOL = ("a", "b", "c", "d")
 
 @pytest.mark.parametrize("seed", range(200))
 def test_the_twin_collapse_matches_the_quadratic_reference(seed: int):
-    """The twin collapse keeps the members no member of the same constraint map and
-    fewer roles displaces, in any order given."""
     rng = random.Random(seed)
     roles = {
         f"m{i}": tuple(rng.sample(_ROLE_POOL, rng.randint(1, len(_ROLE_POOL))))
@@ -665,8 +625,7 @@ class _CountingRoleSet(frozenset):
 
 
 def test_the_twin_collapse_compares_distinct_role_sets_for_a_crs_sized_family(monkeypatch):
-    """12,771 members over four constraint maps and three role sets compare at most
-    4 x 3 x 3 role sets, where comparing every pair would take millions."""
+    """At most 4 x 3 x 3 role sets are compared, where every pair would take millions."""
     rng = random.Random(0)
     roles = {f"m{i}": rng.choice([("a", "b"), ("a",), ("b",)]) for i in range(12_771)}
     constraints = {item_id: {"k": str(rng.randrange(4))} for item_id in roles}
@@ -684,10 +643,7 @@ def test_the_twin_collapse_compares_distinct_role_sets_for_a_crs_sized_family(mo
     "role_keys", [(), ("origin",), ("origin", "destination"), ("financingRecipient",)]
 )
 def test_facts_built_once_elect_any_subset_as_the_subset_alone(role_keys, open_role_keys):
-    """`elect_role_class_of` over facts built for every id elects a subset as
-    `elect_role_class` elects it from the subset's own maps, twins whose partner is outside
-    the subset included. The members of an untied election are the antichain of its
-    family alone."""
+    """Includes twins whose partner is outside the subset."""
     rng = random.Random(1)
     roles = {f"m{i}": rng.choice([_PAIR, _PROVIDER, _RECIPIENT, _SUBJECT]) for i in range(400)}
     constraints = {
@@ -723,10 +679,6 @@ def test_an_axis_two_declared_roles_share_covers_no_axis_key():
     assert not covers_role_keys(("recipient", "debtor"), ("destination",))
     assert covers_role_keys(("recipient", "debtor"), ("debtor",))
 
-
-# ---------------------------------------------------------------------------
-# The graph walk
-# ---------------------------------------------------------------------------
 
 _FIVE_TUPLE = FiveTuple(
     population_type="FinancialFlow",
@@ -819,8 +771,6 @@ def test_a_role_key_breaks_the_tie_between_role_sets_the_walk_cannot_order():
 
 
 def test_a_dropped_role_arc_does_not_cost_the_walk_a_covering_member():
-    """A batch read that drops `observationProperties` makes a member read subject-only.
-    The walk re-reads it before role coverage drops it."""
     arcs = {
         "Service_ByCreditor": _arcs(_PAIR),
         "Service_Guaranteed_ByCreditor": _arcs(_PAIR, guarantee="Public"),
@@ -837,10 +787,9 @@ def test_a_dropped_role_arc_does_not_cost_the_walk_a_covering_member():
 
 
 def test_a_by_creditor_twin_read_only_as_a_root_twin_answers_an_open_creditor():
-    """The twin's batch read drops `statType`, which the reverse query filtered on, and it
-    sorts past the filter re-probe's budget, behind stubs that read no node, so the election before the twin pass sees the recipient-only
-    total alone and reads the destination alone. Read as a root twin, the twin covers the
-    open origin and the final election elects it."""
+    """The twin sorts past the filter re-probe's budget, behind stubs that read no node, so only the
+    twin pass reads it.
+    """
     stubs = [f"Service_A{i:02d}" for i in range(32)]
     arcs = {
         "Service": _arcs(_RECIPIENT),
@@ -866,10 +815,7 @@ def test_a_by_creditor_twin_read_only_as_a_root_twin_answers_an_open_creditor():
 
 
 def test_a_by_creditor_twin_settled_out_leaves_the_total_answering_an_open_creditor():
-    """The batch reads the twin by-creditor, then its trusted re-read shows another flow
-    type and it leaves the members. No member left declares the open origin, so the total
-    answers under the destination alone, where the creditor key would keep the
-    subject-only sibling and tie the two role sets."""
+    """The trusted re-read shows another flow type, so the twin leaves and the total answers."""
     arcs = {
         "Service": _arcs(_RECIPIENT),
         "Service_Subject": _arcs(()),
@@ -886,9 +832,7 @@ def test_a_by_creditor_twin_settled_out_leaves_the_total_answering_an_open_credi
 
 
 def test_many_subject_only_siblings_cost_one_more_read_and_refuse_nothing():
-    """A five-tuple with 95 subject-only members beside a recipient-only one: with the
-    recipient bound, the subject-only members are re-read in one batch and dropped. The
-    total's constraint keys dominate theirs, so none is read alone."""
+    """The total's constraint keys dominate theirs, so none is read alone."""
     arcs = {f"Subject_{position}": _arcs((), guarantee=f"G{position}") for position in range(95)}
     arcs["Service"] = _arcs(_RECIPIENT)
     reader = FakeMemberArcReader(arcs=arcs)
@@ -903,15 +847,8 @@ def test_many_subject_only_siblings_cost_one_more_read_and_refuse_nothing():
     assert reader.calls["node_arcs_many"] == alone.calls["node_arcs_many"] + 1
 
 
-# ---------------------------------------------------------------------------
-# Completeness of the elected role class
-# ---------------------------------------------------------------------------
-
-
 def _window_family(recipient_root: str) -> dict[str, dict[str, tuple[str, ...]]]:
-    """3,999 guaranteed by-creditor members, the by-creditor root, and a recipient-only root
-    named `recipient_root`: one candidate more than `CANDIDATE_CAP`. The reader pages in
-    dcid order, so the last of them falls past the window."""
+    """One candidate more than `CANDIDATE_CAP`, and the reader pages in dcid order."""
     arcs = {
         f"Service_A{position:04d}": _arcs(_PAIR, guarantee=f"G{position}")
         for position in range(CANDIDATE_CAP - 1)
@@ -944,8 +881,6 @@ def test_a_recipient_only_root_proves_a_truncated_page_past_which_a_by_creditor_
 
 
 def test_role_arcs_two_batch_reads_drop_are_read_alone_before_the_election():
-    """Both recipient-only members read subject-only on the first batch and on its re-read.
-    Read alone, the total declares its recipient and replaces the by-creditor root."""
     dropped = dict.fromkeys(("Service", "Service_Guaranteed"), "observationProperties")
     reader = FlakyMemberArcReader(
         arcs=_DEBT_ARCS, drop_first_batch=dropped, drop_second_batch=dropped
@@ -959,8 +894,6 @@ def test_role_arcs_two_batch_reads_drop_are_read_alone_before_the_election():
 
 
 def test_a_subject_only_winner_whose_role_arc_two_batch_reads_drop_is_read_alone():
-    """With no role key the subject-only member answers. A recipient-only member that reads
-    subject-only twice would join it; read alone, it leaves the class."""
     arcs = {
         "Service": _arcs(()),
         "Service_Recipient": _arcs(_RECIPIENT),
@@ -980,9 +913,7 @@ def _flow_arcs(roles: tuple[str, ...], *, flow: str) -> dict[str, tuple[str, ...
 
 
 def test_role_suspects_past_the_budget_stay_undismissed():
-    """Seventeen recipient-only members of distinct flow types read subject-only on both
-    batch reads, beside a by-creditor member. The budget reads sixteen alone, and the walk
-    names the seventeenth rather than answer without it."""
+    """The budget reads sixteen alone; the walk names the seventeenth rather than answer without it."""
     suspects = {
         f"Service_R{position:02d}": _flow_arcs(_RECIPIENT, flow=f"F{position:02d}")
         for position in range(ROLE_PROBE_BUDGET + 1)
@@ -1006,10 +937,7 @@ def test_role_suspects_past_the_budget_stay_undismissed():
 def test_a_read_a_re_election_clears_is_not_charged_to_the_role_budget(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The first election suspects nine members, and the budget holds one batch. The walk
-    reads the first alone together with the seven after it; settling the first clears those
-    seven, which no election then uses, so they cost the budget nothing, and the walk still
-    reads the ninth alone."""
+    """Settling the first member clears the seven read with it, which cost the budget nothing."""
     monkeypatch.setattr(
         "dfo_data_tools.indexes.statvar_members.enumerate.ROLE_PROBE_BUDGET",
         SINGLE_READ_CONCURRENCY,
@@ -1051,9 +979,9 @@ def test_a_read_a_re_election_clears_is_not_charged_to_the_role_budget(
 
 
 def test_a_root_outside_the_covering_class_dismisses_no_unread_candidate():
-    """With no role key, a subject-only member covers and the by-creditor root does not.
-    Every read of the subject-only member drops the `statType` the reverse query filtered
-    on, so it stays unread; read, it would answer alone."""
+    """Every read of the subject-only member drops the filtered `statType`; read, it would answer
+    alone.
+    """
     arcs = {
         "Service_ByCreditor": _arcs(_PAIR),
         "Service_Subject_Guaranteed": _arcs((), guarantee="Public"),
@@ -1066,10 +994,6 @@ def test_a_root_outside_the_covering_class_dismisses_no_unread_candidate():
     assert group.undismissed_candidates == ("Service_Subject_Guaranteed",)
 
 
-# ---------------------------------------------------------------------------
-# IDS role twins on the graph walk
-# ---------------------------------------------------------------------------
-
 _PROVIDER_ROLE = "financingProvider"
 _RECIPIENT_ROLE = "financingRecipient"
 _TOTAL = "Amount_FinancialPosition_AmountOutstanding_PublicOrPubliclyGuaranteed_Nominal"
@@ -1081,7 +1005,7 @@ _PPG_CONSTRAINTS = {
     "financialPositionType": "AmountOutstanding",
     "guaranteeStatus": "PublicOrPubliclyGuaranteed",
 }
-# The lender-named variable's constraints as the dev graph serves them.
+# As the dev graph serves them.
 _LENDER_CONSTRAINTS = {
     "financialPositionType": "AmountOutstanding",
     "financingResource": "DebtInstrument",
@@ -1144,8 +1068,7 @@ def test_the_walk_resolves_a_bound_creditor_to_the_breakdown():
 
 
 def test_the_walk_requires_bound_roles_before_the_antichain():
-    """X has fewer constraints but lacks the bound provider role. The antichain would
-    drop Y for X and the role requirement would then drop X, leaving nothing."""
+    """The antichain first would drop Y for X, then the role requirement would drop X."""
     x = _ids_arcs({"financialPositionType": "AmountOutstanding"}, (_RECIPIENT_ROLE,))
     y = _ids_arcs(
         {"financialPositionType": "AmountOutstanding", "guaranteeStatus": "PPG"},
@@ -1163,22 +1086,19 @@ def test_the_walk_requires_bound_roles_before_the_antichain():
 
 
 def test_the_walk_keeps_every_candidate_when_none_declares_the_bound_role():
-    """The group stays non-empty so the caller's own role check refuses, naming the role."""
+    """The group stays non-empty so the caller's role check refuses, naming the role."""
     assert _ids_members("observationAbout") == (_TOTAL,)
 
 
 @pytest.mark.parametrize("role_keys", [(), ("destination",)])
 def test_the_twinned_total_answers_beside_a_lender_named_variable_of_other_keys(role_keys):
-    """A lender-named two-role variable has its own constraint keys and no twin, so the
-    collapse leaves it beside the total. The total displaced its by-creditor twin, so the
-    dataset publishes it as the total over creditors, and the walk elects it
-    (`_twin_proven_totals`)."""
+    """The total displaced its by-creditor twin, so it is the total over creditors
+    (`_twin_proven_totals`).
+    """
     assert _ids_members(*role_keys, lender=True) == (_TOTAL,)
 
 
 def test_the_total_answers_beside_a_lender_named_variable_once_its_slots_are_bound():
-    """Binding the total's own constraint values leaves the lender-named variable out of
-    the candidates, and the total answers."""
     group = enumerate_members(
         five_tuple=_IDS_FIVE_TUPLE,
         slots=_VALUE_SLOTS,
@@ -1190,8 +1110,6 @@ def test_the_total_answers_beside_a_lender_named_variable_once_its_slots_are_bou
 
 
 def test_an_open_creditor_reads_the_breakdown_and_the_lender_named_variable():
-    """The by-creditor twin of the total places the open creditor, so the election runs
-    with the creditor and the lender-named variable answers beside the twin."""
     members = _ids_members("destination", lender=True, open_role_keys=("origin",))
 
     assert set(members) == {_BY_CREDITOR, _LENDER}
@@ -1212,10 +1130,7 @@ def test_an_open_creditor_reads_the_breakdown_and_the_lender_named_variable():
 def test_an_open_creditor_only_a_lender_named_variable_places(
     lender_constraints, members, elected_open_role_keys
 ):
-    """With no by-creditor twin of the total, a lender-named variable holding the total's
-    constraint keys leaves for the total, no member the recipient elects holds a creditor
-    series, and the walk reports that it read no open key. One holding other keys ties
-    with the total under the recipient alone, so the open creditor joins and it answers."""
+    """Only a lender variable with the total's constraint keys leaves for the total."""
     arcs = {
         _TOTAL: _ids_arcs(_PPG_CONSTRAINTS, (_RECIPIENT_ROLE,)),
         _LENDER: _ids_arcs(lender_constraints, (_PROVIDER_ROLE, _RECIPIENT_ROLE)),
@@ -1267,7 +1182,6 @@ def test_a_truncated_page_with_the_total_as_root_is_proven_complete():
 
 
 def test_a_truncated_page_with_both_roles_bound_lets_the_by_creditor_root_prove_complete():
-    """With both roles bound, no twin covering them declares fewer roles."""
     group = enumerate_members(
         five_tuple=_IDS_FIVE_TUPLE,
         slots=_VALUE_SLOTS,
@@ -1291,8 +1205,6 @@ def _truncated_walk(arcs: dict[str, dict[str, tuple[str, ...]]]):
 
 
 def test_one_role_root_no_keys_unseen_subject_only_member_changes_the_answer():
-    """With no role key bound, a subject-only member of the root's constraints takes the
-    role class, so a one-role root on a truncated page proves nothing."""
     full = enumerate_members(
         five_tuple=_IDS_FIVE_TUPLE,
         slots=_VALUE_SLOTS,
@@ -1312,8 +1224,6 @@ def test_one_role_root_no_keys_unseen_subject_only_member_changes_the_answer():
 
 
 def test_one_role_root_no_keys_unseen_provider_only_twin_ties():
-    """A provider-only member of the root's constraints ties with a recipient-only root
-    when no role key is bound, so the root on a truncated page proves nothing."""
     with pytest.raises(MemberRoleDisagreement):
         enumerate_members(
             five_tuple=_IDS_FIVE_TUPLE,
@@ -1339,10 +1249,6 @@ def test_a_subject_only_root_with_no_keys_proves_a_truncated_family_complete():
     assert seen.proven_complete is True
 
 
-# ---------------------------------------------------------------------------
-# Completeness of the open keys the election reads
-# ---------------------------------------------------------------------------
-
 _NARROW = {**_PPG_CONSTRAINTS, "idsConcessionality": "IDSNonConcessional"}
 _NARROW_SLOTS = {**_VALUE_SLOTS, "idsConcessionality": ("unbound",)}
 
@@ -1358,10 +1264,7 @@ def _open_destination_walk(arcs, *, force_truncated: bool = False, reader=None):
 
 
 def test_a_role_bearing_root_proves_no_open_key_a_subject_only_member_would_set_aside():
-    """With no key bound, a subject-only member answers and an open recipient joins only
-    where its twin places it. A narrower subject-only member past the window has no such
-    twin and would answer alone, so the recipient-only root on a truncated page proves
-    nothing."""
+    """A narrower subject-only member past the window would answer alone."""
     total = {_TOTAL: _ids_arcs(_PPG_CONSTRAINTS, (_RECIPIENT_ROLE,))}
     full = _open_destination_walk({**total, "Subject_Narrow": _ids_arcs(_NARROW, ())})
     seen = _open_destination_walk(total, force_truncated=True)
@@ -1375,9 +1278,6 @@ def test_a_role_bearing_root_proves_no_open_key_a_subject_only_member_would_set_
 
 
 def test_a_subject_only_root_beside_its_twin_proves_the_open_key_on_a_truncated_page():
-    """The subject-only root dominates every subject-only member past the window, so the
-    election with no key bound reads it whatever sits there, and its recipient-only twin
-    places the open recipient."""
     seen = _open_destination_walk(
         {
             "Subject": _ids_arcs(_PPG_CONSTRAINTS, ()),
@@ -1392,10 +1292,6 @@ def test_a_subject_only_root_beside_its_twin_proves_the_open_key_on_a_truncated_
 
 
 def test_a_role_arc_dropped_from_the_member_that_admits_an_open_key_is_read_alone():
-    """`Narrow` declares a recipient, and both batch reads drop the arc. Read subject-only,
-    it answers the unbound question, its twin places the open recipient, and the broader
-    total answers. Read alone it declares its recipient, the subject-only member left has
-    no twin, and that member answers with the open key set aside."""
     slots = {
         "financialPositionType": ("value", "AmountOutstanding"),
         "guaranteeStatus": ("unbound",),

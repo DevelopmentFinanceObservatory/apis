@@ -37,9 +37,7 @@ _SUB = re.compile(r"[^\s\x00-\x1f\x7f]{1,256}")
 _KID = re.compile(r"[\x21-\x7e]{1,128}")
 _JTI = re.compile(r"[A-Za-z0-9_-]{21}[AQgw]")
 USER_SCOPES = frozenset({"builds", "components"})
-"""What an account may do, whether its user token or its API key names it."""
 API_KEY_STATE = "v2_api_key"
-"""The request state `api_keys.VerifyApiKey` keeps a key's account or refusal in."""
 _KEY_MARK = "dfo_"
 _SCOPES = {
     "user": USER_SCOPES,
@@ -59,10 +57,9 @@ class TokenSettings(BaseSettings):
 
 
 class TokenKeys:
-    """Refresh mounted keys at least once per active minute, even for known IDs.
+    """Keys are re-read at least once a minute, and an unknown ID triggers an early read.
 
-    An unknown ID can trigger an early refresh. A failed read cannot extend
-    the old keys' lifetime. A valid empty set revokes all keys immediately.
+    A failed read does not extend the old keys' life, and an empty set revokes all at once.
     """
 
     def __init__(self, path: str, *, clock: Callable[[], float] = time.monotonic) -> None:
@@ -76,7 +73,6 @@ class TokenKeys:
         self._reload_at = self._expires if loaded is None else now
 
     def get(self, kid: str) -> EllipticCurvePublicKey | None:
-        """Return a current key, limiting reads of the mount to one per minute after startup."""
         with self._lock:
             now = self._clock()
             if now >= self._reload_at and (now >= self._expires or kid not in self._keys):
@@ -130,15 +126,12 @@ class TokenKeys:
 
 @lru_cache(maxsize=1)
 def token_verifier() -> tuple[TokenKeys, TokenSettings]:
-    """Load settings and public keys once per process, during `/v2` startup."""
     settings = TokenSettings()
     return TokenKeys(settings.keys_file), settings
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Visitor:
-    """The authenticated identity, grants and log fields of a visitor token."""
-
     tier: str
     sub: str
     scopes: frozenset[str]
@@ -153,13 +146,10 @@ class BearerRefused(ProblemError):
 
 REALM = "dfo"
 INVALID_TOKEN_CHALLENGE = f'Bearer realm="{REALM}", error="invalid_token"'
-"""The `WWW-Authenticate` challenge (RFC 6750) of every `/v2` 401 that names no other."""
 
 
 def scope_challenge(scope: str) -> dict[str, str]:
-    """The `WWW-Authenticate` header of a 401 for a caller whose tier or token lacks `scope`,
-    such as a guest past the anonymous build cap (`scope="builds"`), to pass as a
-    `ProblemError`'s `headers`."""
+    """For a caller whose tier or token lacks `scope`."""
     return {
         "WWW-Authenticate": f'Bearer realm="{REALM}", error="insufficient_scope", scope="{scope}"'
     }
@@ -175,12 +165,10 @@ def _bearer(value: str) -> str | None:
 
 
 def read_key(request: Request) -> str | None:
-    """The key sent with `request`, in `Authorization: Bearer` or `X-API-Key`, unverified.
+    """The key sent, unverified.
 
-    Raises:
-        ProblemError: `400 request_invalid` for a repeated `X-API-Key`, two different keys, or
-            an `X-API-Key` beside another credential, and `401 invalid_api_key` for an
-            `X-API-Key` that is not one of the website's keys.
+    Raises `400 request_invalid` for repeated or conflicting credentials, `401 invalid_api_key` for
+    a foreign `X-API-Key`.
     """
     aliases = [value.strip() for value in request.headers.getlist("x-api-key")]
     if len(aliases) > 1:
@@ -210,36 +198,23 @@ def read_key(request: Request) -> str | None:
 
 
 def invalid_key() -> ProblemError:
-    """The `401` of a key that is malformed, forged, revoked or unknown."""
     return BearerRefused("invalid_api_key", detail="The API key is not valid.")
 
 
 def keys_verified(request: Request) -> bool:
-    """Whether `api_keys.VerifyApiKey` ran on `request`, so its key, if any, is settled."""
     return hasattr(request.state, API_KEY_STATE)
 
 
 def refuse_failed_key(request: Request) -> None:
-    """Raise the refusal `api_keys.VerifyApiKey` kept for the key sent with `request`, if any.
-
-    Raises:
-        ProblemError: `401 invalid_api_key`, `400 request_invalid`, or `503
-            upstream_unavailable` for a key that could not be checked.
-    """
+    """Raises `401`, `400` or `503` for a key that `VerifyApiKey` refused or could not check."""
     outcome = getattr(request.state, API_KEY_STATE, None)
     if isinstance(outcome, ProblemError):
         raise outcome
 
 
 def single_authorization(request: Request) -> list[str]:
-    """The request's `Authorization` values, none or one, once the credentials every route that
-    reads `Authorization` refuses are ruled out, a failed API key included. It verifies no
-    visitor token.
-
-    Raises:
-        ProblemError: `400 request_invalid` for a repeated `Authorization`, with `parameter`
-            naming the header, and what `refuse_failed_key` raises. Where this service does not
-            verify keys itself, any `X-API-Key` header answers `400 request_invalid`.
+    """The `Authorization` values, after the refusals every route applies. Verifies no visitor
+    token.
     """
     if keys_verified(request):
         refuse_failed_key(request)
@@ -258,14 +233,9 @@ def single_authorization(request: Request) -> list[str]:
 
 
 def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) -> Visitor | None:
-    """Read and verify a single visitor credential. No `Authorization` means a tokenless
-    request. An API key is refused, since the caller resolver reads a verified one first
-    (`api_keys.presented_key`). Where this service verifies keys, a key sent without `Bearer`
-    is told how to send it.
+    """The visitor credential, or None without `Authorization`. An API key is refused.
 
-    Raises:
-        ProblemError: what `single_authorization` raises, and `401` for a credential that is
-            unsupported or invalid.
+    Raises `ProblemError`.
     """
     authorization = single_authorization(request)
     if not authorization:
@@ -294,8 +264,8 @@ def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) ->
     if key is None:
         _unauthenticated("The token key ID is unknown.")
     try:
-        # Validate issuer, audience and NumericDate shape after signature verification so the
-        # order is stable and strings and booleans cannot be coerced to timestamps.
+        # Check claims after the signature, so the order is stable and strings or booleans are not
+        # coerced to timestamps.
         claims = jwt.decode(
             bearer,
             key=key,
@@ -341,7 +311,6 @@ def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) ->
 
 
 def valid_subject(sub: object, *, guest: bool) -> bool:
-    """Check a subject in the same namespace as the signed visitor credential."""
     return (
         isinstance(sub, str)
         and sub.isprintable()
@@ -376,7 +345,6 @@ def _visitor(claims: dict[str, Any], *, kid: str) -> Visitor:
 
 
 def relayed(request: Request, *, caller: CallerSettings, grants: Collection[object]) -> bool:
-    """Whether a trusted caller or a Datasets principal vouched for the request."""
     values = request.headers.getlist(CALLER_PRINCIPAL_HEADER)
     secret = caller.caller_principal.get_secret_value()
     return bool(grants) or (

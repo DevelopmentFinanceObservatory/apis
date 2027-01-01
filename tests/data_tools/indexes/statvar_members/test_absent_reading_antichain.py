@@ -1,5 +1,3 @@
-"""Pins antichain reduction by absent-reading metadata, including the default `aggregate` rule."""
-
 from __future__ import annotations
 
 import inspect
@@ -18,13 +16,6 @@ _FIVE_TUPLE = FiveTuple(measured_property="amount")
 _SLOTS = {"purpose": ("unbound",), "modality": ("unbound",)}
 
 
-# ---------------------------------------------------------------------------
-# dominates_constraint_keys: pure domination-rule unit tests, independent of
-# a live enumeration. dfo_apis.search.retrieval.plans.read_plan.minimal_constraint_svs
-# reduces a preview's members by this predicate.
-# ---------------------------------------------------------------------------
-
-
 def test_dominates_requires_a_proper_subset():
     assert not dominates_constraint_keys(
         frozenset({"purpose"}), frozenset({"purpose"}), readings={}
@@ -36,11 +27,8 @@ def test_dominates_requires_a_proper_subset():
 
 
 def test_dominates_refuses_a_not_declared_property():
-    # An "aggregate" reading (the default when readings says nothing) lets
-    # the dominator's silence on "modality" stand in for the dominated
-    # member's declared value; "not_declared" refuses that -- the
-    # dominator's silence is a vintage that never collected the property,
-    # not a summary over it.
+    # A `not_declared` silence is a vintage that never collected the property, not a summary over
+    # it.
     assert dominates_constraint_keys(
         frozenset(), frozenset({"modality"}), readings={"modality": "aggregate"}
     )
@@ -50,8 +38,6 @@ def test_dominates_refuses_a_not_declared_property():
 
 
 def _purpose_modality_reader() -> FakeMemberArcReader:
-    """`Flow_Purpose` has `{purpose}`; its sibling adds `modality` with the same purpose.
-    The reading for absent `modality` decides whether the first dominates."""
     return FakeMemberArcReader(
         arcs={
             "Flow_Purpose": {
@@ -82,7 +68,6 @@ def _purpose_modality_reader() -> FakeMemberArcReader:
 
 
 def test_not_declared_modality_keeps_both_members():
-    """A `not_declared` modality separates the members, so both survive."""
     reader = _purpose_modality_reader()
 
     group = enumerate_members(
@@ -99,7 +84,6 @@ def test_not_declared_modality_keeps_both_members():
 
 
 def test_aggregate_modality_keeps_only_the_least_constrained_member():
-    """An `aggregate` modality lets the less-constrained member dominate."""
     reader = _purpose_modality_reader()
 
     group = enumerate_members(
@@ -113,9 +97,6 @@ def test_aggregate_modality_keeps_only_the_least_constrained_member():
 
 
 def test_a_property_absent_from_readings_defaults_to_aggregate():
-    """`readings` says nothing about `modality` at all: the default reading
-    is `"aggregate"`, identical in outcome to stating it explicitly.
-    """
     reader = _purpose_modality_reader()
 
     group = enumerate_members(five_tuple=_FIVE_TUPLE, slots=_SLOTS, graph=reader, readings={})
@@ -124,7 +105,6 @@ def test_a_property_absent_from_readings_defaults_to_aggregate():
 
 
 def test_omitting_readings_entirely_behaves_exactly_like_an_empty_mapping():
-    """Omitting `readings` uses `EMPTY_READINGS` and matches an explicit empty mapping."""
     reader = _purpose_modality_reader()
 
     omitted = enumerate_members(five_tuple=_FIVE_TUPLE, slots=_SLOTS, graph=reader)
@@ -137,12 +117,10 @@ def test_omitting_readings_entirely_behaves_exactly_like_an_empty_mapping():
 
 
 def test_readings_default_is_the_shared_immutable_empty_mapping():
-    """Calls omitting `readings` share the same immutable `EMPTY_READINGS` object."""
     assert inspect.signature(enumerate_members).parameters["readings"].default is EMPTY_READINGS
 
 
 def test_demographic_reduction_is_byte_for_byte_unchanged_with_no_readings():
-    """With no absence rule, `Person` still dominates its male and female members."""
     reader = kenya_reader()
 
     group = enumerate_members(
@@ -158,8 +136,7 @@ def test_demographic_reduction_is_byte_for_byte_unchanged_with_no_readings():
 
 
 def test_synthetic_system_opposite_of_the_real_crs_declarations_still_dominates():
-    """Supplied readings govern reduction even for CRS-named properties.
-    All four use `aggregate`."""
+    """Supplied readings govern reduction even for CRS-named properties."""
     reader = FakeMemberArcReader(
         arcs={
             "Flow_Purpose": {
@@ -205,7 +182,6 @@ def test_synthetic_system_opposite_of_the_real_crs_declarations_still_dominates(
 
 
 def test_cache_serves_a_different_group_for_the_same_key_under_different_readings():
-    """Different `readings` values need separate cache entries because they change reduction."""
     reader = _purpose_modality_reader()
     enumerator = MemberEnumerator()
 

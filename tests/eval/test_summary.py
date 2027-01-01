@@ -1,5 +1,3 @@
-"""The terminal summary of a one-sided run, and the paired PR comment."""
-
 from __future__ import annotations
 
 import json
@@ -36,8 +34,6 @@ def _entry(verdict: str, *head: str, unstable: bool = False) -> dict[str, Any]:
 
 
 def test_an_unreached_head_sample_reads_as_clean_and_renders_its_own_letter():
-    """Every unreached head sample already fails ``disposition``, so a check unreached on
-    every sample stays off the list; one unreached beside failures shows as ``~``."""
     checks = {
         "disposition": _entry("new_case_failure", "fail", "fail", "fail"),
         "measure": _entry("pass", "unreached", "unreached", "unreached"),
@@ -63,8 +59,6 @@ def test_a_failed_sample_leads_the_detail_over_an_unreached_one():
 
     assert rows == ["| `c-1` | measure | ~ F F | fail detail |"]
 
-
-# --- the PR comment -------------------------------------------------------------------
 
 HEAD_SHA = "a" * 40
 BASE_SHA = "b" * 40
@@ -437,7 +431,6 @@ def _cli(root: Path, out: Path, shards: int = 3) -> int:
 def test_cli_joins_shards_and_reads_a_missing_one_as_not_judged(tmp_path: Path):
     _write_shard(tmp_path, 1, report=_report({"dq-1": _regressed()}, exit_code=1))
     _write_shard(tmp_path, 2, report=_report({"dq-2": _improved()}))
-    # Shard 3's directory never arrived.
     out = tmp_path / "comment.md"
 
     assert _cli(tmp_path, out) == 0
@@ -481,11 +474,7 @@ def test_cli_exits_2_on_malformed_input(tmp_path: Path, second: Any):
     assert not out.exists()
 
 
-# --- measurable change, probe failures, the head commit ---------------------------------
-
-
 def _shift(*, base_only: int, head_only: int, both: int = 40) -> dict[str, Any]:
-    """Cases with the given discordant pairs and ``both`` concordant passes."""
     cases = {f"b{i}": _case("unchanged", rate_pair=(False, True)) for i in range(base_only)}
     cases |= {f"c{i}": _case("unchanged", rate_pair=(True, False)) for i in range(head_only)}
     cases |= {f"p{i}": _case("unchanged", rate_pair=(True, True)) for i in range(both)}
@@ -524,8 +513,6 @@ def test_named_cases_carry_the_measurable_direction():
 
 
 def test_an_interval_clear_of_zero_but_no_significant_p_is_no_measurable_change():
-    """Five discordant cases one way: the Wald interval is a point clear of 0, but the exact
-    test gives p = 0.0625, so headline and rate line both say no measurable change."""
     cases = _shift(base_only=0, head_only=5, both=0)
 
     delta = paired_delta(_report(cases))
@@ -654,12 +641,7 @@ def test_truncate_stays_within_its_limit_when_it_closes_a_details_block(limit: i
     assert cut.count("<details>") == cut.count("</details>")
 
 
-# --- second review round --------------------------------------------------------------
-
-
 def test_a_probe_problem_suppresses_the_rate_direction():
-    """A significant drop with more than a tenth of the probes lost: the rate is not
-    judged, so neither the headline nor the rate line reports a direction."""
     cases = _shift(base_only=10, head_only=0, both=30)
 
     text = _comment(_report(cases, probe_failures=10))
@@ -687,7 +669,6 @@ def test_a_regressed_case_still_lists_its_structural_failure():
 
 
 def test_secondary_checks_are_listed_whatever_the_movement():
-    """A regressed case's fixed known failure and unjudged check still show."""
     case = _regressed()
     case["checks"]["entities"] = _check("known_failure", head=["pass"]) | {"fixed": True}
     case["checks"]["provenance"] = _check("infra", head=["pass"])
@@ -727,12 +708,7 @@ def test_an_infra_shard_counts_the_cases_it_left_unjudged(tmp_path: Path):
     assert "base app failed" not in text
 
 
-# --- third review round ---------------------------------------------------------------
-
-
 def test_a_shard_that_could_not_judge_leaves_the_rate_unjudged():
-    """The reporting shard shows a measurable rise; with shard 2 lost the rate is not judged,
-    and only named case counts carry "in the rest"."""
     cases = _shift(base_only=0, head_only=8) | {"dq-1": _regressed()}
 
     text = pr_comment_markdown(
@@ -783,7 +759,6 @@ def test_a_table_compares_base_with_this_pr_on_the_comparable_cases():
     passing = next(line for line in lines if line.startswith("| Cases passing |"))
     only = next(line for line in lines if line.startswith("| Passing on this side only |"))
     assert only == "| Passing on this side only | 8 | 0 |"
-    # Both sides share the cases that pass on both, so base leads by exactly b - c.
     base, head = (cell.split(" of ")[0] for cell in passing.strip("|").split("|")[1:3])
     assert int(base) - int(head) == 8
 
@@ -796,7 +771,6 @@ def test_the_findings_table_lists_every_kind_with_zero_counts():
     assert "| ✅ Improved | 1 | Fails on base, passes on every PR sample" in text
     assert "| ⚠️ Structural failures | 0 |" in text
     assert "| Not judged | 0 |" in text
-    # The table sits above the sections it counts.
     assert text.index("| Finding |") < text.index("### Regressions (1)")
 
 

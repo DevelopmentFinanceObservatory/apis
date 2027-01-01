@@ -1,5 +1,3 @@
-"""Checks which responses the composed app gzips, and that streams pass through chunk by chunk."""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +18,6 @@ _ETAG_PAYLOAD = {"rows": ["value"] * 1000}
 
 
 def _body(size: int) -> bytes:
-    """Return a compressible JSON string document of exactly `size` bytes."""
     return b'"' + b"a" * (size - 2) + b'"'
 
 
@@ -39,7 +36,7 @@ def _make_app(*, cors_origins: tuple[str, ...] = ()) -> FastAPI:
     async def stream(request: Request, media_type: str):
         async def _chunks():
             yield _FIRST_CHUNK
-            # The route produces its last chunk only once the client holds the first.
+            # The route produces its last chunk only once the client has the first.
             await request.app.state.delivered.wait()
             yield _LAST_CHUNK
 
@@ -48,7 +45,7 @@ def _make_app(*, cors_origins: tuple[str, ...] = ()) -> FastAPI:
     @router.get("/api/t/late-events")
     async def late_events(request: Request):
         async def _events():
-            # The route produces its first event only once the client holds the headers.
+            # The route produces its first event only once the client has the headers.
             await request.app.state.delivered.wait()
             yield _LAST_CHUNK
 
@@ -92,7 +89,7 @@ def test_only_large_json_and_csv_bodies_are_gzipped_for_a_gzip_client(
     )
 
     assert resp.status_code == 200
-    # httpx decodes a gzip body, so equality holds whichever encoding crossed the wire.
+    # httpx decodes gzip, so the bodies are equal either way.
     assert resp.content == _body(size)
     assert resp.headers["content-type"] == media_type
     if encoded:
@@ -148,7 +145,7 @@ def test_encoded_response_weakens_the_route_s_etag_and_keeps_its_vary():
     assert encoded.json() == _ETAG_PAYLOAD
     assert identity.headers["etag"] == strong
     assert encoded.headers["etag"] == f"W/{strong}"
-    # The route already names `Accept-Encoding`, so the header gains no second entry.
+    # The route already names `Accept-Encoding`.
     assert encoded.headers.get_list("vary") == identity.headers.get_list("vary")
 
 
@@ -195,11 +192,9 @@ def test_every_vary_value_shares_one_line_that_survives_cors(accept_encoding: st
 
 
 def _stream(path: str, *, query_string: str = "", delivered: Callable[[dict], bool]) -> list[dict]:
-    """Return the messages the composed app sends for a gzip client's `GET`.
-
-    The route waits on `app.state.delivered`, which is set once `delivered` matches a
-    message the client has received. A layer that held that message back stalls the
-    response until the timeout."""
+    """The route waits until `delivered` matches a received message, so a layer holding it back
+    stalls to the timeout.
+    """
     app = _make_app()
     messages: list[dict] = []
 

@@ -1,8 +1,3 @@
-"""Test that resubmits preserve five posted slot keys across edits and candidate promotion.
-
-Slot keys are the posted identity's own, not the union of what its members assert.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -44,7 +39,6 @@ _TGO = "country/TGO"
 
 _ROLES = ("financingProvider", "financingRecipient")
 
-# The exact five how slots the live definition served.
 _HOW_PROPS = {
     "crsPurpose": "CRSPurposeCode110",
     "crsTypeOfFinance": "CRSTypeOfFinance100",
@@ -52,7 +46,6 @@ _HOW_PROPS = {
     "financialFlowType": "Disbursement",
     "nettingBasis": "Gross",
 }
-# A family member asserts crsCooperationModality, past the five posted keys.
 _MODALITY_PROP = "crsCooperationModality"
 _MODALITY_VALUE = "CRSCooperationModalityA02"
 
@@ -69,7 +62,6 @@ _SHAPE = identity_shape_for(
 
 
 def _sv_arcs(constraint_properties: dict[str, str]) -> dict:
-    """Build StatVar arcs with the fixture's shape, roles, and constraints."""
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "populationType": {"nodes": [{"dcid": "TESTFIXTURE/OpenAxisMemberOnlyFlow"}]},
@@ -113,7 +105,6 @@ def _facet(facet_id: str) -> Facet:
 
 
 def _sdmx() -> FakeSdmxClient:
-    """Provide France- and Germany-bound rows for both served members."""
     rows = {
         (("financingProvider", _FRA), ("financingRecipient", _TGO)): [_facet("f-fra")],
         (("financingProvider", _DEU), ("financingRecipient", _TGO)): [_facet("f-deu")],
@@ -126,7 +117,6 @@ _ROLE_NAMES = RoleNames(donor="financingProvider", recipient="financingRecipient
 
 
 def _coverage(monkeypatch):
-    """Mirror `_sdmx()` with coverage rows for both providers and members."""
     rows = [
         (sv, facet_id, donor, _TGO, [2020])
         for sv in (_SEED_SV, _MODALITY_SV)
@@ -143,17 +133,11 @@ def _how_slots() -> list:
 
 
 def _served_definition():
-    """Build the five-slot France-to-Togo identity used by these tests."""
     return make_base(
         _SHAPE,
         _how_slots(),
         entities=[origin_entity(_FRA), destination_entity(_TGO)],
     )
-
-
-# ---------------------------------------------------------------------------
-# No-op, origin removal, and Germany rebind cases resolve.
-# ---------------------------------------------------------------------------
 
 
 def test_noop_resubmit_of_the_served_definition_remints_the_base_spec_id(monkeypatch):
@@ -173,7 +157,6 @@ def test_noop_resubmit_of_the_served_definition_remints_the_base_spec_id(monkeyp
     assert region.status == "definite", region.no_data_reason
     spec = region.specs[0]
     assert spec.spec_id == base_spec_id
-    # The five posted keys remain slots, though the family holds a member asserting modality.
     assert {slot.property for slot in spec.definition.identity.slots} == set(_HOW_PROPS)
 
 
@@ -211,10 +194,6 @@ def test_resubmit_origin_edit_resolves(edit_entities, check, monkeypatch):
     assert check(region.specs[0].definition.identity.entities)
 
 
-# ---------------------------------------------------------------------------
-# A candidate promote re-mints the candidate's own spec_id.
-# ---------------------------------------------------------------------------
-
 _GDP_ENTITY_DCID = "country/IND"
 _ACTIVITY_SOURCE_SLOT = value_slot(
     "how", "activitySource", "activity source", "GrossDomesticProduction"
@@ -222,7 +201,6 @@ _ACTIVITY_SOURCE_SLOT = value_slot(
 
 
 def test_candidate_promote_remints_the_candidates_own_spec_id():
-    """Candidate promotion must mint the candidate identity's own spec id."""
     entities = [subject_entity(_GDP_ENTITY_DCID)]
     candidate_spec_id, candidate_identity = make_base(
         GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities

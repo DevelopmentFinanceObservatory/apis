@@ -1,8 +1,3 @@
-"""Tests measure-label composition and publication of sibling alternatives.
-
-Synthetic partitions pin label rules, and five real fixture-index partitions check integration.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -93,7 +88,7 @@ def test_a_qualifier_that_is_no_price_basis_stays_in_the_label():
 
 @pytest.mark.parametrize("price_basis", ["Nominal", "RealValue"])
 def test_the_price_basis_is_never_folded_into_a_label(price_basis):
-    """The unit phrase states the price basis, so no label does, whatever its value."""
+    """The unit phrase states the price basis, so no label does."""
     match = PartitionLabelMatch(
         label="disbursements",
         uncovered=(("measurementQualifier", price_basis), ("nettingBasis", "Net")),
@@ -101,19 +96,13 @@ def test_the_price_basis_is_never_folded_into_a_label(price_basis):
     assert compose_measure_label(match, _NETTING_VALUES) == "disbursements (net)"
 
 
-# Synthetic partitions cover a labelled and an unlabelled measuredProperty, a free
-# populationType axis the label folds in, and a price basis the label leaves to the unit
-# phrase.
 _AXES = (
     MeasureAxis(axis="measuredProperty", kind="shape", role="basis", prefer=("count",)),
     MeasureAxis(axis="populationType", kind="shape", role="free", prefer=("Widget", "Gadget")),
     MeasureAxis(axis="measurementQualifier", kind="shape", role="free", prefer=("Nominal",)),
 )
 
-_LABELS = (
-    # Covers count only. populationType is uncovered, and grams has no label.
-    MeasurePartitionLabel(axis_values=(("measuredProperty", "count"),), label="count"),
-)
+_LABELS = (MeasurePartitionLabel(axis_values=(("measuredProperty", "count"),), label="count"),)
 
 _VALUES = (
     _value("count", "measuredProperty", "count"),
@@ -178,8 +167,7 @@ def test_siblings_reach_the_output_in_stable_order_with_distinct_labels(monkeypa
     monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Widget")
     elected_partition = _partition("count", "Widget")
-    # Deliberately not alphabetical/canonical order, to prove the output
-    # follows the caller's own siblings order rather than re-sorting it.
+    # Deliberately not in canonical order, to show the output keeps the caller's siblings order.
     siblings = (_partition("count", "Gadget"), _partition("count", "Gizmo"))
 
     alternatives, (elected_label, elected_label_axes, _) = _measure_alternatives(
@@ -199,10 +187,6 @@ def test_siblings_reach_the_output_in_stable_order_with_distinct_labels(monkeypa
         for pop_type in ("Gadget", "Gizmo")
     ]
     assert elected_label == "count (widget)"
-    # Every axis is non-None on elected_partition. measuredProperty folds into
-    # "count", populationType folds in parenthetically, and the label leaves the
-    # price basis to the unit phrase. All three are published as consumed, so no
-    # how clause repeats any of them.
     assert set(elected_label_axes) == {"measuredProperty", "populationType", "measurementQualifier"}
 
 
@@ -224,8 +208,7 @@ def test_a_sibling_matching_no_authored_label_is_absent_with_no_exception(monkey
     monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Widget")
     elected_partition = _partition("count", "Widget")
-    # "grams" carries no authored label at all: an unlabelled sibling is
-    # dropped silently, not raised as an error.
+    # "grams" has no authored label, so that sibling is dropped silently.
     siblings = (_partition("count", "Gizmo"), _partition("grams", "Widget"))
 
     alternatives, _ = _measure_alternatives(identity, elected_partition, siblings)
@@ -248,7 +231,6 @@ def test_the_elected_label_is_composed_the_same_way_as_alternatives(monkeypatch)
 
 
 def test_measure_label_for_partition_agrees_with_measure_alternatives(monkeypatch):
-    """`_measure_alternatives` and `measure_label_for_partition` return the same label."""
     monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Widget")
     elected_partition = _partition("count", "Widget")
@@ -346,20 +328,14 @@ def test_real_index_every_partition_taken_as_elected_disambiguates_and_carries_a
         assert len(all_labels) == len(set(all_labels)), (
             f"colliding labels electing {elected_partition.values!r}: {all_labels!r}"
         )
-        # Every axis this partition declares a value on is published as
-        # consumed, the union compose_measure_label draws from, whether an
-        # axis landed in the label's own text or its parenthetical.
         assert set(elected_label_axes) == {
             axis for axis, value in elected_partition.values if value is not None
         }
-        # The measure index labels every value a fixture partition holds.
         assert [v.axis for v in measure_axis_values(elected_partition)] == elected_label_axes
         for alternative in alternatives:
             assert alternative.measure_axis_values
 
 
-# A price basis is the unit token's option, and the measure menu names none. These
-# partitions vary the qualifier alone.
 _PRICED_AXES = (
     MeasureAxis(axis="measuredProperty", kind="shape", role="basis", prefer=("count",)),
     MeasureAxis(
@@ -421,7 +397,6 @@ def test_a_price_basis_sibling_is_a_unit_option_that_switches_the_qualifier(monk
 
 
 def test_the_measure_menu_offers_each_measure_once_at_the_elected_price_basis(monkeypatch):
-    """Two siblings that differ only in price basis are one measure option."""
     monkeypatch.setattr(spec_build_module, "get_measure_index", _priced_index)
     siblings = (_priced_partition("mass", "RealValue"), _priced_partition("mass", "Nominal"))
 

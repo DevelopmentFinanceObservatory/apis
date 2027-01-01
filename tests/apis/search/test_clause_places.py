@@ -1,5 +1,4 @@
-"""Pins that a reading which has lost a place or a clause goes to the second reader, and what is
-stated when that reading does not fit either (`clause_places`)."""
+"""A reading that lost a place or a clause goes to the second reader (`clause_places`)."""
 
 from __future__ import annotations
 
@@ -26,8 +25,7 @@ from tests.fixtures import FakeLLM
 
 
 def _target(*parts: tuple[str, str], shared: str = "") -> Target:
-    """A reading of `parts`, each a measure and its places, and the places they share. A place is
-    written with its side, and "!" where it is left out: "to Africa, !to Kenya"."""
+    """A place is written with its side, and "!" where it is left out: "to Africa, !to Kenya"."""
     return Target.model_validate(
         {
             "kind": "resolution",
@@ -153,8 +151,6 @@ def test_a_right_reading_stays(monkeypatch, query, target) -> None:
 
 
 def _reason(monkeypatch, query: str, target: Target):
-    """Why the second reader reads `query` after the parser read `target`, or None, and what is
-    stated as wrong when it reads the same."""
     read = _query_read(monkeypatch, query, target, second=target)
     return read.fallback_reason, [w for w in read.by.warnings if w.code == QUERY_QUALIFIER_DROPPED]
 
@@ -162,9 +158,6 @@ def _reason(monkeypatch, query: str, target: Target):
 def _query_read(
     monkeypatch, query: str, target: Target, *, second: Target | Exception, left_s: float = 30
 ) -> parser_read.QueryRead:
-    """How `query` is read, with `left_s` seconds left, when the parser reads `target` and the
-    second reader reads or raises `second`."""
-
     async def parse(*_args, **_kwargs) -> parser_service.ParserReply:
         return parser_service.ParserReply(target, model="test", route="fast", service_ms=1.0)
 
@@ -260,7 +253,6 @@ def _query_read(
             _target(("GDP", "in World"), ("GDP", "in Kenya")),
             "entity_dropped",
         ),
-        # The place a part lacks is in the other part.
         (
             "Aid to Kenya for health and aid to Uganda and Kenya for education",
             _target((_HEALTH, "to Kenya"), (_EDUCATION, "to Uganda")),
@@ -281,7 +273,7 @@ def _query_read(
             _target((_HEALTH, ""), (_EDUCATION, ""), shared="from Germany, from France"),
             "clauses_misread",
         ),
-        # A place of the other clause on another side than the part's own.
+        # A place of the other clause on another side than the part's.
         (
             "ODA loans to Vietnam and grants from Japan",
             _target(("ODA loans", ""), ("grants", ""), shared="to Vietnam, from Japan"),
@@ -298,7 +290,7 @@ def test_a_reading_that_lost_a_place_or_a_clause_is_read_again(
     monkeypatch, query, target, reason
 ) -> None:
     assert _reason(monkeypatch, query, target)[0] == reason
-    # No part has a place its reader did not give it: "refugees from Syria" are no Syrian aid.
+    # No part may have a place its reader did not give it: "refugees from Syria" are no Syrian aid.
     given = [[e.text for e in part.entities or target.entities] for part in target.parts]
     assert [[e.text for e in p.entities or ()] for p in _read(target, query).parts] == given
 
@@ -333,8 +325,7 @@ _REFUSED = _target(("aid", "to " + "Kenya " * 30))
 def test_a_misreading_stands_in_for_a_second_reading_that_is_not_there(
     monkeypatch, second, usage
 ) -> None:
-    """It names the place it lost, under a reader of its own, which no cache takes for the
-    parser's."""
+    """The misreading has a separate reader, which no cache takes for the parser's."""
     query, lost = "aid to Kenya, also aid to Uganda", _target(("aid", "to Kenya"))
     read = _query_read(monkeypatch, query, lost, second=second)
     assert read.request is not None

@@ -1,5 +1,3 @@
-"""An external approval change invalidates a tree-only success record."""
-
 import re
 
 import pytest
@@ -8,7 +6,6 @@ from tests.ci.test_passed_tree import _JOBS, _LOOKUP, passed_tree
 
 
 def test_ci_replays_only_a_bank_recorded_on_v2():
-    """A bank of `/api` answers has settings of its own, and a v2 replay refuses it."""
     steps = [
         step
         for job in _JOBS.values()

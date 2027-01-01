@@ -1,5 +1,3 @@
-"""Pins the walk stage (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`) with a fake mixer."""
-
 from __future__ import annotations
 
 import json
@@ -73,9 +71,6 @@ def _households(count: int) -> list[str]:
 
 
 def mixer_nodes() -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """A Person family past the selection rule, a withheld variable, a member naming a
-    denominator no table holds and one asserting two values of `race` among them, and a
-    Household family under it."""
     nodes = {
         PERSON_LISTED: _variable("Person"),
         HOUSEHOLD_LISTED: _variable("Household"),
@@ -98,12 +93,6 @@ def mixer_nodes() -> dict[str, dict[str, list[dict[str, Any]]]]:
 
 
 class Mixer:
-    """Our mixer over `nodes`: `/v2/node` reads through `FakeUn`, and a reverse read
-    answering, in dcid order, every node whose `property` arc names `dcid` and whose arcs
-    name each filter's value. `failing_subjects` fails every `/v2/node` read naming one of
-    them, and `failing_reverse` every reverse read. `reverse` records each reverse read's
-    arguments."""
-
     def __init__(self, nodes: Mapping[str, dict[str, list[dict[str, Any]]]]) -> None:
         self.un = FakeUn(nodes)
         self.reverse: list[tuple[str, str, dict[str, str], int]] = []
@@ -141,7 +130,6 @@ class Mixer:
 
 
 def listing(*members: str) -> ArcTables:
-    """The sample arc tables with `members` listed in the `base` table."""
     sample = sample_arc_tables()
     nodes = mixer_nodes()
     return build_arc_tables(
@@ -180,21 +168,18 @@ def test_the_stage_tables_the_selected_family_alone_and_no_family_summary_change
     assert (page.truncated, page.cap) == (False, CANDIDATE_CAP)
     assert walk.selection.requests == (PERSON_REQUEST,)
     assert walk.selection.sweep_complete
-    # The withheld variable and the denominator a subject names are tabled. The Household
-    # family, under the rule, is not.
+    # The withheld variable and the named denominator are tabled; Household, under the rule, is not.
     assert set(walk.arcs.walk) == {*subjects, WALK_DENOMINATOR}
     assert walk.arcs.walk_targets.keys() >= {WALK_DENOMINATOR, "AsianAlone"}
     assert "AsianAlone" not in walk.arcs.targets
     assert walk.arcs.labels[WALK_DENOMINATOR] == "Walk denominator"
     assert all(walk.arcs.arcs(node) is None for node in walk.arcs.walk)
-    # The walk's tables share the arc stage's, so the job holds one copy of them.
     assert (walk.arcs.dfo, walk.arcs.base, walk.arcs.schema) == (
         tables.dfo,
         tables.base,
         tables.schema,
     )
     assert walk.arcs.base is tables.base
-    # The family summaries read `dfo` and `base` alone, so they encode to the same bytes.
     plain = encode_build(
         sample_tables(),
         build_id="plain",
@@ -242,9 +227,7 @@ def test_the_stored_request_is_the_one_the_walk_sends() -> None:
 def test_a_family_whose_read_fails_is_left_out_whole_with_one_line_naming_it(
     caplog: pytest.LogCaptureFixture, stage: str, selected: tuple[WalkRequest, ...]
 ) -> None:
-    """A failed page read leaves the family unselected and the sweep incomplete. A failed
-    arc read, here the denominator after the subjects landed, leaves the selected family
-    out, counting none of its reads. Either logs the request, the stage and the error."""
+    """A failed denominator read leaves the selected family out, counting none of its reads."""
     caplog.set_level(
         logging.WARNING, logger="dfo_data_tools.indexes.origin_catalogue.build.walk_table"
     )
@@ -329,10 +312,7 @@ def _encoder(walk_selection: Any) -> Any:
 def test_a_build_over_the_budget_takes_out_the_smallest_walk_families_until_it_fits(
     budget: str, dropped: tuple[WalkRequest, ...] | None
 ) -> None:
-    """Two families stored, Household's page holding 3 walk subjects and Person's 51: a
-    budget one byte under the build takes Household out, the bare build's budget takes
-    both out, and a budget the build misses with no walk table fails the build. A build
-    within the budget is measured no further."""
+    """Household's page has 3 walk subjects and Person's 51."""
     tables = listing(PERSON_LISTED, HOUSEHOLD_LISTED)
     walk = read_walk_table(
         Mixer(mixer_nodes()), tables=tables, selection=(PERSON_REQUEST, HOUSEHOLD_REQUEST)

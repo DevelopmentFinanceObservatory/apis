@@ -1,7 +1,5 @@
-"""Facet options for subject StatVars offer a value only when pinning it is not refused.
-
-`facet_refusal` needs a pinned value on every resolved StatVar, so a value only some of them
-carry is withheld from the options, and every offered value passes the refusal when pinned.
+"""`facet_refusal` needs a pinned value on every resolved `StatVar`, so a value only some have is
+withheld.
 """
 
 from __future__ import annotations
@@ -65,8 +63,7 @@ def _facet(
     }
 
 
-# Both StatVars carry a surveyed series with no method. Only A carries an Estimated series,
-# and only B a census series under its own provenance.
+# Only A has an Estimated series, only B a census series under its provenance.
 _GRAPH = FakeGraph(
     obs={
         f"{_SV_A}|{_KEN}": [
@@ -110,8 +107,6 @@ def test_one_statvar_offers_every_value_it_carries():
 
 
 def test_values_only_one_statvar_carries_are_withheld():
-    """Estimated is only on A and the census provenance only on B, so pinning either is
-    refused. The method axis would hold only the ref-less option, which is no choice."""
     assert _options([_SV_A, _SV_B]) == {"provenance": [_PROVENANCE], "unit": [_USD]}
 
 
@@ -149,9 +144,8 @@ def test_an_option_is_offered_exactly_when_its_pin_is_not_refused():
 _SV_C = "TESTFIXTURE/SubjectFacetOptions/C"
 _OTHER_METHOD_UNIT = "Euro"
 
-# One StatVar: a surveyed series and a census under the survey provenance, and an Estimated
-# series under the census provenance. A unit-set pin needs each unit under the pinned
-# method: method M reports in both units, method N in US dollars only.
+# A unit-set pin needs each unit under the pinned method: M reports in both units, N in US dollars
+# only.
 _PINNED_GRAPH = FakeGraph(
     obs={
         f"{_SV_C}|{_KEN}": [
@@ -189,9 +183,7 @@ def _pinned_options(bindings: dict) -> dict[str, list[str | None]]:
 
 
 def test_options_beside_a_provenance_pin_are_the_values_that_provenance_serves():
-    """With the survey provenance pinned, Estimated, M and N are withheld: each is served only
-    under the census provenance. The provenance axis still lists both sources, since a
-    provenance option replaces the pin."""
+    """A provenance option replaces the pin, so the provenance axis still lists both."""
     assert _pinned_options({"provenance": IdentityBindingValue(ref=_PROVENANCE)}) == {
         "provenance": [_PROVENANCE, _OTHER_PROVENANCE],
         "measurementMethod": [None, "Census"],
@@ -200,9 +192,6 @@ def test_options_beside_a_provenance_pin_are_the_values_that_provenance_serves()
 
 
 def test_a_method_beside_a_unit_set_pin_needs_every_unit_in_the_set():
-    """A unit set pin needs a facet for each member under the pinned method. M reports in
-    both units, N only in US dollars, so N is withheld though a single N facet carries a unit
-    in the set."""
     options = _pinned_options({"unit": IdentityBindingSet(refs=[_USD, _OTHER_METHOD_UNIT])})
 
     assert "M" in options["measurementMethod"]
@@ -210,8 +199,6 @@ def test_a_method_beside_a_unit_set_pin_needs_every_unit_in_the_set():
 
 
 def test_every_option_beside_a_pin_passes_the_joint_refusal():
-    """Each value the single StatVar carries, pinned together with the provenance pin, is
-    refused exactly when the options withhold it, apart from a lone ref-less option."""
     pin = {"provenance": IdentityBindingValue(ref=_PROVENANCE)}
     offered = {(axis, ref) for axis, refs in _pinned_options(pin).items() for ref in refs}
     carried = {
@@ -252,9 +239,7 @@ _WINDOW = TimeWindow(start_year=2020, end_year=2024)
 
 
 def test_a_value_beside_a_pin_needs_an_in_window_point_under_that_pin():
-    """The pinned survey provenance serves US dollars only before the window, and the census
-    provenance serves them inside it. Pinning survey and US dollars passes the unwindowed
-    refusal but serves no point in the window, so US dollars is withheld beside the pin."""
+    """US dollars under the survey pin exist only before the window."""
     graph = FakeGraph(
         obs={
             f"{_SV_D}|{_KEN}": [
@@ -287,8 +272,7 @@ def test_a_value_beside_a_pin_needs_an_in_window_point_under_that_pin():
 
 
 def test_a_pin_is_judged_on_every_facet_in_or_out_of_the_window():
-    """A carries US dollars inside the window; B carries them only before it, and euros inside
-    it. The refusal judges every facet, so a US dollar pin is admitted and offered."""
+    """The refusal judges every facet, in or out of the window."""
     graph = FakeGraph(
         obs={
             f"{_SV_A}|{_KEN}": [_facet("a-usd", years=range(2020, 2023))],
@@ -323,8 +307,6 @@ _SV_GDP = "TESTFIXTURE/SubjectFacetOptions/GDP"
 _FRA = "country/FRA"
 _IMF = "dc/base/TestOutlook"
 
-# Kenya's GDP in shillings under the outlook, and in US dollars under the outlook by an
-# estimate and under the census provenance; France's only in euros, by a survey.
 _NATIONAL_GRAPH = FakeGraph(
     obs={
         f"{_SV_GDP}|{_KEN}": [
@@ -381,10 +363,9 @@ _NATIONAL_GRAPH = FakeGraph(
 def test_options_beside_a_national_currency_pin_are_each_places_own_currency_values(
     places, expected
 ):
-    """Beside a unit bound to each place's national currency, a provenance or method is
-    offered only where a facet in its own place's currency carries it: Kenya's estimate and
-    census are in US dollars, so neither is offered, while France's survey in euros is. The
-    unit axis lists every currency, since a unit option replaces the pin."""
+    """Kenya's estimate and census are in US dollars, so neither is offered beside its national
+    currency. The unit axis lists every currency, since a unit option replaces the pin.
+    """
     from types import MappingProxyType
 
     from dfo_apis.search.retrieval.units.conversion_catalogue import (

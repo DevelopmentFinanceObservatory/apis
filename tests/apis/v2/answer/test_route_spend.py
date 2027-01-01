@@ -1,8 +1,3 @@
-"""Route 4 with the anonymous share, or an anonymous caller's part of it, spent, end to end:
-the caller's tier from its headers (`callers.v2_caller`) reaches the ledger through the
-request's spend scope, so an anonymous question is refused while a signed-in question and a
-cache hit are answered."""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,9 +42,6 @@ _SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:"
 
 
 class SpentAnonymousShare:
-    """A `SpendLedger` double that refuses every anonymous caller's reservation with `refusal`
-    and grants every other caller's."""
-
     def __init__(self, refusal: ProblemError) -> None:
         self.refusal = refusal
         self.granted: list[V2Caller] = []
@@ -98,9 +90,6 @@ _SPENT = Window(limit=1, used=1, reset_seconds=60)
 def test_spent_model_spend_refuses_only_anonymous_questions_that_need_the_model(
     refusal, cause, refused_by, caplog
 ):
-    """A signed-in question is answered and stored in the response cache; the same question asked
-    anonymously is a cache hit and is answered; another anonymous question needs the model
-    and is refused, in JSON and in an event stream alike."""
     ledger = SpentAnonymousShare(refusal)
     cache = ResponseCache()
     services = AnswerServices(

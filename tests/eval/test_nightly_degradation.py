@@ -1,5 +1,3 @@
-"""Degradation follows the modal response, independently of pass rates."""
-
 import sys
 from dataclasses import replace
 

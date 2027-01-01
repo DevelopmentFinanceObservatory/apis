@@ -1,9 +1,4 @@
-"""The inputs a spec's facet options are judged over, shared by the probe and the pin refusal.
-
-`FacetPins` has the bindings a pin is refused against. `FacetProbe` adds the statistical variables, the
-role-to-entity map and the years the options read, and travels on `RegionResult` so a
-same-shape merge judges the merged spec over the same inputs.
-"""
+"""The inputs a spec's facet options are judged over, shared by the probe and the pin refusal."""
 
 from __future__ import annotations
 
@@ -23,9 +18,7 @@ if TYPE_CHECKING:
 class FacetPins:
     """A spec's facet pins as its pin refusal judges them.
 
-    `bindings` maps each pinned axis to its binding, the identity's facets. `elected_units` maps each `StatVar` to the unit refs
-    it elected for a request-form unit, or is `None` when no election ran, in which case the
-    request is tested as written (`facet_refusals._unit_request_admits`).
+    `elected_units` is None when no election ran, so the unit request is tested as written.
     """
 
     bindings: Mapping[str, IdentityFacetBinding] = field(
@@ -42,7 +35,6 @@ def facet_pins(
     *,
     elected_units: Mapping[str, frozenset[str]] | None = None,
 ) -> FacetPins:
-    """Build the pins for `facets`."""
     return FacetPins(bindings=MappingProxyType(dict(facets or {})), elected_units=elected_units)
 
 
@@ -50,11 +42,9 @@ def facet_pins(
 class FacetProbe:
     """What one spec's facet options are judged over.
 
-    `sv_dcids` are its statistical variables, `probe_entities` the role-to-entity map the probe reads
-    (`observationAbout` for subject statistical variables, role names for role-bearing ones), `years` the
-    read plan's years a point must fall in (`read_plan.preview_years`), `pins` the spec's
-    pins, and `datasets` the elected dataset of each `StatVar` of an index-resolved family,
-    whose facets alone are offered and judged (`retrieval.elected_dataset`).
+    `probe_entities` is keyed `observationAbout` for subject statistical variables and by role name
+    for role-bearing ones. `datasets` limits an index-resolved family's facets to each elected
+    dataset.
     """
 
     sv_dcids: tuple[str, ...]
@@ -72,7 +62,6 @@ def facet_probe(
     pins: FacetPins = NO_PINS,
     datasets: ElectedDatasets | None = None,
 ) -> FacetProbe:
-    """Build a `FacetProbe`, copying the `StatVar` list, entity map and elected datasets."""
     return FacetProbe(
         sv_dcids=tuple(sv_dcids),
         probe_entities=MappingProxyType(
@@ -85,11 +74,9 @@ def facet_probe(
 
 
 def merge_facet_probes(probes: Sequence[FacetProbe], *, years: PlanYears) -> FacetProbe:
-    """One probe over every member's statistical variables and entities, in first-seen order.
+    """One probe over every member's inputs, in first-seen order.
 
-    Same-shape members share their identity facets, so the first member's bindings stand
-    for all. Elected units merge per `StatVar` and stay `None` only when no member ran an
-    election.
+    Same-shape members share identity facets, so the first member's bindings stand for all.
     """
     sv_dcids = list(dict.fromkeys(sv for probe in probes for sv in probe.sv_dcids))
     entities: dict[str, list[str]] = {}

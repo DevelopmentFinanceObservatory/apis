@@ -1,10 +1,5 @@
-"""Every verb reads `reporting_organisation`, the member provenance that reported a row of a
-declared dataset, as an attribute: it names no entity, an output row keeps the member its input
-rows share and has a null value where it folds rows of two members, and a join's row keeps its
-side's member. A frame without the column builds an output without it.
-
-The root is a two-member Ledger: `dataset/Ledger` has the observation groups of `provenance/LedgerNorth`
-and `provenance/LedgerSouth`, one member per provider.
+"""Every verb reads `reporting_organisation`, the member that reported a row, as an attribute: an
+output row keeps it where its input rows share it and is null where it folds two members.
 """
 
 from __future__ import annotations
@@ -42,9 +37,6 @@ _MEMBER_OF = {"dcid:A": _NORTH, "dcid:B": _SOUTH}
 def _root(
     stat_var: str = "dcid:X", *, members: bool = True, member_of: dict[str, str] = _MEMBER_OF
 ) -> Frame:
-    """A root over the Ledger, as the observation read builds one, each provider's rows reported
-    by its `member_of` member, or, without `members`, the same rows of a plain table, which
-    have no member column."""
     donors, periods, values = [], [], []
     for donor in _MEMBER_OF:
         for period, value in (("2020", 1.0), ("2021", 2.0)):
@@ -81,8 +73,6 @@ def _members_by_donor(frame: Frame) -> dict[str, object]:
 
 _A, _B = {"donor": "dcid:A"}, {"donor": "dcid:B"}
 
-# Each verb over the Ledger root, and the member every output row has: the provider's
-# where a row reads one provider's rows, and null where it reads both providers'.
 _VERBS: dict[str, tuple[Callable[[Frame], Frame], list[object] | dict[str, object]]] = {
     "filter": (lambda f: run_filter(f, predicates=[]).frame, [_NORTH, _NORTH, _SOUTH, _SOUTH]),
     "aggregate": (
@@ -234,8 +224,9 @@ def test_a_join_row_keeps_its_own_side_s_member(right: Frame, expected_right: li
 
 
 def test_a_series_two_members_report_in_turn_is_one_series_to_the_rolling_anchor() -> None:
-    """Provider A's 2021 row is North's and its 2022 row South's: one observation group ending in 2022, so the
-    anchor at 2022 does not leave any observation group out."""
+    """North's 2021 row and South's 2022 row are one series ending in 2022, so the anchor at 2022
+    drops nothing.
+    """
     spec = "spec_" + "0" * 32
     table = pa.table(
         {
@@ -334,15 +325,11 @@ def test_a_pair_whose_sides_have_a_year_in_common_is_not_said_to_have_none(
     assert refused.value.refusal.fix == {"detail": "no_qualifying_period", **states}
 
 
-# `reporters_summed`: the most overlapping reporters one output value adds together. Provider A's
-# 2022 row is North's 100 and provider B's South's 80, so a total over both providers adds two
-# members' accounts.
+# `reporters_summed` is the most overlapping reporters one output value adds together.
 _OVERLAPPING = frozenset({_NORTH, _SOUTH})
 
 
 def _overlap_root(member_of: dict[str, str] = _MEMBER_OF, *, over_years: bool = False) -> Frame:
-    """The overlap root, or, `over_years`, its two rows as provider A's 2021 and 2022 rows, each
-    reported by the member reporting it on the overlap root."""
     table = pa.table(
         {
             "stat_var": ["dcid:X"] * 2,
@@ -426,7 +413,6 @@ def test_sum_of_across_two_roots_of_different_members_counts_both() -> None:
     assert same.reporters_summed == 0
 
 
-# Each other adding verb over the overlap root, adding both providers' rows into one value.
 _ADDING: dict[str, Callable[[Frame, frozenset[str]], Any]] = {
     "rank under sum": lambda f, o: run_rank(
         _overlap_root(over_years=True),
@@ -467,8 +453,6 @@ _ADDING: dict[str, Callable[[Frame, frozenset[str]], Any]] = {
 
 @pytest.mark.parametrize("verb", list(_ADDING))
 def test_every_adding_verb_counts_the_overlapping_members_it_adds(verb: str) -> None:
-    """Each counts North and South on the value adding both, and names them as the set the
-    count rests on."""
     run = _ADDING[verb]
     declared, undeclared = run(_overlap_root(), _OVERLAPPING), run(_overlap_root(), frozenset())
 

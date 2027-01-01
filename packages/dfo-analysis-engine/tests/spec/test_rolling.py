@@ -1,8 +1,5 @@
-"""Tests for `dfo_analysis_engine.spec.rolling`: the canonical populations, the anchor key, and the
-populations of a recipe tree.
-
-dfo-ai's `services/analysis-mcp/tests/test_rolling_tool.py` checks
-`anchor_populations` against the populations real verb calls hash.
+"""dfo-ai's `services/analysis-mcp/tests/test_rolling_tool.py` checks `anchor_populations` against
+the populations real verb calls hash.
 """
 
 from __future__ import annotations
@@ -38,7 +35,6 @@ def _node(verb: str, parameters: dict[str, Any], **inputs: dict[str, Any]) -> di
 
 
 def _rolled(below: dict[str, Any]) -> dict[str, Any]:
-    """A rolling step over `below`, which binds nothing itself."""
     window_end = {"anchor": "latest", "offset": 0, "rule": "half1"}
     return _node("growth", {"rolling": {"window_end": window_end}}, frame_ref=below)
 
@@ -48,7 +44,6 @@ def _match(column: str, *values: str) -> dict[str, Any]:
 
 
 _RIGHT = {"spec_id": "x", "content_version": "y"}
-# A join keyed on the column both sides call `reporter`, as the compiler writes it.
 _JOIN_ON_REPORTER = {"right_frame_ref": _RIGHT, "join_keys": ["reporter"]}
 
 
@@ -94,8 +89,7 @@ def test_the_anchor_key_hashes_the_canonical_populations_the_sorted_roots_and_th
 
 
 def test_a_path_is_bound_by_its_filters_its_side_of_a_two_sided_verb_and_the_selection() -> None:
-    # share_of(filter(aid), gni): the filter narrows the numerator's root only, and
-    # each side's entity binding its root.
+    # share_of(filter(aid), gni): the filter narrows the numerator's root only.
     tree = _node(
         "share_of",
         {
@@ -108,8 +102,8 @@ def test_a_path_is_bound_by_its_filters_its_side_of_a_two_sided_verb_and_the_sel
             {
                 "predicates": [
                     _match("reporter", "dcid:USA", "dcid:FRA", "dcid:DEU"),
-                    # A period threshold, a value threshold and a column the root
-                    # lacks bind no observation groups.
+                    # A period threshold, a value threshold and a column the root lacks bind no
+                    # observation groups.
                     {"kind": "ordered_threshold", "column": "time_period", "op": "gte"},
                     {"kind": "ordered_threshold", "column": "value", "op": "gt", "value": 0},
                     _match("sector", "dcid:Health"),
@@ -228,7 +222,6 @@ def test_a_population_with_no_level_is_spelled_and_keyed_as_before_levels() -> N
     assert anchor_key(populations=[{**plain, "levels": {}}], roots=[root], rule="half1") == (
         anchor_key(populations=[plain], roots=[root], rule="half1")
     )
-    # A level is part of the population, and so of the key.
     preimage = json.dumps(
         {"populations": [levelled], "roots": [root], "rule": "half1"},
         sort_keys=True,
@@ -272,7 +265,7 @@ def test_two_levels_on_one_path_keep_no_series() -> None:
 
 
 def test_only_a_path_through_a_rolling_step_gives_a_population_and_a_root() -> None:
-    # join(growth over aid, gni): no rolling step reads gni, whatever is bound on it.
+    # No rolling step reads gni, whatever is bound on it.
     beside = _node(
         "join",
         _JOIN_ON_REPORTER,
@@ -290,7 +283,7 @@ def test_only_a_path_through_a_rolling_step_gives_a_population_and_a_root() -> N
         {"spec_id": _AID, "bindings": {"reporter": ["dcid:USA"]}}
     ]
     assert rolling_roots(beside) == [{"root": 0}]
-    # A rolling step above the join reads both, and one on each side does too.
+    # A rolling step above the join reads both roots.
     assert [node["root"] for node in rolling_roots(_rolled(beside))] == [0, 1]
     both = _node(
         "sum_of",
@@ -313,7 +306,6 @@ def test_a_tree_with_no_rolling_step_has_no_population_and_no_root() -> None:
 
 
 def _quotient(**parameters: Any) -> dict[str, Any]:
-    """quotient_of(aid, gni) with `parameters` beside its frame slots."""
     return _node(
         "quotient_of",
         {"denominator_frame_ref": _RIGHT, **parameters},
@@ -399,12 +391,10 @@ _SHAPES = pytest.mark.parametrize(
 
 
 def _one_frame(verb: str, slot: str, *, stored: bool, **parameters: Any) -> dict[str, Any]:
-    """`verb` reading root 0 on both sides, with the null second slot the stored shape keeps."""
     return _node(verb, {**parameters, **({slot: None} if stored else {})}, frame_ref={"root": 0})
 
 
 def _two_frames(verb: str, slot: str, *, stored: bool, **parameters: Any) -> dict[str, Any]:
-    """`verb` over roots 0 and 1, with the second slot's pair the stored shape keeps."""
     return _node(
         verb,
         {**parameters, **({slot: _RIGHT} if stored else {})},
@@ -503,8 +493,7 @@ def test_a_pooled_denominator_takes_no_narrowing_from_above(stored: bool) -> Non
 
 @_SHAPES
 def test_a_key_column_crosses_under_its_mapped_name_and_its_namesake_stays(stored: bool) -> None:
-    """The key maps recipients to the denominator's `financingProvider`, so the numerator's
-    providers bind nothing there, and its recipients bind that column."""
+    """The numerator's providers bind nothing in the denominator's `financingProvider`."""
     keyed = _two_frames(
         "share_of",
         "denominator_frame_ref",
@@ -678,7 +667,7 @@ def test_a_slice_pair_paired_by_on_gives_one_pairing_population(
 @pytest.mark.parametrize(
     "tree",
     [
-        # Every numerator key divides by one pooled denominator, so no key is matched.
+        # One pooled denominator, so no key is matched.
         _quotient(numerator_by=["recipient"]),
         _node(
             "compare",
@@ -713,8 +702,8 @@ def test_a_keyed_pairing_with_one_side_counted_passes_that_side_through_flat() -
 
 
 def test_a_join_pairs_its_keys_through_right_keys_and_nests_a_pairing_on_a_side() -> None:
-    # growth(join(quotient_of(aid, gni) keyed, gni)): the join's left side is itself
-    # a pairing, and its right side is gni again under another name.
+    # growth(join(quotient_of(aid, gni), gni)): a pairing on the left, gni under another name on the
+    # right.
     tree = _node(
         "join",
         {
@@ -754,8 +743,8 @@ def test_a_join_that_leaves_its_keys_to_the_engine_counts_each_side_flat() -> No
 
 
 def test_an_on_with_no_verb_raises_when_both_sides_count() -> None:
-    # A plan tree's op-spec includes parameters alone, and `on` runs one way
-    # for sum_of and the other for compare.
+    # A plan tree's op-spec includes parameters alone, and `on` runs opposite ways for sum_of and
+    # compare.
     tree = {
         "op_spec": {
             "parameters": {"right_frame_ref": _RIGHT, "on": {"recipient": "observationAbout"}}
@@ -765,7 +754,6 @@ def test_an_on_with_no_verb_raises_when_both_sides_count() -> None:
 
     with pytest.raises(PairingKeysUnstatedError):
         anchor_populations(_rolled(tree), _AID_GNI, root_columns=[_COLUMNS, _COLUMNS])
-    # The roots a period is taken over are known whatever the keys.
     assert [node["root"] for node in rolling_roots(_rolled(tree))] == [0, 1]
 
 

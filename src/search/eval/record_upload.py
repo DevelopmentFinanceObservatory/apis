@@ -27,13 +27,9 @@ from google.api_core.exceptions import PreconditionFailed
 
 from search.eval.corpus_dataset import SUITE
 
-# The generation precondition that matches only when no object of the name exists.
 _ABSENT: Final = 0
-# The order a run's files go up in: the manifest last, so a reader never sees a manifest
-# without its results.
+# The manifest goes up last, so that a reader never sees a manifest without its results.
 _UPLOAD_ORDER: Final = (RESULTS_FILE, MANIFEST_FILE)
-# What an existing bucket object indicates, by file. The results go first, so the
-# file that collided decides the case.
 _COLLISION_MEANING: Final = {
     RESULTS_FILE: (
         "This upload did not write the manifest. Unless an earlier upload of this same "
@@ -55,33 +51,19 @@ class ObjectExistsError(RuntimeError):
 
 
 class Blob(Protocol):
-    """The part of ``google.cloud.storage.Blob`` the upload uses."""
-
     def upload_from_filename(self, filename: str, *, if_generation_match: int) -> None:
         """Upload a local file to the object."""
 
 
 class Bucket(Protocol):
-    """The part of ``google.cloud.storage.Bucket`` the upload uses."""
-
     def blob(self, blob_name: str) -> Blob:
         """Return a handle on an object, without reading it."""
 
 
 def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
-    """Copy every run record under ``root/apis-search/`` to the bucket.
-
-    Args:
-        bucket: The eval runs bucket.
-        root: The records root the nightly wrote (``--records``).
-
-    Returns:
-        The object names created, in upload order.
-
-    Raises:
-        FileNotFoundError: ``root/apis-search`` does not exist.
-        ObjectExistsError: The bucket already has an object the upload would create. The
-            run's later files, its manifest among them, are not uploaded.
+    """Raises:
+    FileNotFoundError: `root/apis-search` does not exist.
+    ObjectExistsError: an object already exists. The run's later files are not uploaded.
     """
     created = []
     runs = list(iter_runs(root=root, suite=SUITE))
@@ -105,7 +87,6 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Upload the run records the arguments name and return 0. Any error raises."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bucket", required=True, help="the eval runs bucket's name")
     parser.add_argument("root", type=Path, help="the records root (the nightly's --records)")

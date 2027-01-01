@@ -5,6 +5,6 @@ from __future__ import annotations
 from typing import Final
 
 UNRESOLVED_NODE: Final[str] = "\x00unresolved-node"
-"""Marker for an arc entry with neither `dcid` nor `value`. The leading NUL distinguishes it from
-real DCIDs and literal arc values.
+"""Stands for an arc with neither `dcid` nor `value`. The leading NUL keeps it apart from real
+values.
 """

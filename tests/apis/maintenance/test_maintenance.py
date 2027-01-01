@@ -1,7 +1,3 @@
-"""`datasets-maintenance` dispatches tasks by subcommand. Its daily sweep reports reconciliation
-counts per tier, `age-operations` fails abandoned operations and deletes terminal ones past
-the published retention, each reporting structured log lines."""
-
 from __future__ import annotations
 
 import json
@@ -48,8 +44,9 @@ from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
 
 def test_the_daily_run_logs_counts_and_capped_sorted_names_for_each_tier(capsys):
-    """A working row past retention whose object is gone counts as expired, one inside retention
-    counts as missing, and each non-empty leg carries its first names in sorted order."""
+    """A working row past retention with no object counts as expired, one inside retention as
+    missing.
+    """
     now = datetime(2026, 6, 1, tzinfo=UTC)
     store = FakeVersionRecordDatasetStore()
     artifact_store = FakeArtifactStore()
@@ -108,10 +105,9 @@ def test_a_missing_or_unknown_task_is_refused():
 
 
 def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_retention(capsys):
-    """No poll or delivery touches these rows. The abandoned ones are failed at this run's time,
-    so the same run's delete leaves them for the retention window. A running row stays unless
-    its lease ended and its claim was the final delivery. A refused sum recorded past the
-    window is deleted too, and one recorded within it stays."""
+    """Abandoned rows are failed at this run's time, so the same run's delete leaves them for the
+    retention window.
+    """
     now = datetime(2026, 3, 1, tzinfo=UTC)
     published = timedelta(days=WORKING_TIER_RETENTION.days)
     deadline = timedelta(seconds=600)
@@ -192,7 +188,6 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
 
 
 _TASKS = ["sweep", "age-operations"]
-# The `maintenance` function each task runs.
 _TASK_RUNS = {
     "sweep": "sweep_command",
     "age-operations": "age_operations",
@@ -224,9 +219,6 @@ _JOB_ENV = {
 
 @pytest.fixture
 def job_env(monkeypatch):
-    """Only the Job's variables: every variable this process holds that the Job does not set
-    is removed. The Job sets `DFO_PUBLIC_SITE_URL` (`datasets_maintenance_job.tf` in `infra`),
-    which the Datasets build settings read."""
     for name in list(os.environ):
         if name.startswith(("DATASETS_", "DATASET_STORE_", "DFO_", "COVERAGE_", "ORIGIN_")):
             monkeypatch.delenv(name)
@@ -247,9 +239,9 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
-    # The v2 retention and the daily count cleanup run on the same store; their SQL is covered
-    # against Postgres (`test_expiry_live`, `test_ledger_live`). The component write cleanup runs only with Presentation's database
-    # configured, which this job environment leaves out.
+    # The SQL of the v2 retention and daily count cleanup is covered against Postgres
+    # (`test_expiry_live`, `test_ledger_live`). Component write cleanup needs Presentation's
+    # database, which this environment leaves out.
     retained: list[object] = []
     monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: retained.append(store))
     cleaned: list[object] = []
@@ -279,8 +271,6 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
 def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fails(
     monkeypatch, capsys
 ):
-    """A refusal delete that fails leaves the operation counts on the aged line, with the
-    refusal count null, logs the failure and fails the job."""
     fake = FakeOperationDatasetStore()
 
     def failing(**_: object) -> int:
@@ -321,8 +311,6 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
 
 
 class _V2TablesStore:
-    """A store whose database has the v2 tables."""
-
     @contextmanager
     def transaction(self, *, deadline: float | None = None):
         class _Transaction:
@@ -485,10 +473,6 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     refusal: type[Exception],
     carried: dict[str, int],
 ):
-    """A maintenance task that sizes a one-holder ledger, or folds under its ceiling, checks it
-    at start: a worker fold ceiling below `async_max_rows`, or a ledger that beside the idle
-    process passes the container's memory limit, writes one `datasets_maintenance_failed` line
-    and exits 1 before any store, release or client opens."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     limit = tmp_path / "memory.max"
@@ -529,7 +513,6 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
 def test_recover_builds_its_task_client_on_both_queues(
     monkeypatch: pytest.MonkeyPatch, background_queue: str | None
 ) -> None:
-    """`recover` re-dispatches a background build on the background queue when one is set."""
     built: list[dict[str, object]] = []
 
     class _Client:
@@ -596,7 +579,7 @@ def test_the_cited_frames_gate_refuses_a_pair_accepted_twice_before_it_reads_a_s
 def test_a_cited_frames_run_with_no_storage_credentials_refuses_before_a_store_opens(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], task: str
 ):
-    """The ai bucket's client is made first, and missing credentials refuse as `unreadable`."""
+    """The `ai` bucket's client is made first, and missing credentials refuse as `unreadable`."""
     from google.auth.exceptions import DefaultCredentialsError
 
     from dfo_apis.maintenance import cited_frames, cited_gate, conversation_export
@@ -632,8 +615,6 @@ def test_a_cited_frames_run_with_no_storage_credentials_refuses_before_a_store_o
 
 
 def _pin_command(monkeypatch: pytest.MonkeyPatch, task: str, run: Callable[..., object]) -> int:
-    """Run `task` through its command, a dry run over stand-in stores, with `run` in place of
-    the move and its export unread."""
     from dfo_apis.maintenance import cited_frames, pin_migration
 
     module = cited_frames if task == "backfill-cited-frames" else pin_migration

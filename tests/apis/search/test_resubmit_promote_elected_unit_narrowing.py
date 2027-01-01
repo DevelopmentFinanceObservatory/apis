@@ -1,9 +1,6 @@
-"""A unit request elects one group across a Spec's two StatVars, as a mint of the Spec does.
-SourceA holds a US dollar facet and SourceB a euro one, under their own sources, so each
-key serves one member and the requested currency decides which: a dollar request serves
-SourceA natively and leaves SourceB unserved. A pound request, which neither holds, serves
-SourceA too: the members tie on every count and SourceA's provenance sorts first. The
-fixture covers buffered, streamed, and availability-check paths.
+"""A unit request elects one group across a Spec's two `StatVar`s, as a mint does. SourceA has a US
+dollar facet and SourceB a euro one, so the requested currency decides which is served. A pound
+request, which neither has, serves SourceA: the two tie and its provenance sorts first.
 """
 
 from __future__ import annotations
@@ -91,7 +88,7 @@ ENTITY = "country/KEN"
 UGANDA = "country/UGA"
 _SHAPE: dict = {
     "kind": "statvar_schema",
-    # A population type the DAC recipe converts, which the materialise graph's arcs state.
+    # A population type the DAC recipe converts.
     "population_type": "FinancialFlow",
     "measured_property": "testConvertMultiExpenditure",
     "stat_type": "measuredValue",
@@ -143,7 +140,6 @@ NODES: dict = {
 _HOW_SET_SLOT = _binding_set_slot("how", _PROP, "financing source", [_VAL_A, _VAL_B])
 
 
-# Search coverage reads are separate from materialisation's conversion reads.
 def _obs(years: tuple[str, ...], places: tuple[str, ...] = (ENTITY,)) -> dict:
     def facet(facet_id: str, provenance: str, unit: str) -> dict:
         return {
@@ -182,9 +178,6 @@ def _sdmx_router(
     rates: dict[str, dict[int, float]] = _RATES,
     deflators: dict[str, dict[int, float]] | None = None,
 ) -> MaterialiseSdmxClient:
-    """Serve exchange-rate rows, USD at 1.0 and EUR at 0.9 by default, and `deflators` when
-    given, beside each StatVar's body."""
-
     def observations(request: httpx.Request) -> httpx.Response:
         params = dict(httpx.QueryParams(request.url.query.decode()))
         var = params.get("c[variableMeasured]", "")
@@ -199,8 +192,7 @@ def _sdmx_router(
 
 
 def _recipe_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
-    """The DAC recipe on `_PROVENANCE_A` and `_PROVENANCE_B`, provenances in no dataset, and
-    its three currencies."""
+    """`_PROVENANCE_A` and `_PROVENANCE_B` are in no dataset."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {}
     for provenance in (_PROVENANCE_A, _PROVENANCE_B):
         arcs |= conversion_arcs(
@@ -214,8 +206,6 @@ def _recipe_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
 
 @dataclass(frozen=True)
 class _Request:
-    """One resubmit of the fixture and the clients it reads through."""
-
     inp: DefinitionPayload
     graph: FakeGraph
     sdmx: FakeSdmxClient
@@ -259,8 +249,7 @@ def conversion_resubmit(
     places: tuple[str, ...] = (ENTITY,),
     deflators: dict[str, dict[int, float]] | None = None,
 ) -> _Request:
-    """A resubmit converting to `currency`, at constant prices of `_YEAR` when `deflators`
-    are served, and at current prices otherwise."""
+    """Converts at constant prices of `_YEAR` when `deflators` are served, else at current prices."""
     graph = FakeGraph(nodes=NODES, obs=_obs(years, places))
     materialise_graph = FakeGraphReader(
         arcs={
@@ -342,10 +331,9 @@ _GROUND_WARNING = Warning(
 
 @contextmanager
 def _grounding_warns() -> Iterator[None]:
-    """Make grounding emit `_GROUND_WARNING`, as it does for an unlabelled entity.
-
-    The fixture's entity must stay labelled because the resubmit refuses an unlabelled ref
-    before grounding, so the warning is appended to the real grounding result."""
+    """The warning is appended to the real grounding result, since the resubmit refuses an
+    unlabelled entity before grounding.
+    """
     real = definition_ground._ground_answer
 
     def _ground_answer(*args, **kwargs):
@@ -365,10 +353,6 @@ _OBS_ENTITIES_WARNING = Warning(
 
 @contextmanager
 def _obs_entities_warns() -> Iterator[None]:
-    """Make grounding's observation-entities derivation emit `_OBS_ENTITIES_WARNING`.
-
-    The real role-to-entity map is kept, so only the warning is added, as for an unplaced
-    role."""
     real = definition_ground.answer_observation_entities
 
     def _answer_entities(*args):
@@ -380,25 +364,18 @@ def _obs_entities_warns() -> Iterator[None]:
 
 
 def _left_out_of_requested(warning: Warning) -> tuple[int, int]:
-    """The series counts an `observations_no_matching_source` warning states: those the
-    served source holds nothing for, and those requested."""
     counts = re.match(r"(\d+) of (\d+) ", warning.message)
     assert counts is not None, warning
     return int(counts[1]), int(counts[2])
 
 
 def _names_the_left_out_series(warnings: tuple[Warning, ...]) -> None:
-    """The one warning naming SourceB's series: the resubmit's source slot carries the served
-    provenance, SourceA's, under which SourceB holds nothing, so 1 of the 2 requested series
-    has no observations."""
+    """SourceB has nothing under SourceA's provenance, so 1 of the 2 requested series is named."""
     (warning,) = (w for w in warnings if w.code == OBSERVATIONS_NO_MATCHING_SOURCE)
     assert _left_out_of_requested(warning) == (1, 2)
 
 
 def test_a_dollar_request_serves_the_dollar_member_and_leaves_the_euro_one():
-    """A US dollar request elects SourceA's native dollar facet, the group's, and SourceB,
-    which holds only euros, is unserved: it has no elected unit and no series, and the part
-    names it as left out of SourceA's provenance, on the set binding naming the members."""
     captured: list[object] = []
     real_build_observations = preview_dispatch._build_observations
 
@@ -428,10 +405,7 @@ _GBP_RATES = {**_RATES, "CurrencyGBP": {int(YEAR): 0.8}}
 
 
 def test_a_preview_with_a_bound_request_unit_carries_converted_points():
-    """The preview converts with the request's rate cache. A pound request serves SourceA
-    (neither member holds pounds, and SourceA's provenance sorts first on a tie), whose dollars
-    convert at 0.8 pounds to the dollar. The read's member facts give the series its
-    StatVar's constraints as `axes`."""
+    """Neither member has pounds, so SourceA's dollars convert at 0.8 pounds to the dollar."""
     region = _run(currency="GBP", rates=_GBP_RATES)
     assert region.status == "definite", f"expected definite, got {region.status!r}"
 
@@ -446,8 +420,6 @@ def test_a_preview_with_a_bound_request_unit_carries_converted_points():
 
 
 def test_facet_refusal_receives_the_served_members_elected_units():
-    """Facet refusal receives the elected unit of each member the group serves: SourceA's
-    dollars under a dollar request, and nothing for SourceB, which the group leaves out."""
     captured: list[object] = []
     import search.engine.facet_refusals as facet_refusals_module
 
@@ -458,9 +430,8 @@ def test_facet_refusal_receives_the_served_members_elected_units():
         return real(*args, **kwargs)
 
     with patch.object(facet_refusals_module, "facet_refusal", _spy):
-        # _phase_ground_build imports facet_refusal locally (deferred import),
-        # binding the module attribute at call time, so patching the module
-        # attribute here is observed.
+        # `_phase_ground_build` imports `facet_refusal` at call time, so patching the module
+        # attribute is observed.
         region = _run()
 
     assert region.status == "definite", f"expected definite, got {region.status!r}"
@@ -481,10 +452,9 @@ _ESTIMATED_EUR = ObsFacetFixture(
 
 
 def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
-    """One StatVar carries a recorded US dollar series with no method and an Estimated euro
-    series, under a provenance that declares the DAC recipe. A resubmit pinning the method to
-    the facets that declare none and requesting euros elects the recorded series and converts
-    it. Deciding with the method open would elect the native euro facet instead."""
+    """Deciding with the method open would elect the native Estimated euro facet instead of the
+    recorded dollar series.
+    """
     graph = FakeGraph(
         nodes=NODES,
         obs={
@@ -584,8 +554,6 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
 
 
 def _resubmit_source_b(extra_facets: dict):
-    """Resubmit SourceB alone, whose only facet is euros under the recipe provenance, asking
-    for current US dollars, with any other facet pins."""
     graph = FakeGraph(nodes=NODES, obs={f"{SV_B}|{ENTITY}": _obs((YEAR,))[f"{SV_B}|{ENTITY}"]})
     materialise_graph = FakeGraphReader(
         arcs={SV_B: dict(CONVERTIBLE_STAT_VAR_ARCS), **_recipe_arcs()},
@@ -631,8 +599,6 @@ def _resubmit_source_b(extra_facets: dict):
 
 
 def test_the_provenance_offered_beside_a_converting_unit_request_serves_when_pinned():
-    """The decision elects the euro facet for a current US dollar request, so the facet
-    options offer its provenance, and pinning that provenance beside the request answers."""
     region = _resubmit_source_b({})
 
     assert region.status == "definite", f"expected definite, got {region.status!r}"
@@ -649,10 +615,9 @@ def test_the_provenance_offered_beside_a_converting_unit_request_serves_when_pin
 
 @pytest.mark.parametrize("include_observations", [True, False])
 def test_statvar_whose_conversion_fails_refuses_rate_coverage_gap(include_observations):
-    """A pound request serves SourceA (neither member holds pounds, and SourceA's provenance
-    sorts first on a tie), and with no pound rate its conversion fails `rate_missing`. The
-    resubmit's gate finds the gap from its narrowed plan before any read and refuses as a
-    fresh request does, with the cause, with or without observations requested."""
+    """With no pound rate SourceA's conversion fails `rate_missing`, and the gate refuses before any
+    read.
+    """
     region = _run(include_observations=include_observations, currency="GBP")
     assert region.status == "no_data", (
         f"expected no_data, got {region.status!r} (warnings={region.warnings!r})"
@@ -660,15 +625,12 @@ def test_statvar_whose_conversion_fails_refuses_rate_coverage_gap(include_observ
     assert region.no_data_reason == "rate_coverage_gap"
     assert region.cause is not None
     assert (region.cause.code, region.cause.entities) == ("rate_missing", [f"CurrencyGBP@{YEAR}"])
-    # The refusal holds no Spec, so the fetch's spec-stamped warning stays off it, as on a
-    # fresh request.
+    # A refusal has no Spec, so no spec-stamped warning is on it.
     assert _beside_membership(region) == ()
 
 
 @pytest.mark.parametrize(("include_observations", "fetches"), [(True, 1), (False, 0)])
 def test_the_resubmit_gate_fetches_nothing(include_observations, fetches):
-    """The bound-unit gate decides from the narrowed plan, so a resubmit fetches the preview
-    once when it is requested and not at all otherwise."""
     real = preview_dispatch._build_observations
     calls: list[object] = []
 
@@ -684,9 +646,7 @@ def test_the_resubmit_gate_fetches_nothing(include_observations, fetches):
 
 
 def test_an_oversized_preview_answers_definite_with_the_preview_omitted(search_settings):
-    """SourceA's two places, the pairs a dollar request serves, over a cap of one: the
-    narrowed plan confirms the unit, so the resubmit answers definite and its preview is
-    omitted as too large, as it is without a unit."""
+    """A dollar request serves SourceA's two places, over the cap of one."""
     search_settings(obs_preview_max_pairs=1)
     region = _run(include_observations=True, places=(ENTITY, UGANDA))
     assert region.status == "definite", f"expected definite, got {region.status!r}"
@@ -696,23 +656,19 @@ def test_an_oversized_preview_answers_definite_with_the_preview_omitted(search_s
     assert observations.omitted.reason == OBSERVATIONS_PREVIEW_TOO_LARGE
 
 
-# A fresh request refuses at the bound-unit gate with its accumulated warnings, ground warnings
-# included and unstamped because the refusal holds no Spec (`phase_answer.py`'s
-# `_gather_definite_coverage`). For this fixture that is exactly the ground warning.
+# A fresh request's refusal at the bound-unit gate includes the ground warning, unstamped.
 _FRESH_REFUSAL_WARNINGS = (_GROUND_WARNING,)
 
 
 def _beside_membership(region) -> tuple[Warning, ...]:
-    """`region`'s warnings other than `membership_unverified`, which every answer over this
-    fixture carries first, on a fresh request and a resubmit alike: its members come from
-    the posted StatVars rather than a confirmed walk of their family."""
+    """Every answer over this fixture has `membership_unverified`, since its members come from the
+    posted `StatVar`s.
+    """
     return tuple(w for w in region.warnings if w.code != MEMBERSHIP_UNVERIFIED)
 
 
 @pytest.mark.parametrize("include_observations", [True, False])
 def test_bound_unit_no_data_refusal_carries_unstamped_ground_warnings(include_observations):
-    """The no_data refusal, a pound request with no pound rate, carries the ground warning
-    without a spec id, as a fresh request does for the same evidence."""
     with _grounding_warns():
         region = _run(include_observations=include_observations, currency="GBP")
     assert region.status == "no_data"
@@ -722,7 +678,6 @@ def test_bound_unit_no_data_refusal_carries_unstamped_ground_warnings(include_ob
 
 
 def test_definite_result_stamps_ground_warnings_with_its_spec():
-    """Past the gate the ground warning joins the definite result stamped with its Spec."""
     with _grounding_warns():
         region = _run(include_observations=True)
     assert region.status == "definite"
@@ -732,8 +687,6 @@ def test_definite_result_stamps_ground_warnings_with_its_spec():
 
 
 def test_bound_unit_no_data_refusal_orders_ground_warning_before_obs_entities_warning():
-    """The refusal, a pound request with no pound rate, carries the unstamped ground warning,
-    then the observation-entities warning, as a fresh request orders them."""
     with _grounding_warns(), _obs_entities_warns():
         region = _run(include_observations=True, currency="GBP")
     assert region.status == "no_data"
@@ -742,8 +695,6 @@ def test_bound_unit_no_data_refusal_orders_ground_warning_before_obs_entities_wa
 
 
 def test_definite_result_carries_obs_entities_warning_once_in_definite_warnings_order():
-    """The definite result holds the observation-entities warning once, ahead of the ground
-    warning stamped with its spec id."""
     with _grounding_warns(), _obs_entities_warns():
         region = _run(include_observations=True)
     assert region.status == "definite"
@@ -759,8 +710,6 @@ def conversion_catalogue(
     rate_years: dict[str, frozenset[int]],
     deflator_years: dict[str, frozenset[int]] | None = None,
 ) -> ConversionCatalogue:
-    """The DAC recipe on `_PROVENANCE_A` and `_PROVENANCE_B`, with rates in `rate_years` and
-    deflators in `deflator_years`."""
     return ConversionCatalogue(
         recipes={_PROVENANCE_A: _RECIPE, _PROVENANCE_B: _RECIPE},
         tables={
@@ -777,11 +726,9 @@ def conversion_catalogue(
 
 
 def test_a_rate_gap_shortens_the_period_to_the_years_the_rates_cover():
-    """Both series run 2019 to 2020. A pound request serves SourceA (neither member holds
-    pounds, and SourceA's provenance sorts first on a tie), and the pound has a rate in 2020
-    alone, so converting SourceA's dollars reads 2020. The identity's window, the served
-    years and the departure all say so, where without the loaded tables the answer refuses
-    rate_coverage_gap."""
+    """The pound has a rate in 2020 alone, so converting the 2019 to 2020 series shortens the period
+    to 2020.
+    """
     rates = {"CurrencyUSD": {2019: 1.0, 2020: 1.0}, "CurrencyGBP": {2020: 0.8}}
     years = ("2019", "2020")
     with bound_conversion_catalogue(
@@ -804,7 +751,6 @@ def test_a_rate_gap_shortens_the_period_to_the_years_the_rates_cover():
         "exchange_rates",
         "2020",
     )
-    # The pound has no rate in 2019, so no answer in pounds serves it.
     assert spec.resolved.years_with_data == YearsWithData(start_year=2020, end_year=2020)
 
     unbound = _run(include_observations=True, rates=rates, years=years, currency="GBP")
@@ -812,9 +758,9 @@ def test_a_rate_gap_shortens_the_period_to_the_years_the_rates_cover():
 
 
 def test_a_constant_price_answer_names_whose_prices_deflated_it_in_its_byline():
-    """A constant 2020 euro answer under the DAC recipe deflates by the DAC table, so its
-    rows are in donor prices even though its members declare the subject role alone, and the
-    response's byline names that basis."""
+    """The DAC table deflates, so the rows are in donor prices although the members declare the
+    subject role alone.
+    """
     year = int(YEAR)
     resubmit = conversion_resubmit(currency="EUR", deflators={ENTITY: {year: 100.0}})
     catalogue = conversion_catalogue(

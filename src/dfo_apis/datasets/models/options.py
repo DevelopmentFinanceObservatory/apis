@@ -27,25 +27,18 @@ from dfo_data_tools.platform.wire.validation import refusal_with_alternatives
 
 FACET_AXES: tuple[str, ...] = ("provenance", "measurementMethod", "unit")
 NULL_REF_FACET_AXES: tuple[str, ...] = ("measurementMethod", "unit")
-"""Axes whose ref binding may be null, as in the identity core: every facet carries a
-provenance, so a null provenance ref names nothing."""
+"""Every facet has a provenance, so a null provenance ref names nothing."""
 
-# Mirrors the SDMX client: `+` separates AND filters and `,` joins OR values.
-# The client hardcodes both characters, so invalid values are rejected at this boundary.
+# Must match the SDMX client, where `+` separates AND filters and `,` joins OR values.
 _SDMX_RESERVED_VALUE_CHARS: tuple[str, ...] = ("+", ",")
-# The deepest `groupby.levels` depth. A depth past a code's parent chain leaves the code as
-# itself, so this refuses only depths no code hierarchy reaches, and it keeps a query depth
-# far inside Python's integer string conversion limit.
+# Refuses only depths no hierarchy reaches, and keeps a query depth inside Python's integer string
+# conversion limit.
 MAX_GROUPBY_LEVEL_DEPTH = 99
-# A `groupby.codes` entry: a code dcid, whose characters leave `|` and `,` free to separate
-# the entries of the `groupby.codes` query value, which splits each at its first `:`.
+# Code dcids leave `|` and `,` free to separate the entries of the `groupby.codes` query value.
 GROUPBY_CODE_PATTERN = r"^[A-Za-z0-9_./:-]+$"
-# The most codes a `groupby.codes` list can name on one axis. The largest summable code system,
-# `crsPurpose`, has 289 codes across its levels, so a list naming every code fits with room
-# for that system to grow threefold, and a longer list names codes no system defines.
+# Room for the largest code system to grow several times; a longer list names codes no system has.
 MAX_GROUPBY_CODES_PER_AXIS = 1000
-# The longest `groupby.codes` entry. Code dcids run to about 30 characters
-# (`CRSCooperationModalityCodeA01`), so this bounds the work an entry costs well above any.
+# Bounds the work an entry costs.
 MAX_GROUPBY_CODE_LENGTH = 128
 _STAT_VAR_AXIS = "stat_var"
 
@@ -162,10 +155,7 @@ class FacetNationalCurrencyBinding(BaseModel):
 
 
 def _facet_binding_discriminator(value: object) -> str:
-    """Tags a value by its key: `ref`, `national_currency`, otherwise `request`.
-
-    Shape-based tagging preserves the relevant validation error for malformed bindings.
-    """
+    """Tagging by key preserves the relevant validation error for a malformed binding."""
     if isinstance(value, Mapping):
         for tag in ("ref", "national_currency"):
             if tag in value:
@@ -187,10 +177,6 @@ FacetBinding = Annotated[
 
 
 def _known_facet_axis(axis: str) -> str:
-    """`axis` when it is one of `FACET_AXES`, else a refusal listing them.
-
-    The nearest axis leads the alternatives and the message when the posted name is close to
-    it, as `units` is to `unit`."""
     if axis in FACET_AXES:
         return axis
     nearest = difflib.get_close_matches(axis, FACET_AXES, n=1)
@@ -205,7 +191,6 @@ def _known_facet_axis(axis: str) -> str:
 
 
 FacetAxis = Annotated[str, AfterValidator(_known_facet_axis)]
-"""A `scope.facets` key. An unknown one is refused at its own key, listing `FACET_AXES`."""
 
 
 class Scope(BaseModel):
@@ -223,9 +208,8 @@ class Scope(BaseModel):
     own currency (`FacetNationalCurrencyBinding`).
     """
 
-    # Validate roles and values against the SDMX client's filter rules before resolution. Empty
-    # dcids are rejected here because the client allows them through to HTTP and no dcid grammar
-    # accepts them. Identity-core `entities` allows only dcid arrays, so containment bindings fail.
+    # Checked against the SDMX client's filter rules before resolution. The client would send an
+    # empty dcid, so it is refused here, and containment bindings fail the dcid-array shape.
     model_config = ConfigDict(extra="forbid")
     window: WindowScope | None = Field(
         default=None, description="the years to serve. Replaces the spec's window whole"
@@ -402,8 +386,6 @@ class GroupbyOptions(BaseModel):
     def _codes_are_kept_and_sorted(
         cls, value: dict[str, list[str]] | None, info: ValidationInfo
     ) -> dict[str, list[str]] | None:
-        """Refuses a `codes` axis absent from `by`, or a `by` that keeps `stat_var`, where no
-        sum runs to filter before, and has each list sorted with each code once."""
         by = info.data.get("by")
         if value is None or by is None:
             return value
@@ -426,9 +408,9 @@ class PivotOptions(BaseModel):
 
 
 PARTY_TOTALS = "party_totals"
-"""The request name of the party-totals cut, where `false` leaves group totals out. A request may
-name it beside `WITHOUT_PARTY_TOTALS`, its inverse, which every stored and served rendering
-keeps (`render.artifact_rendering`), so both spellings key one rendering."""
+"""A request may use it beside its inverse `WITHOUT_PARTY_TOTALS`, which stored renderings keep, so
+both spellings key one rendering.
+"""
 
 WITHOUT_PARTY_TOTALS = "without_party_totals"
 
@@ -447,12 +429,9 @@ _BOOLEAN = TypeAdapter(bool)
 
 
 def fold_party_totals(data: Any) -> Any:
-    """`data` with a given `party_totals` folded into `without_party_totals`, its inverse, so a
-    model that takes the cut has one field whatever spelling the request used.
-
-    `party_totals` stays in `data` when it or a given `without_party_totals` is not a boolean,
-    or when the two disagree, so field validation refuses it at its pointer
-    (`refuse_unfolded_party_totals`)."""
+    """Fold `party_totals` into `without_party_totals`. It is left in place when not boolean or
+    contradictory, so field validation refuses it at its pointer.
+    """
     if not isinstance(data, Mapping) or PARTY_TOTALS not in data:
         return data
     try:
@@ -470,9 +449,6 @@ def fold_party_totals(data: Any) -> Any:
 
 
 def refuse_unfolded_party_totals(value: bool | None, info: ValidationInfo) -> None:
-    """Refuses a `party_totals` that `fold_party_totals` left in place: a null one, or one that
-    disagrees with `without_party_totals`. A `without_party_totals` that failed the
-    validation includes the refusal alone."""
     if value is None:
         raise ValueError("party_totals must be true or false")
     if WITHOUT_PARTY_TOTALS not in info.data:
@@ -485,20 +461,20 @@ def refuse_unfolded_party_totals(value: bool | None, info: ValidationInfo) -> No
 
 def _party_totals_schema(schema: dict[str, Any]) -> None:
     schema.clear()
-    # No `default`, since a client that fills defaults would send `party_totals: true` beside a
-    # caller's `without_party_totals: true`, which refuses as a contradiction.
+    # No `default`: a client that fills defaults would send a contradiction beside a caller's
+    # `without_party_totals: true`.
     schema.update({"type": "boolean", "description": PARTY_TOTALS_DESCRIPTION})
 
 
 def _without_party_totals_schema(schema: dict[str, Any]) -> None:
-    # No `default`, since a client that fills defaults would send `without_party_totals: false`
-    # beside a caller's `party_totals: false`, which refuses as a contradiction.
+    # No `default`, which would contradict a caller's `party_totals: false`.
     schema.pop("default", None)
 
 
 def without_party_totals_field() -> Any:
-    """The deprecated `without_party_totals` field, false unless given. Its schema declares no
-    default, for the reason `_party_totals_schema` gives."""
+    """The deprecated `without_party_totals` field. Its schema declares no default, which would
+    contradict a caller's `party_totals`.
+    """
     return Field(
         default=False,
         description=WITHOUT_PARTY_TOTALS_DESCRIPTION,
@@ -507,10 +483,9 @@ def without_party_totals_field() -> Any:
 
 
 def party_totals_field() -> Any:
-    """The input-only `party_totals` field. It is read on input, folded into
-    `without_party_totals` (`fold_party_totals`), stored as `None` and left out of every dump, so
-    a model's dump and every key hashed from it are those of the request that spelled the cut
-    `without_party_totals`. Its schema is a boolean with no default, and absent keeps totals."""
+    """Input only and left out of every dump, so dumps and hashed keys are those of
+    `without_party_totals`.
+    """
     return Field(default=None, exclude=True, json_schema_extra=_party_totals_schema)
 
 
@@ -564,7 +539,6 @@ class MintOptions(BaseModel):
     `party_totals`.
     """
 
-    # Disabled enrichment names refuse only when the frame lacks a real column with that name.
     model_config = ConfigDict(extra="forbid")
     format: Literal["csv", "xlsx", "parquet"] = "csv"
     bundle: bool = True
@@ -574,11 +548,10 @@ class MintOptions(BaseModel):
         default=None, json_schema_extra={"uniqueItems": True}
     )
     without_party_totals: bool = without_party_totals_field()
-    # Input only: folded into `without_party_totals` and left out of every dump.
     party_totals: bool | None = party_totals_field()
     _fold_party_totals = model_validator(mode="before")(fold_party_totals)
     _refuse_unfolded_party_totals = field_validator(PARTY_TOTALS)(refuse_unfolded_party_totals)
-    # Left out of every dump while unset, so only options that ask for it key on it.
+    # Left out of dumps while unset, so only options that ask for it key on it.
     enrichment: Literal["default"] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,

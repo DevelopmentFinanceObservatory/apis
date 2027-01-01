@@ -1,37 +1,8 @@
-"""Presentation refusal codes and retry modes. The surface defines assembler-specific codes
-and uses the platform registry for shared codes. Unknown component types map to
-`schema_invalid` because the catalogue type union is closed. presentation-mcp's
-`transient_unavailable` maps to HTTP `service_unavailable`.
+"""Presentation refusal codes and retry modes.
 
-Malformed requests use `request_invalid` with `retryable=False`. An unknown `schema_version`
-uses platform code `unsupported_schema_version` (422) with `retryable=False`, outside
-`CODE_RETRY_MODE`. Schema, binding, and constraint refusals include correction details.
-`schema_invalid` and `frame_unavailable` vary by cause. Each response's `retryable` value is
-authoritative. `request_invalid` has a retryable headline mode but always returns false.
-
-`dfo_apis.presentation.wire.refusals.SHARE_STATUSES` lists the status of each code a share answers, and
-`frame_unavailable_spec` there names the code of each `FrameUnavailable` reason.
-
-`schema_invalid`, `binding_invalid`, and `constraint_violation` use `correct_and_retry`, which
-`retryable_for` answers false. The request must change before it can succeed, and a client
-retries a retryable refusal unchanged. Conflicts and some frame refusals need a refresh.
-Transient release, service, and timeout failures retry after a delay. `not_found`,
-`write_refused`, `render_target_mismatch`, and `internal_error` use
-`do_not_retry`. `resource_exhausted` uses `correct_and_retry`, since every limit a drawing crosses
-grows with the request's select, window or intent, so a changed request fits.
-`CODE_RETRY_MODE` mirrors the release manifest.
-
-The share operations (`dfo_apis.presentation.shares.operations`) answer `SHARE_CODE_CATALOGUE` beside these:
-`write_token_required` and `write_token_invalid` at 403,
-`share_id_taken` and `version_required` at 409, `payload_too_large` at 413, and on a slot read
-naming a frame `frame_not_served` at 404, which also answers a read naming a card removed from the slot, and `frame_expired` at 410, none retryable. A card create or revise and a share create refuse
-the platform's `allowance_exhausted`, not retryable either, with `Retry-After` naming the reset, (`WRITE_SERVED_PLATFORM_CODES`). The component catalogue's release manifest lists none of
-these, so they stay out of `CODE_RETRY_MODE`. `PRESENTATION_SERVED_CODES` is every code the surface
-serves.
-
-Problem details expose fixed extension fields and no generic extra-data slot. Legal-value lists
-use `alternatives`, structured facet failures use `issues`, details such as `minimal_intent` and
-constraint fixes appear in `detail`, and the limit a `resource_exhausted` crossed in `limit_name`.
+Each response's `retryable` value is authoritative, since `schema_invalid` and `frame_unavailable`
+vary by cause. `CODE_RETRY_MODE` mirrors the release manifest, which lists neither
+`SHARE_CODE_CATALOGUE` nor `WRITE_SERVED_PLATFORM_CODES`, so those stay out of it.
 """
 
 from __future__ import annotations
@@ -97,7 +68,6 @@ PRESENTATION_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     ),
 }
 
-# The shares door's codes.
 SHARE_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "write_token_required": (
         "Write Token Required",
@@ -140,12 +110,12 @@ SHARE_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     ),
 }
 
-# This catalogue adds presentation codes to the shared platform catalogue.
 CODE_CATALOG: dict[str, tuple[str, str]] = merge_catalogues(
     PLATFORM_CODE_CATALOGUE, PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
 )
 
-# Headline retry mode per served code, mirrored in the baked release manifest.
+# `resource_exhausted` is the request's to correct: every limit a drawing crosses grows with its
+# select, window or intent.
 CODE_RETRY_MODE: dict[str, RetryMode] = {
     "schema_invalid": "correct_and_retry",
     "binding_invalid": "correct_and_retry",
@@ -163,7 +133,6 @@ CODE_RETRY_MODE: dict[str, RetryMode] = {
     "internal_error": "do_not_retry",
 }
 
-# Platform codes rendered by this surface, including validation's schema-version refusal.
 PRESENTATION_SERVED_PLATFORM_CODES: frozenset[str] = frozenset(
     {
         "not_found",
@@ -175,8 +144,7 @@ PRESENTATION_SERVED_PLATFORM_CODES: frozenset[str] = frozenset(
     }
 )
 
-# Platform codes the card and share routes render that the component catalogue's manifest
-# does not list: the daily limit's refusal.
+# The daily limit's refusal, which the component catalogue's manifest does not list.
 WRITE_SERVED_PLATFORM_CODES: frozenset[str] = frozenset({"allowance_exhausted"})
 
 PRESENTATION_SERVED_CODES: frozenset[str] = (
@@ -190,7 +158,6 @@ _expected_codes = set(PRESENTATION_CODE_CATALOGUE) | (
     PRESENTATION_SERVED_PLATFORM_CODES - {"unsupported_schema_version"}
 )
 if set(CODE_RETRY_MODE) != _expected_codes:
-    # Fail at import if a served code and its manifest retry mode drift apart.
     raise AssertionError(
         f"CODE_RETRY_MODE {sorted(CODE_RETRY_MODE)} does not match the expected code set "
         f"{sorted(_expected_codes)} (PRESENTATION_CODE_CATALOGUE plus the platform codes this "
@@ -207,22 +174,15 @@ if not frozenset(PLATFORM_CODE_CATALOGUE) >= _served_platform_codes:
     )
 
 
-# The modes under which a request repeated unchanged may succeed.
 UNCHANGED_RETRY_MODES: frozenset[RetryMode] = frozenset({"retry_after_delay", "refresh_then_retry"})
 
 
 def retryable_for(code: str) -> bool:
-    """Return whether the same request, sent again, may succeed: true for a
-    `retry_after_delay` or `refresh_then_retry` code. A `correct_and_retry` code answers false,
-    since the caller must change its request first, and a client retries a retryable refusal
-    unchanged. Classifiers handle `schema_invalid`, `frame_unavailable`, and `request_invalid`
-    per occurrence.
-    """
+    """Whether the same request, sent again unchanged, may succeed."""
     return CODE_RETRY_MODE[code] in UNCHANGED_RETRY_MODES
 
 
 def _catalogue_covers(catalogue: CodeCatalogue) -> None:
-    """Raise at import if a retry-mode code is absent from the merged catalogue."""
     missing = set(CODE_RETRY_MODE) - set(catalogue)
     if missing:
         raise AssertionError(

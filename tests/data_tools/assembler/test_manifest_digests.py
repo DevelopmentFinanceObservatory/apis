@@ -1,5 +1,3 @@
-"""Pin manifest digest coverage and rejection of modified catalogue files."""
-
 from __future__ import annotations
 
 import hashlib
@@ -44,8 +42,7 @@ def test_load_release_refuses_a_tampered_artifact(catalogue_dir, tmp_path):
 def test_load_release_refuses_a_referenced_schema_the_manifest_does_not_pin(
     catalogue_dir, tmp_path, digest
 ):
-    """The installed description schema's bytes must hash to the manifest's digest for its
-    `$id`; a manifest that names no digest for it refuses too."""
+    """A manifest that names no digest for it refuses too."""
     _copy_catalogue(catalogue_dir, tmp_path)
     manifest_path = tmp_path / "manifest.json"
     manifest = json.loads(manifest_path.read_text())

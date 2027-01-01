@@ -1,4 +1,4 @@
-"""The XDR resubmission returns a scored refusal, even though its status is 501."""
+"""The XDR resubmission returns a scored refusal, though its status is 501."""
 
 import asyncio
 

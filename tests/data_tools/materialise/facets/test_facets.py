@@ -1,7 +1,3 @@
-"""Per-axis facet-selection algorithm: `probe_facets`' probe-every-bound-dcid
-union, and `select_facet`'s per-axis outcomes.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -110,9 +106,8 @@ _FACET_TGO_DUPLICATE_ID = Facet(
 
 
 def test_probe_facets_unions_across_entities_merging_a_recurring_facet_id():
-    # facet1 is reported for both KEN and TGO, merged into one candidate
-    # (obs_count summed, dates widened), so ranking on obs_count reflects
-    # the whole probed entity set, not `bound_entities`' own order.
+    # facet1 is reported for KEN and TGO, merged into one candidate, so ranking reflects every
+    # probed entity, not the order of `bound_entities`.
     graph = FakeGraphReader(
         facets={
             (_STAT_VAR, "country/KEN"): [_FACET_KEN, _FACET_TGO_DUPLICATE_ID],
@@ -200,14 +195,12 @@ def test_probe_facets_with_no_bound_entity_merges_every_place_availability_names
         stat_var=_STAT_VAR, bound_entities=(), settle=True, graph=graph, availability=availability
     )
 
-    # Kenya's and Togo's rows merge by facet id, and Earth's total is a candidate of its own.
     assert [(c.facet_id, c.obs_count) for c in probe.candidates] == [
         ("facet1", _FACET_KEN.obs_count + _FACET_TGO_DUPLICATE_ID.obs_count),
         ("facet2", _FACET_TGO.obs_count),
         ("facetWorld", 900),
     ]
-    # Each facet id is admitted at the places that hold it. Uganda holds no data, so it is
-    # neither probed nor fetched.
+    # Uganda has no data, so it is neither probed nor fetched.
     assert probe.admission == PlaceAdmission(
         places_by_facet={
             "facet1": frozenset({"country/KEN", "country/TGO"}),
@@ -218,7 +211,6 @@ def test_probe_facets_with_no_bound_entity_merges_every_place_availability_names
     assert probe.scope == DefaultPlaceScope(
         places=("country/KEN", "country/TGO", "Earth"), every_place=True
     )
-    # One availability read names the places. The graph reads no containment and no presence.
     assert availability.reads == [(_STAT_VAR,)]
     assert graph.calls["child_places_batch"] == 0
     assert graph.presence_reads == []
@@ -240,8 +232,7 @@ def test_probe_facets_past_the_availability_cap_probes_the_countries_with_data()
         availability=_CappedAvailability(),
     )
 
-    # The countries fallback leaves Earth's total out of a scope that holds a country, and the
-    # probe says its places are not every place with data.
+    # The countries fallback leaves Earth out of a scope that has a country.
     assert probe.scope == DefaultPlaceScope(places=("country/KEN",), every_place=False)
     assert probe.candidates == (_FACET_KEN,)
     assert graph.presence_reads == [
@@ -250,8 +241,6 @@ def test_probe_facets_past_the_availability_cap_probes_the_countries_with_data()
 
 
 class _CappedAvailability:
-    """Availability whose every read is past `place_scope.MAX_EVERY_PLACE`."""
-
     def source_key(self) -> str:
         return "fake-availability"
 
@@ -292,7 +281,7 @@ def test_probe_facets_with_no_bound_entity_reads_no_facet_when_no_place_holds_da
 
 
 def test_a_group_past_the_probe_pair_cap_refuses_before_any_facet_read(monkeypatch):
-    # The pair cap stays the backstop for many StatVars at a full scope: 40 at 5,000 places.
+    # The pair cap is the backstop for many StatVars at a full scope: 40 at 5,000 places.
     monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 5)
     graph = FakeGraphReader(
         facets={
@@ -315,8 +304,7 @@ def test_a_group_past_the_probe_pair_cap_refuses_before_any_facet_read(monkeypat
 
 
 def test_the_pair_cap_counts_each_member_at_its_own_scope(monkeypatch):
-    """Three members over disjoint places: 1 + 1 + 2 = 4 pairs at their own scopes, where
-    every member at the union of four places would count 12."""
+    """1 + 1 + 2 = 4 pairs at the members' scopes, against 12 at the union of four places."""
     monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 4)
     graph = FakeGraphReader(
         facets={
@@ -348,8 +336,6 @@ _NOTHING_ADMITTED = MemberProbe(candidates=(), admission=PlaceAdmission(places_b
 
 
 def _admitted(facet: Facet, *admitted_at: str, places: tuple[str, ...]) -> MemberProbe:
-    """A member probe holding `facet` alone, admitted at `admitted_at`, and fetched at
-    `places`."""
     return MemberProbe(
         candidates=(facet,),
         admission=PlaceAdmission(places_by_facet={facet.facet_id: frozenset(admitted_at)}),
@@ -412,8 +398,7 @@ def test_members_probed_together_are_each_probed_and_admitted_at_their_own_place
         )
     )
 
-    # One batch per distinct place list, each member at its own places. The two members with
-    # the same places share one batch.
+    # One batch per distinct place list; members with the same places share one.
     assert sorted(graph.probed) == sorted(
         [
             ((_BARE,), ("country/KEN", "Earth")),
@@ -436,7 +421,6 @@ def test_members_probed_together_are_each_probed_and_admitted_at_their_own_place
         twin: _admitted(_FACET_TGO, "country/TGO", places=("country/TGO",)),
         other: _admitted(world, "Earth", places=("Earth",)),
     }
-    # Alone, each gets the same places, candidates and admission.
     for stat_var in stat_vars:
         assert probed[stat_var] == probe_facets(
             stat_var=stat_var,
@@ -448,9 +432,6 @@ def test_members_probed_together_are_each_probed_and_admitted_at_their_own_place
 
 
 def test_the_mint_orders_a_groups_scope_as_search_orders_a_union():
-    """A member at Earth alone and a member in Kenya and Togo: Search's union and the mint's
-    group scope state the same places in the same order, places by dcid, then Earth, and both
-    are every place only when each member's scope is."""
     presence = DefaultPresence(
         countries=(),
         scopes={
@@ -483,7 +464,7 @@ def test_fetch_role_bindings_names_the_default_places_only_for_a_request_binding
     }
     bound = {"observationAbout": ["country/UGA"]}
     assert fetch_role_bindings(bound, ("observationAbout",), places=places) is bound
-    # A role-bearing request keeps its empty bindings. Coverage supplies its filter.
+    # Coverage supplies a role-bearing request's filter.
     assert fetch_role_bindings({}, ("recipient",), places=places) == {}
 
 
@@ -522,7 +503,6 @@ def test_probe_facets_role_bearing_with_no_bound_role_covers_every_coverage_row(
         coverage=coverage,
     )
 
-    # A population binds its members, as a list naming them does.
     population = probe_facets(
         availability=NO_SCOPE_READ,
         stat_var="MalariaGrantDisbursements",
@@ -537,7 +517,6 @@ def test_probe_facets_role_bearing_with_no_bound_role_covers_every_coverage_row(
     assert [(c.facet_id, c.obs_count) for c in unbound.candidates] == [("facet1", 3)]
     assert [(c.facet_id, c.obs_count) for c in kenya.candidates] == [("facet1", 2)]
     assert [(c.facet_id, c.obs_count) for c in population.candidates] == [("facet1", 2)]
-    # Coverage rows serve unmasked, with a role bound or with none.
     assert unbound.admission == kenya.admission == CoverageAdmission()
     assert sum(graph.calls.values()) == 0
 
@@ -556,8 +535,6 @@ _WINDOWS_READ_DATED = [
 def test_probe_facets_forwards_deadline_and_reads_dates_under_a_range_only(
     window: RequestedWindow | None, dated: bool, bound: tuple[str, ...]
 ):
-    """The probe of a request binding a place, and of one binding none at its default place
-    scope, reads dates under a range alone."""
     graph = FakeGraphReader(facets={(_STAT_VAR, "country/KEN"): [_FACET_KEN]})
     deadlines: list[float | None] = []
     original = graph.variable_facets_batch
@@ -584,10 +561,7 @@ def test_probe_facets_forwards_deadline_and_reads_dates_under_a_range_only(
 
 
 def test_probe_facets_observation_about_declared_roles_takes_graph_path_byte_identical():
-    # The default `declared_roles` and an explicit `("observationAbout",)`
-    # both take the graph path, ignoring `role_bindings` entirely, even
-    # when a caller supplies them: the observationAbout case is unaffected
-    # by the role-aware branch this module gained.
+    # Both ignore `role_bindings`, even when supplied.
     graph = FakeGraphReader(facets={(_STAT_VAR, "country/KEN"): [_FACET_KEN]})
 
     via_default = probe_facets(
@@ -613,7 +587,6 @@ def test_probe_facets_observation_about_declared_roles_takes_graph_path_byte_ide
 
 
 def test_probe_facets_role_bearing_no_coverage_raises_usage_error():
-    # Coverage is the source of role-bearing candidates; omission is a caller error.
     with pytest.raises(MaterialisationUsageError, match="MalariaGrantDisbursements"):
         probe_facets(
             availability=NO_SCOPE_READ,
@@ -636,8 +609,6 @@ def _coverage_naming_another_stat_var():
 
 
 def test_probe_facets_two_role_uncovered_stat_var_returns_no_candidates():
-    # An uncovered two-role StatVar has no pair series, so it returns no candidates and the
-    # graph is not read.
     graph = FakeGraphReader(facets={("MalariaGrantDisbursements", "country/KEN"): [_FACET_KEN]})
 
     probe = probe_facets(
@@ -656,8 +627,7 @@ def test_probe_facets_two_role_uncovered_stat_var_returns_no_candidates():
 
 
 def test_probe_facets_one_role_uncovered_stat_var_returns_no_candidates():
-    # A one-role StatVar reads coverage as a two-role one does: the index holds its rows
-    # with no donor, so one it does not name has no candidates and the graph is not read.
+    # A one-role StatVar's rows have no donor.
     graph = FakeGraphReader(facets={("DebtService", "country/GHA"): [_FACET_KEN]})
 
     probe = probe_facets(
@@ -676,8 +646,6 @@ def test_probe_facets_one_role_uncovered_stat_var_returns_no_candidates():
 
 
 def test_probe_facets_coverage_candidates_carry_both_year_bounds():
-    # Each coverage facet's first and last year become its date bounds, so a facet
-    # that starts after the window's end no longer counts as overlapping it.
     coverage = build_coverage_index(
         [
             ("MalariaGrantDisbursements", "fRecorded", "", "country/KEN", [2020, 2021, 2022]),
@@ -741,8 +709,6 @@ def test_bound_matching_candidate_found():
 
 
 def test_bound_null_ref_selects_the_facet_that_declares_no_value():
-    """A null bound ref matches the candidate without a measurement method, and a bound
-    method ref never matches it."""
     recorded = replace(_FACET_KEN, facet_id="recorded", measurement_method=None)
     estimated = replace(_FACET_KEN, facet_id="estimated", measurement_method="Estimated")
     candidates = [estimated, recorded]
@@ -779,8 +745,7 @@ def test_bound_null_ref_selects_the_facet_that_declares_no_value():
 
 
 def test_a_bound_null_ref_with_no_match_names_no_declared_value():
-    """A null bound ref no candidate matches is refused in the client's terms: it asks for
-    the facets with no declared value, never for a value named `None`."""
+    """It asks for facets with no declared value, never for a value named `None`."""
     estimated = replace(_FACET_KEN, facet_id="estimated", measurement_method="Estimated")
 
     with pytest.raises(FacetNotAvailableError) as excinfo:
@@ -822,7 +787,7 @@ def test_bound_no_matching_candidate_raises_facet_not_available():
     assert excinfo.value.code == "facet_not_available"
     assert excinfo.value.alternatives is not None
     assert Alternative(ref="USD", label="US Dollar") in excinfo.value.alternatives
-    # EUR has no fake label registered, so it falls back to the bare ref.
+    # EUR has no fake label, so it falls back to the bare ref.
     assert Alternative(ref="EUR", label="EUR") in excinfo.value.alternatives
     assert excinfo.value.alternatives_truncated is False
 
@@ -896,14 +861,11 @@ def test_alternatives_excludes_a_facet_id_none_candidate_which_does_not_count_to
     assert "UNDISPATCHABLE" not in alt_refs
     assert alt_refs == [f"UNIT{i}" for i in range(MAX_ALTERNATIVES_PER_ISSUE)]
     assert graph.calls["node_label"] == MAX_ALTERNATIVES_PER_ISSUE
-    # Exactly `MAX_ALTERNATIVES_PER_ISSUE` values are present.
-    # The alternatives list is untruncated.
+    # Exactly `MAX_ALTERNATIVES_PER_ISSUE` values, so the list is untruncated.
     assert excinfo.value.alternatives_truncated is False
 
 
 def test_unbound_no_policy_no_candidates_raises_default_facet_undefined():
-    # No graph-declared policy and no dispatchable candidate at all. The
-    # deployment default policy has nothing to rank, so this refuses.
     graph = FakeGraphReader()
 
     with pytest.raises(MaterialisationError) as excinfo:
@@ -947,8 +909,6 @@ def test_unbound_no_policy_sole_candidate_binds_via_deployment_default():
 
 
 def test_unbound_no_policy_multiple_agreeing_candidates_binds_most_observations():
-    # Multiple candidates agree on provenance, so the reason is
-    # `most_observations`.
     agreeing = replace(_FACET_TGO, facet_id="facet3", provenance_id="OECD_DAC2A", obs_count=5)
     graph = FakeGraphReader()
 
@@ -970,8 +930,7 @@ def test_unbound_no_policy_multiple_agreeing_candidates_binds_most_observations(
 
 
 def test_unbound_no_policy_disagreement_binds_top_ranked_candidates_value():
-    # KEN (402 obs) outranks TGO (10 obs) on obs_count. The deployment
-    # default picks KEN's own provenance even though TGO disagrees.
+    # KEN outranks TGO on obs_count, so the default picks KEN's provenance though TGO disagrees.
     selection = select_facet(
         "provenance",
         FacetBinding(state="unbound"),
@@ -990,8 +949,7 @@ def test_unbound_no_policy_disagreement_binds_top_ranked_candidates_value():
     assert selection.basis == "deployment_fallback"
     assert selection.selection_reason == "most_observations_over_disagreement"
     assert selection.dispatch_facet_id == "facet1"
-    # The trace names both values in rank order, with the figures the ranking read; no window
-    # and no breadth leave `years` and `places` unread.
+    # No window and no breadth leave `years` and `places` unread.
     assert selection.choice_entry() == {
         "axis": "provenance",
         "candidates": [
@@ -1024,8 +982,7 @@ def test_unbound_no_policy_axis_absent_on_top_ranked_facet_binds_null_not_a_refu
 
 
 def test_unbound_no_policy_provenance_absent_on_top_ranked_facet_raises_default_undefined():
-    # Citation assembly requires a concrete provenance ref, so an absent
-    # provenance raises `DefaultFacetUndefinedError`.
+    # Citation assembly needs a provenance ref.
     top_ranked_absent = replace(_FACET_KEN, provenance_id=None)
 
     with pytest.raises(DefaultFacetUndefinedError):
@@ -1045,9 +1002,7 @@ def test_unbound_no_policy_provenance_absent_on_top_ranked_facet_raises_default_
 
 
 def test_unbound_no_policy_narrows_by_a_sibling_bound_axis():
-    # `provenance` is bound to TGO's own value, which only TGO's candidate
-    # carries, narrowing `unit`'s own default-policy pool down to just
-    # TGO's candidate, even though KEN's has far more observations.
+    # Binding `provenance` to TGO's value narrows `unit`'s pool to TGO's candidate.
     all_bindings = {"provenance": FacetBinding(state="bound", ref="IMF_WEO")}
 
     selection = select_facet(
@@ -1152,8 +1107,7 @@ def test_rank_candidates_orders_by_obs_count_then_recency_then_lexicographic_the
     assert ranked[4] is facet_id_tiebreak_loser
 
 
-# One StatVar and entity with recorded values (no method) and projections in their own
-# `Estimated` facet, the IDS layout. The recorded facet has more observations.
+# The IDS layout: recorded values with no method and projections in an `Estimated` facet.
 _RECORDED = Facet(
     facet_id="facetRecorded",
     provenance_id="WorldBankIDS",
@@ -1192,8 +1146,6 @@ def _range(start_year: int | None, end_year: int | None) -> RequestedWindow:
 def test_window_selects_the_recorded_or_estimated_facet_by_overlap(
     window, expected_method, expected_facet_id
 ):
-    """With no year range the recorded facet wins on count. A 2027 window reaches only the
-    `Estimated` facet. A 2020-2027 window overlaps both, and the recorded facet wins on count."""
     selection = select_facet(
         "measurementMethod",
         FacetBinding(state="unbound"),
@@ -1226,8 +1178,7 @@ _PROJECTED = replace(
 @pytest.mark.parametrize("years", [(2025, 2027), (2024, 2029), (2023, 2031)])
 @pytest.mark.parametrize("include", [frozenset(), frozenset({"projected"})])
 def test_a_projection_the_window_does_not_opt_in_to_is_not_elected(years, include):
-    """A window with more projected years than reported ones elects the reported facet unless it
-    opts in to projections, since its read would hold back every projected row."""
+    """Such a read would hold back every projected row."""
     window = replace(_range(*years), include=include)
     selection = select_facet(
         "measurementMethod",
@@ -1249,7 +1200,6 @@ def test_a_projection_the_window_does_not_opt_in_to_is_not_elected(years, includ
 
 
 def test_window_selection_reasons_describe_the_narrowed_pool():
-    """Without a window the two facets disagree on method. A 2027 window leaves one."""
     unwindowed = select_facet(
         "measurementMethod",
         FacetBinding(state="unbound"),
@@ -1282,7 +1232,6 @@ def test_window_selection_reasons_describe_the_narrowed_pool():
 
 
 def test_window_that_no_candidate_reaches_keeps_the_whole_pool():
-    """A 1950 window overlaps neither facet, so the lifetime ranking decides."""
     selection = select_facet(
         "measurementMethod",
         FacetBinding(state="unbound"),
@@ -1305,7 +1254,6 @@ def test_window_that_no_candidate_reaches_keeps_the_whole_pool():
 
 
 def test_window_bound_axis_ignores_the_window():
-    """A bound method serves the recorded-era request from the `Estimated` facet regardless."""
     selection = select_facet(
         "measurementMethod",
         FacetBinding(state="bound", ref="Estimated"),
@@ -1333,40 +1281,36 @@ def test_rank_candidates_puts_overlapping_candidates_first_then_the_usual_order(
 
 
 _OTHER_SOURCE = replace(_RECORDED, facet_id="fOther", provenance_id="OtherSource", obs_count=80)
-"""Another source's recorded facet, covering the same 9 years of a 2016 to 2030 window as
-`_RECORDED` with more observations, so it outranks `_RECORDED` alone."""
+"""Covers the same 9 years of a 2016 to 2030 window as `_RECORDED` with more observations, so it
+outranks `_RECORDED` alone.
+"""
 
 _RECORDED_LATER = replace(
     _RECORDED, facet_id="fRecordedLater", obs_count=2, earliest_date="2025", latest_date="2026"
 )
-"""`_RECORDED`'s provenance, method, unit and cadence in another facet, reaching 2026: an
-election of either serves both, so their series runs to 2026."""
+"""An election of either serves both, so their series runs to 2026."""
 
 _ESTIMATED_TO_2025 = replace(_ESTIMATED, obs_count=6, earliest_date="2020", latest_date="2025")
-"""Estimates reaching 2025, past `_RECORDED` alone but short of `_RECORDED_LATER`."""
+"""Past `_RECORDED` alone but short of `_RECORDED_LATER`."""
 
 _ESTIMATED_TO_2024 = replace(_ESTIMATED, obs_count=5, earliest_date="2020", latest_date="2024")
-"""Estimates reaching 2024, past neither `_RECORDED` nor `_RECORDED_LATER`."""
 
 
 @pytest.mark.parametrize(
     ("candidates", "window", "expected"),
     [
-        # The estimates cover more of the window than the series they continue, and follow
-        # it as one candidate.
         pytest.param(
             [_ESTIMATED, _RECORDED], _range(2022, 2030), (_RECORDED, _ESTIMATED), id="joined"
         ),
-        # Joined, the recorded series and its estimates span 2016 to 2030 and outrank another
-        # source's 2016 to 2024 series.
+        # Joined, they span 2016 to 2030 and outrank the other source's 2016 to 2024.
         pytest.param(
             [_OTHER_SOURCE, _ESTIMATED, _RECORDED],
             _range(2016, 2030),
             (_RECORDED, _ESTIMATED, _OTHER_SOURCE),
             id="joined-span-outranks-another-source",
         ),
-        # Estimates a dispatch of the recorded series would not serve rank alone: monthly
-        # ones sit at another cadence, and ones that start after 2030 hold no point in it.
+        # Monthly estimates sit at another cadence, and ones starting after 2030 have no point in
+        # it.
         pytest.param(
             [_OTHER_SOURCE, replace(_ESTIMATED, observation_period="P1M"), _RECORDED],
             _range(2016, 2030),
@@ -1379,7 +1323,6 @@ _ESTIMATED_TO_2024 = replace(_ESTIMATED, obs_count=5, earliest_date="2020", late
             (_OTHER_SOURCE, _RECORDED, replace(_ESTIMATED, earliest_date="2031")),
             id="estimates-past-the-window-rank-alone",
         ),
-        # Nothing continues under these windows, so the usual order stands.
         pytest.param(
             [_ESTIMATED, _RECORDED], None, (_RECORDED, _ESTIMATED), id="control-no-window"
         ),
@@ -1395,17 +1338,15 @@ _ESTIMATED_TO_2024 = replace(_ESTIMATED, obs_count=5, earliest_date="2020", late
             (_OTHER_SOURCE, _RECORDED),
             id="control-no-estimates",
         ),
-        # Each series continues past its own end, as a dispatch serving the selection does:
-        # estimates ending 2025 continue `_RECORDED`, which ends in 2024, though
-        # `_RECORDED_LATER` reaches 2026, and joined they lead.
+        # Estimates ending 2025 continue `_RECORDED`, which ends in 2024, though `_RECORDED_LATER`
+        # reaches 2026.
         pytest.param(
             [_OTHER_SOURCE, _RECORDED, _RECORDED_LATER, _ESTIMATED_TO_2025],
             _range(2016, 2030),
             (_RECORDED, _ESTIMATED_TO_2025, _OTHER_SOURCE, _RECORDED_LATER),
             id="estimates-past-one-series-of-the-selection-join",
         ),
-        # Estimates ending 2024 reach past no series of the selection, so rank alone and the
-        # other source leads.
+        # Estimates ending 2024 reach past no series, so they rank alone and the other source leads.
         pytest.param(
             [_OTHER_SOURCE, _RECORDED, _RECORDED_LATER, _ESTIMATED_TO_2024],
             _range(2016, 2030),
@@ -1424,16 +1365,14 @@ _ESTIMATED_TO_2024 = replace(_ESTIMATED, obs_count=5, earliest_date="2020", late
             (replace(_ESTIMATED, unit="Euro", obs_count=80), _RECORDED),
             id="control-estimates-in-another-unit-rank-alone",
         ),
-        # On a full tie, a method classed estimated ranks after no method, which sorts last
-        # among unclassed methods.
+        # On a full tie, an estimated method ranks after no method.
         pytest.param(
             [replace(_RECORDED, facet_id="fE", measurement_method="Estimated"), _RECORDED],
             None,
             (_RECORDED, replace(_RECORDED, facet_id="fE", measurement_method="Estimated")),
             id="tie-estimated-method-after-no-method",
         ),
-        # The same tie across two sources: the estimates rank after the other source's
-        # reported series, though their source's name sorts first.
+        # Across sources too, though the estimates' source name sorts first.
         pytest.param(
             [
                 replace(
@@ -1485,15 +1424,12 @@ def test_a_series_and_the_estimates_continuing_it_rank_as_one_candidate(
     ],
 )
 def test_a_dispatch_serves_the_series_and_estimates_the_ranking_credited(candidates, served):
-    """The ranking credits a series with the estimates its dispatch serves, so the
-    election is never won on estimates the version then leaves out."""
+    """The election is never won on estimates the version then leaves out."""
     assert served_alone(candidates, stat_var=_STAT_VAR, window=_range(2016, 2030)) == served
 
 
 def test_estimates_continuing_two_selections_leave_the_election_to_their_own_series():
-    """Two methods of one source, one reported to 2023 and one to 2022, and estimates from
-    2024 that continue either. Each selection is credited with the estimates its own
-    dispatch would serve, so the series reaching 2023 wins in every candidate order."""
+    """Each selection is credited with the estimates its dispatch would serve."""
     longer = replace(
         _RECORDED, facet_id="fLonger", obs_count=4, earliest_date="2020", latest_date="2023"
     )
@@ -1517,7 +1453,6 @@ def test_estimates_continuing_two_selections_leave_the_election_to_their_own_ser
 
 
 def test_unknown_earliest_date_overlaps_when_latest_date_reaches_the_window_start():
-    """A candidate without `earliest_date` is bounded by its `latest_date` alone."""
     reaches = replace(_ESTIMATED, facet_id="fReaches", earliest_date=None, latest_date="2030")
     stops_short = replace(_RECORDED, facet_id="fShort", earliest_date=None, latest_date="2024")
 
@@ -1529,9 +1464,7 @@ def test_unknown_earliest_date_overlaps_when_latest_date_reaches_the_window_star
 
 
 def test_a_dated_candidate_overlaps_a_window_only_where_it_holds_a_point():
-    """A facet recorded to 2015 and projected from 2027 spans 2016 to 2026 but holds no point
-    there: with all its dates it misses that window, and another facet with points in it
-    leads the ranking. Without complete dates the span decides, as before."""
+    """Recorded to 2015 and projected from 2027, the facet spans 2016 to 2026 with no point there."""
     years = [*range(2010, 2016), *range(2027, 2031)]
     gapped = replace(
         _RECORDED,
@@ -1561,8 +1494,6 @@ def test_a_dated_candidate_overlaps_a_window_only_where_it_holds_a_point():
 
 
 def test_a_coverage_candidate_carries_its_years_with_data_as_dates():
-    """Coverage rows' year masks give materialise's coverage candidates their points, so a
-    role-bearing election narrows by them too."""
     index = build_coverage_index(
         [("V", "f1", "country/D", "country/R", [*range(2010, 2016), *range(2027, 2031)])],
         role_names={"V": RoleNames(donor="creditor", recipient="debtor")},
@@ -1623,7 +1554,6 @@ def test_unbound_policy_resolved_ref_present_among_candidates():
 
 
 def test_unbound_policy_resolved_ref_absent_falls_back_to_the_ranking():
-    """A declared ref no candidate carries serves the ranking's top value."""
     policy = FacetDefaultPolicy(
         resolved_ref="GBP",
         policy_node="policy/unit-default",
@@ -1664,9 +1594,7 @@ def _selection(axis: str, ref: str) -> FacetSelection:
 
 
 def test_joint_dispatch_facet_ids_finds_the_sole_joint_match_not_the_witnesses():
-    # A/B/C each match exactly one axis and become that axis's witness. D
-    # matches all three axes at once, so it alone lands in the joint
-    # dispatch set.
+    # A, B and C each match one axis; D matches all three, so it alone is the joint dispatch set.
     candidate_a = Facet(
         facet_id="fA",
         provenance_id="P",
@@ -1752,8 +1680,6 @@ def test_joint_dispatch_facet_ids_excludes_a_match_with_no_facet_id():
     assert _dispatched([candidate], selections) == ()
 
 
-# --- `FacetBinding` state="request" construction (`__post_init__`) -------
-
 _UNIT_REQUEST_USD_CURRENT = UnitRequest(currency="USD", prices="current")
 
 
@@ -1768,8 +1694,7 @@ def test_facet_binding_request_state_requires_a_request():
 
 
 def test_select_facet_rejects_a_request_binding_for_an_axis_other_than_unit():
-    # Request bindings belong on the unit axis; `select_facet` validates this
-    # rule independently of `MaterialisationRequest` construction.
+    # `select_facet` validates the unit-axis rule independently of `MaterialisationRequest`.
     binding = FacetBinding(state="request", request=_UNIT_REQUEST_USD_CURRENT)
 
     with pytest.raises(MaterialisationUsageError):
@@ -1793,8 +1718,6 @@ def test_facet_binding_bound_or_unbound_state_rejects_a_request():
         FacetBinding(state="unbound", request=_UNIT_REQUEST_USD_CURRENT)
 
 
-# --- `select_facet`'s own `state="request"` branch ------------------------
-
 _FACET_NATIVE_USD = Facet(
     facet_id="facetNativeUSD",
     provenance_id="OECD_DAC2A",
@@ -1816,9 +1739,7 @@ _FACET_NATIVE_EUR = Facet(
 
 
 def test_request_prefers_native_currency_candidate_over_a_higher_ranked_alternative():
-    # facetNativeEUR outranks facetNativeUSD on obs_count alone (1000 vs 1),
-    # but the request's own currency preference for {USD, current} wins
-    # over the ordinary ranking.
+    # The currency preference wins over obs_count (1 against 1000).
     binding = FacetBinding(state="request", request=_UNIT_REQUEST_USD_CURRENT)
 
     selection = select_facet(
@@ -1840,8 +1761,7 @@ def test_request_prefers_native_currency_candidate_over_a_higher_ranked_alternat
 
 
 def test_request_selects_a_currency_unit_of_measure_facet_in_the_requested_currency():
-    """Base Data Commons `USDollar` is denominated in USD, so it is the native match for a
-    current-price USD request over a higher-ranked `CurrencyEUR` facet."""
+    """`USDollar` is denominated in USD, so it is a native match over a higher-ranked `CurrencyEUR`."""
     facet_us_dollar = replace(_FACET_NATIVE_USD, facet_id="facetUSDollar", unit="USDollar")
     binding = FacetBinding(state="request", request=_UNIT_REQUEST_USD_CURRENT)
 
@@ -1863,7 +1783,6 @@ def test_request_selects_a_currency_unit_of_measure_facet_in_the_requested_curre
 
 
 def test_request_prefers_the_currency_unit_over_its_currency_unit_of_measure_twin():
-    """A `CurrencyUSD` facet keeps precedence over a better-observed `USDollar` facet."""
     facet_us_dollar = replace(
         _FACET_NATIVE_USD, facet_id="facetUSDollar", unit="USDollar", obs_count=5000
     )
@@ -1886,8 +1805,6 @@ def test_request_prefers_the_currency_unit_over_its_currency_unit_of_measure_twi
 
 
 def test_request_falls_to_ordinary_default_when_no_native_currency_candidate():
-    # With no USD candidate, ordinary ranking selects the sole viable unit,
-    # `CurrencyEUR`.
     binding = FacetBinding(state="request", request=_UNIT_REQUEST_USD_CURRENT)
 
     selection = select_facet(
@@ -1929,7 +1846,7 @@ def test_request_role_key_currency_skips_the_preference_and_uses_ordinary_defaul
 
 
 def test_request_constant_prices_skips_the_preference_and_uses_ordinary_default():
-    # Constant prices use ordinary facet ranking, even for an ISO currency.
+    # Constant prices use ordinary ranking, even for an ISO currency.
     request = UnitRequest(currency="USD", prices="constant", base_year=2015)
     binding = FacetBinding(state="request", request=request)
 
@@ -1950,8 +1867,7 @@ def test_request_constant_prices_skips_the_preference_and_uses_ordinary_default(
 
 
 def test_request_empty_narrowed_pool_raises_facet_not_available_at_unit_not_default_undefined():
-    # Bound to a different provenance than the only candidate carries, so
-    # the request's own narrowed pool is empty.
+    # Bound to another provenance than the only candidate's, so the narrowed pool is empty.
     all_bindings = {"provenance": FacetBinding(state="bound", ref="OTHER_PROV")}
     binding = FacetBinding(state="request", request=_UNIT_REQUEST_USD_CURRENT)
 
@@ -1997,8 +1913,7 @@ def test_request_resolved_to_a_null_native_unit_raises_non_currency_unit_error()
 
 
 def test_request_resolved_to_a_non_currency_ref_raises_non_currency_unit_error():
-    # The sole default candidate is in `Percent`, no currency unit, so
-    # `NonCurrencyUnitError` is raised.
+    # `Percent` is no currency unit.
     request = UnitRequest(currency="EUR", prices="current")
     binding = FacetBinding(state="request", request=request)
 
@@ -2027,8 +1942,7 @@ def test_request_declared_policy_over_the_narrowed_pool_wins_over_ranking():
     )
     graph = FakeGraphReader(policies={(_STAT_VAR, "unit"): policy})
     facet_gbp = replace(_FACET_NATIVE_USD, facet_id="facetGBP", unit="CurrencyGBP", obs_count=1)
-    # No `CurrencyUSD` candidate, so the preference check falls through and
-    # the declared policy (over the narrowed pool) wins ahead of ranking.
+    # No `CurrencyUSD` candidate, so the declared policy wins ahead of ranking.
     binding = FacetBinding(state="request", request=_UNIT_REQUEST_USD_CURRENT)
 
     selection = select_facet(
@@ -2049,8 +1963,7 @@ def test_request_declared_policy_over_the_narrowed_pool_wins_over_ranking():
 
 
 def test_request_binding_narrows_sibling_axes_to_the_currency_preferred_pool():
-    # facet_p2 leads by obs_count (1000 vs 1). An unbound unit selects it;
-    # a USD/current request narrows all axes to facet_p1, keeping them coherent.
+    # facet_p2 leads on obs_count; a USD request narrows every axis to facet_p1.
     facet_p1 = Facet(
         facet_id="f1",
         provenance_id="P1",
@@ -2099,13 +2012,8 @@ def test_request_binding_narrows_sibling_axes_to_the_currency_preferred_pool():
                 unbound, graph=FakeGraphReader(), stat_var=_STAT_VAR
             ),
         )
-        # An unbound unit ranks the full, disagreeing pool: facet_p2 (the
-        # higher-obs_count facet) wins.
         assert with_unbound_unit.ref == expected_ref_unnarrowed[axis]
         assert with_unbound_unit.selection_reason == "most_observations_over_disagreement"
-        # A currency-native unit request narrows the pool to the sole
-        # USD-carrying facet first, so this axis follows that narrower pool
-        # to facet_p1 instead.
         assert with_request.ref == expected_ref[axis]
         assert with_request.dispatch_facet_id == "f1"
         assert with_request.selection_reason == "sole_candidate"
@@ -2230,7 +2138,7 @@ def test_as_grammar_facet_constant_request_carries_base_year():
 
 
 def _merge_pair(existing: Facet, other: Facet) -> Facet:
-    """`existing` with `other`'s points added, the rule `merge_facets` applies across many."""
+    """The rule `merge_facets` applies across many."""
 
     def accounted(facet: Facet) -> bool:
         return facet.dates_complete and (bool(facet.dates) or facet.obs_count == 0)
@@ -2283,8 +2191,6 @@ _MERGE_KINDS = (
 
 @pytest.mark.parametrize("length", [1, 2, 3, 4])
 def test_merging_many_facets_equals_merging_them_one_pair_at_a_time(length: int):
-    """Every ordering of dated, partly dated, undated and empty facets merges to the facet a
-    pair-by-pair merge builds: the same counts, bounds, points, completeness and metadata."""
     for facets in product(_MERGE_KINDS, repeat=length):
         assert merge_facets(facets) == reduce(_merge_pair, facets), facets
 
@@ -2336,8 +2242,7 @@ def test_merged_annual_evidence_reads_the_non_coverage_facets_alone(others, evid
 
 
 def _ilo_facet(facet_id: str, period: str | None, obs_count: int) -> Facet:
-    """An ILO unemployment facet for one place: the UN graph publishes the same rate as an
-    annual (`P1Y`) and a quarterly (`P3M`) facet, alike on every facet axis."""
+    """The UN graph publishes the same rate as `P1Y` and `P3M` facets, alike on every axis."""
     return Facet(
         facet_id=facet_id,
         provenance_id="undata/p/ILO",
@@ -2352,7 +2257,6 @@ def _ilo_facet(facet_id: str, period: str | None, obs_count: int) -> Facet:
 def _selected(
     basis: Literal["bound", "deployment_fallback"] = "deployment_fallback",
 ) -> dict[str, FacetSelection]:
-    """The selections every ILO facet carries, on `basis`."""
     return {
         axis: FacetSelection(
             axis=axis,
@@ -2378,8 +2282,6 @@ def _dispatched(
     window: RequestedWindow | None = None,
     breadth: dict[str, int] | None = None,
 ) -> tuple[str, ...]:
-    """The facet ids a dispatch fetches: the joint matches at the cadence the election's
-    ranking decides (`facet_election`)."""
     matching = joint_matches(candidates, selections)
     election = facet_election(
         selections,
@@ -2394,7 +2296,6 @@ def _dispatched(
 
 
 def _dispatched_at(candidates: list[Facet], cadence: Cadence | None) -> tuple[str, ...]:
-    """The facet ids a dispatch at `cadence` fetches from `candidates`."""
     return joint_dispatch_facet_ids(
         candidates,
         FacetElection(_selected(), cadence, cadences_by_member([candidates])),
@@ -2403,8 +2304,7 @@ def _dispatched_at(candidates: list[Facet], cadence: Cadence | None) -> tuple[st
 
 
 def test_joint_dispatch_facet_ids_keeps_one_observation_period():
-    # #347: Kenya's ILO unemployment rate. Both facets carry the selected provenance,
-    # method and unit, so dispatch fetched both, and the frame held 2019 beside 2019-01.
+    # #347: both facets share provenance, method and unit, so the frame held 2019 beside 2019-01.
     quarterly = _ilo_facet("fQ", "P3M", 12)
     annual = _ilo_facet("fA", "P1Y", 3)
 
@@ -2413,8 +2313,7 @@ def test_joint_dispatch_facet_ids_keeps_one_observation_period():
 
 
 def test_joint_dispatch_facet_ids_serves_an_unstated_annual_facet_beside_the_p1y_one():
-    # One series split across a P1Y facet and one stating no period with bare-year dates
-    # (Kenya's census `Count_Person`) is annual on both, so it serves whole.
+    # A series split across a P1Y facet and an unstated one with bare-year dates is annual on both.
     annual = _ilo_facet("fA", "P1Y", 3)
     unstated = replace(_ilo_facet("fN", None, 3), earliest_date="2020", latest_date="2022")
 
@@ -2422,8 +2321,7 @@ def test_joint_dispatch_facet_ids_serves_an_unstated_annual_facet_beside_the_p1y
 
 
 def test_joint_dispatch_facet_ids_reads_coverage_years_as_no_cadence_evidence():
-    # A coverage candidate stating no period carries coverage's bare years
-    # whatever its cadence, so it does not ride along with the elected annual facet.
+    # A coverage candidate stating no period has bare years whatever its cadence.
     annual = _ilo_facet("fA", "P1Y", 2)
     from_coverage = replace(
         _ilo_facet("fN", None, 6), earliest_date="2019", latest_date="2020", dates_coarsened=True
@@ -2434,9 +2332,8 @@ def test_joint_dispatch_facet_ids_reads_coverage_years_as_no_cadence_evidence():
 
 @pytest.mark.parametrize("latest", [None, "2022-10"])
 def test_joint_dispatch_facet_ids_takes_no_incomplete_date_list_as_annual(latest):
-    # A short dated graph read keeps the dates it returned and marks them
-    # incomplete (`build_facet`), so a lone "2019" from a quarterly facet with no stated
-    # period, or one whose known last date is "2022-10", is no evidence that it is annual.
+    # A short dated graph read marks its dates incomplete, so a lone "2019" is no evidence of an
+    # annual facet.
     raw = {
         "facetId": "fN",
         "obsCount": 12,
@@ -2453,7 +2350,7 @@ def test_joint_dispatch_facet_ids_takes_no_incomplete_date_list_as_annual(latest
 
 
 def test_joint_dispatch_facet_ids_serves_a_complete_unbounded_annual_date_list_beside_p1y():
-    # The read-plan case: no stated period and no bounds, but every date listed, all years.
+    # No stated period and no bounds, but every date listed, all years.
     annual = _ilo_facet("fA", "P1Y", 3)
     unstated = replace(
         _ilo_facet("fN", None, 3),
@@ -2469,10 +2366,8 @@ def test_joint_dispatch_facet_ids_serves_a_complete_unbounded_annual_date_list_b
 @pytest.mark.parametrize(
     ("other", "elected"),
     [
-        # Stated quarterly beside an unstated facet dated by month: the larger leads.
         pytest.param(_ilo_facet("fQ", "P3M", 12), "fQ", id="stated"),
-        # Two unstated facets dated by month, a monthly and a quarterly one, are two
-        # cadences, so only the larger dispatches.
+        # Two unstated facets dated by month are two cadences.
         pytest.param(
             replace(_ilo_facet("fQ", None, 12), latest_date="2022-10"), "fQ", id="unstated"
         ),
@@ -2481,8 +2376,7 @@ def test_joint_dispatch_facet_ids_serves_a_complete_unbounded_annual_date_list_b
 def test_joint_dispatch_facet_ids_reads_an_unstated_facet_without_annual_dates_apart(
     other, elected
 ):
-    # A facet stating no period whose dates are not bare years is a cadence of its own,
-    # keyed by its facet id: it does not ride along with another facet, nor bring one along.
+    # An unstated facet whose dates are not bare years is a separate cadence.
     unstated = replace(_ilo_facet("fN", None, 4), earliest_date="2019-01", latest_date="2019-04")
 
     assert _dispatched([other, unstated], _selected()) == (elected,)
@@ -2494,8 +2388,7 @@ def test_joint_dispatch_facet_ids_reads_an_unstated_facet_without_annual_dates_a
 def test_joint_dispatch_facet_ids_lets_the_ranking_not_the_candidate_order_pick_the_period(
     order, basis
 ):
-    # A bound axis's witness is only the first candidate carrying the bound value, so the
-    # ranking among the joint matches picks the period, whatever the candidate order.
+    # A bound axis's witness is only the first candidate, so ranking picks the period.
     by_id = {"fQ": _ilo_facet("fQ", "P3M", 12), "fA": _ilo_facet("fA", "P1Y", 50)}
 
     assert _dispatched([by_id[i] for i in order], _selected(basis)) == ("fA",)
@@ -2504,12 +2397,11 @@ def test_joint_dispatch_facet_ids_lets_the_ranking_not_the_candidate_order_pick_
 @pytest.mark.parametrize(
     ("window", "breadth", "expected"),
     [
-        # The window's years lead: an annual series ending in 2009 loses to the quarters.
+        # The window's years lead.
         pytest.param(
             RequestedWindow(kind="range", start_year=2019, end_year=2026), None, "fQ", id="window"
         ),
-        # Breadth leads: an annual facet covering three bound places (fewer points) beats a
-        # quarterly one covering one, as the election ranks them.
+        # Breadth leads: three bound places beat one, despite fewer points.
         pytest.param(RequestedWindow(kind="all"), {"fA": 3, "fQ": 1}, "fA", id="breadth"),
     ],
 )
@@ -2525,7 +2417,6 @@ def test_joint_dispatch_facet_ids_ranks_as_the_election_when_every_axis_is_bound
 
 
 def test_joint_dispatch_facet_ids_serves_one_period_when_no_witness_matches():
-    # A group member whose candidates lack the group's witness.
     monthly = _ilo_facet("fM", "P1M", 40)
     quarterly = _ilo_facet("fQ", "P3M", 12)
 
@@ -2546,8 +2437,7 @@ def test_joint_dispatch_facet_ids_dispatches_nothing_without_a_decided_cadence()
 def test_a_read_merging_blocks_of_one_facet_keeps_annual_evidence_only_from_every_block(
     second, annual
 ):
-    # Two `orderedFacets` blocks of one facet id merge to the bare-year bounds `2018` to
-    # `2023` either way; the merged facet reads as annual only when each block's own dates do.
+    # The merged facet reads as annual only when each block's dates do.
     blocks = [
         {"facetId": "fN", "obsCount": 6, "earliestDate": "2018", "latestDate": "2023"},
         {"facetId": "fN", "obsCount": 3, "earliestDate": second[0], "latestDate": second[1]},
@@ -2567,8 +2457,7 @@ def test_a_read_merging_blocks_of_one_facet_keeps_annual_evidence_only_from_ever
     ],
 )
 def test_a_complete_date_list_reads_as_annual_only_when_every_date_is_a_year(dates, annual):
-    # The bounds are the bare years `2015` and `2020` either way; a complete dated read is
-    # judged on every date it lists.
+    # A complete dated read is judged on every date it lists, not its bounds.
     raw = {
         "facetId": "fN",
         "obsCount": len(dates),
@@ -2585,8 +2474,8 @@ def test_a_complete_date_list_reads_as_annual_only_when_every_date_is_a_year(dat
 
 @pytest.mark.parametrize("facets_per_member", [1, 10])
 def test_wide_group_election_bounds_cadence_lookups_by_actual_matches(facets_per_member):
-    # Distinct ids with matching axes occur in index-sourced groups. The election runs
-    # before fetch chunking, so it must not search every member map for every facet id.
+    # The election runs before fetch chunking, so it must not search every member map for every
+    # facet id.
     lookups = 0
 
     class CountingCadences(dict):
@@ -2637,7 +2526,4 @@ def test_wide_group_election_bounds_cadence_lookups_by_actual_matches(facets_per
     ],
 )
 def test_the_unit_registry_names_a_unit_currency(ref, nominal, currency):
-    """Every currency read goes through the unit registry: `unit_currency_code` names a
-    money unit's currency at any prices, and `nominal_currency` only at current or unstated
-    prices, the currency a conversion starts from."""
     assert (nominal_currency(ref), unit_currency_code(ref)) == (nominal, currency)

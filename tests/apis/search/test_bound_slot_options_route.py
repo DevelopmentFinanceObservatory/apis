@@ -1,6 +1,6 @@
-"""The v2 describe (`dfo_apis.v2.answer.describe.describe_resolution`), which routes 4 and 7
-run, counts a bound slot's other values through the engine's own dispatch: the counting flag
-it binds reaches the region code on whatever thread the engine reads it on."""
+"""The counting flag of the v2 describe reaches the region code on whatever thread the engine reads
+it on.
+"""
 
 from __future__ import annotations
 
@@ -45,8 +45,6 @@ pytestmark = pytest.mark.usefixtures(
 def _graph_walked_dataset(
     monkeypatch: pytest.MonkeyPatch, *slots: Slot
 ) -> tuple[StoredDefinition, SearchDeps, _Reader]:
-    """A dataset of Kenya whose family the code index does not list, its `gender` bound to
-    `Female` beside `slots`, with the search dependencies that serve it and the reader its walks go through."""
     arcs = {
         name: {
             "typeOf": _nodes("StatisticalVariable"),
@@ -146,9 +144,9 @@ def test_a_v2_describe_counts_the_other_values_of_a_bound_slot(monkeypatch: pyte
 def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them(
     monkeypatch: pytest.MonkeyPatch, role: str, asked: bool
 ):
-    """The dataset leaves `age` open, which its members do not declare, so a menu of it lists
-    what a sample of the family has. The reader records each read of the family's values as it
-    is asked for."""
+    """The dataset leaves `age` open, which its members do not declare, so its menu needs a family
+    sample.
+    """
     stored, deps, reader = _graph_walked_dataset(monkeypatch, unbound_slot("how", "age", "age"))
     probed: list[str] = []
     probe = option_coverage._maybe_enrich_slot_options
@@ -174,7 +172,6 @@ def test_a_role_asks_the_graph_for_a_slots_other_values_only_where_it_lists_them
             )
         )
 
-    # The sample of `age`, and the other values of `gender`.
     assert len(reader.samples) == (2 if asked else 0)
     assert bool(probed) is asked
     if asked:

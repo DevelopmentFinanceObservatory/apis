@@ -1,35 +1,9 @@
-"""The dfo-apis app for the local stack: `dfo_apis.app.create_app` without Search, without
-Cloud Tasks, and with download links for the GCS emulator.
+"""The dfo-apis app for the local stack: Datasets, Presentation and `/v2` without Search or Cloud
+Tasks, which need live services.
 
-`dfo_apis.app.create_app` always mounts Search, whose startup checks the Gemini key against
-Gemini and reads the live graph, so this factory mounts Datasets and Presentation alone, the
-latter from `dfo_apis.app.build_presentation_surface` over the Datasets surface's link (its
-dependency cell and running analyses), so live share slots check for newer data in process. Serve it with
-`uvicorn --factory local_app:create_app --app-dir scripts/local-stack`.
+It accepts unsigned test-account tokens, so it must never listen beyond this machine.
 
-The Datasets surface reads its graph, SDMX endpoint and coverage index from the doubles
-`upstream.py` builds over `fixtures/readings.json`, and admits every provenance through a fake
-origin catalogue.
-
-It grants each first-party grant to the test account named after it and takes the unsigned
-tokens `tests/service_accounts.py` writes, so it must never listen beyond this machine.
-
-It mounts `/v2` over the Datasets surface's dependency cell
-as `dfo_apis.app.create_app` does, and takes an `InProcessTaskClient`
-(`in_process_tasks.py`), which runs each enqueued file and pass job in this process through the
-worker's job runners.
-
-With `STORAGE_EMULATOR_HOST` set, as `local.env` sets it, the storage client talks to
-fake-gcs-server and `dfo_apis.stores.artifacts.signing.sign_get_url` returns the object's unsigned media
-link. `local.env` sets `STORAGE_EMULATOR_LINK_BASE` to this server's origin, so the files
-routes answer 302 on the API's own origin, as clients require, and `download` serves the
-emulator's media path there: it streams the object from the emulator under the content type
-and disposition the link names, as a signed URL's overrides set them.
-
-Two local-only routes stand in for upstreams the Presentation surface reads over HTTP:
-`download`, and `graph_node`, the `/v2/node` read of the graph client it builds from
-`DATASETS_GRAPH_BASE_URL`, answered from the fixture (`upstream.node_reply`), so a card names
-places and sources and its citation read does not wait on a refused connection.
+Serve with `uvicorn --factory local_app:create_app --app-dir scripts/local-stack`.
 """
 
 from __future__ import annotations
@@ -58,8 +32,7 @@ from tests.service_accounts import serve_local_accounts
 
 
 def build_local_v2(datasets: DatasetsLink) -> FastAPI:
-    """The `/v2` app over `datasets`, without the search group: it needs the Search surface,
-    which this app does not mount."""
+    """Without the search group, which needs the Search surface."""
     groups = [RouteGroup(group) for group in v2_route_groups()]
     return build_v2_app(
         [group for group in groups if group is not RouteGroup.SEARCH],
@@ -69,7 +42,6 @@ def build_local_v2(datasets: DatasetsLink) -> FastAPI:
 
 
 def create_app() -> FastAPI:
-    """Mount Datasets and Presentation over the stores local.env names."""
     if not os.environ.get(STORAGE_EMULATOR_ENV):
         raise RuntimeError(
             f"{STORAGE_EMULATOR_ENV} is unset; the local stack serves the GCS emulator"
@@ -78,7 +50,7 @@ def create_app() -> FastAPI:
     rate_cache = RateTableCache()
     datasets = datasets_link()
     fixture = load_fixture()
-    # The coverage index reads the code index of the release the stack serves.
+    # The coverage index reads the code index of the served release.
     with bound_served_release(get_release_service()):
         fixture_coverage = coverage(fixture)
     surfaces = [
@@ -120,9 +92,7 @@ def create_app() -> FastAPI:
 
 
 async def download(bucket: str, name: str, request: Request) -> Response:
-    """Stream `name` in `bucket` from the emulator, typed and disposed as the link's
-    `response-content-type` and `response-content-disposition` say. A refusal from the
-    emulator passes through."""
+    """Stream the emulator's object with the content type and disposition the link names."""
     emulator = os.environ[STORAGE_EMULATOR_ENV].rstrip("/")
     client = httpx.AsyncClient()
     upstream = await client.send(

@@ -1,5 +1,3 @@
-"""Pins the engine check: the pin, the points, the places it runs at."""
-
 from __future__ import annotations
 
 import asyncio
@@ -149,7 +147,7 @@ def _departing(*codes: DepartureCode) -> ResolveResponse:
 
 
 def test_every_departure_code_is_on_one_side_of_the_departure_gate():
-    # A code added to the vocabulary fails here until someone puts it on a side.
+    # A new code fails here until it is put on a side.
     assert DATA_DESCRIBING_DEPARTURES.isdisjoint(REFUSING_DEPARTURES)
     assert set(get_args(DepartureCode)) == DATA_DESCRIBING_DEPARTURES | REFUSING_DEPARTURES
 
@@ -195,7 +193,7 @@ _EMPTY_PREVIEWS: tuple[ObservationsOmissionReason, ...] = (
 
 
 def test_every_omission_reason_is_a_failed_read_or_an_empty_preview():
-    # A reason added to the vocabulary fails here until someone puts it on a side.
+    # A new reason fails here until it is put on a side.
     assert sorted(_FAILED_READS + _EMPTY_PREVIEWS) == sorted(get_args(ObservationsOmissionReason))
     assert set(_EMPTY_PREVIEWS) == EMPTY_PREVIEW_REASONS
 

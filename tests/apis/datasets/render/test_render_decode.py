@@ -1,5 +1,3 @@
-"""Tests `reshape_frame` decoding order and `columns` validation with and without a `CodeIndex`."""
-
 from __future__ import annotations
 
 import pytest
@@ -50,11 +48,8 @@ def _index() -> CodeIndex:
         codes=(_PURPOSE_HEALTH,),
         statvars=(
             StatVarRow(
-                # Bare, matching `StatVarRow.dcid`'s real convention -- the
-                # table's own `stat_var` cell below stays `dcid:`-prefixed,
-                # exercising the same boundary `build_decode_plan` bridges
-                # in production (`dfo_apis.datasets.frames.decode`'s own module
-                # docstring).
+                # Bare, as `StatVarRow.dcid` is, while the table's `stat_var` cell stays
+                # `dcid:`-prefixed, the boundary `build_decode_plan` bridges.
                 dcid="SV_A",
                 population_type="Amount",
                 measured_property="amount",
@@ -114,9 +109,8 @@ def test_a_supplied_code_index_decodes_unconditionally_even_with_no_columns_requ
 
 
 def test_columns_naming_a_decoded_column_parses_against_the_post_decode_column_set():
-    # Without decode, `parse_column_tokens` would see only `_TABLE_COLUMNS`
-    # and refuse `column_unknown` for `stat_var_crsPurpose` -- a column the
-    # response will actually carry once decode has run.
+    # Without decode, `parse_column_tokens` would refuse `column_unknown` for `stat_var_crsPurpose`,
+    # a column the response will have once decode has run.
     reshaped = reshape_frame(
         _TABLE,
         options=MintOptions(columns=[*_TABLE_COLUMNS, "stat_var_crsPurpose"], pivot=None),

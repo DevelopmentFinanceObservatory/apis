@@ -18,45 +18,31 @@ from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 
 @dataclass(frozen=True)
 class FrameLayoutFile:
-    """A root read from its frame-layout file `artifact`."""
-
     artifact: ArtifactEntryModel
 
 
 @dataclass(frozen=True)
 class LocatedFrame:
-    """A root read from its version's stored frame at `location`, as `locate` found it."""
-
     location: StoredArtifactLocation
 
 
 @dataclass(frozen=True)
 class UnstoredFrameLayout:
-    """A root read from the frame-layout bytes `data` a verification rendered in memory."""
-
     data: bytes
 
 
 @dataclass(frozen=True)
 class UnstoredFrame:
-    """A root read from the canonical frame `file` a verification rendered in memory."""
-
     file: UnstoredFile
 
 
 @dataclass(frozen=True)
 class RootPlan:
-    """What the records say of a root (`LiveRootSource._planned`): `named`, the dataset
-    version it reads, whose manifest is `stored`; `options`, the mint options it is read with; and `stat_vars`, the
-    version's statistical variables with data, which count what a groupby summed where no stored
-    rendering does.
+    """What the records say of a root.
 
-    `render` says what the records leave open:
-
-    - `none`: `served`, the stored frame or a stored rendering, serves the read.
-    - `render`: no stored file serves the rendering, which is made in memory before it is read.
-    - `count`: the version's statistical variables are known once its stored frame's `stat_var`
-      column is read."""
+    `render` is `none` when `served` answers the read, `render` when the rendering must be made in
+    memory, and `count` when the statistical variables must first be read from the stored frame.
+    """
 
     named: DatasetRoot
     stored: Manifest
@@ -68,28 +54,22 @@ class RootPlan:
 
 @dataclass(frozen=True)
 class Needs:
-    """A fact a root's plan waits on (`LiveRootSource._planned`), acquired
-    (`LiveRootSource._acquire`) before the root is planned again: `stat_vars`, the statistical
-    variables of the version `plan` reads, from its stored frame's `stat_var` column; `render`, the
-    rendering `plan` names, made in memory."""
+    """A fact a root's plan waits on before it is planned again."""
 
     kind: Literal["stat_vars", "render"]
     plan: RootPlan
 
 
-# The most plans one root's resolution makes: one for the fact it may acquire, then the final
-# plan. A root acquires at most the statistical variables of the version its groupby sums. A
-# rendering is made outside the resolution (`RenderNeeded`).
+# One plan for the one fact a root may acquire (the statistical variables of its version), then the
+# final one.
 MOST_PLANS = 2
 
 
 @dataclass(frozen=True)
 class Recorded:
-    """The newest version a minting rendering recorded as made from a dataset version
-    (`RecordedRenderings.lookup`): `frame`, its servable stored frame, else `None`; and
-    `manifest`, its manifest narrowed to the rendering's servable files, whether or not `frame` is
-    served, built by `narrowed` on its first read, so a version that serves nothing builds
-    none."""
+    """The newest version a rendering recorded as made from a dataset version. `frame` is its
+    servable stored frame, and `manifest` is set whether or not that frame is served.
+    """
 
     frame: StoredArtifactLocation | None
     narrowed: Callable[[], Manifest]
@@ -100,5 +80,5 @@ class Recorded:
 
 
 Handle = FrameLayoutFile | LocatedFrame | UnstoredFrameLayout | UnstoredFrame
-"""What `read` reads. `resolve` gives a root read from its stored frame no handle, so a root
-`locate` has not located holds none `read` accepts."""
+"""What `read` reads. A root resolved from its stored frame has no handle until `locate` finds it.
+"""

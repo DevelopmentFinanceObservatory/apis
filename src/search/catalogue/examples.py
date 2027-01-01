@@ -1,9 +1,5 @@
-"""Loads `examples.toml`, the example sentences a catalogue answer offers.
-
-Loading checks each line's shape: a template with exactly one `{place}` slot
-and no other braces, a `StatVar`, a `country/` default place, and an optional
-coverage role. Whether the `StatVar` has data anywhere is `presence`'s check,
-since it needs the origin catalogue and the coverage index.
+"""Loads `examples.toml`, the example sentences a catalogue answer offers. Loading checks only each
+line's shape: whether its `StatVar` has data needs the origin catalogue and the coverage index.
 """
 
 from __future__ import annotations
@@ -17,8 +13,6 @@ from typing import Final, cast
 from dfo_data_tools.indexes.series_coverage.coverage_types import Role
 
 PLACE_SLOT: Final[str] = "{place}"
-"""The slot a template fills with a place's name."""
-
 _EXAMPLES_PACKAGE = "search.catalogue"
 _FILENAME = "examples.toml"
 _KEYS: Final[frozenset[str]] = frozenset({"template", "stat_var", "place", "role"})
@@ -31,9 +25,7 @@ class ExamplesError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Example:
-    """One line of `examples.toml`. `id` is its position in the file. `role`
-    is the coverage role its place fills, set only for a `StatVar` the
-    coverage index lists."""
+    """`id` is the line's position. `role` is set only for a `StatVar` the coverage index lists."""
 
     id: int
     template: str
@@ -42,25 +34,19 @@ class Example:
     role: Role | None = None
 
     def text(self, place_name: str) -> str:
-        """The template filled with `place_name`."""
         return self.template.replace(PLACE_SLOT, place_name)
 
 
 @dataclass(frozen=True, slots=True)
 class ExampleSet:
-    """The loaded lines and a digest of the file's bytes, which the job's
-    build key includes so an edited file rebuilds."""
+    """The digest of the file's bytes is in the build key, so an edited file rebuilds."""
 
     examples: tuple[Example, ...]
     digest: str
 
 
 def load_examples(raw: bytes | None = None) -> ExampleSet:
-    """Parses `raw`, or the packaged `examples.toml` when `raw` is `None`.
-
-    Raises `ExamplesError` naming the first line that breaks its shape or
-    repeats an earlier template.
-    """
+    """Raises `ExamplesError` for the first line that is misshapen or repeats an earlier template."""
     if raw is None:
         raw = (resources.files(_EXAMPLES_PACKAGE) / _FILENAME).read_bytes()
     try:

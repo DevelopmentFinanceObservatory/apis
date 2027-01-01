@@ -1,6 +1,3 @@
-"""Pins the Langfuse trace `queue_resolve_trace` queues for each resolve a route runs, and the
-`trace` field of the `resolve` log line."""
-
 from __future__ import annotations
 
 import asyncio
@@ -68,13 +65,10 @@ _DESCRIBE = describe_request(make_identity(GDP_SHAPE, entities=[subject_entity("
 
 
 def _drain() -> None:
-    """Wait for every trace queued so far, since the worker runs them in order."""
     resolve_trace._EXECUTOR.submit(lambda: None).result(timeout=10)
 
 
 def _tracing_to(monkeypatch, exporter: SpanExporter) -> Langfuse:
-    """Turn tracing on with a client exporting through `exporter`, wrapped as `_client` wraps
-    its own."""
     for name, value in _ON.items():
         monkeypatch.setenv(name, value)
     results = resolve_trace._ExportResults(exporter)
@@ -91,8 +85,6 @@ def _tracing_to(monkeypatch, exporter: SpanExporter) -> Langfuse:
 
 @pytest.fixture
 def exported(monkeypatch) -> Iterator[Callable[[], list[ReadableSpan]]]:
-    """Turn tracing on with a client that exports to memory, and yield a function returning
-    the spans exported once every queued trace has been recorded."""
     exporter = InMemorySpanExporter()
     client = _tracing_to(monkeypatch, exporter)
 
@@ -106,8 +98,6 @@ def exported(monkeypatch) -> Iterator[Callable[[], list[ReadableSpan]]]:
 
 
 class _ScriptedExporter(SpanExporter):
-    """An exporter that answers every export with `answer`, or raises when it is None."""
-
     def __init__(self, answer: SpanExportResult | None) -> None:
         self.answer = answer
 
@@ -121,9 +111,6 @@ class _ScriptedExporter(SpanExporter):
 
 
 def _run_line(request: ResolveRequest, record: ResolveRecord, *, surface: DeliverySurface) -> dict:
-    """Run one resolve's log block under `_TRACE_ID` and a delivery identity on `surface`, and
-    return its log line."""
-
     async def _block() -> None:
         async with resolve_line(
             request, record, caller=None, transport="buffered", served_code=_served_code
@@ -144,8 +131,6 @@ def _run_line(request: ResolveRequest, record: ResolveRecord, *, surface: Delive
 
 @pytest.fixture
 def held_worker(monkeypatch) -> Iterator[threading.Event]:
-    """Turn tracing on with a client the worker waits for until the yielded gate is set, which
-    teardown sets."""
     for name, value in _ON.items():
         monkeypatch.setenv(name, value)
     gate = threading.Event()
@@ -298,10 +283,7 @@ def test_the_line_reads_the_exporter_s_own_result(monkeypatch, answer, outcome):
 def test_the_process_client_posts_as_the_default_langfuse_exporter_and_reads_its_status(
     monkeypatch, status, outcome, export_path, compression, encoding
 ):
-    """The client `_client` builds and a Langfuse client left to build its own exporter post to
-    one local host, which answers every OTLP post with `status`, as Langfuse answers keys it
-    rejects with 401. Both posts carry the same path and headers, the keys apart, so a Langfuse
-    upgrade that changes what its exporter sends fails here."""
+    """So that a Langfuse upgrade that changes what its exporter sends fails here."""
     posts: list[tuple[str, dict[str, str]]] = []
 
     class _Host(BaseHTTPRequestHandler):
@@ -364,7 +346,6 @@ def test_the_process_client_posts_as_the_default_langfuse_exporter_and_reads_its
     assert logged["trace"] == outcome
 
     def keyed(public_key: str) -> tuple[str, dict[str, str]]:
-        """The one post carrying `public_key`, with its key-bound headers taken out."""
         (post,) = [p for p in posts if p[1].get("x-langfuse-public-key") == public_key]
         path, headers = post
         auth = "Basic " + base64.b64encode(f"{public_key}:sk-test".encode()).decode()
@@ -382,9 +363,6 @@ def test_the_process_client_posts_as_the_default_langfuse_exporter_and_reads_its
 
 
 def test_a_drain_past_its_deadline_cancels_the_queued_traces(monkeypatch, held_worker):
-    """The held worker keeps the first trace in flight past the drain's deadline. The traces
-    queued behind it never run, release their slots, and a trace queued after the shutdown
-    reads `dropped`."""
     shared = resolve_trace._EXECUTOR
     worker = ThreadPoolExecutor(max_workers=1)
     monkeypatch.setattr(resolve_trace, "_EXECUTOR", worker)
@@ -507,8 +485,6 @@ def test_a_trace_past_the_pending_cap_is_dropped_and_the_line_says_so(held_worke
 def test_the_request_awaits_its_export_up_to_the_cap_without_blocking_the_loop(
     monkeypatch, held_worker, export_s, outcome
 ):
-    """The held client raises once released, so an export the request waited for reads
-    `failed`, and one it gave up on reads `timed_out`."""
     monkeypatch.setattr(resolve_trace, "EXPORT_WAIT_S", 0.5)
     if export_s is not None:
         threading.Timer(export_s, held_worker.set).start()
@@ -550,7 +526,6 @@ def test_the_request_awaits_its_export_up_to_the_cap_without_blocking_the_loop(
     [logged] = lines
     assert logged["trace"] == outcome
     assert waited < 1.0
-    # The loop kept running other coroutines while the request waited.
     assert during > 0
 
 

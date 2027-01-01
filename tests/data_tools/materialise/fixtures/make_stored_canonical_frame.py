@@ -58,8 +58,6 @@ _UNITS: tuple[object, ...] = (
     },
     None,
 )
-"""A plain unit, two converted units, two composed units (one with a converted side) and no
-unit, one per recipient."""
 
 
 def main(out_dir: Path) -> None:

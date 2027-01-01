@@ -1,8 +1,3 @@
-"""Tests `spec_id` registry hits and misses, sidecar checks, member
-reproducibility, scope surgery, and wide-member enumeration. Registry and
-materialisation are real; graph, SDMX, and artifact storage are faked.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -10,8 +5,6 @@ import pytest
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.models.options import Scope
 from dfo_apis.stores.specs.identity import recompute_identity
-
-# Defaults apply when scope surgery clears the `facets` member.
 
 
 @pytest.mark.parametrize(
@@ -25,8 +18,6 @@ from dfo_apis.stores.specs.identity import recompute_identity
     ],
 )
 def test_apply_scope_surgery_closes_an_open_role_the_scope_binds(scope_entities, open_roles):
-    """A role the scope binds leaves `open_roles`, matched by axis whatever the key's
-    spelling, and every other open role stays."""
     identity = {
         "identity_version": "spec1",
         "shape": {"kind": "statvar_schema", "measured_property": "amount"},
@@ -44,9 +35,8 @@ def test_apply_scope_surgery_closes_an_open_role_the_scope_binds(scope_entities,
 
 
 def test_apply_scope_surgery_clears_facets_by_deleting_the_key():
-    """Clearing `facets` deletes the key, matching fresh identity documents.
-
-    An empty object hashes to the same spec id but differs from the fresh document's sparse shape.
+    """An empty object hashes to the same spec id but differs from the fresh document's sparse
+    shape.
     """
     identity = {
         "identity_version": "spec1",
@@ -65,5 +55,5 @@ def test_apply_scope_surgery_clears_facets_by_deleting_the_key():
     assert cleared_by_delete.spec_id == cleared_by_empty_dict.spec_id
 
 
-# More than the 4,000-candidate cap, with a set-bound slot that prevents the
-# truncated reverse-arc page from proving completeness, so the walk reads the whole set.
+# More than the 4,000-candidate cap, with a set-bound slot that stops the truncated reverse-arc page
+# from proving completeness, so the walk reads the whole set.

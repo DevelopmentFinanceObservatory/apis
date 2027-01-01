@@ -24,9 +24,7 @@ _SCOPE_FIELDS = {"entities", "window", "facets"}
 def read_saved_recipe(
     tx: Transaction, *, dataset_id: str, version_id: str
 ) -> dict[str, Any] | None:
-    """Return the replay data, with private store metadata excluded. The caller has certified
-    this pair in the same snapshot.
-    """
+    """The caller has certified this pair in the same snapshot. Private store metadata is left out."""
     row = tx.fetch_one(
         "SELECT recipe, normal_form_hash, replay_key FROM datasets.frame_recipe "
         "WHERE subject_id = %s AND content_version = %s",

@@ -1,5 +1,3 @@
-"""The version 2 ids of a version 1 definition that no map row names."""
-
 import gzip
 import json
 from collections.abc import Iterator
@@ -45,8 +43,7 @@ def _public(document: dict) -> dict:
 
 
 def test_the_ids_are_those_of_the_family_the_import_picks(recorded: dict[str, dict]) -> None:
-    """A search of another source can read a dataset of another family, which can hold sound
-    rows, so its id is left out."""
+    """A dataset of another family can have sound rows, so its id is left out."""
     rules = runtime.runtime_rules()
     sizes, elsewhere = set(), 0
     for spec_id, definition in recorded.items():

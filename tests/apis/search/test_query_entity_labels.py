@@ -1,5 +1,3 @@
-"""Accepted query place text remains the presentation label after grounding."""
-
 from __future__ import annotations
 
 import asyncio

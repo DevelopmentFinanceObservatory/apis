@@ -1,10 +1,4 @@
-"""A converted answer names its currency from its read plan, whatever its preview holds.
-
-`facets.answer_facets` builds `resolved.facets["unit"]` at grounding from the facets the read
-plan serves, each reporting the currency a unit request converts to, so an omitted wide
-preview and a narrow one render the same label. The label comes from grounding's one label
-batch; a currency the batch did not label takes its display name from the unit lexicon.
-"""
+"""A converted answer names its currency from its read plan, whatever its preview has."""
 
 from __future__ import annotations
 
@@ -53,7 +47,6 @@ def _native_usd() -> Facet:
 
 
 def _narrow_plan() -> PairPlan:
-    """One series in its native US dollars at Senegal."""
     return PairPlan(
         share_latest_year=False,
         members=("Test_SV",),
@@ -71,8 +64,9 @@ def _narrow_plan() -> PairPlan:
 
 
 def _wide_plan() -> PairPlan:
-    """A scope-wide read of the same native US dollar facet at three places, whose converted
-    preview is withheld (`observations.fetch._bulk_scope_dispatch`)."""
+    """A scope-wide read whose converted preview is withheld
+    (`observations.fetch._bulk_scope_dispatch`).
+    """
     places = ("country/SEN", "country/MLI", "country/NER")
     return PairPlan(
         share_latest_year=False,
@@ -131,7 +125,6 @@ def test_the_unit_facet_names_the_requested_currency():
 
 
 def test_a_role_shaped_request_supplies_no_unit_facet():
-    """A role currency resolves per series, so it names no single unit."""
     request = IdentityUnitRequest.model_validate(
         {"currency": {"role": "destination"}, "prices": "current"}
     )
@@ -144,8 +137,6 @@ def test_the_requested_currency_joins_grounding_label_batch():
 
 
 def test_an_unlabelled_currency_is_named_by_its_iso_code():
-    """A currency the label batch missed degrades to its ISO code, never to the "Currency
-    EUR" dcid tail."""
     spec = _converted_spec(_wide_plan(), labels={})
 
     unit = spec.resolved.facets["unit"]

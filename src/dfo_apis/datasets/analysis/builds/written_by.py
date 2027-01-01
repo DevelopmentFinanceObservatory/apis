@@ -1,9 +1,5 @@
-"""Which step of a definition wrote the rows under each id of a calculation's frame.
-
-A step of two sides writes its rows under an id that rests on the engine's version wherever the step
-reads another, so the definition alone does not give the id. The build has both and records them
-in the version's facts (`stored_facts.VariableFacts.step`). A reader names the variables of a
-`join` of two such steps by it.
+"""Which step of a definition wrote the rows under each id of a calculation's frame. The id of a
+two-sided step can rest on the engine's version, so the definition alone does not give it.
 """
 
 from __future__ import annotations
@@ -18,8 +14,7 @@ _WRITING = frozenset({"compare", "sum_of", "share_of", "quotient_of"})
 
 
 def written_by(steps: Sequence[Mapping[str, Any]], tree: Mapping[str, Any]) -> dict[str, str]:
-    """The name of the step that wrote each id, by id, from the `tree` that computed `steps`
-    (`Evaluation.tree`). Empty where the tree is not of those steps, one node for each."""
+    """Empty where the tree is not of those steps, one node for each."""
     by_name = {step["as"]: step for step in steps}
     found: dict[str, str] = {}
 

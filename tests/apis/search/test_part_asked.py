@@ -1,13 +1,8 @@
-"""A definite part's `asked`: whether its request named each measure value its identity
-holds or the measure election chose it, and what it asked of its years
-(`engine.asked.part_asked`).
+"""A definite part's `asked` records whether the request or the election chose each measure value
+and year.
 
-"ODA to Kenya" answers from DAC2a's net ODA, which publishes net disbursements alone, so
-its netting basis is the election's; "net ODA to Kenya" answers from the same series and
-names it. DAC2a's ODA is a provider composite, so a latest answer's identity holds the one
-year the composite elects (`scope.provider.elect_latest_window`) and `asked.window` is the
-record that it asked for the latest year. The fixture index and coverage are
-`test_iati_dataset`'s: DAC2a holds the UK's net ODA to Kenya through 2025.
+DAC2a's net ODA publishes net disbursements alone, and as a provider composite its latest answer's
+identity has one elected year, so only `asked.window` tells it from a named year.
 """
 
 from __future__ import annotations
@@ -52,8 +47,6 @@ _LATEST = date("latest")
 
 
 def _answer(variable: str, date: dict) -> DefinitePart:
-    """The one part answering "`variable` to Kenya" over `date`, with a single year in the
-    question's words."""
     year = f" in {date['start']}" if date["kind"] == "point" else ""
     llm = DefaultSeatLLM(variable, date=date, entities=(_TO_KENYA,))
     response = resolve(
@@ -85,10 +78,6 @@ def _netting(part: DefinitePart) -> AskedMeasure:
 def test_a_part_records_whether_its_measure_and_window_were_named(
     variable: str, kind: str, date: dict, window: str, years: tuple[int, int]
 ):
-    """Both questions answer DAC2a's net ODA with one identity. "net" names the netting
-    basis; with no word for it the election chose it. A latest answer's identity holds the
-    year the composite elects, as a named year's does, and only `asked.window` tells them
-    apart."""
     part = _answer(variable, date)
 
     assert part.spec.spec_id == _answer("ODA", date).spec.spec_id
@@ -101,8 +90,6 @@ def test_a_part_records_whether_its_measure_and_window_were_named(
 
 
 def test_a_carried_basis_names_every_value_it_binds():
-    """A basis the conversation settled earlier names its values though no word of this
-    question does: grant equivalents name the measured property and the disbursed flow."""
     scope = ScopeState(entries=(carried("measure_basis:grant_equivalent"),))
 
     assert named_measure_values((), scope) == {

@@ -1,12 +1,7 @@
-"""Expand the continents and subregions in the membership policy into their member places.
+"""Expand the continents and subregions of the membership policy into their member places.
 
-A region's members are its countries, other states and territories of today
-(`dfo_data_tools.indexes.entity_resolution.pack.membership`, `MembershipPolicy.places`), so a sum over them leaves none
-of the region's amounts out. Graph containment answers a different question (places with data) and
-misplaces sovereign states in several regions, so it stays with `dfo_data_tools.materialise.reads.place_scope`. A
-query that names no place takes the default place scope the datasets mint takes
-(`dfo_data_tools.materialise.reads.place_scope`). Graph reads are synchronous. Async callers use
-`asyncio.to_thread`.
+Graph containment answers a different question (places with data) and misplaces sovereign states, so
+it is not used. Graph reads are synchronous, so async callers use `asyncio.to_thread`.
 """
 
 from __future__ import annotations
@@ -35,14 +30,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The graph type every place of a region has.
 REGION_MEMBER_TYPE = "Country"
 
 
 @dataclass
 class PlaceExpansion:
-    """A region's member dcids, sorted, and the graph type they share."""
-
     children: list[str]
     child_type: str
 
@@ -50,15 +42,9 @@ class PlaceExpansion:
 def expand_places(
     dcids: Iterable[str], *, membership: MembershipPolicy
 ) -> dict[str, PlaceExpansion | None]:
-    """The places of each region in `dcids` (`MembershipPolicy.places`), territories and states
-    outside the UN among them.
+    """The places of each region in `dcids`. A region the policy omits (Antarctica) maps to `None`.
 
-    Every dcid is a region by the policy (`MembershipPolicy.holds_region`). One the policy omits
-    (`omitted_regions`, such as Antarctica, which has no country) maps to `None`, so its set
-    reads as its node alone. Graph containment is not read in its place.
-
-    Raises:
-        UnknownMembership: a dcid the policy neither lists nor excludes.
+    Raises `UnknownMembership` for a dcid the policy neither lists nor excludes.
     """
     results: dict[str, PlaceExpansion | None] = {}
     for dcid in dcids:
@@ -71,16 +57,11 @@ def expand_places(
 
 
 def is_worldwide_scope(place_dcids: Sequence[str] | None) -> bool:
-    """Check whether the place scope is Earth alone, a worldwide total. A single named country has
-    a different dcid, so callers can distinguish worldwide coverage from a bound place.
-    """
+    """Earth alone, which a single named country is not."""
     return place_dcids is not None and is_worldwide(place_dcids)
 
 
 def default_place_scope_message(scope: DefaultPlaceScope) -> str:
-    """Return the shared `PLACE_SCOPE_DEFAULTED` message: a worldwide total for Earth alone,
-    every place with data, or the countries with data when any `StatVar`'s full list was too
-    large or unavailable."""
     if is_worldwide(scope.places):
         return "no place was named; the answer was resolved as a worldwide total."
     if scope.every_place:
@@ -92,17 +73,12 @@ def default_place_scope_message(scope: DefaultPlaceScope) -> str:
 
 
 class ConsultedPresence:
-    """A default-scope presence read (`dfo_data_tools.materialise.reads.place_scope.DefaultPresence`) as Search
-    reads it.
+    """A default-scope presence read as Search reads it.
 
-    A decision reads a `StatVar`'s scope only through `consulted_scope`, `consulted_union` and
-    `consulted_any_places`, which note a scope that is a countries fallback this request alone took
-    (`degraded_reads.note_unsettled_scope`), so the answer the decision shapes stays out of the
-    response cache. They note nothing for a `StatVar` whose read has since settled at the scope the
-    request took (`DefaultPresence.current_scope`), as a read that settles to its countries after
-    the request's window does. A cache warm reads through `warming_places`, which notes nothing, and
-    `covers` reads no scope. A presence no decision consults notes nothing. The read itself stays
-    private, so Search cannot read a scope around them."""
+    Decisions read a scope only through the `consulted_*` methods, which keep an answer shaped by a
+    countries fallback that only this request took out of the response cache. A cache warm decides
+    nothing and notes nothing.
+    """
 
     __slots__ = ("_presence",)
 
@@ -127,8 +103,6 @@ class ConsultedPresence:
         consulted: Iterable[str],
         deadline: float | None,
     ) -> ConsultedPresence:
-        """This presence topped up with the scopes of `consulted` and `stat_vars` it lacks
-        (`read_default_presence`), this one itself when the read adds nothing."""
         presence = _read_presence(
             graph=graph,
             sdmx=sdmx,
@@ -140,9 +114,6 @@ class ConsultedPresence:
         return self if presence is self._presence else ConsultedPresence(presence)
 
     def consulted_scope(self, stat_var: str) -> DefaultPlaceScope:
-        """The default scope of `stat_var` (`DefaultPresence.current_scope`), for a decision
-        that reads it. An unsettled scope whose read took `stat_var` as a probe logs a debug
-        line, since the read that covered it did not wait for it as a consulted `StatVar`."""
         scope = self._presence.current_scope(stat_var)
         if not scope.settled:
             if stat_var in self._presence.probed:
@@ -155,14 +126,10 @@ class ConsultedPresence:
         return scope
 
     def consulted_union(self, stat_vars: Iterable[str]) -> DefaultPlaceScope:
-        """The union of the default scopes of `stat_vars` (`place_scope.union_of_scopes`),
-        each read through `consulted_scope`."""
         return union_of_scopes(self.consulted_scope(sv) for sv in dict.fromkeys(stat_vars))
 
     def consulted_any_places(self, stat_vars: Iterable[str]) -> bool:
-        """Whether the default scope of any of `stat_vars` has a place. A settled scope
-        with a place is sufficient; otherwise the answer rests on every unsettled scope, each
-        consulted. Neither the answer nor the note depends on the order of `stat_vars`."""
+        """The answer and the degraded note do not depend on the order of `stat_vars`."""
         scopes = {sv: self._presence.current_scope(sv) for sv in stat_vars}
         if any(scope.places for scope in scopes.values() if scope.settled):
             return True
@@ -171,26 +138,19 @@ class ConsultedPresence:
         return any(scope.places for scope in consulted)
 
     def covers(self, stat_var: str) -> bool:
-        """Whether the read has a default scope for `stat_var`."""
         return stat_var in self._presence.scopes
 
     def lacks(self, stat_var: str) -> bool:
-        """Whether a presence read for a caller that consults `stat_var` has it to read: the
-        read has no scope for it, or contains it unsettled (`DefaultPresence.current_scope`),
-        which a consulted read reads again (`place_scope.read_default_presence`)."""
+        """Whether `stat_var` has no scope or an unsettled one, which a consulted read reads again."""
         return not self.covers(stat_var) or not self._presence.current_scope(stat_var).settled
 
     def warming_places(
         self, members: Iterable[str], *, own: Collection[str]
     ) -> dict[str, tuple[str, ...]]:
-        """The places a cache warm reads each of `members` at: each of them in `own`, the
-        statistical variables the resolve reads at their scope (`standard_members.member_places`), at that
-        scope. A warm decides nothing, so it notes nothing."""
+        """`own` are the statistical variables the resolve reads at their scope."""
         return {sv: self._presence.scope(sv).places for sv in members if sv in own}
 
     def merged(self, other: ConsultedPresence) -> ConsultedPresence:
-        """This read with the statistical variables `other` covers and it does not
-        (`DefaultPresence.merged`)."""
         return ConsultedPresence(self._presence.merged(other._presence))
 
 
@@ -203,23 +163,13 @@ def read_default_presence(
     known: ConsultedPresence | None = None,
     deadline: float | None = None,
 ) -> ConsultedPresence:
-    """The default place scopes (`dfo_data_tools.materialise.reads.default_presence.read_default_presence`) of
-    `consulted` and `stat_vars` over Search's graph client, under the request's `deadline`.
-    `sdmx` reads our variables' availability. `graph` reads the UN deployment's.
+    """The default place scopes of `consulted` (the answer takes them) and `stat_vars` (probes).
 
-    `consulted` names the statistical variables whose scopes the caller's answer takes, such as the members an
-    elected shape serves, and `stat_vars` those it probes. The read waits for
-    every consulted `StatVar`'s read and for probe reads up to the request's cap, so a top-up that
-    brings a served member waits for it however many probes earlier reads spent.
+    The read waits for every consulted variable, and probes only up to the request's cap.
 
-    An availability error the countries fallback does not cover
-    (`place_scope.PlaceScopeReadError`) on a consulted `StatVar`, and a listing of Earth that
-    names no country, raise `GraphReadFailure` with the upstream status, so Search refuses
-    either as a retryable infrastructure failure. A probe whose read fails is left unsettled.
-    The read may be one the datasets door's reader started, so the error has no SDMX
-    client's type. A read the deadline
-    ends raises `place_scope.PlaceScopeDeadlineError`, a `TimeoutError`, which Search refuses
-    as a timeout. A `known` read is topped up with what it lacks (`ConsultedPresence.read_more`)."""
+    Raises `GraphReadFailure` (retryable) on an uncovered availability error or an Earth listing
+    with no country, and `PlaceScopeDeadlineError` (a timeout) at `deadline`.
+    """
     if known is not None:
         return known.read_more(
             graph=graph, sdmx=sdmx, stat_vars=stat_vars, consulted=consulted, deadline=deadline
@@ -245,8 +195,6 @@ def _read_presence(
     known: DefaultPresence | None,
     deadline: float | None,
 ) -> DefaultPresence:
-    """`place_scope.read_default_presence` over Search's clients, its read failures raised as
-    `GraphReadFailure` (`read_default_presence`)."""
     try:
         return default_presence.read_default_presence(
             graph=graph,
@@ -263,9 +211,7 @@ def _read_presence(
 def earth_countries(
     *, graph: EngineGraphClient, deadline: float | None = None
 ) -> ConsultedPresence:
-    """Earth's countries (`dfo_data_tools.materialise.reads.place_scope.earth_countries`) as a presence that covers
-    no `StatVar` yet, which a later `read_default_presence` takes as `known`. A listing that
-    names no country raises `GraphReadFailure`."""
+    """Raises `GraphReadFailure` when the listing names no country."""
     try:
         countries = place_scope.earth_countries(graph, deadline=deadline)
     except DefaultScopeUnknownError as exc:

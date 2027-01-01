@@ -1,5 +1,3 @@
-"""Test `ConnectionPool` reuse, timeouts, connection failures, and idle validation."""
-
 from __future__ import annotations
 
 import contextlib
@@ -18,8 +16,6 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
 
 class FakeConn:
-    """Track how often idle validation issues `SELECT 1`."""
-
     _next_id = 0
 
     def __init__(self, *, fail_ping: bool = False) -> None:
@@ -64,10 +60,6 @@ class _FakeCursor:
 
 
 def make_factory(*conns: FakeConn | BaseException):
-    """Return a connector that yields `conns` in order and raises exception entries.
-
-    Raise `AssertionError` if the test requests more connections than supplied.
-    """
     remaining = list(conns)
 
     def _connect():
@@ -127,9 +119,6 @@ def test_cap_enforcement_raises_pool_timeout_error_when_exhausted():
 
 
 def test_connect_failure_releases_the_semaphore_slot_instead_of_leaking_it():
-    """Two transient connect() failures on a size=1 pool leave it usable for
-    a third, successful borrow.
-    """
     good = FakeConn()
     factory = make_factory(
         DatasetStoreConnectionError("boom 1"),
@@ -295,7 +284,6 @@ class _Socket:
 
 
 def test_a_deadline_bounds_the_dial_the_ping_and_the_socket_reads():
-    """The connection goes back with the pool's own bound, for a borrower with no deadline."""
     conn = FakeConn()
     conn._usock = _Socket()
     dials: list[float] = []
@@ -344,7 +332,6 @@ def test_a_slow_ping_past_the_deadline_closes_its_own_connection_alone():
 
     assert [conn.closed for conn in conns] == [False] * 4 + [True]
     assert sum(conn.ping_calls for conn in conns) == 0
-    # The slot and the other connections serve the next borrower.
     with pool.borrow() as conn:
         assert conn in conns[:4]
 

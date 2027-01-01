@@ -18,19 +18,17 @@ from search.engine.region.place_roles import place_order
 
 
 def _phase_validate(state: _DefinitionState) -> None:
-    """Validate the posted identity, then derive place roles.
+    """Validate the posted identity and derive place roles, raising `EngineInputError`.
 
-    Read the identity in its canonical form (`canonicalise_identity`), so a pin posted
-    bound and one posted unbound mint one spec_id. Refuse a provenance that does not
-    publish its five-tuple (`refuse_source_outside_family`), an `exact` binding, an
-    inexpressible unit request and an identity over the bound on the places a Spec binds
-    (`refuse_over_place_bound`). Failures raise `EngineInputError` unchanged."""
+    The identity is read in canonical form, so a pin posted bound and one posted unbound mint one
+    spec_id.
+    """
     t0 = now_ms()
     try:
         validate_edited_identity(state.inp.identity)
         refuse_over_place_bound(state.inp.identity.entities)
-        # Each invariant of a dataset an identity names reads bound, as a first answer
-        # mints it, so one family keeps one spec_id whichever door minted it.
+        # Each invariant of a named dataset reads bound, as a first answer mints it, so one family
+        # keeps one spec_id.
         identity = canonicalise_identity(state.inp.identity)
         state.inp = dataclasses.replace(state.inp, identity=identity)
         refuse_source_outside_family(identity, pointer="/input/identity/facets/provenance")

@@ -36,26 +36,16 @@ _NOUNS: Final = MappingProxyType(
         "not_known": "prices",
     }
 )
-"""The words for an amount in a declared currency that has no code, by that currency, after its
-prices: "Constant 2021 PPP international dollars", "Constant prices"."""
-
 RATIO: Final = "Ratio"
-"""The words for the unit of an amount of money divided by one in the same unit."""
-
 PERSON: Final = "person"
-"""The word for what an amount per head is divided by (`NativeBasis.per`)."""
-
 PER: Final = " per "
-"""What stands between the two sides in the label of a quotient (`unit_composer.quotient_words`)."""
-
 _PREFIXED_STAT_VAR = f'"stat_var":"{STAT_VAR_REF_PREFIX}'
 
 
 def served_unit_text(cell: UnitCell | None) -> str | None:
-    """The text a component's row gives a `unit` cell: a unit ref as it is, and a
-    converted or composed unit as its JCS (`unit_cell_text`), with the `stat_var` of a composed
-    unit's side the bare dcid. The JCS has no whitespace and escapes every quote inside a string,
-    so `"stat_var":"dcid:` occurs only where a `stat_var` member starts."""
+    """The text a component's row gives a `unit` cell. The JCS has no whitespace and escapes quotes
+    inside strings, so `"stat_var":"dcid:` occurs only where a `stat_var` member starts.
+    """
     if cell is None:
         return None
     if isinstance(cell, str):
@@ -65,11 +55,11 @@ def served_unit_text(cell: UnitCell | None) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class NativeBasis:
-    """What is known of the money of a row beyond its `unit` cell: the `prices` of a currency that
-    states none, the `base_year` of constant prices, the `currency` that its series is declared in,
-    `None` where that is not known, and whether a cell with no unit is an amount in
-    it (`unnamed`). `per` is what the values are divided by, which no cell states: `PERSON`, or the
-    noun of the total that they are per cent of."""
+    """What is known of the money of a row beyond its `unit` cell.
+
+    `unnamed` says a cell with no unit is an amount in the declared currency. `per` is what the
+    values are divided by, which no cell states.
+    """
 
     prices: PriceBasis | None
     base_year: int | None = None
@@ -79,10 +69,9 @@ class NativeBasis:
 
 
 def native_parts(cell: object, basis: NativeBasis | None) -> UnitParts | None:
-    """The parts of one `unit` cell (`split_unit`), with what `basis` says of a native one. An
-    amount in a declared currency that has no code has that currency as its `unit` (`_NOUNS`). A
-    unit asked for that no conversion made (`_only_asked_for`) gives way to the declared one. `None`
-    for a cell with no unit that is not known to be money."""
+    """The parts of one `unit` cell with what `basis` says of a native one, `None` for a cell with
+    no unit that is not known to be money.
+    """
     if basis is not None and basis.currency is not None:
         asked = _only_asked_for(cell, basis)
         if asked or (not cell and basis.unnamed):
@@ -115,8 +104,6 @@ def native_parts(cell: object, basis: NativeBasis | None) -> UnitParts | None:
 
 
 def declared_label(parts: UnitParts) -> str | None:
-    """The words for an amount in a declared currency that has no code (`_NOUNS`), with its prices.
-    `None` for any other unit."""
     if (noun := _NOUNS.get(parts.unit)) is None:
         return None
     prices = parts.price_basis
@@ -126,11 +113,9 @@ def declared_label(parts: UnitParts) -> str | None:
 
 
 def stated_unit(cell: object, basis: NativeBasis | None) -> dict[str, object] | str | None:
-    """`cell` as a card states it: money in a currency with a code as a unit request does,
-    `{currency, prices}` with the `base_year` of constant prices where it is known, a declared
-    currency that has none in words (`declared_label`), a quotient of money in one unit as `RATIO`, and
-    any other with each side that is in another unit than it names (`restated`) as that one. `None` for a cell that is stated as it is: no money, money whose prices are not known or are
-    chained, which a unit request cannot state, a converted unit, and any other quotient."""
+    """`cell` as a card states it. `None` for a cell stated as it is, which includes money whose
+    prices are unknown or chained, as a unit request cannot state those.
+    """
     if isinstance(cell, ComposedUnit):
         if is_ratio(cell, basis):
             return RATIO
@@ -163,8 +148,6 @@ _NO_MONEY: Final[MoneyParts] = (None, None, None)
 
 
 def unit_code(cell: UnitCell | None, basis: NativeBasis | None) -> str | None:
-    """The code of a `unit` cell: that of its node, of the currency of a converted unit, or of both
-    sides of a quotient with a slash between. `None` for a currency that has none."""
     if cell is None:
         return None
     if isinstance(cell, ComposedUnit):
@@ -184,8 +167,9 @@ def _side_code(side: UnitPart) -> str:
 def money_parts(
     cell: UnitCell | None, basis: NativeBasis | None, *, quotient_prices: PriceBasis | None
 ) -> MoneyParts:
-    """What the value of a `unit` cell is in as money, of a quotient what its numerator is in, and
-    nothing of one that is a ratio."""
+    """What the value of a `unit` cell is in as money: a quotient's numerator, and nothing for a
+    ratio.
+    """
     unit: object = cell
     if isinstance(cell, ComposedUnit):
         if is_ratio(cell, basis) or isinstance(cell.numerator, StatVarPart):
@@ -203,8 +187,6 @@ def sides_of(cell: ComposedUnit) -> tuple[UnitPart, UnitPart]:
 
 
 def restated(side: UnitPart, basis: NativeBasis | None) -> dict[str, object] | str | None:
-    """What a side of a quotient is in (`stated_unit`) where it names another unit: an amount in a
-    declared currency that has no code, or a unit that no conversion made. `None` for any other."""
     if isinstance(side, StatVarPart):
         return None
     cell = bare_dcid(side) if isinstance(side, str) else side
@@ -215,10 +197,9 @@ def restated(side: UnitPart, basis: NativeBasis | None) -> dict[str, object] | s
 
 
 def names_another_unit(cell: object, basis: NativeBasis | None) -> bool:
-    """Whether `basis` makes of `cell` another unit than the cell names by itself: another
-    currency, or other prices or another base year than it states. Prices or a base year that the
-    cell leaves out are none, nor is the unit of a cell that has none. A quotient names another
-    unit where one of its sides does."""
+    """Whether `basis` makes `cell` another unit than it names by itself. Prices or a base year that
+    the cell leaves out do not count.
+    """
     if isinstance(cell, StatVarPart):
         return False
     if isinstance(cell, ComposedUnit):
@@ -236,23 +217,21 @@ def names_another_unit(cell: object, basis: NativeBasis | None) -> bool:
 
 
 def _money_of(parts: UnitParts) -> str:
-    """The currency of `parts`, one word for every unit of purchasing-power dollars, and the unit
-    itself where it is of no currency."""
     return parts.currency or ("international" if is_purchasing_power(parts.unit) else parts.unit)
 
 
 def is_ratio(unit: ComposedUnit, basis: NativeBasis | None) -> bool:
-    """Whether the quotient `unit` divides money by money in the same unit, so that its values have
-    none: one currency at current prices, or at constant ones of one base year deflated by the same
-    prices. A side whose prices or base year are not known is in no unit that is."""
+    """Whether the quotient divides money by money in the same unit. A side whose prices or base
+    year are unknown is in no unit that is.
+    """
     one, other = (_side(part, basis) for part in (unit.numerator, unit.denominator))
     return one is not None and one == other
 
 
 def _only_asked_for(cell: object, basis: NativeBasis | None) -> bool:
-    """Whether `cell` is a unit that a definition asked for and no conversion made. None converts
-    an amount declared in purchasing-power dollars or at constant prices
-    (`other_amounts.refuse_other_amounts`), so its figures are the declared ones."""
+    """Whether `cell` is a unit asked for that no conversion made. None converts an amount declared
+    in purchasing-power dollars or at constant prices, so its figures are the declared ones.
+    """
     return (
         isinstance(cell, UnitRequest)
         and basis is not None
@@ -262,15 +241,11 @@ def _only_asked_for(cell: object, basis: NativeBasis | None) -> bool:
 
 
 def _names_dollars(unit: str) -> bool:
-    """Whether the native `unit` is of US dollars, in which some purchasing-power amounts are
-    served, or of purchasing-power ones."""
     currency = unit_currency(unit)
     return is_purchasing_power(unit) or (currency is not None and currency.currency == "USD")
 
 
 def _side(part: UnitPart, basis: NativeBasis | None) -> tuple[object, ...] | None:
-    """What makes one unit of a side of a quotient, `None` where it is no money or a part of it is
-    not known. A side with no unit is an amount in what its series is declared in."""
     cell: object = bare_dcid(part) if isinstance(part, str) else part
     if isinstance(part, StatVarPart):
         declared = declared_amount([bare_dcid(part.stat_var)])

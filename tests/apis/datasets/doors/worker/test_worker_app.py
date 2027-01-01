@@ -1,7 +1,3 @@
-"""Pins worker-route authentication, submission-count validation, job claim outcomes and status
-mapping, and the assembly of a run's dependencies (`live_deps_factory`). A successful route
-response reports the job's stored state."""
-
 from __future__ import annotations
 
 import logging
@@ -97,10 +93,6 @@ def _job(*, state: OperationState = "pending", submission_count: int = 0) -> Job
 
 
 class _FakeJobStore:
-    """Holds one job and the jobs that wait on it. `claim` takes a pending one of the task's
-    submission and of the kinds it is given, and `fail` ends a running one of the claimed
-    attempt."""
-
     def __init__(self, job: Job, *, waiting: tuple[Job, ...] = ()) -> None:
         self.job = job
         self.waiting = list(waiting)
@@ -132,8 +124,6 @@ class _FakeJobStore:
 
 
 class _Services:
-    """The `BuildServices` the route hands a runner, recording what it dispatches."""
-
     def __init__(self) -> None:
         self.dispatched: list[str] = []
 
@@ -147,7 +137,6 @@ _BUILD_CALLS: list[tuple[str, int, object, object, Release]] = []
 
 
 def _failing_build(*, job: Job, job_store: JobStore, deps: object, services: object) -> None:
-    """Records what the route passed, under the release it bound, then fails the job."""
     _BUILD_CALLS.append((job.id, job.attempt_count, deps, services, current_release()))
     job_store.fail(job.id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
 
@@ -199,7 +188,6 @@ class TestAuthorization:
         ("token", "status"),
         [
             pytest.param("wrong-token", 401, id="outside-the-accepted-set"),
-            # The accepted token reaches the claim, which finds no such job.
             pytest.param("good-token", 404, id="accepted"),
         ],
     )
@@ -266,8 +254,9 @@ class TestRefusedTasks:
     def test_a_task_v1_left_in_the_queue_is_dropped_without_a_refresh(
         self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """An `op_` task has no runner. A 200 ends it, since any other status would have Cloud
-        Tasks deliver it again."""
+        """A 200 ends an `op_` task, which has no runner, since any other status would have Cloud
+        Tasks deliver it again.
+        """
 
         def unreached(_service: ReleaseService, *, timeout: float) -> bool:
             pytest.fail("refreshed for a task it drops")
@@ -286,13 +275,6 @@ class TestRefusedTasks:
 
 
 class TestLiveDefinitionDepsConstruction:
-    """`live_deps_factory` is the pure assembly step the
-    worker's own `lifespan` calls once its live sub-dependencies (graph,
-    SDMX, store, artifact store, coverage) are built.
-    Exercised here directly, with cheap stand-ins for those sub-
-    dependencies, since none of them do any I/O merely by being
-    constructed or referenced."""
-
     _semaphore = ByteLedger.single(2**20)
 
     def _factory(self):
@@ -309,27 +291,24 @@ class TestLiveDefinitionDepsConstruction:
         return self._factory()(code_index=get_index())
 
     def test_ceiling_is_the_configured_raw_fetch_guard(self):
-        """The same `dfo_apis.datasets.models.recipe.MAX_ROWS` the mint/
-        definition doors build their own `DefinitionDeps` from, not the
-        worker's own hardcoded `1_000_000`."""
+        """The configured guard, not the worker's default `1_000_000`."""
         assert self._deps().ceiling == _MATERIALISE_RAW_FETCH_GUARD_ROWS
 
     def test_member_concurrency_is_the_configured_setting(self):
-        """The same `DATASETS_MINT_MEMBER_MAX_CONCURRENCY` `sync_estimate`
-        prices `lanes` from for the same request, not the worker's own
-        hardcoded `8`, so the worker's own dispatch concurrency can never
-        diverge from what admission priced."""
+        """The setting `sync_estimate` prices `lanes` from, so dispatch cannot diverge from
+        admission.
+        """
         assert (
             self._deps().member_concurrency == DatasetsBuildSettings().mint_member_max_concurrency
         )
 
     def test_materialisation_takes_the_process_semaphore(self):
-        """The worker takes a materialise permit, as the doors do."""
         assert self._deps().materialise_ledger is self._semaphore
 
     def test_runs_fold_to_the_worker_ceiling(self):
-        """A run holds one frame at a time, so it folds up to the worker's ceiling, past the
-        serving surface's, which a shared ledger class cap bounds."""
+        """A run has one frame in memory at a time, so it folds up to the worker's ceiling, past the
+        serving surface's.
+        """
         settings = DatasetsBuildSettings()
 
         folds = self._deps().settings.groupby_fold_max_rows
@@ -337,8 +316,6 @@ class TestLiveDefinitionDepsConstruction:
         assert folds == settings.worker_groupby_fold_max_rows > settings.groupby_fold_max_rows
 
     def test_the_factory_holds_no_code_index(self):
-        """Each run completes the factory with the index its own bindings read, so the
-        long-lived factory pins no index across a release swap."""
         factory = self._factory()
         index = get_index()
 
@@ -346,11 +323,9 @@ class TestLiveDefinitionDepsConstruction:
         assert factory(code_index=index).code_index is index
 
     def test_snapshot_reader_is_live(self):
-        """A run reads stored versions through it."""
         assert isinstance(self._deps().snapshot_reader, LiveSnapshotReader)
 
     def test_runs_record_the_surface_build_and_capability_version(self, monkeypatch):
-        """A worker run records and stamps the release that produced it, as the API does."""
         monkeypatch.setenv("DFO_BUILD_COMMIT", "abc123")
 
         deps = self._deps()
@@ -429,8 +404,7 @@ class TestV2Jobs:
         assert job_store.failed == []
 
     def test_a_delivery_that_finds_its_job_failed_dispatches_the_jobs_waiting_on_it(self):
-        """A claim whose settle of a lapsed lease fails the job at its attempt cap answers the
-        failure and wakes the job's waiters, which no runner of the job will."""
+        """No runner of the failed job will wake its waiters."""
         failed = _job(state="failed")
         waiter = replace(_job(), id="job_01JF3YYYYYYYYYYYYYYYYYYYYY", waiting_on=failed.id)
         job_store = _FakeJobStore(failed, waiting=(waiter,))
@@ -443,8 +417,9 @@ class TestV2Jobs:
     def test_a_job_is_claimed_after_the_release_and_catalogue_refresh(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """The worker's services recheck only on `refresh`, so without it a worker that runs
-        v2 jobs alone would build on its startup release for good."""
+        """The worker rechecks only on `refresh`, so without it it would build on its startup
+        release for good.
+        """
         job_store = _FakeJobStore(_job())
         seen: list[tuple[str, str]] = []
 

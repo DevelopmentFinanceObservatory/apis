@@ -1,8 +1,6 @@
-"""IDS flows share CRS's `FinancialFlow/amount/measuredValue/Nominal` five-tuple but are
-not code-index rows. The index decides a member only when its constraint keys cover an index
-row (`walked_members.member_family`), and an identity only when its slot keys do
-(`index_covers_slot_keys`), so an IDS pool reads its own arcs: its taxonomy, its resubmit's
-walked members, its bind prompt, and its options population."""
+"""IDS flows share the CRS five-tuple but are not code-index rows. The index decides a member or
+identity only when its constraint keys cover an index row, so an IDS pool reads its arcs.
+"""
 
 from __future__ import annotations
 
@@ -98,8 +96,8 @@ _PPG = "PublicOrPubliclyGuaranteed"
 _IDS_DEBT_SERVICE = "Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nominal"
 _IDS_DISBURSEMENT = "Amount_FinancialFlow_Disbursement_PublicOrPubliclyGuaranteed_Nominal"
 _IDS_INTEREST = "Amount_FinancialFlow_InterestPayment_PublicOrPubliclyGuaranteed_Nominal"
-# The debt-service total's by-creditor twin declares the creditor role too, as on the
-# dev graph, so the shape's roles admit CRS rows (both roles) to its measure family.
+# The by-creditor twin declares the creditor role, as on the dev graph, so the shape's roles admit
+# CRS rows to its measure family.
 _IDS_DEBT_SERVICE_BY_CREDITOR = (
     "Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_ByCreditor_Nominal"
 )
@@ -119,7 +117,6 @@ _FLOW_FIVE_TUPLE = FiveTuple(
 
 
 def _ids_arcs(flow_type: str, *, by_creditor: bool = False) -> dict:
-    """An IDS PPG flow's arcs, as the dev graph serves the debt-service total."""
     roles = ["financingProvider", "financingRecipient"] if by_creditor else ["financingRecipient"]
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -204,11 +201,7 @@ def _taxonomy_for(shape: ShapeDraft, prop: str) -> list[str]:
 
 
 def _withheld_measure_axes() -> frozenset[str]:
-    """The set `phase_rank_bind._phase_bind` passes to the binder."""
     return frozenset(axis.axis for axis in get_measure_index().axes if axis.kind == "constraint")
-
-
-# Derive: the taxonomy an IDS pool binds against.
 
 
 def test_an_ids_flow_pool_derives_its_taxonomy_from_its_own_members():
@@ -226,11 +219,7 @@ def test_a_crs_pool_on_the_same_five_tuple_stays_index_sourced():
     assert index_carries_shape(shape)
 
 
-# Derive: a recall pool mixing index rows and other members splits on membership.
-
-
 def _mixed_shapes() -> tuple[ShapeDraft, ShapeDraft]:
-    """Derive a pool holding CRS index rows and the IDS PPG flows on one five-tuple."""
     arcs = {row.dcid: crs_arcs(row) for row in _crs_rows()}
     arcs.update(
         (sv, _ids_arcs(flow, by_creditor=sv == _IDS_DEBT_SERVICE_BY_CREDITOR))
@@ -259,7 +248,6 @@ def test_a_mixed_pool_derives_an_index_shape_and_a_recall_shape():
 
 
 def test_the_index_half_of_a_split_five_tuple_keeps_its_shape_id():
-    """The index's family keeps the five-tuple's id and the other half takes a suffix."""
     crs, ids = _mixed_shapes()
 
     assert crs.shape_id == "financialflow_amount_measuredvalue_nominal"
@@ -278,7 +266,6 @@ def test_the_index_half_of_a_split_ranks_first_on_a_full_tie():
 
 
 def test_the_index_shape_of_a_mixed_pool_equals_the_pure_crs_shape():
-    """The CRS half of a mixed pool binds exactly as the CRS rows would alone."""
     crs, _ = _mixed_shapes()
 
     assert crs == crs_shape()
@@ -303,14 +290,12 @@ def test_the_recall_shape_of_a_mixed_pool_keeps_its_own_taxonomy():
     assert set(_taxonomy_for(ids, "financialFlowType")) == set(_IDS_FLOWS.values())
 
 
-# Election: an unindexed family split off an index family's five-tuple is its rival, and
-# the family holding fewer of the values the query names leaves the election.
+# An unindexed family split off an index family's five-tuple is its rival.
 
 _IDS_NET_FLOW = "Amount_FinancialFlow_Net_Disbursement_PrincipalRepayment_DebtInstrument_IDSConcessional_Nominal"
 
 
 def _ids_net_flow_arcs() -> dict:
-    """The IDS concessional net-flow member's arcs: it asserts nettingBasis=Net."""
     constraints = {
         "financialFlowType": "Disbursement",
         "financingResource": "DebtInstrument",
@@ -342,7 +327,6 @@ def _named(code_system: str, code_dcid: str) -> QualifierMatch:
 
 
 def _half(shape: ShapeDraft) -> tuple[bool, frozenset[str]]:
-    """A split half by its sourcing and members."""
     return index_carries_shape(shape), frozenset(shape.sv_arc_facts or {})
 
 
@@ -395,9 +379,6 @@ def test_an_ids_only_pool_naming_its_own_net_value_keeps_its_shape():
     assert _collapse([ids], _named("nettingBasis", "Net")) == [_half(ids)]
 
 
-# Measure family: a recall-sourced shape never elects or collapses into a CRS family.
-
-
 def test_a_recall_sourced_shape_elects_no_index_family():
     index = get_index()
     axes = get_measure_index().axes
@@ -408,8 +389,6 @@ def test_a_recall_sourced_shape_elects_no_index_family():
 
 
 def test_a_recall_sourced_shape_passes_through_family_collapse():
-    """An IDS `FinancialFlow` shape keeps its place beside a CRS `FinancialObligation`
-    shape; `populationType` is a free measure axis, so two index shapes would collapse."""
     ids_shape = ids_shape_draft()
     commitment_row = next(
         row
@@ -430,9 +409,6 @@ def test_a_recall_sourced_shape_passes_through_family_collapse():
     )
 
     assert collapsed == (crs_sibling, ids_shape)
-
-
-# Bind: a recall-sourced shape binds its measure axis; an index-sourced one withholds it.
 
 
 def test_a_recall_sourced_financial_flow_shape_renders_its_flow_type_slot():
@@ -457,7 +433,6 @@ def test_an_index_sourced_financial_flow_shape_withholds_its_flow_type_slot():
 
 
 def test_a_crs_bind_prompt_is_byte_identical_to_withholding_every_measure_slot():
-    """A CRS prompt equals the one built when every shape withheld its measure slots."""
     crs = crs_shape()
     withheld = _withheld_measure_axes()
     stripped = dataclasses.replace(
@@ -467,9 +442,6 @@ def test_a_crs_bind_prompt_is_byte_identical_to_withholding_every_measure_slot()
     assert _build_universal_bind_prompt(
         "ODA disbursements", [crs], withheld_measure_axes=withheld
     ) == _build_universal_bind_prompt("ODA disbursements", [stripped])
-
-
-# Resubmit: an IDS identity elects its members by the graph walk.
 
 
 def _slot(prop: str, value: str | None) -> Slot:
@@ -496,7 +468,6 @@ def _flow_identity(slots: list[Slot]) -> tuple[str, BaseIdentity]:
 
 
 def _promote_state(graph: FakeGraph, slots: list[Slot]) -> _DefinitionState:
-    """A resubmit's state over `graph`, whose StatVars the member walk reads."""
     _spec_id, identity = _flow_identity(slots)
     return _DefinitionState(
         identity_version="spec1",
@@ -529,7 +500,6 @@ def test_an_ids_identity_with_guarantee_status_unbound_resubmits_over_its_walked
     arcs = {_IDS_DEBT_SERVICE: _ids_arcs("ServicingPayment")}
     graph = _graph(arcs)
 
-    # The release holds the walked member as DFO, so the member walk reads its arcs.
     with bound_release(origin_release(arcs)):
         state = _promote_state(graph, slots)
         _phase_validate(state)
@@ -540,7 +510,6 @@ def test_an_ids_identity_with_guarantee_status_unbound_resubmits_over_its_walked
 
 
 def _index_listing(*rows: StatVarRow) -> CodeIndex:
-    """The fixture index with `rows` as its only listed rows."""
     index = copy.copy(get_index())
     index.listed_statvars = rows
     index.listed_by_five_tuple = {_FLOW_FIVE_TUPLE: rows} if rows else {}
@@ -548,9 +517,6 @@ def _index_listing(*rows: StatVarRow) -> CodeIndex:
 
 
 def test_an_ids_identity_elects_its_listed_members_without_walking_the_graph(monkeypatch):
-    """A family holding a row the index lists is elected from the index: over a graph and a
-    release that hold no StatVar of it, where a walk finds nothing, the listed debt-service
-    total is elected."""
     listed = StatVarRow(
         dcid=_IDS_DEBT_SERVICE,
         population_type="FinancialFlow",
@@ -586,8 +552,6 @@ def test_an_ids_identity_elects_its_listed_members_without_walking_the_graph(mon
 
 
 def _resubmit_electing(monkeypatch, members: list[str]) -> RegionResult:
-    """A resubmit of the IDS debt-service identity at Kenya whose election settles
-    `members`, over a graph holding only the debt-service total, which holds data at Kenya."""
     monkeypatch.setattr(promote_reread_module, "_elected_members", lambda _state: members)
     graph = _graph({_IDS_DEBT_SERVICE: _ids_arcs("ServicingPayment")})
     coverage = build_coverage_index(
@@ -607,9 +571,7 @@ def _resubmit_electing(monkeypatch, members: list[str]) -> RegionResult:
 
 
 def test_an_elected_member_the_graph_lacks_drops_under_a_warning_naming_it(monkeypatch):
-    """The code index can list a member the graph no longer holds. The served answer reads
-    the members the graph holds, and its `members_absent_from_graph` warning names the one
-    it left out; with every member held, no warning."""
+    """The code index can list a member the graph no longer has."""
     region = _resubmit_electing(monkeypatch, [_IDS_DEBT_SERVICE, _IDS_INTEREST])
 
     assert region.status == "definite", region.no_data_reason
@@ -620,9 +582,6 @@ def test_an_elected_member_the_graph_lacks_drops_under_a_warning_naming_it(monke
     held = _resubmit_electing(monkeypatch, [_IDS_DEBT_SERVICE])
     assert held.status == "definite", held.no_data_reason
     assert not [w for w in held.warnings if w.code == "members_absent_from_graph"]
-
-
-# Options and mint: an IDS identity enumerates from the graph.
 
 
 @pytest.mark.usefixtures(
@@ -678,20 +637,17 @@ def test_the_mint_resolves_an_ids_identity_from_the_graph_and_a_crs_identity_fro
     assert family is not None and _crs_rows()[0].dcid in {row.dcid for row in family.rows}
 
 
-# One rule for a seedless identity: the index sources it only when a row fits it.
-
 _IDS_DISBURSEMENT_INDICATOR = "DT.DIS.DPPG.CD"
-# A probe identity of the shape Search serves for "Kenya disbursements on external debt"
-# when it elects the IDS recall shape and leaves the guarantee status unbound.
+# A probe identity as Search serves it when it elects the IDS recall shape with the guarantee status
+# unbound.
 _PROBE_SLOTS = [_slot("financialFlowType", "Disbursement"), _slot("guaranteeStatus", None)]
 _PPG_BOUND_SLOTS = [_slot("financialFlowType", "Disbursement"), _slot("guaranteeStatus", _PPG)]
-# The same probe as Search minted it while graph reads still listed the import-added
-# `sourceIndicatorCode` as a constraint. The registry holds specs of this shape.
+# The same probe from when graph reads listed the import-added `sourceIndicatorCode` as a
+# constraint; the registry contains specs of this shape.
 _PRE_STRIP_PROBE_SLOTS = [*_PROBE_SLOTS, _slot("sourceIndicatorCode", None)]
 
 
 def _crs_identity_slots() -> list[Slot]:
-    """A pure CRS identity: the slot keys of one CRS row, its flow type and purpose bound."""
     row = _crs_rows()[0]
     return [
         _slot(prop, value if prop in ("financialFlowType", "crsPurpose") else None)
@@ -700,8 +656,6 @@ def _crs_identity_slots() -> list[Slot]:
 
 
 def _ids_disbursement_reader() -> FakeMemberArcReader:
-    """The dev graph's IDS PPG disbursement total, the one member the probe identity denotes,
-    as `GraphClient` reads it: the code's own arc without its constraint-list entry."""
     return FakeMemberArcReader(
         arcs={
             _IDS_DISBURSEMENT: {
@@ -744,8 +698,6 @@ def _crs_slots_with_purpose(purpose: str) -> list[Slot]:
 
 
 def test_sourcing_reads_slot_keys_and_never_bound_values():
-    """Stage one: the index sources a CRS identity whose bound purpose no row asserts,
-    since its slot keys fit; the IDS probe identity's keys fit no row, whatever it binds."""
     index = get_index()
     for slots, sourced in (
         (_crs_identity_slots(), True),
@@ -760,7 +712,6 @@ def test_sourcing_reads_slot_keys_and_never_bound_values():
 
 
 def test_bound_values_decide_which_index_members_exist():
-    """Stage two: an index-sourced identity whose values match no row has no members."""
     _base_spec_id, identity = _flow_identity(
         _crs_slots_with_purpose("CRSPurposeCodeDoesNotExist999")
     )
@@ -783,8 +734,6 @@ def test_a_seedless_crs_identity_with_unmatched_values_resubmits_to_no_data():
     "slots", [_PROBE_SLOTS, _PRE_STRIP_PROBE_SLOTS], ids=["probe", "minted-before-the-strip"]
 )
 def test_options_enumerates_the_probe_identity_from_the_graph(slots):
-    """A spec minted before the strip, with an unbound `sourceIndicatorCode` slot its member
-    no longer lists, still enumerates the same member."""
     _base_spec_id, identity = _flow_identity(slots)
 
     population = options_population_module.options_population(identity, _ids_disbursement_reader())
@@ -833,9 +782,6 @@ def test_a_crs_identity_resubmits_over_the_index_election():
 
 
 def test_an_ids_shape_id_is_the_same_whether_or_not_crs_rows_were_recalled():
-    """The id reads the group alone: the IDS members on a five-tuple the index carries take
-    the `_by_role` suffix with or without a CRS group beside them, and the CRS group keeps
-    the five-tuple's slug with or without the IDS group."""
     crs, ids = _mixed_shapes()
 
     assert ids_shape_draft().shape_id == ids.shape_id == f"{crs.shape_id}_by_role"
@@ -859,8 +805,6 @@ def _crs_no_op_resubmit() -> tuple[ShapeDraft, _DefinitionState]:
     "no_op_resubmit", [_ids_no_op_resubmit, _crs_no_op_resubmit], ids=["ids", "crs-index"]
 )
 def test_a_no_op_resubmit_keeps_its_answers_shape_id_and_label(no_op_resubmit):
-    """A resubmit rebuilds the shape derive gave the answer: the graph-decided IDS shape
-    under its member's name, the index-decided CRS shape under its family label."""
     derived, state = no_op_resubmit()
 
     for phase in (
@@ -876,8 +820,7 @@ def test_a_no_op_resubmit_keeps_its_answers_shape_id_and_label(no_op_resubmit):
     assert state.shape_draft.label == derived.label
 
 
-# The constraint keys each IDS case's expected StatVar lists once the graph read drops the
-# import-added `sourceIndicatorCode` (`dfo_data_tools.datacommons.graph.visible_arcs.IMPORT_ADDED_CONSTRAINT_PROPERTIES`).
+# The graph read drops the import-added `sourceIndicatorCode`.
 _IDS_CASE_MEMBER_KEYS = {
     "Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nominal": (
         "financialFlowType",
@@ -891,8 +834,7 @@ _IDS_CASE_MEMBER_KEYS = {
     "Amount_FinancialFlow_InterestPayment_Nominal": ("financialFlowType",),
 }
 
-# The IDS StatVars whose only constraint key, `financialFlowType`, every CRS row of their
-# five-tuple also lists.
+# IDS StatVars whose only constraint key every CRS row of their five-tuple also lists.
 _IDS_FLOW_TYPE_ONLY_MEMBERS = (
     "Amount_FinancialFlow_InterestPayment_Nominal",
     "Amount_FinancialFlow_InterestPayment_ByCreditor_Nominal",
@@ -902,7 +844,6 @@ _IDS_FLOW_TYPE_ONLY_MEMBERS = (
 
 
 def _member_five_tuple(sv: str) -> ShapeFiveTuple:
-    """The five-tuple `derive_shapes` reads for an IDS `Amount_<population>_..._Nominal`."""
     return ShapeFiveTuple(sv.split("_")[1], "amount", "measuredValue", "Nominal", None)
 
 
@@ -921,16 +862,11 @@ def _member_arcs(keys: tuple[str, ...]) -> dict:
     ],
 )
 def test_an_ids_member_is_graph_decided(sv, keys):
-    """An IDS member's keys cover no index row of its five-tuple, so the mint walks the graph
-    for its identity and derive puts it in a graph-decided shape. Every CRS row lists `crs*`
-    keys no IDS member lists, so this holds even for a member whose every key a CRS row
-    lists."""
     _role_bearing, family = member_group_class(sv, _member_five_tuple(sv), _member_arcs(keys))
     assert family is None
 
 
 def _case_stat_vars(case: Case) -> set[str]:
-    """Every statistical variable `case` expects, across its legs and accepted statuses."""
     scopes = list(case.expect.parts) if case.expect.parts is not None else [case.expect]
     stat_vars: set[str] = set()
     for scope in scopes:

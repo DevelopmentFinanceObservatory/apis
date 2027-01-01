@@ -1,11 +1,3 @@
-"""Tests for dfo_spec_kit.registry: the typed code-registry loader.
-
-Exercises the packaged registry mirror through the public
-CodeRegistry/CodeEntry/CodeMapping surface, plus a byte-identity check
-against the canonical `registries/codes.json` at the repo root (the same
-check `tools/validate_registry.py` runs in CI).
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -31,7 +23,7 @@ _REASON = {
     "definition": "A reason.",
 }
 
-# The API checkout stores the registry in contract. The mirror stores it at the root.
+# The API checkout stores the registry in contract; a published copy stores it at the root.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 if (_REPO_ROOT / "contract" / "registries").is_dir():
     _REPO_ROOT = _REPO_ROOT / "contract"
@@ -46,8 +38,6 @@ _MIRROR_PATH = (
 
 
 def test_mirror_is_byte_identical_to_canonical_registry() -> None:
-    """The packaged mirror must never drift from the canonical registry --
-    the same invariant tools/validate_registry.py enforces in CI."""
     assert _MIRROR_PATH.read_bytes() == _CANONICAL_PATH.read_bytes()
 
 
@@ -94,9 +84,6 @@ def test_registry_loader_refuses_another_format_version() -> None:
 
 
 def test_load_registry_returns_an_independent_equivalent_instance() -> None:
-    """load_registry() re-parses the packaged JSON on every call. A second
-    call must agree with the module-level REGISTRY without being the same
-    object."""
     reloaded = load_registry()
     assert reloaded is not REGISTRY
     assert reloaded.format_version == REGISTRY.format_version

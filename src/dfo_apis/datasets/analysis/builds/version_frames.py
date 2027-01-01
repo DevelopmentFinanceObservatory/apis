@@ -25,11 +25,8 @@ from dfo_data_tools.materialise.output.formats import (
 
 
 def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) -> Frame:
-    """The canonical frame of `version`, read from the bucket its row names and checked
-    against the SHA-256 its row records.
-
-    Raises:
-        InputUnreadable: The object is gone or has other bytes.
+    """Raises:
+    InputUnreadable: The object is gone or has other bytes.
     """
     tier, name = file_location(version, "parquet")
     reader = reads.get(tier)
@@ -45,9 +42,7 @@ def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) ->
 
 
 def version_rows(version: Version, *, reads: Mapping[Tier, NamedReads]) -> int:
-    """The rows of `version`: the count its facts record (`facts["coverage"]["rows"]`), else
-    the one its canonical Parquet's footer records, read by range from the bucket its row
-    names.
+    """The count the facts record, else the one in the Parquet footer.
 
     Raises:
         InputUnreadable: The facts record no count and the Parquet is gone.
@@ -68,7 +63,6 @@ def version_rows(version: Version, *, reads: Mapping[Tier, NamedReads]) -> int:
 
 
 def without_columns(frame: Frame, names: Sequence[str]) -> Frame:
-    """`frame` less the role columns `names`."""
     if not names:
         return frame
     table = frame.table.drop([STATUS_COLUMN, *names])

@@ -1,8 +1,4 @@
-"""Tests shared-index lifecycle, rebuilds on swap, task ownership, and acquire/release behavior.
-
-Local graph doubles count or block roster reads. Each test isolates the process-wide singleton to
-keep refresh tasks on its own event loop.
-"""
+"""Each test isolates the process-wide singleton to keep refresh tasks on its event loop."""
 
 from __future__ import annotations
 
@@ -32,8 +28,7 @@ def _isolated_singleton():
 
 @pytest.fixture(autouse=True)
 def _one_try_per_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests pace failures by build attempt, so a read that raises fails its build at
-    once; `tests/data_tools/indexes/skills_index/test_build.py` covers the retries inside one build."""
+    """Failures are paced by build attempt, so a read that raises fails its build at once."""
     monkeypatch.setattr(build_module, "SKILLS_GRAPH_READ_ATTEMPTS", 1)
 
 
@@ -41,10 +36,7 @@ _real_sleep = asyncio.sleep
 
 
 class _CountingRosterGraph:
-    """Return an empty roster and raise on the 1-based attempts in `fail_on_attempts`.
-
-    Each build attempt makes one roster call.
-    """
+    """Each build attempt makes one roster call; the 1-based attempts in `fail_on_attempts` raise."""
 
     def __init__(self, *, fail_on_attempts: frozenset[int] = frozenset()) -> None:
         self._fail_on_attempts = fail_on_attempts
@@ -77,8 +69,6 @@ class _CountingRosterGraph:
 
 
 class _BlockingRosterGraph:
-    """Block the roster read on an event so tests can release the holder mid-build."""
-
     def __init__(self) -> None:
         self.entered = threading.Event()
         self.release_build = threading.Event()
@@ -114,11 +104,10 @@ class _BlockingRosterGraph:
 
 
 async def _instant_sleep(_seconds: float) -> None:
-    """Skip real refresh waits while tests advance the separately mocked clock."""
+    """Skips real refresh waits."""
 
 
 def _recording_sleep() -> tuple[object, list[float]]:
-    """Record requested sleep durations in order without waiting."""
     calls: list[float] = []
 
     async def fake_sleep(seconds: float) -> None:
@@ -156,7 +145,6 @@ def test_acquire_without_waiting_returns_during_the_first_build_and_ready_waits_
         try:
             await asyncio.to_thread(graph.entered.wait)
             assert (shared.build_attempts, shared.index) == (0, None)
-            # Past its bound, `ready` answers no index while the build runs on.
             assert await shared.ready(timeout_s=0.05) is None
 
             asyncio.get_running_loop().call_later(0.05, graph.release_build.set)
@@ -177,16 +165,13 @@ def test_release_abandons_a_build_genuinely_in_flight(monkeypatch):
         graph = _BlockingRosterGraph()
         shared = await acquire_shared_index(graph=graph)
 
-        # Wait for the worker to enter the roster read before releasing mid-build.
         await asyncio.to_thread(graph.entered.wait)
         assert shared.index is None
 
         await release_shared_index(shared)
-        # Release returns while the worker blocks on `release_build`.
         assert not graph.completed.is_set()
         assert not _pending_refresh_tasks()
 
-        # Let the cancelled worker finish and confirm its index stays unpublished.
         graph.release_build.set()
         await asyncio.to_thread(graph.completed.wait)
         assert shared.index is None
@@ -195,9 +180,6 @@ def test_release_abandons_a_build_genuinely_in_flight(monkeypatch):
 
 
 class _ReachOutageGraph(FakeSkillsGraph):
-    """One attached skill whose reach reads raise on the 1-based build attempts in
-    `outage_on_attempts`. Each build attempt makes one roster read."""
-
     def __init__(self, *, outage_on_attempts: frozenset[int]) -> None:
         super().__init__(
             subjects={
@@ -311,7 +293,6 @@ def test_two_acquires_share_one_instance_and_start_one_task():
             assert first is second
             assert len(_pending_refresh_tasks()) == 1
 
-            # The first acquirer's graph supplies the shared index.
             assert first_graph.attempts == 1
             assert second_graph.attempts == 0
         finally:
@@ -399,8 +380,6 @@ def test_a_later_acquirer_passing_graph_none_is_fine():
 
 
 class _ReleaseRecordingGraph(_CountingRosterGraph):
-    """Records the release bound to each build attempt's roster read."""
-
     def __init__(self, *, fail_on_attempts: frozenset[int] = frozenset()) -> None:
         super().__init__(fail_on_attempts=fail_on_attempts)
         self.bound: list[object] = []
@@ -413,8 +392,7 @@ class _ReleaseRecordingGraph(_CountingRosterGraph):
 
 
 class _FakeReleaseService:
-    """Serves one release at a time and runs swap callbacks in another thread, as the
-    service's recheck thread does."""
+    """Runs swap callbacks in another thread, as the service's recheck thread does."""
 
     def __init__(self, served: object) -> None:
         self.served = served
@@ -456,8 +434,7 @@ def test_acquire_waits_for_the_first_build_attempt():
         try:
             assert shared.build_attempts == 1
             assert shared.index is not None
-            # A later acquirer returns at once. Waiting on one more attempt would wait for a
-            # swap that never comes.
+            # Waiting on one more attempt would wait for a swap that never comes.
             second = await asyncio.wait_for(acquire_shared_index(), timeout=5)
             assert second is shared
             await release_shared_index(second)
@@ -467,7 +444,7 @@ def test_acquire_waits_for_the_first_build_attempt():
     asyncio.run(scenario())
 
 
-# uvloop rounds a timer to a whole millisecond, so one can fire this much before its time.
+# uvloop rounds a timer to a whole millisecond, so one can fire this much early.
 _TIMER_ROUNDING_S = 0.001
 
 
@@ -513,8 +490,6 @@ def test_startup_proceeds_past_a_first_build_shortfall_and_retries(
 
 
 def test_acquirers_share_one_first_build_wait(monkeypatch):
-    """Search and Skills acquire in turn at startup; past a slow first build, the second
-    returns at the first's deadline rather than waiting a bound of its own."""
     bound = 0.5
     monkeypatch.setattr(shared_module, "SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS", bound)
     graph, unblock = _slow_first_build()
@@ -602,8 +577,7 @@ def test_a_failed_build_keeps_the_index_and_retries_with_backoff():
 
 
 class _SkillReadFailingOnceGraph(FakeSkillsGraph):
-    """Two published skills whose node reads each take their own chunk, the read naming
-    `skill/b` raising on its first call alone."""
+    """Each skill's node read is a separate chunk; the one naming `skill/b` raises once."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -648,7 +622,6 @@ def test_a_build_with_failed_reads_retries_until_a_clean_build(monkeypatch):
             finally:
                 await release_shared_index(shared)
 
-        # One backoff after the build with a failed read, then a wait on swaps alone.
         assert calls == [shared_module.SKILLS_INDEX_FIRST_BUILD_RETRY_INITIAL_SECONDS]
 
     asyncio.run(scenario())

@@ -1,5 +1,3 @@
-"""Tests shape grouping, labels, denominator states, and confirm limits."""
-
 from __future__ import annotations
 
 import pytest
@@ -31,8 +29,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 class TestDeriveShapesThreeConstraintGroup:
-    """Three-constraint groups use the standard shape path."""
-
     def test_single_sv_yields_one_shape(self):
         sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
@@ -59,10 +55,7 @@ class TestDeriveShapesThreeConstraintGroup:
         constraint_slots = [s for s in shape.slot_keys if s.property_dcid is not None]
         assert len(constraint_slots) == 3
 
-        # PROP_RECIPIENT's value is a country/ dcid, so classify_axis's
-        # place-fraction auto-rule sends it to "where". PROP_SCHEME and
-        # PROP_PURPOSE take neither a place- nor a date-shaped value, so both
-        # fall through to the "how" default.
+        # A country/ value sends PROP_RECIPIENT to "where"; the other two fall through to "how".
         slot_by_prop = {s.property_dcid: s for s in constraint_slots}
         assert slot_by_prop[PROP_SCHEME].axis == "how"
         assert slot_by_prop[PROP_PURPOSE].axis == "how"
@@ -92,7 +85,6 @@ class TestDeriveShapesThreeConstraintGroup:
         assert sv_dcid in shape.sv_arc_facts
 
     def test_shape_id_is_the_five_tuple_slug(self):
-        """The shape id is the five-tuple slug."""
         sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         graph = fake_graph_with_svs({sv_dcid: arcs})
@@ -102,7 +94,6 @@ class TestDeriveShapesThreeConstraintGroup:
         assert shapes[0].shape_id == f"{POP_TYPE_DCID}_{MEAS_PROP_DCID}_{STAT_TYPE_DCID}".lower()
 
     def test_multiple_svs_same_five_tuple_one_shape(self):
-        """Matching five-tuples form one shape."""
         sv1 = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
         sv2 = f"{TEST_SV_NAMESPACE}Health-ODAGrants-KEN"
         arcs1 = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
@@ -114,7 +105,6 @@ class TestDeriveShapesThreeConstraintGroup:
         assert len(shapes) == 1
 
     def test_label_sourced_from_name_arc_like_any_standard_shape(self):
-        """The representative member's ``name`` arc supplies the label."""
         sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         arcs["name"] = {"nodes": [{"value": "Test fixture Health ODA Grants ETH"}]}
@@ -126,8 +116,6 @@ class TestDeriveShapesThreeConstraintGroup:
 
 
 class TestDeriveShapesPerConceptLabel:
-    """Labels come from the representative member or the standard fallback."""
-
     def test_standard_shape_uses_representative_name_arc(self):
         sv_dcid = "Count_Person_Test"
         arcs = {
@@ -145,7 +133,6 @@ class TestDeriveShapesPerConceptLabel:
         assert shapes[0].label == "Total Population"
 
     def test_nameless_group_takes_the_standard_shape_label(self):
-        """A nameless group uses ``STANDARD_SHAPE_LABEL``."""
         sv_dcid = "Count_Person_NoName"
         arcs = {
             "populationType": {"nodes": [{"dcid": "Person"}]},
@@ -161,7 +148,6 @@ class TestDeriveShapesPerConceptLabel:
         assert shapes[0].label == STANDARD_SHAPE_LABEL
 
     def test_representative_sv_is_first_in_group_when_multiple_present(self):
-        """The highest-scoring member supplies the group label."""
         sv1 = "Count_Person_First"
         sv2 = "Count_Person_Second"
 
@@ -190,8 +176,6 @@ class TestDeriveShapesPerConceptLabel:
 
 
 class TestDeriveShapesMeasDenomTriState:
-    """Absent, unresolved, and resolved denominators produce distinct shape ids."""
-
     def _gdp_arcs(self, *, denominator: dict | None) -> dict:
         arcs = {
             "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
@@ -259,10 +243,6 @@ class TestDeriveShapesMeasDenomTriState:
         assert {s.shape_id for s in shapes_again} == shape_ids
 
     def test_dcid_bearing_provisional_denominator_still_groups_as_unresolved(self):
-        """A dcid-bearing ``PerCapita`` denominator typed ``ProvisionalNode`` is unresolved.
-
-        It stays apart from the resolved sibling, as the availability sibling pruning requires.
-        """
         unresolved_sv = "Amount_EconomicActivity_Unresolved3"
         resolved_sv = "Amount_EconomicActivity_Resolved3"
         nodes = {
@@ -298,10 +278,6 @@ class TestDeriveShapesMeasDenomTriState:
 
 
 class TestDeriveShapesUnresolvedConstraintNoSlotKey:
-    """An unresolved-only property supplies no slot key.
-
-    Binding has no value for that property."""
-
     def test_only_unresolved_property_yields_no_slot_key(self):
         sv_dcid = "UnemploymentRate_Person_OnlyUnresolvedGender"
         arcs = {
@@ -322,8 +298,6 @@ class TestDeriveShapesUnresolvedConstraintNoSlotKey:
 
 
 class TestDeriveShapesDropsUnconfirmable:
-    """Unconfirmable StatVar ids are dropped without fabricated graph references."""
-
     def test_unconfirmable_sv_dropped(self):
         real_sv = "Count_Person"
         fake_sv = "Count_Person_DoesNotExist"
@@ -337,7 +311,6 @@ class TestDeriveShapesDropsUnconfirmable:
         shapes = derive_shapes(confirmed_svs=[real_sv, fake_sv], graph=graph)
 
         assert len(shapes) == 1
-        # The shape carries only the real SV's arc facts
         assert fake_sv not in (shapes[0].sv_arc_facts or {})
         assert real_sv in (shapes[0].sv_arc_facts or {})
 
@@ -360,10 +333,7 @@ class TestDeriveShapesDropsUnconfirmable:
 
 
 class TestDeriveShapesC2OverFireGuard:
-    """Confirmed members share one group per five-tuple."""
-
     def test_noisy_set_with_one_confirmed_sv_yields_one_shape(self):
-        """One confirmed candidate yields one shape."""
         ns = TEST_SV_NAMESPACE
         noisy_svs = [
             "dc/topic/sdg_3.b.2",
@@ -381,7 +351,6 @@ class TestDeriveShapesC2OverFireGuard:
         assert shapes[0].pop_type_dcid == POP_TYPE_DCID
 
     def test_all_noisy_svs_unconfirmable_yields_zero_shapes(self):
-        """No confirmed candidates yields no shapes."""
         ns = TEST_SV_NAMESPACE
         noisy_svs = [
             "dc/topic/sdg_3.b.2",
@@ -395,10 +364,7 @@ class TestDeriveShapesC2OverFireGuard:
         assert len(shapes) <= 1
 
     def test_recorded_svs_from_noisy_query_yield_one_group(self):
-        """Matching recorded five-tuples form one group."""
         ns = TEST_SV_NAMESPACE
-        # Build multiple SVs, each varying its own constraint values, that
-        # all share the one five-tuple under test.
         svs_and_arcs = {
             f"{ns}Health-GrantScheme-ETH": three_constraint_arcs(
                 "DAC/Health", "GrantScheme", "country/ETH"
@@ -414,14 +380,11 @@ class TestDeriveShapesC2OverFireGuard:
 
         shapes = derive_shapes(confirmed_svs=list(svs_and_arcs.keys()), graph=graph)
 
-        # Every SV shares the same five-tuple, so exactly one group forms.
         assert len(shapes) == 1
         assert shapes[0].pop_type_dcid == POP_TYPE_DCID
 
 
 class TestDeriveShapesValueLabelsFromCodeIndex:
-    """Code-index labels omit graph suffixes that blocked query matching (#866)."""
-
     def test_code_index_value_gets_the_clean_label(self):
         sv_dcid = f"{TEST_SV_NAMESPACE}Health-CRSFinance-ETH"
         crs_dcid = "CRSTypeOfFinance110"
@@ -437,7 +400,6 @@ class TestDeriveShapesValueLabelsFromCodeIndex:
         assert shape.value_labels[crs_dcid] == "standard grant"
 
     def test_non_code_index_value_keeps_the_raw_graph_label(self):
-        """Values absent from the index keep their graph label."""
         sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         graph = fake_graph_with_svs({sv_dcid: arcs})

@@ -1,9 +1,6 @@
-"""Which side a part's readings have each place on.
-
-A question that states a side ("from Norway to Kenya") has it kept by every kind of reading,
-since a role-bearing shape binds a directed place on its stated side alone
-(`place_roles.assign_named_places`). A question that states none ("aid Kenya") can be read
-either way, and a reading on the other side than the elected one answers or is offered."""
+"""Which side of a place a part's readings have. A stated side is kept by every reading; with none
+stated, a reading on the other side answers or is offered.
+"""
 
 from __future__ import annotations
 
@@ -52,8 +49,6 @@ _BOTH = ("creditor", "debtor")
 
 
 class _ElectsTheFirst:
-    """Elects the first shape on the menu and nominates the second."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
@@ -72,11 +67,6 @@ def _run(
     ),
     data: Mapping[str, tuple[str, str]] | None = None,
 ) -> RegionResult:
-    """The answer to `query` where the bind elects `_ELECTED` and nominates `nominee`.
-
-    `declares` is the role properties the two declare, and `measures` the arcs their
-    five-tuples differ on. `data` is the (creditor, debtor) pair each StatVar has rows at:
-    by default `nominee` has aid from Norway to Kenya, and `_ELECTED` has none."""
     roles = dict(zip((_ELECTED, nominee), declares, strict=True))
     arcs = dict(zip((_ELECTED, nominee), measures, strict=True))
     graph = FakeGraph(
@@ -139,7 +129,6 @@ def _run(
 
 
 def _as_twins(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Register `_ELECTED` and `_FIRST` as two readings of one series."""
     twins = EquivalentCluster(
         members=frozenset({_ELECTED, _FIRST}), note="Test flows.", preferred=None, currency=None
     )
@@ -149,7 +138,6 @@ def _as_twins(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _bodies(result: RegionResult, query: str) -> tuple[Any, dict]:
-    """The part `/api` answers with, and the part `/v2` answers with."""
     response = assemble_region(
         result,
         extra_warnings=[],
@@ -166,7 +154,6 @@ def _bodies(result: RegionResult, query: str) -> tuple[Any, dict]:
 
 
 def _readings(result: RegionResult) -> list[Spec]:
-    """Every reading the part answers with or offers."""
     alternate = [result.alternate_match] if result.alternate_match is not None else []
     return [*result.specs, *alternate]
 
@@ -204,8 +191,6 @@ _PAIR = (_NOR, _KEN)
 def test_every_reading_keeps_the_sides_the_question_states(
     monkeypatch: pytest.MonkeyPatch, changes: dict[str, Any], twins: bool, status: str, read: list
 ) -> None:
-    """Coverage has the pair in the direction asked. Each kind of reading binds Norway as the
-    provider and Kenya as the recipient (`place_roles.assign_named_places`)."""
     if twins:
         _as_twins(monkeypatch)
     result = _run(monkeypatch, **changes)
@@ -219,14 +204,11 @@ def test_every_reading_keeps_the_sides_the_question_states(
 def test_a_reading_with_data_the_other_way_round_is_not_offered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The nominee has aid from Kenya to Norway alone, which the question does not ask for."""
     result = _run(monkeypatch, data={_FIRST: (_KEN, _NOR)})
     assert (result.status, _readings(result)) == ("no_data", [])
 
 
 def _aid_kenya(monkeypatch: pytest.MonkeyPatch) -> RegionResult:
-    """ "aid Kenya" states no side. The elected shape reads Kenya as the provider and has no
-    data. The other shape reads it as the recipient and has data."""
     return _run(
         monkeypatch,
         query="aid Kenya",
@@ -264,10 +246,6 @@ def test_a_nominee_on_the_other_side_is_offered_on_a_question_that_states_none(
 def test_a_part_offering_the_stated_side_does_not_say_the_measure_lacks_it(
     monkeypatch: pytest.MonkeyPatch, offered: bool
 ) -> None:
-    """The elected shape has no recipient, so it reads Kenya as its subject, and the nominee
-    reads it as the recipient the question states. "This measure has no recipients" is false
-    of the reading the part offers, so neither a departure nor a warning says it. Where the
-    nominee has no data the part offers nothing, and both say it of the elected shape."""
     query = "aid to Kenya"
     rows = {_FIRST: (_NOR, _KEN) if offered else (_KEN, _NOR)}
     result = _run(monkeypatch, query=query, entities=("Kenya",), declares=((), _BOTH), data=rows)

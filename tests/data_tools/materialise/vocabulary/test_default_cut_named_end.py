@@ -1,6 +1,5 @@
-"""A window that names a source's partial year as its end, without opting in, still holds the
-year back and states the run (`dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`). The user's naming
-of 2025 reaches the mint only as an opt-in, so the default cut applies to it.
+"""Naming a source's partial year as the window's end without opting in still keeps the year back
+and states the run.
 """
 
 from __future__ import annotations

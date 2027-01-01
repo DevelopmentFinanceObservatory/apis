@@ -1,5 +1,3 @@
-"""Guest and account fences across the Presentation and Dataset stores."""
-
 from __future__ import annotations
 
 import os
@@ -122,7 +120,6 @@ def _account(subject: str) -> write.Edit:
 
 
 def _finish(presentation, store, monkeypatch) -> accounts.FinishedDeletions:
-    """The deletion step of `recover`, on the test's Presentation database."""
     monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "runtime")
     monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: presentation.connections)
     monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
@@ -233,9 +230,6 @@ def test_a_closed_account_whose_deletion_fails_is_finished_later_and_does_not_st
 
 
 def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, copies, monkeypatch):
-    """The text goes from every revision and every write, a component withdrawn before, a moved
-    guest's and a create that never committed included, and nothing of another account's does.
-    The account is finished once its last v1 share is taken down."""
     words = {"title": "My title", "text": "My words"}
 
     def wrote(edit: write.Edit) -> str:
@@ -280,7 +274,6 @@ def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, c
             "('cccccccc', 'canvas', 'live', 'Shown', '{}', 'account', NULL)"
         )
         erase = "SELECT presentation.erase_account_text('account') AS erased"
-        # An account that is not deleted keeps its text, whoever calls the function.
         assert tx.fetch_one(erase) == {"erased": False}
 
     waiting = accounts.delete_account(presentation=presentation, datasets=store, user="account")
@@ -320,7 +313,6 @@ def _page(owner: Owner, dedup_key: str, items: list[str]) -> write.Edit:
 
 
 def _with_copies(presentation, store, copies, *, named: str) -> tuple[write.WriteResult, list[str]]:
-    """A page of the account that shows `named` and three charts made in the page's own write."""
     charts = [
         _SOURCE.model_copy(
             update={

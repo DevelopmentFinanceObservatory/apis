@@ -1,8 +1,3 @@
-"""SQL-shaped presentation store fakes with rollback and failure controls.
-
-The fake recognizes the statements issued by `LivePresentationStore` and snapshots state per transaction.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -23,9 +18,6 @@ class FakePresentationState:
     component_revisions: dict[str, list[dict]] = field(default_factory=dict)
     compositions: set[str] = field(default_factory=set)
     composition_revisions: dict[str, list[dict]] = field(default_factory=dict)
-    # `presentation.share` rows by id, `share_revision` rows by share id, and `share_slot` rows
-    # by (share id, revision). `share_slot_check` rows by (share id, slot, component id,
-    # component revision), and `served_frame` rows in insertion order.
     shares: dict[str, dict] = field(default_factory=dict)
     share_revisions: dict[str, list[dict]] = field(default_factory=dict)
     share_slots: dict[tuple[str, int], list[dict]] = field(default_factory=dict)
@@ -59,8 +51,6 @@ class FakePresentationState:
 
 
 class FakeTransaction:
-    """Dispatch the store's SQL by shape and record every attempted statement."""
-
     def __init__(
         self,
         state: FakePresentationState,
@@ -184,7 +174,6 @@ class FakeTransaction:
                     "series_coordinates": (
                         json.loads(series_coordinates) if series_coordinates is not None else None
                     ),
-                    # The column default, `now()` at insert.
                     "created_at": datetime.now(UTC),
                     "frame_rendering": frame_rendering,
                 }
@@ -192,7 +181,6 @@ class FakeTransaction:
             return []
 
         if sql.startswith("SELECT (SELECT count(*) FROM presentation.component_revision "):
-            # `dfo_apis.presentation.store.revisions.count_drawing_cards`.
             pair, _, _ = (json.loads(cast(str, param)) for param in params)
             drawing = [
                 rows
@@ -212,7 +200,6 @@ class FakeTransaction:
             ]
 
         if sql.startswith("SELECT DISTINCT ON (component_id) component_id, revision, "):
-            # `dfo_apis.presentation.store.revisions.described_heads`.
             after, limit = params
             heads = []
             for component_id in sorted(s.component_revisions):
@@ -259,7 +246,6 @@ class FakeTransaction:
         raise AssertionError(f"FakeTransaction has no handler for statement: {sql!r}")
 
     def _dispatch_share(self, sql: str, params: Sequence[object]) -> list[dict] | None:
-        """The statements of `dfo_apis.presentation.store.shares.LiveShareStore`, or `None` for others."""
         s = self._state
 
         if sql.startswith("INSERT INTO presentation.share (id, "):
@@ -314,7 +300,6 @@ class FakeTransaction:
             )
 
         if sql.startswith("SELECT s.id, r.revision, sl.slot, sl.component_id, "):
-            # `dfo_apis.presentation.store.shares.live_share_frames`.
             after, limit = params
             live = [
                 share_id
@@ -585,7 +570,6 @@ class FakeTransaction:
         if sql.startswith("SELECT f.id = (SELECT n.id FROM presentation.served_frame n"):
             share_id, slot, *shown_params = params[2:]
             assert tuple(params[:2]) == (share_id, slot)
-            # Rows are appended in time order, so the slot's newest entry is its last one.
             entries = [
                 row for row in s.served_frames if (row["share_id"], row["slot"]) == (share_id, slot)
             ]
@@ -613,7 +597,6 @@ class FakeTransaction:
             assert newest_of == [share_id, slot, *shown]
             if share_id not in s.shares:
                 raise _foreign_key_violation("served_frame_share_id_fkey")
-            # Rows are appended in time order, so the slot's newest entry is its last one.
             newest = [
                 row for row in s.served_frames if (row["share_id"], row["slot"]) == (share_id, slot)
             ]
@@ -689,8 +672,6 @@ def none_withdrawn(*frames: object) -> None:
 
 
 class FakePresentationStore:
-    """A DatasetStore fake with shared state, serialized transactions, and failure injection."""
-
     def __init__(
         self,
         state: FakePresentationState | None = None,
@@ -728,8 +709,6 @@ class FakePresentationStore:
 
 
 class DriverExplodingFakePresentationStore:
-    """A transaction that raises a driver-shaped error on its first statement."""
-
     def __init__(self, *, message: str) -> None:
         self._message = message
 
@@ -749,8 +728,6 @@ class _ExplodingTransaction:
 
 
 class SqlstateExplodingFakePresentationStore:
-    """A transaction that raises a driver error carrying the supplied SQLSTATE."""
-
     def __init__(self, *, sqlstate: str) -> None:
         self._sqlstate = sqlstate
 
@@ -779,8 +756,6 @@ class _SqlstateExplodingTransaction:
 
 
 class TransactionEntryExplodingFakePresentationStore:
-    """A transaction context that fails before yielding, simulating a failed borrow."""
-
     def __init__(self, *, message: str) -> None:
         self._message = message
 
@@ -793,8 +768,6 @@ class TransactionEntryExplodingFakePresentationStore:
 
 
 class CommitExplodingFakePresentationStore:
-    """A working transaction fake that fails on clean exit, optionally with a SQLSTATE."""
-
     def __init__(self, *, message: str, sqlstate: str | None = None) -> None:
         self._message = message
         self._sqlstate = sqlstate

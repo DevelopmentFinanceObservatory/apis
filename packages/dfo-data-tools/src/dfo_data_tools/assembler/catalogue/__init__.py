@@ -1,9 +1,6 @@
 """Loads the versioned presentation catalogue from `dfo_spec_kit_components`.
 
-Schemas, intents, fixtures, and the digest manifest ship as package data. The envelope
-references the description and step schemas of `dfo_descriptions` by `$id`. Those load from
-that package, and the manifest's `referenced_schemas` digests pin their bytes. `CatalogueRelease` lives here because `dfo_data_tools.assembler.core.ports` imports it for the
-`ReleaseRegistry` protocol's return type.
+`CatalogueRelease` lives here because `assembler.core.ports` imports it.
 """
 
 from __future__ import annotations
@@ -20,19 +17,15 @@ from dfo_data_tools.assembler.catalogue.limits import COMPONENT_SERIES_LIMIT
 
 _MEMBERS = ("line_chart", "stat_card", "bar_chart", "table", "note_narration", "source_card")
 _DESCRIPTION_SCHEMA_FILES = ("description.schema.json", "steps.schema.json")
-"""The `dfo_descriptions` schemas the envelope's `description` and `source_ref` reference."""
 _NON_CLEARABLE_FIELDS = frozenset({"type", "frame_ref", "select"})
-"""Tolerant schemas keep `type`, `frame_ref`, and `select` non-null.
-
-`type` and `frame_ref` are create-only. A revise may omit or replace `select`."""
+"""`type` and `frame_ref` are create-only. A revise may omit or replace `select`."""
 
 
 @dataclass(frozen=True)
 class CatalogueRelease:
-    """Immutable, digest-verified release. Its fields define the `ReleaseRegistry` contract.
-
-    `referenced_schemas` has the schemas of other kit packages the envelope references by
-    `$id`, keyed by `$id`."""
+    """Immutable, digest-verified release, the `ReleaseRegistry` contract. `referenced_schemas` is
+    keyed by `$id`.
+    """
 
     catalog_version: str
     schema_version: int
@@ -48,30 +41,19 @@ class CatalogueRelease:
     retry_modes: Mapping[str, str]
     referenced_schemas: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
     line_chart_max_series: int = field(init=False)
-    """Series a `line_chart` draws, the `maxItems` of its tolerant select schema's one array
-    (`intent_schemas_tolerant`). Derived on construction, as `write_schemas` is, so a
-    release with no `line_chart` schema in `intent_schemas` or `intent_schemas_tolerant`, or
-    one naming no single cap, fails (`CatalogueShapeError`)."""
+    """The select array's `maxItems`."""
     table_max_rows: int = field(init=False)
-    """Rows a `table` lists, the `maxItems` of its component schema's `rows`. Derived on
-    construction from `component_schemas`, so the write path's row cap and the minted
-    envelope's schema hold one value."""
+    """The write path's row cap, read from the component schema so the two agree."""
     max_points_per_series: int = field(init=False)
-    """Periods one series spans, the `maxItems` of the `points` of a `line_chart` and a
-    `bar_chart` series in their component schemas. Derived on construction; a release whose
-    two schemas name different caps fails (`CatalogueShapeError`)."""
     chart_max_series: int = field(init=False)
-    """Series a `line_chart` or `bar_chart` component can hold, the `maxItems` of its
-    component schema's `series`. Derived on construction; a release whose two schemas name
-    different caps, or a cap below `dfo_data_tools.assembler.catalogue.limits.COMPONENT_SERIES_LIMIT`'s, fails
-    (`CatalogueShapeError`), so every series the assembler accepts fits the envelope."""
+    """Never below `COMPONENT_SERIES_LIMIT`, so every series the assembler accepts fits the
+    envelope.
+    """
     write_schemas: Mapping[str, Mapping[str, object]] = field(init=False)
-    """`intent_schemas` as a write validates against them: `line_chart`'s without its select
-    array's `maxItems` (`without_select_list_cap`), the series cap a write checks only where
-    it applies. Derived from `intent_schemas` on construction, so `dataclasses.replace`
-    derives it again."""
+    """`intent_schemas` without `line_chart`'s select cap, which a write checks only where it
+    applies.
+    """
     write_schemas_tolerant: Mapping[str, Mapping[str, object]] = field(init=False)
-    """`intent_schemas_tolerant` as a write validates against them, as `write_schemas`."""
 
     def __post_init__(self) -> None:
         if (
@@ -113,8 +95,7 @@ class CatalogueRelease:
 
 
 class CatalogueIntegrityError(Exception):
-    """A bundle artefact's or referenced schema's digest differs from its `manifest.json` entry.
-    `path` is the artefact's path in the bundle, or the referenced schema's `$id`."""
+    """A bundle artefact's or referenced schema's digest differs from `manifest.json`."""
 
     def __init__(self, *, path: str, expected: str, actual: str) -> None:
         self.path = path
@@ -137,9 +118,7 @@ def _digest(content: bytes) -> str:
 def _verify_digests(
     *, directory: Path, manifest: Mapping[str, object], referenced: Mapping[str, bytes]
 ) -> None:
-    """Checks each bundle artefact's bytes, then each schema the envelope references by `$id`
-    (`referenced`, the installed bytes by `$id`), against the manifest's digests. A schema the
-    manifest identifies that is not installed, or one installed that it does not name, refuses too."""
+    """A referenced schema the manifest names but is not installed, or the reverse, refuses too."""
     artifacts = cast("Mapping[str, str]", manifest["artifacts"])
     for relative_path, expected in artifacts.items():
         actual = _digest((directory / relative_path).read_bytes())
@@ -154,14 +133,13 @@ def _verify_digests(
 
 
 def _default_catalogue_dir() -> Path:
-    """Returns the installed bundle path, resolved lazily so the package imports without it."""
+    """Resolved lazily so the package imports without the bundle."""
     from importlib import resources
 
     return cast("Path", resources.files("dfo_spec_kit_components") / "catalogue")
 
 
 def _installed_description_schemas() -> dict[str, bytes]:
-    """The bytes of the installed `dfo_descriptions` description and step schemas, by `$id`."""
     from importlib import resources
 
     directory = resources.files("dfo_descriptions") / "schemas"
@@ -170,13 +148,12 @@ def _installed_description_schemas() -> dict[str, bytes]:
 
 
 def _grammar_member_names(*, grammar: Mapping[str, object]) -> tuple[str, ...]:
-    """Returns component names from the grammar's top-level `oneOf` refs."""
     one_of = cast("Sequence[Mapping[str, object]]", grammar["oneOf"])
     return tuple(cast("str", entry["$ref"]).rsplit("/", 1)[-1] for entry in one_of)
 
 
 def _member_strict_schema(*, grammar: Mapping[str, object], member: str) -> dict[str, object]:
-    """Extracts a member's grammar branch with the full `$defs` map so shared refs resolve."""
+    """Keeps the full `$defs` map so shared refs resolve."""
     defs = cast("Mapping[str, object]", grammar["$defs"])
     branch = cast("Mapping[str, object]", defs[member])
     return {
@@ -188,8 +165,7 @@ def _member_strict_schema(*, grammar: Mapping[str, object], member: str) -> dict
 
 
 def _derive_tolerant_schema(*, strict: Mapping[str, object]) -> dict[str, object]:
-    """Derives the pre-merge schema: fields are optional, and all but
-    `_NON_CLEARABLE_FIELDS` admit `null` for RFC 7386 clears."""
+    """The pre-merge schema: fields are optional, and clearable ones admit `null` (RFC 7386)."""
     properties = cast("Mapping[str, object]", strict["properties"])
     tolerant_properties = {
         name: (schema if name in _NON_CLEARABLE_FIELDS else {"anyOf": [schema, {"type": "null"}]})
@@ -203,8 +179,6 @@ class CatalogueShapeError(Exception):
 
 
 def _select_value_branches(schema: Mapping[str, object]) -> Sequence[Mapping[str, object]]:
-    """The `anyOf` branches a select value of a member's intent schema may take. A tolerant
-    schema has `select` as the strict one does (`_NON_CLEARABLE_FIELDS`)."""
     properties = cast("Mapping[str, Mapping[str, object]]", schema.get("properties", {}))
     select = properties.get("select", {})
     values = cast("Mapping[str, object]", select.get("additionalProperties", {}))
@@ -212,7 +186,6 @@ def _select_value_branches(schema: Mapping[str, object]) -> Sequence[Mapping[str
 
 
 def line_chart_max_series(*, tolerant: Mapping[str, object]) -> int:
-    """The `maxItems` of the array a `line_chart` select may bind one dimension to."""
     caps = [
         branch["maxItems"]
         for branch in _select_value_branches(tolerant)
@@ -229,7 +202,6 @@ def line_chart_max_series(*, tolerant: Mapping[str, object]) -> int:
 def _component_max_items(
     component_schemas: Mapping[str, Mapping[str, object]], member: str, path: Sequence[str]
 ) -> int:
-    """The `maxItems` at `path` in `member`'s component schema."""
     node: object = component_schemas.get(member, {})
     for key in path:
         node = node.get(key, {}) if isinstance(node, Mapping) else {}
@@ -241,14 +213,11 @@ def _component_max_items(
 
 
 _CHART_SERIES_DEFS = {"line_chart": "series", "bar_chart": "bar_series"}
-"""The `$defs` entry of each chart component schema that defines one series."""
 
 
 def _chart_max_items(
     component_schemas: Mapping[str, Mapping[str, object]], field_name: str, *, series_defs: bool
 ) -> int:
-    """The one `maxItems` the `line_chart` and `bar_chart` component schemas share for
-    `field_name`, a property of the component itself or, with `series_defs`, of one observation group."""
     caps = {
         _component_max_items(
             component_schemas,
@@ -266,12 +235,9 @@ def _chart_max_items(
 
 
 def without_select_list_cap(schema: Mapping[str, object]) -> dict[str, object]:
-    """`schema`, a `line_chart` intent schema, without the `maxItems` of its select array.
-
-    The array's `maxItems` is the line chart's observation group cap
-    (`CatalogueRelease.line_chart_max_series`), which a write applies to a select only where it
-    creates a line chart or changes its select, so the assembler validates against this form
-    and checks the cap itself. Every other rule of the schema is kept."""
+    """A write applies the line chart's series cap only where it creates a chart or changes its
+    select, so the assembler checks it itself.
+    """
     properties = cast("Mapping[str, Mapping[str, object]]", schema["properties"])
     select = properties["select"]
     values = cast("Mapping[str, object]", select["additionalProperties"])
@@ -293,7 +259,6 @@ def without_select_list_cap(schema: Mapping[str, object]) -> dict[str, object]:
 def _write_schemas(
     schemas: Mapping[str, Mapping[str, object]],
 ) -> Mapping[str, Mapping[str, object]]:
-    """`schemas` with `line_chart`'s select list cap dropped (`without_select_list_cap`)."""
     return {
         member: without_select_list_cap(schema) if member == "line_chart" else schema
         for member, schema in schemas.items()
@@ -301,10 +266,7 @@ def _write_schemas(
 
 
 def load_release(*, catalogue_dir: Path | None = None) -> CatalogueRelease:
-    """Loads and digest-verifies a catalogue bundle, and the schemas it references, into
-    `CatalogueRelease`.
-
-    Loads once during surface or door construction. Imports stay side-effect-free."""
+    """Load and digest-verify a catalogue bundle."""
     directory = catalogue_dir or _default_catalogue_dir()
     manifest = _load_json(directory / "manifest.json")
     referenced = _installed_description_schemas()
@@ -347,10 +309,7 @@ def load_release(*, catalogue_dir: Path | None = None) -> CatalogueRelease:
 
 
 class BakedReleaseRegistry:
-    """JSON-backed `ReleaseRegistry` implementation.
-
-    It satisfies the protocol structurally to avoid an import cycle, and
-    loads and verifies its release at construction."""
+    """Satisfies `ReleaseRegistry` structurally to avoid an import cycle."""
 
     def __init__(self, *, catalogue_dir: Path | None = None) -> None:
         self._release = load_release(catalogue_dir=catalogue_dir)

@@ -1,40 +1,5 @@
-"""Assembles manifests, records the facts each version stores, and assembles a stored
-version's manifest from its facts at read time.
-
-`assemble_manifest` combines registry records, materialisation results, citations, warnings, and
-output options. `manifest_facts` builds the facts a version stores
-(`dfo_apis.stores.database.version_facts.ManifestFacts`). Every read of a stored
-version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
-read-side change.
-
-A version stores its `OutputProfile` and leaves out artefacts and deployment-specific
-`output_options`. Reads derive options from the stored profile and current capabilities
-(`stored_output_profile`). A version without a profile returns `output_options=None`. A profile
-whose label read failed (`ManifestFacts.labels_incomplete`) counts every ref as missing each
-graph field, so its options offer those fields as `partial` with nothing covered. A converted
-definition also stores one conversion record per observation group (`dfo_data_tools.materialise.conversion.series_conversion`), off the
-wire and outside the content-version preimage, and `stored_series_conversions` reads them. A
-definition also stores whether the mint's default place scope was plural
-(`ManifestFacts.default_scope_plural`), which decides the stored version's preview mode. Definition
-records include a canonical frame artefact that the response omits. Snapshot manifests list all
-servable renderings. A version's `coverage` also sets its frame's one year beside the years
-around it, counted from the coverage index its run elected over (`year_coverage`) and stored
-with the version.
-
-Each serve call reads the name, url, licence, source, Data Commons and documentation of every
-dispatched provenance ref once (`dfo_data_tools.materialise.reads.provenance_doc.read_source_citations`), and every
-manifest's citation is built from it. Every manifest includes the `prepared_at` its caller passes,
-the instant of the version's first mint, which a re-mint reads back from the stored record.
-
-A manifest's `diagnostics` are facts about how the response was produced, which a version does
-not store. The graph has no processing-level convention, so `processing_level` is `None` and
-each non-empty citation adds `processing_level_undeclared`. Every new manifest's trace records
-the request's origin catalogue build as `origin_catalogue_build_id`, and a stale catalogue adds
-`origin_catalogue_stale` (`dfo_apis.datasets.versions.manifests.origin`). What a mint chose and summed, and the
-conversion terms it projected, are steps and caveats of the version's description record,
-built from the trace (`dfo_apis.datasets.versions.manifests.description_record`), so a new manifest does not raise any
-`facet_default_selected`, `stat_vars_summed` or `deflator_projected` warning. A stored manifest
-serves the warnings it was minted with.
+"""Assembles manifests and the facts each version stores. Every read of a stored version goes
+through `stored_manifest`, so a wire change is a read-side change.
 """
 
 from __future__ import annotations
@@ -111,9 +76,6 @@ from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 
 
 def cited_documentation(doc: ProvenanceDoc) -> CitedDocumentation:
-    """The wire snapshot of a source's documentation. `attribution` is the document's
-    `citation` (`licenseAttribution`) and `update_cadence` the display label of its
-    `sourceReleaseFrequency` token (`dfo_data_tools.materialise.reads.cadence.cadence_label`)."""
     return CitedDocumentation(
         publisher=doc.publisher,
         description=doc.description,
@@ -145,8 +107,6 @@ def cited_documentation(doc: ProvenanceDoc) -> CitedDocumentation:
 def cited_source(
     ref: str, *, processing_level: str | None, citation: SourceCitation | None
 ) -> CitationSource:
-    """The `CitationSource` a mint stores for `ref` at `processing_level` from its live citation
-    (`read_source_citations` output), or from `ref` alone when there is none."""
     if citation is None:
         return CitationSource(ref=ref, label=ref, processing_level=processing_level)
     return CitationSource(
@@ -184,15 +144,7 @@ def build_citation(
     processing_levels: Sequence[str | None] | None = None,
 ) -> tuple[CitationModel, tuple[DiagnosticModel, ...]]:
     """Builds one source per distinct `(ref, processing_level)` in first-seen order, with its
-    diagnostics (`citation_diagnostics`).
-
-    Levels parallel `provenance_refs` and default to `None`. `text` is
-    `dfo_data_tools.description.text.citation.citation_line` over the distinct source labels, the `retrieved` date
-    and whether the DFO changed the version's numbers (`processed`, from
-    `dfo_data_tools.description.text.citation.figures_processed`). `source_citations` is
-    `read_source_citations` output for at least `provenance_refs`. `label` falls back to the
-    ref, and the licence fields, `url`, `source`, `data_commons` and `documentation` stay
-    `None` where the citation has none.
+    diagnostics. `processing_levels` parallel `provenance_refs`.
     """
     levels = processing_levels if processing_levels is not None else [None] * len(provenance_refs)
     sources: list[CitationSource] = []
@@ -213,18 +165,15 @@ def build_citation(
 
 
 def _labels(sources: Sequence[CitationSource]) -> list[str]:
-    """The label of each distinct ref among `sources`, in first-seen order."""
     return list({source.ref: source.label for source in sources}.values())
 
 
 def minted_figures_processed(
     *, spec_id: str, trace: Mapping[str, object], definition: Mapping[str, object]
 ) -> bool:
-    """Whether the DFO changed the numbers of a minted version of `spec_id` with `trace` and
-    `definition` (`dfo_data_tools.description.text.citation.figures_processed`), read from the steps its
-    description record has (`dfo_apis.datasets.versions.manifests.description_steps.mint_steps`). Steps that
-    cannot be built count as unknown, as they do for the description, so the mint goes on
-    and cites the route of a version whose steps are unknown."""
+    """Whether the DFO changed the numbers of this minted version. Steps that cannot be built count
+    as unknown and do not fail the mint.
+    """
     try:
         steps = mint_steps(trace=trace, definition=definition)
     except Exception:
@@ -240,8 +189,6 @@ def minted_figures_processed(
 def coverage_facts_of(
     coverage_index: CoverageIndex | None,
 ) -> Callable[[tuple[str, ...]], CoverageFacts] | None:
-    """The currencies-and-granularity lookup a source's documentation reads from this mint's
-    coverage snapshot, `None` without one."""
     if coverage_index is None:
         return None
     return functools.partial(coverage_facts_from_index, coverage_index)
@@ -250,8 +197,7 @@ def coverage_facts_of(
 HEALED_FIELDS = tuple(
     name for name in CitationSource.model_fields if name not in {"ref", "label", "processing_level"}
 )
-"""Every `CitationSource` field a live read can supply. `ref`, `label` and `processing_level`
-record what the mint cited and keep their stored values."""
+"""`ref`, `label` and `processing_level` record what the mint cited and keep their stored values."""
 
 
 def _needs_healing(source: CitationSource) -> bool:
@@ -261,10 +207,9 @@ def _needs_healing(source: CitationSource) -> bool:
 def citation_healed_from(
     citation: CitationModel, live: Mapping[str, SourceCitation]
 ) -> CitationModel:
-    """`citation` with the `None` `HEALED_FIELDS` of each source filled from its `live` citation
-    (`read_source_citations` output), turned into a `CitationSource` by `cited_source` as a
-    first mint does. Every set field stands, and a source absent from `live` is kept as
-    stored."""
+    """`citation` with each source's `None` `HEALED_FIELDS` filled from its `live` citation. Every
+    set field stands.
+    """
     sources: list[CitationSource] = []
     for stored in citation.sources:
         read = live.get(stored.ref) if _needs_healing(stored) else None
@@ -285,8 +230,7 @@ def citation_healed_from(
 
 
 def code_index_stamp_entry(code_index: CodeIndex) -> dict[str, object]:
-    """Returns the three code-index stamp fields included in the trace. `exported_at` is the
-    bound release's read time, the index's lineage."""
+    """`exported_at` is the bound release's read time, the index's lineage."""
     return {
         "content_hash": code_index.stamp.content_hash,
         "exported_at": current_release().exported_at,
@@ -308,19 +252,12 @@ def assemble_manifest(
     extra_warnings: Sequence[WarningModel] = (),
     year_coverage: Mapping[str, object] | None = None,
 ) -> Manifest:
-    """Builds a definition manifest. `definition_version_record` encodes it for storage.
+    """Builds a definition manifest.
 
-    `year_coverage` has the year members of its `coverage` (`year_coverage`), counted by
-    the caller that ran the materialisation. `None` states none.
-
-    Uses the caller's `CodeIndex` for rendering and the trace stamp. `prepared_at` is the
-    version's first-mint instant. `provenance_refs` are the sources the citation names
-    (`source_refs_of`): a composite's component tables. The manifest lists no artefact.
-
-    `warnings` has the materialisation's warnings, then `extra_warnings`. `diagnostics` contains
-    the citation's (`citation_diagnostics`), then a stale origin catalogue's. A choice of source,
-    a sum and a projected conversion term are no warning: the version's description record
-    states them from the trace (`dfo_apis.datasets.versions.manifests.description_record`).
+    Pass the same `CodeIndex` that renders, since it also stamps the trace. `prepared_at` is the
+    version's first-mint instant, which a re-mint reads back from the stored record. A choice of
+    source, a sum and a projected conversion term raise no warning: the version's description record
+    states them from the trace.
     """
     warnings = [warning_model(w) for w in materialisation.warnings] + list(extra_warnings)
 
@@ -380,7 +317,6 @@ def manifest_output_options(
     code_index: CodeIndex,
     settings: DatasetsBuildSettings,
 ) -> OutputOptionsModel:
-    """The output options a manifest of `materialisation` offers (`derive_output_options`)."""
     capabilities = build_capabilities(
         capability_version=capability_version,
         build=materialiser_build,
@@ -409,19 +345,10 @@ def manifest_facts(
     incomplete_after_built_at: datetime | None = None,
     labels_incomplete: str | None = None,
 ) -> ManifestFacts:
-    """The facts a definition version stores for `manifest`: every manifest member but
-    `artifacts`, `output_options` and `content_version` (the record's column), with
-    `output_profile` in place of options. The citation is stored as
-    `CitationModel.stored_json` gives it.
+    """The facts a definition version stores for `manifest`: every member but `artifacts`,
+    `output_options` and `content_version`.
 
-    `series_conversions`, when non-empty, stores one entry per converted observation group
-    (`dfo_data_tools.materialise.conversion.series_conversion.encode_series_conversions`), and an unconverted version
-    stores `None`. `default_scope`, the places of the mint's default place scope
-    (`MaterialisationResult.default_scope`), stores whether it has more than one place, so
-    the worldwide total alone and a bound place store `False`. `None` stores `None`.
-    `incomplete_after`, `incomplete_after_built_at` and `labels_incomplete` are stored as given
-    (`ManifestFacts.incomplete_after`, `ManifestFacts.incomplete_after_built_at`,
-    `ManifestFacts.labels_incomplete`).
+    `series_conversions` stay off the wire and outside the content-version preimage.
     """
     dumped = manifest.model_dump(
         mode="json", include={"definition", "coverage", "trace", "warnings"}
@@ -449,10 +376,9 @@ def manifest_facts(
 def frame_code_systems(
     trace: ManifestTrace | Mapping[str, object], *, index: CodeIndex
 ) -> frozenset[str] | None:
-    """The declared code systems the statistical variables of a version's `trace.resolved_stat_vars` include
-    (`decode.statvar_code_systems`), the axes its frame can sum over, or `None` for a stored
-    trace that records no `resolved_stat_vars` or records statistical variables the index has no row
-    of. `trace` is a live `ManifestTrace` or a stored or wire trace mapping."""
+    """The code systems of the variables in `trace.resolved_stat_vars`, or `None` when the trace
+    records none or the index has no row of them.
+    """
     if isinstance(trace, ManifestTrace):
         entries: Iterable[Mapping[str, object]] | None = trace.resolved_stat_vars
     else:
@@ -463,8 +389,7 @@ def frame_code_systems(
 
 
 def stored_manifest_facts(stored: StoredVersion) -> ManifestFacts:
-    """The facts of a stored dataset version. A published frame's lineage assembles no
-    manifest and raises `TypeError`."""
+    """A published frame's lineage assembles no manifest and raises `TypeError`."""
     if not isinstance(stored.facts, ManifestFacts):
         raise TypeError(
             f"subject_id {stored.subject_id!r} content_version {stored.content_version!r} is a "
@@ -491,9 +416,6 @@ def _stored_manifest_fields(stored: StoredVersion) -> dict[str, object]:
 def stored_manifest(
     stored: StoredVersion, *, output_options: OutputOptionsModel | None = None
 ) -> Manifest:
-    """The manifest a stored dataset version's facts assemble, with no artefacts and
-    `output_options`, and its citation's diagnostics (`citation_diagnostics`). Every read of a
-    stored version assembles its manifest here."""
     manifest = Manifest.model_validate(
         {
             **_stored_manifest_fields(stored),
@@ -509,31 +431,27 @@ def stored_manifest(
 
 
 def stored_output_profile(facts: ManifestFacts) -> OutputProfile | None:
-    """The version's `OutputProfile`, or `None` for a version minted before versions stored
-    it. A read derives `output_options` from it and current capabilities."""
+    """`None` for a version minted before versions stored its `OutputProfile`."""
     if facts.output_profile is None:
         return None
     return OutputProfile.from_json(facts.output_profile)
 
 
 def stored_series_conversions(facts: ManifestFacts) -> dict[SeriesKey, SeriesConversion]:
-    """The per-group conversion records a definition version stores, keyed by bare `StatVar`
-    and role tuple. Empty for an unconverted version and for a converted version minted
-    before versions stored them, which a reader tells apart by `trace.conversion`."""
+    """Empty for an unconverted version, and for a converted one minted before versions stored the
+    records. `trace.conversion` tells the two apart.
+    """
     if facts.series_conversions is None:
         return {}
     return decode_series_conversion_entries(facts.series_conversions)
 
 
 def version_document(stored: StoredVersion) -> dict[str, object]:
-    """The JSON document a Presentation frame includes as its manifest: a dataset version's
-    manifest without `artifacts`, `output_options`, `diagnostics` and `retention`, or a
-    published frame's `op_spec_hash` (its subject id), `input_content_versions` and
-    `continuations` (`FrameLineage.continuations`): its entries when it stores any, `null` while
-    they are unknown, on a version recorded before versions stored them, and left out when none of its observation groups has a continuation. Either
-    adds `incomplete_after`, how complete the version's rows are, judged per source
-    (`ManifestFacts.incomplete_after`, `FrameLineage.incomplete_after`), left out while unknown.
-    Its `citation` is the served form, `licence*` members included."""
+    """The manifest that a Presentation frame includes, as a JSON document.
+
+    `continuations` is `null` on a version recorded before versions stored them, and left out when
+    no observation group has one. `incomplete_after` is left out while unknown.
+    """
     if isinstance(stored.facts, FrameLineage):
         document: dict[str, object] = {
             "op_spec_hash": stored.subject_id,
@@ -562,12 +480,9 @@ def definition_version_record(
     incomplete_after_built_at: datetime | None = None,
     labels_incomplete: str | None = None,
 ) -> VersionRecord:
-    """The version record of a definition materialisation, with the facts of `manifest`.
-    `incomplete_after` is how complete the version's rows are (`incomplete_after`),
-    `None` when unjudged, and `incomplete_after_built_at` the `built_at` of the catalogue build
-    that judged it. With the `held_back` runs of `manifest.coverage` they are the version's judged
-    record. `labels_incomplete` says why the graph read of the profile's labels failed, `None` when
-    it did not (`ManifestFacts.labels_incomplete`)."""
+    """`incomplete_after` is `None` when unjudged. `labels_incomplete` says why the graph read of
+    the profile's labels failed.
+    """
     return VersionRecord(
         subject_id=stored.spec_id,
         content_version=materialisation.content_version,

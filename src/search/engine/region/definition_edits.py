@@ -13,11 +13,9 @@ from search.engine.region.definition_state import _DefinitionState
 def _phase_detect_edits(state: _DefinitionState) -> None:
     """Record the elected members' constraints and the identity's bound what/how values.
 
-    Each bound property's requested values are kept. A property whose elected members
-    assert a value outside the requested values and their descendants is an edit, and the
-    survivor phase narrows the members to those including a requested value. Rollup values
-    appear as leaves in member arcs, so coverage reads the descendant walk. A property
-    posted unbound widens the axis, unless the family election forced it."""
+    A property whose members assert a value outside the requested ones and their descendants is an
+    edit. A property posted unbound widens its axis unless the family election forced it.
+    """
     t0 = now_ms()
     try:
         union_constraints: dict[str, set[str]] = {}
@@ -32,7 +30,6 @@ def _phase_detect_edits(state: _DefinitionState) -> None:
         state.widened_props = widened_props
         posted_bound_values: dict[str, list[str]] = {}
         state.posted_bound_values = posted_bound_values
-        # Where, when, source, and property-less slots are outside edit detection.
         for slot in state.posted_slots:
             if slot.key.axis not in ("what", "how"):
                 continue

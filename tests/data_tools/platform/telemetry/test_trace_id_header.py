@@ -1,7 +1,3 @@
-"""Ordinary responses carry `x-dfo-trace-id`, matching any problem body.
-Static cacheable routes omit the header, as tested in `test_static_routes_headers.py`.
-"""
-
 from __future__ import annotations
 
 from fastapi import APIRouter
@@ -80,16 +76,10 @@ def test_catchall_500_carries_a_trace_id_header_matching_the_body():
 
 
 class _UnregisteredCodeError(Exception):
-    """A surface-classified exception whose spec names a code absent from
-    that surface's own catalogue, forcing `_dispatch`'s `UnregisteredCode`
-    fallback arm. Deliberately absent from the surface's own
-    `exception_types` (see the `classify` below), the same way `boom`'s bare
-    `RuntimeError` is absent from every surface's -- so it too has no
-    specific handler and dispatches via Starlette's ServerErrorMiddleware,
-    whose response is followed by an unconditional re-raise of the original
-    exception. Exercises `_dispatch`'s own `UnregisteredCode` recovery path
-    specifically, distinct from
-    `test_catchall_500_carries_a_trace_id_header_matching_the_body` above."""
+    """A classified exception whose code is missing from the catalogue, forcing `_dispatch`'s
+    `UnregisteredCode` arm. It is left out of `exception_types`, so it dispatches via
+    `ServerErrorMiddleware`.
+    """
 
 
 def test_unregistered_code_fallback_carries_a_trace_id_header_matching_the_body():
@@ -111,7 +101,6 @@ def test_unregistered_code_fallback_carries_a_trace_id_header_matching_the_body(
         capability_version="v-t",
         codes={},  # "someone_elses_code" is deliberately not registered here
         classify=classify,
-        # left at its default () -- see _UnregisteredCodeError's docstring
     )
     client = TestClient(create_app([surface]), raise_server_exceptions=False)
 

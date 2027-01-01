@@ -1,6 +1,4 @@
-"""Tests a stat card's `difference` and `percent_change` changes, and the change a card leaves
-out, with a `change_left_out` warning, when a basis period is unobserved or the change is
-undefined."""
+"""Stat card changes, and the change a card leaves out with a `change_left_out` warning."""
 
 from __future__ import annotations
 
@@ -18,7 +16,6 @@ from tests.stored_components import create_component
 
 
 def _zero_from_value_frame():
-    """A zero `from` value makes `percent_change` undefined."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "6" * 32, content_version="cv_" + "7" * 32),
         role_keys=("recipient",),
@@ -38,8 +35,6 @@ def _zero_from_value_frame():
 
 
 def _rising_negative_from_value_frame():
-    """A negative `from` value would reverse the sign of this rise, so `percent_change` is
-    undefined."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "2" * 32, content_version="cv_" + "3" * 32),
         role_keys=("recipient",),
@@ -59,7 +54,6 @@ def _rising_negative_from_value_frame():
 
 
 def _positive_from_value_frame():
-    """A positive `from` value permits both positive and negative `to` values."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "4" * 32, content_version="cv_" + "5" * 32),
         role_keys=("recipient",),
@@ -114,8 +108,6 @@ def _assert_valid_envelope(payload, release_registry):
 def test_change_over_an_unobserved_basis_period_is_left_out(
     change, frame_store, revision_store, release_registry
 ):
-    """The malaria series holds no 2018 row. The card draws its 2024 value with no change and
-    warns that 2018 has no value."""
     frame, intent = stat_card_intent(change=change)
     frame_store.put(resolved_frame=frame)
 
@@ -144,7 +136,6 @@ def test_change_over_an_unobserved_basis_period_is_left_out(
 def test_change_over_two_observed_periods_resolves_under_difference(
     frame_store, revision_store, release_registry
 ):
-    """An omitted derivation defaults to `difference` over the observed 2023 and 2024 points."""
     frame, intent = stat_card_intent(change={"basis": ["2023", "2024"]})
     frame_store.put(resolved_frame=frame)
 
@@ -165,7 +156,7 @@ def test_change_over_two_observed_periods_resolves_under_difference(
 def test_change_over_two_observed_periods_resolves_under_percent_change(
     frame_store, revision_store, release_registry
 ):
-    """The literal `1.8907078625778162` catches swapping the `percent_change` divisor."""
+    """The literal catches a swapped `percent_change` divisor."""
     frame, intent = stat_card_intent(
         change={"basis": ["2023", "2024"], "derivation": "percent_change"}
     )
@@ -186,10 +177,7 @@ def test_change_over_two_observed_periods_resolves_under_percent_change(
 
 
 def _negative_from_value_frame():
-    """A single-series frame whose earlier basis period holds a negative
-    value, distinct from `malaria_ethiopia_resolved_frame`'s all-positive
-    observation set, so `difference` is exercised against a negative
-    basis value it does not refuse."""
+    """A negative earlier basis value, which `difference` does not refuse."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "8" * 32, content_version="cv_" + "9" * 32),
         role_keys=("recipient",),
@@ -211,7 +199,6 @@ def _negative_from_value_frame():
 def test_difference_over_a_negative_from_value_still_computes(
     frame_store, revision_store, release_registry
 ):
-    """`difference` returns 80.0 for -50.0 to 30.0."""
     frame = _negative_from_value_frame()
     frame_store.put(resolved_frame=frame)
     intent = {
@@ -248,8 +235,6 @@ def test_difference_over_a_negative_from_value_still_computes(
 def test_percent_change_over_a_non_positive_from_value_is_left_out(
     frame_factory, headline, frame_store, revision_store, release_registry
 ):
-    """A percent change from a value at or below zero has no meaning, so the card draws its
-    2021 value alone and warns."""
     frame = frame_factory()
     frame_store.put(resolved_frame=frame)
     intent = {
@@ -312,8 +297,6 @@ def _extreme_frame(values):
 def test_a_change_whose_value_is_not_finite_is_left_out(
     values, derivation, frame_store, revision_store, release_registry
 ):
-    """Both changes overflow a float: the difference to minus infinity, the percent change
-    from a tiny base to infinity. The card draws its 2021 value and a valid envelope."""
     frame = _extreme_frame(values)
     frame_store.put(resolved_frame=frame)
     intent = {
@@ -350,7 +333,6 @@ def test_a_change_whose_value_is_not_finite_is_left_out(
 def test_percent_change_over_a_positive_from_value_computes(
     basis, expected_value, frame_store, revision_store, release_registry
 ):
-    """A positive `from` value permits both smaller-positive and negative `to` values."""
     frame = _positive_from_value_frame()
     frame_store.put(resolved_frame=frame)
     intent = {
@@ -378,9 +360,6 @@ def test_percent_change_over_a_positive_from_value_computes(
 
 
 def test_change_basis_outside_the_window_is_left_out(frame_store, revision_store, release_registry):
-    """`malaria_ethiopia_rows` observes 2016 (455.1); a `window` of
-    2020..2024 excludes it from the bound primary series' own points, so
-    a basis naming 2016 has no observed point and the change is left out."""
     frame, intent = stat_card_intent(
         window={"start": "2020", "end": "2024"}, change={"basis": ["2016", "2024"]}
     )
@@ -407,9 +386,9 @@ def test_change_basis_outside_the_window_is_left_out(frame_store, revision_store
 def test_a_label_basis_whose_end_is_unobserved_draws_the_nearest_earlier_point(
     frame_store, revision_store, release_registry
 ):
-    """The malaria series holds no 2018 row. A basis ending at 2018 shows 2017's value, the
-    latest at or before it, and its period fields name 2017. A 2018 value filling the gap
-    would move the card to 2018 and draw the change, so it is `rolling`."""
+    """No 2018 row exists, so 2017's value shows. A later 2018 value would move the card, so it is
+    `rolling`.
+    """
     frame, intent = stat_card_intent(change={"basis": ["2015", "2018"]})
     frame_store.put(resolved_frame=frame)
 
@@ -434,7 +413,7 @@ def test_a_label_basis_whose_end_is_unobserved_draws_the_nearest_earlier_point(
 
 
 def _two_recipient_frame(ethiopia, *, version):
-    """Ethiopia's `ethiopia` values beside Kenya's, which run from 2018 to 2024."""
+    """Kenya's values run from 2018 to 2024."""
     kenya = {str(year): float(year - 2000) for year in range(2018, 2025)}
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "f" * 32, content_version="cv_" + version * 32),
@@ -484,11 +463,9 @@ def _two_recipient_frame(ethiopia, *, version):
 def test_a_card_that_leaves_its_change_out_is_rolling_until_data_draws_it(
     before, after, change, headline, frame_store, revision_store, release_registry
 ):
-    """Kenya carries the frame from 2018 to 2024, so every basis lies inside it. Ethiopia's
-    first version leaves the change out, so the card draws its headline alone and is
-    `rolling`, as a line chart whose last value falls short of its window end is. Its next
-    version fills or revises the basis, and the card draws the change over the whole basis,
-    `fixed`."""
+    """Kenya spans 2018 to 2024, so every basis lies inside the frame. The card is `rolling` while
+    it leaves the change out, and `fixed` once it draws it.
+    """
     first = _two_recipient_frame(before, version="6")
     next_version = _two_recipient_frame(after, version="7")
     frame_store.put(resolved_frame=first)
@@ -527,8 +504,6 @@ def test_a_card_that_leaves_its_change_out_is_rolling_until_data_draws_it(
 def test_a_basis_ending_before_every_observed_point_refuses_at_select(
     frame_store, revision_store, release_registry
 ):
-    """The window holds 2020 to 2024 and the basis ends at 2016, so no point sits at or before
-    its end and the card has no value to show."""
     frame, intent = stat_card_intent(
         window={"start": "2020", "end": "2024"}, change={"basis": ["2015", "2016"]}
     )
@@ -564,9 +539,6 @@ _MONTHS_2019_TO_2020 = {
 def test_a_basis_the_frame_cannot_hold_refuses_at_change_basis(
     values, basis, fault, frame_store, revision_store, release_registry
 ):
-    """A basis period that is malformed, at another grain than the frame's, or outside the
-    frame's periods is a fault of the request, so the write refuses it. Only a period inside
-    the frame's periods that holds no value leaves the change out."""
     frame = _eth_frame(values, version="3")
     frame_store.put(resolved_frame=frame)
 
@@ -584,8 +556,7 @@ def test_a_basis_the_frame_cannot_hold_refuses_at_change_basis(
 def test_a_render_on_a_frame_not_covering_the_basis_refuses_at_change_basis(
     frame_store, revision_store, release_registry
 ):
-    """A card written with a 2022 to 2024 basis, rendered on a frame running 2023 to 2025,
-    names a period the frame does not cover."""
+    """The render's frame runs 2023 to 2025 and does not cover 2022."""
     written = _eth_frame(_YEARS_2022_TO_2024, version="4")
     later = _eth_frame({"2023": 2.0, "2024": 3.0, "2025": 4.0}, version="5")
     frame_store.put(resolved_frame=written)
@@ -658,10 +629,6 @@ _LEFT_OUT = {
 def test_a_left_out_change_warns_on_write_and_on_render(
     reason, path, frame_store, revision_store, release_registry
 ):
-    """A card written where its change is undefined, or written where it is defined and rendered
-    on data where it is not, draws its 2022 value with a `change_left_out` warning. A render
-    back on the data where the change is defined draws it again, since the stored intent keeps
-    it."""
     values, detail = _LEFT_OUT[reason]
     defined = _eth_frame(_DEFINED, version="1")
     undefined = _eth_frame(values, version="2")
@@ -708,8 +675,6 @@ def test_a_left_out_change_warns_on_write_and_on_render(
 def test_a_revise_removing_a_left_out_change_writes_a_revision_without_the_warning(
     frame_store, revision_store, release_registry
 ):
-    """Removing the change leaves the component as it was drawn, the 2024 value alone, so the
-    warning is all the revise changes, and it still writes a revision."""
     frame, intent = stat_card_intent(change={"basis": ["2018", "2024"]})
     frame_store.put(resolved_frame=frame)
     created = _write(
@@ -738,9 +703,6 @@ def test_a_revise_removing_a_left_out_change_writes_a_revision_without_the_warni
 def test_change_basis_inside_the_window_computes_from_the_windowed_points(
     frame_store, revision_store, release_registry
 ):
-    """A `window` of 2020..2024 binds the primary series to its own 2020
-    and 2024 points; a basis naming both mints a change computed from
-    them."""
     frame, intent = stat_card_intent(
         window={"start": "2020", "end": "2024"}, change={"basis": ["2020", "2024"]}
     )

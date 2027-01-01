@@ -1,5 +1,3 @@
-"""Graph and revision-reader doubles for datasets_api door tests."""
-
 from __future__ import annotations
 
 import itertools
@@ -18,29 +16,20 @@ from tests.fixtures.provenance import arc_targets
 
 @dataclass(frozen=True)
 class _FakeSubjectPage:
-    """Structural `SubjectPage` stand-in with `dcids` and `truncated` fields."""
-
     dcids: tuple[str, ...]
     truncated: bool
 
 
-# Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`dfo_data_tools.materialise.reads.place_scope`).
+# A generation token per fake, so no fake shares another's memoised default scopes
+# (`dfo_data_tools.materialise.reads.place_scope`).
 _FAKE_GENERATIONS = itertools.count()
 
 _PLACE_NODE: Mapping[str, tuple[str, ...]] = {"typeOf": ("Place",)}
 
 
 class FakeMintGraphReader:
-    """GraphReader and MemberArcReader double backed by one `arcs` map.
-
-    `node_subjects` scans reverse arcs; `node_arcs_many` reads requested nodes and returns `None`
-    for absent entries. A place `facets` names is a node typed `Place` unless `arcs` holds it, as
-    a live place holding observations is a graph node. A StatVar has data at the entities
-    holding a facet for it, and `presence_reads` records each presence read's
-    `(stat_vars, entities)`. Each instance has its own generation token (`generation_stamp`)
-    and reaches no UN deployment, unless `generation` supplies one a test advances. The locked
-    `calls` counts are safe across concurrent materialisation workers.
+    """A place `facets` names is typed `Place` unless it is in `arcs`, as a live place with
+    observations is a graph node. It reaches no UN deployment unless `generation` supplies one.
     """
 
     def __init__(
@@ -84,8 +73,8 @@ class FakeMintGraphReader:
         with self._calls_lock:
             self.calls[method] += 1
 
-    # A `staticmethod`, so the request tapes (`tests/apis/search/support/_request_log.py` wraps plain
-    # functions) leave reader identity out of the recorded graph requests.
+    # A `staticmethod`, since `_request_log.py` wraps plain functions and reader identity must stay
+    # out of the recorded requests.
     @staticmethod
     def source_key() -> str:
         return "fake-graph"
@@ -243,10 +232,9 @@ class FakeMintGraphReader:
 
 
 class FirstPageWithholdingGraphReader(FakeMintGraphReader):
-    """A `FakeMintGraphReader` whose first reverse page, read at `CANDIDATE_CAP`, is truncated
-    and leaves out `withheld`, as the live first page leaves out a root that sorts past it.
-    Any other read, the member walk's full read among them, returns every match, truncated
-    only past its own `max_results`."""
+    """The first reverse page, read at `CANDIDATE_CAP`, leaves out `withheld`, as the live one
+    leaves out a root that sorts past it.
+    """
 
     def __init__(self, *, withheld: frozenset[str], **kwargs) -> None:
         super().__init__(**kwargs)
@@ -272,8 +260,6 @@ class FirstPageWithholdingGraphReader(FakeMintGraphReader):
 
 
 class BlockingFakeMintGraphReader:
-    """Blocks `node_arc_values` until `release`; delegates other reads to the wrapped reader."""
-
     def __init__(self, delegate: FakeMintGraphReader) -> None:
         self._delegate = delegate
         self.entered = threading.Event()

@@ -1,9 +1,6 @@
-"""Bounded async cache of finished search responses with per-key single-flight.
+"""Bounded async cache of finished responses with per-key single-flight.
 
-The lock guards cache bookkeeping only; callers run pipeline work outside it,
-and followers wait on a per-key event. Different keys never block one another.
-`leave()` can cancel a flight with no interested callers. The search cache does
-not use it, while the LLM memo does.
+The lock guards bookkeeping only; pipeline work runs outside it.
 """
 
 from __future__ import annotations
@@ -21,11 +18,7 @@ import dfo_data_tools.platform.generation.config as generation_config  # the con
 
 @dataclass
 class Lease:
-    """A cache miss claim. Leaders fetch and publish. Followers await the leader.
-
-    `_waiter` survives removal of the in-flight entry, and `_left` makes
-    `leave()` idempotent.
-    """
+    """A cache miss claim: leader or follower."""
 
     key: str
     is_leader: bool
@@ -34,8 +27,7 @@ class Lease:
 
     @property
     def rejoin(self) -> bool:
-        """Whether the leader abandoned the flight asking its followers to acquire the key
-        again (`ResponseCache.abandon`), as when the failure belongs to the leader alone."""
+        """Whether followers must acquire the key again, as when the failure was the leader's alone."""
         return self._waiter is not None and self._waiter.rejoin
 
 
@@ -58,9 +50,6 @@ class _Entry:
 
 
 class LeaderAnswer(NamedTuple):
-    """What a follower receives from its leader: the published value and the verdicts the
-    bytes cannot show. An oversized result can still have `storable=True`."""
-
     value: bytes
     timed_out: bool
     degraded_leg: bool
@@ -69,14 +58,6 @@ class LeaderAnswer(NamedTuple):
 
 @dataclass
 class _Waiter:
-    """Shared signal and result for one in-flight key.
-
-    `event` wakes all followers. `value=None` means abandonment, and `rejoin` that the
-    followers acquire the key again; otherwise `timed_out`, `degraded_leg` and `storable`
-    include the leader's verdict. `interest` counts leases not yet released. `on_orphaned`
-    runs when that count reaches zero.
-    """
-
     event: Event = field(default_factory=Event)
     value: bytes | None = None
     timed_out: bool = False
@@ -88,14 +69,7 @@ class _Waiter:
 
 
 class ResponseCache:
-    """Byte-bounded, single-flight cache with per-entry lifetimes.
-
-    Size limits default to `SEARCH_RESPONSE_CACHE_*` settings and count the bytes as
-    published: the search cache publishes compressed answers, the LLM memo plain ones. `ttl_s` defaults
-    to the unknown-generation lifetime and applies when `publish()` omits
-    `max_age_s`. The search cache passes its generation lifetime. The LLM memo
-    supplies its `ttl_s` and does not use `max_age_s`.
-    """
+    """Byte-bounded, single-flight cache. Size limits count bytes as published."""
 
     def __init__(
         self,
@@ -104,9 +78,8 @@ class ResponseCache:
         max_entry_bytes: int | None = None,
         ttl_s: float | None = None,
     ) -> None:
-        # Whether a search entry stores its source rows' identities and ids, which `/v2` and the
-        # check for withdrawn datasets read. Set at startup by the cell that gives `/v2` this
-        # cache (`SearchDepsCell.set`) and where the check is on (`deps.search_deps`).
+        # Whether entries store source row identities, which `/v2` and the withdrawn-dataset check
+        # read.
         self.row_identities = False
         self._max_bytes = (
             config.settings().response_cache_max_bytes if max_bytes is None else max_bytes
@@ -124,8 +97,7 @@ class ResponseCache:
         self._lock = Lock()
         self._store: OrderedDict[str, _Entry] = OrderedDict()
         self._inflight: dict[str, _Waiter] = {}
-        # Count of cache keys referencing each stored bytes object, by identity. A value stored under
-        # several keys is charged once, and its bytes are freed when the last of them goes.
+        # One bytes object under several keys is charged once.
         self._holders: dict[int, int] = {}
         self._bytes = 0
         self._hits = 0
@@ -135,7 +107,6 @@ class ResponseCache:
         self._follower_waits = 0
 
     async def get(self, key: str) -> bytes | None:
-        """Return a live value or `None`. A hit becomes most-recently-used."""
         async with self._lock:
             value = self._get_locked(key)
             if value is None:
@@ -145,7 +116,6 @@ class ResponseCache:
             return value
 
     async def acquire(self, key: str) -> tuple[bytes | None, Lease | None]:
-        """Return a live hit, or a leader/follower lease for the miss."""
         async with self._lock:
             value = self._get_locked(key)
             if value is not None:
@@ -163,10 +133,6 @@ class ResponseCache:
             return None, Lease(key=key, is_leader=True, _waiter=waiter)
 
     def _get_locked(self, key: str) -> bytes | None:
-        """Return a live value and update LRU order. Drop expired entries.
-
-        Callers update hit and miss counters themselves.
-        """
         entry = self._store.get(key)
         if entry is None:
             return None
@@ -177,10 +143,10 @@ class ResponseCache:
         return entry.value
 
     async def await_leader(self, lease: Lease) -> LeaderAnswer | None:
-        """Wait for a follower's leader. Return its `LeaderAnswer` or `None` on abandon.
+        """Wait for the leader, None if abandoned. Unbounded, so callers enforce deadlines.
 
-        Calling this with a leader lease raises `ValueError`. The wait is unbounded.
-        callers enforce their deadlines.
+        Raises:
+            ValueError: a leader lease.
         """
         if lease.is_leader:
             raise ValueError(
@@ -195,22 +161,16 @@ class ResponseCache:
         return LeaderAnswer(waiter.value, waiter.timed_out, waiter.degraded_leg, waiter.storable)
 
     def on_orphaned(self, lease: Lease, callback: Callable[[], object]) -> None:
-        """Register the leader's orphan callback. Non-leader leases raise `ValueError`.
-
-        Synchronous registration lets the leader install it before any caller can leave.
-        """
+        """Synchronous, so the leader installs it before any caller can leave."""
         if not lease.is_leader:
             raise ValueError("on_orphaned() called on a non-leader lease")
         assert lease._waiter is not None  # every lease acquire() returns includes one
         lease._waiter.on_orphaned = callback
 
     def leave(self, lease: Lease) -> None:
-        """Release this lease once. The last caller detaches an unsettled flight,
-        wakes followers with `None`, and runs the orphan callback. A settled
-        flight only loses interest.
+        """Release this lease once; the last caller abandons an unsettled flight.
 
-        Synchronous and lock-free on the event-loop thread, so it is safe in a
-        cancellation `finally` block.
+        Synchronous and lock-free on the event loop, so safe in a cancellation `finally`.
         """
         if lease._left:
             return
@@ -239,23 +199,14 @@ class ResponseCache:
         degraded_leg: bool = False,
         max_age_s: float | None = None,
     ) -> bool:
-        """Wake followers and optionally store `value` under this and `also` keys. Return
-        whether the cache keeps it.
+        """Wake followers and store `value` under `lease` and `also` keys; return whether it is
+        kept.
 
-        A detached lease may still store its correct result, but wakes no
-        waiters. Any in-flight entry then belongs to a newer leader. `max_age_s`
-        sets the lifetime for all keys, while `None` uses the cache's `ttl_s`.
+        `storable=False` still reaches followers. A detached lease may store but wakes nobody.
+        `oversized` is the caller's size refusal.
 
-        `storable=False` still publishes the value to followers. They also
-        receive the leader's `timed_out`, `degraded_leg` and `storable` verdicts, which
-        the response bytes cannot show. Oversized storable values are not stored
-        and increment the `oversized` count. Non-storable values do not. A value is oversized
-        when `size` is over the entry cap or the caller's own bound refuses it (`oversized`).
-
-        Retained bytes count each stored bytes object once, however many keys
-        contain it: the `also` keys, and a second lease published with the same
-        object, do not add any bytes. Only a leader lease may publish. Others raise
-        `ValueError`.
+        Raises:
+            ValueError: not a leader lease.
         """
         if not lease.is_leader:
             raise ValueError(
@@ -283,10 +234,8 @@ class ResponseCache:
         return stored
 
     async def abandon(self, lease: Lease, *, rejoin: bool = False) -> None:
-        """Wake followers with `None` and end this flight without storing. With `rejoin`
-        the followers' leases report `Lease.rejoin`, so they acquire the key again.
-
-        A detached lease leaves any newer leader's entry untouched.
+        """End this flight without storing. A detached lease leaves a newer leader's entry
+        untouched.
         """
         if not lease.is_leader:
             raise ValueError(
@@ -302,8 +251,6 @@ class ResponseCache:
                 waiter.event.set()
 
     def stats(self) -> ResponseCacheStats:
-        """Counters and current size. `follower_waits` counts the misses that joined
-        another caller's in-flight computation."""
         return ResponseCacheStats(
             hits=self._hits,
             misses=self._misses,
@@ -315,11 +262,8 @@ class ResponseCache:
         )
 
     def clear_sync(self) -> None:
-        """Clear stored entries and byte accounting. In-flight work is untouched.
-
-        Run on the store's event-loop thread. A background refresh thread must
-        schedule this callback with `loop.call_soon_threadsafe()`. No lock is
-        needed because the callback runs to completion without coroutine interleaving.
+        """Clear stored entries, not in-flight work. Run on the store's event-loop thread, which is
+        why no lock is taken.
         """
         self._store.clear()
         self._holders.clear()
@@ -330,7 +274,6 @@ class ResponseCache:
         self._release_bytes_locked(entry)
 
     def _release_bytes_locked(self, entry: _Entry) -> None:
-        """Release one key's reference to `entry.value`. The final release frees its byte budget."""
         holders = self._holders[id(entry.value)] - 1
         if holders:
             self._holders[id(entry.value)] = holders

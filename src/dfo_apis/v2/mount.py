@@ -1,33 +1,10 @@
 """Mount the `/v2` route groups on the composed app.
 
-`/v2` is a separate FastAPI app with the `/v2` problem handlers (`dfo_apis.v2.problems`), so a
-`/v2` failure answers with a `/v2` problem. `mount_v2` routes
-every HTTP request whose path is `/v2` or under it to that app from the innermost layer of the
-composed app's middleware, so the platform's outer layers (the build commit in `x-dfo-commit`,
-HSTS, CORS, compression and the request log) run on `/v2`, and enters the
-`/v2` app's lifespan inside the composed app's. An old dataset id the id map has answers its
-`308` (`known.install_moved_handler`).
-
-`mount_v2` also sends to the `/v2` app each exact private path it declares
-(`app.state.private_paths`) and every path under a first-party operation prefix it claims
-(`app.state.private_prefixes`): `/internal/presentation/` while the service, datasets or
-components group mounts, `/internal/graph/` with Graph, and `/internal/search/` with Search. A path under a
-claimed prefix that no route serves answers the `/v2` app's `404 not_found`. The datasets
-group also claims `/v/`, the citation links `GET /v/{cv}` and `GET /v/{cv}/data`, which any
-origin may read (`public_read_paths`). The routers outside `/v2` join by name in
-`OPERATION_ROUTERS`, each included while its group mounts (`include_operations`). Every other
-path, the worker's `POST /internal/datasets/operations/{operation_id}/run` among them, goes on
-to the composed app.
-
-The `/v2` app writes one `v2_request` line per request (`RequestLine`) and mirrors its phases
-in `Server-Timing`. The phases are the ones that code on the request's path records on the shared
-collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers included.
-Every 401 it answers carries a `WWW-Authenticate` challenge,
-`access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
-
-Every `/v2` request issues identity version 2 (`stores.specs.issued`). The app's startup fails when the
-packaged identity taxonomy (`stores.specs.runtime.runtime_rules`) does not load, naming the
-missing file, and a revision without it never serves.
+`/v2` is a separate FastAPI app, so a `/v2` failure answers with a `/v2` problem. The composed app
+hands it requests from the innermost layer of its middleware, so the platform's outer layers (build
+commit header, HSTS, CORS, compression, request log) run on `/v2`, and runs the `/v2` lifespan
+inside its own. The `/v2` app also serves the private first-party paths and prefixes it claims,
+where an unserved path answers its `404 not_found`.
 """
 
 from __future__ import annotations
@@ -133,15 +110,10 @@ _PREFIX_GROUPS: dict[str, frozenset[RouteGroup]] = {
     SEARCH_PREFIX: frozenset({RouteGroup.SEARCH}),
     CITATION_PREFIX: frozenset({RouteGroup.DATASETS}),
 }
-"""The groups whose routes sit under each prefix outside `/v2`: the first-party operations,
-and the citation links `GET /v/{cv}` and `GET /v/{cv}/data`."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class OperationDeps:
-    """What the routers outside `/v2` read: the Datasets runtime's cell, the component store
-    and legacy frames, the graph cell, and the principals that admit a first-party caller."""
-
     cell: RuntimeCell
     presentation: Callable[[], DatasetStore]
     legacy_frames: Callable[[], LegacyFrames | None]
@@ -149,17 +121,13 @@ class OperationDeps:
     read_principals: Principals | None = None
 
     def first_party_reads(self) -> Principals:
-        """Use the running service's grants, or standalone grants for Search and Graph alone."""
+        """Search and Graph alone have no running service, so they use standalone grants."""
         if self.read_principals is not None and not self.cell.is_set:
             return self.read_principals
         return self.principals()
 
     def principals(self) -> Principals:
-        """The Datasets runtime's principals.
-
-        Raises:
-            ProblemError: `service_unavailable` when no runtime is set.
-        """
+        """Raises `ProblemError` (`service_unavailable`) when no runtime is set."""
         try:
             return self.cell.get().principals
         except RuntimeNotStarted:
@@ -181,9 +149,6 @@ OPERATION_ROUTERS: tuple[str, ...] = (
     "stated_scope",
     "citation",
 )
-"""The routers outside `/v2` the app includes, by name, each while its group mounts
-(`_OPERATION_GROUPS`)."""
-
 _OPERATION_GROUPS: dict[str, RouteGroup] = {
     "catalogue": RouteGroup.SERVICE,
     "component_drawing": RouteGroup.COMPONENTS,
@@ -200,11 +165,6 @@ _OPERATION_GROUPS: dict[str, RouteGroup] = {
 
 
 def operation_router(name: str, deps: OperationDeps) -> APIRouter:
-    """The router `name` in `OPERATION_ROUTERS`, built over `deps`.
-
-    Raises:
-        KeyError: no router has the name.
-    """
     match name:
         case "catalogue":
             from dfo_apis.v2.service import catalogue_router
@@ -272,15 +232,12 @@ def include_operations(
     *,
     names: Collection[str] = OPERATION_ROUTERS,
 ) -> None:
-    """Include in `app` each router of `names` whose group is in `groups`."""
     for name in names:
         if _OPERATION_GROUPS[name] in groups:
             include_routes(app, operation_router(name, deps))
 
 
 def operation_prefixes(groups: Collection[RouteGroup]) -> frozenset[str]:
-    """The first-party operation prefixes the `/v2` app serving `groups` claims: each prefix
-    one of its groups has an operation under."""
     return frozenset(prefix for prefix, owners in _PREFIX_GROUPS.items() if owners & set(groups))
 
 
@@ -304,44 +261,12 @@ def build_v2_app(
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
 
-    `release_id` returns the id of the graph release the process serves. When it is omitted
-    and the service group mounts, the app acquires the process's release service for its
-    lifespan and reads the id from it.
-
-    The datasets and jobs groups read `datasets`, the runtime a test passes. Omitted, the app's
-    lifespan builds the live runtime from `datasets_deps`, the Datasets surface's dependency
-    cell (`runtime.open_live_runtime`), and its startup fails without one. `allowed_origins` is
-    the first-party allow-list every `Origin` check reads: a route that refuses a foreign
-    `Origin` refuses one outside it.
-
-    The search group reads `search_deps`, the cell the Search surface's lifespan fills. Building
-    the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
-    is unset, since that lifespan runs before this app's (`mount_v2`). The group's startup raises
-    `UnpricedModel` when the price table lacks the engine, Jev or decision model the Search
-    settings name, since route 4 cannot reserve their spend. Its shutdown releases the
-    process's spend ledger (`limits.spend.close_live_ledger`). Route 4 reads
-    `search_answers`, built from the environment when omitted (`search.search_router`).
-    Route 4's `base` body and the options route read stored definitions from the Datasets
-    runtime, and route 4 writes its definition rows there unless
-    `search_answers` names another store: `datasets`, or the live runtime built from
-    `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.
-
-    The graph group needs the Graph surface's `graph_deps` cell before it starts.
-    `graph_artifacts` supplies the indicator export store. By default the Datasets
-    surface supplies it when that surface mounts.
-
-    Routes 4 and 7 check every edit they offer by `edit_checks`. Omitted, they check by the
-    checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
-    `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
-    group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
-
-    `api_keys` verifies the API key sent with a request (`api_keys.VerifyApiKey`). Omitted, it is
-    the one the environment configures, and with none configured every key is refused. The app's
-    startup logs whether keys are checked (`v2_api_key_checks`), and its shutdown closes the
-    verifier.
-
-    Route 2 serves the packaged document cut to the method and path pairs of the public routes
-    the app includes (`contract.served_openapi_bytes`), computed once as the app is built.
+    The app builds from the environment whatever is omitted. The search group raises `RuntimeError`
+    without `search_deps` (also at startup when the cell is unset) or without a runtime for its edit
+    checks, so no app offers edits it cannot check, and its startup raises `UnpricedModel` for a
+    model the price table lacks, since its spend could not be reserved. The datasets and jobs groups
+    fail at startup without a runtime, and the graph group needs `graph_deps`. With no API key
+    verifier configured, every key is refused.
     """
     serves_graph = RouteGroup.GRAPH in groups
     if serves_graph and graph_deps is None:
@@ -362,7 +287,6 @@ def build_v2_app(
     verifier = api_keys or api_key_verifier()
     cell = RuntimeCell(datasets)
     searches = RouteGroup.SEARCH in groups
-    # Route 7 reads stored definitions through the same runtime when the Datasets surface runs.
     live = (builds or (searches and datasets_deps is not None)) and datasets is None
     if searches and search_deps is None:
         raise RuntimeError("the /v2 search group needs the Search surface's dependency cell")
@@ -408,8 +332,7 @@ def build_v2_app(
                     settings.move_decision_model,
                 ]
             )
-            # The ledger reads its settings at the first question. A value outside its bounds
-            # raises here, so the service does not start with it.
+            # Reading the settings here stops the service starting with a value outside its bounds.
             SpendSettings()
         async with AsyncExitStack() as stack:
             if verifier is not None:
@@ -469,7 +392,6 @@ def build_v2_app(
     install_moved_handler(app)
     if RouteGroup.SERVICE in groups:
         assert release_id is not None  # set above whenever the service group mounts
-        # A deployment without the search group offers no search to describe.
         searched = search_deps if searches else None
         include_routes(
             app,
@@ -569,11 +491,8 @@ def build_v2_app(
 
 
 def _dataset_store(cell: RuntimeCell) -> DatasetStore:
-    """The dataset store of the runtime in `cell`.
-
-    Raises:
-        ProblemError: `service_unavailable` when no runtime is set, as when the search group
-            mounts without the Datasets surface.
+    """Raises `ProblemError` (`service_unavailable`) when no runtime is set, as when the search
+    group mounts without the Datasets surface.
     """
     try:
         return cell.get().store
@@ -584,12 +503,9 @@ def _dataset_store(cell: RuntimeCell) -> DatasetStore:
 
 
 def _edit_checks_of(cell: RuntimeCell) -> EditChecks:
-    """The checks route 5 stores by (`definitions.stored_edit_checks`), over the runtime in
-    `cell`, which routes 4 and 7 check every edit they offer by.
+    """The checks route 5 stores by, which routes 4 and 7 apply to every edit they offer.
 
-    Raises:
-        ProblemError: `service_unavailable` when no runtime is set, as before the live
-            runtime's startup.
+    Raises `ProblemError` (`service_unavailable`) before the live runtime's startup.
     """
     try:
         runtime = cell.get()
@@ -601,9 +517,7 @@ def _edit_checks_of(cell: RuntimeCell) -> EditChecks:
 
 
 def public_read_paths(app: FastAPI) -> tuple[str, ...]:
-    """The path of every `GET` route of `app`, the `/v2` app, under `/v2` or `/v/`: the reads
-    any origin may make, which the composed app's CORS layer answers with
-    `Access-Control-Allow-Origin: *`."""
+    """The `GET` paths under `/v2` or `/v/` that any origin may read."""
     return tuple(
         route.path
         for route in app.state.offered_routes
@@ -614,9 +528,6 @@ def public_read_paths(app: FastAPI) -> tuple[str, ...]:
 
 
 def request_headers(app: FastAPI, *, methods: Collection[str]) -> tuple[str, ...]:
-    """The request headers a browser may send to the `/v2` operations of `app` that take one of
-    `methods`: the ones the contract documents on them, and `traceparent`, which every request
-    may carry."""
     operations = [
         (method, route.path)
         for route in app.state.offered_routes
@@ -627,10 +538,8 @@ def request_headers(app: FastAPI, *, methods: Collection[str]) -> tuple[str, ...
 
 
 def _check_identity_rules() -> None:
-    """Load the identity taxonomy identity version 2 reads.
-
-    Raises:
-        RuntimeError: a taxonomy file is missing, naming it.
+    """Raise `RuntimeError` naming a missing identity taxonomy file, so such a revision never
+    serves.
     """
     try:
         identity_runtime.runtime_rules()
@@ -639,24 +548,13 @@ def _check_identity_rules() -> None:
 
 
 _PROBLEM_BYTES = 16_384
-"""The most bytes of a problem body the request line reads for its code and cause."""
 
 
 class RequestLine:
-    """Write one `v2_request` line for each HTTP request the `/v2` app serves, and add
-    `Server-Timing` and a 401's `WWW-Authenticate` to its response.
+    """Write one `v2_request` line per `/v2` request, and add `Server-Timing` and a 401's
+    `WWW-Authenticate` to its response.
 
-    The line carries the matched route, method, status, the problem's code and cause, the
-    resolved caller's tier, credential and key, the instance's age, the served release, the
-    build seats in use and the waits open, the duration, the time to the first byte of
-    the body, the processor time the process used meanwhile (`process_cpu_ms`, which
-    `cpu_shared` says other requests' work is part of), what the route put in its state's
-    `answer_fields` (route 4's model use and cache outcome), and each phase the request
-    recorded (`telemetry.timings.phase`) in milliseconds: the pool's `db_pool_wait`,
-    `db_connect` and `db_ping`, the job store's `pg_job`, the
-    version reads and writes' `pg_version` and the spend ledger's `ledger`. `Server-Timing`
-    holds each phase recorded before the response started and `app`, the time to the
-    response's start.
+    `process_cpu_ms` is the whole process's, so `cpu_shared` flags that other requests are in it.
     """
 
     def __init__(
@@ -768,7 +666,6 @@ class RequestLine:
 
 
 def server_timing(phases: dict[str, float]) -> str:
-    """The `Server-Timing` value (W3C Server Timing) of `phases`, milliseconds by name."""
     return ", ".join(f"{phase};dur={ms:.1f}" for phase, ms in phases.items())
 
 
@@ -787,9 +684,6 @@ def _problem(body: bytes) -> dict[str, Any]:
 
 
 def serves_path(v2: FastAPI, path: str) -> bool:
-    """Whether the composed app sends an HTTP request for `path` to `v2`, the `/v2` app: a
-    path under `PREFIX`, an exact private path `v2` declares, or a path under a first-party
-    operation prefix it claims (`operation_prefixes`)."""
     return (
         within_prefix(path, PREFIX)
         or path in getattr(v2.state, "private_paths", frozenset())
@@ -798,9 +692,6 @@ def serves_path(v2: FastAPI, path: str) -> bool:
 
 
 class _Dispatch:
-    """Send the HTTP requests `serves_path` names to the `/v2` app and every other scope
-    onwards."""
-
     def __init__(self, app: ASGIApp, *, v2: FastAPI) -> None:
         self.app = app
         self.v2 = v2
@@ -814,8 +705,7 @@ class _Dispatch:
 
 
 def mount_v2(app: FastAPI, v2: FastAPI) -> None:
-    """Serve `v2` for `/v2` on `app`, and run `v2`'s lifespan inside `app`'s. Call before
-    `app` serves its first request."""
+    """Serve `v2` for `/v2` on `app`. Call before `app` serves its first request."""
     app.user_middleware.append(Middleware(_Dispatch, v2=v2))
     outer = app.router.lifespan_context
 
@@ -825,7 +715,6 @@ def mount_v2(app: FastAPI, v2: FastAPI) -> None:
             if RouteGroup.COMPONENTS in getattr(v2.state, "route_groups", ()):
                 from dfo_apis.presentation.shares.operations import SHARES_DEPS_SLOT
 
-                # Both apps serve the same records under the same executor and budgets.
                 shares = getattr(application.state, SHARES_DEPS_SLOT.name, None)
                 if shares is not None:
                     SHARES_DEPS_SLOT.set(v2, shares)

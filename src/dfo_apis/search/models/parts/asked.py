@@ -10,13 +10,11 @@ from dfo_apis.search.models.terms.vocab import (
     WindowAskedKind,
 )
 
-# The datasets the code index declares, the most a request excludes. A test pins the
-# relation.
+# At least the number of declared datasets; a test pins it.
 MAX_EXCLUDED_DATASETS = 32
-# The measure axes the code index declares, the most measure values an answer includes. A test
-# pins the relation.
+# At least the number of declared measure axes; a test pins it.
 MAX_MEASURE_AXES = 6
-# The totals a side read whole binds, a union of totals at most (`"all donors"` binds two).
+# A union of totals binds at most this many.
 MAX_SIDE_ENTITIES = 8
 
 

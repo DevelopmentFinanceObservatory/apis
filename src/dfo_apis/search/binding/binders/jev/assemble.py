@@ -1,24 +1,9 @@
-"""Jev's answers turned into the bind output.
+"""Turn Jev's answers into the bind output.
 
-Jev writes no text and no dcid: every decision here is a threshold (`Thresholds`) on a
-probability Jev returned for a question of `jev_request`, or a comparison of the words its
-span answers name, so the functions are pure and a threshold change replays from stored
-answers. An unanswered `noul` has probability 0.0. An unanswered ``unread|`` `noul` has no rating, and an unanswered span question has no words.
-
-`assemble` elects a shape, binds its listed slots and lists its alternates; `bind_result`
-applies the rules the engine applies to every binder's drafts (`bind.ground_bind_output`).
-
-One stretch of the phrase pays for one slot value. A bind runs in two rounds: `span_round`
-reads the first round's answers and returns the ``span|`` questions they call for, and
-`assemble` reads the merged answers of both. Where two values of one shape name
-overlapping words, the shape keeps one of them (`_span_owned`), so "public and publicly
-guaranteed" binds the guarantee status alone and no public-sector debtor beside it. A value
-whose label joins alternatives, as "public or publicly guaranteed" does, holds the words that
-write the label out against every value named by part of them (`_label_owned`), whatever
-probabilities Jev gave the two. A value
-whose words lie inside the measure's, or partly across them, yields to the values the
-phrase names and stays only where a member contains it beside them. One whose words equal or
-contain the measure's is the user's choice and contends as any named value does.
+Jev writes no text and no dcid: every decision is a threshold on a probability or a comparison of
+named words, so the functions are pure and a threshold change replays from stored answers. One
+stretch of the phrase pays for one slot value (`_span_owned`). A bind has two rounds: `span_round`
+asks what `assemble` then reads.
 """
 
 from __future__ import annotations
@@ -90,72 +75,29 @@ ASK_TEXT = "No candidate shape measures what the variable phrase names (Jev V2).
 # A probability of 0 or 1 has no finite log-odds.
 _LOG_ODDS_CLAMP = 1e-6
 
-# The nodes the span rule's searches may visit for one shape (`Search`): each step of a
-# subset walk, each fit test and each placement a test tries. The largest bind of the
-# golden and span fixtures visits 79, and ten values of each of two slots claiming one
-# word visit 1,195. Random menus of 24 and 40 claims on three slots spend 0.5 to 3.4
-# microseconds a node, so the budget keeps one shape's search under about 70 ms.
+# The nodes the span rule may search for one shape. It bounds the search time.
 SPAN_SEARCH_BUDGET = 20_000
 
 type Population = tuple[Mapping[str, str], ...]
-"""The constraints each member of a shape's complete member population asserts, by
-property (`jev.member_population`)."""
+"""The constraints each member of a shape's complete population asserts, by property."""
 
 
 @dataclass(frozen=True, slots=True)
 class Thresholds:
-    """Where each probability turns into a decision.
-
-    `w_m`, `w_mq`, `w_elect` and `w_electq` weigh the two means. A shape's measure score
-    above `ask` keeps it electable, and the part asks when none is, as a Gemini reply
-    rating its pick under `gemini.DECLINE_FLOOR` declines. It also asks when ``electq``
-    gives ``none`` more than any shape and no measure score is above `decline`. Above
-    `measures` a shape counts as measuring the phrase for nominal output and the nearest
-    refused reading. A shape is plausible when its election is at least ``1 - near_alt``
-    of the top among electable shapes, or, without an election answer, when its measure
-    score is within `near` of the best. The pool keeps the shapes stating the denominator
-    of the plausible shape the election leads with: those whose product of election and
-    measure score is at least ``1 - near_elect`` of the best product, each convention
-    variant of the lead within `near` of the best measure score (`_convention_variant`),
-    and each nominal output shape within `widen` of it (`_with_nominal_output`). A
-    plausible shape is an alternate when its measure score is above `alt_floor` and its
-    election at least 0.9 of the elected shape's, the bar Gemini's rated pool uses
-    (`gemini.near_best` with `gemini.RATED_POOL_FRACTION`). ``mv`` above `measure_value`
-    names a measure-axis value, and above `policy_value` one of two a house policy chooses
-    between (`_names_value`). ``named`` above `named` names the
-    dataset, ``n`` above `value` a slot value. ``part`` at or under `part` asks for no
-    particular value, and a value then needs ``n`` above `part_n`. ``several`` above
-    `several` binds a set, and ``all`` above `requested_all` an explicit "every value".
-    """
+    """Where each probability turns into a decision. The values are set from recorded answers."""
 
     w_m: float = 1.0
     w_mq: float = 1.0
     w_elect: float = 1.0
     w_electq: float = 1.0
     measures: float = 0.5
-    # On recorded answers, five wrong picks of the eval corpus score 0.135 or less, and
-    # every pick that answers it correctly 0.305 or more.
     ask: float = 0.15
-    # Over the 1,405 stored dev answers and their labels, ``none`` above every shape with
-    # no measure score over 0.3 asks on 57 parts the `ask` bar answers: 44 the labels mark
-    # as asks, 8 with a correct definite pick, 2 with a wrong one and 3 candidates. At 0.4
-    # it asks on 77, 56 of them asks and 14 correct definite picks. The lone shape of
-    # a labelled lone-shape part measures 0.31 to 0.375 across draws and answers. An FDI
-    # part at 0.155 declines.
+    # A higher bar asks on more parts that have a correct definite pick.
     decline: float = 0.3
-    # On the same answers, with the decline off, the pool this bar admits convention
-    # variants to changes 12 picks against dev: 7 to a better pick, 3 to a worse one and 2
-    # on parts whose labels accept no shape. 0.1, 0.2 and 0.3 change the same picks.
     near: float = 0.15
     near_elect: float = 0.8
-    # The election is the mean of two distributions, so two readings Jev cannot tell
-    # apart split it about evenly. This bar sets the plausible shapes the lead and the form
-    # rule choose from; at 0.5, 1,126 of the 1,405 labelled parts pick right. Alternates
-    # need 0.9 of the elected shape's election besides: against nominating every plausible
-    # shape, parts whose status matches the label rise from 1,228 to 1,250, candidates
-    # listed on parts labelled definite fall from 35 to 11, candidates listed on parts
-    # labelled candidates from 3 to 1, and parts listing every shape the label requires
-    # from 1,197 to 1,191. One bar for both moves 3 picks.
+    # Two readings Jev cannot tell apart split the election about evenly. Alternates must also reach
+    # 0.9 of the elected shape's election.
     near_alt: float = 0.5
     alt_floor: float = 0.3
     widen: float = 0.2
@@ -163,10 +105,8 @@ class Thresholds:
     part_n: float = 0.8
     named: float = 0.5
     measure_value: float = 0.4
-    # On the recorded answers of the eval corpus for amount against grant equivalent,
-    # nominal against real and flow against obligation, Jev scores 61 of 64 at 0.76 or
-    # less, grant equivalent for "education aid" and an obligation for "ODA loans" among
-    # them, and the three a phrase names outright (debt is an obligation) at 0.94 or more.
+    # Above the scores Jev gives choices left to convention, and below those of values named
+    # outright.
     policy_value: float = 0.8
     value: float = 0.6
     several: float = 0.5
@@ -178,26 +118,21 @@ THRESHOLDS = Thresholds()
 
 @dataclass(frozen=True, slots=True)
 class JevAnswers:
-    """Jev's answers by question id: each noul's probability of yes, and each choice's
-    probability per option (`jev_client.JevResponse`)."""
-
     nouls: Mapping[str, float]
     choices: Mapping[str, Mapping[str, float]]
 
     def noul(self, qid: str) -> float:
-        """The noul's probability, 0.0 when Jev did not answer it."""
         return float(self.nouls.get(qid, 0.0))
 
     def choice(self, qid: str) -> str | None:
-        """The most probable option of a choice, the first listed on a tie, or None when
-        Jev did not answer it."""
+        """Ties go to the first option listed."""
         probabilities = self.choices.get(qid)
         if not probabilities:
             return None
         return max(probabilities, key=probabilities.__getitem__)
 
     def merged(self, other: JevAnswers) -> JevAnswers:
-        """These answers with `other`'s beside them, `other`'s winning on a shared id."""
+        """`other`'s answers win on a shared id."""
         return JevAnswers(
             nouls={**self.nouls, **other.nouls}, choices={**self.choices, **other.choices}
         )
@@ -205,13 +140,7 @@ class JevAnswers:
 
 @dataclass(slots=True)
 class Confidence:
-    """What each decision read: `measures`, `election` and `named` per shape, the shapes the
-    election finds `plausible`, `refused` per reading a pinned part refused, `alternates`
-    the rule that listed each alternate, ``elected alike`` for every one (`_alternates`),
-    `slots` the probability behind each bound slot, `inferred` the values each slot drafted
-    that the span rule left unbound (`_span_owned`), `rules` the election rules that
-    applied in order, and the house policies' `pool` and `choice`, None when the part
-    asks."""
+    """What each decision read, logged with the bind."""
 
     measures: dict[int, float] = field(default_factory=dict)
     election: dict[int, float] = field(default_factory=dict)
@@ -227,15 +156,12 @@ class Confidence:
 
     @property
     def policy_dropped(self) -> frozenset[int]:
-        """The pool shapes the house policies set aside."""
         return self.choice.dropped if self.choice is not None else frozenset()
 
 
 @dataclass(frozen=True, slots=True)
 class SpanRound:
-    """The span questions a bind's first answers call for (`span_round`), and the menu
-    shapes whose drafts their answers settle, whose member populations `assemble` reads.
-    Both are empty when no pool shape drafts named values on two slots."""
+    """Both are empty when no pool shape drafts named values on two slots."""
 
     questions: dict[str, JevQuestion]
     shapes: tuple[int, ...]
@@ -248,14 +174,10 @@ def span_round(
     stated_form: str | None,
     thresholds: Thresholds = THRESHOLDS,
 ) -> SpanRound:
-    """The second round of a bind over `menu`, from the first round's `answers`.
+    """The second round, asking which words name each contended value and the pick's measure.
 
-    The pool is the one the election leaves before the house policies run (`_pool`). Each
-    pool shape whose slots draft values the phrase names (`election.mentioned_drafts`) on two
-    or more properties is contended, and the round asks which words name each such value,
-    keyed by slot and value so the ids do not depend on the shape (`jev_request.span_id`),
-    and which name the measure of the pool's pick. A bind with no contended shape, and one
-    that asks, does not need any second round. Runs no house policy.
+    Question ids are keyed by slot and value, so they do not depend on the shape. Runs no house
+    policy.
     """
     t = thresholds
     conf = _scores(menu, answers, t)
@@ -291,16 +213,10 @@ def assemble(
     thresholds: Thresholds = THRESHOLDS,
     populations: Mapping[int, Population] | None = None,
 ) -> tuple[_UniversalBindOutput, Confidence]:
-    """The bind output Jev's `answers` give over `menu` (`jev_menu.jev_menu` of the bind
-    request, the menu the questions were asked of), before the engine's rules apply to its
-    drafts, and what each decision read.
+    """The bind output before the engine's rules apply to its drafts, and what each decision read.
 
-    `answers` has both rounds' (`span_round`). `populations` has the complete member
-    population of each menu shape that has one (`jev.member_population`). The span rule
-    reads it (`_span_owned`). `stated_form` is the form the part states (the quantity
-    read), None for a plain amount. The request's house-policy step
-    (`BindRequest.apply_policies`) runs once when a shape is elected, over the pool the
-    election leaves, and never on an ask.
+    `answers` has both rounds. `stated_form` is `None` for a plain amount. The house-policy step
+    runs once when a shape is elected and never on an ask.
     """
     t = thresholds
     shapes = menu.request.shapes
@@ -320,8 +236,7 @@ def assemble(
     output = _UniversalBindOutput(
         chosen_shape_index=e, bindings=bindings, also_plausible=also or None
     )
-    # An alternate stands only near the best measure score, the bar a Gemini nomination
-    # clears on its rating.
+    # The same bar a Gemini nomination clears.
     return nominated_near_best(output, conf.measures), conf
 
 
@@ -333,14 +248,10 @@ def bind_result(
     thresholds: Thresholds = THRESHOLDS,
     populations: Mapping[int, Population] | None = None,
 ) -> tuple[BindResult, Confidence]:
-    """`assemble` over `menu`, with the engine's rules applied to the drafts
-    (`bind.ground_bind_output`), assembled as every binder's election is
-    (`assembly.elected_result`), and each shape's measure and election scores and the
-    ``none`` share of ``electq`` as the result's scores. The result is `none_first` when
-    it elects a shape though ``electq`` gives ``none`` more than any shape (`_none_first`),
-    which the decline rule lets through when a shape measures the phrase above `decline`.
-    Its `stated_words` are the ``unread|`` answers (`stated_words`), and its `redraft`
-    drafts any menu shape from the same answers as the election drafts its pick."""
+    """`assemble` with the engine's rules applied.
+
+    `none_first` covers a shape elected although "none" rated top, which the decline rule allows.
+    """
     output, conf = assemble(
         menu, answers, stated_form=stated_form, thresholds=thresholds, populations=populations
     )
@@ -381,10 +292,7 @@ def bind_result(
 
 
 def stated_words(menu: JevMenu, answers: JevAnswers) -> dict[tuple[int, str], float]:
-    """Jev's probability, by menu index and nominated word (`BindRequest.nominated_words`),
-    that the shape's reading states what the word names. A word whose ``unread|`` noul Jev
-    did not answer is left out, so it stays unrated, where `JevAnswers.noul` would read it
-    as 0.0 and unread."""
+    """A word with no `unread|` answer is left unrated, not read as 0.0."""
     return {
         (i, word): float(answers.nouls[qid])
         for i, words in enumerate(menu.request.nominated_words)
@@ -394,7 +302,6 @@ def stated_words(menu: JevMenu, answers: JevAnswers) -> dict[tuple[int, str], fl
 
 
 def _scores(menu: JevMenu, answers: JevAnswers, t: Thresholds) -> Confidence:
-    """A new record of the per-shape scores the election reads."""
     n = len(menu.request.shapes)
     conf = Confidence()
     conf.measures = _measure_scores(answers, n, t)
@@ -405,9 +312,7 @@ def _scores(menu: JevMenu, answers: JevAnswers, t: Thresholds) -> Confidence:
 
 
 def _election(answers: JevAnswers, t: Thresholds) -> dict[int, float]:
-    """Each shape's election probability: the weighted mean of its ``elect`` and
-    ``electq`` probabilities, over those answered. The ``none`` option counts for no
-    shape."""
+    """The weighted mean of `elect` and `electq`. The `none` option counts for no shape."""
     parts = [
         (w, answers.choices[q])
         for w, q in ((t.w_elect, "elect"), (t.w_electq, "electq"))
@@ -424,8 +329,6 @@ def _election(answers: JevAnswers, t: Thresholds) -> dict[int, float]:
 
 
 def _measure_scores(answers: JevAnswers, n: int, t: Thresholds) -> dict[int, float]:
-    """Each shape's measure score: the weighted mean of its ``m|i`` and, when answered,
-    ``mq|i``."""
     out = {}
     for i in range(n):
         parts = [(t.w_m, answers.noul(f"m|{i}"))]
@@ -436,14 +339,11 @@ def _measure_scores(answers: JevAnswers, n: int, t: Thresholds) -> dict[int, flo
 
 
 def _declines(answers: JevAnswers, best: float, t: Thresholds) -> bool:
-    """Whether Jev declines the menu.
-    ``electq`` gives ``none`` more than any shape (`_none_first`), and no shape's measure
-    score is above `decline`."""
+    """Declines when "none" leads and no shape measures above `decline`."""
     return best <= t.decline and _none_first(answers)
 
 
 def _none_first(answers: JevAnswers) -> bool:
-    """Whether ``electq`` gives ``none`` more than any shape."""
     probabilities = answers.choices.get("electq", {})
     shares = [p for key, p in probabilities.items() if key != NONE]
     return probabilities.get(NONE, 0.0) > max(shares, default=0.0)
@@ -452,11 +352,11 @@ def _none_first(answers: JevAnswers) -> bool:
 def _with_nominal_output(
     shapes: Sequence[ShapeDraft], pool: list[int], conf: Confidence, t: Thresholds
 ) -> list[int]:
-    """`pool` plus each nominal output shape (EconomicActivity amount, Nominal) stating the
-    denominator of a value-added shape in it (EconomicProduction valueAdded) and measuring
-    the phrase within `widen` of the best. The election favours the shape labelled
-    plainly "Gross domestic product", the value-added one, so the house policy preferring
-    nominal output needs the nominal output shape among its candidates."""
+    """`pool` plus each nominal output shape matching a value-added one in it.
+
+    The election favours the plainly labelled "Gross domestic product" (value added), so the nominal
+    output policy needs the other among its candidates.
+    """
     best = max(conf.measures.values())
     added = {
         stated_reading(shapes[i]).denominator
@@ -480,14 +380,11 @@ def _with_nominal_output(
 
 
 def _convention_variant(menu: JevMenu, lead: int, k: int) -> bool:
-    """Whether shape `k` states the reading of `lead` but for values a house convention
-    chooses between: the same population and statistic type, and on each measure axis
-    where the two differ, and on one at least, a convention policy
-    (`house_policy.CONVENTION_POLICIES`) run over the pair would choose, as on amount
-    against grant equivalent of one flow. Data at the places and the house default
-    dataset choose by the part's situation, so a measure the election set aside never
-    replaces the lead for having data, and an imputed multilateral flow the election chose
-    is never traded for the house default's amount."""
+    """Whether shape `k` differs from `lead` only by values a house convention chooses between.
+
+    Situation policies do not count, so a shape the election set aside never replaces the lead just
+    for having data.
+    """
     a, b = menu.request.shapes[lead], menu.request.shapes[k]
     if (a.pop_type_dcid, a.stat_type_dcid) != (b.pop_type_dcid, b.stat_type_dcid):
         return False
@@ -505,14 +402,10 @@ def _elect(
     form: str | None,
     populations: Mapping[int, Population],
 ) -> int | None:
-    """The elected menu index, None to ask: the house policies' survivor of the pool
-    (`_pool`)."""
+    """`None` to ask."""
     pool = _pool(menu, answers, conf, t, form)
     if pool is None:
         return None
-    # The house policies decide what the phrase leaves open, among shapes that preserve
-    # what Jev recognised on its pick; the election among what they keep, and menu rank
-    # between equal elections.
     pick = _pick(pool, conf)
     conf.pool = PolicyPool(
         measuring=(pick, *(i for i in pool if i != pick)),
@@ -528,7 +421,6 @@ def _elect(
 
 
 def _pick(pool: Sequence[int], conf: Confidence) -> int:
-    """The pool shape the election rates highest, the first in the pool on a tie."""
     return max(pool, key=lambda i: conf.election.get(i, 0.0))
 
 
@@ -539,16 +431,11 @@ def _pool(
     t: Thresholds,
     form: str | None,
 ) -> list[int] | None:
-    """The shapes the election leaves for the house policies, None to ask. Each step
-    narrows the pool and records its rule in `conf.rules` when it does.
+    """The shapes the election leaves for the house policies, `None` to ask.
 
-    The election says which readings are plausible (`conf.plausible`) and which one it
-    leads with, and so fixes the denominator, since the measure questions ignore form and
-    base. A phrase that states no form keeps only the plausible shapes without a
-    denominator when there are any. The pool the house policies see has the shapes
-    stating that denominator that the election puts near its lead, and each variant of the
-    lead on values a house policy chooses between that measures the phrase near the best,
-    so the policies settle a convention the phrase leaves open."""
+    A phrase stating no form keeps only denominator-free shapes when any are plausible. The measure
+    questions ignore form and base, so the election alone fixes the denominator.
+    """
     shapes = menu.request.shapes
     best = max(conf.measures.values(), default=0.0)
     if best <= t.ask:
@@ -557,7 +444,6 @@ def _pool(
     if _declines(answers, best, t):
         conf.rules.append("ask: none of the shapes gives what the query asks for")
         return None
-    # Only a shape measuring the phrase above `ask` is electable, on every path.
     electable = [i for i in range(len(shapes)) if conf.measures[i] > t.ask]
     if conf.election:
         top = max(conf.election.get(i, 0.0) for i in electable)
@@ -568,8 +454,7 @@ def _pool(
     else:
         conf.plausible = [i for i in electable if conf.measures[i] >= best - t.near]
         lead = max(conf.plausible, key=conf.measures.__getitem__)
-    # A phrase that states no form asks for the plain measure, not a share of a base, so
-    # neither the lead nor an alternate (`_alternates`) divides by one.
+    # A phrase with no form asks for the plain measure, so no lead or alternate has a denominator.
     if form is None:
         plain = [i for i in conf.plausible if stated_reading(shapes[i]).denominator is None]
         if plain:
@@ -594,7 +479,6 @@ def _pool(
         pool = _with_nominal_output(shapes, pool, conf, t)
     else:
         pool = near
-    # A measure value or a dataset the phrase names keeps the shapes that contain it.
     for axis, field_name in AXIS_FIELDS.items():
         owned = _policy_chooses(menu, pool, axis)
         holding = [
@@ -617,18 +501,14 @@ def _policy_chooses(
     *,
     policies: Sequence[PolicyName] | None = None,
 ) -> bool:
-    """Whether one of `policies` would choose on measure axis `axis` among the menu shapes
-    at `indices` (`BindRequest.policy_chooses_on`), False when no policy reads the menu.
-    None asks the policies the part's step runs."""
     chooses = menu.request.policy_chooses_on
     return chooses is not None and chooses(indices, axis, policies=policies)
 
 
 def _names_value(answers: JevAnswers, t: Thresholds, value: str | None, *, owned: bool) -> bool:
-    """Whether Jev's ``mv`` answer says the phrase names `value`, in any spelling of its
-    reading: above `measure_value`, or above `policy_value` on an axis a house policy would
-    choose on (`owned`), so a convention is traded only for a value the phrase names
-    outright."""
+    """A value a house policy would choose on needs the higher bar, so a convention is traded only
+    for a value named outright.
+    """
     if not value:
         return False
     reading = get_measure_index().canonical_reading(value)
@@ -645,19 +525,11 @@ def _holds(
     t: Thresholds,
     populations: Mapping[int, Population],
 ) -> dict[int, bool]:
-    """Whether each `pool` shape has the constraints Jev recognised on `pick`, as
-    `pick`'s slots bind them at the thresholds once the span rule has run
-    (`_shape_drafts`, given as `on_pick`), the drafts `assemble` binds: the value and set drafts the phrase
-    names (`election.mentioned_drafts`), and the slots it validly asks for in full.
+    """Whether each pool shape has the constraints recognised on `pick`.
 
-    A shape has a named value when it contains it on its slot as `pick` does
-    (`election.holds_drafted_values`), or in exchange for a value Jev recognises on a slot of
-    that shape that `pick` lacks: one dataset's taxonomy then states the constraint
-    another's states on `pick`, as DAC2a's type of finance states the CRS's loans. Each
-    such value stands for one constraint of `pick`, so a shape has the named values only
-    when it states at least as many of them in its taxonomy as it lacks on `pick`'s
-    slots, and "health loans" keeps the CRS sector DAC2a has no slot for. A full-slot request uses the same rule as the Gemini binder (`election.holds_requested_slots`), so
-    "across all sectors" keeps every sector."""
+    A shape may trade a named value for one on a slot `pick` lacks, as DAC2a's type of finance
+    states the CRS's loans, but only one for one, so "health loans" keeps the sector.
+    """
     shapes = menu.request.shapes
 
     def drafts(s: int) -> list[SlotBindingDraft]:
@@ -679,13 +551,10 @@ def _holds(
 def _alternates(
     shapes: Sequence[ShapeDraft], e: int, conf: Confidence, t: Thresholds, form: str | None
 ) -> list[int]:
-    """The plausible shapes (`conf.plausible`) the election rates at least 0.9 of `e`, the
-    bar Gemini's rated pool uses (`gemini.near_best`), that measure the phrase above
-    `alt_floor`, by measure score, highest first: readings the words do not choose between.
-    A shape a house policy set aside offers a reading it settled, and where the phrase
-    states a form, a shape dividing by another base than `e` offers another quantity. A
-    phrase stating no form does not leave any shape with a denominator plausible beside a plain one
-    (`_pool`), so no ratio reading is offered."""
+    """Readings the words do not choose between, by measure score.
+
+    A shape a house policy set aside is a settled reading, and another base is another quantity.
+    """
     denominator = stated_reading(shapes[e]).denominator
     out = [
         k
@@ -721,12 +590,7 @@ def _draft(
 
 @dataclass(frozen=True, slots=True)
 class _Slot:
-    """One slot's draft (`_bind_slot`), with what the span rule reads beside it.
-
-    `anchors` are the qualifier matches that set its values, the menu's fixed values and a
-    tie's chosen row, empty for a slot Jev drafted. `named` is Jev's ``n|`` probability for
-    each value it drafted, and `one_member` marks a value bound because the slot's taxonomy
-    has no other."""
+    """`anchors` are the qualifier matches that set its values, empty for a slot Jev drafted."""
 
     draft: SlotBindingDraft
     anchors: tuple[QualifierMatch, ...] = ()
@@ -742,9 +606,6 @@ def _shape_drafts(
     t: Thresholds,
     population: Population | None,
 ) -> list[SlotBindingDraft]:
-    """The drafts of shape `s`'s listed slots from `_bind_slot`, followed by the
-    span rule (`_span_owned`), with each ``requested_all`` claim validated on `s`
-    (`bind.validate_requested_all_bindings`), so a "total" that names no slot claims none."""
     drafts = _span_owned(menu, answers, _slot_drafts(menu, answers, s, conf, t), conf, population)
     validated, _applied = validate_requested_all_bindings(
         drafts, menu.request.dropped_qualifier_phrases, slot_keys=menu.request.shapes[s].slot_keys
@@ -760,11 +621,11 @@ def _slot_drafts(
 
 @dataclass(frozen=True, slots=True)
 class Claim:
-    """One value a slot drafted, as the span rule weighs it: the slot's index among the
-    shape's drafts and its property, the value, w = logit(p_part x p_n x p_span), and each
-    occurrence of the words its ``span|`` argmax names (`jev_request.span_occurrences`).
-    `occurrences` is None for a value Jev did not find any words for, and empty for one whose words
-    were not read, which conflicts with nothing."""
+    """One drafted value as the span rule weighs it.
+
+    `occurrences` is `None` for a value with no words, and empty for unread ones, which conflict
+    with nothing.
+    """
 
     slot: int
     property_dcid: str
@@ -774,47 +635,36 @@ class Claim:
 
 
 class SpanSearchExhausted(Exception):
-    """The span rule's searches for one shape passed `SPAN_SEARCH_BUDGET` nodes."""
+    """The span searches for one shape passed `SPAN_SEARCH_BUDGET` nodes."""
 
 
 @dataclass(slots=True)
 class Search:
-    """The nodes the span rule's searches for one shape have visited, against `budget`
-    (`SPAN_SEARCH_BUDGET`)."""
-
     budget: int
     nodes: int = 0
 
     def visit(self) -> None:
-        """Counts one node.
-
-        Raises:
-            SpanSearchExhausted: The search passed its budget.
-        """
+        """Raises `SpanSearchExhausted` past the budget."""
         self.nodes += 1
         if self.nodes > self.budget:
             raise SpanSearchExhausted(f"span search passed {self.budget} nodes")
 
 
 def _clash(a: int, o: frozenset[int], b: int, q: frozenset[int]) -> bool:
-    """Whether occurrence `o` of a claim on slot `a` and occurrence `q` of a claim on slot
-    `b` cannot both be chosen: on two slots when they share a word, on one slot when one
-    strictly contains the other. Two values of one slot on the same words coexist, since
-    ``several|`` already read them together."""
+    """Across slots, occurrences clash by sharing a word. Within a slot only strict containment
+    clashes, since `several|` already reads equal words together.
+    """
     return bool(o & q) if a != b else o < q or q < o
 
 
 def _fits(claims: Sequence[Claim], reserved: frozenset[int], search: Search) -> bool:
-    """Whether `claims` are word-consistent: one occurrence of each claim's words can be
-    chosen, clear of `reserved`, with no two chosen occurrences clashing (`_clash`). Each
-    test and each placement it tries is a node of `search`."""
+    """Whether one occurrence of each claim can be chosen, clear of `reserved`, without clashes."""
     search.visit()
     placing = [
         (c.slot, [o for o in c.occurrences if not o & reserved]) for c in claims if c.occurrences
     ]
     if any(not usable for _slot, usable in placing):
         return False
-    # Words written once leave nothing to choose: the claims fit when no two clash.
     if all(len(usable) == 1 for _slot, usable in placing):
         return not any(
             _clash(a, o[0], b, q[0])
@@ -848,11 +698,9 @@ def _fitting_subsets(
     beside: Sequence[Claim] = (),
     maximal: bool = False,
 ) -> Iterator[list[Claim]]:
-    """Each subset of `claims` word-consistent with `beside` (`_fits`), in `claims` order,
-    built one claim at a time: stop a branch when its claims cease to fit. With `maximal`, only the subsets no other claim of `claims` fits
-    beside. A branch leaving out a claim then ends when the claim fits beside the claims
-    chosen and every later claim that fits beside them, since every subset the branch
-    reaches lies within those and so leaves room for it."""
+    """Each word-consistent subset of `claims`. With `maximal`, only those no other claim fits
+    beside.
+    """
     chosen: list[Claim] = []
 
     def fits(*more: Claim) -> bool:
@@ -870,7 +718,6 @@ def _subsets_from(
     *,
     maximal: bool,
 ) -> Iterator[list[Claim]]:
-    """`_fitting_subsets` from the claim at `k` on, beside the claims `chosen` before it."""
     search.visit()
     if k == len(claims):
         if not maximal or not any(fits(c) for c in claims if c not in chosen):
@@ -880,6 +727,8 @@ def _subsets_from(
         chosen.append(claims[k])
         yield from _subsets_from(k + 1, claims, chosen, fits, search, maximal=maximal)
         chosen.pop()
+        # Every subset left without this claim lies within these, so it has room for the claim and
+        # is not maximal.
         if maximal and fits(claims[k], *(c for c in claims[k + 1 :] if fits(c))):
             return
     yield from _subsets_from(k + 1, claims, chosen, fits, search, maximal=maximal)
@@ -890,22 +739,16 @@ def _sort_key(claims: Sequence[Claim]) -> list[tuple[str, str]]:
 
 
 def _heaviest(claims: Sequence[Claim]) -> tuple[float, list[tuple[str, str]]]:
-    """Step 1's order: the larger sum of w first, then the first sorted list."""
+    """Larger sum of w, then the first sorted list."""
     return -sum(c.weight for c in claims), _sort_key(claims)
 
 
 def owning_claims(worded: Sequence[Claim], reserved: frozenset[int], search: Search) -> list[Claim]:
-    """Step 1 of the span rule (`_span_owned`): the maximal word-consistent subset of
-    `worded` with the largest sum of w, ties to the first sorted (property, value) list.
+    """The maximal word-consistent subset with the largest sum of w.
 
-    Two claims contend when an occurrence of one's words clashes with an occurrence of the
-    other's (`_clash`), neither touching `reserved`. A claim that contends with none on
-    one of its occurrences fits beside any subset, so it is in every maximal one. The rest
-    split into groups that contend only within themselves, and fit, maximality and total weight can be decided separately for each group
-    (`w`), so search them separately (`_fitting_subsets`).
-    The tie-break composes too: of two maximal subsets of a group neither has the other,
-    since a subset of claims that fit fits, so the one whose sorted list sorts first still
-    does with any other group's claims merged into both."""
+    Claims are searched per contending group, which is exact: weight, maximality and the tie-break
+    all compose across groups.
+    """
 
     def usable(c: Claim) -> list[frozenset[int]]:
         return [o for o in c.occurrences or () if not o & reserved]
@@ -939,21 +782,13 @@ def _label_owned(
     named: Sequence[int],
     reserved: frozenset[int],
 ) -> tuple[set[tuple[int, str]], dict[tuple[int, str], tuple[frozenset[int], ...]]]:
-    """The drafted values of `named` that yield their words to a union the phrase writes
-    out, and the runs each such union holds, both keyed by slot index and value.
+    """The values that yield their words to a union the phrase writes out, and the runs it keeps for
+    itself.
 
-    A value whose label joins alternatives (`jev_request.joins_alternatives`) holds each run
-    of the phrase that writes the label out (`jev_request.label_occurrences`): "public and
-    publicly guaranteed" means the union "public or publicly guaranteed" and none of its
-    parts. Jev divides its span answer between such a run and the shorter ones inside it, so
-    it gives the union a lower probability than the values named by "public" and by "publicly
-    guaranteed", and the label settles the question from the text. A label that joins nothing
-    holds no words: "not publicly guaranteed" inside "publicly guaranteed and not publicly
-    guaranteed" leaves the other status named.
-
-    A value's words are the runs of its own label, else the ones its ``span|`` answer names,
-    and it yields only when every occurrence of them lies strictly inside a held run.
-    Anchored slots do not take part, and a run touching `reserved` holds nothing."""
+    "public and publicly guaranteed" means the union label and none of its parts. Jev splits
+    probability across the shorter runs, so the label settles it from the text. Anchored slots do
+    not take part.
+    """
     variable = menu.request.variable
     owners: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
     words: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
@@ -987,66 +822,14 @@ def _span_owned(
 ) -> list[SlotBindingDraft]:
     """The drafts of `slots` with each stretch of the phrase paying for one value.
 
-    A drafted union whose label the phrase writes out holds those words (`_label_owned`).
-    A value named only by part of them drops first, and the union is read as named by them
-    with certainty.
+    Anchored values never lose. Among named claims, in order: keep the maximal word-consistent set
+    of worded claims by weight, whatever the data has, so a typed value is never traded for a weaker
+    one that fits; drop clashing measure-worded claims (implied by the measure noun); prefer those a
+    member satisfies, keeping all without a complete population rather than silently broadening, and
+    none if no member has the kept values, so the engine refuses on what was typed; keep a wordless
+    claim only if it narrows nothing. A member silent on a property contains none of its values.
 
-    The values the phrase names (`election.mentioned_drafts`) on two or more properties
-    then contend. With fewer the drafts left stand as drafted. ``sole_option`` drafts do not take any part:
-    the phrase names none of their values, and the engine unbinds one the members do not
-    all share before any requirement is judged.
-
-    A slot the qualifier matcher set (`_Slot.anchors`: the menu's fixed values and a tie's
-    chosen row) is an anchor. Its words are the matches' character offsets, it never loses,
-    and every realisability check contains it. Every other named value is a claim
-    (`Claim`), one per value of a set, weighed by its ``part|`` and ``n|`` probabilities and
-    its span answer's. A claim is wordless when Jev answered "none". Measure-worded when every
-    occurrence of its words overlaps an occurrence of the measure's words
-    (``span|measure``) without containing it, so the measure noun implies it, as
-    "Outstanding external debt" implies a loan through "debt". Else worded. A value whose
-    words equal or contain the measure's is worded: the user chose those words. So is a
-    union that holds its words, even where Jev reads the whole phrase as the measure, so the
-    engine refuses on it where no member has it beside the other typed values.
-
-    A set of claims is word-consistent when one occurrence of each claim's words can be
-    chosen, clear of every anchor's words and of the other claims' chosen words. Two values
-    of one slot may share words exactly (``several|`` already read them together), but one
-    whose words strictly contain the other's contends with it, so "publicly guaranteed"
-    within "public or publicly guaranteed" names no second status. The test is joint, so
-    three claims on a word written twice do not fit, and every ambiguity of a repeated word
-    resolves towards keeping. The rule, in order:
-
-    1. Of the worded claims, the maximal word-consistent subset with the largest sum of w
-       stays: a claim is dropped only because a kept claim or an anchor has its words, so
-       a conflict keeps one value however weak both claims are. A losing claim stays when
-       it narrows nothing beyond the kept claims and the anchors (`narrows_nothing`), as
-       "net flows" names one concept on two properties. Realisability plays no part, so a
-       typed value is never traded for a weaker one that fits the data.
-    2. A measure-worded claim that is not word-consistent with the claims step 1 chose
-       drops.
-    3. Of the rest, prefer a word-consistent subset that a member can satisfy alongside
-       the kept claims and anchors, then the larger subset, then the greater total weight. When
-       no member has the kept claims and the anchors, none stays: the engine refuses on
-       the typed values and should name no value the user never wrote. With no complete
-       population every one stays, the engine's loud refusal over a silent broadening.
-    4. A wordless claim stays only when it narrows nothing beyond everything kept.
-
-    Ties fall to the subset whose sorted (property, value) list sorts first. Steps 1 and 3
-    search exactly (`owning_claims`, `_fitting_subsets`), within `SPAN_SEARCH_BUDGET` nodes for
-    the shape. Each slot is rebuilt from its surviving values: two or more
-    bind a set, one a value, none leaves it unbound. A one-member slot whose value loses
-    keeps it as ``sole_option``, since the slot offers nothing else, and the engine then
-    unbinds it silently if it conflicts. `conf.inferred` lists each value taken from the
-    phrase.
-
-    A member has a slot when it asserts one of its kept values, widened as the engine
-    widens a bound value (`measure_election.bound_values_from_bindings`). A member silent on
-    the property contains none. `population` is None when the shape has no complete member
-    population (`jev.member_population`): no claim then narrows nothing, since one dropped
-    from a sample could match a member outside it.
-
-    Raises:
-        SpanSearchExhausted: The searches passed `SPAN_SEARCH_BUDGET` nodes.
+    Raises `SpanSearchExhausted`.
     """
     drafts = [slot.draft for slot in slots]
     named = [i for i, slot in enumerate(slots) if mentioned_drafts([slot.draft])]
@@ -1120,13 +903,10 @@ def _span_owned(
         holding = [m for m in population if holds(m, kept)]
         return bool(holding) and all(holds(m, [c]) for m in holding)
 
-    # 1. Worded claims.
     search = Search(SPAN_SEARCH_BUDGET)
     won = owning_claims(worded, reserved, search)
     kept = [*won, *(x for x in worded if x not in won and narrows_nothing(x, won))]
 
-    # 2 and 3. Measure-worded claims. Words are checked against the claims that won. One
-    # kept for narrowing nothing shares its words with them.
     def best_held(c: Sequence[Claim]) -> tuple[int, int, float, list[tuple[str, str]]]:
         return -realisable([*kept, *c]), -len(c), -sum(x.weight for x in c), _sort_key(c)
 
@@ -1136,7 +916,6 @@ def _span_owned(
     elif realisable(kept):
         kept += min(_fitting_subsets(open_, reserved, search, beside=won), key=best_held)
 
-    # 4. Wordless claims.
     kept += [x for x in wordless if narrows_nothing(x, kept)]
 
     return _surviving(slots, named, {(c.slot, c.value) for c in kept}, conf)
@@ -1148,9 +927,6 @@ def _surviving(
     survivors: AbstractSet[tuple[int, str]],
     conf: Confidence,
 ) -> list[SlotBindingDraft]:
-    """The drafts of `slots`, each unanchored one of `named` rebuilt from the values of
-    `survivors` it drafted, as `_span_owned` states. The values it loses go to
-    `conf.inferred`."""
     drafts = [slot.draft for slot in slots]
     for i in named:
         if slots[i].anchors:
@@ -1179,9 +955,10 @@ def _surviving(
 def _read_occurrences(
     answers: JevAnswers, qid: str, variable: str
 ) -> tuple[tuple[frozenset[int], ...] | None, float]:
-    """Each occurrence in `variable` of the words the argmax answer to `qid` names, and its
-    probability. None when the argmax is `NONE`. A question Jev did not answer, and an
-    answer naming no span of `variable`, do not give any occurrence at probability 1.0."""
+    """Occurrences of the argmax words and its probability.
+
+    `None` for `NONE`; no occurrences at 1.0 for an unanswered question or an unknown span.
+    """
     span = answers.choice(qid)
     if span is None:
         return (), 1.0
@@ -1192,10 +969,7 @@ def _read_occurrences(
 
 
 def _part_asked(answers: JevAnswers, prop: Prop) -> float:
-    """The probability that the phrase asks for a part of `prop` at all (``part|``), 1.0 when
-    Jev did not answer it. Two slots' values contending for one word are weighed with it:
-    "lending" is read as a loan and as an action relating to debt about equally, and asks for a
-    type of finance far more than for a sector."""
+    """1.0 when unanswered."""
     return float(answers.nouls.get(f"part|{prop_id(prop)}", 1.0))
 
 
@@ -1212,7 +986,6 @@ def _bind_slot(
     conf: Confidence,
     t: Thresholds,
 ) -> _Slot:
-    """The draft of slot `prop` on menu shape `s`."""
     shape, qmenu = menu.request.shapes[s], menu.menus[s]
     axis, property_dcid = prop
     pid = prop_id(prop)
@@ -1224,10 +997,8 @@ def _bind_slot(
         for j, v in enumerate(asked_values(menu, prop))
         if (p := answers.noul(f"n|{pid}|{j}")) > t.value
     }
-    # Fixed values bind as given, and a tie group binds the option Jev chose.
     anchors = [m for m in qmenu.fixed if m.code_system == property_dcid]
-    # A tie can span code systems ("budget support" is a cooperation modality and a CRS
-    # purpose), so the chosen row's system names the slot it binds.
+    # A tie can span code systems, so the chosen row names the slot it binds.
     for g, rows in enumerate(qmenu.groups):
         qid = f"tie|{s}|{g}"
         if (choice := answers.choice(qid)) and (
@@ -1236,7 +1007,6 @@ def _bind_slot(
             anchors.append(chosen[0])
             conf.slots[pid] = float(answers.choices[qid][choice])
     taxonomy = (shape.slot_taxonomy or {}).get(f"{axis}:{property_dcid}", [])
-    # A one-member taxonomy binds that member, and the anchors bind their codes.
     anchored = anchored_draft(shape, axis, property_dcid, anchors, named=named)
     if anchored is not None:
         one_member = len(taxonomy) == 1 and anchored.value_dcids == taxonomy
@@ -1246,8 +1016,8 @@ def _bind_slot(
             named={v: named[v] for v in anchored.value_dcids if v in named and one_member},
             one_member=one_member,
         )
-    # A named value under another named value adds nothing to it, and the slot's declared
-    # default is the engine's to bind.
+    # A value under another named value adds nothing, and the declared default is the engine's to
+    # bind.
     index = get_index()
     offered = [v for v in named if v in menu.offered[s][prop]]
     covered = {d for v in offered for d in index.descendants(v) if d != v}
@@ -1256,8 +1026,7 @@ def _bind_slot(
     if declaration is not None and declaration.defaults:
         defaults = {default.code for default in declaration.defaults}
         offered = [v for v in offered if v not in defaults]
-    # When the phrase asks for no particular value, a value it only implies restates the
-    # measure. One it names outright stays.
+    # With no particular value asked for, an implied value only restates the measure.
     if f"part|{pid}" in answers.nouls and answers.noul(f"part|{pid}") <= t.part:
         offered = [v for v in offered if named[v] > t.part_n]
     if len(offered) >= 2 and answers.noul(f"several|{pid}") > t.several:

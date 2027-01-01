@@ -1,10 +1,3 @@
-"""`elect_dataset` keeps the rows of the one dataset elected among those publishing a
-five-tuple, and `index_covers_slot_keys` decides whether the index resolves an identity.
-
-Synthetic indexes put datasets on their own five-tuples and on shared ones, so no rule
-depends on a property name. The fixture index pins the education-aid families' counts.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -63,7 +56,6 @@ from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_inde
 PLAIN = "provenance/Plain"
 _LINES = "provenance/Lines"
 TABLES = "provenance/Tables"
-# A provenance no index row records, as only listed rows record IDS.
 _UNDECLARED = "provenance/Listed"
 _LINE = "tableLine"
 
@@ -120,7 +112,6 @@ def dataset(
 
 
 def not_declared(code_system: str, *, summable: bool = True) -> CodeSystemDeclaration:
-    """A code system whose absent cell blocks dominance, as every fixture system reads."""
     return CodeSystemDeclaration(
         code_system=code_system,
         hierarchical=False,
@@ -167,7 +158,6 @@ def _dcids(rows: tuple[StatVarRow, ...]) -> set[str]:
 def _asks(
     bound: set[str], source: str | None = None, *, five_tuple: FiveTuple = _FIVE_TUPLE
 ) -> FamilyQuery:
-    """A query on `five_tuple` binding each property in `bound` and naming `source`."""
     return FamilyQuery(five_tuple, dict.fromkeys(bound, ("value", "any")), source)
 
 
@@ -178,11 +168,6 @@ def _rows(
     source: str | None = None,
 ) -> tuple[StatVarRow, ...]:
     return family_for_five_tuple(index, FamilyQuery(five_tuple, slots, source)).rows
-
-
-# ---------------------------------------------------------------------------
-# The election
-# ---------------------------------------------------------------------------
 
 
 def test_the_family_is_the_rows_of_the_dataset_its_five_tuple_belongs_to():
@@ -215,8 +200,6 @@ def test_the_provenance_facet_names_a_dataset_when_it_binds_one_ref_the_index_ho
 
 
 def test_a_one_ref_set_and_a_value_ask_the_index_one_query():
-    """Both spellings of the facet and of a slot hash to one `spec_id`, so they read one
-    `FamilyQuery`."""
     index = code_index_of(*_PLAIN_ROWS, *_LINE_ROWS, datasets=_PLAIN_AND_LINES)
 
     def identity(facet: dict, slot: dict) -> dict:
@@ -243,8 +226,6 @@ def test_a_one_ref_set_and_a_value_ask_the_index_one_query():
 
 
 def test_a_provenance_set_pin_elects_among_its_refs():
-    """An identity pinning two provenances names no dataset, and its election runs among
-    the pinned ones: `_TABLES` serves, though `_PLAIN` serves the unpinned identity."""
     index = _shared()
 
     def identity(facets: dict) -> dict:
@@ -265,9 +246,7 @@ def test_a_provenance_set_pin_elects_among_its_refs():
     unpinned = MemberQuery(identity({})).family_query(index)
 
     assert pinned.source is None
-    # No row of this index records `_LINES`, so the scope holds `_TABLES` alone.
     assert pinned.scope == DatasetScope(allowed=frozenset({TABLES}), named=True)
-    # A set of refs no row records scopes no election.
     undeclared = identity(
         {"provenance": {"state": "set", "refs": [_UNDECLARED, _UNDECLARED + "2"]}}
     )
@@ -303,8 +282,6 @@ def test_a_named_source_another_dataset_publishes_the_five_tuple_of_refuses():
     ids=["named-publisher-no-rows", "no-publisher-row"],
 )
 def test_no_published_row_gives_an_empty_family(rows: tuple[StatVarRow, ...], source: str | None):
-    """A named dataset that publishes the five-tuple but none of the rows, and rows no
-    candidate publishes, leave the family empty without a refusal."""
     index = code_index_of(*_PLAIN_ROWS, *_LINE_ROWS, datasets=_PLAIN_AND_LINES)
 
     family = elect_dataset(index, rows, _asks(set(), source))
@@ -322,8 +299,6 @@ def test_a_named_source_on_a_five_tuple_no_dataset_publishes_gives_an_empty_fami
 
 
 def test_rows_of_another_five_tuple_stay_out_of_the_family():
-    """A measure family hands the election rows of several five-tuples. The query's own
-    five-tuple decides the dataset, and another dataset's rows stay out."""
     index = code_index_of(*_PLAIN_ROWS, *_LINE_ROWS, datasets=_PLAIN_AND_LINES)
 
     family = elect_dataset(index, (*_PLAIN_ROWS, *_LINE_ROWS), _asks(set()))
@@ -362,10 +337,6 @@ def test_family_for_five_tuple_returns_the_elected_family():
     assert _dcids(_rows(index, _LINES_FIVE_TUPLE, unbound, _LINES)) == {"line_a", "line_b"}
 
 
-# ---------------------------------------------------------------------------
-# Role classes
-# ---------------------------------------------------------------------------
-
 _PROVIDER = ("provider",)
 _PAIR = ("provider", "recipient")
 
@@ -387,8 +358,6 @@ def _asks_roles(
 
 
 def test_a_provider_only_row_answers_a_provider_and_two_role_rows_answer_a_named_recipient():
-    """A DAC 1-style line beside provider-and-recipient rows on one five-tuple, in one
-    dataset: the line is the total over recipients."""
     rows = (
         _role_row("line", {"sector": "A"}, _PROVIDER, PLAIN),
         _role_row("flow", {"sector": "A"}, _PAIR, PLAIN),
@@ -409,7 +378,6 @@ def test_role_keys_no_row_covers_keep_the_family_for_the_reproducibility_check()
 
 
 def test_role_sets_the_election_cannot_order_stay_in_one_family():
-    """The caller refuses a family that holds two role sets."""
     rows = (
         _role_row("line", {"sector": "A"}, _PROVIDER, PLAIN),
         _role_row("total", {"sector": "A"}, ("recipient",), PLAIN),
@@ -419,17 +387,12 @@ def test_role_sets_the_election_cannot_order_stay_in_one_family():
     assert _dcids(elect_dataset(index, rows, _asks_roles()).rows) == {"line", "total"}
 
 
-# ---------------------------------------------------------------------------
-# Several datasets on one five-tuple
-# ---------------------------------------------------------------------------
-
 _DONOR = ("financingProvider",)
 _DONOR_RECIPIENT = ("financingProvider", "financingRecipient")
 
 
 def _shared(*, plain_rank: int = 0, tables_rank: int = 1, tables_opt_in: bool = False) -> CodeIndex:
-    """`_PLAIN` and `_TABLES` on one five-tuple: each its own sector row and one row both
-    publish."""
+    """Each dataset has its own sector row and one row both publish."""
     return code_index_of(
         statvar_row("plain_only", {"sector": "A"}, PLAIN),
         statvar_row("both", {"sector": "B"}, PLAIN, TABLES),
@@ -471,12 +434,10 @@ def test_a_row_with_two_provenances_joins_the_family_of_either(source: str):
 
 
 def _excluding(*refs: str) -> DatasetScope:
-    """The scope of a question that excludes `refs` and names nothing."""
     return DatasetScope(allowed=frozenset({PLAIN, TABLES, _LINES} - set(refs)), named=False)
 
 
 def _naming(*refs: str) -> DatasetScope:
-    """The scope of a question that names `refs`."""
     return DatasetScope(allowed=frozenset(refs), named=True)
 
 
@@ -493,7 +454,6 @@ def _naming(*refs: str) -> DatasetScope:
 def test_an_opt_in_dataset_beside_another_serves_only_a_query_that_names_it(
     source: str | None, scope: DatasetScope | None, elected: str | None
 ):
-    """`_TABLES` ranks first but opts in. Excluding `_PLAIN` does not open it."""
     index = _shared(plain_rank=1, tables_rank=0, tables_opt_in=True)
     query = dataclasses.replace(_asks(set(), source), scope=scope)
 
@@ -508,8 +468,6 @@ def test_an_opt_in_dataset_beside_another_serves_only_a_query_that_names_it(
 def test_a_five_tuple_only_opt_in_datasets_publish_elects_one_unnamed(
     scope: DatasetScope | None, elected: str | None
 ):
-    """Excluding another table leaves the opt-in table serving, as imputed multilateral
-    aid excluding the CRS answers from the imputed table."""
     index = code_index_of(
         statvar_row("tables_only", {"sector": "C"}, TABLES),
         datasets=(dataset(TABLES, opt_in=True),),
@@ -554,9 +512,7 @@ CHANNEL = "channel"
 
 
 def split_index(*, sparse: bool) -> CodeIndex:
-    """`_PLAIN` and `_TABLES` publish health rows under `sector`, and `_PLAIN` an education
-    row. `sparse` adds one `_PLAIN` row that also carries `_CHANNEL`, which splits the two
-    datasets into families of their own."""
+    """`sparse` adds a `_PLAIN` row with `_CHANNEL`, which splits the datasets into two families."""
     rows = [
         statvar_row("plain_health", {"sector": "Health"}, PLAIN),
         statvar_row("plain_education", {"sector": "Education"}, PLAIN),
@@ -603,10 +559,6 @@ def _health_identity(source: str | None) -> dict:
 def test_a_named_identity_keeps_its_dataset_when_a_sparse_property_splits_the_family(
     sparse: bool, source: str, unbound: str | None, row: str
 ):
-    """A row of `_PLAIN` with one property more puts `_PLAIN` and `_TABLES` in two
-    families. The identity naming a dataset resolves that dataset's row before and after,
-    though `_TABLES`' family holds fewer properties, and whatever slot it leaves unbound:
-    one no row declares, or one only the other dataset's rows carry."""
     index = split_index(sparse=sparse)
     identity = _health_identity(source)
     if unbound is not None:
@@ -624,9 +576,6 @@ def test_a_named_identity_keeps_its_dataset_when_a_sparse_property_splits_the_fa
 def test_a_named_identity_declaring_fewer_slots_than_any_row_is_left_to_the_graph_walk(
     sparse: bool,
 ):
-    """No row's properties lie within the identity's keys, so the index does not decide it.
-    `_PLAIN` carries every key, so the identity is not refused after the split either,
-    though the keys alone select `_TABLES`' family, which holds fewer properties."""
     index = split_index(sparse=sparse)
     identity = _health_identity(PLAIN)
     identity["slots"] = []
@@ -635,8 +584,6 @@ def test_a_named_identity_declaring_fewer_slots_than_any_row_is_left_to_the_grap
 
 
 def test_a_named_identity_binding_a_property_its_dataset_lacks_refuses():
-    """`_TABLES` carries no `_CHANNEL`, so an identity naming it with `_CHANNEL` bound
-    refuses, naming `_PLAIN`, whose family the keys select."""
     index = split_index(sparse=True)
     identity = _health_identity(TABLES)
     identity["slots"].insert(0, {"property": CHANNEL, "binding": {"state": "value", "ref": "NGO"}})
@@ -674,8 +621,6 @@ def test_an_unnamed_identity_keeps_its_dataset_when_a_sparse_property_splits_the
 
 
 def test_each_row_belongs_to_the_family_its_provenances_assign():
-    """`_PLAIN`'s `sector`-only rows stay in `_PLAIN`'s family, though their keys alone
-    select `_TABLES`' family, which holds fewer properties."""
     index = split_index(sparse=True)
     sector_only = frozenset({"sector"})
 
@@ -694,8 +639,7 @@ def test_each_row_belongs_to_the_family_its_provenances_assign():
 
 
 def _role_index(*, crs_rank: int, dac1_rank: int) -> CodeIndex:
-    """A CRS-like dataset of donor-and-recipient rows and a DAC 1-like dataset of donor-only
-    rows on one five-tuple."""
+    """A CRS-like dataset of two-role rows and a DAC1-like one of donor-only rows."""
     return code_index_of(
         _role_row("crs", {"sector": "A"}, _DONOR_RECIPIENT, PLAIN),
         _role_row("dac1", {"sector": "A"}, _DONOR, TABLES),
@@ -723,9 +667,9 @@ def test_the_dataset_whose_rows_place_the_role_keys_exactly_serves_first(
     open_role_keys: tuple[str, ...],
     elected: str,
 ):
-    """A donor alone reads the donor-only table whatever the ranks. A recipient key drops the
-    donor-only table, whose rows cover no recipient, even where `elect_role_class` would keep
-    them for want of a covering row. An open recipient a row declares counts as a bound one."""
+    """A recipient key drops the donor-only table even where `elect_role_class` would keep it. An
+    open recipient a row declares counts as bound.
+    """
     index = _role_index(crs_rank=crs_rank, dac1_rank=dac1_rank)
 
     family = elect_dataset(
@@ -741,9 +685,7 @@ def test_the_dataset_whose_rows_place_the_role_keys_exactly_serves_first(
 def test_an_open_role_no_row_declares_elects_under_the_bound_keys_alone(
     donor_rank: int, subject_rank: int
 ):
-    """No row covers a donor with an open recipient, so the election reads the donor alone.
-    The subject-only table, whose rows cover no donor, drops out whatever its rank, as it
-    does when the recipient is unnamed."""
+    """No row covers a donor with an open recipient, so the donor is read alone."""
     index = code_index_of(
         _role_row("dac1", {"sector": "A"}, _DONOR, PLAIN),
         _role_row("subject", {"sector": "A"}, ("observationAbout",), TABLES),
@@ -772,11 +714,9 @@ _FLOW_C = _role_row("flow_c", {"sector": "C"}, _DONOR_RECIPIENT, PLAIN)
 def test_an_open_role_joins_where_a_total_or_its_twin_holds_it(
     rows: tuple[StatVarRow, ...], elected: set[str], elected_keys: set[str]
 ):
-    """A donor with every recipient asked for reads the donor totals, and the open
-    recipient joins where a twin of a total holds it: the by-recipient rows then answer,
-    a flow of other constraint values among them. A by-recipient row that is a twin of no
-    total does not stand for the totals beside it, and the dataset reads as it does for
-    the donor alone. `DatasetFamily.role_keys` states which."""
+    """The open recipient joins where a twin of a donor total has it; otherwise the dataset reads as
+    for the donor alone.
+    """
     index = code_index_of(*rows, datasets=(dataset(PLAIN),))
     query = _asks_roles("origin", open_role_keys=("destination",))
 
@@ -875,12 +815,9 @@ def test_two_publishers_elect_one_family_for_a_question_and_the_keys_it_reports(
     open_role_keys: tuple[str, ...],
     elected: tuple[str, set[str], set[str], bool],
 ):
-    """`_PLAIN` ranks ahead of `_TABLES`. A dataset whose own election ties leaves for one
-    that answers. With both axes open, the family is the one the open keys that joined
-    elect on their own: `_PLAIN` reads its provider row once the recipient is set aside,
-    and stays out where the origin alone still ties its creditor row with a provider row.
-    Asking again with only the joined keys open returns the same family, which is the
-    identity Search mints for the answer."""
+    """A dataset whose election ties leaves for one that answers. Asking again with only the joined
+    keys open gives the same family, the identity Search mints.
+    """
     index = code_index_of(
         *rows, datasets=(dataset(PLAIN, rank=0), dataset(TABLES, rank=1)), declarations=()
     )
@@ -919,10 +856,9 @@ def test_two_publishers_elect_one_family_for_a_question_and_the_keys_it_reports(
 def test_the_eligibility_rules_filter_the_datasets_a_caller_holds(
     datasets: tuple[str, ...], scope: DatasetScope | None, eligible: tuple[str, ...]
 ):
-    """`_TABLES` ranks first but opts in. A list holding it alone is not the family's
-    publishers, so the filter reads the list it is given. Under a scope the pool is the
-    list in scope: its datasets that are not opt-in, else the whole pool when the scope
-    names a source or the list holds only opt-in datasets."""
+    """The filter reads the list given. Under a scope the pool is its non-opt-in datasets, else all
+    of it when a source is named or only opt-in ones are listed.
+    """
     index = _shared(plain_rank=1, tables_rank=0, tables_opt_in=True)
 
     assert eligible_among(index, datasets, scope=scope) == eligible
@@ -974,10 +910,9 @@ def test_the_roles_a_family_declares_narrow_to_the_datasets_given(
 def test_an_election_among_given_datasets_is_the_election_of_an_index_holding_them_alone(
     role_keys: tuple[str, ...], among: tuple[str, ...], elected: str
 ):
-    """`_TABLES` ranks first and holds a recipient on one row of two, so it declares a donor
-    and no recipient. `_PLAIN` holds both roles on every row. Among the datasets a caller
-    gives, the election serves the dataset and rows an index holding only those datasets
-    serves, whatever the datasets left out would serve."""
+    """`_TABLES` declares no recipient (one row of two has it); `_PLAIN` has both roles on every
+    row.
+    """
     rows = (
         _role_row("crs", {"sector": "A"}, _DONOR_RECIPIENT, PLAIN),
         _role_row("dac1", {"sector": "A"}, _DONOR, TABLES),
@@ -1011,9 +946,7 @@ def test_an_election_among_given_datasets_is_the_election_of_an_index_holding_th
 def test_an_election_among_given_datasets_reads_their_family_whatever_the_keys_select(
     sector: str, among: tuple[str, ...], served: tuple[str | None, set[str]]
 ):
-    """A `sector` key alone selects `_TABLES`' family, which is what the unnamed query
-    elects. Among `_PLAIN` alone the election reads `_PLAIN`'s family, as a query naming it
-    does. Among `_TABLES` alone it serves no dataset for a sector only `_PLAIN` holds."""
+    """A `sector` key alone selects `_TABLES`' family."""
     index = split_index(sparse=True)
     query = FamilyQuery(_FIVE_TUPLE, {"sector": ("value", sector)}, None)
     assert eligible_datasets(index, query) == (TABLES,)
@@ -1025,8 +958,6 @@ def test_an_election_among_given_datasets_reads_their_family_whatever_the_keys_s
 
 
 def _pinning_index() -> CodeIndex:
-    """`_PLAIN` declares one `tableLine` value as an invariant and holds it on every row of
-    the five-tuple, `_TABLES` holds two."""
     return code_index_of(
         statvar_row("plain_a", {"sector": "A", _LINE: "L1"}, PLAIN),
         statvar_row("plain_b", {"sector": "B", _LINE: "L1"}, PLAIN),
@@ -1057,9 +988,6 @@ def _pin_query(source: str | None, scope: DatasetScope | None) -> FamilyQuery:
 def test_the_pins_are_those_of_the_dataset_serving_the_family(
     source: str | None, scope: DatasetScope | None, pins: dict[str, str]
 ):
-    """A query that names no dataset is canonical whether or not it binds the pin, as is one
-    that names a dataset declaring nothing. One that names the elected dataset and leaves
-    its invariant unbound binds it; one that binds it already is canonical."""
     index = _pinning_index()
     query = _pin_query(source, scope)
     bound = dataclasses.replace(query, slots={**query.slots, _LINE: ("value", "L1")})
@@ -1072,9 +1000,7 @@ def test_the_pins_are_those_of_the_dataset_serving_the_family(
 
 
 def test_one_index_memoises_the_pins_of_each_query_apart():
-    """`elected_pins` memoises per index and query. Queries that differ only in the dataset
-    they name or exclude read their own pins from one index, and a caller that changes the
-    returned pins leaves the memo as it was."""
+    """`elected_pins` memoises per index and query, and a caller's change must not reach the memo."""
     index = _pinning_index()
 
     for source, scope, pins in (*_PIN_CASES.values(), *_PIN_CASES.values()):
@@ -1084,8 +1010,7 @@ def test_one_index_memoises_the_pins_of_each_query_apart():
 
 
 def _held_refs(options) -> int:
-    """The references one slot-options entry holds: its rows, its bucket positions, and
-    each elected family with its rows, plus one for the entry."""
+    """Rows, bucket positions and families' rows, plus one for the entry."""
     return (
         1
         + len(options.rows)
@@ -1097,10 +1022,7 @@ def _held_refs(options) -> int:
 def test_the_slot_options_memo_holds_at_most_its_reference_budget(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Each menu binds `finance` to its own set of 40 refs and reads 800 rows over 20
-    sectors, about 2,400 references in all. With a budget of 6,000, reading 30 menus keeps
-    at most two at any time, counted from what the memo holds. A menu read before each of
-    the others stays, and an evicted menu elects the same families again."""
+    """About 2,400 refs a menu against a budget of 6,000, so at most two stay."""
     budget = 6_000
     monkeypatch.setattr(members_module, "SLOT_OPTIONS_REFS", budget)
     sectors = [f"S{n:02d}" for n in range(20)]
@@ -1158,8 +1080,7 @@ def test_binding_the_elected_pins_keeps_the_election():
 
 
 def _competing_index() -> CodeIndex:
-    """`_TABLES` (rank 1) declares `alpha` A1 and `beta` B1 as invariants and holds them on
-    every row; `_PLAIN` (rank 0) publishes a row of sector A beside it with `beta` B2."""
+    """`_TABLES` declares `alpha` A1 and `beta` B1; `_PLAIN` has a `beta` B2 row beside it."""
     return code_index_of(
         statvar_row("tables_a", {"alpha": "A1", "beta": "B1", "sector": "A"}, TABLES),
         statvar_row("tables_b", {"alpha": "A1", "beta": "B1", "sector": "B"}, TABLES),
@@ -1203,14 +1124,8 @@ def test_the_canonical_query_binds_invariants_only_when_it_names_the_dataset(
     beta: SlotBinding,
     bound: dict[str, str],
 ):
-    """`_TABLES` declares `alpha` A1 and `beta` B1. Named, the canonical query binds each it
-    leaves unbound and keeps one bound to another value as posted; unnamed, it keeps the
-    bindings it was posted with, since a later export could let `_PLAIN` serve. The rule
-    reads the declaration alone, so a named question on sector Z, which no row holds today,
-    binds them too. Each canonical query elects the query's family and is its own canonical
-    form."""
     index = _competing_index()
-    # `beta` before `alpha`, so the slots' order does not decide the result's order.
+    # `beta` before `alpha`, so slot order does not decide result order.
     query = FamilyQuery(
         _FIVE_TUPLE, {"beta": beta, "alpha": alpha, "sector": ("value", sector)}, source
     )
@@ -1227,9 +1142,9 @@ def test_the_canonical_query_binds_invariants_only_when_it_names_the_dataset(
 
 @pytest.mark.parametrize("line", [("value", "L1"), ("unbound",)], ids=["bound", "open"])
 def test_slot_keys_that_leave_membership_to_the_graph_imply_no_invariant(line: SlotBinding):
-    """Every `_PLAIN` row carries `sector`, so a query naming `_PLAIN` that declares
-    `tableLine` alone leaves membership to the graph walk, whose rows the loader never
-    checked. Canonicalisation and every Search reader agree that it implies nothing."""
+    """A query naming `_PLAIN` with `tableLine` alone is left to the graph walk, whose rows the
+    loader never checked, so it implies nothing.
+    """
     index = _sector_index("A")
     query = FamilyQuery(_FIVE_TUPLE, {_LINE: line}, PLAIN)
 
@@ -1241,12 +1156,9 @@ def test_slot_keys_that_leave_membership_to_the_graph_imply_no_invariant(line: S
 
 
 def test_an_invariant_keeps_its_rows_when_a_later_export_adds_a_lower_ranked_publisher():
-    """In the first export `_TABLES` alone publishes the five-tuple and declares `P` V. The
-    second adds `_PLAIN`, ranked first, with a row of `P` W. An identity posted with `P` V
-    and no dataset keeps `P` bound, so it reads `_TABLES`' rows on both; one that names
-    `_TABLES` binds `P` V whether posted with it bound or unbound, and reads them too. One
-    posted with `P` unbound and no dataset stays unbound, and the rank serves `_PLAIN` once
-    it publishes."""
+    """The second export adds `_PLAIN`, ranked first. Identities with `P` bound or naming `_TABLES`
+    keep their rows; an unbound, unnamed one moves to `_PLAIN`.
+    """
     tables_rows = (
         statvar_row("d_x", {"P": "V", "s": "X"}, TABLES),
         statvar_row("d_y", {"P": "V", "s": "Y"}, TABLES),
@@ -1299,8 +1211,6 @@ def test_an_invariant_keeps_its_rows_when_a_later_export_adds_a_lower_ranked_pub
 
 
 def _sector_index(*sectors: str) -> CodeIndex:
-    """`_PLAIN` declares `tableLine` L1 as an invariant, and holds one row per sector of
-    `sectors` without declaring the sector."""
     return code_index_of(
         *(
             statvar_row(f"plain_{sector}", {"sector": sector, _LINE: "L1"}, PLAIN)
@@ -1311,10 +1221,6 @@ def _sector_index(*sectors: str) -> CodeIndex:
 
 
 def test_an_explicit_binding_of_an_undeclared_constant_keeps_its_rows_on_a_later_export():
-    """Every `_PLAIN` row holds sector A in the first export, but the sector is no invariant,
-    so the canonical identity keeps its binding and still selects only sector A once the
-    second export adds sector B. The declared invariant of the named dataset, posted
-    unbound, is bound on both."""
     identity = {
         "shape": {
             "kind": "statvar_schema",
@@ -1341,10 +1247,6 @@ def test_an_explicit_binding_of_an_undeclared_constant_keeps_its_rows_on_a_later
 
 
 def test_canonicalising_runs_no_election(monkeypatch: pytest.MonkeyPatch):
-    """`_TABLES` declares twelve invariants, and leaving any one unbound would let a `_PLAIN`
-    row in and the rank serve it were the query not to name `_TABLES`. Canonicalising the
-    named query that leaves all twelve unbound binds them from the declaration alone and
-    elects no family."""
     props = [f"p{i:02d}" for i in range(12)]
     index = code_index_of(
         statvar_row("tables", dict.fromkeys(props, "V"), TABLES),
@@ -1374,11 +1276,6 @@ def test_canonicalising_runs_no_election(monkeypatch: pytest.MonkeyPatch):
     assert elections == 0
 
 
-# ---------------------------------------------------------------------------
-# The index-path gate
-# ---------------------------------------------------------------------------
-
-
 def test_slot_keys_that_cover_a_row_take_the_index_whatever_their_values():
     index = code_index_of(*_PLAIN_ROWS, *_LINE_ROWS, datasets=_PLAIN_AND_LINES)
 
@@ -1401,10 +1298,6 @@ def test_a_five_tuple_the_index_does_not_carry_is_not_covered():
     assert index_covers_slot_keys(index, absent, {"sector"}) is False
 
 
-# ---------------------------------------------------------------------------
-# The education-aid families in the fixture index
-# ---------------------------------------------------------------------------
-
 _MODALITY = "crsCooperationModality"
 _EDU_AID_FIVE_TUPLE = FiveTuple(
     population_type="FinancialFlow",
@@ -1418,7 +1311,6 @@ _IMPUTED_FIVE_TUPLE = dataclasses.replace(_EDU_AID_FIVE_TUPLE, measured_property
 def _education_aid_slots(
     index: CodeIndex, *, aid_type: SlotBinding | None
 ) -> dict[str, SlotBinding]:
-    """CRS education-aid slots, with a `dac2aAidType` slot unless `aid_type` is None."""
     slots: dict[str, SlotBinding] = {
         _MODALITY: ("unbound",),
         "crsPurpose": ("set", index.descendants("CRSPurposeCode110")),
@@ -1465,10 +1357,9 @@ _CRS_OPEN_SLOTS = ("crsCooperationModality", "crsPurpose", "crsTypeOfFinance", "
 def test_an_open_recipient_reads_the_fixture_rows_its_dataset_declares_it_on(
     open_slots: tuple[str, ...], as_role_keys: tuple[str, ...], dataset: str, count: int
 ):
-    """A donor's net disbursements to every recipient. DAC1 holds a recipient on two flows
-    to the West Bank and Gaza Strip only, at constraint values no provider total holds,
-    so its rows are its 128 provider totals, those of the donor alone, without the two
-    flows. Every CRS row holds one, so its rows are those of a named recipient."""
+    """DAC1 has a recipient on only two flows, to the West Bank and Gaza Strip, so its rows are its
+    128 provider totals.
+    """
     index = load_index(INDEX_FIXTURE)
     slots = {**dict.fromkeys(open_slots, ("unbound",)), **_NET_DISBURSEMENT}
     query = FamilyQuery(_EDU_AID_FIVE_TUPLE, slots, None, role_keys=frozenset({"origin"}))
@@ -1494,9 +1385,7 @@ def test_an_open_recipient_reads_the_fixture_rows_its_dataset_declares_it_on(
 def test_the_education_family_on_amount_is_the_crs_rows(
     aid_type: SlotBinding | None, count: int, provenances: set[tuple[str, ...]]
 ):
-    """CRS keys elect the CRS family on `amount`. DAC2a declares `dac2aAidType` there too,
-    so CRS keys beside it straddle two families and elect none, as CRS keys beside an
-    unbound `dac1AidType` do."""
+    """CRS keys beside `dac2aAidType` straddle two families and elect none."""
     index = load_index(INDEX_FIXTURE)
 
     rows = _minimal(index, _education_aid_slots(index, aid_type=aid_type))
@@ -1516,7 +1405,6 @@ def test_the_education_members_without_a_modality_stay():
 
 @pytest.mark.parametrize("aid_type", [("unbound",), ("value", IMPUTED_MULTILATERAL)])
 def test_the_education_family_on_attributed_amount_is_the_imputed_rows(aid_type: SlotBinding):
-    """The aid type holds one value on every imputed row, so binding it changes no member."""
     index = load_index(INDEX_FIXTURE)
 
     rows = _minimal(
@@ -1543,10 +1431,9 @@ _DAC2A_KEYS: dict[str, SlotBinding] = {
 def test_the_keys_on_attributed_amount_decide_the_imputed_or_dac2a_table(
     sector: bool, provenance: str, count: int
 ):
-    """DAC2a's aid type 106 row shares the imputed table's `attributedAmount` five-tuple
-    under fewer keys. An unnamed question on DAC2a's keys elects that row. Adding the
-    imputed table's sector and flow keys, with the purpose bound to education, elects the
-    imputed rows."""
+    """DAC2a's 106 row shares the five-tuple under fewer keys; the sector and flow keys elect the
+    imputed rows.
+    """
     index = load_index(INDEX_FIXTURE)
     slots = dict(_DAC2A_KEYS)
     if sector:
@@ -1588,10 +1475,7 @@ def test_the_crs_source_on_attributed_amount_refuses():
     ids=["covered-named", "covered-unnamed", "not-covered"],
 )
 def test_the_imputed_pins_are_bound_only_where_the_index_decides(slots, source, bound):
-    """The imputed table declares the flow type and the aid type as invariants, so the
-    canonical identity of a query that names it binds the aid type it leaves unbound, and
-    one that names no dataset keeps it unbound. Slot keys no index row is covered by elect
-    no family, so nothing is bound and the graph walk reads the slot."""
+    """Keys no row is covered by elect no family, so nothing is bound."""
     index = load_index(INDEX_FIXTURE)
     query = FamilyQuery(_IMPUTED_FIVE_TUPLE, slots(index), source)
 
@@ -1623,9 +1507,6 @@ def test_an_imputed_identity_posted_with_or_without_its_pins_is_one_canonical_id
     ids=["value", "unbound", "set-of-one", "exact"],
 )
 def test_every_form_of_a_named_identitys_invariant_reaches_one_spec_id(aid_type: dict):
-    """The imputed table declares its aid type. An identity naming the table that binds it
-    by value, leaves it unbound, binds a set of the one code or binds it `exact` reaches the
-    spec_id of the value binding Search mints."""
     index = load_index(INDEX_FIXTURE)
     expected = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     posted = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
@@ -1639,9 +1520,7 @@ def test_every_form_of_a_named_identitys_invariant_reaches_one_spec_id(aid_type:
 
 
 def test_canonicalising_identities_on_five_tuples_the_index_does_not_carry_stores_nothing():
-    """Every door canonicalises a posted identity, whatever five-tuple it names. The
-    role-class memo holds the five-tuples the index carries, so posting new ones leaves its
-    size as it was."""
+    """Posting new five-tuples must not grow the role-class memo."""
     index = load_index(INDEX_FIXTURE)
     canonical_identity(index, imputed_education_aid_identity(source=IMPUTED_PROVENANCE))
     size = len(members_module.five_tuple_facts_cache.get(id(index), {}))
@@ -1652,11 +1531,6 @@ def test_canonicalising_identities_on_five_tuples_the_index_does_not_carry_store
         assert canonical_identity(index, posted) is posted
 
     assert len(members_module.five_tuple_facts_cache.get(id(index), {})) == size
-
-
-# ---------------------------------------------------------------------------
-# The family the index resolves, and how its dataset reads an absent member
-# ---------------------------------------------------------------------------
 
 
 def test_index_family_names_the_elected_dataset_beside_its_rows():

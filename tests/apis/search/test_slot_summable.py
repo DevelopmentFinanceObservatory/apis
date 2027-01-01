@@ -1,5 +1,6 @@
-"""Test `Slot.summable`: a slot sums when its code system is declared summable and the
-dataset elected for the family reads an absent observation as zero."""
+"""A slot sums when its code system is summable and the elected dataset reads an absent observation
+as zero.
+"""
 
 from __future__ import annotations
 
@@ -67,7 +68,6 @@ _EDUCATION = "CRSPurposeCode110"
 _SYNTHETIC_NOT_SUMMABLE = "syntheticNotSummable"
 
 _CRS_AXES = ("crsCooperationModality", "crsPurpose", "crsTypeOfFinance", "crsTypeOfFlow")
-# The imputed five-tuple declares two of the CRS code systems.
 _IMPUTED_CRS_AXES = ("crsPurpose", "crsTypeOfFlow")
 
 
@@ -83,7 +83,6 @@ def _identity(document: dict) -> BaseIdentity:
 
 
 def _slots_of(document: dict) -> list[Slot]:
-    """One wire slot per identity slot, with the identity's own binding."""
     slots: list[Slot] = []
     for slot in document["slots"]:
         prop, binding = slot["property"], slot["binding"]
@@ -95,7 +94,6 @@ def _slots_of(document: dict) -> list[Slot]:
 
 
 def _unindexed_identity() -> BaseIdentity:
-    """A described identity whose five-tuple the fixture index does not carry."""
     return _identity(
         {
             "identity_version": "spec1",
@@ -112,7 +110,6 @@ def _unindexed_identity() -> BaseIdentity:
 
 
 def _index_with(index: CodeIndex, **changes) -> CodeIndex:
-    """A copy of `index` with the given constructor arguments replaced."""
     parts = {
         "stamp": index.stamp,
         "declarations": tuple(index.declarations.values()),
@@ -163,8 +160,7 @@ class TestApplySlotSummability:
         )
 
     def test_an_identity_leaving_a_pinned_slot_unbound_reads_the_bound_identity_s_flags(self):
-        """The aid type is implied by the election, so an identity leaving it unbound has the
-        family, and each slot the summability, of the identity binding it."""
+        """The election implies the aid type."""
         bound = imputed_education_aid_identity()
         document = imputed_education_aid_identity()
         aid_type = next(slot for slot in document["slots"] if slot["property"] == AID_TYPE)
@@ -233,9 +229,6 @@ class TestApplySlotSummability:
 
 
 class TestAgreesWithGroupby:
-    """In a family whose dataset reads absence as zero, a slot reads summable exactly when
-    groupby collapses its code system."""
-
     def test_every_declared_code_system_agrees(self, monkeypatch):
         index = get_index()
         template = next(row for row in index.statvars if row.datasets == (CRS_PROVENANCE,))

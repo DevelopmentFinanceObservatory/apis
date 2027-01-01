@@ -1,7 +1,3 @@
-"""`rate_cache` reaches `_build_observations` through the standard promote
-path. Both a supplied cache and `None` preserve the definite result.
-"""
-
 from __future__ import annotations
 
 from unittest.mock import patch
@@ -78,10 +74,6 @@ def _run(*, rate_cache: RateTableCache | None):
 
 
 def test_rate_cache_reaches_build_observations():
-    """rate_cache passed to resolve_definition lands on the _DefinitionState
-    _read_by_phases builds, and reaches _build_observations through
-    _phase_finalize's include_observations fetch site the same way
-    materialise_graph and materialise_sdmx do."""
     sentinel = RateTableCache()
     captured: list[object] = []
     real_build_observations = preview_dispatch._build_observations
@@ -99,8 +91,6 @@ def test_rate_cache_reaches_build_observations():
 
 
 def test_standard_promote_with_no_rate_cache_still_serves():
-    """None reaches _build_observations as None, and the promote path serves
-    the same definite answer."""
     captured: list[object] = []
     real_build_observations = preview_dispatch._build_observations
 

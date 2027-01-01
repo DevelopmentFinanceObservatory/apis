@@ -1,7 +1,3 @@
-"""Tests for `build_decode_plan` use a synthetic `CodeIndex` to pin declared and absent
-readings, including the distinction between bare index dcids and prefixed frame refs.
-"""
-
 from __future__ import annotations
 
 import random
@@ -56,8 +52,8 @@ _DECLARATIONS = (
         absent_reading="not_declared",
         plain_name="sector",
     ),
-    # A different reading proves the value comes from the declaration. The cast bypasses
-    # the closed production literal for this fixture only.
+    # A different reading proves that the value comes from the declaration. The cast bypasses the
+    # closed production literal for this fixture only.
     CodeSystemDeclaration(
         code_system="futureCodeSystem",
         hierarchical=False,
@@ -126,7 +122,6 @@ def test_happy_path_resolves_the_code_dcid_for_a_declared_code():
 
 
 def test_a_property_not_declared_on_the_row_reads_as_the_declaration_own_absent_reading():
-    # The sibling declares `crsPurpose`. This row reads its declared absence value.
     table_two_rows = _table(
         (
             ("dcid:SV_A", "p1", "r1", "2020", 1.0),
@@ -171,7 +166,6 @@ def test_the_absent_reading_value_placed_in_the_cell_is_read_generically_not_har
 
 
 def test_a_declared_value_the_index_carries_no_code_row_for_is_a_genuine_miss():
-    # The declared code has no `CodeRow`. Omit it so decode handles the miss.
     table = _table((("dcid:SV_A", "p1", "r1", "2020", 1.0),))
     index = _index(
         statvars=(_statvar("SV_A", constraint_properties={"crsPurpose": "dcid:NoSuchCodeRow"}),)
@@ -184,7 +178,6 @@ def test_a_declared_value_the_index_carries_no_code_row_for_is_a_genuine_miss():
 
 
 def test_a_constraint_property_the_index_does_not_declare_is_never_requested():
-    # Without a matching `CodeSystemDeclaration`, `crsMysteryAxis` has no code system to decode.
     table = _table((("dcid:SV_A", "p1", "r1", "2020", 1.0),))
     index = _index(
         statvars=(_statvar("SV_A", constraint_properties={"crsMysteryAxis": "dcid:Whatever"}),)
@@ -212,7 +205,6 @@ def test_a_statvar_absent_from_the_index_entirely_is_a_genuine_miss_for_every_re
 
 
 def test_extra_refs_decode_a_zero_row_member_absent_from_the_table():
-    # The groupby population includes this resolved StatVar with zero rows.
     table = _table((("dcid:SV_A", "p1", "r1", "2020", 1.0),))
     index = _index(
         statvars=(
@@ -276,8 +268,6 @@ _ORACLE_COLUMNS = ("stat_var", "financingProvider", "recipient", "provenance", "
 
 
 def _seeded_frame(seed: int) -> Frame:
-    """A frame of 2,000 rows in three Arrow chunks whose string columns repeat a few values,
-    with nulls and empty strings among them."""
     rng = random.Random(seed)
 
     def cells(prefix: str, distinct: int) -> list[str | None]:
@@ -301,8 +291,6 @@ def _seeded_frame(seed: int) -> Frame:
 def _rows_enrichment_refs(
     columns: tuple[str, ...], rows: tuple[tuple[object, ...], ...], entity_columns: list[str]
 ) -> tuple[str, ...]:
-    """The enrichment refs `render._enrichment_refs` gives, read from every row of `rows`: each
-    `str` cell of the sorted `entity_columns`, column by column, first-seen order, once."""
     refs: list[str] = []
     seen: set[str] = set()
     for column in sorted(set(entity_columns)):
@@ -317,8 +305,7 @@ def _rows_enrichment_refs(
 
 @pytest.mark.parametrize("seed", range(5))
 def test_arrow_distinct_readers_match_the_row_readers(seed: int):
-    # The Arrow `unique` path must give the decode plan, lookup order included, and the
-    # first-seen enrichment refs that reading every row gives.
+    # The Arrow `unique` path must give what reading every row gives, lookup order included.
     frame = _seeded_frame(seed)
     rows_table = Table(columns=frame.columns, rows=frame.rows)
     index = _index(

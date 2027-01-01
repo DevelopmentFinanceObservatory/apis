@@ -6,18 +6,11 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate every vector under `vectors/units/` against
-`schemas/vectors/unit-vector.schema.json`.
+"""Check the unit vectors against their schema and the suite's coverage.
 
-Usage:
-    uv run contract/tools/validate_unit_vectors.py
+It does not import `dfo_spec_kit`, whose tests run the same files.
 
-Beyond schema conformance, this checks what the schema cannot express: each
-file name matches its record's `name`, names are unique, the suite meets its
-floor, every classification and every compare outcome has a vector, and
-every typed-unit kind appears in some vector's `expected`. It does not import
-`dfo_spec_kit`. `packages/spec-kit/tests/test_units.py` runs the
-implementation against the same files.
+Usage: `uv run contract/tools/validate_unit_vectors.py`
 """
 
 from __future__ import annotations
@@ -76,9 +69,7 @@ def validate() -> list[str]:
                     f"{path.name}: name {record.get('name')!r} does not match the file name"
                 )
 
-    # The checks below read fields the schema may already have rejected, so
-    # each reads only values of the type the schema requires and leaves the
-    # rest to the schema diagnostics above.
+    # The schema may already have rejected a field, so read only values of the required type.
     names = [r["name"] for r in records if isinstance(r.get("name"), str)]
     problems.extend(
         f"duplicate name {n!r}" for n in sorted({n for n in names if names.count(n) > 1})

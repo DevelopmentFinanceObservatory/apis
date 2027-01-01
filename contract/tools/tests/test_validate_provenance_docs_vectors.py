@@ -1,11 +1,4 @@
-"""Tests for tools/validate_provenance_docs_vectors.py on malformed records.
-
-A record the schema rejects still reaches the checks the schema cannot
-express, so those checks must read it without raising, and the validator
-must report every diagnostic and exit 1.
-
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
-"""
+"""A record the schema rejects still reaches the checks it cannot express, so they must not raise."""
 
 from __future__ import annotations
 
@@ -27,7 +20,6 @@ _spec.loader.exec_module(validator)
 
 @pytest.fixture
 def vectors_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A copy of the real suite the test may add malformed records to."""
     copy = tmp_path / "vectors"
     shutil.copytree(validator.VECTORS_DIR, copy)
     monkeypatch.setattr(validator, "VECTORS_DIR", copy)

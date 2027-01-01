@@ -1,15 +1,7 @@
-"""Test dataset declaration parsing, the checks that tie declarations to StatVar rows, and
-absent-observation readings.
-
-The fixture index declares CRS, OECD DAC1, OECD DAC2a, OECD DAC2b and the opt-in imputed
-multilateral sectors table, each the provider's account of a flow. DAC1 shares the CRS flow and
-commitment five-tuples, DAC2a shares the CRS and DAC1 flow five-tuple and the imputed table's,
-and DAC2b shares the CRS, DAC1 and DAC2a flow five-tuple.
-CRS and the imputed table read an absent observation as zero, which the rows in
-`fixtures/absent_observation_evidence.json` support: each is one (financingProvider,
-financingRecipient, year) cell read from the dev graph's observation table, where the source
-reports an explicit zero for one member of a five-tuple and no row for most others. DAC1,
-DAC2a, DAC2b and an undeclared source read as unknown."""
+"""Dataset declarations and absent-observation readings. DAC1, DAC2a and DAC2b share flow
+five-tuples with the CRS. The CRS and the imputed table read an absent observation as zero, which
+`fixtures/absent_observation_evidence.json` supports; the others read unknown.
+"""
 
 from __future__ import annotations
 
@@ -56,8 +48,6 @@ def _fixture() -> dict:
 
 
 def _with_imputed_dataset() -> dict:
-    """The fixture plus a second, opt-in dataset holding the last row, moved to a five-tuple of
-    its own. The dataset declares the ODA flow type that row carries as an invariant."""
     payload = _fixture()
     payload["datasets"].append(
         {
@@ -154,8 +144,6 @@ _LEDGER_MEMBERS = ["provenance/LedgerNorth", "provenance/LedgerSouth"]
 
 
 def _with_ledger_dataset() -> dict:
-    """The fixture with its one dataset declared as the Dataset `_LEDGER`, whose observations
-    two provenances carry."""
     payload = _fixture()
     payload["datasets"][0].update(id=_LEDGER, members=list(_LEDGER_MEMBERS))
     for row in payload["statvars"]:
@@ -314,8 +302,6 @@ def test_loader_reads_the_words_a_dataset_states():
     ],
 )
 def test_loader_rejects_a_stated_word_that_is_malformed(row: dict):
-    """The last row is well formed, but no row of the fixture's one dataset has that measured
-    property, which `_check_datasets` refuses."""
     payload = _fixture()
     payload["datasets"][0]["stated_words"] = [row]
 
@@ -445,9 +431,9 @@ def test_loader_reads_the_words_a_dataset_names_a_party_for():
     ],
 )
 def test_loader_rejects_a_party_word_that_is_malformed(row: dict, party: dict | None):
-    """The last four rows are well formed, but the `parties` block does not list the party
-    for the fixture's one dataset on the word's axis, which `_check_party_words` refuses. The
-    last lists the dataset and the axis, each paired with another."""
+    """The last four rows are well formed, but `parties` does not list the party for the dataset on
+    that axis.
+    """
     payload = _fixture()
     payload["parties"] = [] if party is None else [party]
     payload["datasets"][0]["party_words"] = [row]
@@ -457,8 +443,6 @@ def test_loader_rejects_a_party_word_that_is_malformed(row: dict, party: dict | 
 
 
 def test_loader_rejects_one_word_naming_two_parties_on_an_axis():
-    """One word names one party on an axis of a measured property. The same word on the
-    other axis loads."""
     payload = _fixture()
     payload["parties"] = [
         {
@@ -514,13 +498,12 @@ def test_loader_maps_each_five_tuple_to_the_dataset_publishing_it():
     assert index.datasets_by_five_tuple[row_five_tuple(index.statvars[0])] == (_CRS_PROVENANCE,)
 
 
-# The fixture's education row with no modality, on the same five-tuple as the imputed row.
+# On the same five-tuple as the imputed row.
 _SHARED_ROW = 6
 
 
 def _sharing_one_five_tuple(*, crs_rank: int, imputed_rank: int) -> CodeIndex:
-    """The fixture with the imputed dataset on CRS's five-tuple: its own row, and an education
-    row both datasets publish."""
+    """CRS and the imputed dataset publish one five-tuple."""
     payload = _with_imputed_dataset()
     payload["datasets"][0]["rank"] = crs_rank
     payload["datasets"][-1]["rank"] = imputed_rank
@@ -548,8 +531,7 @@ def test_two_datasets_on_one_five_tuple_load_in_rank_order(
 
 
 def test_each_dataset_pins_its_own_rows_of_a_shared_five_tuple():
-    """The imputed dataset's two education rows hold one purpose and one flow type, which
-    CRS's health rows on the same five-tuple do not."""
+    """The imputed rows hold values CRS's rows there do not."""
     index = _sharing_one_five_tuple(crs_rank=0, imputed_rank=10)
     five_tuple = row_five_tuple(index.statvars[_SHARED_ROW])
 
@@ -581,7 +563,6 @@ def test_loader_rejects_a_declared_dataset_with_no_row():
 
 @pytest.mark.parametrize("held", [None, "CRSTypeOfFlow21"], ids=["absent", "other-code"])
 def test_loader_rejects_a_row_without_its_datasets_declared_invariant(held: str | None):
-    """An absent property fails the invariant whatever the code system's absent reading."""
     payload = _with_imputed_dataset()
     payload["statvars"][_SHARED_ROW]["datasets"] = [_CRS_PROVENANCE, _IMPUTED_PROVENANCE]
     constraints = payload["statvars"][_SHARED_ROW]["constraint_properties"]
@@ -614,14 +595,12 @@ def test_absent_observation_returns_unknown_for_an_undeclared_provenance(code_in
 
 
 def test_a_codeindex_built_with_no_datasets_at_all_reads_unknown():
-    # Direct construction defaults to unknown, so an undeclared source needs no special case.
     index = CodeIndex(stamp=_EMPTY_STAMP, declarations=(), codes=(), statvars=())
     assert index.absent_observation(_CRS_PROVENANCE) == "unknown"
 
 
 def test_every_constraint_property_of_the_fixture_index_has_a_plain_name():
-    """A slot is named by its plain name (`dfo_apis.search.binding.bind.slot_label`), so every
-    constraint property of a StatVar row declares one, as a code system or a slot."""
+    """A slot is named by its plain name (`bind.slot_label`)."""
     index = load_index(INDEX_FIXTURE)
     properties = {
         prop
@@ -712,11 +691,9 @@ def test_every_fixture_declared_word_names_an_entity_kind_the_resolver_assigns()
 
 
 def test_every_fixture_row_belongs_to_the_family_its_own_keys_select():
-    """Each row's constraint properties select the family that holds it
-    (`CodeIndex.family_of`), and that family's datasets are the row's own. CRS, DAC1, DAC2a
-    and DAC2b share five-tuples under different codes, IATI shares the CRS five-tuples and adds
-    `iatiTransactionType`, and DAC2a's one `attributedAmount` row declares fewer properties
-    than the imputed rows, so each such five-tuple holds one family per dataset."""
+    """Datasets share five-tuples under different codes or properties, so each holds one family per
+    dataset.
+    """
     index = load_index(INDEX_FIXTURE)
 
     uncovered = [row for row in index.statvars if not row.datasets]
@@ -772,10 +749,7 @@ _ATTRIBUTED = "FinancialFlow", "attributedAmount"
 def test_default_families_hold_the_measure_values_outside_opt_in_tables(
     measure: tuple[str, str], values: dict[str, str], expected: list[tuple[str, ...]]
 ):
-    """`CodeIndex.default_families_on` gives the families of a five-tuple that a table which
-    is not opt-in publishes and that hold every measure value, in serving order. IATI and the
-    imputed table are opt-in and never appear. DAC2a's one attributed row is a gross
-    disbursement, so a net one finds no default family there."""
+    """IATI and the imputed table are opt-in. DAC2a's one attributed row is gross."""
     index = load_index(INDEX_FIXTURE)
     (five_tuple,) = {
         row_five_tuple(row)
@@ -791,9 +765,7 @@ def test_default_families_hold_the_measure_values_outside_opt_in_tables(
 
 
 def test_the_fixture_index_pins_the_constant_slots_of_single_aid_type_five_tuples_only():
-    """The imputed table holds one aid type, DAC1 publishes grant equivalents as a share of
-    GNI for total ODA alone, DAC2a publishes its ratios for total ODA alone and one
-    attributed amount, and IATI's commitments are all outgoing commitments (type 2)."""
+    """Only single-aid-type five-tuples pin their constant slots."""
     index = load_index(INDEX_FIXTURE)
 
     assert {
@@ -818,9 +790,9 @@ def test_the_fixture_index_pins_the_constant_slots_of_single_aid_type_five_tuple
     ids=lambda evidence: evidence["provenance"],
 )
 def test_a_dataset_read_as_zero_reports_explicit_zeros_beside_absent_cells(evidence: dict):
-    """The register reading (`AbsentObservation`) holds for a source whose data carries an
-    explicit zero for one member of a (roles, time) cell while other members of the same
-    five-tuple have no row there."""
+    """Zero is read where the source reports an explicit zero for one member of a cell and no row
+    for others.
+    """
     index = load_index(INDEX_FIXTURE)
     rows = {row.dcid: row for row in index.statvars}
     observed = [rows[observation["variable"]] for observation in evidence["observations"]]
@@ -845,8 +817,7 @@ def test_the_fixture_index_holds_the_aid_type_code_row():
 
 
 def _ids_row(dcid: str, *, measured_property: str, resource: str | None) -> dict:
-    """A listed row of the debt statistics, stating `financingResource=resource` unless
-    `resource` is `None`."""
+    """`resource=None` leaves `financingResource` unstated."""
     constraints = {} if resource is None else {"financingResource": resource}
     return {
         "dcid": dcid,
@@ -862,8 +833,6 @@ def _ids_row(dcid: str, *, measured_property: str, resource: str | None) -> dict
 
 
 def _debt_statistics(*rows: dict, partly_stated: list[dict] | None = None) -> dict:
-    """The fixture plus debt statistics `rows` listed under an IDS dataset, and the
-    `partly_stated_values` block when `partly_stated` is given."""
     payload = _fixture()
     payload["listed_statvars"] = list(rows)
     if partly_stated is not None:
@@ -876,8 +845,7 @@ _DEBT_INSTRUMENT = {
     "property": "financingResource",
     "value": "DebtInstrument",
 }
-# One five-tuple (`service`) where a lender series states the value and a total does not, and
-# one (`stock`) where both state it.
+# On `service` a lender series states the value and a total does not; on `stock` both do.
 _PARTLY_STATED_ROWS = (
     _ids_row("Service_ByLender", measured_property="service", resource="DebtInstrument"),
     _ids_row("Service_Total", measured_property="service", resource=None),
@@ -986,7 +954,7 @@ def _implied(population_type: str, measured_property: str, prop: str, value: str
     }
 
 
-# A catalogue family the index holds no row of, so only the export checks it against the graph.
+# The index has no row of this family, so only the export checks it against the graph.
 _AT_BIRTH = _implied("Person", "lifeExpectancy", "age", "Years0")
 
 
@@ -1060,8 +1028,6 @@ def test_loader_reads_whose_base_a_ratio_divides_by_and_an_absent_key_declares_n
 
 
 def test_loader_reads_the_broad_readings_and_an_index_without_the_block_declares_none():
-    """A release exported without broad readings has no `broad_readings` block and reads as
-    declaring none."""
     payload = _fixture()
     assert "broad_readings" not in payload
     assert parse_index(payload).broad_readings == ()

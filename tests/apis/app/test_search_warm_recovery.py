@@ -1,5 +1,3 @@
-"""A failed warm attempt leaves the same background builder serving Search."""
-
 import asyncio
 import threading
 

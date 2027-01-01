@@ -66,19 +66,10 @@ def load_stored(
     include_artifacts: bool,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None = None,
 ) -> Manifest:
-    """Load a stored version of the served definition through the snapshot loaders.
+    """Load a stored version of the served definition.
 
-    The caller has read the definition, so the loaders read no registry row. Both check the
-    version and its revocation through `read_servable_version`, in one transaction, under
-    `subject_id`.
-    `include_artifacts=True` uses `read_snapshot_manifest`, which lists servable artefacts under
-    their download links and refuses an expired version. Optional `rendering_keys` narrow
-    artefacts to the requested rendering. `False` uses `read_snapshot_currency`, which does not return any
-    artefacts. A fresh head relies on this as its only existence check. Both time under
-    `snapshot_state`.
-
-    Its artefacts have the party-kind files linked under the code index's digest only, each
-    including it as `enrichment_stamp` (`read_snapshot_manifest`).
+    A fresh head relies on the read without artefacts as its only existence check. Artefacts listed
+    are those under the code index's enrichment digest.
     """
     with phase("snapshot_state"):
         if not include_artifacts:
@@ -105,34 +96,25 @@ def load_stored(
 
 @dataclass(frozen=True)
 class StoredFrame:
-    """A version's stored frame (`render.servable_frame_location`) and the frame its verified
-    bytes read as (`read_located_frame`)."""
-
     location: StoredArtifactLocation
     frame: Frame
 
 
 def render_folds(options: MintOptions, plan: StoredRenderPlan) -> bool:
-    """Whether a render of `options` from a stored frame `plan` reads may fold it: a groupby of
-    a frame it has not collapsed. This is conservative. Whether the groupby sums
-    (`render._probe_groupby_collapse`) reads the code axes of the `stat_var` cells and the
-    composite of the `provenance` cells of the frame's first chunk, and the record does not
-    bound either: a frame's `stat_var` cells can differ from the trace's
-    `resolved_stat_vars`. So a groupby that will collapse nothing still pays the fold's share of
-    its charge."""
+    """Whether a render may fold the frame. Conservative, as the records do not bound what the first
+    chunk shows, so a groupby that collapses nothing still pays for the fold.
+    """
     return options.groupby is not None and plan.frame_mode is not FrameMode.SUMMED
 
 
 def refuse_located_frame_past_decode_bound(
     location: StoredArtifactLocation, *, deps: DefinitionDeps
 ) -> None:
-    """Refuse a render from the frame1 document at `location` past
-    `DatasetsBuildSettings.frame1_decode_max_bytes`. Its recorded size decides it, so a caller
-    makes it before it takes a ledger reservation or requests the object, as
-    `plan_stored_render` makes the refusals it decides.
+    """Refuse an oversized frame1 document by its recorded size, before any reservation or object
+    request.
 
     Raises:
-        OverCeilingError: `bytes`, for a frame1 document past the bound.
+        OverCeilingError: `bytes`.
     """
     refuse_frame1_past_decode_bound(location, max_bytes=deps.settings.frame1_decode_max_bytes)
 
@@ -145,16 +127,11 @@ def located_frame_charge(
     rows: int,
     deps: DefinitionDeps,
 ) -> tuple[Price, StoredRenderPlan]:
-    """The price of a render of `options` from the stored frame at `location`, of `rows`
-    recorded rows (`pricing.render_with_facts`), by whether the render folds it
-    (`render_folds`), its fold priced up to `groupby_fold_max_rows` rows and the groups the
-    plan's records bound it to keep (`StoredRenderPlan.fold_groups`), with `plan` stating
-    whether that price has the summed read of the file's move facts
-    (`StoredRenderPlan.sums_facts`), which the render then runs and otherwise defers. Every
-    render from a stored frame prices itself here before it reserves.
+    """The price of a render from the stored frame. Every such render prices itself here before it
+    reserves.
 
     Raises:
-        OverCeilingError: `rows`, past the cap of the caller's class (`pricing.render`).
+        OverCeilingError: `rows`, past the caller class's cap.
     """
     ask = pricing.render_with_facts(
         location,
@@ -172,13 +149,11 @@ def located_frame_charge(
 def read_located_frame(
     location: StoredArtifactLocation, *, read: Callable[[], bytes | None]
 ) -> StoredFrame | None:
-    """The stored frame at `location`, its bytes read by `read`, or `None` when `read` finds
-    none. The caller has refused a frame1 document past the decode bound before its reservation
-    (`refuse_located_frame_past_decode_bound`). The bytes are dropped once decoded, so a
-    render has the frame alone.
+    """The stored frame, `None` when `read` finds no bytes. The caller must already have refused an
+    oversized frame1 document.
 
     Raises:
-        StoredFrameUnreadable: The bytes do not read as a frame.
+        StoredFrameUnreadable: the bytes do not read as a frame.
     """
     data = read()
     if data is None:
@@ -193,22 +168,12 @@ def read_located_frame(
 
 @dataclass(frozen=True)
 class StoredRenderPlan:
-    """What `plan_stored_render` read from a stored version before its frame is read: the
-    stored output profile a pivot reads, the recorded frame hash a groupby compares its
-    collapse with (`StoredVersion.frame_sha256`), and how a render reads the version's
-    stored frame (`render.FrameMode`), as the version's serving frames say
-    (`recorded_rendering.serving_frames`). `frame_mode` is `None` when the version's frame
-    does not serve it, so the version renders from its base version's frame alone.
-    `partial_years` are the years the version's frame serves partly reported or projected, read
-    from the coverage and judged record the version stores (`move_facts.served_partial_years`),
-    as the mint read them, for a file that states move facts (`render.states_move_facts`).
-    `fold_groups` is the most groups a groupby's fold keeps as the records bound them
-    (`groupby.recorded_fold_groups`), `None` where they bound none, which prices one a row.
-    `facts_fold` is whether the render's file states move facts read summed
-    (`render.move_facts_tap`): a bare frame-layout Parquet file with no `groupby` of a frame
-    that is no sum, whose records bound more than one `StatVar` or none. `facts_groups` bounds
-    that read's groups as `fold_groups` bounds a groupby's. `sums_facts` is whether the
-    render's price has that read's fold (`located_frame_charge`), so the render runs it."""
+    """What `plan_stored_render` read from a stored version before its frame is read.
+
+    `frame_mode` is `None` when the version renders from its base version's frame alone. A
+    `fold_groups` of `None` prices one group per row. `sums_facts` says the price includes the
+    summed read of move facts, so the render runs it.
+    """
 
     output_profile: OutputProfile | None
     frame_sha256: str | None
@@ -230,25 +195,11 @@ def plan_stored_render(
     read_locations: Callable[[], Iterable[StoredArtifactLocation]],
     deps: DefinitionDeps,
 ) -> StoredRenderPlan:
-    """Decide from the stored version alone whether its stored frame can render `options`, so
-    a refusal is made before any frame is read, re-uploaded or decoded and before a
-    ledger reservation is taken.
+    """Decide from the stored version alone whether its frame can render `options`, so that refusals
+    come before any frame read or ledger reservation.
 
-    Raise `StoredTraceMissingResolvedStatVars` for a trace without `resolved_stat_vars`,
-    which a render needs for the groupby population. A pivot, a groupby, a party-totals cut, a
-    file that states move facts (`render.states_move_facts`), whose partial years the version's
-    judged record determines, or a plain long `xlsx` whose identity has an axis to split reads the
-    version record once (`read_version`). A groupby or a cut reads whether the version is a
-    derived one, and a derived one reads its links (`read_locations`) for its serving frames. A
-    groupby of a version that is no derived one bounds its fold's groups from the version's
-    stored output profile (`_recorded_fold_groups`). With
-    no `groupby`, no `columns` and no party-totals cut, a pivot refuses its caps from the
-    stored pivot facts (`refuse_pivot_over_stored_caps`). A plain long `xlsx` (no `groupby`,
-    no `pivot`, no `columns`, no party-totals cut) refuses `excel_limit` from the stored row
-    count (`refuse_excel_over_stored_rows`), since the stored count is then the count the
-    writer writes. Where totals can take a second sheet (`_stored_xlsx_splits_totals`), only a
-    count past two sheets' room refuses and the writer judges each sheet; a groupby, a cut or a
-    pivot changes that count, `columns` refusals come first, and the render decides those.
+    Raises:
+        StoredTraceMissingResolvedStatVars: the groupby population is unknown.
     """
     if manifest.trace.get("resolved_stat_vars") is None:
         raise StoredTraceMissingResolvedStatVars(
@@ -319,9 +270,6 @@ def plan_stored_render(
 def facts_fold_groups(
     manifest: Manifest, *, stored: StoredVersion | None, deps: DefinitionDeps
 ) -> int | None:
-    """The most groups the summed read of a file's move facts keeps of the stored frame of the
-    version `manifest` (`render.check_summed_read`, by `groupby.SUMMED_READ_BY`), as its records
-    bound them (`_recorded_fold_groups`), `None` where they bound none."""
     return _recorded_fold_groups(
         manifest,
         groupby=GroupbyOptions(by=list(SUMMED_READ_BY), op="sum"),
@@ -337,10 +285,7 @@ def _facts_fold(
     stored: StoredVersion | None,
     frame_mode: FrameMode | None,
 ) -> bool:
-    """Whether a render of `options` writes a file whose move facts read its frame summed
-    (`render.move_facts_tap`): a bare frame-layout Parquet file (`render.states_move_facts`)
-    with no `groupby`, of a frame that is no sum, whose records bound more than one `StatVar` or
-    none (`groupby.recorded_stat_var_bound`). The tap sums only a file of two or more."""
+    """Whether the render's file has move facts that read its frame summed."""
     if not states_move_facts(options) or options.groupby is not None:
         return False
     if frame_mode is FrameMode.SUMMED:
@@ -360,10 +305,9 @@ def _recorded_fold_groups(
     stored: StoredVersion | None,
     deps: DefinitionDeps,
 ) -> int | None:
-    """The most groups `groupby` keeps of the stored frame of the version `manifest`, from its
-    stored output profile (`groupby.recorded_fold_groups`). `None`, which prices one group a
-    row, with no groupby, for a version stored without a profile, and for a derived version,
-    whose profile counts its rows and not those of the frame it renders from."""
+    """The most groups `groupby` keeps. `None` prices one group per row, as for a derived version,
+    whose profile does not count the frame it renders from.
+    """
     if groupby is None or stored is None or stored.base_content_version is not None:
         return None
     profile = stored_output_profile(stored_manifest_facts(stored))
@@ -388,11 +332,9 @@ def _stored_xlsx_splits_totals(
     read_version: Callable[[], StoredVersion | None],
     deps: DefinitionDeps,
 ) -> bool:
-    """`xlsx_splits_totals` for a render of the stored version `manifest`, with the inputs the
-    render splits by: the trace's provenances and the stored profile's role columns
-    (`stored_output_profile`). A version minted before versions stored a profile takes the
-    identity's role keys (`identity_role_keys`), which name the same axes. An identity with no
-    axis to split keeps every row on one sheet without reading the version."""
+    """`xlsx_splits_totals` for a stored version. A version minted before profiles were stored takes
+    the identity's role keys, which name the same axes.
+    """
     identity = manifest.definition.identity
     if not totals_axes(identity):
         return False

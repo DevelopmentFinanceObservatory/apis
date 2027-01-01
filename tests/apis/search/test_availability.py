@@ -1,9 +1,3 @@
-"""Test STANDARD availability, confidence, member probes, and no-data matches.
-
-The cases cover named-place data, sibling-member data, nearest-real suggestions,
-and entity-less confidence grading (#305).
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -65,7 +59,6 @@ _RECIPIENT = "country/XYZ"
 
 
 def _synthetic_shape(shape_id: str, *, members: list[str], score: float = 0.9) -> ShapeDraft:
-    """Build a STANDARD shape whose member keys drive the probe."""
     return ShapeDraft(
         shape_id=shape_id,
         label=shape_id,
@@ -81,10 +74,6 @@ def _synthetic_shape(shape_id: str, *, members: list[str], score: float = 0.9) -
 
 
 def _obs_graph(entries: dict[tuple[str, str], int]) -> FakeGraph:
-    """Build one observation fixture per pair.
-
-    A zero count means confirmed without facets.
-    """
     obs = {}
     for (sv, entity), count in entries.items():
         key = f"{sv}|{entity}"
@@ -103,9 +92,6 @@ def _obs_graph(entries: dict[tuple[str, str], int]) -> FakeGraph:
     return FakeGraph(nodes={}, obs=obs, detect={}, resolve={})
 
 
-# (a) standard with data -> available_at_place=True, confidence set, no flagged_match
-
-
 class TestAvailableStandardDefinite:
     def test_total_population_india_is_available_high_confidence(self):
         result = offline_resolve(ResolveRequest(input=RawTextInput(query="total population India")))
@@ -114,9 +100,6 @@ class TestAvailableStandardDefinite:
         spec = inner.spec
         assert spec.resolved.available_at_place is True
         assert spec.resolved.confidence in ("high", "medium")
-
-
-# (b) standard best SV exists but no obs at place -> no_data + flagged_match
 
 
 class TestFlaggedUnavailableStandard:
@@ -135,11 +118,9 @@ class TestFlaggedUnavailableStandard:
         assert isinstance(result, Materialised)
         assert result.has_data is False
         assert result.available_at_place is False
-        # Falls back to the representative (first member) for ordering.
         assert result.sv_dcids == ["sv_b0"]
 
     def test_teacher_count_nauru_end_to_end_flagged_match(self):
-        """Nauru has no observations for any Teacher/count member."""
         result = offline_resolve(ResolveRequest(input=RawTextInput(query="teacher count in Nauru")))
         inner = result.parts[0]
         assert inner.status == "no_data"
@@ -151,13 +132,7 @@ class TestFlaggedUnavailableStandard:
         assert flagged.resolved.members, "flagged_match must carry the matched-but-unavailable SV"
         assert inner.no_data.gate == NO_MEMBER_HAS_DATA_AT_PLACE
         assert inner.rendered_sentence == "No data for Nauru's teachers in the indicators checked."
-        # On this gate elected_count and flagged_match count the same
-        # variable, since no_member_has_data_at_place has no separate
-        # alternate to name.
         assert inner.no_data.elected_count == len(flagged.resolved.members)
-
-
-# (c) A data-bearing sibling answers when the representative is empty.
 
 
 class TestMemberProbeSiblingHasData:
@@ -176,11 +151,7 @@ class TestMemberProbeSiblingHasData:
         assert isinstance(result, Materialised)
         assert result.has_data is True
         assert result.coverage.has_data is True
-        # The data-bearing sibling is the single confirmed StatVar.
         assert result.sv_dcids == ["sv_c1"]
-
-
-# (d) flagged_match is populated independently of nearest_real
 
 
 class TestFlaggedMatchIndependentOfNearestReal:
@@ -189,15 +160,10 @@ class TestFlaggedMatchIndependentOfNearestReal:
         inner = result.parts[0]
         assert inner.status == "no_data"
         assert inner.no_data.flagged_match is not None
-        # All Teacher/count members lack Nauru data, so relaxing a constraint finds no match.
         assert inner.no_data.nearest_real is None
 
 
-# (e) member-probe branch also runs the nearest_real relaxation probe
-
-
 def _gender_arcs(gender: str | None) -> dict:
-    """Build Person/count arcs, with an optional gender constraint."""
     if gender is None:
         return {"constraintProperties": {"nodes": []}}
     return {
@@ -207,8 +173,6 @@ def _gender_arcs(gender: str | None) -> dict:
 
 
 class TestMemberProbeRunsNearestReal:
-    """At a place with only aggregate data, flag the gendered member and suggest the aggregate."""
-
     _AGGREGATE_SV = "Count_Person"
     _FEMALE_SV = "Count_Person_Female"
     _MALE_SV = "Count_Person_Male"
@@ -216,8 +180,6 @@ class TestMemberProbeRunsNearestReal:
     _DETECT_QUERY = "population"
 
     class _GenderBoundLLM:
-        """Elects the sole shape and binds gender directly to Female."""
-
         async def generate_structured(self, *, prompt, system, schema):
             assert schema.__name__ == "_UniversalBindOutput"
             return elected_reply(
@@ -299,8 +261,7 @@ class TestMemberProbeRunsNearestReal:
 
         assert result.status == "no_data"
         assert result.no_data_reason == "no_observations"
-        # Only the member-probe branch (place availability false) sets flagged_match.
-        # The classic no_observations path does not.
+        # Only the member-probe branch (place availability false) sets `flagged_match`.
         assert result.flagged_match is not None
         assert len(result.flagged_match) == 1
         flagged = result.flagged_match[0]
@@ -313,7 +274,6 @@ class TestMemberProbeRunsNearestReal:
         ]
 
     def test_usa_only_data_is_not_claimed_for_requested_place(self):
-        """Nearest-real suggestions require data at Zeta."""
         graph = self._graph(
             obs={
                 f"{self._AGGREGATE_SV}|country/USA": [
@@ -348,8 +308,6 @@ class TestMemberProbeRunsNearestReal:
         assert result.nearest_real is None
 
 
-# (f) no place named, default-scope data -> definite, confidence graded
-
 _NO_ENTITY_POP_TYPE = "TestNoEntityIncidenceEvent"
 _NO_ENTITY_MEAS_PROP = "testNoEntityIncidence"
 _NO_ENTITY_STAT_TYPE = "measuredValue"
@@ -373,7 +331,6 @@ def _no_entity_sv_node(*, label: str) -> dict:
 
 
 def _no_entity_graph(*, query: str, cosine_score: float) -> FakeGraph:
-    """Build an unconstrained SV with default-scope country data and a chosen score."""
     return FakeGraph(
         nodes={_NO_ENTITY_SV: _no_entity_sv_node(label="Test no-entity incidence rate")},
         detect={query: {"svs": [_NO_ENTITY_SV], "cosine_scores": [cosine_score]}},
@@ -388,16 +345,12 @@ def _no_entity_graph(*, query: str, cosine_score: float) -> FakeGraph:
 
 
 class _NoEntityBindLLM:
-    """Elects the sole shape with no bindings, a plain, unqualified ask."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[]), None
 
 
 class TestEntityLessDefiniteConfidenceFreshPath:
-    """Entity-less definite results grade confidence from the representative score (#305)."""
-
     _QUERY = "test no entity incidence rate"
 
     def test_strong_match_grades_high(self):
@@ -428,9 +381,9 @@ class TestEntityLessDefiniteConfidenceFreshPath:
         assert spec.resolved.confidence == "high"
 
     def test_a_weak_match_that_is_the_only_reading_with_data_grades_high(self):
-        """Without a named place, a below-threshold score on the only admissible reading
-        with data grades high: the frame admitting one reading corroborates it, and scores
-        reach confidence only beside a rival (status rule 5)."""
+        """A frame admitting one reading corroborates it, and scores reach confidence only beside a
+        rival (status rule 5).
+        """
         query = "test no entity incidence rate"
         graph = _no_entity_graph(query=query, cosine_score=settings().weak_score_threshold - 0.1)
         result = asyncio.run(
@@ -460,8 +413,6 @@ class TestEntityLessDefiniteConfidenceFreshPath:
 
 
 class TestEntityLessDefiniteConfidenceResubmitPath:
-    """Plain entity-less resubmits also grade confidence from the representative score."""
-
     _SHAPE: ClassVar[dict] = {
         "kind": "statvar_schema",
         "population_type": _NO_ENTITY_POP_TYPE,
@@ -503,23 +454,16 @@ class TestEntityLessDefiniteConfidenceResubmitPath:
         assert spec.resolved.confidence is not None
 
 
-# The menu availability read over a named set's places (`availability.read_menu_availability`)
-
-
 _SET_MEMBERS = [f"country/S{i:02d}" for i in range(54)]
 _SPAN_SV = "TESTFIXTURE/Availability/From2005"
 
 
 def _span_graph(places: list[str]) -> FakeGraph:
-    """One StatVar observed 2005-2020 at each of `places`."""
     facet = {"earliestDate": "2005", "latestDate": "2020", "obsCount": 16}
     return FakeGraph(nodes={}, obs={f"{_SPAN_SV}|{p}": [facet] for p in places})
 
 
 class _BoundedGraph:
-    """A graph whose facet read fails as a slow or oversized read does, keeping the bounds
-    it was given."""
-
     def __init__(self, error: Exception) -> None:
         self.error = error
         self.bounds: dict[str, object] = {}
@@ -530,8 +474,6 @@ class _BoundedGraph:
 
 
 class _RecordingFacetGraph:
-    """Records the deadline each facet read it serves is bound by, and answers none."""
-
     def __init__(self) -> None:
         self.deadlines: list[float | None] = []
 
@@ -550,10 +492,9 @@ class TestMenuAvailabilityRead:
         ids=["slow", "oversized"],
     )
     def test_a_slow_or_oversized_read_leaves_availability_unknown(self, error):
-        """The read of every set member is bounded by the request deadline and the byte
-        cap; a read past either leaves D unknown, never absent, and is noted as lost. An
-        absence derive found at the named country stays unknown too, since the set's other
-        members went unread; it settles D where the country is the only place asked."""
+        """A read past the deadline or byte cap leaves D unknown, never absent. An absence at the
+        named country stays unknown too, since the set's other members went unread.
+        """
         shape = dataclasses.replace(
             _synthetic_shape("from-2005", members=[_SPAN_SV]),
             place_available=False,
@@ -573,7 +514,6 @@ class TestMenuAvailabilityRead:
         assert read.named_place_coverage is None
         assert _subject_has_data(read, None, asked=_SET_MEMBERS) is None
         assert _subject_has_data(read, None, asked=_SET_MEMBERS[:1]) is False
-        # Data at the named country outside the requested years is no absence at the set.
         dates = DateRequest(window=TimeWindow(start_year=1990, end_year=1995), latest=False)
         facets = _span_graph(_SET_MEMBERS[:1]).observation_facets(
             stat_var=_SPAN_SV, entity=_SET_MEMBERS[0]
@@ -589,9 +529,6 @@ class TestMenuAvailabilityRead:
 
     @FAIL_OPEN_REQUESTS
     def test_each_facet_read_runs_under_the_fail_open_budget(self, request_in_s, monkeypatch):
-        """A read whose failure leaves availability unknown gets the fail-open budget, so a
-        stalled graph holds the part for the budget at most. The chunks of a many-StatVar
-        read share one budget, so the read as a whole holds the part no longer."""
         monkeypatch.setattr(availability, "facet_reads", lambda *_args: [["a", "b"], ["c"]])
         graph = _RecordingFacetGraph()
         requested = request_deadline(request_in_s)
@@ -616,8 +553,6 @@ class TestMenuAvailabilityRead:
         ids=["window-before-series", "window-inside-series"],
     )
     def test_a_set_place_reads_the_requested_years_as_one_country_does(self, start, end, has_data):
-        """A 1990-1995 question on a series starting in 2005 has no data in range at a
-        named set, as it has none at a named country."""
         dates = DateRequest(window=TimeWindow(start_year=start, end_year=end), latest=False)
         shape = _synthetic_shape("from-2005", members=[_SPAN_SV])
         (at_set,), failed = read_menu_availability(
@@ -639,10 +574,7 @@ class TestMenuAvailabilityRead:
 
 
 def test_an_absence_read_at_the_named_country_alone_is_unknown_for_a_set_and_notes_nothing():
-    """A part naming Kenya and Africa whose menu holds one shape makes no menu read over
-    Africa's places (`phase_rank_bind`), though they are unread (`menu_read_places`). The
-    shape keeps derive's absence at Kenya, which settles nothing at Africa: D is unknown,
-    and since no read was made and lost, no degraded read is noted."""
+    """No menu read runs over Africa's places and none is lost, so no degraded read is noted."""
     state = pruning_state(
         {
             "Kenya": PlaceSet(

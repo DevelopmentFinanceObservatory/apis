@@ -1,8 +1,6 @@
-"""A composite in a currency without a rate in some year of its window. The id of a stored one
-names every one of those years and its build refuses, so its description refuses too, with the
-code and cause of the build, at either identity version and whichever end of the window the
-rates leave out. A posted one is refused alike. A year the composite drops needs no rate: it is
-in no row of the build, and the composite is answered and described without it."""
+"""A composite in a currency lacking a rate in some year it serves refuses to be described, as its
+build does. A year it drops needs no rate.
+"""
 
 from __future__ import annotations
 
@@ -66,7 +64,6 @@ _ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")
 
 
 def _family(document: dict[str, Any]) -> str:
-    """The version 2 family of `document`'s table."""
     shape = document["shape"]
     source = next(
         c.recipe.dataset
@@ -78,7 +75,6 @@ def _family(document: dict[str, Any]) -> str:
 
 
 def _coverage(document: dict[str, Any]) -> Any:
-    """The headline's series in current dollars (`test_composite_mint.headline_coverage`)."""
     dollars = FacetMetadata(provenance_id=_DAC1, observation_period="P1Y", unit="CurrencyUSD")
     build = test_composite_mint.build_coverage_index
 
@@ -90,8 +86,6 @@ def _coverage(document: dict[str, Any]) -> Any:
 
 
 def _crs_coverage(document: dict[str, Any]) -> FakeCoverageService:
-    """The CRS table's series from the United States to Kenya in 2019 to 2021, and the imputed
-    table's in 2020 and 2021 alone, in current dollars."""
     rows = []
     facets = {}
     for component in component_identities(get_index(), document) or ():
@@ -118,8 +112,6 @@ def _resolved(
     unrated: tuple[int, ...],
     composite: str = HEADLINE,
 ) -> Any:
-    """The part of `composite` of `version` in current `currency`, whose rates lack the years
-    `unrated`, `described` as a stored dataset or posted as an edited identity."""
     headline = composite == HEADLINE
     years = _WINDOW if headline else _CRS_WINDOW
     window = {"kind": "range", "start_year": years[0], "end_year": years[-1]}
@@ -146,8 +138,6 @@ def answered(
     rated: dict[str, frozenset[int]],
     described: bool,
 ) -> Any:
-    """The part `identity` answers over the series of `service`, with exchange rates in the
-    years of `rated` alone, by currency."""
     years = sorted(frozenset().union(*rated.values()))
     monkeypatch.setattr(search_app, "get_coverage_service", lambda: service)
     monkeypatch.setattr(search_core, "get_coverage_service", lambda: service)
@@ -232,8 +222,6 @@ def test_a_composite_whose_id_names_a_year_without_a_rate_is_refused(
     currency: str,
     unrated: tuple[int, ...],
 ) -> None:
-    """The OECD headline reads net flows to 2017 and grant equivalents from 2018, so it serves
-    every year of its window and needs a rate in each."""
     part = _resolved(
         monkeypatch, version=version, described=described, currency=currency, unrated=unrated
     )
@@ -266,8 +254,6 @@ def test_a_composite_needs_a_rate_only_in_the_years_it_serves(
     unrated: tuple[int, ...],
     served: bool,
 ) -> None:
-    """The CRS table has 2019 and the imputed one does not, so the composite serves 2020 and
-    2021. `test_mint_composite` pins the build's verdict on the same rows and rates."""
     part = _resolved(
         monkeypatch,
         version=version,

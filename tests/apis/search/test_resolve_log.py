@@ -1,5 +1,3 @@
-"""Pins the outcome fields of the one `resolve` log line `_log_resolve` writes per request."""
-
 from __future__ import annotations
 
 import asyncio
@@ -81,7 +79,7 @@ _RAW_BODY = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
 _KEY = "query-key"
 _TRACE_ID = "abc123"
 _USAGE = {"input_tokens": 120, "output_tokens": 30, "cached_tokens": 0, "uncounted_calls": 1}
-# The response echoes this word on every row, and the line must not.
+# The response echoes this word on every row, and the log line must not.
 _ECHOED_WORD = "fertility"
 _MCP = DeliverySurface.mcp
 _CALLER_KEY = "ip:" + "0" * 32
@@ -91,7 +89,6 @@ _IDENTITY = replace(UNRESOLVED_IDENTITY, surface=_MCP, caller=_CALLER_KEY, mcp_c
 
 @pytest.fixture
 def _bound_trace_id() -> Iterator[None]:
-    """Bind the id these tests read, so none stays bound for later tests in the worker."""
     token = set_trace_id(_TRACE_ID)
     yield
     reset_trace_id(token)
@@ -105,7 +102,6 @@ def _done(*, timed_out: bool = False, degraded_leg: bool = False) -> DoneEvent:
 
 
 def _logged(request: ResolveRequest, record: ResolveRecord) -> dict:
-    """The JSON object of the one line `_log_resolve` writes for `record`."""
     with resolve_log_lines() as lines:
         _log_resolve(
             request,
@@ -341,8 +337,6 @@ _BOOM = RuntimeError("boom")
 
 
 def test_the_resolve_line_reports_the_sdmx_requests_and_processor_time_of_a_search():
-    """A search whose preview reads SDMX logs every request its transport saw, the process's
-    processor time, the searches beside it and the instance's id."""
     graph = FakeGraph()
     reader, sdmx = materialise_double_from_obs(
         {key: facets for key, facets in graph._obs.items() if key.endswith("|country/KEN")}
@@ -397,8 +391,6 @@ async def _collect(body: AsyncIterator[str]) -> list[str]:
 
 
 def test_a_stream_closed_at_a_yield_closes_the_pipeline_first(monkeypatch):
-    """A consumer's close runs the pipeline's `finally` before the stream's own cleanup, and
-    is no ending of the request."""
     closed: list[str] = []
 
     async def _pipeline(*_args, record, **_kwargs):
@@ -441,8 +433,6 @@ def test_a_stream_closed_at_a_yield_closes_the_pipeline_first(monkeypatch):
 
 @pytest.mark.parametrize("ending", ["drained", "closed", "cancelled", "raised"])
 def test_each_request_keeps_its_own_facets_until_it_ends(monkeypatch, ending):
-    """Two requests open at once each find their own record in their worker threads. A record
-    holds nothing once its request has ended and takes nothing from a read that outlives it."""
     pair = ("sv/A", "country/KEN")
     opened: list[RequestFacets] = []
     found: list[bool] = []

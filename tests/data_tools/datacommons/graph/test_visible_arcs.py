@@ -1,8 +1,5 @@
-"""`dfo_data_tools.datacommons.graph.visible_arcs` gives the mixer path and the release path one arc set.
-
-The fixture holds the Spanner `Edge` rows (joined to `Node`) of five IDS variables, whose
-`constraintProperties` carry the import-added `sourceIndicatorCode`, and the dev mixer's `/v2/node`
-`->*` response for the same variables. Its `source` field names where and when it was recorded.
+"""The mixer path and the release path must give one arc set. The fixture has Spanner rows of five
+IDS variables with the import-added `sourceIndicatorCode`, and the dev mixer's response.
 """
 
 from __future__ import annotations

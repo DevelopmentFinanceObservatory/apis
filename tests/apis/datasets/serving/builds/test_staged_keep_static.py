@@ -1,7 +1,6 @@
-"""The pin migration and the cited frames backfill keep a v1 pair by staging it in the working
-bucket, storing it unkept with its map row (`keeping.store_in_place`) and keeping it
-(`keeping.keep`), so every pending keep is a live `hold` the `recover` task finishes or ends.
-No source names the in-place claim that path replaced: a row only a rerun could finish."""
+"""The pin migration and the cited frames backfill keep a v1 pair by staging it unkept and then
+keeping it, so every pending keep is a live `hold` that `recover` finishes or ends.
+"""
 
 from __future__ import annotations
 

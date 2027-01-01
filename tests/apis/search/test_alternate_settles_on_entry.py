@@ -1,7 +1,3 @@
-"""An alternate settles on the part as it stood on entry to the election
-(`ResolveState.pre_election`), so its settling is the same before the elected reading is
-installed and after the part is read (`phase_place_materialise._alternate_settled`)."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -36,9 +32,6 @@ _YEARS = [2019, 2020, 2021]
 
 
 def _fresh_settles(state: ResolveState) -> dict[int, SettledShape]:
-    """Each menu alternate's settling at this point of the run, read past the pass's memo
-    and leaving it as it was: every capped shape but the elected one and the direction
-    rivals, whose places are the elected shape's (`ResolveState.direction_rivals`)."""
     memo, entry = state.alternate_settles, state.alternate_settles_entry
     state.alternate_settles, state.alternate_settles_entry = {}, None
     try:
@@ -54,12 +47,9 @@ def _fresh_settles(state: ResolveState) -> dict[int, SettledShape]:
 def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """France's education aid to Africa elects the CRS member, with the imputed member
-    nominated beside it, and enters the election with no region record, as a part whose
-    places no earlier phase assigned does. The elected install writes Africa's record. The
-    imputed alternate's settling assigns Africa too, so it settles a region record of its
-    own both before the install and after the read; settled on the live part, the elected
-    shape's record would hide its own after the install."""
+    """The imputed alternate settles a separate region record before and after the install; settled
+    on the live part, the elected shape's record would hide it after.
+    """
     patch_coverage(
         monkeypatch,
         [
@@ -122,8 +112,6 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
 
 
 def _africa_graph() -> FakeGraph:
-    """The Africa graph of the region tests, its search finding the CRS member, then the
-    imputed member."""
     graph = residuals.africa_graph(residuals.SECTOR_VARIABLE, CRS_MEMBER)
     imputed = residuals.whole_total_graph(
         variable=residuals.SECTOR_VARIABLE, members=(IMPUTED_MEMBER,)
@@ -139,11 +127,6 @@ def _africa_graph() -> FakeGraph:
 def test_an_alternate_settles_on_the_places_the_status_rule_reads(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Once the part assigns its alternates' places with the elected shape's axis and
-    settled direction (`ResolveState.alternate_place_roles`), an alternate settles on that
-    assignment, the one its status reads data on, and not on one the part as it stood on
-    entry to the election makes: a debt total's recipient stays the recipient of a
-    by-creditor alternate. The region record is still the entry part's."""
     status_roles, entry_roles, record = object(), object(), object()
     monkeypatch.setattr(
         phase_place_materialise,

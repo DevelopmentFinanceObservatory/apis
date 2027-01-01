@@ -1,7 +1,4 @@
-"""RFC 9457 problem-details bodies and the `Envelope` that builds them.
-
-`ProblemSpec` stores classified refusals as data. FastAPI loads only during response rendering.
-"""
+"""RFC 9457 problem details. FastAPI loads only when a response is rendered."""
 
 from __future__ import annotations
 
@@ -184,14 +181,11 @@ class ProblemDetails(BaseModel):
     retryable: bool = Field(description="whether retrying the same request might succeed")
 
     def to_json(self) -> dict[str, object]:
-        """This body's wire form: optional members omitted when absent (envelope rule)."""
         return self.model_dump(mode="json", exclude_none=True)
 
 
 class UnregisteredCode(Exception):
-    """Raised when `Envelope.details` receives an unregistered code.
-
-    Every code rendered by an envelope must appear in its catalogue."""
+    """A code rendered by an envelope is not in its catalogue."""
 
     def __init__(self, code: str) -> None:
         self.code = code
@@ -205,7 +199,6 @@ class UnregisteredCode(Exception):
 
 
 def title_for_status(status: int) -> str:
-    """The standard HTTP reason phrase for `status`, e.g. 404 -> "Not Found"."""
     try:
         return http.HTTPStatus(status).phrase
     except ValueError:
@@ -213,9 +206,9 @@ def title_for_status(status: int) -> str:
 
 
 class ProblemSpec(NamedTuple):
-    """A classified refusal as data, ready for `Envelope.render`.
-
-    Surface classifiers return this or `None` to defer to the platform default."""
+    """A classified refusal as data. A surface classifier returns `None` to defer to the platform
+    default.
+    """
 
     status: int
     code: str
@@ -232,20 +225,15 @@ class ProblemSpec(NamedTuple):
     cap: int | None = None
     limit_name: RegisteredLimitName | None = None
     headers: Mapping[str, str] | None = None
-    # What `log_problem` logs for a refusal a surface's classifier or admission check returns,
-    # so both stay pure, with the classified exception's traceback when `log_traceback`, and
-    # `log_event` as the line's `event` field, which a log metric matches whatever logger
-    # writes the line. None reaches the wire or `to_canonical_data`.
+    # For `log_problem`, so classifiers stay pure. `log_event` is what a log metric matches. None
+    # reaches the wire.
     log: str | None = None
     log_level: int = logging.ERROR
     log_traceback: bool = False
     log_event: str | None = None
 
     def to_canonical_data(self) -> dict[str, object]:
-        """Return JSON-safe fields, dumping nested models and sorting headers for stable hashes.
-
-        `limit_name` is written only when set, so the hash of a spec without one is unchanged
-        and an image without the member reads the row."""
+        """`limit_name` is written only when set, so the hash of a spec without one is unchanged."""
         return {
             "status": self.status,
             "code": self.code,
@@ -274,20 +262,16 @@ class ProblemSpec(NamedTuple):
 
     @classmethod
     def from_canonical_data(cls, data: Mapping[str, object]) -> ProblemSpec:
-        """Rebuild the spec `to_canonical_data` dumped, validating every field.
-
-        The exact inverse for every key that method writes. A key it does not write, or a
-        value of the wrong type, raises `pydantic.ValidationError`. An absent key takes the
-        field's default, so data dumped before a field existed still loads."""
+        """Raises `pydantic.ValidationError` for an unwritten key or a wrong type. An absent key
+        takes its default, so older data still loads.
+        """
         return _PROBLEM_SPEC_ADAPTER.validate_python(data)
 
 
 _LOG_FIELDS = frozenset({"log", "log_level", "log_traceback", "log_event"})
-"""The `ProblemSpec` fields `log_problem` reads, which `to_canonical_data` leaves out."""
 
 
 def _without_log_fields(data: object) -> object:
-    """`data`, refused if it names a field `to_canonical_data` does not write."""
     if isinstance(data, Mapping) and data.keys() & _LOG_FIELDS:
         raise ValueError("canonical problem data holds no log fields")
     return data
@@ -298,9 +282,7 @@ _PROBLEM_SPEC_ADAPTER: TypeAdapter[ProblemSpec] = TypeAdapter(
 )
 
 
-# The headers of a 503 that refuses a request because a pool or permit is full. A full pool
-# refuses at once, and a running read or work thread frees within a request, so a client
-# waits the shortest `Retry-After`, one second, before it retries.
+# A full pool refuses at once and frees within a request, so a client waits the shortest time.
 BACKPRESSURE_HEADERS: Mapping[str, str] = MappingProxyType({"Retry-After": "1"})
 
 
@@ -311,10 +293,6 @@ def log_problem(
     logger: logging.Logger,
     context: str | None,
 ) -> None:
-    """Log the line `spec` names (`ProblemSpec.log`) at its level, after `context` when one is
-    given, with `exc`'s traceback when `spec.log_traceback` and `spec.log_event` as its
-    `event` field when it names one. A spec naming no line logs nothing. The request path calls this once per classified request, and a reader that
-    classifies outside a request calls it itself."""
     if (metrics := current_metrics.get()) is not None:
         metrics.fields["problem_code"] = spec.code
         if spec.cause is not None:
@@ -357,9 +335,7 @@ class Refusal(Exception):
 
 
 def classify_refusal(exc: BaseException) -> ProblemSpec | None:
-    """Render a `Refusal` from its attributes, naming a log line with its traceback for a
-    server-side one a retry cannot clear. `count` and `cap` belong to the ceiling extension and
-    render only beside `ceiling_kind`. Return `None` for any other exception."""
+    """`count` and `cap` render only beside `ceiling_kind`."""
     if not isinstance(exc, Refusal):
         return None
     status = registered_status(exc.code)
@@ -390,18 +366,14 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
 
 @dataclass(frozen=True)
 class Envelope:
-    """Build consistent problem-details bodies from a platform or surface catalogue."""
-
     catalogue: CodeCatalogue
     capability_version: str
 
     def title(self, code: str, status: int) -> str:
-        """Return the catalogue title, or the standard HTTP phrase when absent."""
         entry = self.catalogue.get(code)
         return entry[0] if entry is not None else title_for_status(status)
 
     def detail(self, code: str, detail: str | None) -> str:
-        """Use the supplied detail, catalogue default, or generic fallback, in that order."""
         if detail is not None:
             return detail
         entry = self.catalogue.get(code)
@@ -425,9 +397,11 @@ class Envelope:
         limit_name: RegisteredLimitName | None = None,
         retryable: bool,
     ) -> ProblemDetails:
-        """Build one problem body. Raise `UnregisteredCode` for unknown codes.
+        """`truncated` is included only with `alternatives`.
 
-        `truncated` is included only when `alternatives` is present."""
+        Raises:
+            UnregisteredCode: `code` is not in the catalogue.
+        """
         if code not in self.catalogue:
             raise UnregisteredCode(code)
         return ProblemDetails(
@@ -470,11 +444,9 @@ class Envelope:
         retryable: bool,
         headers: Mapping[str, str] | None = None,
     ) -> JSONResponse:
-        """Return `details()` as the non-2xx JSON response.
-
-        Set `Cache-Control: no-store` because refusal statuses can be heuristically
-        cacheable. Caller headers such as `Allow` are preserved. Any caller cache-control
-        value is removed case-insensitively before setting `no-store`."""
+        """Sets `Cache-Control: no-store`, replacing any caller value, since refusal statuses can be
+        heuristically cacheable.
+        """
         return self._problem_response(
             self.details(
                 status=status,
@@ -498,7 +470,6 @@ class Envelope:
     def _problem_response(
         self, problem: ProblemDetails, *, headers: Mapping[str, str] | None
     ) -> JSONResponse:
-        """`problem` as the non-2xx JSON response `response` documents."""
         from fastapi.responses import JSONResponse
 
         merged_headers = {
@@ -513,8 +484,7 @@ class Envelope:
         )
 
     def problem(self, spec: ProblemSpec) -> ProblemDetails:
-        """The body of a classified refusal, every field of `spec`, which a JSON failure and
-        an SSE terminal error both include."""
+        """The body a JSON failure and an SSE terminal error both include."""
         return self.details(
             status=spec.status,
             code=spec.code,
@@ -533,5 +503,4 @@ class Envelope:
         )
 
     def render(self, spec: ProblemSpec) -> JSONResponse:
-        """Render a classified refusal as the non-2xx JSON response."""
         return self._problem_response(self.problem(spec), headers=spec.headers)

@@ -1,5 +1,3 @@
-"""Offline fakes for share operations."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -17,9 +15,6 @@ from dfo_data_tools.platform.wire.caller import Caller
 
 
 class Allowances:
-    """An `AllowanceLedger` that admits `limit` spends of each kind per caller and records each
-    unit held. `spent` lists the share units."""
-
     def __init__(self, *, limit: int) -> None:
         self.limit = limit
         self.held: list[tuple[str, AllowanceKind]] = []
@@ -45,7 +40,6 @@ _START = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
 
 
 def _rendering(frame_ref: FrameRef) -> dict[str, object]:
-    """The rendering `frame_ref` resolves as, which a card made on it records."""
     return {"base_content_version": frame_ref.content_version, "minting": None}
 
 
@@ -72,9 +66,6 @@ class _Clock:
 
 
 class _RefusingFrameStore(FakeFrameStore):
-    """Raises `refusals[frame_ref]` for a frame it holds there, `_UNREADABLE` a frame that cannot
-    be loaded."""
-
     def __init__(self) -> None:
         super().__init__()
         self.loads: list[FrameRef] = []

@@ -1,10 +1,5 @@
-"""``structural``: the response validates against the strict v2 contract of this checkout.
-
-An answer validates as ``Answer`` in ``contract/v2/openapi.strict.json`` and a problem document
-(``base.problem_code``) as ``Problem``. The contract is that of the checkout the driver runs
-from, which is the head checkout in CI, so the check scores the head app against it and is n/a
-on the base side (``ctx.side == "base"``). A driver run from another checkout scores the head
-app against that checkout's contract.
+"""`structural`: the response validates against the strict v2 contract of this checkout, so it is
+n/a on the base side.
 """
 
 from __future__ import annotations
@@ -44,7 +39,6 @@ def _native_validator(name: str) -> Validator:
 
 @register("structural")
 def structural(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """The head response validates: a problem document as one, any other body as an answer."""
     if ctx.side == "base":
         return NA
     try:

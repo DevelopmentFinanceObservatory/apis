@@ -1,7 +1,3 @@
-"""Tests for observation preview inputs, truncation, facet selection, and error
-handling in `_build_observations`.
-"""
-
 from __future__ import annotations
 
 from unittest.mock import patch
@@ -39,11 +35,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# region/observations/fetch.py: _build_observations (fetch + shape)
-# ---------------------------------------------------------------------------
-
-
 def test_build_observations_none_for_empty_sv_dcids():
     obs, warn = build_observations_planned(
         [],
@@ -75,9 +66,7 @@ def test_build_observations_none_for_empty_entities():
 
 
 def test_build_observations_no_clients_supplied_is_silent_clients_unavailable():
-    """Without either materialisation client, the preview returns
-    `observations_clients_unavailable` without a warning.
-    """
+    """Without either materialisation client the omission has no warning."""
     obs, warn = build_observations_planned(
         ["Count_Person"],
         {"observationAbout": ["country/IND"]},
@@ -93,9 +82,6 @@ def test_build_observations_no_clients_supplied_is_silent_clients_unavailable():
 
 
 def test_build_observations_no_probed_candidates_is_silent_no_data():
-    """A pair with no candidate facet is no planned series: nothing dispatches, no
-    warning, and the preview returns `observations_nothing_to_probe`.
-    """
     materialise_graph, materialise_sdmx = materialise_double_from_obs({})
     obs, warn = build_observations_planned(
         ["Count_Person"],
@@ -112,10 +98,6 @@ def test_build_observations_no_probed_candidates_is_silent_no_data():
 
 
 def test_build_observations_candidate_with_no_facet_dispatchable_still_warns():
-    """The only candidate carries no facet id, the key every read dispatches by, so the plan
-    serves no group: the preview reads nothing and reports `OBSERVATIONS_PROBE_FAILED`,
-    naming no dispatchable facet.
-    """
     materialise_graph, materialise_sdmx = materialise_double_from_obs({})
     plan = plan_standard(
         {
@@ -146,7 +128,6 @@ def test_build_observations_candidate_with_no_facet_dispatchable_still_warns():
 
 
 def test_build_observations_only_planned_series_are_fetched():
-    """Only the 2 StatVars x 2 of 5 places the plan holds a facet for reach SDMX."""
     has_data = ("country/A", "country/C")
     no_data = ("country/B", "country/D", "country/E")
     pairs = {
@@ -176,10 +157,6 @@ def test_build_observations_only_planned_series_are_fetched():
 
 
 def test_build_observations_one_failed_series_still_serves_the_others_and_warns():
-    """An individual fetch error leaves the other planned series served and produces
-    `OBSERVATIONS_PROBE_FAILED`.
-    """
-
     def _spy(
         request,
         *,
@@ -289,7 +266,6 @@ def test_build_observations_truncates_to_latest_k_over_threshold(search_settings
     assert warn is None
     assert observations is not None
     assert observations.truncated is True
-    # `total_obs` comes from the full `PreviewResult.total_rows` count.
     assert observations.total_obs == 4
     series = observations.series[0]
     assert [p.date for p in series.points] == ["2021", "2022"]
@@ -297,9 +273,6 @@ def test_build_observations_truncates_to_latest_k_over_threshold(search_settings
 
 
 def test_build_observations_selects_one_facet_never_merges():
-    """Two facets tie at 2 observations, so the later 2021-2022 facet wins.
-    Each pair contributes one selected facet.
-    """
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -343,9 +316,6 @@ def test_build_observations_selects_one_facet_never_merges():
 
 
 def test_build_observations_same_date_across_facets_never_double_reports():
-    """Two sources report different values for 2024. Selecting one facet
-    keeps its points without duplicate dates.
-    """
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/ETH": [
@@ -386,17 +356,13 @@ def test_build_observations_same_date_across_facets_never_double_reports():
     dates = [p.date for p in series.points]
     assert dates == sorted(dates), "points stay chronological"
     assert len(dates) == len(set(dates)), "no duplicate dates across facets"
-    # The 3-obsCount commitments facet beats the 1-obsCount disbursements
-    # facet on materialise's own rank_candidates (graph-declared obsCount,
-    # descending).
+    # The 3-obsCount commitments facet beats the 1-obsCount disbursements one on `rank_candidates`.
     assert dates == ["2022", "2023", "2024"]
     assert [p.value for p in series.points] == [20.0, 21.0, 24.6]
     assert observations.total_obs == 3
 
 
 def test_a_lost_label_read_keeps_the_figures_under_their_dcids():
-    """Every pair's own fetch succeeded, so a graph that then answers no label costs the
-    names alone: the figures stand, and the lost read is noted, so no cache stores them."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -427,8 +393,6 @@ def test_a_lost_label_read_keeps_the_figures_under_their_dcids():
 
 
 def test_build_observations_non_infra_error_propagates():
-    """A lost label read costs the names alone. Any other exception in the label-lookup
-    logic propagates unchanged."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [

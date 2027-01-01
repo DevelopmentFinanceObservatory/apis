@@ -1,8 +1,8 @@
 """Recoverable component writes across Presentation and Datasets.
 
-Presentation owns the intent and conditional revision commit. Datasets reserves
-counts and writes `hold` rows before that commit, then checks for takedowns and settles it.
-No transaction spans both stores.
+Presentation owns the intent and conditional revision commit. Datasets reserves counts and writes
+`hold` rows before that commit, then checks for takedowns and settles it. No transaction spans both
+stores.
 """
 
 from __future__ import annotations
@@ -47,13 +47,10 @@ _DEDUP_AGE = timedelta(hours=24)
 _INTENT_AGE = timedelta(days=35)
 _UNSETTLED_AGE = timedelta(hours=1)
 _TERMINAL = frozenset({"settled", "refunded", "withdrawn"})
-# Intent states whose edit has committed in Presentation.
 _COMMITTED = frozenset({"committed", "withdrawn", "settled"})
 
 
 class EditConflict(Exception):
-    """The component's state or owner moved after it was read."""
-
     def __init__(self, component_id: str) -> None:
         self.component_id = component_id
         super().__init__("the component changed since it was read")
@@ -79,8 +76,7 @@ class PageItem(BaseModel):
 
 
 def page_layout(items: Sequence[str], cards: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    """The stored form of a page's layout, `cards` beside the ids of the `items` they lay out. A
-    read serves it only while the page has those items in that order."""
+    """A read serves the layout only while the page has those items in that order."""
     return {"items": list(items), "cards": list(cards)}
 
 
@@ -108,7 +104,6 @@ class LegacyProjection(BaseModel):
 
     @property
     def withdraws(self) -> bool:
-        """The deletion applies once the old head revision is copied."""
         return self.deleted_at is not None and self.revision == self.head_revision
 
 
@@ -144,8 +139,7 @@ class Edit(BaseModel):
     drawn_on: str | None = None
     fallback: dict[str, object] | None = None
     versions: tuple[str, ...] = ()
-    # The versions among those this edit keeps that the component or page shows already. An
-    # expired input does not refuse them. Every version of a legacy projection is one.
+    # Versions shown already, which an expired input does not refuse.
     saved_versions: tuple[str, ...] = ()
     # Saved page roots can outlive their current availability for retention.
     snapshot_versions: tuple[str, ...] | None = None
@@ -155,8 +149,7 @@ class Edit(BaseModel):
     legacy: LegacyProjection | None = None
     move_excluded_versions: tuple[str, ...] = ()
     preserve_legacy_hold: bool = False
-    # False when the edit leaves the source, selection and page items as they are and the result
-    # is unpublished: the write then reads, keeps and refuses no version.
+    # False when an unpublished edit changes no source, selection or items, so it reads no version.
     retention_checked: bool = True
 
     @property
@@ -208,8 +201,6 @@ class Edit(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class WriteResult:
-    """The committed component and its revision as recorded by this intent."""
-
     component_id: str
     state_seq: int
     revision: int
@@ -217,15 +208,11 @@ class WriteResult:
 
 
 type OnCommit = Callable[[WriteResult, StoredComponent], None]
-"""Called once a batch is known to be committed and before it settles, with the result of its last
-edit and that component as stored: as the commit left it, or as it is now for a batch an earlier
-call committed."""
+"""Called once a batch is committed and before it settles."""
 
 
 @dataclass(frozen=True, slots=True)
 class Recovery:
-    """What one recovery batch finished and what still needs retrying."""
-
     settled: int = 0
     released: int = 0
     failed: int = 0
@@ -269,7 +256,6 @@ def write_component(
     allowances: SharedAllowanceLedger | None = None,
     on_commit: OnCommit | None = None,
 ) -> WriteResult:
-    """Reserve, commit, and settle one component edit, as `write_components` writes a batch."""
     (result,) = write_components(
         presentation=presentation,
         datasets=datasets,
@@ -290,18 +276,12 @@ def write_components(
     allowances: SharedAllowanceLedger | None = None,
     on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...]:
-    """Commit a batch in one Presentation transaction: one edit, or a page and, before it, its
-    items.
+    """Commit a batch in one Presentation transaction: one edit, or a page after its items.
 
-    The last edit's key identifies the batch, and a retry resumes the recorded edits, including
-    the original versions and owner. A batch the request's deadline cuts before its commit stays
-    pending until its lease lapses. A committed batch cut while it settles answers as written,
-    and its intents stay committed until `recover_component_writes` settles them. `on_commit`
-    is called once the batch is committed, by this call or an earlier one, so a caller knows the
-    edits are stored even when the settlement then fails. The results of a batch another call
-    committed are `replayed`. An exception it raises leaves the settlement to
-    `recover_component_writes`. `allowances` has the pin budgets that an edit with a `pin_key`
-    spends. Without it nothing is spent.
+    The last edit's key identifies the batch, and a retry resumes the recorded edits. A committed
+    batch cut while settling answers as written, and `recover_component_writes` settles it.
+    `on_commit` runs once committed, even if settlement then fails; if it raises, settlement is left
+    to recovery. Without `allowances` no pin budget is spent.
     """
     if not edits:
         return ()
@@ -427,12 +407,11 @@ def replay_component_write(
 ) -> tuple[WriteResult, ...] | None:
     """Replay an accepted request before comparing its old edit validator.
 
-    A create passes its `owner`, who must still be active for the key to be read at all.
-    `on_commit` is called as `write_components` calls it.
+    A create passes its `owner`, who must still be active for the key to be read.
 
     Raises:
-        SubjectInactive: `owner` was deleted or its components moved to an account.
-        KeyReused: the key identifies a live or pending request with another body.
+        SubjectInactive: `owner` was deleted or moved to an account.
+        KeyReused: The key identifies a live or pending request with another body.
     """
     key = _batch_key(component_id, operation, dedup_key)
     with presentation.transaction() as tx:
@@ -586,7 +565,6 @@ def _batch(tx: Transaction, batch_id: UUID) -> list[_Intent]:
 
 
 def _renew_pending_batch(tx: Transaction, intents: Sequence[_Intent]) -> bool:
-    """Refresh a pending attempt while its intent rows are locked."""
     if not intents or any(intent.state != "pending" for intent in intents):
         return False
     tx.execute(
@@ -633,8 +611,7 @@ def has_account(owner: Owner | None) -> bool:
 
 
 def keeps_drawing(owner: Owner | None, state: Mapping[str, object]) -> bool:
-    """Whether a component of `owner` with the editing `state` keeps the version it draws. A
-    published one does, whoever made it, and an unpublished one does for an account."""
+    """A published component keeps the version it draws, and so does an account's unpublished one."""
     return has_account(owner) or state.get("published", True) is not False
 
 
@@ -693,8 +670,6 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
 def _commit_batch(
     presentation: DatasetStore, batch_id: UUID, read_back: bool
 ) -> tuple[list[_Intent], bool, StoredComponent | None]:
-    """The batch's intents, whether this call committed them, and with `read_back` the last one's
-    component as this commit leaves it."""
     with presentation.transaction() as tx:
         intents = _batch(tx, batch_id)
         if any(intent.state in {"abandoned", "refunded"} for intent in intents):
@@ -946,7 +921,6 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
 
 
 def _share_code(tx: Transaction, edit: Edit) -> str:
-    """The id of the v1 share a page is made from, or a new code for any other page."""
     if (
         edit.legacy is not None
         and edit.legacy.kind == "share"
@@ -1035,8 +1009,7 @@ def _update_component(
 
 
 def _lock_items(tx: Transaction, intent: _Intent) -> None:
-    """Lock the items of a page, and refuse one that was withdrawn since the page's write read it.
-    A page keeps the place of a withdrawn item that it has already."""
+    """A page keeps the place of a withdrawn item it already has."""
     items = tx.fetch_all(
         "SELECT id, withdrawn_at, EXISTS (SELECT 1 FROM presentation.v2_page_item p "
         "WHERE p.page_id = %s AND p.item_id = c.id) AS held "
@@ -1107,7 +1080,6 @@ def _index_versions(
 
 
 def _encode_failure(exc: Exception) -> str:
-    """Keep the typed refusal available to another worker on the same pending batch."""
     kind = type(exc).__name__
     match exc:
         case component_retention.CountRefused():
@@ -1256,7 +1228,7 @@ def cancel_subject_writes(
     owner: Owner,
     preserve_moves: bool = False,
 ) -> int:
-    """Cancel and refund pending writes after the subject's fence has committed."""
+    """Call only after the subject's fence has committed."""
     cancelled = 0
     while True:
         with presentation.transaction() as tx:
@@ -1287,7 +1259,6 @@ def cancel_subject_writes(
 def recover_component_writes(
     *, presentation: DatasetStore, datasets: DatasetStore, limit: int = 100
 ) -> Recovery:
-    """Abandon stale batches and finish committed outcomes and withdrawal releases."""
     with presentation.transaction() as tx:
         if (
             tx.fetch_one(
@@ -1346,7 +1317,6 @@ def recover_component_writes(
 
 
 def age_component_writes(presentation: DatasetStore) -> int:
-    """Delete old, closed Presentation intents after their replay window."""
     with presentation.transaction() as tx:
         if (
             tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_write') IS NOT NULL")

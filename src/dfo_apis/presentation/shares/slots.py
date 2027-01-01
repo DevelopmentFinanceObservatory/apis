@@ -1,49 +1,9 @@
 """What a share's slot serves: its data on the right frame, and the history of frames served.
 
-A snapshot slot serves the frame its share revision records for the card, `current`, since its
-rows are the share's for good.
-
-A live slot whose card draws a v2 version (`share_holds.slot_pass_keeps`) serves the check the slot pass stored for it
-(`dfo_apis.presentation.shares.slot_pass`), or the card's frame `pending` before the pass or the
-share's write stored one, and records nothing. The pass moves the slot to newer data, so no read
-asks for any.
-
-Any other live slot, one whose card still draws a v1 version among them, moves to no newer data.
-It serves the frame its last check recorded, or the card's frame when none is stored, `stale`,
-until the share is converted.
-
-`serve_on_slot_frame` makes that choice for both of a slot's reads, its data and its card, so
-the two serve one frame. When a live slot's frame cannot be drawn, the read serves the card's
-frame `stale`.
-
-A read may name a frame instead (`named_frame`), and with it the card it was given the frame
-for, its component id and revision. It serves the slot's card on that frame when the slot's
-history has an entry of that card on it, the card is the one the read names, and the frame's
-retention remains valid. It does not add a history record. It states `current` while that
-entry is the slot's newest and `stale` once the slot has shown something since. A frame the
-slot's current card, its component id and revision, never recorded raises `FrameNotServed`, and
-so does a named card the slot does not contain, even when a replacement card was served on the
-same frame. A frame past the share route's retention raises `FrameExpired`, and a door that
-cannot read retention `RetentionUnavailable`.
-
-The rows are the card's data export (`dfo_data_tools.assembler.pipeline.export_component.export_component_data`,
-the one the components door's data route serves), on the served frame as a target when it is
-not the frame the card revision is stored on. `format=json` turns the unbundled Parquet export
-into a JSON document of rows, and `csv`, `xlsx` and `parquet` serve the export's bytes, as a
-bundle when asked. An `xlsx` refusal of a cell's characters is the request's, so it answers as
-it is, on no other frame. The card (`serve_slot_card`) is the components door's read
-of the card revision, drawn on the served frame (`dfo_data_tools.assembler.pipeline.render.render_component`) when it
-is not the frame the revision is stored on, with that frame's retention and the freshness
-beside it, and the frame it is drawn on as `frame`. A note draws no frame, so its card is its
-stored read, `current`, with `frame` null. A read of a slot the pass does not keep records the
-frame it served in `served_frame` with the card revision's recorded rendering.
-
-The history lists those records newest first, a page at a time, each with the retention of its
-frame counted from when DFO stored it (`dfo_apis.presentation.reads.retention.stated_retention`, read once per distinct
-frame of the document) and whether the frame is pinned or its retention deadline is in the future. A frame with no version record states no
-retention and is not fetchable. An entry for a slot a replace left empty has no card, frame,
-rendering or retention, and is not fetchable. A page identifies the next by an opaque cursor
-(`history_cursor`) over its last entry's `first_served_at` and id, the keyset the store reads by.
+A snapshot serves its recorded frame. A live slot the pass keeps serves its stored check, and no
+read asks for newer data. Any other live slot moves to none and serves its last frame `ended`. A
+slot's data and card reads choose the frame through `serve_on_slot_frame`, so they agree. A read
+naming a frame serves only a frame the slot's current card has recorded.
 """
 
 from __future__ import annotations
@@ -139,19 +99,14 @@ type SlotFormat = Literal["json", "csv", "xlsx", "parquet"]
 _JSON_MEDIA_TYPE = "application/json"
 
 HISTORY_PAGE_DEFAULT = 100
-"""The entries a history page holds when the request names no `limit`."""
-
 HISTORY_PAGE_MAX = 500
-"""The most entries a history page holds."""
-
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND = timedelta(microseconds=1)
 _MAX_ENTRY_ID = 2**63 - 1
 
 
 class ShareSlotEmpty(Exception):
-    """The share has no slot at this number, or the slot has no card, or an operator or owner
-    withdrew what it shows. Maps to 404 `not_found`."""
+    """Maps to 404 `not_found`."""
 
     def __init__(self, *, share_id: str, slot: int) -> None:
         self.share_id = share_id
@@ -160,10 +115,9 @@ class ShareSlotEmpty(Exception):
 
 
 class FrameNotServed(Exception):
-    """The slot's history has no entry of the card the slot has now, its component id and
-    revision, on the frame a read names, which includes a frame recorded for a card a replace
-    took out of the slot, or the read names a card the slot does not have now (`named_card`,
-    beside the slot's `card`). Maps to 404 `frame_not_served`."""
+    """Also raised when the read names a card the slot does not have now. Maps to 404
+    `frame_not_served`.
+    """
 
     def __init__(
         self,
@@ -193,11 +147,9 @@ class FrameNotServed(Exception):
 
 
 class FrameExpired(Exception):
-    """The slot served its card on the frame a read names, and that frame is past the share
-    route's retention: its version record is gone, it links no stored frame, or its
-    `held_until` has passed. A withdrawn frame is refused as `FrameUnavailable`. When only its
-    `held_until` has passed, a dataset file read can renew the frame's rows while their stored
-    bytes exist. Maps to 410 `frame_expired`."""
+    """A dataset file read can renew a frame past only its `held_until` while the bytes exist. Maps
+    to 410 `frame_expired`.
+    """
 
     def __init__(self, *, share_id: str, slot: int, frame: FrameRef, reason: str) -> None:
         self.share_id = share_id
@@ -211,8 +163,7 @@ class FrameExpired(Exception):
 
 
 class RetentionUnavailable(Exception):
-    """The door has no snapshot reader, so it cannot tell whether a frame a read names is still
-    retained. Maps to retryable 503 `service_unavailable`."""
+    """Maps to retryable 503 `service_unavailable`."""
 
     def __init__(self) -> None:
         super().__init__("this deployment cannot read frame retention; retry")
@@ -220,10 +171,9 @@ class RetentionUnavailable(Exception):
 
 @dataclass(frozen=True)
 class NamedFrame:
-    """A frame a read names that the slot served its card on (`named_frame`): the frame, its
-    freshness, `current` while it is the slot's newest entry, `ended` on a slot nothing updates,
-    with the time of its last check if that was on this frame, and `stale` once the slot has
-    shown something since, and its retention."""
+    """`current` while the slot's newest entry, `ended` on a slot nothing updates, `stale` once the
+    slot has shown something since.
+    """
 
     frame: FrameRef
     freshness: Freshness
@@ -233,10 +183,6 @@ class NamedFrame:
 
 @dataclass(frozen=True)
 class SlotData:
-    """One read of a slot: the body, its media type and file name (`None` for JSON), the frame
-    served (`None` for a note's card), its freshness, when a live slot's check ran (`None` for
-    a snapshot or a note)."""
-
     body: bytes
     media_type: str
     file_name: str | None
@@ -247,9 +193,6 @@ class SlotData:
 
 @dataclass(frozen=True)
 class SlotServed[T]:
-    """What `serve_on_slot_frame` drew, the frame it drew on, that frame's freshness, and when
-    a live slot's check ran (`None` for a snapshot)."""
-
     drawn: T
     frame: FrameRef
     freshness: Freshness
@@ -257,10 +200,8 @@ class SlotServed[T]:
 
 
 def slot_card(share: ShareRecord, slot: int) -> ShareCard:
-    """The card slot `slot` of `share` shows.
-
-    Raises:
-        ShareSlotEmpty: No such slot, or it has no card.
+    """Raises:
+    ShareSlotEmpty: No such slot, or it has no card.
     """
     if 1 <= slot <= len(share.slots):
         card = share.slots[slot - 1].card
@@ -270,11 +211,8 @@ def slot_card(share: ShareRecord, slot: int) -> ShareCard:
 
 
 def shown_card(share: ShareRecord, slot: int, *, deps: SharesDeps) -> ShareCard:
-    """The card a read of slot `slot` of `share` may show: `slot_card`, unless an operator or
-    owner withdrew the card or the slot (`hides_v1_drawing`).
-
-    Raises:
-        ShareSlotEmpty: No such slot, it has no card, or its card is withdrawn.
+    """Raises:
+    ShareSlotEmpty: No such slot, it has no card, or its card is withdrawn.
     """
     card = slot_card(share, slot)
     causes = deps.share_store.slot_withdrawals(share_id=share.id, slot=slot, card=card)
@@ -284,8 +222,7 @@ def shown_card(share: ShareRecord, slot: int, *, deps: SharesDeps) -> ShareCard:
 
 
 def withheld(frame: FrameRef | None, *, deps: SharesDeps) -> bool:
-    """Whether `frame` may not be shown (`deps.check_frame`), for a read that can serve another
-    frame in its place or refuse. `named_frame` checks a frame a read names."""
+    """For a read that can serve another frame or refuse."""
     try:
         if frame is not None:
             deps.check_frame(frame)
@@ -296,8 +233,9 @@ def withheld(frame: FrameRef | None, *, deps: SharesDeps) -> bool:
 
 @dataclass(frozen=True)
 class ShownRevision:
-    """The card revision `card` of a slot, for one request. The revision and the standing of the
-    frame it was written on are each read once, so a reply and its ETag agree on the title."""
+    """The revision and the written-on frame's standing are each read once, so a reply and its ETag
+    agree on the title.
+    """
 
     card: ShareCard
     deps: SharesDeps
@@ -312,8 +250,7 @@ class ShownRevision:
 
     @cached_property
     def _written_on(self) -> FrameRef | None:
-        """The frame the title was written on, which a snapshot made from a live share, or an
-        imported one, can show another in place of."""
+        """A snapshot from a live share, or an imported one, can show another frame."""
         body = cast("Mapping[str, str] | None", self.record.stored_intent.get("frame_ref"))
         return FrameRef(**body) if body is not None else None
 
@@ -322,14 +259,12 @@ class ShownRevision:
         return withheld(self._written_on, deps=self.deps)
 
     def untitled_on(self, frame: FrameRef | None) -> bool:
-        """Whether the card drawn on `frame` leaves out its stored title: the author wrote it on
-        another frame, which may no longer be shown, and it can state a figure of that frame."""
+        """A title written on another frame, which may be withdrawn, can state a figure of it."""
         return frame is not None and frame != self._written_on and self._source_withheld
 
 
 def serving_frame(*, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps) -> FrameRef:
-    """The frame slot `slot` serves now: a live slot's last check, else the
-    frame its revision records. `card.frame` must be set."""
+    """`card.frame` must be set."""
     assert card.frame is not None
     if share.mode == "live":
         check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
@@ -347,12 +282,8 @@ def serve_on_slot_frame[T](
     deps: SharesDeps,
     draw: Callable[[FrameRef], T],
 ) -> SlotServed[T]:
-    """Draw `card`, shown in slot `slot` of `share`, with `draw` on the frame the slot serves
-    now: a snapshot's recorded frame, or the frame of a live slot's check (`live_slot_check`).
-    When `draw` fails on a live slot's frame other than the card's, the slot serves the card's
-    frame `stale`. Records the frame served, unless the slot pass keeps the slot, whose history
-    the pass writes.
-    `card.frame` must be set and `record` must be the card revision.
+    """Draw `card` on the slot's current frame, falling back on a live slot to the card's frame
+    `stale`, and record the frame served unless the pass keeps the slot.
 
     Raises:
         Any refusal of `draw` on the card's frame.
@@ -381,19 +312,13 @@ def serve_on_slot_frame[T](
 def live_slot_check(
     *, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps
 ) -> SlotCheck:
-    """The check a read of a live slot serves. For a slot the slot pass keeps
-    (`share_holds.slot_pass_keeps`), its stored check, or `pending` on the card's frame with no
-    check time before one is stored. For any other, whose data nothing moves, `ended`: the frame
-    and time of its last check, or the card's frame. A check that knew of newer data (`stale` or
-    `pending`) gives no time. `stale` without a slot pass to ask.
-    `card.frame` must be set."""
+    """The check a live slot's read serves. A check that knew of newer data gives no time."""
     return _live_slot_check(share=share, slot=slot, card=card, deps=deps)[0]
 
 
 def _live_slot_check(
     *, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps
 ) -> tuple[SlotCheck, bool]:
-    """`live_slot_check`, and whether the slot pass keeps the slot."""
     assert card.frame is not None
     slots = deps.slot_pass
     kept = slots is not None and slot_pass_keeps(
@@ -422,8 +347,7 @@ def _serve_live[T](
     card: ShareCard,
     draw: Callable[[FrameRef], T],
 ) -> SlotServed[T]:
-    """Draw `card` on the frame of `check`, or on the card's frame when that fails: `stale`, or
-    `ended` with no time."""
+    """Falls back to the card's frame when drawing fails: `stale`, or `ended` with no time."""
     assert card.frame is not None
     try:
         return SlotServed(
@@ -464,21 +388,14 @@ def named_frame(
     named_card: tuple[str, int] | None = None,
     deps: SharesDeps,
 ) -> NamedFrame:
-    """The frame a read of slot `slot` of `share` names, where `card` is the card the slot shows
-    and `named_card`, when the read names one, the component id and revision it was given the
-    frame for. Returns it with its freshness from the slot's history and its retention, read
-    once.
+    """The named frame with its freshness and retention.
 
     Raises:
-        FrameNotServed: The slot's history has no entry of `card` on `frame`, which includes
-            every frame for a note's card, or `named_card` is not `card`.
-        FrameUnavailable: `frame` is withdrawn (`revoked`), or `deps.check_frame` refuses it for
-            another reason.
-        FrameExpired: `frame` is past the share route's retention: `frame_retention` does not find any servable
-            version or stored frame (`RetentionUnreadable`), or its `held_until` has passed.
-        RetentionUnavailable: The door has no snapshot reader, or the keyed v2 read after a v1
-            miss failed.
-        Any failure of the store or of the retention read, as its refusal.
+        FrameNotServed: The slot's history has no entry of `card` on `frame`, or `named_card` is
+            not `card`.
+        FrameUnavailable: `frame` is withdrawn or refused.
+        FrameExpired: `frame` is past retention.
+        RetentionUnavailable: Retention cannot be read.
     """
     if named_card is not None and named_card != (card.component_id, card.revision):
         raise FrameNotServed(
@@ -522,12 +439,7 @@ def named_frame(
 
 
 def _serve_on_named_frame[T](named: NamedFrame, *, draw: Callable[[FrameRef], T]) -> SlotServed[T]:
-    """Draw with `draw` on `named`'s frame, at its freshness. It runs no newer-data check and
-    records nothing.
-
-    Raises:
-        Any refusal of `draw` on the frame.
-    """
+    """Records nothing."""
     drawn = draw(named.frame)
     return SlotServed(
         drawn=drawn, frame=named.frame, freshness=named.freshness, checked_at=named.checked_at
@@ -545,15 +457,12 @@ def serve_slot(
     deps: SharesDeps,
     named: NamedFrame | None = None,
 ) -> SlotData:
-    """Serve slot `slot` of `share`, which shows `shown`, in `format`, as the export's bundle when `bundle` is set,
-    and record the frame served. `bundle` must be false for `json`. `linked` is whether the
-    bundle links the card's `/v2` address. With `named`, which
-    `named_frame` gave for the slot's card, serve the rows on its frame at its freshness and
-    record nothing.
+    """Serve the slot's rows in `format` and record the frame served, unless `named` is given.
+    `bundle` must be false for `json`.
 
     Raises:
-        ComponentHoldsNoData: The card is a note or does not show any data values.
-        Any refusal of the card's export on the frame it serves.
+        ComponentHoldsNoData: The card is a note or shows no data values.
+        Any refusal of the card's export.
     """
     assert not (bundle and format == "json")
     card, record = shown.card, shown.record
@@ -606,15 +515,11 @@ def serve_slot_card(
     deps: SharesDeps,
     named: NamedFrame | None = None,
 ) -> SlotData:
-    """Serve `shown`, the card slot `slot` of `share` shows, as a component read with the `frame` it is
-    drawn on and `freshness`, drawn on the frame the slot serves (`serve_on_slot_frame`), and
-    record the frame served. A note's card is its stored read, `current`, on no frame. With
-    `named`, which `named_frame` gave for the slot's card, draw the card on its frame at its
-    freshness with the retention it read, and record nothing.
+    """Serve the slot's card drawn on the frame the slot serves, or on `named`'s, recording nothing
+    then.
 
     Raises:
         FrameUnavailable: The frame it serves was taken down.
-        Any other refusal of drawing the card on the frame it serves.
     """
     card, record = shown.card, shown.record
 
@@ -669,13 +574,12 @@ def serve_slot_card(
 def _shown_retention(
     card: ShareCard, *, share: ShareRecord, slot: int, frame: FrameRef, deps: SharesDeps
 ) -> dict[str, object] | None:
-    """The retention the slot card states for `frame`, the frame it is drawn on. The card's
-    stored read loads no frame, so this read is what refuses the values of one taken down.
+    """The card's stored read loads no frame, so this read is what refuses taken down values.
 
     Raises:
         FrameUnavailable: `frame` was taken down (`revoked`).
-        RetentionUnavailable: The standing of `frame` cannot be read, and the card or its slot
-            was withdrawn for a takedown, which may have been of `frame`.
+        RetentionUnavailable: The standing cannot be read and the card or slot was withdrawn for a
+            takedown.
     """
     standing = frame_standing(frame, snapshot_reader=deps.snapshot_reader)
     if standing.taken_down is not None:
@@ -690,10 +594,7 @@ def _shown_retention(
 def _card_document(
     card: ShareCard, *, frame: FrameRef | None, shown: ShownRevision, deps: SharesDeps
 ) -> dict[str, object]:
-    """The components door's read of the card revision on `frame`: its stored read on the
-    frame it is stored on, or with none, else drawn on `frame`, with the title built from it
-    where the stored one is left out (`ShownRevision.untitled_on`). The caller adds the frame's
-    retention."""
+    """The caller adds the frame's retention."""
     record = shown.record
     if frame is None or record.stored_intent.get("frame_ref") == _frame_body(frame):
         document = dict(
@@ -721,9 +622,7 @@ def _card_document(
 
 
 def history_document(*, share_id: str, page: ServedPage, deps: SharesDeps) -> dict[str, object]:
-    """The history route's body: the entries of `page`, in the order given, each frame with its
-    retention, read once per distinct frame however many entries name it, and the cursor of the
-    next page (`None` on the last)."""
+    """Retention is read once per distinct frame."""
     now = deps.now()
     retentions: dict[FrameRef, dict[str, object] | None] = {}
     entries: list[dict[str, object]] = []
@@ -758,14 +657,13 @@ def history_document(*, share_id: str, page: ServedPage, deps: SharesDeps) -> di
 
 
 def history_cursor(position: ServedPosition) -> str:
-    """The opaque cursor a history page identifies its next page by: unpadded URL-safe base64 of
-    the last entry's `first_served_at`, in microseconds since the epoch, and its id."""
+    """Unpadded URL-safe base64 of the last entry's `first_served_at` in microseconds and its id."""
     micros = (position.first_served_at - _EPOCH) // _MICROSECOND
     return base64.urlsafe_b64encode(f"{micros}.{position.id}".encode()).decode().rstrip("=")
 
 
 def history_position(cursor: str) -> ServedPosition | None:
-    """The position `cursor` names, or `None` when `history_cursor` does not give any such cursor."""
+    """`None` for a cursor `history_cursor` would not give."""
     try:
         decoded = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
         micros, entry_id = (int(part) for part in decoded.decode("ascii").split("."))
@@ -796,8 +694,6 @@ def _export(
     linked: bool,
     deps: SharesDeps,
 ) -> ComponentExportFile:
-    """The card's export on `frame`, which is a target unless the card revision is stored on
-    it, bundled when `bundle` is set. JSON reads the unbundled Parquet export."""
     target = None if shown.record.stored_intent.get("frame_ref") == _frame_body(frame) else frame
     return export_component_data(
         component_id=card.component_id,
@@ -827,8 +723,7 @@ def _json_document(
     freshness: Freshness,
     parquet: bytes,
 ) -> bytes:
-    """The JSON body: the slot, its card and frame, the freshness, and the Parquet export's rows
-    as objects, a NaN as `null` and a date as ISO 8601 text."""
+    """A NaN is `null` and a date ISO 8601 text."""
     rows = pq.read_table(io.BytesIO(parquet)).to_pylist()
     document = {
         "share_id": share.id,

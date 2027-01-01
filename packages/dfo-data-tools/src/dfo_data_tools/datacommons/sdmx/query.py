@@ -9,30 +9,21 @@ import pydantic
 
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError, SdmxUnsupportedFilterError
 
-# The mixer returns 501 for these `/availability` range operators. Reject before HTTP.
+# The mixer returns 501 for these `/availability` range operators.
 _TIME_PERIOD_OPERATOR_PREFIXES = ("ge:", "le:", "gt:", "lt:", "ne:")
 
 
-# The proxy returns HTTP 414 above roughly 8 KiB. Sixty CRS statistical variables averaging
-# 126 characters fit at 7,980 query characters. 61 fail. The 7,800-byte budget
-# covers encoded query parameters only, below the measured 8,192-byte ceiling.
-# It excludes the endpoint path and host. Override with `url_budget_bytes`.
+# The proxy returns HTTP 414 above roughly 8 KiB. This covers query parameters alone.
 DEFAULT_URL_BUDGET_BYTES = 7_800
 
 
 DEFAULT_PLANNING_LANES = 1
-"""`plan_request_chunks`'s own default `lanes`: no target size beyond the
-URL byte budget (`ceil(n / 1)` never binds before `_pack_variable_chunks`
-does), for a caller issuing one combined request and letting the byte
-budget alone decide how many chunks that becomes."""
+"""No lane split: only the URL byte budget sets chunk sizes."""
 
 
 @pydantic.dataclasses.dataclass(frozen=True)
 class ContainedIn:
-    """Select `child_type` entities contained in `parent`.
-
-    Requests require both `<role>.containedInPlace+` and `<role>.typeOf`.
-    """
+    """`child_type` entities contained in `parent`."""
 
     parent: str
     child_type: str
@@ -40,19 +31,16 @@ class ContainedIn:
 
 @pydantic.dataclasses.dataclass(frozen=True)
 class Among:
-    """Select the entities in `members`, a declared population (`side`) bound in place of
-    names a caller gave, as an open DAC2a destination under a bilateral composite binds the
-    bilateral-side recipients.
+    """The entities in `members`, a population bound in place of names a caller gave.
 
-    Requests send `members` as the role's OR-list, as a list of dcids is sent. A reader of
-    rows reads `members`. A reader of the names a caller asked for reads the role as open."""
+    A reader of rows reads `members`; a reader of the names asked for reads the role as open.
+    """
 
     members: tuple[str, ...]
     side: str
 
 
 type EntityFilter = Sequence[str] | ContainedIn | Among
-"""A role's binding: an OR-list of dcids, a containment filter, or a population."""
 
 
 def plan_request_chunks(
@@ -64,12 +52,9 @@ def plan_request_chunks(
     url_budget_bytes: int = DEFAULT_URL_BUDGET_BYTES,
     lanes: int = DEFAULT_PLANNING_LANES,
 ) -> list[tuple[str, ...]]:
-    """Split variables in order into lane-sized groups, then pack by URL byte budget.
+    """Split variables into `lanes` groups, then pack each by URL byte budget.
 
-    Each group has `ceil(len(variables) / lanes)` entries before the encoded
-    query cost is applied. Fixed entity, facet, and time filters count towards
-    the URL budget. The client uses `lanes=1`. The coverage estimator passes
-    its dispatch lane count so both share the same request plan.
+    The coverage estimator must pass its dispatch lane count, to share the client's plan.
     """
     target = max(1, math.ceil(len(variables) / lanes))
     grouped: list[tuple[str, ...]] = [
@@ -100,11 +85,12 @@ def place_slices(
     time_period: Literal["LATEST"] | Sequence[str] | None = None,
     url_budget_bytes: int = DEFAULT_URL_BUDGET_BYTES,
 ) -> list[tuple[str, ...]]:
-    """Split `places` in order so a `/data` request naming one slice on `role`, the longest of
-    `variables`, `facet_ids` and `time_period` fits the URL budget. `data()` packs the
-    variables beside each slice, so a fetch over many places issues one or more requests per
-    slice. A list that fits returns as one slice. A place that cannot fit beside one variable
-    raises `SdmxQueryError`."""
+    """Split `places` so a `/data` request naming one slice and the longest variable fits the
+    budget.
+
+    Raises:
+        SdmxQueryError: a place cannot fit beside one variable.
+    """
     longest = max(variables, key=len)
     fixed_params = {"c[variableMeasured]": or_list("variableMeasured", [longest])}
     if facet_ids:
@@ -128,11 +114,10 @@ def pack_variable_chunks(
     query_len: Callable[[Sequence[str]], int],
     label: str = "variable",
 ) -> list[tuple[str, ...]]:
-    """Greedily pack items in input order against the encoded query budget.
+    """Greedily pack items in order against the encoded query budget.
 
-    Shared by `/data`, `/availability`, place, and facet-id planning. `label`
-    names the item in an oversized-item error. A single item over budget
-    raises `SdmxQueryError`. A list that fits returns as one chunk.
+    Raises:
+        SdmxQueryError: one item is over the budget.
     """
     chunks: list[tuple[str, ...]] = []
     current: list[str] = []
@@ -162,17 +147,7 @@ def plan_variable_chunks(
     time_period: Literal["LATEST"] | Sequence[str] | None,
     url_budget_bytes: int,
 ) -> list[tuple[str, ...]]:
-    """Pack variables by the actual encoded query-string byte cost, preserving input order.
-
-    The measured query includes entity, facet, and time filters. A list
-    that fits returns as one unchanged chunk. An individually oversized
-    variable raises `SdmxQueryError`. Empty inputs, duplicate variables,
-    and reserved filter characters also raise before HTTP.
-
-    Uses `plan_request_chunks` with `lanes=1`, so only the URL budget
-    controls chunk sizes. Callers that need lane-sized requests split
-    their variables before calling this function.
-    """
+    """Pack variables by encoded query-string cost, preserving order."""
     if not variables:
         raise SdmxQueryError("data() requires at least one variable")
     # Check before chunking, which would split a bare string character by character.
@@ -199,13 +174,7 @@ def plan_availability_chunks(
     time_period: str | Sequence[str] | None,
     url_budget_bytes: int,
 ) -> list[tuple[str, ...]]:
-    """Pack `/availability` variables against the encoded URL budget.
-
-    Uses the shared packing algorithm with availability filters and time
-    parameters. Empty `filters` are allowed. `availability()` validates
-    variables and rejects `variableMeasured` as a filter key first.
-    Oversized variables and duplicates raise `SdmxQueryError` before HTTP.
-    """
+    """Pack `/availability` variables against the URL budget."""
     # Check before packing, which would split a bare string character by character.
     _reject_bare_string(variables, label="variables")
     _reject_duplicate_variables(variables)
@@ -250,11 +219,7 @@ def or_list(label: str, values: Sequence[str]) -> str:
 
 
 def time_period_param(time_period: Literal["LATEST"] | Sequence[str]) -> str:
-    """Render `LATEST` or a period OR-list as `c[TIME_PERIOD]`.
-
-    Raises `SdmxQueryError` for other bare strings, empty lists, `LATEST`
-    inside a list, or values containing reserved `+` or `,` characters.
-    """
+    """Render `LATEST` or a period OR-list as `c[TIME_PERIOD]`."""
     if isinstance(time_period, str):
         if time_period != "LATEST":
             raise SdmxQueryError(
@@ -276,12 +241,7 @@ def time_period_param(time_period: Literal["LATEST"] | Sequence[str]) -> str:
 
 
 def availability_time_period_param(time_period: str | Sequence[str]) -> str:
-    """Render exact periods as `c[TIME_PERIOD]`. Sequences become deduplicated OR-lists.
-
-    Raises `SdmxUnsupportedFilterError` for `LATEST`, range operators, empty
-    sequences, or blank values. Raises `SdmxQueryError` for bytes or reserved
-    `+` and `,` characters.
-    """
+    """Render exact periods as `c[TIME_PERIOD]`, deduplicated."""
     if isinstance(time_period, str):
         _check_availability_time_period_value(time_period)
         return time_period
@@ -304,13 +264,6 @@ def availability_time_period_param(time_period: str | Sequence[str]) -> str:
 
 
 def _check_availability_time_period_value(value: str) -> None:
-    """Validate one `/availability` period before HTTP.
-
-    `LATEST` gets `SdmxUnsupportedFilterError` (mixer status 400). `ge:`,
-    `le:`, `gt:`, `lt:`, and `ne:` prefixes get the same error (status 501).
-    Empty or whitespace-only values also raise it. Reserved `+` or `,`
-    raises `SdmxQueryError`.
-    """
     if not value.strip():
         raise SdmxUnsupportedFilterError(
             f"SDMX availability time_period value {value!r} must not be "
@@ -339,11 +292,7 @@ def _check_availability_time_period_value(value: str) -> None:
 
 
 def _reject_bare_string(values: object, *, label: str) -> None:
-    """Reject bare strings and bytes where callers must pass a sequence of strings.
-
-    A string satisfies `Sequence[str]` but iterates character by character,
-    which would corrupt the comma-joined query value.
-    """
+    """A string satisfies `Sequence[str]` but would be joined character by character."""
     if isinstance(values, (str, bytes)):
         raise SdmxQueryError(
             f"{label!r} got a bare string/bytes ({values!r}); "
@@ -352,12 +301,7 @@ def _reject_bare_string(values: object, *, label: str) -> None:
 
 
 def _reject_duplicate_variables(variables: Sequence[str]) -> None:
-    """Reject repeated variables before HTTP.
-
-    Duplicates within a chunk collapse in the mixer. Duplicates split across
-    chunks fetch and merge the same rows twice. Raises `SdmxQueryError` with
-    the variable and repeat count.
-    """
+    """The mixer collapses duplicates within a chunk, but across chunks the rows are fetched twice."""
     seen: set[str] = set()
     for variable in variables:
         if variable in seen:

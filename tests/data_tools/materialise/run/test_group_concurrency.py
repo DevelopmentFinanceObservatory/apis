@@ -1,5 +1,3 @@
-"""Group fetch concurrency, error ordering, and serial dispatch at concurrency 1."""
-
 from __future__ import annotations
 
 import gc
@@ -46,7 +44,6 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 
 
 def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:
-    """Build coverage for each StatVar/facet/entity triple with bound facet metadata."""
     bare_stat_vars = {bare for bare, _, _ in entries}
     role_names = {bare: RoleNames(donor="donor", recipient="recipient") for bare in bare_stat_vars}
     facet_ids = {facet_id for _, facet_id, _ in entries}
@@ -59,19 +56,11 @@ def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:
 
 
 def _is_data_fetch(request: httpx.Request) -> bool:
-    """Data fetches carry `c[facetId]`. Role-bearing probes use coverage."""
     return "c[facetId]" in request.url.params
 
 
-# ---------------------------------------------------------------------------
-# Barrier proof: members fetch concurrently
-# ---------------------------------------------------------------------------
-
-
 def test_member_concurrency_dispatches_every_group_member_at_once_barrier_proof():
-    """All three fetches must reach the barrier within 5 seconds.
-    Serial dispatch raises `BrokenBarrierError`.
-    """
+    """Serial dispatch would raise `BrokenBarrierError`."""
     entities = ("country/MEMBER_A", "country/MEMBER_B", "country/MEMBER_C")
     members = (
         (BARE_A, STAT_VAR_A, entities[0]),
@@ -132,17 +121,8 @@ def test_member_concurrency_dispatches_every_group_member_at_once_barrier_proof(
     )
 
 
-# ---------------------------------------------------------------------------
-# Dcid-order-vs-completion-order exception precedence
-# ---------------------------------------------------------------------------
-
-
 def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibling():
-    """Both fetches raise `SdmxResponseError` because each response omits a
-    declared role. An event makes B finish first. `_generate_group` reports
-    A's error because it drains futures in dcid order. Both requests complete
-    before the error surfaces.
-    """
+    """B finishes first, yet A's error is reported because futures are drained in dcid order."""
     b_answered = threading.Event()
     transport_requests: list[httpx.Request] = []
     bodies = {
@@ -217,22 +197,10 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
         for r in transport_requests
         if _is_data_fetch(r)
     ]
-    # Both members' own fetches were issued: B's despite losing the race to
-    # surface its own error, A's despite blocking on B first. The pool
-    # shutdown let both complete.
     assert sorted(fetch_requests_by_member) == [BARE_A, BARE_B]
 
 
-# ---------------------------------------------------------------------------
-# member_concurrency=1 reproduces the old serial loop exactly
-# ---------------------------------------------------------------------------
-
-
 def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
-    """With concurrency 1, member A's ceiling error surfaces before member
-    B's separate chunk is submitted. Coverage supplies candidates, so only
-    A's aborted fetch reaches the transport.
-    """
     ceiling = 5
     n_rows = 20
     body_a = CSV_HEADER + "".join(
@@ -301,21 +269,11 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
         for r in transport_requests
         if _is_data_fetch(r)
     ]
-    # Member B's own fetch is skipped entirely under member_concurrency=1:
-    # only A's aborted fetch reaches the transport.
     assert fetch_requests_by_member == [BARE_A]
 
 
-# ---------------------------------------------------------------------------
-# A slow chunk holds one worker and the rest of the pool keeps fetching
-# ---------------------------------------------------------------------------
-
-
 def test_a_slow_chunk_leaves_every_other_worker_fetching_and_the_rows_in_dcid_order():
-    """Six members land in six chunks on four workers. Each fast fetch answers only once the
-    pool is full, or holds every chunk not yet answered, and the first chunk answers only once
-    the other five have. That can happen only if chunks five and six are submitted while the
-    first is still pending. The frame matches a serial read's, row for row."""
+    """Passes only if chunks five and six are submitted while the first is still pending."""
     members = [(f"Stat_{letter}", f"country/{letter}") for letter in "ABCDEF"]
     slow_bare = members[0][0]
     workers = 4
@@ -399,17 +357,10 @@ def test_a_slow_chunk_leaves_every_other_worker_fetching_and_the_rows_in_dcid_or
     assert pooled.content_version == serial.content_version
 
 
-# ---------------------------------------------------------------------------
-# A stalled head chunk bounds how far dispatch runs ahead of it
-# ---------------------------------------------------------------------------
-
-
 def test_a_stalled_first_chunk_lets_dispatch_run_at_most_the_look_ahead():
-    """Twelve members land in twelve chunks on two workers. The first chunk stalls until the
-    others stop arriving: three answered, then 0.2 s with no fourth. Only chunks within
-    `DISPATCH_LOOK_AHEAD_POOLS * member_concurrency` of the first one are sent while it is
-    pending, so the
-    completed chunks waiting on it stay bounded. The frame matches a serial read's."""
+    """Only chunks within `DISPATCH_LOOK_AHEAD_POOLS * member_concurrency` of a stalled head are
+    sent, which bounds the completed chunks waiting on it.
+    """
     members = [(f"Stat_{index:02d}", f"country/M{index:02d}") for index in range(12)]
     slow_bare = members[0][0]
     workers = 2
@@ -482,19 +433,10 @@ def test_a_stalled_first_chunk_lets_dispatch_run_at_most_the_look_ahead():
     assert pooled.content_version == serial.content_version
 
 
-# ---------------------------------------------------------------------------
-# `stream_rows` learns of finished fetches without waiting for the head
-# ---------------------------------------------------------------------------
-
-
 class _StagedChunks:
-    """Holds chosen chunks of a group read, fails some of them, and logs what `stream_rows`
-    submits and blocks on, so a test can time a chunk's end against the loop's own steps.
-
-    Chunk `n` is the group's `n`th member, which sits alone in its chunk. A held chunk waits
-    for `release`, and a failing chunk raises once released. `on_submit[n]` runs on the calling
-    thread right after chunk `n` is submitted. `on_collected[n]` runs right after a `wait`
-    returns chunk `n`'s future. Each hook fires once."""
+    """Chunk `n` is the group's `n`th member, alone in its chunk. Held chunks wait for `release`,
+    and the hooks fire once on the calling thread.
+    """
 
     def __init__(
         self,
@@ -547,7 +489,6 @@ class _StagedChunks:
             self._gates[chunk].set()
 
     def finish(self, *chunks: int) -> None:
-        """Releases the chunks and returns once each one's future is done."""
         self.release(*chunks)
         _done, not_done = futures_wait([self._futures[chunk] for chunk in chunks], timeout=5.0)
         assert not not_done, "a released chunk never finished"
@@ -560,7 +501,6 @@ class _StagedChunks:
 
 
 def _read_group_of(count: int, *, workers: int):
-    """Reads `count` single-member chunks through `materialise_group` on `workers` workers."""
     members = [(f"Stat_{index:02d}", f"country/M{index:02d}") for index in range(count)]
     bodies = {
         bare: CSV_HEADER
@@ -603,10 +543,9 @@ def _read_group_of(count: int, *, workers: int):
 
 
 def test_no_chunk_is_submitted_after_a_failure_that_ended_while_the_head_was_ready(monkeypatch):
-    """Two workers, chunk 0 slow, chunk 2 failing. Chunk 2 fails right after chunk 0 is
-    collected, while chunk 0 is the head and chunk 1 is already waiting in `ready`. The loop
-    submits again before its next blocking wait, and the failure is still in `in_flight`
-    uncollected, so it must be seen first: nothing past chunk 2 is submitted."""
+    """Chunk 2 fails while chunk 0 is the head and chunk 1 waits in `ready`: the loop must see the
+    uncollected failure before submitting anything further.
+    """
     staged = _StagedChunks(monkeypatch, held={0, 2}, failing={2})
     staged.on_submit[2] = lambda: staged.release(0)
     staged.on_collected[0] = lambda: staged.finish(2)
@@ -621,8 +560,6 @@ def test_no_chunk_is_submitted_after_a_failure_that_ended_while_the_head_was_rea
 
 @pytest.mark.parametrize("failing", [0, 1])
 def test_a_failed_group_frees_its_landed_rows_without_a_garbage_collection(monkeypatch, failing):
-    """One of two chunks lands its rows, then the other fails. Chunk 1 is the last submitted,
-    and either is the last collected."""
     landed = threading.Event()
     tables: list[weakref.ref[pa.Table]] = []
     real_generate = GroupRowStreamer._generate_one_chunk
@@ -651,9 +588,6 @@ def test_a_failed_group_frees_its_landed_rows_without_a_garbage_collection(monke
 
 
 def test_finished_fetches_free_their_workers_before_the_next_chunks_are_submitted(monkeypatch):
-    """Three workers, chunks 2 and 3 held until chunk 0 is collected, then both finish.
-    With the head ready, the loop refills before blocking: chunks 4 and 5 go out back to back
-    with no wait between them, and no blocking wait collected chunks 2 and 3."""
     staged = _StagedChunks(monkeypatch, held={0, 2, 3})
     staged.on_submit[3] = lambda: staged.release(0)
     staged.on_collected[0] = lambda: staged.finish(2, 3)

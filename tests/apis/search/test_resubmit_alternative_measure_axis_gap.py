@@ -1,11 +1,8 @@
-"""A resubmit of an identity that binds measure axes serves the family a Datasets mint of it
-serves (`dfo_data_tools.indexes.code_index.views.members.index_family`): members asserting a slot the identity omits stay
-out, and a measure axis bound to a set
-serves every value of the set.
+"""A resubmit of an identity that binds measure axes serves the family a Datasets mint of it serves
+(`views.members.index_family`).
 
-The fixture index holds Net rows under CRSPurposeCode700 that carry crsCooperationModality,
-a slot the Net alternative's identity omits, so the Net partition leaves them out. The second Net test
-adds the modality to one more member, so the sibling's own resolution still round-trips.
+The fixture index holds Net rows under CRSPurposeCode700 with `crsCooperationModality`, a slot the
+Net alternative's identity omits.
 """
 
 from __future__ import annotations
@@ -70,7 +67,6 @@ _PURPOSE_PROP = "crsPurpose"
 _PURPOSE = "CRSPurposeCode700"
 _MODALITY_PROP = "crsCooperationModality"
 _MODALITY_VALUE = "CRSCooperationModalityA02"
-# The elected identity omits the fixture's modality axis.
 _ROUTING_PROPS = ("crsTypeOfFinance", "crsTypeOfFlow")
 
 
@@ -110,8 +106,6 @@ def _elected_identity():
 
 
 def _real_election():
-    """Elects the real Gross/Disbursement partition and its two siblings, read with the
-    elected identity's query."""
     axes = get_measure_index().axes
     shape = ShapeDraft(
         shape_id="",
@@ -148,7 +142,6 @@ def _net_alternative(alternatives):
 
 
 def _multi_sibling_sdmx(sibling_svs) -> FakeSdmxClient:
-    """Gives every sibling member an observation so it remains in the served set."""
     observations = {
         sv: {
             ((ROLE_RECIPIENT, KEN),): [
@@ -168,7 +161,6 @@ def _multi_sibling_sdmx(sibling_svs) -> FakeSdmxClient:
 
 
 def _coverage_for_svs(monkeypatch, svs):
-    """Adds a recipient=Kenya row for each member; the donor remains unbound."""
     svs = list(svs)
     rows = [(sv, "f1", "country/USA", KEN, [2020]) for sv in svs]
     index = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(svs, ROLE_NAMES))
@@ -176,7 +168,6 @@ def _coverage_for_svs(monkeypatch, svs):
 
 
 def _augmented_index(target_dcid: str) -> CodeIndex:
-    """Adds the missing modality declaration to one row in a copy of the index."""
     real_index = get_index()
     statvars = tuple(
         dataclasses.replace(
@@ -197,15 +188,12 @@ def _augmented_index(target_dcid: str) -> CodeIndex:
 
 
 def _family_members(identity) -> frozenset[str]:
-    """The members a Datasets mint of `identity` reads: its index family's rows."""
     family = index_family(get_index(), identity_query(identity))
     assert family is not None
     return frozenset(row.dcid for row in family.rows)
 
 
 def resubmit_over_rows(monkeypatch, identity, rows):
-    """Resubmit `identity` with no seed over a graph, observations and coverage holding every
-    row of `rows`, so only the member election decides which of them the answer serves."""
     nodes = {KEN: {"label": "Kenya", "type": "Country"}}
     for row in rows:
         nodes[row.dcid] = {
@@ -228,7 +216,6 @@ def resubmit_over_rows(monkeypatch, identity, rows):
 
 
 def _rows_holding(**values: str) -> list:
-    """The fixture index's rows asserting every value in `values`."""
     return [
         row
         for row in get_index().statvars
@@ -237,7 +224,6 @@ def _rows_holding(**values: str) -> list:
 
 
 def _net_alternative_identity():
-    """The elected partition's Net sibling, and the identity of the alternative it mints."""
     election = _real_election()
     _, elected_identity = _elected_identity()
     alternatives, _ = _measure_alternatives(elected_identity, election.elected, election.siblings)
@@ -247,8 +233,6 @@ def _net_alternative_identity():
 
 
 def _net_rows_of_the_purpose() -> list:
-    """Every Net disbursement row of the nominal flow five-tuple under the purpose, those
-    asserting crsCooperationModality included."""
     purposes = set(get_index().descendants(_PURPOSE))
     return [
         row
@@ -261,9 +245,9 @@ def _net_rows_of_the_purpose() -> list:
 
 
 def five_slot_crs_resubmit():
-    """Sixteen CRS rows share the identity's five bound values. Fifteen also assert
-    crsCooperationModality, which the identity omits, so its family is the one row
-    asserting no other slot."""
+    """Sixteen CRS rows share the identity's five bound values; fifteen also assert
+    `crsCooperationModality`, which it omits.
+    """
     bound = {
         "crsPurpose": "CRSPurposeCode99810",
         "crsTypeOfFinance": "CRSTypeOfFinance110",
@@ -287,8 +271,6 @@ def five_slot_crs_resubmit():
 
 
 def measure_axis_set_resubmit():
-    """nettingBasis bound to {Gross, Net}: the family holds a member of each value, beside
-    rows asserting slots the identity omits."""
     _, identity = make_base(
         _NOMINAL_FLOW_SHAPE,
         [
@@ -308,9 +290,6 @@ def measure_axis_set_resubmit():
 
 
 def test_the_net_sibling_partition_is_the_family_of_the_identity_it_mints():
-    """A sibling partition holds the rows its minted identity's family holds: the Net
-    alternative's identity omits crsCooperationModality, so the rows asserting it stay out
-    of the partition."""
     net_partition, net_alt = _net_alternative_identity()
 
     family = _family_members(net_alt.definition.identity)
@@ -320,9 +299,6 @@ def test_the_net_sibling_partition_is_the_family_of_the_identity_it_mints():
 
 
 def test_no_seed_resubmit_of_the_net_alternative_serves_its_identitys_family(monkeypatch):
-    """Rows asserting crsCooperationModality, which the Net alternative's identity omits,
-    hold the alternative's values; the resubmit serves the identity's family, without
-    them."""
     _, net_alt = _net_alternative_identity()
     identity = net_alt.definition.identity
     rows = _net_rows_of_the_purpose()
@@ -339,9 +315,6 @@ def test_no_seed_resubmit_of_the_net_alternative_serves_its_identitys_family(mon
 def test_resubmit_of_a_five_slot_crs_identity_serves_the_member_asserting_no_other_slot(
     monkeypatch,
 ):
-    """Sixteen rows share the identity's five bound values and fifteen of them also assert
-    crsCooperationModality, a slot the identity omits; the answer serves the one row the
-    mint serves."""
     identity, rows = five_slot_crs_resubmit()
     family = _family_members(identity)
     assert (len(rows), len(family)) == (16, 1)  # fixture guard
@@ -354,9 +327,6 @@ def test_resubmit_of_a_five_slot_crs_identity_serves_the_member_asserting_no_oth
 
 
 def test_resubmit_with_an_unbound_measure_axis_elects_a_value_its_family_holds(monkeypatch):
-    """Under these four values only rows asserting crsCooperationModality, a slot the
-    identity omits, hold Gross; the rows the identity's family can hold are Net. The
-    election forces Net, and the answer serves the family's one member."""
     bound = {
         "crsPurpose": "CRSPurposeCode99810",
         "crsTypeOfFinance": "CRSTypeOfFinance422",
@@ -405,8 +375,6 @@ def test_resubmit_with_an_unbound_measure_axis_elects_a_value_its_family_holds(m
 
 
 def test_resubmit_of_a_measure_axis_set_binding_serves_every_value_of_the_set(monkeypatch):
-    """An identity binding nettingBasis to {Gross, Net} serves a member of each value, as
-    the mint does, where one measure partition holds only one."""
     identity, rows = measure_axis_set_resubmit()
     family = _family_members(identity)
     assert len(family) == 2  # fixture guard: one Gross and one Net member
@@ -421,15 +389,8 @@ def test_resubmit_of_a_measure_axis_set_binding_serves_every_value_of_the_set(mo
 def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     monkeypatch,
 ):
-    """Posting the Net alternative's `definition` alone, with no seed,
-    resolves definite even though its own real members declare
-    crsCooperationModality, an axis the minted sibling identity never names
-    at all: `mint_sibling_identity` pads no member-only axis onto a
-    sibling's slot set, and a resubmit's own declared slot keys are the
-    posted identity's own (region.definition_phases's _phase_build_shape),
-    not the union of what its resolved members happen to assert. The
-    resolved spec re-mints the identical spec_id. This sibling round-trips
-    through its own posted definition unchanged.
+    """The resolved spec re-mints the identical spec_id: `mint_sibling_identity` pads no member-only
+    axis onto a sibling's slot set.
     """
     election = _real_election()
     net_partition = _net_partition(election)
@@ -445,16 +406,11 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     assert alternatives is not None
     net_alt = _net_alternative(alternatives)
 
-    # No slot for crsCooperationModality at all (neither bound nor an
-    # unbound placeholder), even though the fixture index (patched above)
-    # declares it for one of this partition's own real members.
     assert all(slot.property != _MODALITY_PROP for slot in net_alt.definition.identity.slots)
 
     by_dcid = {row.dcid: row for row in get_index().statvars}
     member_rows = [by_dcid[dcid] for dcid in net_partition.members]
-    # Augment the same one real member with the crsCooperationModality arc
-    # the fixture-index patch above declared, so the posted graph and the
-    # minted identity agree on which member carries it.
+    # So that the posted graph and the minted identity agree on which member carries the modality.
     augmented = [
         dataclasses.replace(
             row,

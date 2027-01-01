@@ -1,5 +1,3 @@
-"""The bank passes recognised batch refusals through to Graph."""
-
 import json
 from unittest.mock import patch
 

@@ -1,5 +1,3 @@
-"""Tests recovery when batch forward reads omit filter-covered properties."""
-
 from __future__ import annotations
 
 import pytest
@@ -68,7 +66,6 @@ def _reader(**kwargs) -> FlakyMemberArcReader:
     ],
 )
 def test_no_drop_or_filter_covered_drop_reconciles_members(reader_kwargs, expected_read_count: int):
-    """Re-verification preserves membership after a recoverable batch drop."""
     reader = _reader(**reader_kwargs)
 
     group = enumerate_members(five_tuple=_FIVE_TUPLE, slots={"gender": _UNBOUND}, graph=reader)
@@ -79,7 +76,6 @@ def test_no_drop_or_filter_covered_drop_reconciles_members(reader_kwargs, expect
 
 
 def test_recoverable_drop_recovers_the_member_a_value_bound_slot_selects():
-    """Recover the Male member when its batch response drops `statType`."""
     reader = _reader(drop_first_batch={"LifeExpectancy_Person_Male": "statType"})
 
     group = enumerate_members(
@@ -112,7 +108,6 @@ def test_recoverable_drop_recovers_the_member_a_value_bound_slot_selects():
     ],
 )
 def test_filter_covered_batch_degradation_is_reconciled(slots, degradations, expected_stat_vars):
-    """Reprobing restores a needed member after a property or whole-map batch drop."""
     reference = enumerate_members(five_tuple=_FIVE_TUPLE, slots=slots, graph=_reader())
     assert [member.stat_var for member in reference.members] == expected_stat_vars
 
@@ -128,10 +123,7 @@ def test_filter_covered_batch_degradation_is_reconciled(slots, degradations, exp
 
 
 def test_recoverable_drop_on_the_pushed_slot_filter_itself_is_reconciled():
-    """A value-bound gender filter is pushed server-side, so a dropped property must be restored.
-
-    Two Male candidates keep the request multi-dcid, triggering the fake's degradation.
-    """
+    """Two Male candidates keep the request multi-dcid, which triggers the fake's degradation."""
     arcs = {
         "LifeExpectancy_Person_Male": _ARCS["LifeExpectancy_Person_Male"],
         "LifeExpectancy_Person_Male_Other": _ARCS["LifeExpectancy_Person_Male"],
@@ -152,7 +144,6 @@ def test_recoverable_drop_on_the_pushed_slot_filter_itself_is_reconciled():
 
 
 def test_candidate_still_contradicting_the_filter_after_reprobe_is_excluded_and_reported():
-    """Contradictory reverse and forward reads exclude and report the candidate."""
     reader = _reader(drop_always={"LifeExpectancy_Person_Male": "statType"})
 
     group = enumerate_members(
@@ -164,10 +155,6 @@ def test_candidate_still_contradicting_the_filter_after_reprobe_is_excluded_and_
 
 
 def test_candidate_with_an_entirely_empty_forward_read_is_reprobed_and_recovered():
-    """The reverse query finds the member, but its batch forward read is empty.
-
-    A batched re-probe restores the no-drop member set.
-    """
     reader = _reader(empty_first_batch=["LifeExpectancy_Person_Male"])
 
     group = enumerate_members(five_tuple=_FIVE_TUPLE, slots={"gender": _UNBOUND}, graph=reader)
@@ -177,7 +164,6 @@ def test_candidate_with_an_entirely_empty_forward_read_is_reprobed_and_recovered
 
 
 def test_candidate_still_empty_after_reprobe_is_excluded_and_reported():
-    """An empty forward read after reprobe excludes and reports the candidate."""
     reader = _reader(empty_always=["LifeExpectancy_Person_Male"])
 
     group = enumerate_members(
@@ -189,12 +175,7 @@ def test_candidate_still_empty_after_reprobe_is_excluded_and_reported():
 
 
 def test_reprobe_budget_is_respected():
-    """The re-probe budget reprobes the first `REPROBE_BUDGET` candidates in dcid order.
-
-    The remaining 8 are excluded and reported without a re-probe, resting on their batch
-    reads, so a later walk can settle them. Each candidate binds its own `bucket`, so the
-    group has no root and no root-twin read.
-    """
+    """Each candidate binds a distinct `bucket`, so the group has no root and no root-twin read."""
     arcs = {
         f"Count_Person_Bucket{i:03d}": {
             "typeOf": ("StatisticalVariable",),
@@ -224,6 +205,5 @@ def test_reprobe_budget_is_respected():
     )
     assert group.undismissed_candidates == group.inconsistent_candidates
     assert group.undismissed_rereadable
-    # Calls are the initial batch, the re-probe, and the winners' verification. The
-    # incomparable members have no subset relation or single-dcid fallback.
+    # The initial batch, the re-probe and the winners' verification.
     assert reader.calls["node_arcs_many"] == 3

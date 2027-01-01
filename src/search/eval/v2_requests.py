@@ -9,14 +9,10 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import BaseIdentity
 
 _ENTRY_MEMBERS = frozenset({"entry_kind", "variable_text", "identity"})
-"""The members of a case's entry that state its definition alone. A request setting any other
-member asks a change of it."""
+"""An entry setting any other member asks for a change of the definition."""
 
 
 def described_identity(request: Mapping[str, Any]) -> BaseIdentity | None:
-    """The identity of the dataset a dataset_resubmit case's `request` states
-    (`runner.build_request`), else `None`: one identity entry with no member set besides its
-    identity and text."""
     from pydantic import TypeAdapter
 
     from dfo_apis.search.models.terms.identity import WireIdentity
@@ -34,9 +30,7 @@ def described_identity(request: Mapping[str, Any]) -> BaseIdentity | None:
 
 
 def unchanged_base(request: Mapping[str, Any]) -> str | None:
-    """The id of the dataset `request` states as stored (`described_identity`), else `None`:
-    route 4 describes that definition for a `base` body. Any other dataset_resubmit request is
-    a change, which route 5 answers."""
+    """None for a change, which route 5 answers."""
     from dfo_apis.search.models.spec.spec_id import identity_spec_id
 
     identity = described_identity(request)
@@ -44,11 +38,8 @@ def unchanged_base(request: Mapping[str, Any]) -> str | None:
 
 
 def route_4_body(request: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The route 4 body that asks what a case's `request` asks: `{"base"}` for a dataset
-    it states as stored (`unchanged_base`), `None` for a change of one, else the body that states the request (`request_map.ask_body`, with `route` and `skip_cache`).
-
-    Raises:
-        NotAskable: no route 4 body states the request.
+    """Raises:
+    NotAskable: no route 4 body states the request.
     """
     from dfo_apis.search.models.request import RawTextInput, ResolveRequest
     from dfo_apis.v2.answer.request_map import ask_body

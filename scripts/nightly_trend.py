@@ -55,8 +55,7 @@ class History(BaseModel):
             self.digest = manifest.dataset_digest
             self.schedule = schedule
             self.runs.clear()
-        # The answer verdict already omits only the checks marked as known
-        # failures. A different failure on the same case still counts.
+        # The verdict omits only checks marked as known failures.
         scores = {
             result.case_id: trial_outcome(result=result, headline_check=ANSWER)
             for result in run.results
@@ -77,14 +76,12 @@ def percent(rate: Fraction | None) -> str:
 
 
 def run_paths(paths: Iterable[Path], *, schedule: str) -> list[Path]:
-    """The nightly runs a trend over ``schedule`` reads, in ``paths``'s order: a tier's own
-    runs when ``schedule`` names a tier, else every nightly run."""
+    """A tier's runs when `schedule` names one, else every nightly run."""
     prefix = f"nightly-{schedule}-" if schedule in get_args(Tier.__value__) else "nightly-"
     return [path for path in paths if path.name.startswith(prefix)]
 
 
 def known_failures(run: Run) -> str:
-    """Count failed checks marked known in the corpus that produced this run."""
     files = load_case_files()
     tier: Tier = CORE_TIER if run.manifest.environment.get("tier") == CORE_TIER else FULL_TIER
     dataset = corpus_dataset(cases_in_tier(files, tier), implemented_checks=CHECK_NAMES)
@@ -106,7 +103,6 @@ def known_failures(run: Run) -> str:
 
 
 def report(history: History) -> tuple[str, bool]:
-    """Compare today to the prior 14 nights. Show case rates through today."""
     runs = list(history.runs.values())
     today = runs[-1]
     rate = pass_rate(list(today.values()))
@@ -176,7 +172,7 @@ def main() -> None:
         if history.digest != latest.manifest.dataset_digest:
             degradation.clear()
         history.append(latest, schedule=args.schedule)
-        # Older private records have no response tags. Never count them as healthy.
+        # Older records have no response tags, which must not count as healthy.
         tags = [tag for result in latest.results for tag in result.tags if tag in ModalAnswer]
         if len(tags) == len(latest.results):
             degradation.append(f"- `{latest.manifest.run_id}` {degradation_summary(tags)}")

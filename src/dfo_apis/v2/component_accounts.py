@@ -31,7 +31,7 @@ DELETE_ACCOUNT = "/internal/components/delete-account"
 KEY_USAGE = "/internal/accounts/key-usage"
 RESET_KEY_USAGE = "/internal/accounts/reset-key-usage"
 KEYS_MAX = 500
-"""The keys one usage request names, as many as the website lists on a page."""
+"""As many keys as the website lists on a page."""
 
 
 class _Counted(BaseModel):
@@ -52,8 +52,6 @@ def account_router(
     datasets: Callable[[], DatasetsRuntime],
     principals: Callable[[], Principals],
 ) -> APIRouter:
-    """The website's account operations: delete an account, move a guest and count key use. They
-    admit a principal of `principals` with the `component_accounts` grant."""
     router = APIRouter(
         route_class=first_party_route_class(principals, grant=Grant.component_accounts)
     )

@@ -1,5 +1,3 @@
-"""Score native answer disposition without assuming the retired Search wire."""
-
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -578,7 +576,7 @@ def test_native_growth_offer_requires_a_multi_year_definition():
 def test_native_parsed_entry_needs_evidence_that_parser_was_not_called():
     case = make_case({"definite": {}}, door="parsed")
     response = {"status": "definite", "parts": [{"status": "definite"}]}
-    # No observer, as against a deployed app: the run cannot ask the question.
+    # A deployed app has no observer, so the run cannot ask.
     assert CHECKS["entry_path"](case, response, context()).verdict == Verdict.NA
     observed = replace(context(), parser_observer="http://127.0.0.1:1")
     assert CHECKS["entry_path"](case, response, observed).verdict == Verdict.UNVERIFIABLE
@@ -1217,7 +1215,6 @@ _FLOW = "FinancialFlow|{}|measuredValue|Nominal|"
 
 
 def _stored(measure, provenance, slots):
-    """The public definition the registry stores for `slots` of a financial flow."""
     document = {
         "identity_version": 2,
         "family": f"{provenance}@{_FLOW.format(measure)}",

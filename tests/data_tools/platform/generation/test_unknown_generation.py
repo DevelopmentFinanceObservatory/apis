@@ -1,7 +1,3 @@
-"""`UNKNOWN_GENERATION`: the default every cache constructor falls back to,
-always unknown, `register`/`refresh_if_stale` both no-ops.
-"""
-
 from __future__ import annotations
 
 import asyncio

@@ -1,5 +1,3 @@
-"""Check RFC 9457 problem details, refusal codes, and trace-ID consistency."""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +35,6 @@ def _identity(
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    """Parse an SSE body into [(event_type, data_dict), ...], skipping `: ping` comments."""
     frames: list[tuple[str, dict]] = []
     event_type: str | None = None
     for line in body.splitlines():
@@ -69,12 +66,6 @@ def _assert_problem_shape(resp, *, status: int, code: str, retryable: bool) -> d
 
 
 class TestIdentityFacetBindingUnion:
-    """IdentityFacetBinding's callable discriminator (models._facet_binding_tag)
-    resolves each of its three arms to the intended class -- pure model-level
-    coverage, no HTTP involved. See test_malformed_identity_unbound_facet_binding_pointer_is_exact
-    (above) for the malformed-input side of this same union.
-    """
-
     def test_ref_form_resolves_to_identity_binding_value(self):
         from pydantic import TypeAdapter
 
@@ -161,8 +152,6 @@ class TestIdentityFacetBindingUnion:
         ],
     )
     def test_two_value_members_present_reports_union_tag_not_found(self, members):
-        """Two of `ref`, `request` and `national_currency` present report the same
-        tag-not-found shape a completely unrecognised binding gets."""
         from pydantic import TypeAdapter, ValidationError
 
         from dfo_apis.search.models.terms.identity import IdentityFacetBinding
@@ -175,12 +164,6 @@ class TestIdentityFacetBindingUnion:
 
 
 class TestIdentityUnitRequestBaseYearStrictness:
-    """`IdentityUnitRequest.base_year` is `StrictInt`, matching
-    `dfo_spec_kit.identity.core._require_integral_number`'s own exclusion
-    of `bool` and numeric strings -- pure model-level coverage, then the
-    wire-level door proving the resulting ValidationError reaches the same
-    problem-details shape every other malformed identity gets."""
-
     def test_bool_base_year_is_rejected(self):
         from pydantic import ValidationError
 
@@ -205,10 +188,6 @@ class TestIdentityUnitRequestBaseYearStrictness:
 
 
 class TestProblemDetailsTruncated:
-    """ProblemDetails.truncated: present iff alternatives is present -- the
-    contract a future caller populating alternatives will rely on (no
-    caller does yet)."""
-
     def test_alternatives_and_truncated_round_trip(self):
         from dfo_data_tools.platform.wire.problem import Alternative, ProblemDetails
 

@@ -32,15 +32,13 @@ MAX_CELL_CHARS = 1024
 MAX_ROWS = 1_000_000
 MAX_RECIPE_BYTES = 1_000_000
 MAX_RECIPE_LEFT_OUT_SERIES = 2_000
-"""The most dropped series a recipe lists. The recipe's byte bound, `MAX_RECIPE_BYTES`, cuts
-the list shorter when this many series do not fit."""
+"""`MAX_RECIPE_BYTES` cuts the list shorter when this many do not fit."""
 MAX_STEPS = MAX_COMPUTED_STEPS
 
 _NORMAL_FORM_HASH_PATTERN = r"^rnf_[0-9a-f]{32}$"
 _REPLAY_KEY_PATTERN = r"^rpk_[0-9a-f]{32}$"
 
-# Columns that name no observation groups. A left-out observation group's coordinates must have `stat_var` or a column
-# outside these, the columns `dfo_data_tools.assembler.intents.bind.series_label` labels an observation group by.
+# A left-out group needs `stat_var` or a column outside these, as `series_label` labels a group.
 _UNNAMING_COLUMNS = frozenset(
     {
         TIME_PERIOD_COLUMN,
@@ -150,7 +148,6 @@ class RecipeLeftOut(BaseModel):
 
 
 def recipe_body_bytes(body: Mapping[str, Any]) -> int:
-    """The bytes of `body` as compact UTF-8 JSON, the size `MAX_RECIPE_BYTES` bounds."""
     return len(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
 
@@ -206,7 +203,6 @@ class Recipe(BaseModel):
             "computed them; null for a recipe stored without them"
         ),
     )
-    # `recipe_store.FROZEN_MARK`.
     frozen: str | None = Field(
         default=None,
         max_length=200,
@@ -218,9 +214,7 @@ class Recipe(BaseModel):
     )
 
     def stored_body(self) -> dict[str, Any]:
-        """The recipe as the store keeps it: its JSON, without `left_out` when it has none and
-        without `frozen` when it has no mark, so a recipe a client publishes is stored as
-        posted."""
+        """Without absent members, so a recipe a client publishes is stored as posted."""
         exclude = {
             name
             for name, empty in (

@@ -1,7 +1,3 @@
-"""Snapshot readers and artifact rows for datasets API door tests.
-Includes reader doubles, row builders, and a helper for mounting one door on a platform app.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -28,10 +24,6 @@ _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
 
 class FakeSpecReader:
-    """Return a pinned-arm definition for known IDs, whose identity is its own canonical form
-    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so each id is its own served id and no served
-    id is bound to it."""
-
     def __init__(self, *, spec_ids: Sequence[str] = ()) -> None:
         self._spec_ids = set(spec_ids)
 
@@ -58,7 +50,6 @@ class FakeSnapshotReader:
     versions: dict[tuple[str, str], StoredVersion] = field(default_factory=dict)
     locations: dict[tuple[str, str], list[StoredArtifactLocation]] = field(default_factory=dict)
     revocations: dict[tuple[str, str], Revocation] = field(default_factory=dict)
-    # Digests the inventory holds beyond those `locations` link.
     inventoried: set[str] = field(default_factory=set)
 
     def read_version(self, subject_id: str, content_version: str) -> StoredVersion | None:
@@ -107,7 +98,6 @@ class FakeSnapshotReader:
 
 
 def version_body(content_version: str = "cv1") -> dict[str, object]:
-    """A minimal stored dataset version body, projected onto facts by `facts_from_body`."""
     return {
         "schema_version": 1,
         "definition": {
@@ -154,9 +144,8 @@ def _location(
     rendering = dict(rendering) if rendering is not None else {"format": "csv", "bundle": False}
     return StoredArtifactLocation(
         artifact_digest=digest,
-        # The default key is the one the rendering is linked under for the packaged code index,
-        # which the fake dependencies serve, so a snapshot read lists the location. Tests that
-        # narrow by key, or hold more than one location of a rendering, pass a key.
+        # The key the packaged code index links the rendering under, so a snapshot read lists the
+        # location.
         rendering_key=(
             rendering_key
             if rendering_key is not None
@@ -185,7 +174,6 @@ def _store_and_locate(
     rendering: Mapping[str, object] | None = None,
     media_type: str = "text/csv",
 ) -> StoredArtifactLocation:
-    """Store `data` and return a location with its actual digest."""
     stored = store.put(data, tier=tier)
     return _location(
         digest=stored.digest,

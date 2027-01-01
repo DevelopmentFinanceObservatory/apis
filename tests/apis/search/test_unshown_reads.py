@@ -1,6 +1,3 @@
-"""What an answer that leaves the unshown out (`AnswerProfile.unshown_left_out`) reads and
-states, over the place set world, beside the same answer on a version 1 route."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -88,8 +85,6 @@ def _warnings(response: ResolveResponse) -> list[str]:
 def test_a_preview_is_read_only_for_a_part_of_one_series(
     doors: Doors, ask: Callable[[Doors], ResolveResponse], series: int, read: bool
 ) -> None:
-    """A part of many series sends no observation read, and a version 1 answer sends its own.
-    Nothing else the Spec states changes, its option menus aside."""
     with answering(AnswerProfile(unshown_left_out=True)):
         left = the_spec(ask(doors))
     assert (_data_reads(doors) > 0) is read
@@ -121,8 +116,7 @@ def test_a_set_of_candidates_builds_no_facet_menu(doors: Doors) -> None:
 
 
 def test_a_per_series_answer_names_the_variables_its_plans_serve() -> None:
-    """At the latest year a variable whose data ends earlier has a series in the plan and
-    serves none of it, so it is not named."""
+    """A variable ending before the latest year serves nothing, so it is not named."""
 
     def plan(**ends: str) -> PairPlan:
         def series(dcid: str, end: str) -> PlanSeries:
@@ -167,7 +161,7 @@ def test_a_per_series_answer_names_the_variables_its_plans_serve() -> None:
 
 
 def test_a_flow_at_the_latest_year_keeps_its_preview(doors: Doors) -> None:
-    """Its preview can restate the headline, which the part's coverage reads."""
+    """Its preview can restate the headline."""
     part = ParsedPart(
         variable_text=VARIABLE_TEXT[AID],
         entities=[origin("France"), destination("Ghana"), destination("Kenya")],
@@ -182,7 +176,6 @@ def test_a_flow_at_the_latest_year_keeps_its_preview(doors: Doors) -> None:
 
 @pytest.fixture
 def many(doors: Doors, monkeypatch: pytest.MonkeyPatch) -> tuple[PreviewRead, Any]:
-    """The preview and the Spec of a part of three series."""
     seen: list[PreviewRead] = []
     early = unshown_reads.reads_preview_early
 
@@ -225,8 +218,7 @@ def _with_method(read: PreviewRead, method: str) -> PreviewRead:
 def test_a_part_of_many_series_keeps_a_preview_it_states_more_from(
     many: tuple[PreviewRead, Any], change: Callable[[PreviewRead], PreviewRead], shows: bool
 ) -> None:
-    """`deflator_projected`, `observations_no_matching_source` and `modelled_values` come from
-    the rows of the preview, whatever the number of series."""
+    """These warnings come from the preview's rows."""
     read, spec = many
     with answering(AnswerProfile(unshown_left_out=True)):
         assert shows_preview(change(read), spec) is shows
@@ -237,8 +229,7 @@ def test_a_part_of_many_series_keeps_a_preview_it_states_more_from(
 def test_a_place_the_un_refuses_departs_with_no_preview_read(
     doors: Doors, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The reads that elect the plan name the refused place, so the warning and the
-    `entity_unavailable` departure stand on a part whose preview is left out."""
+    """The reads that elect the plan name the refused place."""
     text = "health index"
     facet = {
         "facetId": "f0",

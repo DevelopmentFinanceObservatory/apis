@@ -172,11 +172,9 @@ from dfo_data_tools.release.serving.service import get_release_service
 
 
 def revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
-    """The ids whose revocation withdraws a pair naming `spec_id`, as
-    `dfo_apis.presentation.frames.frame_store.LiveFrameStore` reads them: `spec_id` and every served id the registry
-    binds to it (`subject_ids.served_subject_ids`), none for an id no definition registers,
-    such as an `ops_` op-spec. `None` when `spec_id` or a served id bound to it is quarantined,
-    which no read of the pair answers."""
+    """The ids whose revocation withdraws a pair naming `spec_id`: itself and every served id bound
+    to it. `None` when any is quarantined, which no read of the pair answers.
+    """
     try:
         return served_subject_ids(spec_id, spec_reader=LiveSpecReader(store=datasets))
     except SpecNotFound:
@@ -198,13 +196,10 @@ _REFERENCES = TypeAdapter(list[Reference])
 _ALIASES = TypeAdapter(dict[str, str])
 
 SWEEP_NAMES_PER_LEG = 20
-"""The most object names, or digests, a sweep line carries for one leg."""
 
 
 def run_sweep(*, store: DatasetStore, artifact_store: ArtifactStore, now: Clock = utc_now) -> int:
-    """Sweep both tiers and emit one line per
-    tier with each leg's count and, for each non-empty leg, its first `SWEEP_NAMES_PER_LEG`
-    names in sorted order. Return 0: what a sweep finds is reported and fails nothing."""
+    """Returns 0: what a sweep finds is reported and fails nothing."""
     for report in sweep(store=store, artifact_store=artifact_store, now=now()):
         legs = {
             "orphaned_objects": report.orphaned_objects,
@@ -230,8 +225,7 @@ def sweep_command() -> int:
 
 
 UNPURGED_ERROR_AFTER = timedelta(hours=24)
-"""How long after its `withdrawn_at` a withdrawal with no purge row stays a `WARNING` in
-`recover`, before it is an `ERROR` that fails the run. Alerting only: no purge reads it."""
+"""Alerting only: no purge reads it."""
 
 
 def _run_step[T, F](
@@ -242,10 +236,7 @@ def _run_step[T, F](
     fallback: F,
     failures: list[str] | None = None,
 ) -> T | F:
-    """Run one step of `task` and return what it returns. A step that raises writes one
-    `datasets_maintenance_failed` `ERROR` line naming `step`, with the exception and its
-    traceback, adds `step` to `failures` when given and returns `fallback`, so the steps after
-    it run."""
+    """A step that raises is logged and returns `fallback`, so the steps after it run."""
     try:
         return run()
     except Exception as exc:
@@ -269,51 +260,14 @@ def run_recover(
     task_client: TaskClient,
     job_store: LiveJobStore | None = None,
 ) -> int:
-    """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
-    `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
-    dispatch was lost, ask the queues about the jobs left unclaimed, and restart the failed
-    file jobs that may run again and insert the file jobs a live version lacks
-    (`dispatch.recover_jobs`). It
-    then repairs each live share slot a stopped switch left with more than one `hold` row
-    (`repair_slots`). It finishes the account deletions that were cut off
-    (`accounts.finish_deletions`). Then it checks the objects of withdrawn
-    versions
-    (`takedown.reconcile_withdrawn` in check mode), and checks for v1 revocations of pairs
-    whose kept v2 version has no withdrawal (`takedown.unwithdrawn_revocations`). The object
-    check covers each withdrawal with no purge row, and writes the row of each whose registered
-    and listed names are all tombstones in both buckets, and lists again each version purged in
-    the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
-    jobs were left undispatched, plus one when a queue denied a lookup (`RecoveredJobs.lookups_denied`), plus
-    one when the run made lookups and the queues answered none of them
-    (`RecoveredJobs.lookups_unavailable`), plus how many job listings the store could not
-    answer (`RecoveredJobs.failed_listings`, on one `datasets_job_listings_failed` `ERROR`
-    line), plus how many slot repairs and account deletions failed, plus one when the legacy
-    component mapping raised
-    (on one `datasets_component_mapping_failed` `ERROR` line, after which the run goes on to its
-    counts and checks), plus one per other step that raised (`_run_step`, named under
-    `failed_steps` on the counts line; the steps after it still run), plus how many
-    objects the check found under purged versions and how many listings or reads failed, plus
-    how many withdrawals are overdue, plus how many versions the revocation check found. v1 operations are left to the reads that
-    poll them and to `age-operations`.
+    """Recover v2 keeps, jobs, slot `hold` rows and account deletions, and check withdrawn versions,
+    v1 revocations and unfinished takedowns.
 
-    The maintenance identity writes no object. It writes one
-    `datasets_withdrawals_unpurged` line naming each version still without a purge row, its
-    objects that are not tombstones, and as `overdue` those withdrawn more than
-    `UNPURGED_ERROR_AFTER` ago on the database clock: `admin takedown` of each version
-    tombstones them. The line is a `WARNING` while none is overdue, and an `ERROR` that fails
-    the run once one is. An object under a purged version was written by a writer that registered nothing, an
-    instance of an image older than the write grants: it goes on one
-    `datasets_withdrawn_objects_found` `ERROR` line with the failed listings, and fails the
-    run. It writes one `datasets_withdrawals_purged` line naming the versions it proved
-    purged. The revocation check writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line
-    naming each version and its revoked pairs, and an `admin takedown` of each version
-    withdraws it.
-
-    Last, it names each takedown that left components unwithdrawn (`unfinished_takedowns`) on one
-    `datasets_takedowns_unfinished` line, and each whose search has not ended
-    (`unfinished_searches`) on one `datasets_takedown_searches_unfinished` line, an `ERROR` once one
-    is older than `UNPURGED_ERROR_AFTER`. That fails no run: a deployment with component takedown off cannot
-    clear it."""
+    Returns the failure count, and each step runs whatever the others did. The maintenance identity
+    writes no object, so it only reports unpurged withdrawals, which become errors once older than
+    `UNPURGED_ERROR_AFTER`. Unfinished takedowns fail no run: a deployment with component takedown
+    off cannot clear them.
+    """
     assert isinstance(artifact_store, LiveArtifactStore)
     artifacts = artifact_store
     failed_steps: list[str] = []
@@ -340,8 +294,8 @@ def run_recover(
         ),
         fallback=SlotRepairs(repaired=0, ended=0, failed=0),
     )
-    # Before the write repair: the release of an account's last withdrawal would hide the account
-    # from this step while its daily counts remain.
+    # Before the write repair: releasing an account's last withdrawal would hide the account from
+    # this step while its daily counts remain.
     deletions = step(
         step="finish_account_deletions",
         run=lambda: finish_account_deletions(store),
@@ -577,9 +531,6 @@ def run_recover(
 
 @dataclass(frozen=True)
 class SearchLeft:
-    """The takedown of `version` whose search for other versions with its rows has not ended `since`
-    its first run, whether that is `overdue`, and the `command` that finishes it."""
-
     version: str
     since: datetime
     overdue: bool
@@ -587,9 +538,9 @@ class SearchLeft:
 
 
 def unfinished_searches(store: DatasetStore) -> list[SearchLeft]:
-    """The takedowns that closed the version named and have not finished with the others that have
-    its rows (`takedown_searches`), as a run that was killed leaves one, or matches nobody
-    approved."""
+    """Takedowns that closed the version named and have not finished with the others that have its
+    rows.
+    """
     with store.transaction() as tx:
         left = takedown_searches.unfinished(tx)
         now = withdrawals.database_clock(tx)
@@ -615,9 +566,6 @@ def unfinished_searches(store: DatasetStore) -> list[SearchLeft]:
 
 @dataclass(frozen=True)
 class UnfinishedTakedown:
-    """A takedown of `version` that left `components` unwithdrawn, whether its withdrawal is
-    `overdue`, and the `command` that finishes it."""
-
     version: str
     components: int
     overdue: bool
@@ -625,12 +573,10 @@ class UnfinishedTakedown:
 
 
 def unfinished_takedowns(store: DatasetStore) -> list[UnfinishedTakedown] | None:
-    """The takedowns whose versions, derived ones included, components not withdrawn still draw
-    on, as a run with component takedown off or a failed component withdrawal leaves them. It
-    leaves pages out, since a takedown withdraws none, and v1 cards with no v2 component, which
-    the mapping withdraws. Nothing records an edge purge that was skipped, so a takedown with no
-    component left is not here. `None` when the job has no Presentation database user, since it
-    cannot read the components."""
+    """Takedowns whose versions live components still draw on. Pages and unmapped v1 cards are left
+    out, and a skipped edge purge is recorded nowhere. `None` when the job has no Presentation
+    database user.
+    """
     if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
         return None
     with store.transaction() as tx:
@@ -678,7 +624,6 @@ def unfinished_takedowns(store: DatasetStore) -> list[UnfinishedTakedown] | None
 
 
 def takedown_roots(store: DatasetStore, versions: Sequence[str]) -> list[str]:
-    """The versions that operators named in the takedowns that withdrew `versions`."""
     with store.transaction() as tx:
         closed = v2_versions.withdrawals_of(tx, versions)
     roots = {each.version_id: v2_versions.takedown_root(each.withdrawn_by) for each in closed}
@@ -686,30 +631,24 @@ def takedown_roots(store: DatasetStore, versions: Sequence[str]) -> list[str]:
 
 
 def _overdue(store: DatasetStore, checked: Reconciled) -> list[str]:
-    """The unpurged versions of `checked` withdrawn more than `UNPURGED_ERROR_AFTER` ago."""
     with store.transaction() as tx:
         return withdrawals.withdrawn_before(tx, checked.unpurged, UNPURGED_ERROR_AFTER)
 
 
 def _version_of(entry: str) -> str:
-    """The `cv_` of a `tier:{cv}/...` object entry."""
     return entry.split(":", 1)[1].split("/", 1)[0]
 
 
 class SlotRepairs(NamedTuple):
-    """What `repair_slots` did: holders repaired, `hold` rows ended, and repairs that raised."""
-
     repaired: int
     ended: int
     failed: int
 
 
 def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
-    """Repair up to `RECOVER_JOBS_BATCH` holders with more than one live `hold` row of kind
-    `share` on one dataset, the oldest placed `KEEP_RETRY_AFTER` ago, where the dataset has no
-    live pass job (`share_holds.holders_to_repair`), each by `slot_pass.settle_slot`. It opens
-    the Presentation pool only when one is found. A repair that raises is logged and counted. A
-    pass job a settle inserts is dispatched by the next run's `recover_jobs`."""
+    """Settle up to `RECOVER_JOBS_BATCH` holders with more than one live `share` hold on a dataset
+    with no live pass job. A failed repair is logged and counted.
+    """
     with store.transaction() as tx:
         holders = holders_to_repair(tx, older_than=KEEP_RETRY_AFTER, limit=RECOVER_JOBS_BATCH)
     if not holders:
@@ -747,7 +686,6 @@ def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
 
 
 def finish_account_deletions(store: DatasetStore) -> FinishedDeletions:
-    """Run `accounts.finish_deletions`, or nothing when the job has no Presentation database user."""
     if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
         return FinishedDeletions()
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
@@ -788,10 +726,8 @@ def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -
 
 
 def _private_object(source: str) -> bytes:
-    """The bytes of the local file or `gs://bucket/object` that `source` names.
-
-    Raises:
-        ExportRefused: The `gs://` object cannot be read.
+    """Raises:
+    ExportRefused: The `gs://` object cannot be read.
     """
     if not source.startswith("gs://"):
         return Path(source).read_bytes()
@@ -801,8 +737,8 @@ def _private_object(source: str) -> bytes:
 
 
 def share_owners(source: str) -> dict[str, str | None]:
-    """The website account of each share id, from the JSON object at `source`
-    (`_private_object`). The export links people to shares, so a refusal quotes none of it.
+    """The website account of each share id. The export links people to shares, so a refusal quotes
+    none of it.
 
     Raises:
         JobRefusal: The text is no such object.
@@ -816,8 +752,7 @@ def share_owners(source: str) -> dict[str, str | None]:
 
 
 def _followed(source: str) -> dict[str, str]:
-    """The `/v2` dataset of each slot of a live share, from the JSON object of `SHARE:SLOT` names at
-    `source`. The names open the shares, so a refusal quotes none of them.
+    """The names open the shares, so a refusal quotes none of them.
 
     Raises:
         JobRefusal: The text is no such object.
@@ -830,12 +765,12 @@ def _followed(source: str) -> dict[str, str]:
 
 
 def check_old_shares(listing: str) -> int:
-    """Compare the website's old `share` rows with the shares held here. `listing` is a JSON
-    object of each row's id and `created_at`. A share taken down here counts as copied.
+    """Compare the website's old `share` rows with the shares here, exiting 1 while one is missing
+    or its id is taken by another share.
 
-    Exits 1 while a row is `missing` or `different`, meaning another share holds its id. The
-    `old_shares_checked` line of a run that exits 0 has `checked`, the listing's SHA-256, which
-    the website needs to erase the rows."""
+    The website needs the listing's SHA-256 from a clean run to erase the rows. A share taken down
+    counts as copied.
+    """
     text = _private_object(listing)
     try:
         rows = TypeAdapter(dict[str, AwareDatetime]).validate_json(text)
@@ -887,22 +822,11 @@ def map_components_command(
     dry_run: bool = False,
     follow: str | None = None,
 ) -> int:
-    """Map old components manually and optionally drain every remaining batch. Exits 1 when a
-    component is deferred, or when one batch without `drain` leaves ids, which its
-    `legacy_component_mapping` line states by `ids_left`.
+    """Map old components manually, optionally draining every batch.
 
-    Each id that stays on v1, and each mapped share whose component page has a slot its own page
-    never draws, has one `legacy_component_stays_on_v1` WARNING line with its
-    `code` and its digest (`mapping.Outcome`), and the last line,
-    `legacy_component_mapping_counts`, counts the ids of the whole run by result, code, kind and
-    mode, those whose sources or warnings `/v2` states otherwise, each on its own
-    `legacy_component_states_differently` line, and the mapped shares by what became of their
-    arrangement, each that gave no layout on its own `legacy_component_without_layout` line. With
-    `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
-    owner export included. A real run queues the build due of each dataset that a
-    live card on a calculation waits for (`build_calculations`) and counts the builds on a
-    `legacy_calculation_builds` line. `follow` names the datasets of share slots that no proof covers
-    (`map_components`)."""
+    Exits 1 when a component is deferred, or when a batch without `drain` leaves ids. `dry_run` logs
+    and exits as a real run would and writes nothing.
+    """
 
     def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
         assert isinstance(artifact_store, LiveArtifactStore)
@@ -1001,23 +925,20 @@ def map_components_command(
 
 
 LIVE_BUILD_RETRY = timedelta(hours=1)
-"""How long after a failed build of a dataset that live cards show or wait for `recover` queues the
-next one. Each further failure in a row doubles it, up to `LIVE_BUILD_RETRY_LONGEST`."""
+"""Each further failure in a row doubles it, up to `LIVE_BUILD_RETRY_LONGEST`."""
 
 LIVE_BUILD_RETRY_LONGEST = timedelta(days=1)
-"""The daily refresh tries a stale dataset as often."""
 
 
 def build_calculations(
     store: DatasetStore, awaited: Collection[str], *, task_client: TaskClient
 ) -> tuple[int, int]:
-    """Queue the build that is due of each dataset that live cards on a proven calculation wait for
-    (`Mapped.awaited`), as `enqueue_live_refresh` does, so that a later run maps the card. That is
-    the first version, or the next one where the latest is stale, withdrawn or expired
-    (`staleness.judge`): the daily refresh reaches a dataset only once a live card follows it. A
-    dataset that a block refuses gets none, nor does one whose last build failed lately
-    (`LIVE_BUILD_RETRY`). A full background queue leaves the rest to a later run, which is no
-    failure."""
+    """Queue the due builds that live cards on a proven calculation wait for, so a later run maps
+    them.
+
+    The daily refresh reaches a dataset only once a live card follows it. A full background queue
+    leaves the rest to a later run, which is no failure.
+    """
     if not awaited:
         return 0, 0
     due: list[tuple[str, str]] = []
@@ -1050,17 +971,16 @@ def _live_build_waits(tx: Transaction, dataset_id: str, mode: str) -> bool:
 
 
 def live_datasets(tx: Transaction) -> set[str]:
-    """The datasets that live shares and live components follow."""
     return {*held_datasets(tx), *component_live.datasets(tx)}
 
 
 def queue_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
-    """Queue the builds of `live_datasets` that are due (`stale_live_datasets`) and that the daily
-    tasks left out for a full queue, or whose last one failed and has waited `LIVE_BUILD_RETRY`.
-    One that is queued, or ended well in the last day, is left to those tasks: a dataset can stay
-    due after a build, as one with a list of places that cannot be read does. The release is opened
-    only where a build has a place and a dataset that can have one was not yet judged by the release
-    the pointer names (`staleness.judged_under`)."""
+    """Queue due builds the daily tasks left out for a full queue, or that failed and have waited
+    `LIVE_BUILD_RETRY`.
+
+    A dataset that ended well in the last day is left to those tasks, since it can stay due after a
+    build. The release is opened only when needed.
+    """
     jobs = LiveJobStore(store=store)
     if jobs.upkeep_waits():
         return 0, 0
@@ -1090,7 +1010,6 @@ def queue_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[
 
 
 def queue_pinned_checks(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
-    """Queue the checks of kept versions (`enqueue_pinned_checks`) where one has a place."""
     jobs = LiveJobStore(store=store)
     if jobs.upkeep_waits(check=True):
         return 0, 0
@@ -1098,8 +1017,7 @@ def queue_pinned_checks(store: DatasetStore, *, task_client: TaskClient) -> tupl
 
 
 def _pointer_moved_since(activations: Collection[int]) -> bool:
-    """Whether the release pointer moved after the earliest of `activations`. It reads the pointer
-    alone. `True` where that cannot be read, so that `served_release` reports why."""
+    """`True` where the pointer cannot be read, so that `served_release` reports why."""
     if not activations:
         return False
     try:
@@ -1110,8 +1028,7 @@ def _pointer_moved_since(activations: Collection[int]) -> bool:
 
 
 def served_release() -> ServingRelease | None:
-    """The release the services serve, by which the daily refresh judges. `None`, with one `ERROR`
-    line, where it cannot be read: the refresh then goes by the marks and the age of the data."""
+    """`None`, logged, where it cannot be read: the refresh then goes by marks and data age."""
     try:
         return ServingRelease.of(get_release_service().snapshot())
     except Exception as exc:
@@ -1126,14 +1043,12 @@ def stale_live_datasets(
     serving: ServingRelease | None,
     report: bool = True,
 ) -> list[tuple[str, str]]:
-    """The stale live datasets that a build is due for (`staleness.judge`), oldest first, each
-    with the mode of that build, regardless of holder kind. A dataset a block refuses, by id alone,
-    has none due, and one whose next version would be refused again has the check of the version it
-    keeps alone. A version that is withdrawn or expired makes no build due here by itself: the next
-    request asks for it. With `report`, a `datasets_live_versions_refused` line counts and names
-    every dataset whose charts keep an earlier version while the refusal of the next one stands. A
-    head that `serving` leaves unchanged is recorded as held under it (`staleness.unmoved_by`), so
-    that no later run reads the release for it."""
+    """Stale live datasets a build is due for, oldest first, each with the build's mode.
+
+    A blocked dataset has none due. A withdrawn or expired version makes no build due: the next
+    request asks. A head that `serving` leaves unchanged is recorded as held under it, so no later
+    run reads the release for it.
+    """
     unmoved: list[v2_versions.Dataset] = []
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
@@ -1166,16 +1081,15 @@ def stale_live_datasets(
 
 
 PINNED_CHECKS_BATCH = 100
-"""The most checks of kept versions that one pass queues."""
 
 
 def pinned_checks_due(store: DatasetStore) -> list[tuple[str, str]]:
-    """The dataset of each calculated version that a card, a share or a citation keeps and that is
-    to be stated again (`staleness.restating_reason`), with the mode of the rebuild that does so, at
-    most `PINNED_CHECKS_BATCH`, the longest untried first. One whose rebuild failed waits, and takes
-    no place meanwhile. The rebuild gives the version again under its id and moves no head. A
-    dataset a block refuses has none due, by id alone. Every kept calculation is judged, a batch at
-    a time."""
+    """Calculated versions that something keeps and that are to be stated again, longest untried
+    first.
+
+    The rebuild gives the version again under its id and moves no head. A failed one waits and takes
+    no place meanwhile.
+    """
     due: list[tuple[str, str]] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
@@ -1187,7 +1101,6 @@ def pinned_checks_due(store: DatasetStore) -> list[tuple[str, str]]:
 
 
 def _to_state_again(tx: Transaction, ids: Sequence[str], *, now: datetime) -> list[tuple[str, str]]:
-    """Those of `pinned_checks_due` among the versions `ids`, whose rows are let go on return."""
     versions = VersionReads(tx, statements=True)
     kept = versions.many(ids)
     blocked = refused_among(tx, {each.dataset_id for each in kept})
@@ -1203,8 +1116,7 @@ def _to_state_again(tx: Transaction, ids: Sequence[str], *, now: datetime) -> li
 def enqueue_pinned_checks(
     store: DatasetStore, *, jobs: LiveJobStore, task_client: TaskClient
 ) -> tuple[int, int]:
-    """Queue the rebuilds of `pinned_checks_due` as `enqueue_live_refresh` queues builds. A caller
-    runs it after the builds of the live datasets, which take all but one of the places first."""
+    """Run after the live builds, which take all but one of the places first."""
     return enqueue_live_refresh(
         pinned_checks_due(store),
         jobs=jobs,
@@ -1220,11 +1132,9 @@ def enqueue_live_refresh(
     task_client: TaskClient,
     refusal_event: str = "datasets_live_builds_left",
 ) -> tuple[int, int]:
-    """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the
-    background backlog is full, which leaves the rest to a later run and is no failure. Return how
-    many builds were joined or enqueued, and how many failures there were. A build that ran out of
-    memory lately answers for the next one (`LiveJobStore.create_or_join`) and is in neither count,
-    as none is queued."""
+    """Stops when the background backlog is full, which is no failure. Returns the builds joined or
+    enqueued, and the failures. A build that lately ran out of memory counts in neither.
+    """
     builds = failed = 0
     for index, (dataset_id, mode) in enumerate(due):
         try:
@@ -1262,8 +1172,7 @@ def run_refresh_live_components(
     serving: ServingRelease | None = None,
     job_store: LiveJobStore | None = None,
 ) -> tuple[int, int]:
-    """Refresh subscribed components without opening Presentation or visiting v1 slots, then queue
-    the checks that kept versions are due (`enqueue_pinned_checks`)."""
+    """Opens no Presentation database and visits no v1 slot."""
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     builds, failed = enqueue_live_refresh(
         stale_live_datasets(store, component_live.datasets, serving=serving),
@@ -1276,10 +1185,8 @@ def run_refresh_live_components(
 
 @contextlib.contextmanager
 def live_task_client() -> Generator[TaskClient]:
-    """The client of the build queues that the job's settings name.
-
-    Raises:
-        DatasetsConfigError: The job lacks one of them.
+    """Raises:
+    DatasetsConfigError: The job lacks a setting of the build queues.
     """
     settings = TaskClientSettings.from_env()
     task_client = build_live_task_client(
@@ -1295,7 +1202,6 @@ def live_task_client() -> Generator[TaskClient]:
 
 
 def refresh_live_components_command() -> int:
-    """Run the daily refresh after the v1 reconciler is retired."""
     settings = TaskClientSettings.from_env()
     task_client = build_live_task_client(
         queue=settings.tasks_queue,
@@ -1338,8 +1244,7 @@ def recover_command() -> int:
 
 
 def run_over_artifacts(task: str, run: Callable[..., int | None]) -> int:
-    """Run `run` over the runtime store and both artefact buckets, closing the pool after.
-    Exits 1 when `run` returns a non-zero failure count."""
+    """Exits 1 when `run` returns a non-zero failure count."""
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
@@ -1373,11 +1278,10 @@ class OperationAgeingSettings(BaseSettings):
 def run_age_operations(
     *, store: DatasetStore, deadline: timedelta, now: Clock | None = None
 ) -> int:
-    """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
-    published retention and file reads past `FILE_READ_RETENTION`, and emit the four counts.
-    A step that raises writes its `datasets_maintenance_failed` line (`_run_step`), its count is
-    emitted as `None` beside the others, the steps after it run, and the return is 1. Operations are judged on the database's clock, which `now`
-    replaces in a test."""
+    """Age the operation ledger and return 1 if any step failed; the other steps still run.
+
+    Operations are judged on the database's clock, which `now` replaces in a test.
+    """
     failures: list[str] = []
     step = partial(_run_step, task="age-operations", fallback=None, failures=failures)
     clock = now if now is not None else utc_now
@@ -1414,13 +1318,10 @@ def run_age_operations(
 
 
 DAILY_COUNT_RETENTION_DAYS = 3
-"""How many UTC days before today a `datasets.daily_count` row is kept. A reservation settles
-in the day it names, so a row that old takes no more writes."""
+"""A reservation settles in the day it names, so an older row takes no more writes."""
 
 
 def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> int:
-    """Delete the `datasets.daily_count` rows of days more than `DAILY_COUNT_RETENTION_DAYS`
-    before the UTC day of `now`, and return how many it deleted."""
     cutoff = now().astimezone(UTC).date() - timedelta(days=DAILY_COUNT_RETENTION_DAYS)
     with store.transaction() as tx:
         rows = tx.fetch_all(
@@ -1430,12 +1331,7 @@ def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> in
 
 
 def age_operations() -> int:
-    """Age the operation ledger (`run_age_operations`), then delete the aged
-    daily counts and, with Presentation's database configured, the aged component writes,
-    then run the v2 retention (`run_v2_retention`) and read again the lists of places that
-    passed the cap a month ago (`capped_place_lists.run_recheck_place_lists`). Each step runs
-    whatever the others did, and a step that fails writes its own `ERROR` line. Exits 1 when any
-    step failed."""
+    """Run every ageing and retention step, whatever the others did, and exit 1 when any failed."""
     try:
         settings = OperationAgeingSettings()
     except ValidationError as exc:
@@ -1502,13 +1398,10 @@ def age_operations() -> int:
 
 
 def run_v2_retention(*, store: DatasetStore) -> int:
-    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), delete
-    the unused definitions and the expired rows of `datasets.memo`
-    (`expiry.delete_unused_definitions`), then the object name registrations no writer needs
-    (`expiry.delete_orphaned_registrations`), and emit one `datasets_v2_retention` line with
-    the counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
-    one `datasets_maintenance_failed` line at ERROR naming the step, with the `failure_text` and
-    frames of the exception, else 0."""
+    """Expire v2 versions, unused definitions, memo rows and orphaned registrations.
+
+    A database without the v2 tables is skipped.
+    """
     step = "mark_expired"
     try:
         with store.transaction() as tx:
@@ -1543,9 +1436,9 @@ def run_v2_retention(*, store: DatasetStore) -> int:
 
 
 def run_delete_expired_pinned(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
-    """Delete the pinned objects of every v2 version marked at least a day ago and still not
-    kept (`expiry.delete_marked`), write one `datasets_expired_pinned_deleted` line, and return
-    how many listings or deletes failed plus the number of deferred versions."""
+    """Delete the pinned objects of versions marked at least a day ago and still not kept. Returns
+    failures plus deferred versions.
+    """
     assert isinstance(artifact_store, LiveArtifactStore)
     outcome = delete_marked(store, artifact_store.named_objects(Tier.pinned))
     unfinished = len(outcome.failed) + len(outcome.deferred)
@@ -1567,12 +1460,12 @@ def delete_expired_pinned_command() -> int:
 def withdraw_component_command(
     *, component_id: str, reason: str, by: str, erase_text: bool = False
 ) -> int:
-    """Withdraw one component, report the origin tags that could expand it, and name the shares
-    that withhold it from then on, on `datasets_component_withdrawal_shares` lines. A share
-    withholds a component an operator withdrew. When its owner or a takedown withdrew it first,
-    the run takes that withdrawal over, and `earlier_cause` on its line has the cause it replaced.
-    It exits 1 when the shares could not be read, with the component withdrawn. `erase_text`
-    also erases what its author wrote (`presentation.erase_withdrawn_text`)."""
+    """Withdraw one component, which the shares showing it then withhold.
+
+    Taking over an earlier owner or takedown withdrawal logs the replaced cause. Exits 1 when the
+    shares could not be read, with the component withdrawn. `erase_text` also erases its author's
+    text.
+    """
     if not ComponentTakedownSettings().dfo_takedown_components:
         emit(
             "datasets_maintenance_failed",
@@ -1682,21 +1575,10 @@ def withdraw_component_command(
 class IdMapLoad(NamedTuple):
     """What one id-map load did.
 
-    `loaded` mappings it wrote, `already_present` mappings the map had as given and
-    `targets_registered` target definitions it registered. `held_loaded` set-aside records it wrote
-    to `datasets.held_id`, new or in place of one made under another taxonomy, and
-    `held_already_present` ones that table had with the same reason and taxonomy.
-    `conflicting` mappings and set-aside records it refused, because the map has another target or support,
-    or the old id's definition does not import to the target. The registry having other bytes under
-    the target, or quarantining it, also refuses. So does mapping the old id where it would be set aside, or setting it aside
-    for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
-    has no version 1 definition for. `unproven` `ops_` ids the map has no redirect for, which
-    `admin prove-ops --map` writes. `skipped_ambiguous` old ids the reduction dropped for
-    naming more than one target, and `skipped_held` those it set aside with no `held_id` record
-    (`Reduction.unpublishable`). These are references whose status is neither `publishable` nor the
-    importer's `held`, such as an `ops_` id to which `admin prove-ops` gave a proof reason.
-    `no_bare_reference` old ids get no mapping because every reference to them has a rendering
-    option or unknown options (`Reduction.no_bare_reference`)."""
+    `conflicting` counts mappings and set-aside records refused, and `unproven` `ops_` ids with no
+    redirect, which only `admin prove-ops --map` writes. `skipped_held` are set-aside ids with no
+    `held_id` record.
+    """
 
     loaded: int
     already_present: int
@@ -1712,23 +1594,17 @@ class IdMapLoad(NamedTuple):
 
 
 class Rehearsal(NamedTuple):
-    """A rehearsal's reduced mappings, and the frozen taxonomy and aliases it imported under."""
-
     reduction: Reduction
     taxonomy: Taxonomy
     aliases: dict[str, str]
 
 
 def read_rehearsal(report: bytes, snapshot: bytes) -> Rehearsal:
-    """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report
-    `report` over the references of the snapshot `snapshot`, each the bytes of its file, with
-    the snapshot's taxonomy and aliases. The report names the snapshot it rehearsed by the SHA-256 of its bytes
-    (`snapshot_sha256`).
+    """The report names the snapshot it rehearsed by SHA-256.
 
     Raises:
-        ValueError: a file is not JSON of the rehearsal's form, the report names another
-            snapshot digest, the two name different releases, or the report lacks a
-            reference's outcome.
+        ValueError: A file is malformed, the two disagree on digest or release, or the report lacks
+            a reference's outcome.
     """
     try:
         outcomes = json.loads(report)
@@ -1753,8 +1629,9 @@ def read_rehearsal(report: bytes, snapshot: bytes) -> Rehearsal:
 
 
 class _Refused(Exception):
-    """A mapping the load refuses, raised to roll back what its transaction wrote. `collided`
-    is the target's canonical bytes when the registry has other bytes under it."""
+    """Raised to roll back a refused mapping's writes. `collided` is the target's canonical bytes
+    when the registry has other bytes under it.
+    """
 
     def __init__(self, outcome: str, collided: bytes | None = None) -> None:
         super().__init__(outcome)
@@ -1765,11 +1642,10 @@ class _Refused(Exception):
 def _load_one(
     tx: Transaction, rehearsal: Rehearsal, old_id: str, target: MappedId
 ) -> tuple[str, bool]:
-    """Store the target of `old_id` and write its mapping, inside `tx`. Return the outcome and
-    whether this call registered the target.
+    """Returns the outcome and whether this call registered the target.
 
     Raises:
-        _Refused: the mapping is refused, as `IdMapLoad` describes.
+        _Refused: The mapping is refused.
     """
     if old_id.startswith("ops_"):
         return _load_ops(tx, old_id, target)
@@ -1802,12 +1678,11 @@ def _load_one(
 
 
 def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
-    """The outcome of the op-spec id `old_id`, inside `tx`, writing nothing: `admin prove-ops
-    --map` writes an `ops` mapping in the run that proved it, and a report proves nothing.
+    """Writes nothing: only `admin prove-ops --map` writes an `ops` mapping, and a report proves
+    nothing.
 
     Raises:
-        _Refused: `unproven` when the map has no mapping of `old_id`, and `conflicting` when
-            it maps `old_id` elsewhere than the `ops` redirect to the target.
+        _Refused: `unproven` when unmapped, `conflicting` when mapped elsewhere.
     """
     held = get_id_mapping(tx, old_id)
     if held is None:
@@ -1818,8 +1693,7 @@ def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool
 
 
 def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
-    """Write `mapping` inside `tx`, in place of any set-aside record of its old id, and return
-    the outcome.
+    """Write `mapping` in place of any set-aside record of its old id.
 
     Raises:
         _Refused: `conflicting` when the id map has the old id elsewhere.
@@ -1833,12 +1707,11 @@ def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
 
 
 def _load_held(tx: Transaction, old_id: str, held: HeldId) -> str:
-    """Record inside `tx` that the importer set `old_id` aside as `held`, in place of a record made
-    under another taxonomy, and return the outcome.
+    """Replaces a record made under another taxonomy.
 
     Raises:
-        _Refused: `conflicting` when the id map has `old_id`, or it is set aside for another reason
-            under the same taxonomy.
+        _Refused: `conflicting` when the id is mapped, or set aside for another reason under the
+            same taxonomy.
     """
     # Every read below sees what a concurrent writer of the old id committed.
     lock_old_id(tx, old_id)
@@ -1854,24 +1727,15 @@ def _load_held(tx: Transaction, old_id: str, held: HeldId) -> str:
 
 
 def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
-    """For each mapping of `rehearsal`, in one transaction per mapping: for a `spec_` id, read
-    its version 1 definition from the registry, import it as the rehearsal did
-    (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
-    hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
-    write the mapping with kind `spec_v1`; for an `ops_` id, write nothing and count the
-    redirect `admin prove-ops --map` wrote (`_load_ops`). A refused mapping writes nothing, so
-    a redirect always reaches a stored dataset, and a mapping replaces any set-aside record of
-    its old id. Every set-aside old id of the reduction is then written to `datasets.held_id`
-    with its reason and the import digest of the rules this process serves
-    (`IdentityRules.import_digest`), in one transaction per id. It replaces a record made under
-    another taxonomy, which route 5's import form answers. An old id is either mapped or set
-    aside: a mapping deletes its set-aside record. A second load under the same taxonomy writes
-    nothing. A target the registry has other bytes under is quarantined
-    (`LiveSpecRegistry.register_canonical`).
+    """Load the mappings and set-aside records of `rehearsal`, one transaction each.
+
+    A `spec_` mapping is imported again and refused unless it hashes to the target, so a redirect
+    always reaches a stored dataset. An old id is mapped or set aside, never both. A second load
+    under the same taxonomy writes nothing.
 
     Raises:
-        ValueError: the rehearsal imported under another cutover taxonomy or other aliases
-            than the process serves (`serving_digest`), before anything is written.
+        ValueError: The rehearsal's taxonomy or aliases differ from the served ones, raised before
+            anything is written.
     """
     digest = serving_digest(rehearsal)
     counts = dict.fromkeys(
@@ -1927,14 +1791,8 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
 
 
 def serving_digest(rehearsal: Rehearsal) -> str:
-    """The import digest of the identity rules this process serves (`runtime.enabled_rules`),
-    which a `datasets.held_id` record of `rehearsal` states.
-
-    Raises:
-        ValueError: the rehearsal's taxonomy and aliases give another import digest
-            (`runtime.import_digest`) than the served cutover taxonomy and aliases. Its `datasets.held_id`
-            records would then state a taxonomy it did not import under. It is also raised where the served rules have
-            no import digest.
+    """Raises:
+    ValueError: The rehearsal's import digest differs from the served one, or there is none.
     """
     rules = enabled_rules()
     if not rules.import_digest:
@@ -1948,21 +1806,17 @@ def serving_digest(rehearsal: Rehearsal) -> str:
 
 
 _LOGGED_IDS = 1000
-"""The ids one log line lists, so that it stays under Cloud Logging's 256 KB an entry."""
+"""Keeps a log line under Cloud Logging's 256 KB per entry."""
 
 
 def load_id_map_command(
     *, bucket: str, report: str, report_sha256: str, snapshot: str, snapshot_sha256: str
 ) -> int:
-    """Load the publishable bare-id mappings of a rehearsal into the id map, storing each
-    target first (`load_id_map`). The report and the snapshot are the objects `report` and
-    `snapshot` of `bucket`, each verified against its SHA-256
-    (`conversation_export.read_pinned_object`). Writes one `datasets_id_map_loaded` line with
-    the counts, and a `datasets_way_back_ended` line once the store holds a version 2 definition
-    (`way_back.stating_the_way_back`). Exits 1, before the database opens, for an object absent or
-    of other bytes (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, or other aliases than the image serves, and after the load
-    for any refused mapping, among them an `ops_` id the report publishes and the map has no
-    redirect for. An `ops_` id the rehearsal holds is set aside, which refuses nothing."""
+    """Load a rehearsal's publishable mappings into the id map, each input verified by SHA-256.
+
+    Exits 1 before the database opens for an input it cannot trust, and after the load for any
+    refused mapping. A held `ops_` id is set aside, which refuses nothing.
+    """
     try:
         with conversation_export.bucket_reads(bucket) as reads:
             report_bytes = conversation_export.read_pinned_object(

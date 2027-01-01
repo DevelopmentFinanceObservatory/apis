@@ -1,7 +1,3 @@
-"""A sum that leaves members out (`leave_out`) through the analysis runner: what each name
-covers in the frames read, the refusals, the stored method text, and the stored recipe computed
-again."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -47,8 +43,7 @@ _LABELS = {
 
 
 def _index(*, bodies: tuple[str, ...], **classes: PartyClass) -> CodeIndex:
-    """The recorded index, with `bodies` below the United Kingdom that publish on IATI, and each
-    country of `classes`, by its code, in the class given."""
+    """`bodies` are below the United Kingdom and publish on IATI."""
     held = load_index(INDEX_FIXTURE)
     parties = {
         **held.parties,
@@ -80,8 +75,6 @@ _INDEX = _index(bodies=("UKOfficeA", "UKOfficeB"))
 
 
 def _flows(role: str, *rows: tuple[str, str, float], residuals: tuple[str, ...] = ()) -> Frame:
-    """A frame of `(party, year, value)` rows with each party's kind, class and whole cell."""
-
     def cells(party: str) -> dict[str, str]:
         row = _INDEX.parties.get(party)
         return {
@@ -133,7 +126,6 @@ def _sum(data: object, *entries: tuple[str, list[str]]) -> dict:
 
 
 def _listed(tree: dict, column: str) -> dict:
-    """`tree`, a sum, listing the members of `column` too."""
     arguments = tree["arguments"]
     return {**tree, "arguments": {**arguments, "group_by": [column, *arguments["group_by"]]}}
 
@@ -177,7 +169,6 @@ def _values(stores: Stores, result: Any) -> dict[str, float]:
 
 
 def _described(stores: Stores, result: Any) -> tuple[str, str | None]:
-    """The method text of the sum's stored step, and the name its steps give the result."""
     ref = result.evaluation.ref
     record = read_record(stores.store, subject_id=ref.spec_id, content_version=ref.content_version)
     assert record is not None and record.steps is not None
@@ -314,11 +305,9 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
     assert stored is not None
-    # The recipe names what the caller named, once.
     parameters: Any = stored.body["tree"]["op_spec"]["parameters"]  # ty: ignore[not-subscriptable]
     ((entry,),) = (parameters["leave_out"],)
     assert len(entry["values"]) == 1
-    # Computed again in stores that hold its recipe alone.
     again = Stores()
     again.recipe_store = stores.recipe_store
     replayed = _run(again, dataset(ref.spec_id, ref.content_version), frame, read)
@@ -337,8 +326,7 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
 def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
     group_by: str, name: str, listed: set[str]
 ) -> None:
-    """A request names the column by its axis or its own name, in either place. The multilateral
-    is listed with its own figure, which holds no one else's."""
+    """The multilateral is listed with its figure, which includes no one else's."""
     frame = _flows(
         _DONOR,
         ("country/USA", "2023", 1.0),
@@ -363,9 +351,9 @@ def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
 
 
 def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new_data() -> None:
-    """One request over two code indexes is two frames under two ids. The first one's recipe
-    sums what it first summed over the versions it names, and takes the index's coverage over a
-    newer version. Both recipes share the normal form a card is drawn by."""
+    """A stored recipe keeps its coverage over the versions it names and takes the index's over
+    newer ones. Both share the normal form a card is drawn by.
+    """
     stores, tree = Stores(), _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
     changed = _index(bodies=("UKOfficeA",))
     whole_uk = {"2023": 8.0, "2024": 16.0, "2025": 32.0}
@@ -379,7 +367,6 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
     assert second.evaluation.ref.spec_id != ref.spec_id
 
     held = dataset(ref.spec_id, ref.content_version)
-    # In stores that hold the recipes alone.
     again = Stores()
     again.recipe_store = stores.recipe_store
     replayed = _run(again, held, _UK_ON_IATI, _IATI, index=changed)
@@ -403,7 +390,6 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
 
 
 def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_sides() -> None:
-    """An agency listed under the United Kingdom since goes with it in both sums, or in neither."""
     other, other_v1 = "spec_" + "d" * 32, "cv_" + "4" * 32
     before = _index(bodies=("UKOfficeA",))
     stores, again = Stores(), Stores()
@@ -437,8 +423,7 @@ def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_
 
 
 def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
-    """A frame of the `axis_label` render format has labels as cells, which the index of the day
-    no longer matches once a code is relabelled, so a stored sum goes by those it hashed."""
+    """An `axis_label` frame has labels as cells, so a stored sum goes by those it hashed."""
     codes = ("CRSPurposeCode120", "CRSPurposeCode12220", "CRSPurposeCode110")
     rows = {code: _INDEX.code_by_dcid(code) for code in codes}
     frame = _codes(
@@ -479,8 +464,7 @@ def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
 def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
     pooled: bool,
 ) -> None:
-    """Which totals may hold a member decides refusals alone, so it changes no id: a new request
-    refuses, the stored recipe computes, and one that takes today's coverage is checked."""
+    """Which totals may hold a member decides refusals alone, so it changes no id."""
     tree = _sum(dataset(AID, AID_V1), ("origin", ["GroupOfSeven"]))
     if pooled:
         tree = _pooling(_listed(tree, "origin"))
@@ -593,8 +577,7 @@ def test_a_sum_that_may_still_include_the_member_is_refused(
 def test_a_list_without_a_member_is_pooled_only_where_no_row_may_include_it(
     frame: Frame, read: str, column: str, name: str, held_by: list[str] | None, between: str
 ) -> None:
-    """The list stands with the row that includes the member. A later sum across the column
-    does not, whichever steps come between."""
+    """The list stands with the row including the member; a later sum across the column does not."""
     tree = _listed(_sum(dataset(AID, AID_V1), (column, [name])), column)
     _run(Stores(), tree, frame, read)
     if between == "filter":
@@ -613,8 +596,7 @@ def test_a_list_without_a_member_is_pooled_only_where_no_row_may_include_it(
 
 
 def test_a_name_with_no_figures_in_one_column_is_noted_under_that_column() -> None:
-    """The United States gives in the data read and receives nothing. A step stored with the name
-    alone states no column."""
+    """A step stored with the name alone states no column."""
     roles = (_DONOR, "financingRecipient")
     cells = {"kind": "party", "class": "official", "whole": "false"}
     described = {f"{role}_party_{cell}": value for role in roles for cell, value in cells.items()}
@@ -644,8 +626,9 @@ def test_a_name_with_no_figures_in_one_column_is_noted_under_that_column() -> No
 
 
 def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() -> None:
-    """The United Kingdom's two offices give the same amount, so which one its name covers moves
-    no number. A frame still states what it left out."""
+    """The two offices give one amount, so the numbers do not move, and a frame still states what it
+    left out.
+    """
     frame = _flows(
         _AGENCY,
         ("UKOfficeA", "2024", 5.0),
@@ -666,7 +649,6 @@ def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() ->
 
 
 def _root(**record: object) -> Any:
-    """The dataset root of the runner's doubles, whose record also has `record`."""
     root = DatasetRoot(spec_id=AID, content_version=AID_V1)
     resolved = source(Stores()).resolve(root, latest=False)
     return replace(resolved, record={**resolved.record, **record})
@@ -690,8 +672,7 @@ def _rolled_to(depth: int) -> Any:
 def test_a_code_is_held_by_its_ancestor_at_each_depth_a_side_is_summed_up_to(
     roots: list[int], code: str, holders: list[str]
 ) -> None:
-    """A read rolled up to a depth moves a code's amounts to its ancestor there alone, so a
-    parent's row at another depth is apart from the code's."""
+    """A roll-up to a depth moves amounts to the ancestor at that depth alone."""
     read = [_root(), *(_rolled_to(depth) for depth in roots)]
     for_roots = left_out_covers(_INDEX, read)
     assert for_roots is not None
@@ -716,8 +697,7 @@ def test_a_code_is_held_by_its_ancestor_at_each_depth_a_side_is_summed_up_to(
 def test_a_name_may_be_a_groups_unless_the_index_lists_it_and_a_body_is_in_its_owners_row(
     column: str, name: str, unlisted: bool, held_by: set[str]
 ) -> None:
-    """The CRS, which the root reads, lists no agency, so an agency's money is in its country's
-    row."""
+    """The CRS lists no agency, so an agency's money is in its country's row."""
     for_roots = left_out_covers(_INDEX, [replace(_root(), datasets=(_CRS,))])
     assert for_roots is not None
 
@@ -740,7 +720,7 @@ def test_a_code_covers_no_unstated_code_it_names() -> None:
 
 
 def test_a_root_whose_recorded_stamp_differs_has_moved() -> None:
-    """A change of party kinds keeps a dataset's `content_version` and moves its stamp."""
+    """A change of party kinds keeps `content_version` and moves the stamp."""
     read = _root(enrichment_stamp="b")
     named = DatasetRoot(spec_id=read.dataset.spec_id, content_version=read.dataset.content_version)
 

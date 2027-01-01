@@ -1,21 +1,11 @@
-"""Run one shard of the suite, split by test file.
+"""`--shard K/N` runs one shard of the suite, split by test file, dropping the other files before
+pytest imports them.
 
-`--shard K/N` keeps the test files of group K of N and drops the others before pytest
-imports them, so a shard collects its own files alone. ci.yml's `test-shard` job passes
-it, and `tests/conftest.py` loads these hooks for the whole suite.
+A file's group depends only on its path and the durations file, so the N shards run every file
+exactly once. `--shard` takes directory arguments only, because pytest fails a named file another
+shard has.
 
-A file's weight is the summed duration of its tests in the file that pytest-split's
-`--store-durations` writes (`--durations-path`, `.test_durations` by default). Recorded
-files go heaviest first, each into the group that is lightest so far. A file with no
-recorded test goes by a checksum of its path.
-
-A file's group depends on its path and the durations file alone, and pytest decides which
-files hold tests, so the N shards of one checkout and one durations file hold every test
-file once. With no durations file every file goes by checksum. `--shard` takes directory
-arguments alone, because pytest fails a named file that another shard holds.
-
-This module imports only pytest and the standard library, so the conftest still loads in
-installs without the engine extras.
+Imports only pytest and the standard library, so the conftest loads without the engine extras.
 """
 
 from __future__ import annotations
@@ -30,7 +20,6 @@ _GROUPS = pytest.StashKey[dict[str, int]]()
 
 
 def recorded_groups(durations: dict[str, float], count: int) -> dict[str, int]:
-    """Map each test file named in `durations` to its group, numbered from 1."""
     weights: dict[str, float] = {}
     for nodeid, seconds in durations.items():
         path = nodeid.split("::", 1)[0]

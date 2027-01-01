@@ -1,15 +1,7 @@
 """Parse the four provenance documentation templates into typed values.
 
-Every parser takes a decoded Markdown document, rejects it if it exceeds
-`MAX_DOCUMENT_BYTES`, parses it as CommonMark with markdown-it-py, rejects any
-link reference definition, and then walks the top-level blocks in document
-order, raising on the first block that breaks a rule. Headings are found by
-token.
-
-Text values keep their Markdown. A paragraph is its source text with each
-line break, and the spaces or tabs around it, replaced by one space. Every
-other block is its source lines, copied verbatim. Blocks are joined by one
-blank line.
+Text values keep their Markdown: a paragraph joins its lines with spaces, and every other block is
+copied verbatim.
 """
 
 from __future__ import annotations
@@ -32,14 +24,8 @@ type _InlineRule = Callable[[StateInline, bool], bool]
 
 
 def _record_offset(rule: _InlineRule) -> _InlineRule:
-    """Record where in its inline source the token a rule pushes starts.
-
-    Inline tokens lack a line map, and a code span's content turns its
-    line breaks into spaces, so the line of an inline token cannot be
-    recovered from the tokens before it. The offset is read as
-    `token.meta["offset"]`, and counts from the start of the source the
-    token was parsed from: the block's inline content, or the alt text of
-    the image that contains it.
+    """Record where in its inline source a token starts, as `token.meta["offset"]`, since inline
+    tokens have no line map.
     """
 
     def recorded(state: StateInline, silent: bool) -> bool:
@@ -53,38 +39,23 @@ def _record_offset(rule: _InlineRule) -> _InlineRule:
 
 
 _PARSER = MarkdownIt("commonmark")
-# The rules that push the inline tokens a document may not contain, and the
-# image rule, whose alt text includes inline tokens: html_inline
-# pushes raw HTML, and newline and escape push hard breaks.
+# These rules push the inline tokens a document may not contain, and `image` has inline tokens in
+# its alt text.
 for _name in ("html_inline", "newline", "escape", "image"):
     _PARSER.inline.ruler.at(_name, _record_offset(getattr(rules_inline, _name)))
 
-# The largest document, in UTF-8 bytes, that a parser accepts.
 MAX_DOCUMENT_BYTES = 64 * 1024
 
-# How deep block quotes and list items may nest inside one another.
 MAX_CONTAINER_DEPTH = 8
 
-# markdown-it stops tokenising block content at `maxNesting` token levels
-# and leaves it out of the token stream, while the verbatim copy of the
-# enclosing block would still contain it. A block quote adds one token level
-# and a list item two (the list, then the item), so the container that
-# breaks the depth limit opens at level 2 * MAX_CONTAINER_DEPTH + 1 or
-# lower. Keeping that below the cutoff means every rejected container is
-# tokenised, and no accepted content sits beyond the cutoff unexamined.
-# Inline nesting cannot reach the cutoff. Only a link raises the inline
-# level while tokenising, links cannot contain links, and image alt text is
-# parsed from level 0.
+# markdown-it drops content past `maxNesting` from the token stream while a verbatim copy would keep
+# it. A list item adds two token levels, so the limit must stay above this bound.
 assert _PARSER.options["maxNesting"] > 2 * MAX_CONTAINER_DEPTH + 1
 
 _CONTAINER_OPEN = frozenset({"blockquote_open", "list_item_open"})
 _CONTAINER_CLOSE = frozenset({"blockquote_close", "list_item_close"})
-# Unicode categories a heading may not contain: control characters (C0, C1 and
-# DEL), the line separator and the paragraph separator.
 _NOT_PLAIN_TEXT = frozenset({"Cc", "Zl", "Zp"})
 
-# Body blocks allowed in transformation steps and methodology. Paragraphs
-# serialise with soft wraps joined. The rest serialise as source lines.
 _VERBATIM_BLOCKS = frozenset(
     {"bullet_list", "ordered_list", "fence", "code_block", "blockquote"}
 )
@@ -108,47 +79,24 @@ _CHANGE_KINDS = {kind.value.capitalize(): kind for kind in ChangeKind}
 
 @dataclass(frozen=True, slots=True)
 class TransformationStep:
-    """One `##` section of a transformations document.
-
-    Attributes:
-        title: The heading text.
-        description: The section body as CommonMark.
-    """
-
     title: str
     description: str
 
 
 @dataclass(frozen=True, slots=True)
 class ChangelogChange:
-    """One bullet under a changelog group.
-
-    Attributes:
-        kind: The group the bullet sits under.
-        note: The bullet's paragraph as CommonMark.
-    """
-
     kind: ChangeKind
     note: str
 
 
 @dataclass(frozen=True, slots=True)
 class ChangelogRelease:
-    """One `##` release of a changelog document.
-
-    Attributes:
-        date: The release date.
-        title: The release title after the date.
-        changes: Every bullet in the release, group by group in document order.
-    """
-
     date: date
     title: str
     changes: tuple[ChangelogChange, ...]
 
 
-# A block is one top-level token, or an opening token through its closing
-# token inclusive.
+# A block is one top-level token, or an opening token through its closing token.
 type _Block = tuple[Token, ...]
 
 
@@ -176,17 +124,7 @@ class _Group:
 
 
 def parse_transformations(markdown: str) -> tuple[TransformationStep, ...]:
-    """Parse a transformations document into its steps.
-
-    The document is one or more `##` sections. The heading is the step title
-    and the body is one or more paragraphs, lists, code blocks or block
-    quotes.
-
-    Args:
-        markdown: The decoded document.
-
-    Returns:
-        The steps in document order.
+    """One or more `##` sections, each a step title and body.
 
     Raises:
         DocumentError: The document breaks the template.
@@ -212,18 +150,8 @@ def parse_transformations(markdown: str) -> tuple[TransformationStep, ...]:
 
 
 def parse_changelog(markdown: str) -> tuple[ChangelogRelease, ...]:
-    """Parse a changelog document into its releases.
-
-    The document is one or more `## YYYY-MM-DD <title>` releases, newest
-    first, with unique dates. Each release contains one or more `###` groups
-    named after a Keep a Changelog kind, each kind at most once, and each
-    group is exactly one bullet list whose items are one paragraph each.
-
-    Args:
-        markdown: The decoded document.
-
-    Returns:
-        The releases in document order.
+    """`## YYYY-MM-DD <title>` releases, newest first with unique dates, each of `###` Keep a
+    Changelog groups holding one bullet list.
 
     Raises:
         DocumentError: The document breaks the template.
@@ -272,13 +200,7 @@ def parse_changelog(markdown: str) -> tuple[ChangelogRelease, ...]:
 
 
 def parse_prose(markdown: str) -> str:
-    """Parse a methodology document: one or more blocks and no headings.
-
-    Args:
-        markdown: The decoded document.
-
-    Returns:
-        The document as CommonMark.
+    """A methodology document: blocks and no headings.
 
     Raises:
         DocumentError: The document breaks the template.
@@ -298,13 +220,7 @@ def parse_prose(markdown: str) -> str:
 
 
 def parse_notes(markdown: str) -> tuple[str, ...]:
-    """Parse a notes document: exactly one bullet list of one-paragraph items.
-
-    Args:
-        markdown: The decoded document.
-
-    Returns:
-        Each item's paragraph as CommonMark, in document order.
+    """A notes document: one bullet list of one-paragraph items.
 
     Raises:
         DocumentError: The document breaks the template.
@@ -322,9 +238,8 @@ def parse_notes(markdown: str) -> tuple[str, ...]:
 
 
 def _parse(markdown: str) -> tuple[list[str], list[_Block]]:
-    # The ceiling bounds markdown-it's worst cases, some of which grow with
-    # the square of the input. Every character is at least one byte, so a
-    # long string is rejected before it is encoded.
+    # The ceiling bounds markdown-it's quadratic worst cases. A long string is rejected before it is
+    # encoded.
     if (
         len(markdown) > MAX_DOCUMENT_BYTES
         or len(markdown.encode("utf-8", "surrogatepass")) > MAX_DOCUMENT_BYTES
@@ -334,15 +249,11 @@ def _parse(markdown: str) -> tuple[list[str], list[_Block]]:
             line=None,
             detail=f"the document exceeds {MAX_DOCUMENT_BYTES} bytes of UTF-8",
         )
-    # markdown-it normalises line endings and NUL before parsing, and its
-    # token maps index the normalised lines, so the verbatim copy of a block
-    # reads the same normalised text.
+    # Token maps index markdown-it's normalised lines, so copy blocks from the same normalised text.
     text = re.sub(r"\r\n?", "\n", markdown).replace("\0", "�")
     env: dict[str, Any] = {}
     blocks = _group_blocks(_PARSER.parse(text, env), level=0)
-    # A link reference definition emits no token, so a block copied or
-    # joined from source would keep a reference link and lose its target.
-    # markdown-it records each definition in env with its 0-based line map.
+    # A link reference definition emits no token, so a copied reference link would lose its target.
     if references := env.get("references"):
         line = min(reference["map"][0] for reference in references.values()) + 1
         raise DocumentError(
@@ -380,8 +291,6 @@ def _line(token: Token) -> int:
 
 
 def _check_block(block: _Block) -> None:
-    """Reject deep nesting, raw HTML, hard breaks, thematic breaks and nested
-    headings."""
     depth = 0
     for token in block:
         if token.type in _CONTAINER_CLOSE:
@@ -420,14 +329,8 @@ def _check_block(block: _Block) -> None:
 
 
 def _check_inline(parent: Token, *, line: int) -> None:
-    """Reject raw HTML and hard breaks among `parent`'s inline children.
-
-    `parent` is a block's inline token or an image, and `line` is the line
-    its source starts on. Its content contains that source with a line break
-    per source line, including block quote and list item continuations, so
-    a child's line is `line` plus the breaks before the child's offset. An
-    image's alt text starts on the image's line and is checked the same
-    way, at any depth.
+    """`parent` is a block's inline token or an image, whose alt text is checked at any depth.
+    `line` is where its source starts.
     """
     for child in parent.children or ():
         if child.type not in {"html_inline", "hardbreak", "image"}:
@@ -581,7 +484,6 @@ def _group(block: _Block, release: _Release) -> _Group:
 
 
 def _list_paragraphs(block: _Block) -> tuple[str, ...]:
-    """Return each item of a bullet list as one serialised paragraph."""
     notes: list[str] = []
     for item in _group_blocks(list(block[1:-1]), level=block[0].level + 1):
         inner = [token.type for token in item[1:-1]]
@@ -609,10 +511,7 @@ def _serialise(block: _Block, lines: list[str]) -> str:
 
 
 def _join_soft_wraps(content: str) -> str:
-    """Replace each line break, and the spaces or tabs around it, with one space.
-
-    A scan over the lines, so a long run of spaces costs linear time.
-    """
+    """A scan over lines, so a long run of spaces costs linear time."""
     first, *rest = content.split("\n")
     if not rest:
         return content

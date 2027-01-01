@@ -1,13 +1,7 @@
-# DFO APIs — Developer Commands
-# Run 'just' or 'just --list' to see all available targets.
-#
-# Override defaults from the command line:
+# DFO APIs developer commands. Override a variable on the command line:
 #   just PORT=9000 dev
-#   just SEARCH_GRAPH_BASE=http://127.0.0.1:8080 dev
-#   just IMAGE_TAG=v1.2.0 build
 #   just DEPLOY_ENV=prod deploy
 
-# Configuration (override any of these from the command line)
 IMAGE_NAME := "dfo-apis"
 IMAGE_TAG  := "latest"
 IMAGE      := IMAGE_NAME + ":" + IMAGE_TAG
@@ -16,23 +10,19 @@ ENV_FILE   := ".env"
 ENV_SAMPLE := ".env.example"
 GCP_PROJECT := "dev-fin-observatory"
 
-# Host port for the dev server and for run-local (default: 8083).
+# Host port for the dev server and for run-local.
 PORT := "8083"
 
-# Graph the engine reads. dfo-dev carries the current V2 surface the engine
-# targets; prod (datacommons.one.org) serves the ONE custom data on the legacy surface.
+# dfo-dev serves the V2 surface the engine targets. Prod (datacommons.one.org) serves the legacy
+# one.
 SEARCH_GRAPH_BASE := env_var_or_default("SEARCH_GRAPH_BASE", "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app")
 
-# Dependency set for every local command. Matches ci.yml's UV_SYNC_ARGS, so a
-# green `just check` predicts a green CI run.
+# Matches ci.yml's UV_SYNC_ARGS, so a green `just check` predicts a green CI run.
 SYNC_ARGS := "--frozen --extra engine --extra eval --extra datasets --extra graph"
 
-# Deployment tier. Selects the image tag prefix (dfo-<tier>-<sha>) and the branch
-# `deploy` expects to be on. Override for a prod cut:
-#   just DEPLOY_ENV=prod deploy
+# Selects the image tag prefix (dfo-<tier>-<sha>) and the branch `deploy` expects to be on.
 DEPLOY_ENV := "dev"
 
-# Show available commands (default)
 _default:
     @just --list --unsorted
 
@@ -45,8 +35,7 @@ setup: env
     echo "Syncing dependencies..."
     uv sync {{SYNC_ARGS}}
     echo ""
-    # Hooks run `ty`, which resolves imports against .venv — so the extras have to
-    # be synced before the hooks are installed, not after.
+    # The hooks run `ty`, which resolves imports against .venv, so the extras are synced first.
     echo "Installing pre-commit hooks..."
     uv run pre-commit install
     echo ""
@@ -71,7 +60,6 @@ env:
         grep -s "^${1}=" "$TARGET" | head -1 | cut -d= -f2-
     }
     write() {
-        # Fill the empty KEY= line the sample ships, or append if there is none.
         local key="$1" value="$2"
         if grep -q "^${key}=$" "$TARGET" 2>/dev/null; then
             sed -i.bak "s|^${key}=$|${key}=${value}|" "$TARGET" && rm -f "${TARGET}.bak"
@@ -81,9 +69,8 @@ env:
     }
     echo "Checking environment variables..."
 
-    # GEMINI_API_KEY — required to boot the engine. Never blocks: if it cannot be
-    # resolved and nothing is typed at the prompt, the line is left empty and the
-    # rest of the file is still written.
+    # Never blocks: if the key cannot be resolved and nothing is typed at the prompt, the line is
+    # left empty and the rest of the file is still written.
     if [ -n "$(current GEMINI_API_KEY)" ]; then
         echo "  GEMINI_API_KEY already set."
     else
@@ -99,8 +86,7 @@ env:
         fi
     fi
 
-    # Langfuse credentials are only needed for live eval runs, and are not in
-    # Secret Manager. Taken from the environment when present, left blank otherwise.
+    # The Langfuse credentials are not in Secret Manager.
     for key in LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_PROJECT_ID; do
         if [ -n "$(current "$key")" ]; then
             echo "  $key already set."
@@ -112,8 +98,7 @@ env:
         fi
     done
 
-    # The sample only carries SEARCH_GRAPH_BASE as a commented override. Write the
-    # real default so the target a dev run reads is visible in the file.
+    # Written out so that the graph a dev run reads is visible in the file.
     if [ -n "$(current SEARCH_GRAPH_BASE)" ]; then
         echo "  SEARCH_GRAPH_BASE already set."
     else
@@ -123,16 +108,14 @@ env:
     echo ""
     echo "$TARGET is ready. Run 'just dev' to start."
 
-# Resolve a Gemini key: current env > env file > Secret Manager. Prints the key to
-# stdout (empty if none); progress and hints go to stderr.
+# Prints the key to stdout (empty if none), so progress and hints go to stderr.
 [private]
 _gemini-key:
     #!/usr/bin/env bash
     set -euo pipefail
     key="${GEMINI_API_KEY:-}"
     if [ -z "$key" ] && [ -f {{ENV_FILE}} ]; then
-        # `|| true`: grep exits 1 when the env file has no GEMINI line — benign, not
-        # fatal under set -e/pipefail.
+        # `|| true`: grep exits 1 when the env file has no GEMINI line.
         key=$(grep -s '^GEMINI_API_KEY=' {{ENV_FILE}} | head -1 | cut -d= -f2- || true)
     fi
     if [ -z "$key" ]; then
@@ -156,27 +139,16 @@ _gemini-key:
 
 # ── Development ──────────────────────────────────────
 
-# By default, reads the remote Data Commons graph. To override and point at
-# an alternate endpoint (e.g., a local development mirror):
-#   just SEARCH_GRAPH_BASE=http://127.0.0.1:8080 dev
-#
-# The default graph is a Cloud Run service that needs an ID token, which user
-# credentials cannot mint. Impersonate a service account, which mints and
-# refreshes tokens:
+# The default graph is a Cloud Run service that needs an ID token, which user credentials cannot
+# mint. Impersonate a service account:
 #   gcloud auth application-default login --impersonate-service-account=<sa>
-#
-# With no DATASET_STORE_* setting, the app uses the Postgres of `just local-stack up`
-# (scripts/local_v2_env.sh).
-#
-# A website or assistant on this machine is first-party once `.env` sets
-# DATASETS_SERVICE_TOKEN_AUDIENCE and lists a service account you may impersonate in
-# DATASETS_PRINCIPAL_ACCOUNTS (docs/development.md, "First-party calls to a local app").
+# docs/development.md, "First-party calls to a local app", covers calls from a local website.
 #
 # Hot-reload the Search API on the host (uvicorn --reload)
 dev: (_dev "dfo_apis.app:create_v2_app")
 
-# For first-party calls without a Google account to impersonate. Anyone who can reach the port
-# holds every grant, so the app listens on this machine alone and refuses to start on Cloud Run.
+# Anyone who can reach the port has every grant, so the app listens on this machine alone and
+# refuses to start on Cloud Run.
 #
 # `just dev`, taking the unsigned tokens of the test service accounts (tests/service_accounts.py)
 dev-test-accounts: (_dev "tests.service_accounts:create_local_app")
@@ -189,14 +161,11 @@ _dev APP:
         echo "ERROR: no GEMINI_API_KEY (env, {{ENV_FILE}}, or Secret Manager) — see hints above." >&2
         exit 1
     fi
-    # uv does not override the process env from --env-file, and config.py seeds the
-    # remaining variables from {{ENV_FILE}} itself at import time.
+    # uv does not override the process env from --env-file.
     export GEMINI_API_KEY="$key"
     export SEARCH_GRAPH_BASE="{{SEARCH_GRAPH_BASE}}"
     source scripts/local_v2_env.sh
-    # dfo_data_tools.indexes.entity_resolution.shared.acquire_shared() raises RuntimeError on a cold
-    # environment without a cache dir; default it so a cold `just dev` and
-    # `just eval-app` can start.
+    # The app raises RuntimeError at startup without a resolvekit cache directory.
     if [ -z "${RESOLVEKIT_CACHE_DIR:-}" ]; then
         export RESOLVEKIT_CACHE_DIR="{{justfile_directory()}}/runs/dev_resolvekit"
         mkdir -p "$RESOLVEKIT_CACHE_DIR"
@@ -209,23 +178,19 @@ _dev APP:
 
 # ── Quality ──────────────────────────────────────────
 
-# Run the tests affected by changes since the last run (offline, against
-# recorded fixtures). Extra args go to pytest and run exactly what they name.
+# Extra args go to pytest and run exactly what they name.
+#
+# Run the tests affected by changes since the last run (offline, against recorded fixtures)
 test *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
-    # Any ARGS means a targeted run, which stays serial for clean output and a
-    # working pdb.
+    # A targeted run stays serial for clean output and a working pdb.
     if [ -n "{{ARGS}}" ]; then
         uv run {{SYNC_ARGS}} pytest -q {{ARGS}}
         exit
     fi
-    # A bare `just test` parallelises with -n auto and runs only the tests
-    # whose code changed since the last bare run: pytest-testmon records the
-    # lines each test executes in .testmondata. testmon reads Python only, so
-    # the run covers the whole suite whenever the other inputs differ from the
-    # last finished run: every non-Python file in the repo (fixtures, code
-    # index, SQL, YAML, uv.lock), compared by
+    # testmon reads Python only, so the run covers the whole suite whenever any non-Python file in
+    # the repo (fixtures, SQL, YAML, uv.lock) differs from the last finished run, compared by
     # content hash in .testmondata-inputs.
     inputs=$(uv run {{SYNC_ARGS}} python - <<'PY'
     import hashlib, pathlib, subprocess
@@ -262,8 +227,7 @@ test *ARGS:
     fi
     exit "$status"
 
-# Regenerate tests/fixtures/chart_count_vectors.json, the counts dfo-apis' resolver and
-# limit checks give a set of small frames and chart requests.
+# Regenerate tests/fixtures/chart_count_vectors.json, the limit counts of sample chart requests
 count-vectors:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -287,19 +251,16 @@ test-all:
     just contract-test
     uv run {{SYNC_ARGS}} pytest -q -n auto
 
-# Run the dfo_data_tools.datacommons.sdmx live suite against a real deployment. Points at the same
-# graph as `just dev` (SEARCH_GRAPH_BASE) plus the Data Commons service's
-# /core/api prefix, since SdmxClient appends its own /sdmx/v3/... paths to the
-# API root. Reads the x-graph-token shared secret from SEARCH_GRAPH_TOKEN in
-# the environment or {{ENV_FILE}}. DFO_SDMX_LIVE_REQUIRED makes a missing base
-# a failure rather than a silent skip.
+# DFO_SDMX_LIVE_REQUIRED makes a missing base a failure and not a silent skip. SEARCH_GRAPH_TOKEN
+# comes from the environment or {{ENV_FILE}}.
+#
+# Run the dfo_data_tools.datacommons.sdmx live suite against the graph of `just dev`
 sdmx-live *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     token="${SEARCH_GRAPH_TOKEN:-}"
     if [ -z "$token" ] && [ -f {{ENV_FILE}} ]; then
-        # `|| true`: grep exits 1 when the env file carries no such line, which
-        # is benign under set -e/pipefail.
+        # `|| true`: grep exits 1 when the env file has no such line.
         token=$(grep -s '^SEARCH_GRAPH_TOKEN=' {{ENV_FILE}} | head -1 | cut -d= -f2- || true)
     fi
     export DFO_SDMX_LIVE_BASE="{{SEARCH_GRAPH_BASE}}/core/api"
@@ -326,27 +287,18 @@ typecheck:
 lint-imports:
     uv run {{SYNC_ARGS}} lint-imports
 
-# Builds the dfo-data-tools member at HEAD into fresh environments, as an
-# external consumer installs it, and checks which modules it carries
-# (scripts/smoke_package_install.sh, which ci.yml's package-install job runs).
-#
-# Smoke-check the standalone dfo-data-tools install
+# Smoke-check the standalone dfo-data-tools install, built from HEAD
 smoke:
     scripts/smoke_package_install.sh
 
-# Runs actionlint and zizmor at the versions ci.yml's workflow-lint job pins,
-# over .github. Needs Docker and uv. zizmor fails on low severity and above, and
-# informational template-expansion notes pass.
+# Keep the versions equal to ci.yml's workflow-lint job. Needs Docker and uv.
 #
 # Lint the GitHub workflows
 workflow-lint:
     docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
     uvx zizmor==1.33.1 --offline --min-severity low .github
 
-# The checks ci.yml runs as parallel jobs, one after another: lint,
-# typecheck, workflow-lint, the full test suite, then the standalone
-# dfo-data-tools install. CI also builds the image and checks the datasets
-# and graph extras on their own.
+# CI also builds the image and checks the datasets and graph extras on their own.
 #
 # Run the CI checks one after another
 check:
@@ -356,39 +308,35 @@ check:
     just typecheck
     just lint-imports
     just workflow-lint
-    # -n auto lives here rather than in [tool.pytest.ini_options] addopts so
-    # it never applies to a targeted `just test`, where it would interleave
-    # output and break pdb.
+    # `-n auto` is here and not in addopts, where it would also apply to a targeted `just test`.
     just contract-test
     uv run {{SYNC_ARGS}} pytest -q -n auto
     just smoke
 
 # ── Migrations ────────────────────────────────────────
 
-# Apply pending forward migrations (see .env.example, deploy/postgres.md).
-# Forward-only -- fix a bad migration with a new one, never a rollback.
-# Needs a .env file (`just env` first); `uv run --env-file` errors without it.
+# Forward only: fix a bad migration with a new one. Needs a .env file (`just env`).
+#
+# Apply pending forward migrations of the dataset store (deploy/postgres.md)
 migrate:
     uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dfo_apis.stores.database.migrate up
 
-# Apply presentation_store's own pending forward migrations (see
-# deploy/postgres.md's presentation section) -- a distinct entrypoint from
-# `migrate` above: its own PRESENTATION_STORE_* credentials, its own
-# `presentation` database, its own migrations/ directory.
+# Uses the PRESENTATION_STORE_* credentials and the `presentation` database.
+#
+# Apply pending forward migrations of the presentation store (deploy/postgres.md)
 migrate-presentation:
     uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dfo_apis.presentation.store.migrate up
 
-# Prove the runtime role's connection works. Needs network access to the
-# real instance (see deploy/postgres.md) or DATASET_STORE_HOST plus
-# DATASET_STORE_RUNTIME_DB_PASSWORD pointed at a local Postgres for a dry
-# run.
+# Needs network access to the real instance, or DATASET_STORE_HOST and
+# DATASET_STORE_RUNTIME_DB_PASSWORD for a local Postgres.
+#
+# Prove the runtime role's connection to the dataset store works
 dataset-store-smoke:
     uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dfo_apis.stores.database.smoke
 
-# Postgres 18, fake-gcs-server and dfo-apis serving Datasets and Presentation on
-# 127.0.0.1:58083, with no GCP (scripts/local-stack/README.md).
+# Serves on 127.0.0.1:58083 with no GCP (scripts/local-stack/README.md).
 #
-# Run the local stack: CMD is up, seed, smoke, down or status
+# Run the local stack: CMD is up, seed, smoke-v2, down or status
 local-stack CMD:
     scripts/local-stack/stack.sh {{CMD}}
 
@@ -402,43 +350,38 @@ corpus-check *ARGS:
 corpus-schema:
     uv run {{SYNC_ARGS}} python scripts/eval_corpus.py schema
 
-# Reads GRAPH_RELEASE_URI from the environment: the measure labels come from that release's
-# measure index.
+# Reads the measure labels from the release at GRAPH_RELEASE_URI.
 #
 # Trim a sentence panel run (a directory of raw-*.jsonl) into tests/fixtures/sentence_panel
 sentence-golden RUN:
     uv run {{SYNC_ARGS}} python scripts/sentence_golden.py {{RUN}}
 
-# Needs LANGFUSE_PROJECT_ID, the project the keys must name, and writes only changed items.
-# Pass --nightly URL [--summary FILE] [--records DIR] to also run the nightly on the app at URL and
-# push its run record to Langfuse; it exits 0, 1 or 3, and 2 on a setup error. Add
-# --test-accounts for an app of `just eval-app`, which admits the test service accounts. The
-# nightly also opens GRAPH_RELEASE_URI's release, with Google credentials for a gs:// URI. A
-# release that does not open exits 3, an unset URI 2.
+# Needs LANGFUSE_PROJECT_ID. Pass --nightly URL [--summary FILE] [--records DIR] to also run the
+# nightly on the app at URL, with --test-accounts for an app of `just eval-app`. The nightly exits
+# 0, 1 or 3, and 2 on a setup error.
 #
 # Mirror corpus/*.yaml to the Langfuse datasets. Live; reads credentials from the env file
 eval-sync *ARGS: _check-env
     uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} \
         python -m search.eval.sync {{ARGS}}
 
-# Exits 0 with nothing to review, 1 with findings to review, 2 on a setup error, 3 on
-# infrastructure failure. Add --test-accounts when both apps are of `just eval-app`.
+# Exits 0 with nothing to review, 1 with findings, 2 on a setup error and 3 on infrastructure
+# failure. Add --test-accounts when both apps are of `just eval-app`.
 #
 # Run the paired gate: score every eligible case on two running apps, head against base
 eval-paired HEAD_URL BASE_URL BASE_REF *ARGS:
     uv run {{SYNC_ARGS}} python scripts/eval_paired.py \
         --head-url {{HEAD_URL}} --base-url {{BASE_URL}} --base-ref {{BASE_REF}} {{ARGS}}
 
-# Filter with --case <id> (repeatable) or --file <stem>; --samples N sets the samples per case.
+# Filter with --case <id> (repeatable) or --file <stem>. --samples N sets the samples per case.
 # Add --test-accounts for an app of `just eval-app`.
 #
 # Score eligible cases on one running app and print every failing check per case
 eval-run URL *ARGS:
     uv run {{SYNC_ARGS}} python scripts/eval_paired.py --single-url {{URL}} {{ARGS}}
 
-# Reads GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI from the environment, and the
-# dataset store as `just dev` does. The app takes the unsigned tokens of the test service accounts
-# (tests/service_accounts.py), which `eval-run --test-accounts` asks as.
+# Needs GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI in the environment. The app
+# takes the unsigned tokens that `eval-run --test-accounts` sends.
 #
 # Serve the app with the eval profile: no response cache and no LLM memo
 eval-app PORT:
@@ -459,8 +402,8 @@ eval-app PORT:
         --log-config log-config.json
 
 # Needs GEMINI_API_KEY, SEARCH_GRAPH_BASE, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI in the
-# environment, and SEARCH_GRAPH_TOKEN where the graph asks for one. RESOLVEKIT_CACHE_DIR
-# defaults to runs/dev_resolvekit. Pass --file <corpus stem> and --ids <ids>.
+# environment, and SEARCH_GRAPH_TOKEN where the graph asks for one. Pass --file <corpus stem> and
+# --ids <ids>.
 #
 # Record the graph, SDMX and LLM fixtures of corpus cases from live services (tests/fixtures/record.py)
 record-fixtures *ARGS:
@@ -483,11 +426,10 @@ build:
     @echo "Building {{IMAGE}} from {{DOCKERFILE}} for linux/amd64..."
     docker buildx build --platform linux/amd64 --provenance=false --load --tag {{IMAGE}} -f {{DOCKERFILE}} .
 
-# Run the built image locally with the env file (container 8080 -> the dev PORT)
+# --read-only --tmpfs /tmp matches Cloud Run's filesystem. Without them a local run masks a
+# read-only startup failure and rewrites the baked resolvekit cache back to WAL.
 #
-# --read-only --tmpfs /tmp matches Cloud Run's filesystem: without them a
-# local run masks a read-only startup failure and rewrites the image's baked
-# resolvekit cache back to WAL on the host's writable layer.
+# Run the built image locally with the env file (container 8080 -> the dev PORT)
 run-local: _check-env
     docker run --rm -it --init \
         --read-only --tmpfs /tmp \
@@ -522,9 +464,7 @@ clean:
 
 # ── Deploying ────────────────────────────────────────
 
-# Defaults to the dev tier; for a production cut: just DEPLOY_ENV=prod deploy
-#
-# Build and tag an immutable dfo-<tier>-<sha> image
+# Build and tag an immutable dfo-<tier>-<sha> image (dev, or `just DEPLOY_ENV=prod deploy`)
 deploy: build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -532,8 +472,6 @@ deploy: build
     SHA=$(git rev-parse --short HEAD)
     BRANCH=$(git rev-parse --abbrev-ref HEAD)
 
-    # Each tier is cut from one branch: dev from dev, prod from main. A mismatch
-    # is usually a mistake, so warn loudly rather than silently tag the wrong tier.
     case "$TIER" in
         dev)  EXPECTED=dev ;;
         prod) EXPECTED=main ;;
@@ -543,8 +481,7 @@ deploy: build
         echo "WARNING: DEPLOY_ENV=$TIER expects branch '$EXPECTED' but you are on '$BRANCH'." >&2
     fi
 
-    # A dirty tree is a warning for dev and a hard stop for prod: a prod image must
-    # be reproducible from a committed sha.
+    # A prod image must be reproducible from a committed sha.
     if ! git diff --quiet || ! git diff --cached --quiet; then
         if [ "$TIER" = prod ]; then
             echo "ERROR: uncommitted changes present. Commit before cutting a prod image." >&2

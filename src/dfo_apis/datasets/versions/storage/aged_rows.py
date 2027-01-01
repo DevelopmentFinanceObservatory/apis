@@ -11,7 +11,6 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 FILE_READ_RETENTION = timedelta(days=8)
-"""How long `datasets.file_read` keeps a file's last read. Only v1 wrote or read that table."""
 
 
 def delete_aged_file_reads(
@@ -21,10 +20,8 @@ def delete_aged_file_reads(
     now: Callable[[], datetime] = utc_now,
     batch_size: int = 1_000,
 ) -> int:
-    """Delete the `datasets.file_read` rows whose last read is more than `older_than` ago
-    (`FILE_READ_RETENTION`). Each batch of at most `batch_size`
-    rows commits in its transaction, and the run stops at the first short batch. The delete
-    checks the read's age again on each row it locks. Returns the number of rows deleted.
+    """Delete the `datasets.file_read` rows last read more than `older_than` ago, and return the
+    count.
 
     Raises:
         DatasetsStoreUnavailable: A batch failed. The batches before it stay deleted.
@@ -59,9 +56,7 @@ def delete_aged_sum_refusals(
     now: Callable[[], datetime] = utc_now,
     batch_size: int = 1_000,
 ) -> int:
-    """Delete the `datasets.version_sum_refusal` rows recorded more than `older_than` ago, so the
-    table has the refusals of that window alone. Each batch of at most `batch_size` rows commits in
-    its transaction, and the run stops at the first short batch. Returns the number of rows deleted.
+    """Delete the `datasets.version_sum_refusal` rows older than `older_than`, and return the count.
 
     Raises:
         DatasetsStoreUnavailable: A batch failed. The batches before it stay deleted.

@@ -1,5 +1,3 @@
-"""`node_arcs_many` follows each `/v2/node` continuation token and merges its pages."""
-
 from __future__ import annotations
 
 import json
@@ -118,7 +116,6 @@ def test_paged_node_arcs_merge_without_clobbering_prior_page_values(
     properties: tuple[str, ...],
     expected_result: dict[str, dict[str, tuple[str, ...]]],
 ):
-    """Merge each page into the preceding page's node arcs."""
     transport, requests = _requests_handler(pages)
     reader = _reader(transport)
 
@@ -129,7 +126,7 @@ def test_paged_node_arcs_merge_without_clobbering_prior_page_values(
 
 
 def test_page_budget_exhausted_raises_graph_read_error(monkeypatch: pytest.MonkeyPatch):
-    # Distinct tokens leave the page budget as the only stopping condition.
+    # Distinct tokens leave the page budget as the only stop.
     monkeypatch.setattr(node_arcs, "NODE_ARCS_MANY_MAX_PAGES", 2)
     responses = [
         json.dumps(
@@ -154,8 +151,7 @@ def test_page_budget_exhausted_raises_graph_read_error(monkeypatch: pytest.Monke
 
 
 def test_repeated_next_token_raises_graph_read_error_promptly():
-    # Repeated `tok1` must fail after two pages; a third request exhausts the
-    # fake response queue.
+    # A third request would exhaust the fake queue.
     page_body = json.dumps(
         {
             "data": {"country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}},
@@ -230,7 +226,6 @@ def test_batched_paths_mark_a_valueless_entry_unresolved(
     properties: tuple[str, ...],
     expected_result: dict[str, dict[str, tuple[str, ...]]],
 ):
-    """Preserve the unresolved-marker contract across assessed batch paths."""
     transport, requests = _requests_handler(responses)
     reader = _reader(transport)
 
@@ -241,7 +236,7 @@ def test_batched_paths_mark_a_valueless_entry_unresolved(
 
 
 def test_group_retry_marks_a_valueless_entry_unresolved():
-    # The retry returns an arc without `dcid` or `value`; keep it as `UNRESOLVED_NODE`.
+    # An arc without `dcid` or `value` stays `UNRESOLVED_NODE`.
     first_body = json.dumps(
         {
             "data": {
@@ -261,7 +256,7 @@ def test_group_retry_marks_a_valueless_entry_unresolved():
 
 
 def test_false_empty_group_retry_pages_independently_of_the_initial_batch():
-    # The false-empty retry for `country/ZZZ` spans two pages and resolves the dcid.
+    # The false-empty retry spans two pages.
     first_body = json.dumps(
         {
             "data": {

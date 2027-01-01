@@ -1,31 +1,9 @@
-"""Inventory repository for GCS artefacts, backed by `dataset_store`.
+"""The artefact inventory: one row per digest and one location per (digest, tier).
 
-`record()` runs after bytes land. It keeps one inventory row per digest and
-one location per (digest, tier). A fresh upload refreshes `stored_at`, which
-controls the working tier's retention clock, and moves the location to the
-object it uploaded, since those bytes are the newest copy. A new location row
-takes the caller's `stored_at`, the existing object's creation time for a
-deduplication that did not find any row, or now. A deduplication against another object
-of the same digest in the same bucket keeps the location, since those bytes are
-already inventoried. A different bucket or size raises
-`ArtifactRecordConflictError`.
-
-A location's `object_name` is the bare digest until the working tier renews
-it. Runtime identities cannot overwrite an object, so bytes whose working
-location is past retention upload again under `<digest>#r<renewal>`, and
-`renew()` moves the location to that name with a fresh `stored_at`, or the
-creation time of a taken renewal name the write adopts, creating the row when
-none exists.
-
-An `InventoryEntry` is the row one write owes. `write_entry` applies it inside
-a caller's transaction. A serve or render stores through a deferred view
-(`LiveArtifactStore.deferred`) while it has a ledger reservation, collecting
-the rows its writes owe in an `InventoryBatch`, and writes them in a
-transaction of their once the reservation ends, before the transaction
-that links the artefacts. `record()` and `renew()` apply one entry in their
-transaction.
-
-Synchronous interface. Async callers use `asyncio.to_thread()`.
+A fresh upload moves the location to its object and restarts the working tier's retention clock. A
+deduplication keeps the location. Runtime identities cannot overwrite objects, so bytes past
+retention upload again under `<digest>#r<renewal>`. Synchronous: async callers use
+`asyncio.to_thread()`.
 """
 
 from __future__ import annotations
@@ -51,11 +29,9 @@ def utc_now() -> datetime:
 
 @dataclass(frozen=True)
 class ArtifactLocation:
-    """The recorded bucket and object name of one (digest, tier), which may differ from tier
-    configuration. `stored_at` starts the tier's retention clock, and `renewal` is the highest
-    renewal name `<digest>#r<renewal>` taken for it (0 when none), so the next renewal tries the
-    name after it. A fresh upload under the bare digest keeps `renewal` and moves `object_name`
-    back to the digest."""
+    """`stored_at` starts the tier's retention clock. `renewal` is the highest renewal name taken, 0
+    when none, and a fresh upload under the digest keeps it.
+    """
 
     bucket: str
     object_name: str
@@ -65,9 +41,7 @@ class ArtifactLocation:
 
 @dataclass(frozen=True)
 class InventoryEntry:
-    """The inventory row one artefact write owes. It has `record()`'s arguments, or `renew()`'s
-    when `renewal` is set. A renewal's `stored_at` is `None` after a fresh upload and the object's
-    creation time when the write adopted a renewal name it found taken."""
+    """The row one write owes. `renewal` set makes it a renewal."""
 
     digest: str
     tier: Tier
@@ -80,10 +54,10 @@ class InventoryEntry:
 
 
 class InventoryBatch:
-    """The entries for a group of artefact writes in one caller transaction.
+    """Entries the caller applies with `write_entry` before the transaction that links the
+    artefacts.
 
-    `LiveArtifactStore.deferred` adds to it in place of recording, from any thread, and the
-    caller applies `entries` with `write_entry` in a separate transaction before the transaction that links the artefacts.
+    `LiveArtifactStore.deferred` adds to it from any thread.
     """
 
     def __init__(self) -> None:
@@ -101,14 +75,10 @@ class InventoryBatch:
 
 
 def write_entry(tx: Transaction, entry: InventoryEntry, *, now: datetime) -> None:
-    """Apply `entry` inside `tx` as `renew()`'s write when `entry.renewal` is set, else
-    `record()`'s, with `now` standing in for an absent `stored_at`.
+    """Apply `entry` inside `tx`.
 
-    A deduplication whose object differs from the location's, as when a concurrent writer's
-    fresh upload moved the location first, keeps the location. Both objects have the digest's
-    bytes in one bucket. Raises `ArtifactRecordConflictError` when a recorded row differs in
-    bucket or size. The caller's transaction then rolls back. Store failures propagate as the
-    driver raises them.
+    Raises `ArtifactRecordConflictError` for a different bucket or size, and the transaction then
+    rolls back. Store failures propagate as the driver raises them.
     """
     tx.execute(
         "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) "
@@ -135,9 +105,7 @@ def write_entry(tx: Transaction, entry: InventoryEntry, *, now: datetime) -> Non
             ),
         )
         return
-    # Qualified columns name the stored row, not `excluded`. A deduplication keeps the stored object
-    # and its retention timestamp. A fresh upload in the same bucket moves the location to the
-    # object it wrote and restarts the clock.
+    # Qualified columns name the stored row, not `excluded`.
     tx.execute(
         "INSERT INTO datasets.artifact_location "
         "(artifact_digest, tier, bucket, object_name, stored_at) "
@@ -199,13 +167,10 @@ class ArtifactInventory(Protocol):
         uploaded: bool,
         stored_at: datetime | None = None,
     ) -> None:
-        """Record one row per digest and one location per tier, idempotently.
+        """Record a digest and its tier location, idempotently.
 
-        `stored_at` is when the bytes at `object_name` landed, now when `None`. A new location
-        row takes it, and a fresh upload refreshes an existing row's to it. Dedup calls preserve
-        an existing row's.
-        Raises `ArtifactInventoryError` on failure or
-        `ArtifactRecordConflictError` for a different bucket or size.
+        Raises `ArtifactInventoryError`, or `ArtifactRecordConflictError` for a different bucket or
+        size.
         """
         ...
 
@@ -220,32 +185,22 @@ class ArtifactInventory(Protocol):
         renewal: int,
         stored_at: datetime | None = None,
     ) -> None:
-        """Point the location at the renewal object `object_name`, with `stored_at` and
-        `renewal` recorded, creating the inventory and location rows when absent.
+        """Point the location at renewal object `object_name`, creating rows when absent.
 
-        `stored_at` is when the bytes at `object_name` landed: now when `None`, as after a fresh
-        upload, or the object's creation time when a write adopts a renewal name it found taken.
-        A location already at `renewal` or later stays, so a slower concurrent renewer never
-        moves it back, and an uploader and an adopter of one name converge on one location.
-        Raises `ArtifactInventoryError` on failure.
+        A location already at `renewal` or later stays, so a slower renewer never moves it back.
+        Raises `ArtifactInventoryError`.
         """
         ...
 
     def get_location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
-        """Return the stored location, or `None` if no row exists.
+        """The stored location, or None. The object may already be deleted by retention.
 
-        Tier retention can delete an object while its location row persists.
-        Raises `ArtifactInventoryError` if the lookup fails.
+        Raises `ArtifactInventoryError`.
         """
         ...
 
 
 class LiveArtifactInventory:
-    """DatasetStore-backed inventory.
-
-    `now` supplies the UTC timestamp for `stored_at`.
-    """
-
     def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
         self._store = store
         self._now = now
@@ -298,9 +253,7 @@ class LiveArtifactInventory:
         )
 
     def write(self, entry: InventoryEntry) -> None:
-        """Apply `entry` in its transaction (`write_entry`). Raises
-        `ArtifactRecordConflictError` for a conflicting row and `ArtifactInventoryError` for a
-        store failure."""
+        """Raises `ArtifactRecordConflictError` or `ArtifactInventoryError`."""
         write_failed = False
         try:
             with self._store.transaction() as tx:

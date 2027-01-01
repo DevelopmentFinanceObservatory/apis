@@ -1,8 +1,5 @@
-"""Departures reach the part on every sentence path, and never the Spec's own sentence.
-
-Each part's `departures` carry the text `render.departures.departure_text` writes for its
-fact, in `DEPARTURE_ORDER`. A candidates part speaks for every reading it shows, so a
-fact raised beside a warning stamped on one reading stays off it.
+"""Departures reach the part on every sentence path, never the Spec's sentence. A candidates part
+speaks for every reading it shows, so a fact about one reading stays off it.
 """
 
 from __future__ import annotations
@@ -78,7 +75,6 @@ def _places() -> list[Entity]:
 
 
 def _unserved(spec: Spec, *dcids: str) -> Spec:
-    """`spec` stating each of `dcids` unserved as its subject."""
     pairs = tuple(("observationAbout", dcid) for dcid in dcids)
     return spec.model_copy(update={"resolved": spec.resolved.stating_unserved(pairs)})
 
@@ -96,7 +92,6 @@ def _assemble(region: RegionResult) -> Part:
 
 
 def _spec_sentences(part: Part) -> list[Spec]:
-    """Every Spec whose own sentence the part carries."""
     if part.status == "definite":
         return [part.spec]
     if part.status == "candidates":
@@ -110,9 +105,6 @@ def _spec_sentences(part: Part) -> list[Spec]:
 
 
 def _assert_departures(part: Part, expected: list[DepartureFact]) -> None:
-    """No Spec sentence holds a departure token, and the part's departures are `expected`
-    in order, each with the text its fact renders to on a part that shows data or, on a
-    no-data part, on one that shows none."""
     for spec in _spec_sentences(part):
         assert spec.resolved.sentence_plan
         assert not [t for t in spec.resolved.sentence_plan if t.segment == "departure"]
@@ -129,9 +121,7 @@ def _assert_departures(part: Part, expected: list[DepartureFact]) -> None:
 
 
 def test_a_definite_part_carries_every_departure_its_answer_and_request_raise():
-    """A weak reading of "cost of living" answered with a population count, a share not
-    run, and Somaliland unserved: three departures, in order. The dropped price basis
-    departs not at all, since a population count has no price basis to show."""
+    """The dropped price basis does not depart, since a population count has no price basis to show."""
     spec = _unserved(_spec(PERSON_SHAPE, "ValA", entities=_places()), "country/SOM")
     region = dataclasses.replace(
         region_result(spec, "cost of living"),
@@ -175,9 +165,6 @@ def test_a_definite_part_carries_every_departure_its_answer_and_request_raise():
 
 
 def test_a_candidates_part_keeps_only_the_departures_every_reading_carries():
-    """The price basis was dropped for the whole request; a direction was discarded for
-    one reading only, stamped with its spec_id. Neither reaches the part: the readings
-    share no byline to state the prices shown, and the direction holds for one reading."""
     first = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a")
     second = _spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b")
     one_reading = Warning(
@@ -252,9 +239,7 @@ def test_a_no_data_part_carries_its_raised_and_operation_departures():
 
 @pytest.mark.parametrize("reason", ["entity_ambiguous", "role_not_resolved"])
 def test_a_no_data_part_that_ran_no_check_departs_only_for_search_itself(reason):
-    """mls-027 "How much goes through the World Bank?": "World Bank" is ambiguous, so no
-    check ran to leave "financial flows" out; an operation Search does not compute still
-    departs."""
+    """ "World Bank" is ambiguous, so no check ran to leave "financial flows" out."""
     dropped = Warning(
         code=QUERY_QUALIFIER_DROPPED,
         severity="degraded",
@@ -288,7 +273,6 @@ def test_a_no_data_part_that_ran_no_check_departs_only_for_search_itself(reason)
 
 
 def test_a_dropped_price_basis_shows_the_unit_the_byline_states():
-    """The raise site does not know the served unit; assembly fills `shown` from it."""
     spec = _spec(ECON_SHAPE, "ValA")
     spec = spec.model_copy(
         update={
@@ -327,8 +311,6 @@ def test_a_dropped_price_basis_shows_the_unit_the_byline_states():
 
 
 def test_a_qualifier_the_heading_states_does_not_depart():
-    """weo-009: "gross" was dropped, but the heading's measure noun ("gross capital
-    formation") already states it; a qualifier the noun lacks still departs."""
     spec = _spec(ECON_SHAPE, "ValA")
     noun_word = heading_for(spec).heading.noun.inline_text.split()[0]
     stated = Warning(
@@ -355,9 +337,6 @@ def test_a_qualifier_the_heading_states_does_not_depart():
 
 
 def test_a_part_states_one_closest_match():
-    """An answer on the elected shape's measure sibling raises its `closest_match` beside
-    its warning; under a weak score the lexical rule would raise a second, which the part
-    does not state."""
     spec = _spec(PERSON_SHAPE, "ValA")
     sibling = Warning(code="elected_shape_no_data", severity="warn", message="sibling")
     raised = substituted_measure_fact(
@@ -377,18 +356,12 @@ def test_a_part_states_one_closest_match():
 @pytest.mark.parametrize(
     ("region_words", "door_words"),
     [
-        # crs-006 "aid from EU institutions to Ethiopia": extraction names the group
-        # "European Union", the graph's label for it too.
         ({}, {"European Union": "EU institutions", "Ethiopia": "Ethiopia"}),
-        # The reading names the group "EU" and the answer labels it as the graph does
-        # (`place_roles.group_request_names`).
         ({"European Union": "EU"}, {"EU": "EU institutions", "Ethiopia": "Ethiopia"}),
     ],
     ids=["named_as_labelled", "named_otherwise"],
 )
 def test_a_group_s_departures_ask_in_the_request_s_words(region_words, door_words):
-    """Both a group's departures ask for it in the query's own words, and the members
-    without values are counted as the heading names the group."""
     spec = _spec(PERSON_SHAPE, "ValA", entities=_places())
     spec = spec.model_copy(
         update={
@@ -428,10 +401,6 @@ def test_a_group_s_departures_ask_in_the_request_s_words(region_words, door_word
 
 
 def test_a_resubmit_s_departures_ask_for_nothing():
-    """A resubmit of crs-006 "aid from EU institutions to Ethiopia" holds no words of the
-    request, so every departure's `asked` is null. The group read as members is named as the
-    heading names it, the posted value left out by its name, and the members without
-    values keep their text, which does not quote `asked`."""
     spec = _spec(PERSON_SHAPE, "ValA", entities=_places())
     spec = spec.model_copy(
         update={
@@ -478,8 +447,6 @@ def test_a_resubmit_s_departures_ask_for_nothing():
 
 
 def test_a_role_not_resolved_frame_names_the_place_in_the_query_s_words():
-    """crs-010 "Gates Foundation grants to Nigeria": the frame names the one name whose
-    direction the query does not tell, in the query's own words for it."""
     region = with_entity_words(
         dataclasses.replace(
             region_result(None, "grants", status="no_data", no_data_reason="role_not_resolved"),
@@ -499,8 +466,6 @@ def test_a_role_not_resolved_frame_names_the_place_in_the_query_s_words():
 
 
 def test_a_role_states_one_entity_unavailable_whichever_reads_raise_it():
-    """The read plan serves no point at Somaliland, and the UN front door refused Kenya,
-    so one departure on the role names both, the Spec's entity first."""
     spec = _unserved(_spec(PERSON_SHAPE, "ValA", entities=_places()), "country/SOM")
     refused = Warning(code="un_system_unavailable", severity="warn", message="refused")
     region = dataclasses.replace(
@@ -529,7 +494,6 @@ def test_a_role_states_one_entity_unavailable_whichever_reads_raise_it():
 
 
 def _family_total_absent(spec: Spec) -> Departed:
-    """The `family_total_absent` warning and departure for `spec`'s one member."""
     return family_total_absent_departure(
         FamilyTotalAbsent(total=None, shown="sv_a", places=()),
         spec=spec,
@@ -574,7 +538,6 @@ _ELECTED_NO_DATA = Warning(
 
 
 def _labelled(spec: Spec, label: str) -> Spec:
-    """`spec` with its one StatVar named `label`."""
     (stat_var,) = spec.resolved.members
     ref = stat_var.ref.model_copy(update={"label": label})
     return spec.model_copy(
@@ -585,10 +548,6 @@ def _labelled(spec: Spec, label: str) -> Spec:
 
 
 def test_a_candidates_part_offered_for_an_elected_measure_without_data_states_one_closest_match():
-    """The elected measure holds no data and no reading names "child mortality", so the
-    readings stand in for it, with one plural `closest_match`. One reading shows a member
-    of a family without its total. That departure holds for that reading alone, so the part
-    leaves it out."""
     first = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a")
     second = _spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b")
     family_warning, family_fact = _family_total_absent(first)
@@ -617,10 +576,7 @@ def test_a_candidates_part_offered_for_an_elected_measure_without_data_states_on
 @pytest.mark.parametrize(
     ("variable_text", "first", "departs"),
     [
-        # weo-002 "GDP of Kenya in current US dollars": the first reading's measure noun
-        # is GDP.
         pytest.param("GDP", _spec(ECON_SHAPE, "GDP", sv_dcid="sv_a"), False, id="noun"),
-        # weo-003 "the economy of Kenya": the first reading's StatVar name holds the words.
         pytest.param(
             "the economy",
             _labelled(_spec(ECON_SHAPE, "ValA", sv_dcid="sv_a"), "Size of the economy"),
@@ -633,10 +589,6 @@ def test_a_candidates_part_offered_for_an_elected_measure_without_data_states_on
 def test_a_candidates_part_elected_in_place_of_a_measure_without_data_departs_unless_a_reading_names_it(
     variable_text: str, first: Spec, departs: bool
 ):
-    """Readings with data were elected in place of a measure without, and the site that
-    elected them raised no departure. The part states the plural `closest_match` only when
-    no reading names the measure asked, by the definite rule's test (`closest_match_fact`)
-    run on each reading."""
     second = _spec(ECON_SHAPE, "ValB", sv_dcid="sv_b")
     region = dataclasses.replace(
         region_result(first, variable_text, status="candidates", extra_specs=(second,)),

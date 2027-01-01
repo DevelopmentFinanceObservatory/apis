@@ -1,22 +1,7 @@
-"""Routes 1 and 2, the service document and the contract, both in the `short` cache class,
-and the first-party catalogue operation.
+"""Routes 1 and 2, the service document and the contract, and the first-party catalogue operation.
 
-The service document names the graph release the process serves, when its id has the
-contract's release grammar, the formats and request caps the contract publishes, and the limits
-per tier this process applies (`limits.ledger.tier_limits`). The question cap is Search's
-`max_query_chars`. The other caps have no setting yet and are the contract's
-starting values (`x-input-bounds`). `limits` also carries the response caps a client sizes
-against: the parts of an answer (`answer_parts`), the series of one version facts body
-(`series_page`) and the scope option id grammar (`scope_option_id`). `deprecations` lists the
-operations under notice (`deprecations.deprecations`). Route 1 does not take a
-query parameter, and a `view=` answers `400 request_invalid` naming the parameter.
-
-`GET /internal/presentation/catalogue` (`catalogue_router`) serves the component catalogue the
-process renders with, in the `no-store` class. It and the other first-party operations admit
-only a caller whose principal holds the `refresh` grant, which the website and `ai` both send
-(`first_party_route_class`, over `callers.admit_operation`). Before reading the request, they
-refuse a request with no principal proof with `401 unauthenticated` and a proof without the
-grant with `403 forbidden`.
+Limits with no setting are the contract's starting values (`x-input-bounds`). The first-party
+operations admit only a principal with the `refresh` grant, checked before the request is read.
 """
 
 from __future__ import annotations
@@ -55,8 +40,7 @@ _DATA_PATH = "/v2/datasets/{id}/versions/{cv}/data"
 
 
 class ServedRelease:
-    """The process's graph release service, acquired for the life of the `/v2` app, so route 1
-    names the release a swap has moved to."""
+    """Held for the life of the app, so route 1 names the release a swap has moved to."""
 
     def __init__(self) -> None:
         self._service: ReleaseService | None = None
@@ -77,12 +61,10 @@ class ServedRelease:
             release_release_service(service)
 
     def release_id(self) -> str | None:
-        """The served release's id, or `None` outside the lifespan."""
         return None if self._service is None else self._service.snapshot().release_id
 
 
 def _data_formats() -> list[str]:
-    """The `format=` values route 11 takes."""
     for parameter in document()["paths"][_DATA_PATH]["get"]["parameters"]:
         if parameter.get("name") == "format":
             return list(parameter["schema"]["enum"])
@@ -96,9 +78,6 @@ def service_document(
     catalogue: Mapping[str, Any] | None = None,
     notices: Sequence[Mapping[str, str]] = (),
 ) -> dict[str, Any]:
-    """The body of `GET /v2`. `release` is the served graph release's digest, left out only
-    outside the lifespan, when no release is bound. `catalogue` is left out while none is
-    loaded."""
     body: dict[str, Any] = {"stability": STABILITY}
     if release_id is not None:
         body["release"] = release_id
@@ -118,13 +97,11 @@ def service_document(
 def first_party_route_class(
     principals: Callable[[], Principals], *, grant: Grant = Grant.refresh
 ) -> type[APIRoute]:
-    """The route class of the first-party operations: each request is admitted by
-    `callers.admit_operation` over the principals `principals` returns, before FastAPI reads
-    the request.
+    """Admit each request before FastAPI reads it.
 
     Raises:
-        ProblemError: `401 unauthenticated` for a request with no principal proof, and
-            `403 forbidden` for a proof without the requested grant.
+        ProblemError: `401 unauthenticated` without a principal proof, `403 forbidden` without
+            the grant.
     """
 
     def check(request: Request) -> Principal:
@@ -135,7 +112,6 @@ def first_party_route_class(
 
 @cache
 def _presentation_release() -> dict[str, object]:
-    """The same baked catalogue used to render components in this process."""
     from dfo_apis.presentation.components.selection import (
         CHART_PAYLOAD_BYTES,
         ROW_ENVELOPE_BYTES,
@@ -161,17 +137,13 @@ def service_router(
     release_id: Callable[[], str | None],
     catalogue: Callable[[], Mapping[str, Any] | None] = lambda: None,
 ) -> APIRouter:
-    """Routes 1 and 2. `release_id` returns the id of the release the process serves, and
-    `catalogue` what its search holds (`search.service_catalogue`). Route 2
-    serves the app's `state.openapi_bytes`, the document `mount.build_v2_app` cuts to the
-    operations it mounts."""
     router = APIRouter()
     notices = deprecations(NoticeSettings().notices)
 
     @router.get("/v2")
     def get_service(request: Request) -> Response:
-        # Search's settings validate the environment as their module loads, so a `/v2` app
-        # built without Search's environment, as in a test, imports them only when it serves.
+        # Search's settings validate the environment on import, so a `/v2` app built without it, as
+        # in a test, imports them only when it serves.
         from dfo_apis.search.runtime.config import settings as search_settings
 
         body = service_document(
@@ -191,8 +163,6 @@ def service_router(
 
 
 def catalogue_router(*, principals: Callable[[], Principals]) -> APIRouter:
-    """`GET /internal/presentation/catalogue`, admitting a principal of `principals` with the
-    `refresh` grant (`first_party_route_class`)."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get(CATALOGUE_PATH, include_in_schema=False)

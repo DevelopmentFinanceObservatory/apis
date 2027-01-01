@@ -1,28 +1,9 @@
-"""A calculation whose next version was refused, since a step surely counts the same amounts twice,
-divides by a total that does not include the part (`shared_amounts.SharedAmountsCause`), or puts amounts in unlike
-units into one figure or adds several years of a ratio (`shared_amounts.STORED_FAULTS`).
+"""A calculation whose next version was refused for a certain fault in its amounts, recorded beside
+the dataset's head, which the dataset keeps.
 
-The worker records the refusal beside the dataset's head (`Dataset.head_refused`), and only a certain
-fault is recorded: a graph that is down or a time limit says nothing of the calculation. The dataset
-keeps its latest version, and a component that follows it keeps its drawing, whose `drawn_on` states
-why (`shared_amounts.REFUSED_REASONS`).
-
-While the refusal `stands`, the same inputs under the same release and rules would be refused again.
-So route 8 answers with it, the daily refresh asks for no build, and a build that finds it once it has
-the versions of its inputs computes nothing (`doors.worker.v2_jobs`).
-
-A refusal keeps the time its build began to read (`read_at`) and stands only while the head has no
-stale mark later than that. Every mark moves the time of the one before (`v2_versions.mark_stale`), so
-a mark lifts a refusal whichever of the two commits first.
-
-A refusal states the rules it was judged by: those of the check of amounts, which a correction of
-the checks raises (`SHARED_AMOUNTS_RULES`), those by which a build of its kind makes rows
-(`stored_facts.build_rules`), and what the declared tables have for the series of its inputs
-(`series_prices.declared_digest`). It states too which cautions the inputs had, since an input that
-says of itself that it counts amounts twice is refused (`input_cautions.certain_fault`), and a later
-build of equal rows can take that caution from it. Any other correction that could
-change the judgment, such as one of a definition the checks read from the graph between two
-releases, needs `admin mark-stale`.
+Only a certain fault is recorded, as a graph that is down or a time limit says nothing of the
+calculation. The refusal stands while the same inputs, release and rules would be refused again, and
+any later stale mark lifts it. A correction that none of those show needs `admin mark-stale`.
 """
 
 from __future__ import annotations
@@ -96,11 +77,9 @@ class Refusal:
         declared: str,
         read: Collection[Version],
     ) -> bool:
-        """Whether a build of `dataset` under the release of `activation`, today's rules and what is
-        `declared` for the series of its inputs would judge the same inputs alike: the rows `read`
-        of those state the cautions that the refused build read, that release is no later than the
-        one of that build, and the dataset was not marked stale since it began to read. A release
-        with no activation, or none known, counts as the same."""
+        """Whether a build now would judge the same inputs alike. A release with no activation, or
+        none known, counts as the same.
+        """
         return (
             self.rules == SHARED_AMOUNTS_RULES
             and self.build_rules == build_rules(self.inputs)

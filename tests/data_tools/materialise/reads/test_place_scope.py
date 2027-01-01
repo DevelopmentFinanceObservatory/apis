@@ -1,11 +1,8 @@
-"""The default place scope Search and the datasets mint share (`dfo_data_tools.materialise.reads.place_scope`): every
-place a StatVar's availability lists that the graph knows, settled once per graph generation,
-else its countries with data.
+"""The default place scope Search and the datasets mint share.
 
-Each branch of the rule runs against fakes whose reads the test releases, so no assertion depends
-on how long a read takes: the request's wait (`EVERY_PLACE_SECONDS`) is as long as a read may run
-(`SETTLE_DEADLINE_SECONDS`) unless a test sets it to zero to cut a read, and background reads are
-drained before the memo is checked."""
+Fakes release each read on demand, so no assertion depends on how long a read takes. The request
+waits as long as a read may run unless a test sets the wait to zero to cut it.
+"""
 
 from __future__ import annotations
 
@@ -79,8 +76,7 @@ _CALLER: contextvars.ContextVar[str | None] = contextvars.ContextVar("caller", d
 
 @pytest.fixture(autouse=True)
 def _fresh_memo(monkeypatch) -> Iterator[None]:
-    # A request waits for its read to end, so a read slowed past the production window by a
-    # loaded machine still answers. A test that cuts a read sets the window to zero.
+    # A loaded machine must not slow a read past the production window.
     monkeypatch.setattr(
         default_presence,
         "EVERY_PLACE_SECONDS",
@@ -94,8 +90,7 @@ def _fresh_memo(monkeypatch) -> Iterator[None]:
 
 
 def _drain() -> None:
-    """Wait for every availability read in flight, including those a read queued. A flight
-    leaves `_flights` before it resolves, so a finished flight still listed is a leak."""
+    """A flight leaves `_flights` before it resolves, so a finished one still listed is a leak."""
     deadline = time.monotonic() + 10
     while flights := list(place_scope.flights.values()):
         pending = [flight for flight in flights if not flight.done()]
@@ -105,11 +100,6 @@ def _drain() -> None:
 
 
 class _Availability:
-    """Answers each unfiltered read with the places `data` lists for the StatVar, raising
-    `SdmxCapExceededError` past `max_values`. A StatVar in `errors` raises its error; one in
-    `blocked` waits for its event first. `source` names its backend. `reads` records each
-    read's StatVars and keywords."""
-
     def __init__(
         self,
         *,
@@ -171,13 +161,6 @@ class _Availability:
 
 
 class _Graph:
-    """`admitted` holds the `(StatVar, place)` pairs the countries fallback finds admitted data at,
-    and `countries` Earth's countries. `nodes` names the places the graph holds a node for, every
-    place by default. `node_error` makes the node check raise it, and each read kind in `expire`
-    waits out its deadline and raises `GraphDeadlineExceededError`. `source` names its backend.
-    `reads` records each read's kind: `"countries"`, `"presence"` with its StatVars, or `"nodes"`
-    with its places. `deadlines` records the deadline each countries-fallback read receives."""
-
     def __init__(
         self,
         *,
@@ -265,7 +248,6 @@ def _countries_of_d() -> DefaultPlaceScope:
 
 
 def _fell_back_events(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
-    """The fields of each `FELL_BACK_EVENT` line."""
     return [
         fields
         for record in caplog.records
@@ -275,7 +257,6 @@ def _fell_back_events(caplog: pytest.LogCaptureFixture) -> list[dict[str, object
 
 
 def _fallback_logs(caplog: pytest.LogCaptureFixture) -> list[tuple[object, object]]:
-    """The StatVar and outcome of each countries fallback an availability read logged."""
     return [
         (record.args[0], record.args[1])
         for record in caplog.records
@@ -283,9 +264,6 @@ def _fallback_logs(caplog: pytest.LogCaptureFixture) -> list[tuple[object, objec
         and record.levelname == "WARNING"
         and isinstance(record.args, tuple)
     ]
-
-
-# -- every place --
 
 
 def test_the_scope_is_every_place_availability_lists_by_dcid_with_earth_last():
@@ -302,7 +280,6 @@ def test_the_scope_is_every_place_availability_lists_by_dcid_with_earth_last():
     )
     assert presence.unsettled == frozenset()
     assert presence.cold_reads == 1
-    # No countries read: nothing fell back.
     assert presence.countries == ()
     assert graph.reads == [("nodes", (_AFRICA, _KEN, _TGO, _NAIROBI, "Earth"))]
     ((variables, keywords),) = availability.reads
@@ -313,7 +290,6 @@ def test_the_scope_is_every_place_availability_lists_by_dcid_with_earth_last():
         "max_bytes": MAX_EVERY_PLACE_BYTES,
         "read_seconds": SETTLE_SECONDS,
     }
-    # The read's absolute bound runs from its submission, inside the request.
     assert isinstance(deadline, float)
     assert submitted + SETTLE_DEADLINE_SECONDS <= deadline <= returned + SETTLE_DEADLINE_SECONDS
 
@@ -343,9 +319,6 @@ def test_a_stat_var_availability_lists_nowhere_has_an_empty_every_place_scope():
 
     assert scope == NO_DEFAULT_SCOPE
     assert graph.reads == []
-
-
-# -- the memo --
 
 
 def test_a_settled_scope_is_read_once_per_generation():
@@ -403,8 +376,6 @@ def test_the_memo_is_shared_only_by_readers_of_the_same_backends(
 
 
 def test_a_source_scope_reads_and_memoises_apart_from_the_unscoped_request():
-    """The countries fallback counts admitted facets, which a source scope narrows, so a
-    fallback memoised under one scope never answers a request under another."""
     availability = _Availability(errors={"D": SdmxHttpError("server error", upstream_status=500)})
     graph = _Graph(admitted=_ADMITTED)
     with bound_catalogue(current_catalogue().scoped(frozenset({"provenance/X"}))):
@@ -418,9 +389,6 @@ def test_a_source_scope_reads_and_memoises_apart_from_the_unscoped_request():
 
 
 def test_a_unit_hold_is_lifted_for_the_scope_read_and_shares_its_memo():
-    """A Datasets mint reads a default scope with no unit hold, so a Search read under one
-    (`dfo_data_tools.indexes.binding.catalogue.unit_held_reads`) counts every unit too: the countries fallback reads
-    with the hold lifted, and the scope it memoises answers the unheld request."""
     from dfo_data_tools.indexes.binding.catalogue import current_unit_hold, unit_held_reads
     from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitRefHold
 
@@ -474,9 +442,6 @@ def test_a_new_stamp_misses_the_memo_without_a_clear():
     )
 
     assert availability.read_stat_vars() == ["A", "A"]
-
-
-# -- the countries fallback --
 
 
 @pytest.mark.parametrize(
@@ -570,7 +535,6 @@ def test_stat_vars_falling_back_together_share_one_presence_read():
     )
 
     assert presence.scope("D") == _countries_of_d()
-    # Earth alone when no country holds admitted data, else nothing.
     assert presence.scope("W") == DefaultPlaceScope(places=("Earth",), every_place=False)
     assert is_worldwide(presence.scope("W").places)
     assert presence.scope("X") == DefaultPlaceScope(places=(), every_place=False)
@@ -592,8 +556,9 @@ def test_a_known_presence_lends_its_countries_to_the_fallback():
 
 
 def test_an_earth_listing_naming_no_country_refuses():
-    """Earth holds every country, so a listing naming none failed. Taken as "no country", it
-    would leave Earth's worldwide total in place of every country's data."""
+    """Earth contains every country, so a listing naming none failed. Read as "no country", it would
+    drop every country's data.
+    """
     cap = SdmxCapExceededError("values", cap_kind="values", cap=1, observed=2)
     graph = _Graph(admitted=_ADMITTED, countries=())
 
@@ -631,9 +596,9 @@ _READ_ERRORS = pytest.mark.parametrize(
 def test_any_other_availability_error_raises_one_place_scope_read_error(
     error, status, reading, caplog
 ):
-    """Reads are single-flight across doors, so the error a joiner gets carries no reader's
-    own type: each door refuses `PlaceScopeReadError`, a `GraphReadError`. It raises for a
-    StatVar the call consults, and for any StatVar a settling call reads."""
+    """Reads are single-flight, so a joiner gets `PlaceScopeReadError`, never the original reader's
+    type.
+    """
     availability = _Availability(errors={"A": error})
 
     with pytest.raises(PlaceScopeReadError) as raised:
@@ -649,8 +614,6 @@ def test_any_other_availability_error_raises_one_place_scope_read_error(
 
 @_READ_ERRORS
 def test_a_probe_whose_availability_read_fails_takes_its_countries(error, status, caplog):
-    """A non-settling call probes `A`, whose read fails. The call answers, `A` takes its
-    countries for the request, and the failed read logs its one warning."""
     availability = _Availability(errors={"A": error})
 
     presence = read_default_presence(
@@ -728,12 +691,7 @@ def test_sdmx_clients_share_a_scope_only_on_the_same_api_root(second_root: str, 
     assert second.reads == ([] if shared else [("A",)])
 
 
-# -- the store of passed caps --
-
-
 class _PassedCaps:
-    """A store holding `rows`. `asked` is each lookup."""
-
     def __init__(self, *rows: SeriesList) -> None:
         self.rows = set(rows)
         self.asked: list[set[SeriesList]] = []
@@ -771,7 +729,6 @@ def test_a_listed_series_takes_the_scope_of_a_known_passed_cap_without_a_read():
     assert presence.scope("D").settled
     assert presence.unsettled == frozenset()
     assert unread.read_stat_vars() == ["A"]
-    # One lookup covers the call, and the memo answers the next call.
     assert store.asked == [{SeriesList("A", "fake-availability"), _D_LIST}]
     assert again.scopes == presence.scopes
 
@@ -795,8 +752,9 @@ _PLACES = [f"geoId/{n:09}" for n in range(MAX_EVERY_PLACE_BYTES // 16)]
 
 
 def _sorted_answer(places: Sequence[str]) -> bytes:
-    """An answer whose members are in name order and whose places are strings, as the mixer's
-    recorded answers are (`sdmx/fixtures/availability_observation_about.json`)."""
+    """The shape of the mixer's recorded answers
+    (`sdmx/fixtures/availability_observation_about.json`).
+    """
     values = {"id": "observationAbout", "include": True, "values": list(places)}
     region = {"include": True, "keyValues": [values]}
     constraint = {"agencyID": "DC", "cubeRegions": [region], "id": "DF_OBS_AVAILABILITY"}
@@ -805,7 +763,6 @@ def _sorted_answer(places: Sequence[str]) -> bytes:
 
 
 def _long_units_answer() -> bytes:
-    """An answer that lists five places and stops in a long list of units."""
     places = {"id": "observationAbout", "include": True, "values": _PLACES[:5]}
     units = {"id": "unit", "include": True, "values": _PLACES}
     region = {"include": True, "keyValues": [places, units]}
@@ -813,8 +770,9 @@ def _long_units_answer() -> bytes:
 
 
 def _object_answer(places: Sequence[str]) -> bytes:
-    """An answer in the order of the mixer's formatter (`availability_formatter.go`), which
-    leads with `meta` and sends each place as an object, without spaces."""
+    """The order of the mixer's `availability_formatter.go`: `meta` first, places as objects, no
+    spaces.
+    """
     values = [{"value": place} for place in places]
     region = {
         "include": True,
@@ -854,7 +812,6 @@ def _answer(status: int, content: bytes, content_type: str = _STRUCTURE) -> http
             id="a-list-that-breaks-off",
         ),
         pytest.param(_answer(200, _long_units_answer()), False, id="another-component-s-list"),
-        # Closed as it stands, this body would exhaust the JSON parser's stack.
         pytest.param(_answer(200, b"[1, " * _LONG), False, id="nested-too-deep"),
         pytest.param(httpx.Response(500, json={"message": "internal"}), False, id="http-500"),
         pytest.param(_answer(500, _sorted_answer(_PLACES)), False, id="long-error-body"),
@@ -876,14 +833,10 @@ def test_only_a_list_past_the_cap_is_recorded(response: httpx.Response, recorded
 
 
 def _settle_pool_idle() -> None:
-    """Wait until every task the settle pool has is done."""
     barrier = threading.Barrier(place_scope.SETTLE_THREADS)
     wait(
         [default_presence.pool.submit(barrier.wait, 10) for _ in range(place_scope.SETTLE_THREADS)]
     )
-
-
-# -- the node check --
 
 
 @pytest.mark.parametrize(
@@ -904,8 +857,6 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
     (event,) = _fell_back_events(caplog)
     assert (event["limit"], event["stat_vars"], event["stat_var_ids"]) == ("node_check", 1, ["D"])
 
-    # The list stays memoised, so the next request checks its places again and reads no
-    # availability.
     graph.node_error = None
     again = read_default_presence(
         graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
@@ -919,8 +870,6 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
 
 
 class _HeldExecutor(Executor):
-    """Queues each job and runs none, as a pool with every thread busy does."""
-
     def __init__(self) -> None:
         self.jobs: list[Future[object]] = []
 
@@ -931,8 +880,6 @@ class _HeldExecutor(Executor):
 
 
 def test_a_probe_check_queued_past_its_window_fails_alone(monkeypatch):
-    """The probe check never gets a thread. The call stops waiting for it when the window
-    ends and cancels it: `C`, consulted, settles on its own batch, and `P` falls back."""
     monkeypatch.setattr(place_scope, "PLACE_CHECK_SECONDS", 0.2)
     held = _HeldExecutor()
     monkeypatch.setattr(place_scope, "check_pool", held)
@@ -977,8 +924,6 @@ def test_a_node_check_starting_past_its_window_reads_nothing():
 
 
 def test_a_consulted_check_reads_a_place_another_calls_probe_check_is_reading(monkeypatch):
-    """Another call's probe check holds Kenya's node read and never ends. A consulted check
-    of Kenya reads it itself, and `C` settles."""
     monkeypatch.setattr(place_scope, "PLACE_CHECK_SECONDS", 0.5)
     availability = _Availability(data=[("C", _KEN)])
     graph = _Graph()
@@ -997,9 +942,6 @@ def test_a_consulted_check_reads_a_place_another_calls_probe_check_is_reading(mo
 
 
 def test_a_probe_left_unsettled_is_read_again_when_a_later_call_consults_it(monkeypatch):
-    """`D`'s read outlasts the first call's window, so `D` is a countries fallback there. A
-    later call that consults `D` reads it again, from the memo its read settled, and holds
-    it settled."""
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
@@ -1030,11 +972,6 @@ def test_a_probe_left_unsettled_is_read_again_when_a_later_call_consults_it(monk
     ids=["server-error", "client-error", "client-error-probes-only"],
 )
 def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled(error, warm):
-    """`C` is consulted and lists Kenya; `P` is probed and lists Africa, whose node read fails.
-    Kenya is checked in its own batch, so only `P` falls back, whatever the probe's error.
-    With `C` read by an earlier call, the call checks `P`'s list alone, and falls back the
-    same way."""
-
     class _FailingAfrica(_Graph):
         def node_arcs_many(self, dcids, *, properties, deadline=None):
             result = super().node_arcs_many(dcids, properties=properties, deadline=deadline)
@@ -1060,8 +997,6 @@ def test_a_failing_probe_node_check_leaves_the_consulted_stat_vars_settled(error
 
 
 class _FailingAfricaNodes(_Graph):
-    """A graph whose node read of any batch holding Africa raises `error`."""
-
     def __init__(self, error: Exception, **kwargs) -> None:
         super().__init__(**kwargs)
         self._africa_error = error
@@ -1083,9 +1018,6 @@ class _FailingAfricaNodes(_Graph):
     ids=["settling-client-error", "defect", "defect-probes-only"],
 )
 def test_a_probe_node_check_error_the_call_does_not_tolerate_propagates(error, warm, settle):
-    """`C` is consulted and lists Kenya; `P` is probed and lists Africa, whose node read
-    raises. A settling call tolerates no probe check failure, and no call tolerates a defect,
-    whether the probe batch runs beside the consulted batch or alone."""
     availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])
     graph = _FailingAfricaNodes(error, admitted=[("P", _KEN)])
     if warm:
@@ -1098,9 +1030,6 @@ def test_a_probe_node_check_error_the_call_does_not_tolerate_propagates(error, w
 
 
 def test_the_consulted_and_probe_node_checks_run_at_once_and_read_a_shared_place_once():
-    """Each node read waits at a barrier for the other, so the call finishes only when the
-    two batches run at once. Kenya, which both `C` and `P` list, is read by the consulted
-    batch alone, and `P` takes its answer from there."""
     both = threading.Barrier(2, timeout=5)
 
     class _MeetingGraph(_Graph):
@@ -1134,8 +1063,6 @@ def test_a_node_check_failing_on_the_client_side_propagates():
 
 
 def test_a_later_check_reads_only_the_places_no_earlier_check_answered():
-    """A place's answer, held or not, is memoised, so a variable whose list overlaps an earlier
-    one's reads only its new places."""
     availability = _Availability(data=[*_EVERY, ("B", _KEN), ("B", _NAIROBI), ("B", "country/ZAF")])
     graph = _Graph(nodes={_AFRICA, _KEN, _TGO, "country/ZAF", "Earth"})
 
@@ -1149,9 +1076,6 @@ def test_a_later_check_reads_only_the_places_no_earlier_check_answered():
 
 
 class _ChunkedGraph(_Graph):
-    """Reads nodes through a `GraphClient` that asks for two places a request. Each request
-    holding a place in `failing` fails once every other batch request has been answered."""
-
     def __init__(
         self, *, failing: Collection[str], batches: int, null_node: bool = False, **kwargs
     ) -> None:
@@ -1193,10 +1117,9 @@ class _ChunkedGraph(_Graph):
 
 @pytest.mark.parametrize("null_node", [False, True], ids=["refused", "null-node"])
 def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished(null_node):
-    """The second of three requests fails. One the graph refuses leaves the call the countries,
-    and one it answers with a null node refuses the call. Either way the next call asks for the
-    places of that request, and for the place the graph answered with no arcs beside others,
-    which the failure left unconfirmed. Neither was remembered as absent."""
+    """A place answered with no arcs beside others is unconfirmed after a failure, so it is asked
+    again, not remembered as absent.
+    """
     places = [f"place/{n}" for n in range(6)]
     graph = _ChunkedGraph(
         failing={"place/2"}, batches=3, null_node=null_node, nodes=set(places) - {"place/5"}
@@ -1229,9 +1152,6 @@ def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished(null_nod
 
 
 class _LateNodesGraph(_Graph):
-    """Its first `late_checks` node checks answer every place but `_AFRICA`, whose request runs
-    past the window."""
-
     def __init__(self, *, late_checks: int, **kwargs) -> None:
         super().__init__(**kwargs)
         self._late_checks = late_checks
@@ -1300,10 +1220,6 @@ def test_a_check_takes_the_countries_when_it_may_not_check_again(
 
 
 class _HeldNodesGraph(_Graph):
-    """Holds the first node check until `release` is set, then answers it or raises
-    `first_error`, and signals `started` when it begins. With `first_error` set to
-    `"deadline"`, it raises `GraphDeadlineExceededError` as a read its deadline ended does."""
-
     def __init__(self, *, first_error: Exception | str | None, **kwargs) -> None:
         super().__init__(**kwargs)
         self.started, self.release = threading.Event(), threading.Event()
@@ -1340,8 +1256,6 @@ _FIRST_PLACES = sorted({_TGO, "Earth", _AFRICA, _NAIROBI, _KEN})
             [_FIRST_PLACES, ["country/ZAF"]],
             id="fails",
         ),
-        # The first check's own deadline ends the read it shares; the second, with time left,
-        # reads the shared place itself.
         pytest.param(
             "deadline",
             [_FIRST_PLACES, ["country/KEN"], ["country/ZAF"]],
@@ -1350,10 +1264,9 @@ _FIRST_PLACES = sorted({_TGO, "Earth", _AFRICA, _NAIROBI, _KEN})
     ],
 )
 def test_a_check_waits_for_the_places_another_check_is_reading(first_error, reads):
-    """Concurrent checks read each place once: the second reads only the places the first is
-    not reading and takes the first's answers. When that read fails it falls back for the
-    request, as the first does, unless the first's own deadline ended it: then it reads those
-    places once under its own deadline and answers."""
+    """The second check takes the first's answers, and reads those places itself only if the first's
+    deadline ended the read.
+    """
     availability = _Availability(data=[*_EVERY, ("D", _KEN), ("D", "country/ZAF")])
     graph = _HeldNodesGraph(admitted=_ADMITTED, first_error=first_error)
     found: dict[str, DefaultPresence | Exception] = {}
@@ -1376,7 +1289,6 @@ def test_a_check_waits_for_the_places_another_check_is_reading(first_error, read
     assert graph.started.wait(timeout=5)
     second = threading.Thread(target=presence, args=("D", time.monotonic() + 8))
     second.start()
-    # The second check's own read lands while the first is held, so it has claimed its places.
     wait_until = time.monotonic() + 5
     while not graph.node_reads() and time.monotonic() < wait_until:
         time.sleep(0.01)
@@ -1397,9 +1309,6 @@ def test_a_check_waits_for_the_places_another_check_is_reading(first_error, read
         assert second_found.scope("D") == DefaultPlaceScope(
             places=(_KEN, "country/ZAF"), every_place=True
         )
-
-
-# -- settling in the background --
 
 
 def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
@@ -1426,15 +1335,11 @@ def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
     assert settled.unsettled == frozenset()
     assert settled.cold_reads == 0
     assert availability.read_stat_vars() == ["D"]
-    # The first request's countries, then the settled list's node check, then nothing.
     read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
     assert graph.kinds() == ["countries", "presence", "nodes"]
 
 
 def test_a_request_logs_one_missed_wait_with_the_reads_in_progress(monkeypatch, caplog):
-    """An earlier request left one read running. The next misses its wait for seven more, logs
-    how many and five of them, and counts the leftover as the one read no call waits for. Its
-    second missed wait logs nothing, and a later request whose reads have ended logs nothing."""
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
     release = threading.Event()
     wanted = [f"S{n}" for n in range(7)]
@@ -1497,7 +1402,6 @@ def test_requests_for_a_stat_var_in_flight_share_its_one_read(monkeypatch):
     )
 
     assert first.unsettled == second.unsettled == {"D"}
-    # The second request joined the flight: it is no cold read of its own.
     assert (first.cold_reads, second.cold_reads) == (1, 0)
     release.set()
     _drain()
@@ -1533,7 +1437,6 @@ def test_a_read_that_ends_inside_the_requests_wait_answers_it():
 
 
 def test_a_queued_read_past_its_settle_deadline_ends_unread_and_unmemoised(monkeypatch):
-    """A read that waited past `SETTLE_DEADLINE_SECONDS` for a settle thread frees it at once."""
     pool = _one_settle_thread(monkeypatch)
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
@@ -1547,7 +1450,6 @@ def test_a_queued_read_past_its_settle_deadline_ends_unread_and_unmemoised(monke
     _drain()
 
     assert availability.read_stat_vars() == ["A"]
-    # Only `A`'s empty list is memoised; `D` ended unsettled.
     assert memo_stats()["entries"] == 1
     pool.shutdown()
 
@@ -1574,8 +1476,6 @@ def _one_settle_thread(monkeypatch) -> ThreadPoolExecutor:
 
 
 def test_a_call_arriving_at_a_busy_pool_waits_its_window_for_its_read(monkeypatch):
-    """Every settle thread runs a read when `D` arrives. The call queues `D`, waits, and
-    takes its every-place scope once `A` frees the thread inside the window."""
     pool = _one_settle_thread(monkeypatch)
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
@@ -1599,9 +1499,9 @@ def test_a_call_arriving_at_a_busy_pool_waits_its_window_for_its_read(monkeypatc
 
 
 def test_reads_no_call_waits_for_leave_threads_for_reads_a_call_waits_for(monkeypatch):
-    """`U1` and `U2` pass the per-request cap, so no call waits for them, and they may hold
-    one of the two settle threads. `U2` waits while `U1` runs, and a later call's `B` takes
-    the free thread at once."""
+    """Reads past the per-request cap have no waiter and may take only one of the two settle
+    threads.
+    """
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
     monkeypatch.setattr(default_presence, "pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
@@ -1632,9 +1532,9 @@ def test_reads_no_call_waits_for_leave_threads_for_reads_a_call_waits_for(monkey
 
 
 def test_a_queued_read_runs_in_the_context_of_the_call_that_queued_it(monkeypatch):
-    """A read is submitted by whichever thread frees, often one running another request's
-    read, yet it runs in its own call's context, which carries that request's trace id and
-    timings."""
+    """A freed thread often runs another request's thread context, yet the read needs its caller's
+    trace id and timings.
+    """
     pool = _one_settle_thread(monkeypatch)
     release = threading.Event()
     callers: dict[str, str | None] = {}
@@ -1659,14 +1559,11 @@ def test_a_queued_read_runs_in_the_context_of_the_call_that_queued_it(monkeypatc
     release.set()
     _drain()
 
-    # `W0`'s thread submits `Z`, and `Z`'s thread submits `W1`.
     assert callers == {"W0": "A", "Z": "B", "W1": "A"}
     pool.shutdown()
 
 
 def test_a_read_two_lanes_hold_runs_once(monkeypatch):
-    """A joined flight sits in two lanes. Once one lane's read has ended the flight, the other
-    lane's entry is skipped even before the flight resolves."""
     pool = _one_settle_thread(monkeypatch)
     release = threading.Event()
     availability = _Availability(data=[("W1", _KEN)], blocked={"W0": release})
@@ -1690,7 +1587,6 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
     release.set()
     assert ended.wait(timeout=5)
 
-    # `W1` has ended its flight and not yet resolved it; a call arriving now dispatches.
     default_presence.dispatch()
     resolve.set()
     pool.shutdown(wait=True)
@@ -1701,11 +1597,9 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
 def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_read(
     monkeypatch,
 ):
-    """Two settle threads, one of them for reads no call waits on. The first call stops
-    waiting at once, so `U1` and `U2` run with no waiter and `U3` and `U4` stay queued. As
-    `U1` ends, `U2` still fills that share and `U3` waits. As `U2` ends, `U3` takes a thread
-    and `U4` waits, so the later call's consulted `B` takes the free thread inside its
-    window."""
+    """Reads with no waiter keep to their share of the threads, so a later consulted read finds one
+    free.
+    """
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
     monkeypatch.setattr(default_presence, "pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
@@ -1739,10 +1633,9 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
 
 
 def test_reads_every_caller_left_leave_a_thread_and_a_get_slot_for_a_later_consulted_read():
-    """Every settle thread runs a read some call waited for when it started, each holding one
-    of Search's GET slots (`SDMX_TOTAL_SEMAPHORE`) through `SdmxClient`, and each call has
-    stopped waiting. A later call's consulted `B` still takes a thread and a slot and settles
-    inside its window."""
+    """Abandoned reads must also leave one of the GET slots (`SDMX_TOTAL_SEMAPHORE`), not only a
+    thread.
+    """
     total = sdmx_clients.SDMX_TOTAL_SEMAPHORE
     held = [f"H{i}" for i in range(total.value)]
     release = threading.Event()
@@ -1792,9 +1685,7 @@ def test_reads_every_caller_left_leave_a_thread_and_a_get_slot_for_a_later_consu
 
 
 def test_reads_no_call_waits_for_past_the_queue_bound_are_dropped(monkeypatch):
-    """One settle thread and a bound of one queued read no call waits on. The call stops
-    waiting at once with `B` and `C` queued, so `C`, queued last, is dropped unread and
-    unmemoised, and `B` runs once `A` ends."""
+    """`C`, queued last past the bound, is dropped unread and unmemoised."""
     pool = _one_settle_thread(monkeypatch)
     monkeypatch.setattr(default_presence, "MAX_QUEUED_SETTLES", 1)
     release = threading.Event()
@@ -1836,8 +1727,6 @@ def test_a_read_no_call_waits_for_arriving_at_a_full_queue_is_dropped(monkeypatc
 
 
 def test_a_lone_request_reads_on_every_settle_thread(monkeypatch):
-    """A request queueing more reads than the pool has threads runs one on each thread, in
-    `stat_vars` order, and the rest as threads free. It waits for every one of them."""
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
     release = threading.Event()
     wide = [f"W{i:02}" for i in range(40)]
@@ -1858,12 +1747,8 @@ def test_a_lone_request_reads_on_every_settle_thread(monkeypatch):
 
 
 def test_a_request_arriving_beside_a_queue_takes_the_next_free_thread(monkeypatch):
-    """One request queues 60 reads past the pool's threads. Another request's cold StatVar
-    is queued too, as every thread runs a read, and the first thread to free reads it ahead
-    of the first request's queue, so it settles while that queue still waits."""
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
-    # The first request leaves its reads, so without this a later read a call waits on
-    # starts at once on a reserved thread rather than queueing.
+    # Without this a later awaited read starts on a reserved thread instead of queueing.
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
     wide = [f"W{i:02}" for i in range(60)]
     released = {sv: threading.Event() for sv in wide}
@@ -1896,12 +1781,8 @@ def test_a_request_arriving_beside_a_queue_takes_the_next_free_thread(monkeypatc
 
 
 def test_a_request_joining_a_read_deep_in_another_queue_runs_it_in_its_own_turn(monkeypatch):
-    """One request queues 60 reads past the pool's threads. Another request wants one of
-    them, deep in that queue: it joins the flight and puts it in its own lane, so the first
-    thread to free reads it ahead of the queue, and the first request's lane drops it."""
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
-    # The first request leaves its reads, so without this a later read a call waits on
-    # starts at once on a reserved thread rather than queueing.
+    # Without this a later awaited read starts on a reserved thread instead of queueing.
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
     wide = [f"W{i:02}" for i in range(60)]
     released = {sv: threading.Event() for sv in wide}
@@ -1917,7 +1798,6 @@ def test_a_request_joining_a_read_deep_in_another_queue_runs_it_in_its_own_turn(
     released[wide[0]].set()
     flight.result(timeout=5)
 
-    # The joined read waits off the pool, so it counts against the probe cap.
     assert (second.unsettled, second.cold_reads) == ({"W40"}, 1)
     assert availability.read_stat_vars()[: AVAILABILITY_WORKERS + 1] == [
         *wide[:AVAILABILITY_WORKERS],
@@ -1966,8 +1846,6 @@ def test_stat_vars_past_the_cold_read_cap_take_countries_and_settle(monkeypatch)
 def test_the_cold_read_cap_counts_probes_across_a_requests_known_presence(
     monkeypatch, consulted, unsettled
 ):
-    """`A`'s probe spends the request's cap. A top-up probing `D` takes its countries, and
-    one consulting `D` waits for its read."""
     monkeypatch.setattr(default_presence, "MAX_COLD_READS_PER_REQUEST", 1)
     availability = _Availability(data=[("A", _KEN), ("D", _AFRICA)])
     graph = _Graph(admitted=_ADMITTED)
@@ -1984,8 +1862,7 @@ def test_the_cold_read_cap_counts_probes_across_a_requests_known_presence(
 
 
 class _InlineExecutor(Executor):
-    """Runs each submitted call on the submitting thread before `submit` returns, as the
-    engine's virtual clock does."""
+    """Runs each call inside `submit`, as the engine's virtual clock does."""
 
     def submit(self, fn, /, *args, **kwargs):
         future: Future[object] = Future()
@@ -1997,8 +1874,7 @@ class _InlineExecutor(Executor):
 
 
 def test_an_inline_executor_runs_the_read_without_deadlocking(monkeypatch):
-    """The read is submitted after the memo lock is released, so a pool that runs it at once,
-    on the requesting thread, takes the lock freely."""
+    """The read must be submitted after the memo lock is released, or an inline pool deadlocks."""
     monkeypatch.setattr(default_presence, "pool", _InlineExecutor())
     availability = _Availability(data=[("D", _AFRICA)])
     result: list[DefaultPlaceScope] = []
@@ -2031,9 +1907,6 @@ def test_a_failed_submission_ends_the_flight_with_its_error(monkeypatch):
 
 
 def test_a_pool_task_cancelled_before_it_runs_ends_its_flight(monkeypatch):
-    """A pool shutdown cancels queued tasks. Their flights leave `_flights`, and the request
-    waiting on one takes its countries for the request."""
-
     class _Cancelling(Executor):
         def submit(self, fn, /, *args, **kwargs):
             task: Future[object] = Future()
@@ -2043,7 +1916,7 @@ def test_a_pool_task_cancelled_before_it_runs_ends_its_flight(monkeypatch):
     monkeypatch.setattr(default_presence, "pool", _Cancelling())
     availability = _Availability(data=[("D", _AFRICA)])
     result: list[DefaultPresence] = []
-    # A settling read waits up to `SETTLE_DEADLINE_SECONDS`; it sees the cancellation at once.
+    # A settling read waits up to `SETTLE_DEADLINE_SECONDS`; it must see the cancellation at once.
     worker = threading.Thread(
         target=lambda: result.append(
             read_default_presence(
@@ -2075,14 +1948,13 @@ def test_a_cancelled_flight_leaves_at_once_and_its_read_still_memoises(monkeypat
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
     (flight,) = place_scope.flights.values()
-    # The pool task still holds the read; the flight is cancelled from outside, as a caller
-    # cancelling the futures it waits on would.
+    # Cancelled from outside, as a caller cancelling the futures it waits on would.
 
     assert flight.cancel()
 
     assert memo_stats()["in_flight"] == 0
     release.set()
-    # The cancelled flight no longer shows in `_flights`, so poll the memo for its read.
+    # The cancelled flight has left `_flights`, so poll the memo for its read.
     deadline = time.monotonic() + 5
     while memo_stats()["entries"] == 0 and time.monotonic() < deadline:
         time.sleep(0.01)
@@ -2092,12 +1964,10 @@ def test_a_cancelled_flight_leaves_at_once_and_its_read_still_memoises(monkeypat
     assert availability.read_stat_vars() == ["D"]
 
 
-# -- settling reads --
-
-
 def test_a_flight_started_inside_a_request_runs_detached_from_its_deadline():
-    """The settle flight is shared with other requests and the mint, so the starting
-    request's deadline must not narrow its read."""
+    """The flight is shared with other requests and the mint, so one request's deadline must not
+    narrow it.
+    """
     request_bounds: list[float | None] = []
 
     class _RecordingAvailability(_Availability):
@@ -2268,9 +2138,6 @@ def test_a_settling_read_refuses_when_the_requests_deadline_ends_its_wait():
     release.set()
 
 
-# -- the request's deadline --
-
-
 def test_a_deadline_already_past_refuses_before_any_read():
     availability, graph = _Availability(data=_EVERY), _Graph()
 
@@ -2290,9 +2157,7 @@ def test_a_deadline_already_past_refuses_before_any_read():
 
 @pytest.mark.parametrize("probed", [False, True], ids=["consulted", "probe"])
 def test_a_deadline_that_ends_the_wait_refuses_for_a_consulted_read_and_the_read_settles(probed):
-    """`D`'s read outlasts the request's deadline. A call that consults `D` refuses; one that
-    probes it answers with `D` unsettled at its countries and `C`, read by an earlier call,
-    settled."""
+    """A call consulting `D` refuses; one probing it answers with `D` at its countries."""
     release = threading.Event()
     availability = _Availability(data=[("C", _KEN), ("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -2377,9 +2242,6 @@ def test_a_countries_fallback_read_the_deadline_ends_refuses(read):
     assert raised.value.stat_vars == ("D",)
 
 
-# -- UN variables --
-
-
 def test_a_un_variable_reads_the_un_deployments_availability():
     ours = _Availability(data=[(_UN_VARIABLE, _KEN)])
     un = _Availability(data=[(_UN_VARIABLE, "undata-geo/G00134000"), (_UN_VARIABLE, _TGO)])
@@ -2404,9 +2266,6 @@ def test_a_un_variable_without_a_un_deployment_refuses_before_any_read():
 
     assert availability.reads == []
     assert graph.reads == []
-
-
-# -- the presence --
 
 
 def test_no_stat_var_makes_no_read():
@@ -2478,7 +2337,6 @@ def test_stat_vars_read_together_are_read_at_the_union_of_their_own_scopes():
     assert presence.union_scope(["A", "W"]) == DefaultPlaceScope(
         places=(_AFRICA, _KEN, "Earth"), every_place=True
     )
-    # A union holding a countries fallback is not every place.
     assert presence.union_scope(["A", "D"]) == DefaultPlaceScope(
         places=(_AFRICA, _KEN, _UGA), every_place=False
     )
@@ -2532,8 +2390,6 @@ def test_scope_places_orders_by_dcid_with_earth_last():
 
 
 def test_an_empty_scope_keeps_whether_it_is_a_countries_fallback():
-    """A countries fallback that finds no country and no Earth is empty, and still reads as a
-    fallback, alone and in a union."""
     assert scope_of_places((), every_place=False) == DefaultPlaceScope(places=(), every_place=False)
     presence = DefaultPresence(
         countries=_COUNTRIES,

@@ -1,5 +1,3 @@
-"""`UN_GRAPH_BASE_URL` sets the UN deployment for the catalogue job and every serving surface."""
-
 from __future__ import annotations
 
 import pytest

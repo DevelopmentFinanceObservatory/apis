@@ -1,6 +1,3 @@
-"""Route 5's graph check (`edit_checks.check_graph_refs`) reads each ref through its name set:
-its first name and every later name the node aliases map to it."""
-
 from __future__ import annotations
 
 import pytest
@@ -14,12 +11,9 @@ from tests.fixtures import FakeGraph
 
 _FIRST = "country/NOWHERE"
 _LATER = "country/NOWHERE_RENAMED"
-"""A node no code index party or membership group names, so the check reads its node, under
-its first name and the later name the graph renamed it to."""
 _UNIT_FIRST, _UNIT_LATER = "unit/TEST_FIRST", "unit/TEST_LATER"
 _ALIASES = {_LATER: _FIRST, _UNIT_LATER: _UNIT_FIRST}
 _PARTY = "country/KEN"
-"""A party the recorded code index lists."""
 
 
 def _check(
@@ -36,8 +30,6 @@ def _check(
 
 
 def test_the_names_read_are_all_the_check_reads(monkeypatch: pytest.MonkeyPatch):
-    """A caller that primes `names_read` leaves `check_graph_refs` nothing to read, a party the
-    code index lists on the other axis than its role's and a member under an alias included."""
     index, policy = get_index(), shared_membership_policy()
     recipient_only = next(
         dcid
@@ -147,8 +139,6 @@ def test_a_listed_party_of_several_names_resolves_to_the_name_the_graph_holds(
 def test_a_listed_party_of_several_names_none_of_which_the_graph_holds_stands(
     aliases: dict[str, str],
 ):
-    """An alias row leaves the verdict on a listed party with no graph node: the listed name
-    stands, as it does when it is the set's one name."""
     _check({}, roles={"recipient": [_PARTY]}, aliases=aliases)
 
 
@@ -193,9 +183,9 @@ _CODE, _RETIRED = "CRSPurposeCode15220", "CRSPurposeCode_RETIRED"
         (_CODE, None, None),
         ({"set": [_CODE, _RETIRED]}, None, _RETIRED),
         ({"exact": _RETIRED}, None, _RETIRED),
-        # A code the edit base binds stays valid for an edit of something else.
+        # A code the edit base binds stays valid.
         ({"set": [_CODE, _RETIRED]}, {"crsPurpose": {"set": [_RETIRED]}}, None),
-        # A later name of a code the index holds under its first name.
+        # A later name of a code the index lists under its first name.
         ("CRSPurposeCode_LATER", None, None),
         # A code a variable carries and no code list has.
         ({"set": [_CODE, "CRSPurposeCode_RECORDED"]}, None, None),

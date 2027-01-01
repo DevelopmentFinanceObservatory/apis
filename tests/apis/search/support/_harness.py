@@ -121,24 +121,15 @@ _TEST_PREPOSITION_RE = re.compile(r"\b(from|to)\b", re.IGNORECASE)
 
 
 async def observe_answer(scope: CacheScope, response: ResolveResponse) -> None:
-    """Drive `scope` through an answer's `response` and `done` events, as a run yields them
-    (`CacheScope.observe`)."""
     for event in _terminal_events(response, degraded_leg=False):
         await scope.observe(event)
 
 
 def wire_parts(response: ResolveResponse) -> list[dict]:
-    """`response`'s parts as v1 serves them. A fresh answer's rows hold identities the wire
-    leaves out, and so does an entry of a process without `/v2` (`PartSource.identity`)."""
     return [part.model_dump() for part in response.parts]
 
 
 def door_roles_for_test_query(query: str, names: Sequence[str]) -> dict[str, list[DoorRole]]:
-    """Assign each test name to the `from` or `to` segment containing it.
-
-    Repeated names keep each distinct axis in mention order. Names before any
-    preposition get no role.
-    """
     matches = list(_TEST_PREPOSITION_RE.finditer(query))
     segments: list[tuple[int, int, RoleAxis]] = []
     for i, m in enumerate(matches):
@@ -178,19 +169,11 @@ _CSV_TRAILING = (
 )
 
 PairKey = tuple[str, tuple[tuple[str, str], ...]]
-"""A `(stat_var, role_tuple)` key; each item is `(role, entity_dcid)`.
-A standard pair has one `observationAbout` entity.
-"""
 
 
 def sdmx_double(
     csv_body: str = "", *, base_url: str = MATERIALISE_BASE_URL
 ) -> MaterialiseSdmxClient:
-    """Return an SDMX client that serves one fixed CSV body for every request.
-
-    Use for one preview pair; use `build_materialise_double` for pair-specific bodies.
-    """
-
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=csv_body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
@@ -207,8 +190,6 @@ HARNESS_FACET = MaterialiseFacet(
     latest_date=None,
     scaling_factor=None,
 )
-"""The candidate `pair_plan` gives each series by default: the facet `stub_preview_result`
-dispatches."""
 
 
 def pair_plan(
@@ -219,12 +200,8 @@ def pair_plan(
     reader: GraphReader | None = None,
     coverage: CoverageIndex | None = None,
 ) -> PairPlan:
-    """The per-series read plan a resolver records for every `(stat_var, role tuple)` of
-    `sv_dcids` at the product of `obs_entities`, for tests that call `_build_observations`.
-
-    A series' candidates come from `reader`'s facet probe for a standard pair, from
-    materialise's coverage probe for a role-bearing pair `coverage` names, and otherwise are
-    `HARNESS_FACET` alone. A pair with no candidate is no series.
+    """A series' candidates come from `reader`'s facet probe for a standard pair and materialise's
+    coverage probe for a role-bearing pair in `coverage`, else `HARNESS_FACET`.
     """
     roles = list(obs_entities)
     series: list[PlanSeries] = []
@@ -263,9 +240,6 @@ def pair_plan(
 
 @dataclass
 class HarnessScope(BulkScope):
-    """A scope-wide read's inputs with each StatVar's probed facets per place, from which
-    `build_observations_planned` plans the scope read a resolver would."""
-
     facets_by_sv_entity: Mapping[str, Mapping[str, Sequence[MaterialiseFacet]]] = field(
         default_factory=dict
     )
@@ -283,10 +257,6 @@ def harness_plan(
     discovered_role_index: RoleFacetIndex | None = None,
     discovered_time_period: Sequence[str] | None = None,
 ) -> ReadPlan:
-    """The read plan a resolver records for these inputs: the antichain-minimal members, read
-    over `window`. A `HarnessScope` plans one facet across its places; a role-bearing product
-    above the pair cap plans a bulk read over `discovered_role_index`, or else over the
-    coverage index at the named entities; any other call plans each pair (`pair_plan`)."""
     members = minimal_constraint_svs(
         sv_dcids, {sv: facts.read_constraints() for sv, facts in (member_facts or {}).items()}
     )
@@ -330,9 +300,6 @@ def bulk_plan(
     discovered_role_index: RoleFacetIndex | None = None,
     read_years: Sequence[str] | None = None,
 ) -> BulkPlan:
-    """The bulk role plan a resolver records: one facet elected over `discovered_role_index`,
-    or else the coverage index at `obs_entities`, inside `read_years` (by default the year
-    list of a range `window`)."""
     if read_years is None and isinstance(window, TimeWindow):
         read_years = role_years(
             DateRequest(window=window, latest=False), coverage.index.horizon
@@ -372,10 +339,6 @@ def bulk_role_series_planned(
     elect: Callable[[ReadPlan], Mapping[str, int]] | None = None,
     **kwargs,
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_bulk_role_series` over the bulk plan a resolver records for these inputs
-    (`bulk_plan`): `latest`, a range over `time_period`, or every year, narrowed by
-    `facet_filter`, with the plan's bound `roles` when given, its `latest` years elected by
-    `elect` when given, and elected as an index-resolved family's under `index_sourced`."""
     window: PlanYears = (
         "latest"
         if latest
@@ -411,8 +374,6 @@ def bulk_scope_series_planned(
     scope: HarnessScope,
     **kwargs,
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_bulk_scope_series` over the scope plan a resolver records for `scope`'s probed
-    facets at `entity_dcids` (`harness_plan`)."""
     plan = harness_plan(
         sv_dcids,
         {"observationAbout": list(entity_dcids)},
@@ -429,10 +390,6 @@ def bulk_scope_series_planned(
 def _planned_read(
     sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]], kwargs: dict
 ) -> ReadPlan:
-    """The plan `build_observations_planned` reads, popping the plan-shaping keys from
-    `kwargs`: the call's own `plan`, or the one a resolver records for these inputs
-    (`harness_plan`), narrowed by its `facet_filter` and, for a unit request, its `elected`
-    units, as `region.facets.filter_answer` narrows it."""
     plan = kwargs.pop("plan", None)
     window = kwargs.pop("window", None)
     discovered_role_index = kwargs.pop("discovered_role_index", None)
@@ -465,9 +422,6 @@ def _planned_read(
 def build_observations_planned(
     sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]], **kwargs
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_build_observations` with the plan a resolver records for these inputs
-    (`_planned_read`) when the call names none. `window`, `discovered_role_index` and
-    `discovered_time_period` shape that plan."""
     plan = _planned_read(sv_dcids, obs_entities, kwargs)
     return _build_observations(plan, sv_dcids, obs_entities, **kwargs)
 
@@ -475,8 +429,6 @@ def build_observations_planned(
 def preview_and_plan(
     sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]], **kwargs
 ) -> tuple[tuple[SpecObservations, Warning | None], ReadPlan]:
-    """`build_observations_planned`'s preview and the plan it read, the plan the bound-unit
-    gate decides from (`bound_unit_gate.bound_unit_gate_reason`)."""
     plan = _planned_read(sv_dcids, obs_entities, kwargs)
     return _build_observations(plan, sv_dcids, obs_entities, **kwargs), plan
 
@@ -484,26 +436,16 @@ def preview_and_plan(
 def unit_check_planned(
     sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]], **kwargs
 ) -> tuple[tuple[SpecObservations, Warning | None], UnitEvidence]:
-    """`build_observations_planned`'s preview and the bound-unit evidence the gate decides
-    from over the same plan (`bound_unit_gate.plan_unit_evidence`)."""
     preview, plan = preview_and_plan(sv_dcids, obs_entities, **kwargs)
     return preview, plan_unit_evidence(plan)
 
 
 def harness_reader(entities: Sequence[str], *, stat_var: str = "Count_Person") -> FakeGraphReader:
-    """Return `HARNESS_FACET` as each entity's candidate, the facet `stub_preview_result`
-    dispatches. Role-bearing pairs read from another source."""
     return FakeGraphReader(facets={(stat_var, entity): [HARNESS_FACET] for entity in entities})
 
 
 @dataclass(frozen=True)
 class ObsFacetFixture:
-    """One graph facet and its SDMX points for a preview pair.
-
-    Empty points still test facet selection; missing counts and dates derive from points.
-    Explicit metadata supports summary-only facets with no observation rows.
-    """
-
     facet_id: str
     points: tuple[tuple[str, float | None], ...] = ()
     provenance_id: str | None = None
@@ -517,8 +459,6 @@ class ObsFacetFixture:
 
 
 def facet_from_fixture(fixture: ObsFacetFixture) -> MaterialiseFacet:
-    """The facet a dated graph read returns for `fixture`: its points' dates and values, short
-    of its count (`dates_complete`) when `obs_count` names more points than it holds."""
     dates = [d for d, _ in fixture.points]
     obs_count = fixture.obs_count if fixture.obs_count is not None else len(fixture.points)
     return MaterialiseFacet(
@@ -546,13 +486,13 @@ def csv_header(role_names: Sequence[str]) -> str:
 
 
 _NOT_APPLICABLE = "NotApplicable"
-"""`NotApplicable` maps missing dimensions to `None`; empty dimensions stay `""`.
-Empty `OBS_VALUE` stays `""`; empty scaling and facet cells map to `None`.
+"""`NotApplicable` maps missing dimensions to `None`; empty dimensions and `OBS_VALUE` stay `""`,
+and empty scaling and facet cells map to `None`.
 """
 
 _OPEN_ROLE_ENTITY = "dcid:OpenRoleAxisFixture/UnfilteredEntity"
-"""Fixture value for an unbound but declared role; `Frame.build` requires a non-null entity.
-`NotApplicable` would parse to null. Tests do not assert this dcid by name.
+"""An unbound but declared role needs a non-null entity, since `Frame.build` rejects null and
+`NotApplicable` parses to null.
 """
 
 
@@ -591,18 +531,9 @@ def build_materialise_double(
 ) -> tuple[FakeGraphReader, MaterialiseSdmxClient, list[httpx.Request]]:
     """Pair fixture-backed graph and SDMX clients for real materialise facet selection.
 
-    Each `(stat_var, role_tuple)` gets its own facets and CSV body. A shared dcid must have one
-    candidate set; use `build_materialise_double_union_candidates` for shared entities.
-
-    `declared_roles` adds open-axis columns (#881/#627) carried by the SDMX header even when
-    unfiltered. Fill them with `_OPEN_ROLE_ENTITY`; `Frame.build` rejects null role cells, and
-    `NotApplicable` parses to null.
-
-    Route responses by `variableMeasured` and bound role filters. `facetId` and `TIME_PERIOD`
-    do not affect the pair key; open roles have no filter. A request binding only some of a
-    pair's roles reads the rest open, as SDMX does: it gets the rows of every pair carrying
-    its bound roles, under one header naming each role. With `honour_periods`, a request
-    naming a list of periods gets the rows at those periods alone, as SDMX filters them.
+    A shared dcid must have one candidate set; use `build_materialise_double_union_candidates` for
+    shared entities. `declared_roles` adds open-axis columns the SDMX header has even when
+    unfiltered. A request binding only some of a pair's roles reads the rest open, as SDMX does.
     """
     facets_map: dict[tuple[str, str], list[MaterialiseFacet]] = {}
     csv_by_key: dict[tuple[str, frozenset[tuple[str, str]]], str] = {}
@@ -652,7 +583,6 @@ def build_materialise_double(
 
 
 def _at_periods(body: str, periods: frozenset[str]) -> str:
-    """`body`, a CSV response, keeping its header and the rows at `periods`."""
     header, *rows = body.split("\r\n")
     at = header.split(",").index("TIME_PERIOD")
     kept = [row for row in rows if row and row.split(",")[at] in periods]
@@ -665,8 +595,6 @@ def _open_role_body(
     bound: tuple[tuple[str, str], ...],
     declared_roles: Mapping[str, Sequence[str]],
 ) -> str:
-    """The CSV for a request binding `bound` and leaving a pair's other roles open: every
-    row of each `stat_var` pair that carries the bound roles, or a header alone."""
     matching = {
         role_tuple: fixtures
         for (sv, role_tuple), fixtures in pairs.items()
@@ -698,19 +626,14 @@ def build_materialise_double_union_candidates(
     *,
     base_url: str = MATERIALISE_BASE_URL,
 ) -> tuple[FakeGraphReader, MaterialiseSdmxClient, list[httpx.Request]]:
-    """Union graph candidate facets when one entity appears in several pairs.
-
-    Real graph reads return every facet for that entity. Distinct pair facet IDs let materialise
-    rank each pair's facet by its counts across bound entities; SDMX bodies remain keyed by role tuple.
+    """A graph read returns every facet for an entity, so distinct pair facet ids let materialise
+    rank each pair's facet by its counts across bound entities.
     """
     _ignored_graph, materialise_sdmx, requests = build_materialise_double(pairs, base_url=base_url)
     candidates_by_dcid: dict[tuple[str, str], list[MaterialiseFacet]] = {}
     for (stat_var, role_tuple), fixtures in pairs.items():
         facets = [facet_from_fixture(f) for f in fixtures]
-        # A dcid can occur more than once in one pair's own role_tuple (a
-        # self-flow pair binds the same dcid to two different roles) --
-        # dedup to distinct dcids first, so that pair's facets are added to
-        # its candidate list once per dcid, never once per role occurrence.
+        # A self-flow pair binds one dcid to two roles, so add its facets once per distinct dcid.
         for dcid in {dcid for _role, dcid in role_tuple}:
             candidates_by_dcid.setdefault((stat_var, dcid), []).extend(facets)
     return FakeGraphReader(facets=candidates_by_dcid), materialise_sdmx, requests
@@ -719,7 +642,6 @@ def build_materialise_double_union_candidates(
 def _candidate_facets_by_dcid(
     pairs: Mapping[PairKey, Sequence[ObsFacetFixture]],
 ) -> dict[tuple[str, str], list[MaterialiseFacet]]:
-    """Build `build_materialise_double`'s candidate map without its reader."""
     facets_map: dict[tuple[str, str], list[MaterialiseFacet]] = {}
     for (stat_var, role_tuple), fixtures in pairs.items():
         facets = [facet_from_fixture(f) for f in fixtures]
@@ -729,11 +651,6 @@ def _candidate_facets_by_dcid(
 
 
 class _ProbeFailingGraphReader(FakeGraphReader):
-    """Fail batched facet-coverage reads while per-pair materialise reads succeed.
-
-    This isolates option-coverage failures from preview dispatch; `message` names the error.
-    """
-
     def __init__(self, *, message: str = "facet-probe boom", **kwargs) -> None:
         super().__init__(**kwargs)
         self._probe_failure_message = message
@@ -756,16 +673,6 @@ def materialise_double_from_obs(
     base_url: str = MATERIALISE_BASE_URL,
     fail_option_coverage_probe: bool = False,
 ) -> tuple[FakeGraphReader, MaterialiseSdmxClient]:
-    """Convert `FakeGraph(obs=...)` data keyed by `stat_var|entity` into graph and SDMX doubles.
-
-    Graph facets retain metadata even without point rows, so dispatch can select a facet with empty
-    output. Missing values are dropped before materialise row counts are computed.
-    Reusing `obs` with `FakeGraph` lets tests compare coverage and observation results.
-    Each key becomes a standard `observationAbout` pair, not a role-bearing pair.
-
-    With `fail_option_coverage_probe`, batched facet reads raise `GraphInfraError` while per-pair
-    reads work. This isolates the `OPTION_COVERAGE_PROBE_FAILED` path and absent coverage result.
-    """
     pairs: dict[PairKey, list[ObsFacetFixture]] = {}
     for key, facet_dicts in obs.items():
         sv, entity = key.split("|", 1)
@@ -807,7 +714,6 @@ def stub_preview_result(
     total_rows: int | None = None,
     provenance: str = "prov1",
 ) -> PreviewResult:
-    """Build a pre-resolved preview for `_fetch_observations` tests that skip facet selection."""
     frame = Frame.build(
         role_keys=(role_key,),
         rows=[
@@ -846,14 +752,10 @@ def stub_preview_result(
 
 
 CONVERSION_TABLES_BASE_YEAR = "2024"
-"""The deflator base year the offline conversion tables declare."""
 CONVERSION_TABLES_REFRESHED = "2026-10-01"
-"""The `lastDataRefreshDate` the offline conversion tables carry."""
 
 
 def conversion_table_nodes() -> dict[str, dict]:
-    """A node per conversion-table provenance (`TABLE_PROVENANCES`) carrying its refresh
-    date and base year, so a constant-price ask that names no year completes from it."""
     table = {
         "label": "Conversion tables",
         "arcs": {
@@ -865,15 +767,13 @@ def conversion_table_nodes() -> dict[str, dict]:
 
 
 def graph_with_conversion_tables() -> FakeGraph:
-    """The shared fixture graph with the conversion-table provenances
-    (`conversion_table_nodes`), which it leaves out so a test can assert their absence."""
     return FakeGraph(nodes={**_load_json("graph_nodes.json"), **conversion_table_nodes()})
 
 
 FAKE_GRAPH = FakeGraph()
 _FAKE_LLM = FakeLLM()
-# This empty client prevents offline resolves from loading dev-finance fixtures or calling live SDMX.
-# Share it only when tests do not inspect call records; those tests need their own instance.
+# Stops offline resolves loading dev-finance fixtures or calling live SDMX. A test that inspects
+# call records needs a separate instance.
 EMPTY_SDMX = FakeSdmxClient(observations={}, availability={})
 _FAKE_SDMX = EMPTY_SDMX
 
@@ -882,8 +782,6 @@ DEADLINE_TIMEOUT_S = 30.0
 
 
 class FakeClock:
-    """A settable monotonic clock for tests that advance time without sleeping."""
-
     def __init__(self, start: float) -> None:
         self.now = start
         self._waits: list[tuple[float, asyncio.Future[None]]] = []
@@ -892,7 +790,6 @@ class FakeClock:
         return self.now
 
     def pass_by(self, seconds: float) -> None:
-        """Advance the clock and end each `wait` due by then."""
         self.now += seconds
         for until, due in self._waits:
             if until <= self.now and not due.done():
@@ -901,7 +798,6 @@ class FakeClock:
     async def wait(
         self, tasks: Collection[asyncio.Task], *, timeout: float
     ) -> tuple[set[asyncio.Task], set[asyncio.Task]]:
-        """`asyncio.wait` until every task ends or this clock passes `timeout` seconds."""
         due = asyncio.get_running_loop().create_future()
         self._waits.append((self.now + timeout, due))
         unfinished = set(tasks)
@@ -912,8 +808,6 @@ class FakeClock:
 
 
 class _ClockedAsyncio:
-    """`asyncio` with its `wait` timed by a `FakeClock`."""
-
     def __init__(self, clock: FakeClock) -> None:
         self.wait = clock.wait
 
@@ -922,8 +816,6 @@ class _ClockedAsyncio:
 
 
 def frozen_monotonic_clock(monkeypatch) -> FakeClock:
-    """Patch monotonic time across envelope, deadline, and fan-out modules, and the fan-out's
-    wait for its legs."""
     clock = FakeClock(time.monotonic())
     fake_time = SimpleNamespace(monotonic=clock)
     monkeypatch.setattr(envelope_mod, "time", fake_time)
@@ -939,20 +831,17 @@ def run_pinned(coro):
 
 
 def ref_dcid(ref: GraphRef | None) -> str:
-    """Return a required graph ref's dcid; value-bound slots must be grounded."""
     assert ref is not None
     return ref.ref
 
 
 def slot_value_dcid(slot: Slot) -> str:
-    """Return a slot's dcid after checking its value binding and graph ref."""
     binding = slot.binding
     assert isinstance(binding, BindingValue)
     return ref_dcid(binding.value.ref)
 
 
 def dimensions_of(coverage: Coverage) -> list[BreadthDim]:
-    """Return populated dimensions from a breadth or exact coverage."""
     assert isinstance(coverage, (CoverageExact, CoverageBreadth))
     assert coverage.dimensions is not None
     return coverage.dimensions
@@ -961,9 +850,6 @@ def dimensions_of(coverage: Coverage) -> list[BreadthDim]:
 def member_walk_reader(
     graph: FakeGraph | None = None, *, stat_vars: Sequence[str] | None = None
 ) -> FakeMintGraphReader:
-    """The mint's member walk over every node `graph` holds (the shared fixture graph by
-    default), as production walks the graph Search reads. `stat_vars`, when given, are the
-    only StatVars it holds, so the walk settles a family of exactly them."""
     arcs = walk_arcs(FAKE_GRAPH if graph is None else graph)
     if stat_vars is not None:
         arcs = {sv: arcs[sv] for sv in stat_vars}
@@ -971,7 +857,6 @@ def member_walk_reader(
 
 
 def walk_arcs(graph: FakeGraph) -> dict[str, dict[str, tuple[str, ...]]]:
-    """`graph`'s nodes as the member walk reads them, less stale recordings."""
     return {
         dcid: node_arcs
         for dcid, node_arcs in graph.member_arcs().items()
@@ -980,10 +865,10 @@ def walk_arcs(graph: FakeGraph) -> dict[str, dict[str, tuple[str, ...]]]:
 
 
 def _stale_recording(arcs: Mapping[str, tuple[str, ...]]) -> bool:
-    """Whether a recorded node states two values on a five-tuple arc, which the live graph
-    never does: `Count_BirthEvent_LiveBirth` was recorded with populationType `Person` beside
-    `BirthEvent`, which the dev graph no longer holds, and a walk reading it would leave it
-    undismissed."""
+    """Whether a recorded node states two values on a five-tuple arc, which the live graph never
+    does: `Count_BirthEvent_LiveBirth` was recorded with populationType `Person` beside
+    `BirthEvent`.
+    """
     return any(
         len(arcs.get(prop, ())) > 1 for prop in ("populationType", "measuredProperty", "statType")
     )
@@ -993,14 +878,12 @@ _MEMBER_ARCS_OVERLAYS = itertools.count()
 
 
 class MemberArcsOverlay:
-    """`inner` with the StatVar arcs of `arcs` beneath it, so the mint's member walk reads
-    a fixture graph's family through a materialise double built for facets alone. A reverse
-    read returns `inner`'s subjects then those `arcs` adds; an arcs read takes each property
-    from `inner` where it holds the node and the property, else from `arcs`; every other
-    read is `inner`'s. It serves a different graph than `inner`, so its generation stamp is
-    `inner`'s with a token of its own, and its source key is its own, which no other reader
-    shares, since a cache keyed on `inner`'s would serve `inner`'s reads to the overlay's
-    callers. The stamp still reads `inner`'s, so a recorded request tape sees that read."""
+    """`inner` with the StatVar arcs of `arcs` beneath it.
+
+    It serves a different graph from `inner`, so its generation stamp adds a token and its source
+    key is unique: a cache keyed on `inner`'s would serve `inner`'s reads to its callers. The stamp
+    still reads `inner`'s, so a recorded request tape sees that read.
+    """
 
     def __init__(self, inner: GraphReader, arcs: Mapping[str, Mapping[str, tuple[str, ...]]]):
         self._inner = inner
@@ -1077,8 +960,6 @@ class MemberArcsOverlay:
 
 
 def with_member_arcs(reader: GraphReader | None, graph: FakeGraph) -> GraphReader:
-    """`reader` with `graph`'s StatVar arcs beneath it (`MemberArcsOverlay`), or the walk
-    over `graph` alone (`member_walk_reader`) with no reader."""
     if reader is None:
         return member_walk_reader(graph)
     arcs = {
@@ -1090,10 +971,6 @@ def with_member_arcs(reader: GraphReader | None, graph: FakeGraph) -> GraphReade
 
 
 def walk_options(graph: EngineGraphClient, options: EngineOptions | None = None) -> EngineOptions:
-    """`options` for a resubmit over `graph`: a resubmit elects its members from the
-    identity by the mint's member walk, so with no materialise graph of its own it walks
-    `graph`'s nodes (`member_walk_reader`). A test whose materialise graph holds no StatVar
-    arcs lays `graph`'s beneath it (`with_member_arcs`)."""
     options = options if options is not None else EngineOptions()
     if options.materialise_graph is not None or not isinstance(graph, FakeGraph):
         return options
@@ -1102,8 +979,7 @@ def walk_options(graph: EngineGraphClient, options: EngineOptions | None = None)
 
 @contextmanager
 def resolve_log_lines() -> Iterator[list[dict]]:
-    """Collect the JSON object of each `resolve` line logged inside the block."""
-    # A handler on the module's own logger, since the `search` logger may stop propagation.
+    # A handler on the module's logger, since the `search` logger may stop propagation.
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
     handler.emit = records.append
@@ -1142,29 +1018,6 @@ def offline_resolve(
     binder: Binder | None = None,
     record: ResolveRecord | None = None,
 ) -> ResolveResponse:
-    """Run `resolve_async` with fake clients and a fixed extraction date.
-
-    The 2026-06-23 pin keeps fixture keys stable across calendar days.
-
-    `graph` and `llm` replace shared fakes for this call, and `binder` the configured
-    binder.
-
-    `sdmx` overrides the empty default; inject a fake for SDMX behavior without live calls.
-
-    `pac` overrides `seam_default` for this call.
-
-    Inject both materialise clients for observations; the default preview returns
-    `(None, None)`
-    without network access.
-
-    Pass `rate_cache` for request-form unit conversion; that path raises before
-    fetching without it. Pass `record` to read what the request's log line would
-    report.
-
-    A describe over a fixture graph with no `materialise_graph` walks the mint's
-    member enumeration over that graph's nodes (`member_walk_reader`), as a describe elects
-    its members from the identity.
-    """
     graph = FAKE_GRAPH if graph is None else graph
     with _offline(pac):
         return asyncio.run(
@@ -1198,12 +1051,6 @@ def offline_events(
     binder: Binder | None = None,
     record: ResolveRecord | None = None,
 ) -> list[Event]:
-    """Every event `resolve_events` yields for `request`, in order, under the shared fakes
-    and the pinned extraction date `offline_resolve` runs with. `graph` and `llm` replace
-    the shared fakes for this call, and `binder` the configured binder. `response_cache` is
-    the app's shared one.
-    `close_after` names an event kind: the stream is closed after the first such event, as
-    when a client disconnects. Pass `record` to read what the request's log line would report."""
     graph = FAKE_GRAPH if graph is None else graph
 
     async def collect() -> list[Event]:
@@ -1237,8 +1084,6 @@ def _materialise_graph(
     graph: EngineGraphClient,
     materialise_graph: GraphReader | None,
 ) -> GraphReader | None:
-    """`materialise_graph`, else for a describe over a fixture graph the mint's
-    member enumeration over that graph's nodes (`member_walk_reader`)."""
     if (
         materialise_graph is None
         and request.input.kind == "dataset_resubmit"
@@ -1250,8 +1095,6 @@ def _materialise_graph(
 
 @contextmanager
 def _offline(pac: bool | None) -> Iterator[None]:
-    """Pin the extraction date, so fixture keys stay stable across calendar days, and set
-    `seam_default` to `pac` when given."""
     with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         if pac is None:
             yield
@@ -1263,6 +1106,4 @@ def _offline(pac: bool | None) -> Iterator[None]:
 
 
 def lead_selected(candidates, facet_id: str) -> dict[str, tuple[str, ...]]:
-    """The `BulkPlan.selected` of a hand-built bulk plan serving the one facet `facet_id` at
-    each StatVar it holds pairs for."""
     return dict.fromkeys(candidates[facet_id].by_sv, (facet_id,))

@@ -1,6 +1,3 @@
-"""`/v2` on the composed app: mounted by the surfaces it reads, behind the platform's outer
-layers, and with its lifespan inside the app's."""
-
 from __future__ import annotations
 
 import asyncio
@@ -54,7 +51,6 @@ class _CountedGeneration(FakeGeneration):
 
 @pytest.fixture
 def composed(monkeypatch: pytest.MonkeyPatch):
-    """`create_app` with a fake Search surface and no other surface on."""
     from search.engine.app import search_surface
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
     from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -79,9 +75,7 @@ def composed(monkeypatch: pytest.MonkeyPatch):
 
 
 def _search_checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mount the search group on the composed app, whose `/v2` build passes the empty graph's
-    edit checks by name, since `composed` runs no Datasets surface for the group's default
-    checks."""
+    """By name, since `composed` runs no Datasets surface for the default edit checks."""
     monkeypatch.setattr(dfo_apis_app, "v2_route_groups", lambda: ("service", "search"))
     build = v2_mount.build_v2_app
 
@@ -104,7 +98,6 @@ def test_the_service_group_answers_behind_the_platform_layers(
     assert refused.status_code == 405
     assert refused.json()["code"] == "method_not_allowed"
     assert refused.headers["x-dfo-commit"] == "c0ffee"
-    # v1 keeps its own routes and envelope beside /v2.
     assert client.get("/codes/request_invalid").status_code == 200
 
 
@@ -170,7 +163,6 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
         cells.append(kwargs.get("search_deps"))
         return build(*args, **kwargs)
 
-    # The Search surface's request scope records the v2 binding.
     scoped: list[bool] = []
     request_scope = search_app._request_scope
 
@@ -198,7 +190,6 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
         assert asyncio.run(bind_one_request()) is published
         assert scoped == [True, True]
         assert published.generation.refreshes == refreshes + 1
-        # The group declares no route yet.
         response = client.get("/v2/answers")
         assert (response.status_code, response.json()["code"]) == (404, "not_found")
     assert not cell.is_set
@@ -270,8 +261,7 @@ def test_the_search_group_fails_startup_before_the_search_lifespan_set_its_cell(
 def test_startup_loads_the_identity_rules_before_the_first_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The first reader of a new instance would otherwise wait for the load. The test session loads the rules too, so only the
-    call shows it."""
+    """The test session loads the identity rules too, so only the call shows it."""
     loads: list[int] = []
     monkeypatch.setattr(v2_mount.identity_runtime, "runtime_rules", lambda: loads.append(1))
     with TestClient(build_v2_app([RouteGroup.SERVICE])):
@@ -302,9 +292,6 @@ _RUN = "/internal/datasets/operations/{operation_id}/run"
 
 
 def _stand_in(groups: list[RouteGroup]) -> TestClient:
-    """A composed app over a stand-in `/v2` app that serves the first-party operations and
-    claims the prefixes `groups` claim, beside an outer app with the worker's run route, the
-    components sample path and a catch-all."""
     v2 = FastAPI()
     install_problem_handlers(v2)
     v2.state.private_paths = frozenset({"/internal/components/sample"})
@@ -541,7 +528,6 @@ def test_requests_that_overlap_say_their_processor_time_is_shared(caplog) -> Non
 
 
 def _every_group(monkeypatch: pytest.MonkeyPatch, *, off=()) -> FastAPI:
-    """The `/v2` app of every group but `off`."""
     from dfo_apis.graph.reads.deps import GraphDepsCell
 
     groups = [group for group in RouteGroup if group not in off]
@@ -561,12 +547,10 @@ def _served(app: FastAPI) -> dict[str, dict[str, object]]:
 
 
 def _template(path: str) -> str:
-    """`path` with each parameter's name dropped."""
     return re.sub(r"\{[^}]*\}", "{}", path)
 
 
 def _offered(app: FastAPI) -> set[tuple[str, str]]:
-    """The path template and method of each route `app` includes."""
     return {
         (_template(route.path), method.lower())
         for route in app.state.offered_routes
@@ -575,7 +559,6 @@ def _offered(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def _references(value: object) -> set[str]:
-    """Each component schema that a reference in the JSON text of `value` names."""
     return set(re.findall(r'"#/components/schemas/([^"/]+)', json.dumps(value)))
 
 
@@ -749,7 +732,6 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
             invalid = client.get(path, params={"place": place}, headers=service_headers("refresh"))
             assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
             assert invalid.json()["parameter"] == "place"
-        # Without sign-in, the service document gives the counts and the questions.
         service = client.get("/v2").json()
         assert schema_errors("ServiceDocument", service) == []
         catalogue = service["catalogue"]

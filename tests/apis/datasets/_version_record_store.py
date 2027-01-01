@@ -1,5 +1,3 @@
-"""SQLite-backed store double for version, snapshot, and reference tests."""
-
 from __future__ import annotations
 
 import json
@@ -16,10 +14,8 @@ from tests.apis.datasets._operation_store import (
     _to_sqlite_paramstyle,
 )
 
-# `LiveRecipeStore` and `LiveVersionLister` over this store are the recipe and version-list doubles.
-# SQLite runs the real reader and writer SQL here. `frame_run_warning` declares its foreign key to
-# `frame_recipe`, which the connection enforces (`PRAGMA foreign_keys = ON`); the other tables
-# declare none of the foreign keys the migrations hold.
+# SQLite runs the real reader and writer SQL. Of the migrations' foreign keys only
+# `frame_run_warning` to `frame_recipe` is declared and enforced.
 _VERSION_RECORD_SCHEMA = """
 CREATE TABLE datasets.version_record (
     subject_id TEXT NOT NULL,
@@ -239,19 +235,12 @@ CREATE TABLE datasets.identity_quarantine (
 
 
 _JSONB_SET = re.compile(r"jsonb_set\((\w+), '\{(\w+)\}', %s::jsonb\)")
-"""A `jsonb_set` that sets one top-level key, adding it when missing, SQLite's `json_set`."""
 _JSONB_EQUALS = re.compile(r"(\w+(?: -> '\w+')?) = %s::jsonb")
-"""A JSONB column, or one key of it, compared with a parameter in a `WHERE` clause."""
-
 
 _JSONB_CONTAINS = re.compile(r"COALESCE\((\w+), '\[\]'::jsonb\) @> %s::jsonb")
-"""A JSONB array column, NULL read as empty, tested for containing a parameter, SQLite's
-`jsonb_contains` (`_jsonb_contains`)."""
 
 
 def _jsonb_contains(held: str | None, wanted: str) -> bool:
-    """Postgres's `@>` for a JSON array of objects: whether every object of `wanted` has its
-    keys and values in some object of `held`, NULL held as an empty array."""
     items = json.loads(held) if held is not None else []
     return all(
         any(
@@ -263,14 +252,12 @@ def _jsonb_contains(held: str | None, wanted: str) -> bool:
 
 
 def _to_sqlite(sql: str) -> str:
-    # SQLite runs one writer at a time, so a row lock has nothing to add.
     sql = sql.removesuffix(" FOR UPDATE")
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_CONTAINS.sub(r"jsonb_contains(\1, %s)", sql)
     sql = sql.replace(" = ANY(%s)", " IN (SELECT value FROM json_each(%s))")
-    # SQLite's `json_each` yields the same `key` and `value` columns as `jsonb_each`.
     sql = sql.replace("jsonb_each(", "json_each(")
-    # A JSONB comparison compares values; `json` minifies both texts alike.
+    # `json` minifies both sides alike.
     head, where, condition = sql.partition(" WHERE ")
     sql = head + where + _JSONB_EQUALS.sub(r"json(\1) = json(%s)", condition)
     sql = sql.replace("%s::jsonb", "%s")
@@ -278,8 +265,6 @@ def _to_sqlite(sql: str) -> str:
 
 
 def _sqlite_param(value: object) -> object:
-    """Encode dicts, lists, datetimes and dates as SQLite text for JSONB, timestamp and date
-    columns."""
     if isinstance(value, dict | list):
         return json.dumps(value)
     if isinstance(value, date):
@@ -287,7 +272,6 @@ def _sqlite_param(value: object) -> object:
     return value
 
 
-# Decode SQLite text to the dict and datetime values that pg8000 returns for JSONB and timestamps.
 _JSON_COLUMNS = frozenset(
     {
         "immutable_body",
@@ -347,8 +331,7 @@ def _decode_row(row: sqlite3.Row) -> dict[str, object]:
 
 
 class UniqueViolation(sqlite3.IntegrityError):
-    """A write a unique index refuses, carrying the SQLSTATE pg8000 reports (`args[0]["C"]`),
-    so code that reads a store failure's SQLSTATE reads the fake's as Postgres's."""
+    """With the SQLSTATE pg8000 reports in `args[0]["C"]`."""
 
 
 def _run(conn: sqlite3.Connection, sql: str, params: Sequence[object]) -> sqlite3.Cursor:
@@ -365,8 +348,7 @@ _RUN_WARNING_CHECKS = frozenset({"frame_run_warning_count", "frame_run_warning_b
 
 
 def _as_pg8000(exc: sqlite3.IntegrityError) -> sqlite3.IntegrityError:
-    """`exc` with pg8000's `{"C": sqlstate, "n": constraint}` payload when it reports a CHECK
-    of `frame_run_warning`, as Postgres reports one under SQLSTATE 23514; else `exc` itself."""
+    """A CHECK of `frame_run_warning` gets the payload Postgres reports under SQLSTATE 23514."""
     constraint = str(exc).removeprefix(_CHECK_FAILED)
     if constraint not in _RUN_WARNING_CHECKS:
         return exc
@@ -379,13 +361,11 @@ class _VersionRecordFakeTransaction:
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:
         if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
-            # The store lock serialises transactions, so SQLite needs no advisory-lock function.
             return
         statement = sql.strip().upper()
         if statement.startswith(("SAVEPOINT", "CREATE")) and not self._conn.in_transaction:
-            # A Postgres transaction is open from its first statement. A SQLite savepoint with
-            # none open starts one, which its RELEASE would commit, and sqlite3 commits DDL run
-            # outside one, so open it first and let a rollback drop what it created.
+            # A SQLite savepoint with no transaction open starts one that its RELEASE commits, and
+            # DDL outside one commits, so open a transaction first.
             self._conn.execute("BEGIN")
         _run(self._conn, sql, params)
 
@@ -404,12 +384,10 @@ class _VersionRecordFakeTransaction:
         cursor = _run(self._conn, sql, params)
         return [_decode_row(row) for row in cursor.fetchall()]
 
-    # `ops_proofs.withdrawn_frame` reads arrays and JSON paths SQLite has no form of, so its four
-    # reads are answered here from the same tables. The map of pinned versions is not among
-    # them, so no pair is withdrawn through it.
+    # `ops_proofs.withdrawn_frame` reads arrays and JSON paths SQLite cannot express, so those reads
+    # are answered here. Pinned versions are not among them, so no pair is withdrawn through them.
 
     def _inputs(self, dataset: str, version: str) -> tuple[list[tuple[object, object]], list[str]]:
-        """The roots the frame's recipe names, and the versions its record lists."""
         recipe = self._conn.execute(
             "SELECT recipe FROM datasets.frame_recipe WHERE subject_id = ? AND content_version = ?",
             (dataset, version),
@@ -442,7 +420,6 @@ class _VersionRecordFakeTransaction:
         ]
 
     def _told_apart(self, roots: list[tuple[object, object]], version: str) -> bool:
-        """Whether a recipe's `roots` alone say which dataset the input at `version` is of."""
         return (
             any(v == version for _, v in roots)
             and not any(None in root for root in roots)
@@ -543,25 +520,19 @@ class _VersionRecordFakeTransaction:
 
 
 class FakeVersionRecordDatasetStore:
-    """Share one SQLite connection across transactions so committed writes remain visible."""
-
     bounds = DEFAULT_TRANSACTION_BOUNDS
 
     def __init__(self) -> None:
-        # The mint worker uses this connection from a different thread.
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("jsonb_contains", 2, _jsonb_contains, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")
         self._conn.executescript(_VERSION_RECORD_SCHEMA)
-        # Mint work and the request thread share this connection, so serialize transaction spans.
-        # Postgres gives each call its own pooled connection.
         self._lock = threading.Lock()
 
     @property
     def total_changes(self) -> int:
-        """Rows every statement so far inserted, updated or deleted."""
         return self._conn.total_changes
 
     @contextmanager

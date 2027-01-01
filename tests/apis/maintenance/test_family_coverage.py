@@ -1,5 +1,3 @@
-"""`check-families` fails when a source with data is in no family of the identity taxonomy."""
-
 import json
 from types import SimpleNamespace
 
@@ -36,7 +34,6 @@ def _row(ref: str, *, segment: str | None = None) -> ProvenanceRow:
 def test_a_source_with_data_and_no_family_fails(
     observing, unplaced, monkeypatch: pytest.MonkeyPatch, capsys
 ):
-    """`dc/base/New` counts only where it has a variable."""
     catalogue = restrictive_catalogue(
         provenances=[
             _row("dc/base/WHO_COVID19"),

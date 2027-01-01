@@ -1,14 +1,8 @@
 """Fields a content hash covers once they are set.
 
-A hash over a serialised model moves for every saved record when the model
-gains a field, since a record saved without the field reloads with it at its
-default. `HASHED_WHEN_SET` marks such a field in its annotation, and
-`revision_content` is the model's JSON content without the marked fields that
-still have their default, so a saved record hashes as it did. Each hashed
-surface pins the fields it hashes unconditionally against recorded data:
-`planner.plan.plan_revision` in the harness's
-`tests/fixtures/revision_base_fields.json`, and the engine's `op_spec_hash`
-in `tests/fixtures/vectors/op_spec_hash_vectors.json`.
+A hash over a serialised model moves for every saved record when the model gains a field, since an
+old record reloads with the default. `HASHED_WHEN_SET` marks such a field, and `revision_content`
+leaves it out while it has its default.
 """
 
 from __future__ import annotations
@@ -20,8 +14,6 @@ from pydantic import BaseModel
 
 
 class _HashedWhenSet:
-    """The type of `HASHED_WHEN_SET`. See there."""
-
     __slots__ = ()
 
     @override
@@ -29,28 +21,20 @@ class _HashedWhenSet:
         return "HASHED_WHEN_SET"
 
 
-# Marks a field added to a hashed model after its base format. Declared in
-# the field's annotation, with a default:
-# `limit: Annotated[int | None, HASHED_WHEN_SET] = Field(default=None)`.
+# Marks a field, which needs a default, added to a hashed model after its base format: `limit:
+# Annotated[int | None, HASHED_WHEN_SET] = Field(default=None)`.
 HASHED_WHEN_SET: Final = _HashedWhenSet()
 
 
 def revision_content(
     model: BaseModel, *, include: set[str] | None = None, exclude: set[str] | None = None
 ) -> dict[str, Any]:
-    """Return the JSON content of `model` that a content hash covers.
-
-    `model.model_dump(mode="json")` narrowed to `include` or without
-    `exclude`, less every `HASHED_WHEN_SET` field with its default, at any
-    depth.
-    """
     content = model.model_dump(mode="json", include=include, exclude=exclude)
     _drop_unset(model, content)
     return content
 
 
 def _drop_unset(value: object, dumped: Any) -> None:
-    """Delete from `dumped`, the JSON dump of `value`, each `HASHED_WHEN_SET` field at its default."""
     if isinstance(value, BaseModel):
         for name, field in type(value).model_fields.items():
             if name not in dumped:

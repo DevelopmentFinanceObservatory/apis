@@ -1,19 +1,8 @@
-"""The daily second read of the lists of places that passed the cap
-(`dfo_apis.stores.database.capped_place_lists`), part of `age-operations`.
+"""The daily second read of the lists of places that passed the cap.
 
-A series on the list answers with its countries, so one whose list has shrunk below the cap has
-to leave it. The pass reads the lists last read `RECHECK_AFTER` ago or longer, one at a time,
-under the bounds a default place scope reads under. A list past the cap renews its row. A read
-that fails or runs out of time marks the row, and later passes read marked rows after the others.
-A read that succeeds takes the mark off.
-
-A list that now fits is not proof by itself: the mixer hides an error of the graph it forwards to
-and answers with the few places of its own. So those rows are deleted together at the end, only
-for a backend that gave another series' list past the cap in the same pass, and only when the pass
-read every row of that backend that has no mark. `FAILED_IN_A_ROW` failed reads of one backend end
-its part of the pass. When unmarked rows were among the unread or gave the last failure, the
-backend's rows all stay. So series whose reads always fail hold back a deletion only on a day
-that reads three of them for the first time.
+A list that now fits is not proof by itself, since the mixer hides an upstream error and answers
+with its few places. So such a row is deleted only when the same backend gave another list past the
+cap in the same pass and every unmarked row of it was read.
 """
 
 from __future__ import annotations
@@ -54,13 +43,8 @@ from dfo_data_tools.materialise.reads.place_scope import (
 from dfo_data_tools.platform.publication.jobs import emit
 
 MOST_READS = 100
-"""The most lists one pass reads."""
-
 PASS_SECONDS = 600.0
-"""How long after its start a pass sends its last read."""
-
 FAILED_IN_A_ROW = 3
-"""The failed reads in a row of one backend that end its part of a pass."""
 
 
 class RecheckSettings(BaseSettings):
@@ -77,10 +61,6 @@ class RecheckSettings(BaseSettings):
 
 @dataclass
 class Rechecked:
-    """What one pass did: the rows it renewed, those it marked after a failed read, those whose
-    list fits, how many of these it deleted, and what stopped it, or a backend's part of it,
-    early."""
-
     renewed: int = 0
     failed: int = 0
     fitting: list[SeriesList] = field(default_factory=list)
@@ -95,7 +75,7 @@ def recheck_place_lists(
     now: Clock = utc_now,
     clock: Callable[[], float] = time.monotonic,
 ) -> Rechecked:
-    """Read the due lists of the backends of `readers`, each keyed by its `source_key`."""
+    """`readers` is keyed by each backend's `source_key`."""
     started = clock()
     started_at = now()
     with store.transaction() as tx:
@@ -149,8 +129,6 @@ def _read(series: SeriesList, reader: AvailabilityReader) -> Outcome:
 
 
 def run_recheck_place_lists(*, store: DatasetStore) -> None:
-    """Run the pass against the deployments the services read, and emit its
-    `datasets_place_lists_rechecked` line, a `WARNING` when a part of the pass stopped early."""
     settings = RecheckSettings()
     with ExitStack() as stack:
         ours = SdmxClient(base_url=settings.sdmx_base_url, token=settings.graph_token)

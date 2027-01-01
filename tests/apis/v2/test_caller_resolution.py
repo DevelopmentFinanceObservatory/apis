@@ -1,16 +1,9 @@
-"""Every `/v2` caller comes from one resolver (`dfo_apis.v2.callers.resolve`).
+"""Every `/v2` caller comes from one resolver (`dfo_apis.v2.callers.resolve`), and a new route fails
+until its naming site is declared.
 
-Every case in `caller_cases.CASES` runs through each of the three sites, a route, a component
-write and the rate window, and each outcome is a literal: tier, key, address key, whether a
-token proved it, `may` for `builds`, `components` and `listed`, and the credential, or the
-refusal's status and code. Failed credentials also run through the routes of each route group
-this file mounts. Every `/v2` route is declared with the site that names its caller, so a new
-route fails until it is declared, and a static sweep fails when a `/v2` module outside the
-resolver verifies a credential or builds a caller.
-
-A case whose id ends in `-falls-back` pins today's outcome for a presented credential that fails
-its check and is served as a weaker caller. A case whose id ends in `-stopgap` pins a credential
-first-party clients depend on until they send service and visitor tokens.
+A case id ending `-falls-back` pins a failed credential served as a weaker caller. One ending
+`-stopgap` pins a credential first-party clients depend on until they send service and visitor
+tokens.
 """
 
 from __future__ import annotations
@@ -85,7 +78,6 @@ def _http_headers(case: str, tmp_path, monkeypatch) -> list[tuple[str, str]]:
 
 
 def _at(site: Site, request: Request, principals: Principals):
-    """The caller `site` names for `request`, called as production calls it."""
     match site:
         case Site.ROUTE:
             return v2_caller(request, principals=principals, caller=_SETTINGS)
@@ -677,10 +669,9 @@ _EXPECTED: dict[Site, dict[str, tuple[object, ...]]] = {
         ),
     },
 }
-"""Each case's outcome at each site: `(tier, key, address_key, token,
-(may builds, may components, may listed), credential)`, or `(status, code)` for a refusal.
-A Datasets grant is first-party at a route and vouches
-only for a visitor address at a component write and the rate window."""
+"""Outcomes are `(tier, key, address_key, token, (may builds, may components, may listed),
+credential)`, or `(status, code)`.
+"""
 
 
 @pytest.mark.parametrize("case", list(caller_cases.CASES))
@@ -795,8 +786,6 @@ def test_website_grant_admits_the_operation_but_each_visitor_has_a_bucket(monkey
 
 
 def test_one_request_keeps_one_caller_per_site(tmp_path, monkeypatch):
-    """A route and a component write name different callers for the same headers, and each
-    keeps its own on the request."""
     mint = _minter(tmp_path, monkeypatch)
     principals = _PRINCIPALS
     request = _request("service-token-with-end-address", mint)
@@ -828,8 +817,6 @@ _REFUSALS = {
     "api-key-header": 400,
     "unprefixed-api-key-header": 400,
 }
-"""The status each resolving group answers a failed credential with: `401` for a token that
-fails its check, `400` for an `X-API-Key` header, which `/v2` does not read."""
 _GROUPS = ["search-answer", "search-options", "components-read", "components-list"]
 
 
@@ -933,16 +920,14 @@ _ROUTES = {
     ("GET", "/v/{version_id}"): None,
     ("GET", "/v/{version_id}/data"): None,
 }
-"""Every route the `/v2` app serves and the site that names its caller. `None` is a route that
-names no caller: the public reads, which serve a failed credential as anyone, and the private
-routes and first-party operations, which admit by a Datasets grant alone. The drawings count
-their reader under the route's caller."""
+"""Every `/v2` route and the site naming its caller. `None` is a public read, a private route or a
+first-party operation.
+"""
 
 _ENTRY = {
     Site.ROUTE: {"v2_caller", "admission", "admit_operation"},
     Site.COMPONENT_WRITE: {"component_caller"},
 }
-"""The names through which a module reaches each site's resolver."""
 
 
 def _path(node: ast.expr, constants: dict[str, str]) -> str:
@@ -961,8 +946,6 @@ def _path(node: ast.expr, constants: dict[str, str]) -> str:
 
 
 def _routes() -> dict[tuple[str, str], set[str]]:
-    """Each decorated route under `dfo_apis.v2` and the names its module refers to. A path
-    constant reads the module's own value, imported names included."""
     found: dict[tuple[str, str], set[str]] = {}
     for file in sorted(Path(v2_package.__file__).parent.rglob("*.py")):
         tree = ast.parse(file.read_text(encoding="utf-8"))
@@ -1016,8 +999,9 @@ _CREDENTIAL_CALLS = {
     "V2Caller",
 }
 _ALLOWED = {("mount.py", "token_verifier"), ("limits/spend.py", "V2Caller")}
-"""The `/v2` app's startup loads the verifier once, and the spend ledger names the caller of
-its shadow comparisons, which serve no request."""
+"""Startup loads the verifier once, and the spend ledger names shadow comparison callers; neither
+serves a request.
+"""
 
 
 def test_no_v2_module_outside_the_resolver_verifies_a_credential_or_builds_a_caller():

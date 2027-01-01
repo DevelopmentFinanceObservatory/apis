@@ -1,11 +1,6 @@
-"""The corrections of a reader's reading, in their order: `CORRECTIONS`.
-
-A reader on the parser contract can lose a word of the question, invent one, or write one in the
-wrong field. Each `Step` puts one field right from the question's words (`QuestionWords`) and the
-parts as the steps before it leave them, so a new correction has one place: the step that owns its
-field. The steps run in three stages, since the exclusions and the resolver are read between them.
-
-A request with parts has no reader to correct. It runs the steps marked `posted` alone.
+"""The corrections of a reader's reading, in order: `CORRECTIONS`. A reader can lose, invent or
+misfile a word, and the step that owns the field puts it right. Posted parts run only the steps
+marked `posted`.
 """
 
 from __future__ import annotations
@@ -75,22 +70,17 @@ class Step(NamedTuple):
 
 
 def _parts(correct: Callable[[QuestionWords, Parts], Parts]) -> Callable[..., Parts]:
-    """A correction that reads the words and the parts, and nothing said beside them."""
     return lambda words, reading: correct(words, reading.parts)
 
 
 def _each(correct: Callable[[ParsedPart], ParsedPart]) -> Callable[..., Parts]:
-    """A correction that reads one part at a time, and no word of the question."""
     return lambda _, reading: [correct(part) for part in reading.parts]
 
 
 def _without_invented_years(words: QuestionWords, reading: Reading) -> Parts:
-    """`parts` without each single year that the question neither writes nor hints at, which a
-    reader can give a question without a time.
-
-    A word that no field holds, and that names no currency, may be the hint ("independence" for
-    1963), as may one that says when, so with either every year stays. So does a year whose last
-    two digits the question writes ("FY19"), and a range, which can come from an event."""
+    """Drop each single year the question neither writes nor hints at, which a reader can give a
+    question without a time. Any unheld word that may be the hint keeps every year.
+    """
     parts = reading.parts
     if not any(_year(date) for part in parts for date in part.dates or ()):
         return parts
@@ -116,7 +106,6 @@ def _without_invented_years(words: QuestionWords, reading: Reading) -> Parts:
 
 
 def _year(date: ParsedDate) -> int | None:
-    """The year of a `date` that is a single one."""
     return (date.start or date.end) if date.kind == "point" else None
 
 
@@ -139,8 +128,6 @@ def _sectors(words: QuestionWords, reading: Reading) -> Reading:
 
 
 def _compared(words: QuestionWords, reading: Reading) -> Reading:
-    """Each part that the question compares with another is `separate`, by the measures or the
-    sectors posted, and the word that compares them is no qualifier and no unclaimed word."""
     posted = reading.posted
     sources = read_sources(words.query, [part.variable_text for part in posted])
     sectors = compared_sectors(words, posted)
@@ -165,7 +152,7 @@ def _open_sides(_: QuestionWords, reading: Reading) -> Reading:
 
 
 def _with_and(part: ParsedPart) -> ParsedPart:
-    """`part` with an "&" between two words of its measure as "and", which names of codes write."""
+    """Names of codes write "&" as "and"."""
     measure = part.variable_text.replace(" & ", " and ")
     if len(measure) > PARSED_MAX_VARIABLE_TEXT_CHARS:
         return part
@@ -173,9 +160,7 @@ def _with_and(part: ParsedPart) -> ParsedPart:
 
 
 def _with_derived_operations(words: QuestionWords, reading: Reading) -> Parts:
-    """The parts posting the forecast and the ranks the door derives, so a repost asks for the same
-    without the question's words. A share of a sibling part is read from the parts alone on every
-    door, so it is left to `parsed.interpret_parts`."""
+    """So a repost asks for the same without the question's words."""
     year, parts = current_year(), reading.parts
     dates = [part_dates(part, current_year=year) for part in parts]
     derived = read_operations(parts, dates, query=words.query, read=True, today_year=year)
@@ -186,8 +171,6 @@ def _with_derived_operations(words: QuestionWords, reading: Reading) -> Parts:
 
 
 def _with_codes_once(part: ParsedPart) -> ParsedPart:
-    """`part` without each qualifier that is one of its purpose codes, which the code reads: "120"
-    beside 120."""
     said = [text for text in part.qualifiers if text.strip() not in part.purpose_codes]
     return part.model_copy(update={"qualifiers": said})
 
@@ -200,9 +183,8 @@ def _within_caps(_: QuestionWords, reading: Reading) -> Reading:
 
 
 CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
-    # The reader's request, before the parsed door sees it.
     "read": (
-        # First, on the reader's own fields: a word that a later step claims may be the hint.
+        # First, on the reader's fields: a word a later step claims may be the hint.
         Step("invented_years", "dates", _without_invented_years),
         Step("written_codes", "purpose_codes", _parts(with_written_codes)),
         # After the codes the question writes, which it can compare.
@@ -211,30 +193,26 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
             "separate",
             lambda words, own: with_compared_apart(words, own.parts, most=most_parts()),
         ),
-        # After the parts are apart: each takes the currency at its own place.
+        # After the parts are apart: each takes the currency at its position.
         Step("written_currencies", "unit", _currencies),
     ),
-    # The question with what it leaves out blanked. `parser_parts.with_sectors_read_as_places` has
-    # read the entities, and `parser_parts.read_parser_parts` reads the parties that are no place
-    # after these.
     "asked": (
         Step("sector_words", "variable_text", _sectors),
         # After the sectors, whose words are claimed only once a part has them.
         Step("compared_parts", "separate", _compared),
         Step("open_sides", "entities", _open_sides),
-        # After the entities, which open the sides that this step states in the question's word.
+        # After the entities, which open the sides this step states in the question's word.
         Step(
             "sides_asked",
             "open_roles",
             lambda words, own: with_sides_asked(words, own.parts, posted=own.posted),
         ),
     ),
-    # The normal form, which states in the fields what only the question's words say. A part in it
-    # stays as it is, and is its own restatement (`parsed.interpret_parts`).
+    # A part in the normal form stays as it is and is also its restatement.
     "normal": (
         Step("local_currency", "unit", _parts(with_local_currency)),
-        # Before the unit's own qualifiers are read, so that a currency the measure is held in is
-        # one of them.
+        # Before the unit's qualifiers are read, so a currency the measure is held in is one of
+        # them.
         Step(
             "currency_qualifier",
             "unit",
@@ -251,11 +229,11 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
         Step("price_basis", "unit", _each(with_price_basis)),
         Step("written_and", "variable_text", _each(_with_and)),
         Step("unlisted_sources", "sources", _each(with_known_sources)),
-        # After the qualifiers and dates are final, which state them.
+        # After the qualifiers and dates are final.
         Step("derived_operations", "operations", _with_derived_operations),
         # After each step that adds to a list.
         Step("list_caps", "qualifiers", _within_caps),
-        # On both doors: a client names a sector as a reader does.
+        # A client names a sector as a reader does.
         Step("added_codes", "purpose_codes", _each(with_added_codes), posted=True),
         # After the codes are final.
         Step("codes_once", "purpose_codes", _each(_with_codes_once), posted=True),
@@ -264,8 +242,7 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
 
 
 def _answered(reading: Reading) -> tuple[object, ...]:
-    """What `reading` puts in the answer: its parts and what it says beside them. The unclaimed
-    words only inform a later step."""
+    """The unclaimed words only inform a later step."""
     said = (reading.unapplied, reading.unread_sectors, reading.cut)
     return (
         [*reading.parts],
@@ -289,21 +266,20 @@ def _run(
 
 
 def read_parts(parts: Parts, *, query: str) -> Reading:
-    """`parts`, a reader's of `query`, as the parsed door's request posts them."""
     return _run("read", Reading(parts), query=query)
 
 
 def read_parser_query(parts: Parts, *, query: str) -> Reading:
-    """`parts`, a reader's, read against `query`, the question less what it leaves out."""
+    """`query` is the question less what it leaves out."""
     return _run("asked", Reading(parts, posted=parts), query=query)
 
 
 def normalise_read(
     parts: Parts, *, reader: ReaderContext | None
 ) -> tuple[list[ParsedPart], list[list[Warning]]]:
-    """`parts` in the normal form, and the warnings of each: for the words of the question it does
-    not apply (`Reading.unapplied`), and for what is past the door's caps. Without a `reader` only
-    the `posted` steps run."""
+    """`parts` in the normal form, with the warnings of each. Without a `reader` only `posted` steps
+    run.
+    """
     query, given = (reader.query, reader.reading) if reader is not None else ("", Reading())
     given = dataclasses.replace(given, parts=parts)
     reading = _run("normal", given, query=query, read=reader is not None)

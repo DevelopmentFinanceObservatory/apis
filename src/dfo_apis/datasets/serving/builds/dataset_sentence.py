@@ -1,11 +1,5 @@
-"""The `sentence` of a base version, which says everything that sets its dataset apart.
-
-It has the title of the version's description record (`version_descriptions.mint_title`), the years,
-the unit, the sources and what of a provider's aid they count, and then what the definition states and none of these does: the members of a
-long list, how each party that the definition leaves open is listed, and what a code column leaves
-out. So two versions whose rows differ read differently, and a reader who has the sentence alone
-knows what the figures are of. The title is the short name that a calculation, a chart and a file
-call the dataset by (`v2_versions.version_title`).
+"""The `sentence` of a base version, which says everything that sets its dataset apart, so that two
+versions whose rows differ read differently.
 """
 
 from __future__ import annotations
@@ -37,23 +31,17 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 _HELD_YEARS = {"partial": "partly reported", "projected": "projected"}
-"""The words for the kinds of years that a definition's `window` can `include`."""
-
 NO_NAME = "Data"
-"""What a sentence calls a dataset whose measure and variables have no name."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DatasetWords:
     """What the sentence of a base version is made of beside its definition.
 
-    `title` names the measure, the parties and the codes. `unit` is the label of the one unit of the
-    rows, `None` for several or none, which `several_units` tells apart. `sources` are the names of what the version cites, and
-    `datasets` the ids of the sources of its rows. `years` are the first and last year of the rows,
-    `None` for a version without rows. `listed` has each role that the rows list and the definition
-    does not bind, by its name in the public definition. `countries_only` says that the rows of a
-    definition that names no place are those of countries alone. `left_out` are the residual
-    members that the published total of the group in each role counts and the rows lack."""
+    `unit` is `None` for several units or none, which `several_units` tells apart. `listed` has each
+    role the rows list and the definition does not bind. `left_out` are residual members that a
+    published group total counts and the rows lack.
+    """
 
     title: str
     unit: str | None
@@ -68,17 +56,16 @@ class DatasetWords:
     left_out: Mapping[str, Sequence[str]] = MappingProxyType({})
 
     def name(self, ref: str) -> str:
-        """The label of the node `ref`, `UNNAMED` where it has none: a definition can state any text
-        as an id."""
+        """The label of node `ref`, `UNNAMED` where it has none: a definition can state any text as
+        an id.
+        """
         return self.vocabulary.label(ref) or UNNAMED
 
     def names(self, refs: Iterable[str], noun: RoleNoun | None = MEMBER_NOUN) -> list[str]:
-        """The labels of `refs`, and after them how many have none, each a `noun`."""
         return named(self.vocabulary.label, refs, noun=noun)
 
 
 def dataset_sentence(definition: Mapping[str, Any], words: DatasetWords) -> str:
-    """The sentence of the version of the public base `definition`, in `words`."""
     unit = words.unit or _asked_unit(definition, words)
     parts = [
         f"{words.title}, {period_text(definition.get('window') or {}, words.years)}",
@@ -94,8 +81,6 @@ def dataset_sentence(definition: Mapping[str, Any], words: DatasetWords) -> str:
 
 
 def definition_refs(definition: Mapping[str, Any]) -> list[str]:
-    """The nodes that the public base `definition` names, each of which its sentence can name."""
-
     def refs(binding: object) -> Iterable[str]:
         if isinstance(binding, str):
             yield binding
@@ -112,8 +97,6 @@ def definition_refs(definition: Mapping[str, Any]) -> list[str]:
 
 
 def period_text(window: Mapping[str, Any], years: tuple[int, int] | None) -> str:
-    """The years that a definition's `window` asks for, with those of the rows, `years`, where they
-    are others: "2015 to 2023", "2015 to 2023 (data for 2016 to 2022)", "latest year (2023)"."""
     start, end = window.get("from"), window.get("to")
     kind = window.get("kind", "all")
     asked: tuple[int | None, int | None] | None = None
@@ -143,8 +126,7 @@ def _span(start: int, end: int) -> str:
 
 
 def plain_title(lead: str, definition: Mapping[str, Any], words: DatasetWords) -> str:
-    """The title of a dataset that the composer has no words for: `lead`, which says what it
-    measures, then the parties and the codes of the `definition`."""
+    """The title of a dataset the composer has no words for, `lead` saying what it measures."""
     phrases = [lead]
     for role, refs in (definition.get("roles") or {}).items():
         phrases.append(f"{_noun(role, words).preposition} {_party_list(role, refs, words).text}")
@@ -178,8 +160,6 @@ def _capitalised(text: str) -> str:
 
 
 def _sources(definition: Mapping[str, Any], words: DatasetWords) -> str:
-    """What the version cites, and before it the source that the `definition` reads where that is made
-    of tables that it cites, as "OECD headline ODA" is."""
     pinned = (definition.get("facets") or {}).get("provenance")
     composite = DECLARED_COMPOSITES.get(pinned) if isinstance(pinned, str) else None
     series = None if composite is None else composite.label
@@ -189,8 +169,6 @@ def _sources(definition: Mapping[str, Any], words: DatasetWords) -> str:
 
 
 def _asked_unit(definition: Mapping[str, Any], words: DatasetWords) -> str:
-    """The unit that the `definition` asks for, for rows that are in one unit for each party or
-    state none."""
     unit = definition.get("unit")
     native = (definition.get("facets") or {}).get("unit")
     if isinstance(unit, Mapping):
@@ -222,8 +200,6 @@ def _noun(role: str, words: DatasetWords) -> RoleNoun:
 
 
 def _members(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str]:
-    """The members of each role that the title counts and does not name, and those that a published
-    total has beside the ones it names."""
     for role, refs in (definition.get("roles") or {}).items():
         noun, axis = _noun(role, words), _axis(role)
         if unnamed := _party_list(role, refs, words).unnamed:
@@ -239,7 +215,6 @@ def _members(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str
 
 
 def _listed(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str]:
-    """How the rows list each role that the `definition` does not bind."""
     totals = "left out" if definition.get("party_totals") == "left_out" else "included"
     for role in words.listed:
         noun = _noun(role, words)
@@ -252,8 +227,6 @@ def _listed(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str]
 
 
 def _codes(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str]:
-    """What the code columns hold, where the title does not say it: every code, no code, or a code
-    without those below it."""
     slots = (definition.get("shape") or {}).get("slots") or {}
     for slot, binding in slots.items():
         name = _property_words(slot, words)
@@ -267,7 +240,6 @@ def _codes(definition: Mapping[str, Any], words: DatasetWords) -> Iterable[str]:
 
 
 def _property_words(slot: str, words: DatasetWords) -> str:
-    """The name of the code column `slot` in the middle of a sentence."""
     label = words.vocabulary.axis_name(slot) or words.vocabulary.label(slot)
     if label is None:
         return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", slot).lower()

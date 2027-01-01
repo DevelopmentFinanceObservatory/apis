@@ -1,5 +1,3 @@
-"""Tests the parsed door's HTTP schema, refusals, status parity, and SSE events."""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,8 +39,6 @@ _FERTILITY_KEN_KEY = f"{_FERTILITY_SV}|country/KEN"
 def _fertility_kenya_graph(
     *, currency_units: dict | None = None, extra_nodes: dict | None = None
 ) -> FakeGraph:
-    """Builds two provenance facets. `currency_units` can override the default roster, and
-    `extra_nodes` adds graph nodes."""
     nodes = _load_json("graph_nodes.json")
     obs = _load_json("graph_obs.json")
     currency_kwargs = {} if currency_units is None else {"currency_units": currency_units}
@@ -97,7 +93,6 @@ def _fertility_kenya_payload(**overrides) -> dict:
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    """Parse an SSE body into [(event_type, data_dict), ...], skipping `: ping` comments."""
     frames: list[tuple[str, dict]] = []
     event_type: str | None = None
     for line in body.splitlines():
@@ -117,8 +112,6 @@ def _code_parts(count: int) -> list[dict]:
 
 class TestPartProvenance:
     def test_the_request_schema_lists_the_declared_datasets(self, monkeypatch):
-        """Each declared dataset is one `const` value of `ParsedPart.provenance`, in rank
-        order, carrying its label, description and opt-in flag from its declaration."""
         declared = [
             DatasetDeclaration(
                 id=f"provenance/Table{rank}",
@@ -164,7 +157,6 @@ def _table_provenance(base_years: list[str]) -> dict:
 
 
 def _places(names: list[str], *, pinned: int = 0) -> list[dict]:
-    """Entity rows for `names`, the first `pinned` of them posted with a dcid."""
     return [
         {"text": name, "dcid": f"country/{name}"} if i < pinned else {"text": name}
         for i, name in enumerate(names)
@@ -172,8 +164,6 @@ def _places(names: list[str], *, pinned: int = 0) -> list[dict]:
 
 
 def _chunks(names: list[str], *, coded: bool) -> list[dict]:
-    """Parts of at most `SEARCH_MAX_PART_ENTITIES` rows over `names`, each naming a code
-    when `coded`."""
     return [
         {
             "variable_text": "debt service",
@@ -190,8 +180,7 @@ _COUNTRIES = [f"Country{i:02d}" for i in range(54)]
 
 
 def _past_the_entity_cap() -> list[dict]:
-    """Seven code parts, within the part cap, naming 98 distinct entities: 96 names to
-    resolve and two pinned dcids to confirm."""
+    """Within the part cap, with 98 distinct entities: 96 names to resolve and two pinned dcids."""
     return [
         *_chunks([f"Place{i}" for i in range(96)], coded=True),
         {
@@ -203,9 +192,6 @@ def _past_the_entity_cap() -> list[dict]:
 
 
 class TestEntityCap:
-    """A request names at most `max_entities` distinct entities across its parts: the dcids
-    `confirm_part_pins` reads and the names the fan-out resolves (`fanout._pre_resolved`)."""
-
     @pytest.mark.parametrize(
         ("parts", "refused"),
         [
@@ -274,8 +260,6 @@ class TestEntityCap:
         assert (excinfo.value.code, excinfo.value.pointer) == ("request_invalid", "/input/parts")
 
     def test_pre_resolution_runs_at_most_the_leg_limit_of_batches_at_once(self):
-        """Each surface an identity is posted under is its own resolver batch, and no more
-        than `max_variable_concurrency` of them run at once."""
         parts = [
             interpreted_part(
                 "debt service", entities=("Kenya",), entity_surfaces={"Kenya": f"Kenya {i}"}
@@ -300,8 +284,6 @@ class TestEntityCap:
         assert peak == settings().max_variable_concurrency
 
     def test_pre_resolution_stops_every_batch_once_one_fails(self):
-        """A failing resolver batch cancels the batches in flight, and no queued batch
-        starts after the failure reaches the caller."""
         parts = [
             interpreted_part(
                 "debt service", entities=("Kenya",), entity_surfaces={"Kenya": f"Kenya {i}"}

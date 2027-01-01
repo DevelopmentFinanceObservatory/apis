@@ -1,5 +1,3 @@
-"""Publishing the pointer depends on successful application preparation."""
-
 import pytest
 
 from dfo_data_tools.release.format import read_pointer

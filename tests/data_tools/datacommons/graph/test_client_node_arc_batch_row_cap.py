@@ -1,7 +1,4 @@
-"""Tests recovery from the graph's 500-row `/v2/node` cap.
-
-The fake transport truncates rows mid-node and repeats `nextToken`; the client retries smaller chunks.
-"""
+"""The fake transport truncates rows mid-node at the graph's 500-row cap and repeats `nextToken`."""
 
 import math
 
@@ -17,17 +14,13 @@ _CAP_ROWS = 500
 
 
 def _arcs_with_rows(n: int, *, key: str) -> dict:
-    """One synthetic arc property named key with n distinct row entries."""
     return {key: {"nodes": [{"dcid": f"{key}/{i}"} for i in range(n)]}}
 
 
 def _capped_fake_post(
     row_counts: dict[str, int], calls: list[list[str]], *, default_rows: int, key: str
 ):
-    """Build a fake POST with a 500-row cap and a repeated continuation token.
-
-    Rows follow request order; the cap can split one dcid's arcs and omit later dcids.
-    """
+    """Rows follow request order, so the cap can split one dcid's arcs and omit later dcids."""
 
     def fake_post(self, path, payload, *, deadline=None):
         dcids = list(payload["nodes"])
@@ -53,7 +46,7 @@ def _capped_fake_post(
 
 
 def test_node_arcs_batch_2778_dcids_all_full_no_suspect_retry(monkeypatch) -> None:
-    """2,778 members fit the configured chunks, including 40-row doubled-provenance members."""
+    """Members with doubled provenance have 40 rows."""
     dcids = [f"member/{i}" for i in range(2778)]
     row_counts = {dcid: (40 if i % 10 == 0 else 20) for i, dcid in enumerate(dcids)}
     calls: list[list[str]] = []
@@ -77,10 +70,7 @@ def test_node_arcs_batch_2778_dcids_all_full_no_suspect_retry(monkeypatch) -> No
 
 
 def test_node_arcs_batch_straddled_node_returned_and_cached_in_full(monkeypatch) -> None:
-    """Ten 21-row fillers split a 300-row node after 290 rows; retries restore both nodes.
-
-    A partial but present page must not be trusted or cached as the node's full arcs.
-    """
+    """A partial but present page must not be cached as the node's full arcs."""
     fillers = [f"filler/{i}" for i in range(10)]
     dcids = [*fillers, "straddle/node", "tail/node"]
     row_counts = {**dict.fromkeys(fillers, 21), "straddle/node": 300, "tail/node": 20}
@@ -106,8 +96,7 @@ def test_node_arcs_batch_straddled_node_returned_and_cached_in_full(monkeypatch)
 
 
 def test_node_arcs_batch_lone_dcid_over_cap_raises(monkeypatch) -> None:
-    """A single dcid whose own arcs exceed the row cap has nothing smaller
-    left to split into, and raises rather than returning a short mapping."""
+    """A single dcid over the cap has nothing to split into."""
     calls: list[list[str]] = []
     monkeypatch.setattr(
         GraphTransport,
@@ -123,7 +112,6 @@ def test_node_arcs_batch_lone_dcid_over_cap_raises(monkeypatch) -> None:
 
 
 def test_node_arcs_batch_one_chunk_exception_propagates_nothing_cached(monkeypatch) -> None:
-    """A failure in the second of two chunks propagates and leaves both chunks uncached."""
     good_chunk = [f"good/{i}" for i in range(12)]
     bad_chunk = ["bad/one", *(f"good2/{i}" for i in range(11))]
     dcids = [*good_chunk, *bad_chunk]
@@ -148,7 +136,6 @@ def test_node_arcs_batch_one_chunk_exception_propagates_nothing_cached(monkeypat
 
 
 def test_node_observation_properties_batch_over_cap_returns_every_node(monkeypatch) -> None:
-    """Twelve 50-row nodes exceed the cap; recovery returns every full target list."""
     dcids = [f"sv/{i}" for i in range(12)]
     row_counts = dict.fromkeys(dcids, 50)  # 12 x 50 = 600, over the 500-row cap
     calls: list[list[str]] = []

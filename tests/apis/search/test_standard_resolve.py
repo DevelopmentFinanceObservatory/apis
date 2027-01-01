@@ -1,5 +1,3 @@
-"""Tests cover standard resolution, bound-constraint filtering, and member selection."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -53,14 +51,12 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Declaration-free standard shapes probe the subject role.
+# `select_facet` refuses a facet with no provenance.
 
-# The graph names a provenance on every facet it serves; `select_facet` refuses one without.
 _SOURCE = "dc/base/StandardFixture"
 
 
 def test_a_shape_with_no_declarations_resolves_by_subject_probe():
-    """A declaration-free shape probes subject facets and propagates GraphInfraError."""
     shape = ShapeDraft(
         shape_id="test_subject_probe_shape",
         label="test shape",
@@ -87,8 +83,6 @@ def test_a_shape_with_no_declarations_resolves_by_subject_probe():
         )
 
 
-# Bound-constraint filtering and its refusal.
-
 _MALE_SV = "UnemploymentRate_Person_Male"
 RECIPIENT = "country/USA"
 
@@ -104,7 +98,6 @@ def _gender_arcs(gender: str) -> dict:
 
 
 def _male_only_shape() -> ShapeDraft:
-    """A shape whose only member asserts gender=Male."""
     return ShapeDraft(
         shape_id="test_unemployment_shape",
         label="test shape",
@@ -132,7 +125,6 @@ _MISMATCH_GENDER_SV = "UnemploymentRate_Person_Male_NoResidence"
 _MISMATCH_RESIDENCE_SV = "UnemploymentRate_Person_Rural_NoGender"
 
 
-# A residence value the graph and the code index hold no name for.
 _UNNAMED_RESIDENCE = "PeriUrban"
 
 
@@ -162,7 +154,6 @@ def _residence_binding(value: str) -> SlotBindingDraft:
 
 
 def _two_axis_shape() -> ShapeDraft:
-    """Two members, each asserting one of gender and residence."""
     return ShapeDraft(
         shape_id="test_two_axis_shape",
         label="test two-axis shape",
@@ -185,9 +176,6 @@ def _conflict(*properties: str, fully_bound: bool = False) -> MemberConflict:
 
 
 class TestBoundValuesUnrealisable:
-    """Bound values that together exclude every member refuse `binding_mismatch`, naming
-    each member's conflicting bound properties in recall order."""
-
     @pytest.mark.parametrize(
         ("shape", "bindings", "conflicts"),
         [
@@ -196,15 +184,14 @@ class TestBoundValuesUnrealisable:
                 [_gender_binding("value", "Female")],
                 (_conflict("gender", fully_bound=True),),
             ),
-            # The member is silent on residence, so residence is no conflict, and the
-            # member does not assert every bound property.
+            # A member silent on residence is no conflict on it, yet does not assert every bound
+            # property.
             pytest.param(
                 _male_only_shape(),
                 [_gender_binding("value", "Female"), _residence_binding("Urban")],
                 (_conflict("gender"),),
                 id="unasserted-property-not-named",
             ),
-            # Each member contradicts a different bound value.
             pytest.param(
                 _two_axis_shape(),
                 [_gender_binding("value", "Female"), _residence_binding("Urban")],
@@ -250,29 +237,26 @@ class TestBoundValuesUnrealisable:
 
 
 class TestRelaxation:
-    """A refusal unbinds a set of defaults alone first, else every value drafted as a sole
-    option that a member conflicts on, else one member's conflict set: fewest request-named
-    properties, then fewest engine-chosen, then a member asserting every bound property,
-    then recall order."""
+    """A refusal unbinds defaults alone first, else every conflicting sole-option draft, else one
+    member's conflict set: fewest request-named, then fewest engine-chosen, then a full asserter,
+    then recall order.
+    """
 
     @pytest.mark.parametrize(
         ("conflicts", "engine_chosen", "relaxed"),
         [
-            # Male+urban over male-rural and female-rural: only residence goes.
             pytest.param(
                 (_conflict("residence"), _conflict("gender", "residence")),
                 set(),
                 {"residence"},
                 id="smallest-set",
             ),
-            # A default gives way before a value the request named, whatever the order.
             pytest.param(
                 (_conflict("gender"), _conflict("residence")),
                 {"residence"},
                 {"residence"},
                 id="default-before-explicit",
             ),
-            # One request-named property and a default beats two request-named ones.
             pytest.param(
                 (_conflict("gender", "age"), _conflict("gender", "residence")),
                 {"residence"},
@@ -302,19 +286,15 @@ class TestRelaxation:
     @pytest.mark.parametrize(
         ("conflicts", "relaxed"),
         [
-            # A drafted value the words do not name gives way before a named one.
             pytest.param((_conflict("gender"), _conflict("age")), {"age"}, id="before-named"),
-            # A default gives way before it.
             pytest.param(
                 (_conflict("age"), _conflict("residence")), {"residence"}, id="after-default"
             ),
-            # With no set of defaults alone, the draft goes alone, leaving the default.
             pytest.param(
                 (_conflict("gender"), _conflict("age", "residence")),
                 {"age"},
                 id="draft-before-mixed-set",
             ),
-            # Every draft any member conflicts on goes at once, whatever the minimal set.
             pytest.param(
                 (_conflict("age"), _conflict("maturity"), _conflict("gender")),
                 {"age", "maturity"},
@@ -325,9 +305,7 @@ class TestRelaxation:
     def test_a_sole_option_draft_gives_way_between_a_default_and_a_named_value(
         self, conflicts, relaxed
     ):
-        """A sole-option draft claims every member asserts it, so a member conflicting on
-        it refutes the claim: every such draft gives way in one step, after a set of
-        defaults alone and before any named value."""
+        """A member conflicting on a sole-option draft refutes its claim."""
         unrealisable = BoundValuesUnrealisable(conflicts=conflicts)
 
         relaxation = unrealisable.relaxation(
@@ -356,7 +334,6 @@ def _unresolved_gender_arcs() -> dict:
 
 
 def _unresolved_gender_shape() -> ShapeDraft:
-    """A shape whose only member's gender arc is present but unresolved."""
     return ShapeDraft(
         shape_id="test_unresolved_gender_shape",
         label="test shape",
@@ -381,8 +358,6 @@ def _graph_with_unresolved_gender_data() -> FakeGraph:
 
 
 class TestFullyBoundMembersExcludesUnresolved:
-    """An unresolved bound property excludes a member that has real observations."""
-
     def test_unresolved_bound_property_excludes_sole_member(self):
         shape = _unresolved_gender_shape()
         bindings = [
@@ -407,9 +382,9 @@ class TestFullyBoundMembersExcludesUnresolved:
 
 
 class TestDegenerateBindingFailsClosed:
-    """Empty value/set drafts return variable_not_resolved despite broader Male data. The
-    bind response refuses them at parse, so only a draft built without that check reaches
-    the resolver."""
+    """The bind response refuses empty drafts at parse, so only a draft built without that check
+    reaches the resolver.
+    """
 
     def test_degenerate_value_binding_refuses_despite_positive_data_for_broadened_member(self):
         shape = _male_only_shape()
@@ -455,7 +430,6 @@ class TestDegenerateBindingFailsClosed:
 
 
 def _unemployment_graph() -> FakeGraph:
-    """The Male-only unemployment series with data in the USA, and a Female node."""
     return FakeGraph(
         nodes={
             _MALE_SV: {
@@ -486,10 +460,6 @@ def _resolve_unemployment(
     graph: FakeGraph | None = None,
     query: str = "female unemployment rate",
 ):
-    """Resolve `query` in USA over the Male-only shape, or `graph`'s, the binder drafting
-    `binding` on gender beside `also`. `default` is a binding the declared defaults supply
-    in place of an open slot on its property. `dropped` are the phrases extraction
-    dropped."""
     import asyncio
 
     from search.engine.region import phase_election
@@ -544,10 +514,7 @@ def _departures(region):
 
 
 class TestUnrealisableValuesUnbound:
-    """Bound values no member holds together are unbound and the shape resolved again, so
-    the Spec describes what was read. A request-named value is a code the question pins on
-    a slot the shape holds, so the part refuses `qualifier_not_bound` on it and flags that
-    read; an engine-chosen value goes silently."""
+    """A request-named value refuses `qualifier_not_bound`; an engine-chosen one goes silently."""
 
     def test_a_request_named_value_no_member_holds_refuses_and_flags_the_read(self):
         from dfo_apis.search.render.heading import heading_for
@@ -565,10 +532,7 @@ class TestUnrealisableValuesUnbound:
         assert _departures(result) == []
 
     def test_a_dropped_phrase_the_raw_text_bound_refuses_once_in_its_own_words(self, monkeypatch):
-        """The reading dropped "for women" and the raw text bound it to Female, which no
-        member holds. The part refuses on it once, in the request's words, on its slot; the
-        phrase stays admitted, so the request-wide dropped-qualifier warning does not
-        return beside it."""
+        """The phrase stays admitted, so the request-wide dropped-qualifier warning does not return."""
         from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
         from search.engine.region import phase_rank_bind
 
@@ -606,9 +570,7 @@ class TestUnrealisableValuesUnbound:
         assert [w.code for w in result.warnings] == [w.code for w in without.warnings]
 
     def test_an_alternate_whose_values_no_member_holds_is_dropped(self):
-        """An alternate binds what a question electing it binds, and no member of the
-        male-only family holds Female. An alternate states no departure, so it is dropped
-        where an election would unbind the value."""
+        """An alternate states no departure, so it is dropped."""
         from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
         from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 
@@ -629,9 +591,7 @@ class TestUnrealisableValuesUnbound:
         assert (results, unsupported) == ([], None)
 
     def test_a_resubmit_binding_values_no_member_holds_together_answers_no_data(self):
-        """An old share link posts gender=Male and residence=Rural, and no member holds both.
-        The resubmit elects the identity's members as the mint does, finds none, and
-        answers no_data(no_matching_slice)."""
+        """An old share link posts values no member has together."""
         region = _resubmit_unemployment(
             {"gender": "Male", "residence": "Rural"},
             {
@@ -643,9 +603,6 @@ class TestUnrealisableValuesUnbound:
         assert (region.status, region.no_data_reason) == ("no_data", "no_matching_slice")
 
     def test_a_resubmit_keeps_the_posted_value_a_member_holds(self):
-        """A resubmit posts gender=Male and residence=Urban over male-rural and
-        female-rural. Both members contradict urban and one also male, so the resubmit
-        unbinds residence alone, requiring it with its departure, and keeps Male."""
         from search.engine.region.state import CodeRule, Requirement
         from search.engine.region.unrealisable import unbind_posted
 
@@ -691,12 +648,7 @@ class TestUnrealisableValuesUnbound:
 
     @pytest.mark.parametrize("posted", ["Urban", _UNNAMED_RESIDENCE], ids=["named", "nameless"])
     def test_a_resubmit_refuses_on_a_posted_value_no_member_holds(self, monkeypatch, posted):
-        """A resubmit elects male-rural and female-rural, and its bindings carry the posted
-        gender=Male and residence=Urban, which no member holds together. A posted value is
-        what the caller stated, so unbinding Urban refuses `qualifier_not_bound` on it and
-        flags the male-rural read, as the text doors do, where the resubmit answered
-        definite with a `measure_not_applied` departure. A posted value with no name still
-        refuses, named by its dcid."""
+        """A posted value is what the caller stated, so unbinding it refuses, as the text doors do."""
         from search.engine.region import definition_phases, definition_reread
         from search.engine.region.definition_bindings import _phase_build_bindings
 
@@ -732,11 +684,9 @@ class TestUnrealisableValuesUnbound:
     def test_a_posted_value_the_representative_lacks_refuses_when_the_narrow_empties(
         self, monkeypatch
     ):
-        """A resubmit posts gender=Female and residence {Rural, Urban} over male-rural,
-        female-rural and male-peri-urban. No member carries Urban, so the narrow keeps none
-        and every member stands, male-rural first. Its Male is not the posted Female, so
-        the resubmit refuses on Female, and on the Urban it filtered out, where it
-        answered definite under Male."""
+        """No member has Urban, so the narrow keeps none and every member stands, male-rural first,
+        whose Male is not the posted Female.
+        """
         from search.engine.region import definition_reread
 
         members = {
@@ -756,9 +706,6 @@ class TestUnrealisableValuesUnbound:
         )
 
     def test_a_filtered_posted_set_value_refuses(self, monkeypatch):
-        """A resubmit posts gender=Male and residence {Rural, Urban} over male-rural and
-        male-peri-urban. Male holds; the set keeps Rural and filters out Urban, which no
-        member carries, so the resubmit refuses on Urban where it dropped it silently."""
         from search.engine.region import definition_reread
 
         members = {
@@ -775,10 +722,7 @@ class TestUnrealisableValuesUnbound:
 
     @pytest.mark.parametrize("bound", ["Urban", _UNNAMED_RESIDENCE], ids=["named", "nameless"])
     def test_a_request_keeps_the_value_a_member_holds(self, bound):
-        """The reviewer's case: male and urban over male-rural and female-rural. Only
-        urban is unbound. "urban" names it, so the part refuses on urban and flags
-        male-rural. A bound value with no name no word can name, so it is the bind
-        model's alone: male-rural answers and departs under the residence slot's name."""
+        """A bound value with no name no word can name, so it is the bind model's alone."""
         result = _resolve_unemployment(
             _gender_binding("value", "Male"),
             also=(_residence_binding(bound),),
@@ -803,8 +747,6 @@ class TestUnrealisableValuesUnbound:
             ] == [("how:residence", ("a requested residence value",))]
 
     def test_a_default_a_member_holds_is_kept_when_a_named_value_goes(self, monkeypatch):
-        """Female is named and Rural defaulted, over male-rural and male-urban. Dropping
-        Female alone admits male-rural, so the default stays bound in the flagged read."""
         result = _resolve_unemployment(
             _gender_binding("value", "Female"),
             monkeypatch,
@@ -829,7 +771,6 @@ _MALE_PERI_SV = "UnemploymentRate_Person_Male_PeriUrban"
 
 
 def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
-    """`members` with data in the USA, and a node for every gender and residence value."""
     return FakeGraph(
         nodes={
             **{
@@ -857,8 +798,6 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
 
 
 def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str, dict]):
-    """Resubmit an unemployment identity posting `posted` values on their properties, a
-    list as a set binding, over `members`."""
     from search.engine.region.definition_read import resolve_definition
     from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import make_identity, subject_entity
@@ -892,25 +831,21 @@ def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str
 
 
 def _served(region) -> list[str]:
-    """The StatVars the first Spec serves."""
     return [sv.ref.ref for sv in region.specs[0].resolved.members]
 
 
 def _refusal(region) -> tuple[str | None, list[tuple[str, str | None]]]:
-    """A no-data region's reason and the terms it names, each with its slot."""
     assert region.status == "no_data"
     return region.no_data_reason, [(q.text, q.slot) for q in region.unbound_qualifiers]
 
 
 def _flagged_served(region) -> list[str]:
-    """The StatVars the region's one flagged match serves."""
     assert region.flagged_match is not None
     (flagged,) = region.flagged_match
     return [sv.ref.ref for sv in flagged.resolved.members]
 
 
 def _bound_slot(region, prop: str):
-    """The binding of the first Spec's slot on `prop`."""
     (slot,) = [
         slot
         for slot in region.specs[0].resolved.slots
@@ -918,10 +853,6 @@ def _bound_slot(region, prop: str):
     ]
     return slot.binding
 
-
-# ---------------------------------------------------------------------------
-# Standard resolution collects multi-member set bindings.
-# ---------------------------------------------------------------------------
 
 SET_SV_A = "TestExpenditure_SourceA"
 SET_SV_B = "TestExpenditure_SourceB"
@@ -938,12 +869,8 @@ def _financing_source_arcs(source: str) -> dict:
 
 
 def two_member_set_shape() -> ShapeDraft:
-    """A shape with two members that each assert a different value of the same
-    constraint property (e.g. who-06's real bug, healthFinancingSource=
-    {DomesticPrivateHealthFinancing, DomesticGeneralGovernmentHealthFinancing}).
-    SourceA scores higher and is inserted first (derive_shapes' insertion order
-    is score order), so it is the representative, the single member a
-    no-set-binding resolve collapses to (see the unbound-binding test below).
+    """SourceA scores higher and is inserted first, so it is the representative a resolve with no
+    set binding collapses to.
     """
     return ShapeDraft(
         shape_id="test_set_shape",
@@ -973,8 +900,6 @@ def graph_with_data_for(*svs: str) -> FakeGraph:
 
 
 class TestSetBindingMultiMemberCollection:
-    """A set binding collects every matching member with data in score order."""
-
     def test_both_members_with_data_are_both_collected_in_score_order(self):
         shape = two_member_set_shape()
         bindings = [
@@ -1005,7 +930,6 @@ class TestSetBindingMultiMemberCollection:
         assert result.destination_confirmed is None
 
     def test_only_the_member_with_data_is_collected(self):
-        """Only the set member with observations is emitted."""
         shape = two_member_set_shape()
         bindings = [
             SlotBindingDraft(
@@ -1032,14 +956,11 @@ class TestSetBindingMultiMemberCollection:
         assert result.sv_dcids == [SET_SV_B]
 
 
-# Bind-aware member specificity.
-
 _BARE_SV = "TestIncidence_Bare"
 _FEMALE_SV = "TestIncidence_Female"
 
 
 def _incidence_arcs(sex: str | None) -> dict:
-    """Build a bare or Female-specific incidence member."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": "TestIncidenceEvent"}]},
         "measuredProperty": {"nodes": [{"dcid": "testIncidence"}]},
@@ -1054,7 +975,6 @@ def _incidence_arcs(sex: str | None) -> dict:
 
 
 def _bare_plus_female_shape() -> ShapeDraft:
-    """Insert the bare aggregate before its Female-specific sibling."""
     return ShapeDraft(
         shape_id="test_incidence_shape",
         label="test incidence shape",
@@ -1173,8 +1093,6 @@ def test_no_entity_bound_member_is_representative(shape, bindings, graph, expect
 
 
 class TestBindAwareSpecificityTieBreak:
-    """The probe serves full asserters even when a bare sibling passes fail-open filtering."""
-
     def test_explicit_member_wins_over_bare_aggregate_when_both_have_data(self):
         shape = _bare_plus_female_shape()
         bindings = [
@@ -1202,7 +1120,6 @@ class TestBindAwareSpecificityTieBreak:
         assert result.sv_dcids == [_FEMALE_SV]
 
     def test_asserting_member_flags_unavailable_when_only_silent_sibling_has_data(self):
-        """The Female member is required when only the bare aggregate has data."""
         shape = _bare_plus_female_shape()
         bindings = [
             SlotBindingDraft(
@@ -1232,8 +1149,6 @@ class TestBindAwareSpecificityTieBreak:
 
 
 class TestNoEntitySpecificityTieBreak:
-    """Explicit bindings select the representative in the no-place, no-scope branch."""
-
     @pytest.mark.parametrize(
         "place_dcids",
         [
@@ -1242,7 +1157,6 @@ class TestNoEntitySpecificityTieBreak:
         ],
     )
     def test_explicit_member_wins_with_defaulted_scope(self, place_dcids):
-        """A defaulted scope probes data and selects the Female-specific member."""
         shape = _bare_plus_female_shape()
         bindings = [
             SlotBindingDraft(
@@ -1304,8 +1218,6 @@ class TestNoEntitySpecificityTieBreak:
         assert result.sv_dcids == [_BARE_SV]
 
 
-# Require full constraint assertion in the no-entity branch.
-
 _SPLIT_GENDER_SV = "TestIncidence_SplitGenderOnly"
 _SPLIT_RESIDENCE_SV = "TestIncidence_SplitResidenceOnly"
 
@@ -1321,7 +1233,6 @@ def _split_ownership_arcs(*, prop: str, value: str) -> dict:
 
 
 def _split_ownership_shape() -> ShapeDraft:
-    """Each sibling asserts one of two bound values; both tie at one explicit match."""
     return ShapeDraft(
         shape_id="test_split_ownership_shape",
         label="test split-ownership shape",
@@ -1340,10 +1251,7 @@ def _split_ownership_shape() -> ShapeDraft:
 
 
 class TestNoEntityEligibilityRestriction:
-    """The no-entity branch requires one member to assert every bound property."""
-
     def test_split_ownership_no_member_asserts_both_degrades_honestly(self):
-        """Split asserters return an unavailable carrier without a place."""
         shape = _split_ownership_shape()
         bindings = [
             SlotBindingDraft(
@@ -1369,17 +1277,12 @@ class TestNoEntityEligibilityRestriction:
 
         assert isinstance(result, Materialised)
         assert result.has_data is False
-        # With no place entity, available_at_place is None.
         assert result.available_at_place is None
         assert result.coverage == CoverageBare(has_data=False)
-        # _bind_aware_order picks the first of two partial asserters, both matching one binding.
+        # Both partial asserters match one binding; `bind_aware_order` picks the first.
         assert result.sv_dcids == [_SPLIT_GENDER_SV]
 
     def test_split_ownership_no_member_asserts_both_degrades_honestly_with_defaulted_scope(self):
-        """A defaulted scope returns the unavailable carrier when no member asserts both axes.
-
-        The graph has Female data, while the request also binds Urban.
-        """
         shape = _split_ownership_shape()
         bindings = [
             SlotBindingDraft(
@@ -1421,12 +1324,7 @@ class TestNoEntityEligibilityRestriction:
         assert result.sv_dcids == [_SPLIT_GENDER_SV]
 
 
-# The variables coverage dimension.
-
-
 class TestVariablesCoverageDimension:
-    """The fixture shapes use their own member lists for coverage counts."""
-
     def test_single_member_resolve_reports_the_shapes_own_member_count(self):
         shape = _male_only_shape()
         bindings = [
@@ -1477,8 +1375,6 @@ class TestVariablesCoverageDimension:
         assert variables_dim.count == 2
 
 
-# A UN System family serves its total on an unbound property.
-
 UN_MALE_U5 = "undata/unicef/CME_MR.AGE--Y0T4__SEX--M"
 _UN_NEONATAL = "undata/unicef/CME_MR.AGE--M0"
 UN_U5 = "undata/unicef/CME_MR.AGE--Y0T4"
@@ -1486,7 +1382,6 @@ UN_FEMALE_U5 = "undata/unicef/CME_MR.AGE--Y0T4__SEX--F"
 
 
 def un_arcs(*, age: str, sex: str | None) -> dict:
-    """A child-mortality member asserting `age` and, when given, `sex`."""
     props = {"undataAge": age} | ({"undataSex": sex} if sex is not None else {})
     return {
         "populationType": {"nodes": [{"dcid": "undata/unicef/SERIES-CME_MR"}]},
@@ -1513,7 +1408,7 @@ def _child_mortality_shape(members: dict[str, dict]) -> ShapeDraft:
 
 
 def _un_family_with_total() -> dict[str, dict]:
-    """Recall order puts the male under-5 member first and its both-sexes total last."""
+    """Recall puts the male under-5 member first and the total last."""
     return {
         UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
         _UN_NEONATAL: un_arcs(age="undata/AGE-M0", sex=None),
@@ -1539,10 +1434,7 @@ def _resolve_at_recipient(shape: ShapeDraft, bindings: list[SlotBindingDraft], g
 
 
 def test_un_family_without_a_total_serves_every_kept_member_without_a_notice():
-    """The mint keeps the two age-only members, which differ on the unbound age, so neither
-    is the family's total and a mint of the definition serves both. The answer serves both
-    too, the under-5 one first since it holds recall's first member, and names no single
-    member that could fall short of a total."""
+    """The two age-only members differ on the unbound age, so neither is the total."""
     result = _resolve_at_recipient(
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataAge"), _unbound("undataSex")],
@@ -1555,8 +1447,6 @@ def test_un_family_without_a_total_serves_every_kept_member_without_a_notice():
 
 
 def test_un_family_whose_members_share_an_unbound_value_serves_its_total_without_a_notice():
-    """Every member asserts the under-5 age, so the both-sexes member narrows the family on
-    nothing and is its total, whether or not the age slot is bound."""
     members = {
         UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
         UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
@@ -1574,9 +1464,6 @@ def test_un_family_whose_members_share_an_unbound_value_serves_its_total_without
 
 
 def test_un_family_without_the_total_at_the_place_shows_the_closest_member_with_a_notice():
-    """The mint keeps the two age-only members and drops the male under-5 member they
-    dominate. With the under-5 member missing at the place, the neonatal member answers,
-    and the result records that it is not the family's total."""
     result = _resolve_at_recipient(
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataAge"), _unbound("undataSex")],
@@ -1591,8 +1478,6 @@ def test_un_family_without_the_total_at_the_place_shows_the_closest_member_with_
 
 
 def test_un_family_with_only_a_dominated_member_at_the_place_flags_the_first_kept_member():
-    """Only the male under-5 member has data, and the mint drops it, so the answer is
-    no data with the under-5 member flagged and recorded as not the family's total."""
     result = _resolve_at_recipient(
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataAge"), _unbound("undataSex")],
@@ -1641,8 +1526,6 @@ def test_un_family_without_a_total_keeps_recall_order():
 
 
 def test_un_family_without_a_place_names_every_kept_member_without_a_notice():
-    """The family keeps its under-5 and neonatal members, and with no place to probe the
-    answer names both, as a mint of its definition serves them."""
     result = materialise(
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataSex")],
@@ -1660,8 +1543,6 @@ def test_un_family_without_a_place_names_every_kept_member_without_a_notice():
 
 
 def test_base_family_orders_the_kept_members_by_the_first_reading():
-    """Election order applies to every shape: the male member is dominated, and of the
-    two age-only members the under-5 one holds recall's first pick, so it comes first."""
     base_male, base_neonatal, base_total = (
         "ChildMortality_Under5_Male",
         "ChildMortality_Neonatal",
@@ -1685,8 +1566,6 @@ def test_base_family_orders_the_kept_members_by_the_first_reading():
     assert result.family_total_absent is None
 
 
-# Election prefers the family's root, the member the datasets mint keeps.
-
 _PERSON_FEMALE = "Count_Person_Female"
 _PERSON_FEMALE_URBAN = "Count_Person_Female_Urban"
 _PERSON_MALE = "Count_Person_Male"
@@ -1704,7 +1583,6 @@ def _person_arcs(**constraints: str) -> dict:
 
 
 def _person_shape() -> ShapeDraft:
-    """Recall order puts the urban member ahead of the root it is dominated by."""
     return ShapeDraft(
         shape_id="test_person_shape",
         label="Population",
@@ -1730,8 +1608,7 @@ def _gender(kind: str, *values: str) -> SlotBindingDraft:
 
 
 def _resolve_in_years(graph: FakeGraph):
-    """A Female value binding at the recipient, read for 2022 to 2024, after every point
-    `_graph_with_data_for` holds."""
+    """The years read are after every point in the graph."""
     return materialise(
         _person_shape(),
         [_gender("value", "Female")],
@@ -1766,11 +1643,9 @@ _PERSON = "Count_Person"
     ],
 )
 def test_a_family_with_a_total_answers_by_one_member(monkeypatch, with_data, served, absent):
-    """A recall sample holds the population total, the two by-gender members, which the
-    total does not dominate since an absent gender reads as not declared, and a member
-    whose arcs are empty. The total answers alone where it holds data, though the mint
-    keeps the other three. With no data for it, the first member holding data answers in
-    its place, and the result names both, so the part warns that the total had no data."""
+    """The total does not dominate the by-gender members, since an absent gender reads as not
+    declared.
+    """
 
     monkeypatch.setattr(
         standard_members, "absent_readings", lambda _index: {"gender": "not_declared"}
@@ -1806,7 +1681,6 @@ class TestRootElection:
         assert result.population.confirmed == 2
 
     def test_a_value_binding_flags_the_root_when_only_a_dominated_member_has_data(self):
-        """The mint serves the root, so the dominated urban member cannot answer."""
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("value", "Female")],
@@ -1829,9 +1703,6 @@ class TestRootElection:
         assert result.sv_dcids == [_PERSON_FEMALE]
 
     def test_a_window_answer_never_names_a_member_the_mint_drops(self):
-        """Only the dominated urban member holds data at the place, and only before the
-        years read, so the root is flagged unavailable: no answer for the window names a
-        member a mint of the Spec cannot serve."""
         result = _resolve_in_years(graph_with_data_for(_PERSON_FEMALE_URBAN))
 
         assert isinstance(result, Materialised)
@@ -1851,9 +1722,9 @@ class TestRootElection:
         assert result.family_total_absent is None
 
     def test_a_value_binding_elects_a_kept_member_over_one_the_mint_drops(self, monkeypatch):
-        """Read as not_declared, an absent disabilityStatus keeps the disabled member in the
-        mint's family beside the root, while the urban member stays dominated. With the
-        root missing at the place, the disabled member answers with a notice."""
+        """Read as `not_declared`, an absent `disabilityStatus` keeps the disabled member in the
+        mint's family.
+        """
 
         monkeypatch.setattr(
             standard_members, "absent_readings", lambda _index: {"disabilityStatus": "not_declared"}
@@ -1931,9 +1802,6 @@ class TestRootElection:
 
 
 class TestFamilyTotalAbsentWarning:
-    """A door that elects a member says when the member shown is not its family's total.
-    The sentence does not repeat it."""
-
     def test_resolve_variable_warns_when_the_answering_member_is_not_the_total(self):
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
 
@@ -1949,8 +1817,6 @@ class TestFamilyTotalAbsentWarning:
         ]
 
     def test_a_resubmit_warns_exactly_when_it_runs_the_election(self):
-        """The warning belongs to the door that elects. The resubmit's walk settles the
-        family, so the resubmit elects again among it and warns as the first answer does."""
         from dfo_apis.search.models.parts.warning_codes import (
             FAMILY_TOTAL_ABSENT,
             MEMBERSHIP_UNVERIFIED,
@@ -1982,8 +1848,7 @@ class TestFamilyTotalAbsentWarning:
         assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_UN_NEONATAL]
         assert [w.message for w in region.warnings if w.code == FAMILY_TOTAL_ABSENT] == warned
         assert MEMBERSHIP_UNVERIFIED not in [w.code for w in region.warnings]
-        # The resubmit holds no words for the measure, so its closest match states only the
-        # member shown, and the lead stays after an edit.
+        # The resubmit has no words for the measure.
         (part,) = assemble_region(
             region,
             extra_warnings=[],
@@ -1997,14 +1862,9 @@ class TestFamilyTotalAbsentWarning:
         ]
 
     def test_a_resubmit_over_a_settled_family_of_one_admitted_member_warns(self):
-        """Age is bound to under 5 and sex to the set {male, female}. The family holds the
-        male under-5 member and a female neonatal one, so the bindings admit the male member
-        alone, which states one value of the two the set names: the first answer warns. The
-        resubmit's walk settles the family, elects among it, one member admitted, and warns
-        as the first answer does. Every term the identity posts is applied, refused or
-        disclosed: no member read carries female, so the resubmit departs
-        `measure_not_applied` on the sex slot, under the slot's name, as the fake graph
-        names no sex value."""
+        """The bindings admit one member, which has one of the two set values. No member read has
+        female, and the fake graph names no sex value, so the departure uses the slot's name.
+        """
         import asyncio
 
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
@@ -2108,7 +1968,7 @@ class TestFamilyTotalAbsentWarning:
                 "No total for this family of variables was found, so the answer shows Shown.",
                 id="the_family_holds_no_total",
             ),
-            # `labels` holds neither place, so a read that labelled them would raise.
+            # `labels` has neither place, so a read that labelled them would raise.
             pytest.param(
                 FamilyTotalAbsent(total="total", shown="shown", places=("country/A", "country/B")),
                 "No data for Total was found for any of the 2 places, so the answer shows Shown.",
@@ -2128,8 +1988,6 @@ class TestFamilyTotalAbsentWarning:
         assert warning.message == message
 
     def test_a_no_data_part_warns_when_the_flagged_member_is_not_the_total(self):
-        """No kept member has data in Chad, so the part is no_data. Its flagged member is the
-        male under-5 one, which the part says is not the family's total."""
         result = resolve_child_mortality_in_chad(
             {
                 UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
@@ -2154,7 +2012,6 @@ _UN_LABELS = {
 
 
 def _chad_graph(members: dict[str, dict], *, with_data: tuple[str, ...]) -> FakeGraph:
-    """The child-mortality `members` in Chad, those in `with_data` holding a point in 2020."""
     chad = "country/TCD"
     return FakeGraph(
         nodes={
@@ -2174,7 +2031,6 @@ def _chad_graph(members: dict[str, dict], *, with_data: tuple[str, ...]) -> Fake
 
 
 def resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tuple[str, ...]):
-    """Resolve "child mortality rate" in Chad with age and sex left unbound."""
     import asyncio
 
     from search.engine.region.pipeline import resolve_variable
@@ -2209,13 +2065,7 @@ def resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tupl
 
 
 class TestFamilyTotalRule:
-    """The single member a result names is the family's total only when every member
-    asserts each value it asserts on an unbound property."""
-
     def test_a_lone_member_of_a_set_binding_warns_that_it_is_not_the_total(self):
-        """Gender is bound to Female and Male and the family holds the female member alone.
-        It asserts one value of the two the binding states, so the answer is narrower than
-        the question and says so."""
         shape = _person_shape()
         shape = replace(shape, sv_arc_facts={_PERSON_FEMALE: shape.sv_arc_facts[_PERSON_FEMALE]})
 
@@ -2230,8 +2080,6 @@ class TestFamilyTotalRule:
         )
 
     def test_a_family_without_a_both_sexes_member_serves_both(self):
-        """Age is bound and the family holds only the male and female members, so the
-        answer serves both, the male one first, and names no single member."""
         members = {
             UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
             UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
@@ -2283,11 +2131,9 @@ class TestFamilyTotalRule:
     def test_with_no_total_the_member_narrowing_the_family_least_comes_first(
         self, shape, bindings, order
     ):
-        """No member is the family's total, so the answer serves every kept member, the one
-        asserting the fewest unbound properties first, with no notice. The neonatal and
-        under-5 members assert one each and recall lists the neonatal one first. The age
-        member asserts one property and the urban female member two, so the age member
-        comes first though recall lists it second."""
+        """The member asserting the fewest unbound properties comes first, whatever recall lists
+        first.
+        """
         result = _resolve_at_recipient(shape, bindings, graph_with_data_for(*shape.sv_arc_facts))
 
         assert isinstance(result, Materialised)
@@ -2330,9 +2176,6 @@ class TestFamilyTotalRule:
         ],
     )
     def test_a_kept_member_that_rolls_up_none_of_the_dropped_ones_warns(self, with_data, has_data):
-        """The neonatal member's age-only keys dominate both under-5 members, so the mint
-        keeps it alone. It answers or is flagged, and either way the result says it is not
-        the family's total."""
         members = {
             UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
             UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
@@ -2372,8 +2215,7 @@ class TestFamilyTotalRule:
         assert result.family_total_absent is None
 
     def test_an_unconstrained_root_with_arcs_answers_as_the_total_without_a_notice(self):
-        """The root's arcs carry no constraintProperties arc, which reads as no constraint,
-        so it dominates the female member recall lists first and is the family's total."""
+        """No `constraintProperties` arc reads as no constraint."""
         shape = replace(
             _person_shape(),
             sv_arc_facts={
@@ -2394,9 +2236,9 @@ class TestFamilyTotalRule:
         assert result.family_total_absent is None
 
     def test_a_member_with_an_empty_arcs_mapping_stands_in_after_a_known_one(self):
-        """A member whose constraints are unknown may be narrower than any known one, so the
-        female member answers though recall lists the unknown one first. The mint drops the
-        unknown member, so the answer leaves it out though it holds data."""
+        """A member with unknown constraints may be narrower than any known one, and the mint drops
+        it.
+        """
         shape = replace(
             _person_shape(),
             sv_arc_facts={"sv_unknown": {}, _PERSON_FEMALE: _person_arcs(gender="Female")},
@@ -2419,8 +2261,6 @@ class TestFamilyTotalRule:
         ],
     )
     def test_a_set_binding_naming_one_member_warns(self, with_data, has_data):
-        """The set binding collects or flags a single urban member, which is narrower than
-        its family, as under a value binding."""
         shape = replace(
             _person_shape(),
             sv_arc_facts={
@@ -2455,7 +2295,6 @@ class TestFamilyTotalRule:
         assert result.family_total_absent is None
 
     def test_a_binding_that_states_several_values_serves_each_member(self):
-        """The binding states Female and Male, and the answer serves both members."""
         shape = replace(
             _person_shape(),
             sv_arc_facts={
@@ -2474,8 +2313,6 @@ class TestFamilyTotalRule:
         assert result.family_total_absent is None
 
     def test_a_member_asserting_the_stated_value_is_the_total_ahead_of_a_descendant(self):
-        """A hierarchical binding admits the stated value and its descendants. Only the
-        member asserting the stated value is the total, and it sorts first."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
         from dfo_apis.search.retrieval.materialise.standard_members import elect_family
 
@@ -2490,8 +2327,7 @@ class TestFamilyTotalRule:
         assert family.totals == frozenset({"parent"})
 
     def test_a_member_with_an_unresolved_constraint_keeps_its_keys_and_dominates(self):
-        """Domination compares property keys, as in the mint, so the member with an
-        unresolved gender drops the one asserting gender and residence. It is no total."""
+        """Domination compares property keys, as in the mint."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
         from dfo_apis.search.retrieval.materialise.standard_members import elect_family
 
@@ -2519,8 +2355,6 @@ class TestFamilyTotalRule:
         assert family.totals == frozenset()
 
     def test_a_member_with_unknown_constraints_is_no_total_and_dominates_nothing(self):
-        """A member with no facts stays electable after every known member. It never stands
-        for the family, and it leaves the constrained member beside it in the kept set."""
         from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
         from dfo_apis.search.retrieval.materialise.standard_members import elect_family
 
@@ -2533,9 +2367,6 @@ class TestFamilyTotalRule:
 
         assert family.order == (UN_MALE_U5, "sv_unknown")
         assert family.totals == frozenset()
-
-
-# The member a single-collect answer elects is confirmed on the years the plan reads.
 
 
 def _old_and_new_members(date_request):
@@ -2582,9 +2413,9 @@ def _old_and_new_members(date_request):
 
 
 def test_a_single_collect_elects_the_first_member_with_points_in_the_years_read():
-    """`sv_old` holds 2000 to 2015 and `sv_new` 2015 to 2024 at Kenya, and neither's
-    constraints are known. Dateless elects `sv_old`, the first confirmed; "since 2021"
-    confirms only `sv_new`, which holds points there, and serves it."""
+    """Neither member's constraints are known. Dateless elects `sv_old`; "since 2021" confirms only
+    `sv_new`.
+    """
     dateless = _old_and_new_members(None)
     assert isinstance(dateless, Materialised) and dateless.sv_dcids == ["sv_old"]
 
@@ -2596,8 +2427,7 @@ def test_a_single_collect_elects_the_first_member_with_points_in_the_years_read(
     assert since.coverage.window == TimeWindow(start_year=2021, end_year=2024)
 
 
-# A family that partitions on a measure slot: every nominal economic activity member states
-# its activity source, so none is the family's total.
+# Every nominal economic activity member states its activity source, so none is the total.
 
 _GDP_NOMINAL = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _GVA_NOMINAL = "Nominal_Amount_EconomicActivity_GrossValueAdded"
@@ -2630,7 +2460,6 @@ _ACTIVITY_ARCS = {
 
 
 def _hold_activity_family(bind_catalogue, arcs: dict[str, dict]) -> None:
-    """Bind a catalogue holding `arcs` as one base family."""
     from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
         provenance_row,
@@ -2650,8 +2479,7 @@ def _hold_activity_family(bind_catalogue, arcs: dict[str, dict]) -> None:
 def _activity_graph(
     arcs: dict[str, dict], places: dict[str, str], recall: dict[str, list[str]] | None = None
 ) -> FakeGraph:
-    """`arcs` with data at each place of `places`, a name to its dcid, and each phrase of
-    `recall` recalling its members: "GDP" the nominal GDP member alone by default."""
+    """By default "GDP" recalls the nominal GDP member alone."""
     return FakeGraph(
         nodes={
             **{
@@ -2679,7 +2507,6 @@ def _activity_shape(
     arcs: dict[str, dict] = _ACTIVITY_ARCS,
     recalled: tuple[str, ...] = (_GDP_NOMINAL,),
 ) -> ShapeDraft:
-    """The shape "GDP" derives over the held family of `arcs`, recall scoring `recalled`."""
     from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 
     _hold_activity_family(bind_catalogue, arcs)
@@ -2704,10 +2531,6 @@ _GDP_BOUND = _activity_source("value", "GrossDomesticProduction", evidence="sole
 
 
 class TestPartitionSlotBinding:
-    """A slot every member of a family states, with two or more values among them, is no
-    slot a stand-in may cross. The part binds it to the value every member recall scored
-    states, unless the bindings already decide it or the scored members disagree."""
-
     @pytest.mark.parametrize(
         ("recalled", "scored", "bindings", "added"),
         [
@@ -2751,8 +2574,7 @@ class TestPartitionSlotBinding:
     def test_binds_an_open_partition_slot_from_unanimous_recall(
         self, bind_catalogue, recalled, scored, bindings, added
     ):
-        """A Topic expansion is no recall evidence, so a member it lists ahead of the
-        scored one states nothing (`ShapeDraft.scored_members`)."""
+        """A Topic expansion is no recall evidence (`ShapeDraft.scored_members`)."""
         from dfo_apis.search.retrieval.materialise.standard_members import bind_partition_values
 
         shape = _activity_shape(bind_catalogue, recalled=recalled)
@@ -2784,8 +2606,6 @@ class TestPartitionSlotBinding:
         ],
     )
     def test_leaves_a_family_no_slot_partitions_alone(self, bind_catalogue, arcs):
-        """A member stating no activity source leaves the slot no partition, whether it is
-        the family's total or a narrower member that still lets a stand-in answer."""
         from dfo_apis.search.retrieval.materialise.standard_members import bind_partition_values
 
         shape = _activity_shape(bind_catalogue, arcs)
@@ -2794,8 +2614,7 @@ class TestPartitionSlotBinding:
         assert bind_partition_values(shape, bindings, ()) == (bindings, [])
 
     def test_leaves_a_recall_sample_alone(self):
-        """A recall sample may lack the family's total, so its members stating the slot
-        prove no partition."""
+        """A recall sample may lack the family's total."""
         from dfo_apis.search.retrieval.materialise.standard_members import bind_partition_values
 
         shape = replace(
@@ -2819,10 +2638,6 @@ class TestPartitionSlotBinding:
     def test_gdp_answers_nominal_gdp_with_the_activity_source_bound(
         self, bind_catalogue, place, dcid
     ):
-        """The model leaves the activity source open. The family has no total, so the slot
-        binds to the scored member's `GrossDomesticProduction`, which the Spec's bound slot
-        states, and the part answers nominal GDP definitely with no `family_total_absent`
-        warning."""
         region = _resolve_gdp(bind_catalogue, place, dcid, _activity_source("unbound"))
 
         assert region.status == "definite"
@@ -2853,9 +2668,6 @@ _SECTOR_OPENED = SlotBindingDraft(
 
 
 class TestBreakdownDecision:
-    """Which slots the identity of a part over a held family with no total carries once its
-    bindings settle (`breakdown_decision`)."""
-
     @pytest.mark.parametrize(
         ("arcs", "bindings", "decision"),
         [
@@ -2933,8 +2745,6 @@ class TestBreakdownDecision:
     def test_rules_sharing_admissions_admit_the_family_once_per_bindings(
         self, bind_catalogue, monkeypatch
     ):
-        """The rules that settle a part share one `StandardAdmissions`. Each distinct list
-        of bindings is admitted once, and the decision is the one read alone."""
         shape = _activity_shape(bind_catalogue)
         opened = [_activity_source("unbound", evidence="requested_all")]
         bound = [_activity_source("value", "GrossValueAdded")]
@@ -2959,8 +2769,7 @@ class TestBreakdownDecision:
         assert admitted == [opened, bound]
 
     def test_a_recall_sample_keeps_every_slot(self):
-        """A recall sample with no catalogue family may lack the family's total, so its two
-        signatures decide nothing."""
+        """A recall sample may lack the family's total."""
         shape = replace(
             _child_mortality_shape(
                 {
@@ -2974,9 +2783,7 @@ class TestBreakdownDecision:
         assert breakdown_decision(shape, [_unbound("undataSex")], ()) == Keep()
 
     def test_a_narrowed_shape_reads_qualifiers_in_the_familys_vocabulary(self, bind_catalogue):
-        """The query's qualifier matches are keyed by the vocabulary each menu shape was read
-        in, so a shape whose sector slot a decision left out still finds them, and reads a
-        sector code as one its answer leaves unapplied."""
+        """Qualifier matches are keyed by the vocabulary each menu shape was read in."""
         from search.engine.region.state import shape_vocabulary
 
         shape = _activity_shape(bind_catalogue)
@@ -2989,10 +2796,6 @@ class TestBreakdownDecision:
         assert shape_vocabulary(narrowed) == shape_vocabulary(shape)
 
     def test_an_opened_slot_leaves_every_other_slot_out_of_the_identity(self, bind_catalogue):
-        """ "By activity source" opens that slot on a family with no total. The identity
-        carries it alone, so a mint of the definition serves the members asserting nothing
-        else, the ones the answer reads, and the construction-sector member is no member of
-        either."""
         region = _resolve_gdp(
             bind_catalogue,
             "India",
@@ -3015,7 +2818,6 @@ _TRANSFERS_NAME = "Net transfers on external debt"
 
 
 def _named_arcs(name: str | None, *, roles: tuple[str, ...] = (), **constraints: str) -> dict:
-    """A member of a population type the code index does not carry, with its graph name."""
     return {
         **({"name": {"nodes": [{"value": name}]}} if name is not None else {}),
         "populationType": {"nodes": [{"dcid": "DebtFlow"}]},
@@ -3028,7 +2830,6 @@ def _named_arcs(name: str | None, *, roles: tuple[str, ...] = (), **constraints:
 
 
 def _named_shape(members: dict[str, dict], prop: str = "netOf") -> ShapeDraft:
-    """A recall sample of `members` with one what slot on `prop`."""
     from dfo_apis.search.families.shape import SlotKeyDraft
 
     return ShapeDraft(
@@ -3046,7 +2847,6 @@ def _named_shape(members: dict[str, dict], prop: str = "netOf") -> ShapeDraft:
 
 
 def _net_members(roles: tuple[str, ...] = (), **extra: dict) -> dict[str, dict]:
-    """The two net members, one netting each value, and `extra`."""
     return {
         _NET_TRANSFERS: _named_arcs(_TRANSFERS_NAME, roles=roles, netOf="ServicingPayment"),
         _NET_FLOWS: _named_arcs(
@@ -3063,9 +2863,6 @@ def _net_of(kind: str, *values: str, **kwargs: str) -> SlotBindingDraft:
 
 
 class TestNamedMemberBinding:
-    """A variable phrase equal to the graph name of one member the part would serve binds
-    each open slot that partitions the served members to that member's value."""
-
     @pytest.mark.parametrize(
         "roles",
         [
@@ -3074,8 +2871,7 @@ class TestNamedMemberBinding:
         ],
     )
     def test_the_named_member_binds_the_partition_slot_and_is_served_alone(self, roles):
-        """dq-ids-047: "net transfers on external debt" is the name of one of two members
-        that differ on what they net, and no member totals the two."""
+        """dq-ids-047: the phrase names one of two members that differ on what they net."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import (
             bind_named_member_values,
@@ -3116,9 +2912,9 @@ class TestNamedMemberBinding:
     def test_the_written_stretch_names_the_member_where_the_phrase_equals_no_name(
         self, variable, written, value
     ):
-        """dq-ids-062: extraction reads "net flows on external debt for Kenya" as "external
-        debt net flows", which equals no member's name. The request writes the net flows
-        name."""
+        """dq-ids-062: extraction reads "net flows on external debt" as "external debt net flows",
+        which equals no name.
+        """
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
@@ -3133,8 +2929,6 @@ class TestNamedMemberBinding:
         assert added == bound == [_net_of("value", value, evidence="mentioned")]
 
     def test_a_set_every_served_member_satisfies_reads_as_open(self):
-        """A set naming both nettings narrows nothing, so the named member's value
-        replaces it."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
@@ -3240,8 +3034,6 @@ class TestNamedMemberBinding:
         ) == (bindings, [])
 
     def test_a_slot_an_operation_opens_stays_open(self):
-        """ "top 5 flow types" asks for every flow type, so the slot stays open under a
-        phrase that names one member."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.request import Operation
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
@@ -3281,10 +3073,7 @@ class TestNamedMemberBinding:
         ],
     )
     def test_a_set_on_a_slot_an_operation_reads_stays(self, phrase, added):
-        """The binder drafts both flow types as a set, which every served member
-        satisfies. "top 5 flow types" ranks that slot, so the set is the breakdown asked
-        for and stays under a phrase naming one member. An operation over the modality
-        slot leaves the flow type to the name."""
+        """ "top 5 flow types" ranks the drafted set's slot, so the set stays."""
         from dfo_apis.search.families.shape import SlotKeyDraft
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.request import Operation
@@ -3329,10 +3118,7 @@ class TestNamedMemberBinding:
         assert [(b.property_dcid, b.value_dcids) for b in bound_by_name] == added
 
     def test_the_named_member_answers_over_recall(self, bind_catalogue):
-        """Recall scores the GDP and the gross value added member, so its evidence binds
-        nothing (`bind_partition_values`). The phrase names the second one's activity
-        source, so settlement binds it as text-recognised (`_with_named_values`) and the
-        part serves that member, definite."""
+        """Recall scores both members, so its evidence binds nothing (`bind_partition_values`)."""
         arcs = {
             **_ACTIVITY_ARCS,
             _GVA_NOMINAL: {
@@ -3358,7 +3144,6 @@ class TestNamedMemberBinding:
 
 
 def _slot_provenance(region, prop: str) -> str:
-    """The provenance the first Spec's filter on `prop` states."""
     (found,) = [
         f
         for f in region.specs[0].resolved.trace.slot_filters
@@ -3377,9 +3162,6 @@ def _resolve_gdp(
     arcs: dict[str, dict] = _ACTIVITY_ARCS,
     recalled: list[str] | None = None,
 ):
-    """Resolve `variable` at `place` over the held nominal family of `arcs`, the binder
-    drafting `binding` on the activity source. Recall returns `recalled`, the nominal GDP
-    member alone by default."""
     import asyncio
 
     from search.engine.region.pipeline import resolve_variable
@@ -3429,7 +3211,6 @@ def _yearly_facet(first: int, last: int) -> dict:
 def _sources_in(
     date_request: DateRequest, bindings: list[SlotBindingDraft], source_b: range
 ) -> Materialised:
-    """SourceA's expenditure at the recipient over 2000 to 2024 and SourceB's in `source_b`."""
     graph = FakeGraph(
         nodes={},
         obs={
@@ -3471,17 +3252,14 @@ _SET_BINDING = SlotBindingDraft(
 def test_a_trailing_answer_lists_the_members_its_settled_range_holds(
     bindings: list[SlotBindingDraft], source_b: range, admits_b: bool, members: list[str]
 ):
-    """ "The last five years" in 2026 confirms SourceA, held 2000 to 2024, and SourceB over
-    2015 to 2026. The answer settles on 2020 to 2024 and lists the members, facets and
-    confirmed count a read of 2020 to 2024 alone gives. SourceB held only in 2016 drops out.
-    SourceB held through 2024 stays when unit admission leaves it out of the answered plan,
-    since that read confirms it before admission."""
+    """SourceB held through 2024 stays when unit admission drops it from the plan, since the read
+    confirms it before admission.
+    """
     dates, _warning = parse_time_text("the last five years", current_year=2026)
     request = dates_to_request(dates)
     assert request is not None
     trailing = _sources_in(request, bindings, source_b)
     assert trailing.read_plan is not None
-    # As `facets.filter_answer` narrows a plan to a unit elected for SourceA alone.
     answered = (
         trailing.read_plan
         if admits_b

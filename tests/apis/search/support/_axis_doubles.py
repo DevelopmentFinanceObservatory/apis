@@ -1,8 +1,3 @@
-"""A `GraphReader` double that confirms axis filters against family forward arcs.
-It returns materialise's tuple arc shape, reads the arcs of other nodes from a `FakeGraph`,
-and delegates other reads to an inner reader.
-"""
-
 from __future__ import annotations
 
 import itertools
@@ -20,10 +15,7 @@ _GENERATION_TOKENS = itertools.count()
 
 @dataclass
 class AxisConfirmingGraphReader:
-    """Confirms family arcs and delegates other reads to `inner` when supplied.
-
-    The reverse query reads the family alone. `graph`, when supplied, answers the arcs of a
-    node outside the family, such as a posted member the mint's walk takes as a seed."""
+    """The reverse query reads the family alone; `graph` answers the arcs of a node outside it."""
 
     family_arcs: Mapping[str, Mapping[str, object]]
     inner: GraphReader | None = None
@@ -33,8 +25,7 @@ class AxisConfirmingGraphReader:
     )
 
     def generation_stamp(self) -> GenerationStamp:
-        """A token of this double's own, so two doubles' families never share a member group
-        the shared enumerator cached."""
+        """A separate token, so two doubles' families never share a cached member group."""
         return GenerationStamp(token=self._token)
 
     def source_key(self) -> str:
@@ -102,7 +93,6 @@ class AxisConfirmingGraphReader:
         *,
         deadline: float | None = None,
     ) -> dict[str, tuple[str, ...]]:
-        """Read names from family arcs; delegate unknown dcids to `inner`."""
         known = [dcid for dcid in dcids if dcid in self.family_arcs]
         unknown = [dcid for dcid in dcids if dcid not in self.family_arcs]
         result: dict[str, tuple[str, ...]] = {
@@ -145,10 +135,6 @@ class AxisConfirmingGraphReader:
 def axis_confirming_reader(
     *stat_var_dcids: str, graph: FakeGraph | None = None, inner: GraphReader | None = None
 ) -> AxisConfirmingGraphReader:
-    """Build a reader that checks declared axes against each StatVar's forward arcs.
-
-    `graph` defaults to `FakeGraph`; `inner` supplies other graph methods.
-    """
     reader_graph = graph if graph is not None else FakeGraph()
     return AxisConfirmingGraphReader(
         family_arcs={sv: reader_graph.node_arcs(sv) for sv in stat_var_dcids},
@@ -157,10 +143,6 @@ def axis_confirming_reader(
     )
 
 
-# The India population candidates cover 14 axes across Person/count/measuredValue siblings.
-# Axes: age, nativity, employment, religion, race, placeOfResidenceClassification,
-# literacyStatus, educationalAttainment, incomeStatus, residenceType, gender,
-# armedForcesStatus, placeOfBirth, and maritalStatus.
 TOTAL_POPULATION_INDIA_FAMILY = (
     "dc/v78t45118s0bb",
     "Count_Person_Female_ForeignBorn_PlaceOfBirthEurope",

@@ -1,7 +1,6 @@
-"""A pin whose pinned canonical frame has the bytes of its digest but rows that mint another
-`cv_` than the pin's, over a migrated Postgres clone: the cited-frame gate fails it as
-`rows_unproven`, the backfill finds no copy that proves it whether a pin or a live reference cites
-it, and `migrate-pins` skips the pin the same way. Pins are made as `test_pin_migration_live` makes them."""
+"""A pin whose pinned frame matches its digest but whose rows mint another `cv_`: the gate, the
+backfill and `migrate-pins` each refuse it.
+"""
 
 from __future__ import annotations
 
@@ -35,7 +34,6 @@ from tests.apis.stores.database.live_database import (
 from tests.apis.v2.test_versions_live import _Rig, _rig, _sql
 
 _UNMINTED = "cv_" + "8" * 32
-"""A pin's `cv_` that the rows of the rig's build do not mint."""
 
 
 @pytest.fixture
@@ -49,9 +47,6 @@ def store() -> Iterator[LiveDatasetStore]:
 
 
 def _pin_unproven(store: LiveDatasetStore, rig: _Rig, *, pin: bool = True) -> None:
-    """Record, as v1 does, `_OLD@_UNMINTED` over the canonical frame of the rig's first build,
-    with its object in the pinned bucket under its digest and `_OLD` mapped, and with `pin` a
-    component's `presentation_draft` reference to it."""
     response = rig.post()
     assert response.status_code in (200, 201), response.text
     with store.transaction() as tx:
@@ -79,9 +74,9 @@ def _pin_unproven(store: LiveDatasetStore, rig: _Rig, *, pin: bool = True) -> No
 def test_a_pinned_frame_whose_rows_mint_another_cv_fails_as_rows_unproven(
     store, tmp_path: Path, cited_by
 ):
-    """A pin's pair goes to the keep from `ai`'s copy, which `ai` lacks (`objects_missing`), and
-    a pair only a live reference cites goes to the import, which refuses the pinned frame
-    (`rows_unproven`)."""
+    """A pin's pair goes to the keep from `ai`'s copy, and a pair only a live reference cites goes
+    to the import, which refuses the pinned frame.
+    """
     rig = _rig(store, tmp_path)
     _pin_unproven(store, rig, pin=cited_by == "pin")
     references = [(_OLD, _UNMINTED)] if cited_by == "reference" else []

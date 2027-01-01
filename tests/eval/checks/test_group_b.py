@@ -1,7 +1,3 @@
-"""Check group B: skills, entry_path, structural, groundedness and task_outcome pass, fail
-and stand aside (n/a) on recorded and minimal responses, and the registry carries every
-check name. ``test_materialisation.py`` covers materialisation."""
-
 from __future__ import annotations
 
 import copy
@@ -39,8 +35,6 @@ CRS_032_STAT_VAR = (
 
 
 class KnownGraph:
-    """Knows every dcid except ``missing``."""
-
     def __init__(self, missing: frozenset[str] = frozenset()):
         self.missing = missing
         self.calls: list[list[str]] = []
@@ -55,7 +49,6 @@ def ctx_with(**fields: Any) -> ScoreContext:
 
 
 def definite(guides: list[str] | None, *, listed: list[str] | None = None) -> dict[str, Any]:
-    """A definite answer whose part names `guides`; the answer lists them, or `listed`."""
     response = panel("crs-032")
     if guides is not None:
         response["parts"][0]["guides"] = guides
@@ -64,7 +57,6 @@ def definite(guides: list[str] | None, *, listed: list[str] | None = None) -> di
 
 
 def no_data_naming_a_guide() -> dict[str, Any]:
-    """A definite part with no guide beside a no-data part that names an unlisted one."""
     response = definite([])
     response["status"] = "mixed"
     response["parts"].append({**panel("crs-023")["parts"][0], "guides": ["oda-concepts"]})
@@ -117,7 +109,6 @@ def test_skills(case, response, verdict):
 
 
 def test_skills_runs_inside_parts_under_a_per_part_expectation():
-    """Only the first part asserts skills, and it found none."""
     response = definite([])
     second = copy.deepcopy(response["parts"][0])
     second["guides"] = ["oda-measures"]
@@ -181,8 +172,7 @@ def test_structural(response, side, verdict):
 
 
 def grounded_answer() -> dict[str, Any]:
-    """crs-032, whose recorded members are the ones observed for its places, without the count
-    of every member its dataset serves."""
+    """crs-032 without the count of every member its dataset serves."""
     response = panel("crs-032")
     del response["parts"][0]["members"]["served"]
     return response
@@ -202,7 +192,6 @@ def test_groundedness_passes_when_every_reference_exists():
     "fabricated", ["FinancialFlow", "CRSTypeOfFlow21", "country/BRA", CRS_032_STAT_VAR]
 )
 def test_groundedness_names_a_fabricated_reference(fabricated: str):
-    """The graph is asked for the shape, slots, places and members of the named dataset."""
     result = CHECKS["groundedness"](
         make_case({"definite": {}}),
         grounded_answer(),
@@ -225,9 +214,9 @@ _DISBURSEMENTS = "IATITransactionTypeDisbursements"
 def test_groundedness_grounds_a_declared_parent_code_by_its_declaration(
     bound_under: str, verdict: Verdict
 ):
-    """The graph holds no node of IATI's declared disbursements parent. Bound in its own code
-    system it is grounded by the declaration and left out of the graph read; bound under
-    another property it is read, and the graph does not hold it."""
+    """The graph has no node for IATI's declared parent: in its declared code system the declaration
+    grounds it, under another property it is read and missing.
+    """
     response = grounded_answer()
     part = response["parts"][0]
     shape = panel_datasets(part["dataset"]["id"])["definition"]["shape"]
@@ -266,7 +255,7 @@ def test_groundedness_infra_and_nothing_to_check(graph, response, verdict, infra
 
 
 def test_groundedness_lets_an_error_that_is_no_read_failure_propagate():
-    """A bug in the check or its client stops the run; it is no infrastructure result."""
+    """A bug in the check is no infrastructure result, so it stops the run."""
     graph = RaisingGraphClient(ValueError("a bug"))
     with pytest.raises(ValueError, match="a bug"):
         CHECKS["groundedness"](
@@ -275,7 +264,6 @@ def test_groundedness_lets_an_error_that_is_no_read_failure_propagate():
 
 
 def test_groundedness_reads_a_renamed_field_as_unverifiable():
-    """The schema renames a part's `names`, so the references there cannot be read."""
     renamed = answer_contract()
     for status in ("Definite", "Candidates", "NoData", "Unsupported"):
         part = renamed["components"]["schemas"][f"Part{status}"]["properties"]

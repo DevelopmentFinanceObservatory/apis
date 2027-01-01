@@ -1,5 +1,3 @@
-"""Protected record reads use the exact named versions, without a build."""
-
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import cast
@@ -194,7 +192,7 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
             absent = client.get(f"/internal/datasets/records/{search_id}/members", headers=_RECORDS)
             assert (absent.status_code, absent.json()["code"]) == (422, "member_not_resolvable")
 
-        # Unused-dataset cleanup retains the registry definition after the public row expires.
+        # Unused-dataset cleanup keeps the registry definition after the public row expires.
         with store.transaction() as tx:
             definition = definition_at_id(tx, search_id).stored
             assert definition is not None

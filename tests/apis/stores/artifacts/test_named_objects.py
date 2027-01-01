@@ -1,7 +1,3 @@
-"""`GcsNamedObjects`: a create is refused outside its grant, a create-only refusal at
-finalisation is `ObjectNameTaken`, a tombstone takes a name for good, and every read treats a
-tombstone as no object."""
-
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -15,9 +11,7 @@ from tests.apis.stores.artifacts.conftest import FakeGCSBlob, FakeGCSClient
 
 _NAME = "cv_" + "a" * 32 + "/job_1.1/data.csv"
 _GRANT = WriteGrant(version_id=_NAME.split("/")[0], tier="working", names=frozenset({_NAME}))
-# The most the storage client sends in one request.
 _ONE_REQUEST = 8 * 1024 * 1024
-# The largest recorded size a reader downloads whole at once.
 _ONE_READ = 1024 * 1024
 _UNREAD = ServiceUnavailable("the metadata read failed")
 
@@ -88,7 +82,7 @@ def test_an_object_past_8_mib_streams_and_a_smaller_one_is_one_request(extra, st
         pytest.param(b"bytes", None, False, 1, id="own-object"),
         pytest.param(b"bytes", b"other", True, 2, id="same-size-other-bytes"),
         pytest.param(b"bytes", _UNREAD, True, 1, id="object-not-read"),
-        # A tombstone has the size and the checksum of an empty file.
+        # A tombstone has the size and checksum of an empty file.
         pytest.param(b"", "tombstone", True, 2, id="tombstone"),
     ],
 )
@@ -174,7 +168,7 @@ def test_a_read_downloads_only_the_generation_it_found():
 
     def found_then_tombstoned(name, **options):
         found = get_blob(name, **options)
-        # The metadata as read, before a takedown overwrites the object.
+        # Read before a takedown overwrites the object.
         seen = SimpleNamespace(name=name, metadata=found.metadata, generation=found.generation)
         bucket.get_blob = get_blob  # ty: ignore[invalid-assignment]
         objects.tombstone(name)
@@ -187,8 +181,6 @@ def test_a_read_downloads_only_the_generation_it_found():
 
 
 def _requests(client: FakeGCSClient, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The storage requests the bucket gets from now on, in order. A ranged reader counts as one
-    download, however many ranges it reads."""
     bucket = client.bucket("working")
     get_blob, download = bucket.get_blob, FakeGCSBlob.download_as_bytes
     requests: list[str] = []

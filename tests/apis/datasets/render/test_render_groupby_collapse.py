@@ -1,8 +1,3 @@
-"""Tests full-collapse identity and content version when groupby keeps no decoded CRS axis.
-
-The fixture has three members; their values sum to 22 under the family StatVar.
-"""
-
 from __future__ import annotations
 
 import dfo_frame_grammar
@@ -253,7 +248,6 @@ class TestFullCollapseSoleContributor:
         assert result.warnings == ()
 
     def test_a_sole_contributor_needs_no_subject_id(self):
-        # A sole contributor keeps its dcid and needs no family-ref fallback.
         result = reshape_frame(
             self._SOLE_TABLE,
             options=_BY_NO_CRS_AXIS,
@@ -269,10 +263,8 @@ class TestFullCollapseSoleContributor:
 
 
 class TestFullCollapseEmpty:
-    """An empty full collapse counts no contributor and names the family.
-
-    Pass a resolved StatVar absent from the table to activate full-collapse decoding with
-    zero contributing members.
+    """A resolved `StatVar` absent from the table activates full-collapse decoding with no
+    contributing member.
     """
 
     _NO_ROWS = Table(columns=_TABLE_COLUMNS, rows=())
@@ -295,7 +287,6 @@ class TestFullCollapseEmpty:
         assert result.collapse.stat_var_ref == "dcid:spec_990600"
 
     def test_an_empty_full_collapse_with_no_subject_id_still_refuses(self):
-        # Zero contributors require the family ref to stand in for `stat_var`.
         with pytest.raises(ValueError, match="subject_id"):
             reshape_frame(
                 self._NO_ROWS,

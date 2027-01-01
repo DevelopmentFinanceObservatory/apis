@@ -1,7 +1,3 @@
-"""The derived build's facts (`derived_version.derived_facts`) over frames the engine computed, and the
-continuations a derived build reads from the versions under its inputs
-(`stored_inputs.input_continuations`)."""
-
 from __future__ import annotations
 
 import csv
@@ -71,13 +67,10 @@ from tests.apis.v2.support import facts_of, schema_errors
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
-# The files every build writes, whose size and SHA-256 the stored facts record
-# (`facts.STORED_FILE_FORMATS`).
 _FILES = {
     file_format: RecordedFile(object_name=f"data.{file_format}", bytes=1, sha256="0" * 64)
     for file_format in ("csv", "parquet")
 }
-# A version's manifest trace that records `_ESTIMATED`.
 _TRACE = {
     "facets": [{"axis": "measurementMethod", "ref": "Reported"}],
     "continuations": [{"method": "Estimated"}],
@@ -85,8 +78,6 @@ _TRACE = {
 
 
 def _filtered_frame():
-    """The rows a `filter` on the recipient keeps of an input whose Kenya series is reported
-    to 2020 and estimated in 2021, as the engine computes them."""
     frame = frame_of_rows(
         _COLUMNS,
         [
@@ -126,7 +117,6 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
     )
 
     assert facts["series_total"] == facts["coverage"]["series"] == 1
-    # Stored facts carry their format; route 10 renders the inputs from the version row.
     assert facts["facts_format"] == 2
     assert "inputs" not in facts
     (kenya,) = facts["series"]
@@ -199,7 +189,6 @@ def test_the_continuations_come_from_every_base_version_under_the_inputs():
     found = input_continuations(["cv_derived", "cv_gone", "cv_base"], read=read)
 
     assert found == (_ESTIMATED,)
-    # One read per depth, each ancestor once.
     assert reads == [["cv_base", "cv_derived", "cv_gone"], ["cv_bare", "cv_plain"]]
 
 
@@ -222,7 +211,6 @@ def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_
             ),
         )
     )
-    # A rebuild reads under the recorded period, so its run resolves no latest period.
     rebuilt = resolution(None, recorded=recorded, growth_from=recorded.growth_from, left_out=[])
 
     assert rebuilt == _RECORDED
@@ -240,7 +228,6 @@ def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_
 
 
 def _half_start_by_rows(rows: list[dict], keys: list[str]) -> str | None:
-    """`half_start`'s rule over Python rows, the form it had before it counted in Arrow."""
     series: dict[tuple, set[str]] = {}
     for row in rows:
         series.setdefault(tuple(row[key] for key in keys), set()).add(row["time_period"])
@@ -310,8 +297,6 @@ def test_half_start_is_none_when_no_period_has_half_the_lines():
 
 
 class _StoredFrame:
-    """`StoredVersions` over one stored frame, read as it is."""
-
     held_bytes = 0
 
     def __init__(self, frame):
@@ -345,8 +330,8 @@ class _StoredFrame:
 def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role(
     monkeypatch, word, column
 ):
-    # One line holds rows from 1960 and two from 2000, so half the lines first hold a value in
-    # 2000. The stored frame names each role by its graph property.
+    # Half the lines first have a value in 2000. The stored frame names each role by its graph
+    # property.
     monkeypatch.setattr(pricing, "analysis", lambda **kw: None)
     monkeypatch.setattr(pricing, "class_cap", lambda ledger: None)
     rows = [("dcid:SV", "country/AAA", str(year), 1.0) for year in range(1960, 2021, 10)]
@@ -384,7 +369,6 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
 
 
 def test_a_growth_start_is_priced_for_no_amounts(monkeypatch):
-    """The start is one period read from the values, and what they add up is the main run's."""
     prices: list[int] = []
 
     def permit(price: Any) -> Any:
@@ -420,7 +404,6 @@ def test_a_growth_start_is_priced_for_no_amounts(monkeypatch):
 
 
 def test_the_start_of_an_input_is_read_once_for_the_growths_over_it(monkeypatch):
-    """The year each growth ends in is still checked against it."""
     read: list[str] = []
     monkeypatch.setattr(
         growth_starts, "_start", lambda definition, name, **_: read.append(name) or "2015"
@@ -460,7 +443,7 @@ def test_each_run_starts_with_nothing_found_beside_what_the_runs_of_its_build_sh
 
 
 def test_a_version_is_stored_without_a_sentence_only_where_its_words_do_not_fit():
-    """A fault of the code that makes them fails the build."""
+    """A fault in the code that makes the words must fail the build."""
     with unworded("cv"):
         raise IdentityError("/steps/0", "no such step")
     with pytest.raises(KeyError), unworded("cv"):
@@ -476,9 +459,6 @@ type _Row = tuple[str | float, ...]
 
 
 class _Flows(StoredVersions):
-    """`StoredVersions` whose one version holds `flows`, DAC2a rows of the flow roles `roles`, a
-    period, a value and, where a row states one, a measurement method."""
-
     roles: tuple[str, ...]
     flows: list[_Row]
     dataset_id: str
@@ -513,7 +493,7 @@ def flow_source(
         enrichment=cast(Any, None),
         groupby_index=current_release().views.code_index,
     )
-    # `reading` copies the source by its dataclass fields, which these are not.
+    # `reading` copies by dataclass fields, which these are not.
     _Flows.roles, _Flows.flows, _Flows.dataset_id = roles, flows, dataset_id
     source.stored_inputs = inputs_of(source)
     return source
@@ -529,7 +509,6 @@ def _evaluated(
     *steps: dict,
     lines: Mapping[str, Lines] | None = None,
 ) -> tuple[Evaluation, dict[str, Any]]:
-    """`steps` over `flows` as a derived build computes them, and their definition."""
     definition = canonical_definition(
         {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
     )
@@ -545,15 +524,12 @@ def _evaluated(
 
 
 def _counted_twice(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> set[str] | None:
-    """The parties the values of `steps` count twice, `None` where they count none."""
     evaluation, _ = _evaluated(roles, flows, *steps)
     assert evaluation.counted_twice.cut is None
     return (found := evaluation.counted_twice.found) and set(found.refs)
 
 
 def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dict, list[dict]]:
-    """The figure of each row `steps` gives over `flows`, by the row's members and period, and the
-    build's warnings."""
     evaluation, definition = _evaluated(roles, flows, *steps)
     frame = evaluation.frame
     keys = [name for name in (*_WORDS, "time_period") if name in frame.columns]
@@ -611,7 +587,7 @@ def _share_by_provider(source: str, match: str) -> dict:
     }
 
 
-# Uganda has a row on both sides in 2020 and on one in 2019.
+# Uganda has a row on both sides in 2020 and one in 2019.
 _UGANDA = ("some_periods_unmatched", "us", 1)
 
 
@@ -623,7 +599,6 @@ _UGANDA = ("some_periods_unmatched", "us", 1)
             {"op": "compare", "operation": "sum"},
             [("unmatched", "us", 2), ("unmatched", "uk", 1), _UGANDA],
         ),
-        # A total no line divides by is left out of nothing.
         (
             {"op": "share", "by": "recipient", "match": "keyed"},
             [("unmatched", "us", 2), _UGANDA],
@@ -789,7 +764,6 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
         ("country/DEU", "country/NGA", "2020", 3.0),
     ]
     where = {"column": "provider", "in": ["DACCountriesTotal", "ArcusFoundation"]}
-    # Germany stands beside the total in `a` alone, so the share leaves it out of `a` alone.
     kept = {"as": "kept", "op": "filter", "input": "a", "where": where}
     share = {**_share_by_provider("kept", "keyed"), "operation": operation}
     evaluation, definition = _evaluated(_FLOW, flows, kept, share)
@@ -802,7 +776,6 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
 
 
 def _amounts(flows: list[_Row], *steps: dict) -> dict[tuple, float]:
-    """The value of each row that `steps` give, by its recipient, where it has one, and period."""
     rows = _evaluated(_RECIPIENT, flows, *steps)[0].frame.table.to_pylist()
     return {(row.get("financingRecipient"), row["time_period"]): row["value"] for row in rows}
 
@@ -814,7 +787,6 @@ def _kept(name: str, *recipients: str) -> dict:
 
 @pytest.mark.parametrize("by_recipient", [False, True], ids=["over-years", "by-recipient"])
 def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
-    """Every place has other years, and in 2022 the whole has no figure."""
     nga, uga, ken = "country/NGA", "country/UGA", "country/KEN"
     flows = [
         *((nga, str(year), 10.0 + year - 2019) for year in (2022, 2020, 2019, 2021)),
@@ -851,7 +823,6 @@ def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
     assert [[float(cell) for cell in line[-5:-3]] for line in lines] == [
         [row["part_value"], row["whole_value"]] for row in rows
     ]
-    # A calculation and the id of the version read the canonical rows, which stay as they are.
     assert (
         files["parquet"]
         == encode_version_files(
@@ -864,7 +835,6 @@ def test_a_share_states_the_two_amounts_of_each_row_beside_it(by_recipient):
 
 
 def _divided(evaluation: Evaluation) -> list[tuple]:
-    """The recipient, the period and the two amounts of each row, in the order of the rows."""
     assert evaluation.divided is not None
     rows = evaluation.frame.table.to_pylist()
     amounts = evaluation.divided.rows.to_pylist()
@@ -1042,7 +1012,6 @@ def test_a_step_names_the_members_that_lose_the_years_one_side_has(step, kinds):
     by_recipient = _sum("recipient", name="us", source="us_rows")
     other = _sum("recipient", name="uk", source="uk_rows")
     if step["op"] == "join":
-        # A join takes two variables, so its other side is a share.
         other = {"as": "uk", "op": "share", "input": "uk_rows", "of": "uk_rows"}
         other |= {"by": "recipient", "match": "keyed"}
 
@@ -1082,7 +1051,7 @@ def test_a_step_with_one_line_states_the_years_it_leaves_out_and_no_member():
     ("step", "asked", "present", "short"),
     [
         ({"op": "aggregate", "by": "recipient", "period": "all"}, 4, 4, ["GHA", "NGA", "TZA"]),
-        # A mean of every place's years counts Kenya's more often than the others'.
+        # A mean of all places' years counts Kenya's more often.
         (
             {"op": "aggregate", "by": [], "period": "all", "operation": "mean"},
             4,
@@ -1091,7 +1060,6 @@ def test_a_step_with_one_line_states_the_years_it_leaves_out_and_no_member():
         ),
         ({"op": "rank", "by": "value", "period": "all"}, 4, 4, ["GHA", "NGA", "TZA"]),
         ({"op": "rank", "by": "value", "period": {"last": 2}}, 2, 2, ["GHA", "TZA"]),
-        # No member has 2015 or 2016, and Kenya has every other year.
         (
             {"op": "rank", "by": "value", "period": {"from": 2015, "to": 2020}},
             6,
@@ -1105,7 +1073,6 @@ def test_a_step_with_one_line_states_the_years_it_leaves_out_and_no_member():
 def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
     step, asked, present, short
 ):
-    # Under half of the members' years are there.
     flows = [
         *_years("country/KEN", 2017, 2018, 2019, 2020),
         *_years("country/GHA", 2020),
@@ -1148,14 +1115,13 @@ _SPARSE_YEARS = [
         ({"op": "aggregate", "by": "recipient", "allow_sparse": True}, 3),
         ({"op": "aggregate", "by": ["period", "recipient"], "allow_sparse": True}, 3),
         ({"op": "rank", "by": "value", "period": "all", "per_period": True}, 3),
-        # A grid that is half full or more needs no caution.
         ({"op": "rank", "by": "value", "period": 2018}, None),
         ({"op": "rank", "by": "value", "period": "all"}, None),
     ],
     ids=["aggregate", "by-period-too", "each-year", "one-year", "value-of-years"],
 )
 def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present):
-    # Each place has the figures of two providers for its one year of three.
+    # Each place has two providers' figures for one year of three.
     flows = [
         (provider, *row) for row in _SPARSE_YEARS for provider in ("country/FRA", "country/DEU")
     ]
@@ -1182,7 +1148,6 @@ def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present
 
 @pytest.mark.parametrize("met", [True, False], ids=["donors-share-recipients", "donors-apart"])
 def test_a_sum_of_few_of_its_combinations_is_refused_unless_it_allows_them(met):
-    """Also where no two donors give to one recipient, so that each sum has one row."""
     donors = ("country/FRA", "country/DEU")
     flows = [
         (donor, *row)
@@ -1201,7 +1166,7 @@ def test_a_sum_of_few_of_its_combinations_is_refused_unless_it_allows_them(met):
 
 
 def test_a_rank_counts_the_pairs_that_have_a_figure_and_the_years_that_anyone_has():
-    # Three pairs of the nine that the donors and recipients make, and no figure in 2018.
+    # Three of nine donor and recipient pairs, and no figure in 2018.
     flows = [
         ("country/FRA", *_years("country/KEN", 2017)[0]),
         ("country/DEU", *_years("country/GHA", 2019)[0]),
@@ -1222,7 +1187,6 @@ def test_a_rank_counts_the_pairs_that_have_a_figure_and_the_years_that_anyone_ha
     ("years", "full"), [((2018, 2019, 2020), True), ((), False)], ids=["years", "few-years"]
 )
 def test_a_code_that_a_member_has_nothing_under_is_no_gap(years, full, op):
-    """Each recipient has one purpose of three, and the second case one year of three."""
     roles = (*_FLOW, "stat_var_crsPurpose")
     flows = [
         (donor, recipient, f"purpose/{at}", str(year), 1.0)
@@ -1306,7 +1270,7 @@ def test_a_mean_of_each_members_peak_lacks_no_years(shared):
     evaluation, definition = _evaluated(_RECIPIENT, flows, *steps)
 
     lacking = years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT))
-    # The peaks come from 2015 and 2019, and no member has a figure between them.
+    # The peaks are 2015 and 2019, with no figure between.
     assert [entry.step for entry in lacking] == ["peaks"]
 
 
@@ -1431,8 +1395,6 @@ def _in_2020(**amounts: float) -> list[_Row]:
             {("2020",): 5},
             [("total", 2, ["DACCountriesTotal", "DACOfficialDonors"])],
         ),
-        # A state outside the United Nations, a territory and a former state, each beside the
-        # total of its region.
         (
             _RECIPIENT,
             _in_2020(
@@ -1493,8 +1455,8 @@ def _in_2020(**amounts: float) -> list[_Row]:
             {("DACCountriesTotal", "2020"): 1000 / 13},
             [],
         ),
-        # Everything is 13: the 10 to Nigeria, and the 3 to Kenya that Germany's 3 stand for. The
-        # whole has 10 of the 13 from DAC countries, so they have no share.
+        # Of 13, the whole has 10 from DAC countries, so the 3 to Kenya, which Germany's 3 stand
+        # for, have no share.
         (
             _FLOW,
             [
@@ -1524,7 +1486,7 @@ def _in_2020(**amounts: float) -> list[_Row]:
             {("2020",): 5},
             [("total", 1, ["DACCountriesTotal"])],
         ),
-        # The DAC total counts Romania, and the total of the other providers does not.
+        # The DAC total counts Romania and the other providers' total does not.
         (
             _PROVIDER,
             _in_2020(DACCountriesTotal=7.0, country_DEU=3.0, country_ROU=4.0),
@@ -1580,13 +1542,11 @@ def _in_2020(**amounts: float) -> list[_Row]:
             for total, amount, given, left in (
                 ("DACOfficialDonors", 30.0, {"country_DEU": 3.0}, 3),
                 ("DACCountriesTotal", 5.01, {"country_DEU": 3.0, "country_FRA": 2.0}, 5),
-                # The index declares no members of the EU total.
                 ("DACEUMembers", 30.0, {"country_DEU": 3.0}, 3),
                 ("DACCountriesTotal", 10.0, {"country_ROU": 4.0}, 4),
             )
             for cut in [("total", 1, [total])]
         ),
-        # A regional body is in the total that counts it.
         *(
             (
                 _RECIPIENT,
@@ -1625,7 +1585,6 @@ def _in_2020(**amounts: float) -> list[_Row]:
             {("2020",): 60},
             [("total", 1, ["GroupOfSeven"])],
         ),
-        # Totals alone: each that is not known to overlap a wider one counts.
         *(
             (_PROVIDER, _in_2020(**totals), [_sum()], {("2020",): counted}, left)
             for totals, counted, left in (
@@ -1660,7 +1619,6 @@ def _in_2020(**amounts: float) -> list[_Row]:
             {("2020",): 5},
             [("total", 1, ["DACMultilaterals"])],
         ),
-        # The definition names the total and its member.
         (
             _PROVIDER,
             _in_2020(DACCountriesTotal=60.0, country_DEU=3.0, country_FRA=2.0),
@@ -1731,8 +1689,8 @@ def test_a_step_leaves_out_a_total_where_a_party_beside_it_may_be_inside(
 @pytest.mark.parametrize(
     ("roles", "flows", "steps", "values", "named"),
     [
-        # Each total is of aid to Kenya, and its member's figure of aid to Africa. The index
-        # declares no members of the EU total.
+        # The totals are of aid to Kenya, the members' of aid to Africa. The index declares no EU
+        # members.
         *(
             (
                 _FLOW,
@@ -1748,8 +1706,6 @@ def test_a_step_leaves_out_a_total_where_a_party_beside_it_may_be_inside(
                 ("DACCountriesTotal", "country/ROU", "sum", 34),
             )
         ),
-        # Nothing tells whether the DAC total and the EU one overlap. The private donors are of
-        # another class than every DAC country.
         *(
             (_PROVIDER, _in_2020(DACCountriesTotal=100.0, **{other: 30.0}), [_sum()], [130], named)
             for other, named in (
@@ -1758,7 +1714,7 @@ def test_a_step_leaves_out_a_total_where_a_party_beside_it_may_be_inside(
                 ("DACMultilaterals", None),
             )
         ),
-        # Neither of the others is in the DAC total, and a max or a min takes one row alone.
+        # Neither other is in the DAC total, and a max or min takes one row.
         *(
             (
                 _FLOW,
@@ -1773,7 +1729,7 @@ def test_a_step_leaves_out_a_total_where_a_party_beside_it_may_be_inside(
             )
             for operation, value in (("mean", 41), ("max", 100), ("min", 3))
         ),
-        # The total is of aid to Nigeria, and Germany's figure of aid to Kenya.
+        # The total is of aid to Nigeria and Germany's figure of aid to Kenya.
         (
             _FLOW,
             [
@@ -1886,7 +1842,6 @@ def test_a_total_left_out_of_an_of_input_is_named_with_the_filter_that_keeps_it(
     )
     assert "DAC countries, total (DACCountriesTotal)" in detail
     assert "left out of its of input" in detail
-    # The filter the refusal advises gives the share.
     built, _ = _built(_FLOW, flows, kept, nigeria, {**share, "of": "dac"})
     assert built == {("DACCountriesTotal", "2020"): pytest.approx(whole * 10 / 13)}
 
@@ -1895,7 +1850,6 @@ def test_a_total_left_out_of_an_of_input_is_named_with_the_filter_that_keeps_it(
     ("step", "figures", "place", "amounts"),
     [
         (_sum(), {("2020",): 17}, "Kenya", ["60", "3"]),
-        # The whole has one of the three rows of the total, which is no share of it.
         (
             _share_by_provider("a", "pooled"),
             {("country/DEU", "2020"): 1200 / 17},
@@ -1915,7 +1869,7 @@ def test_a_total_left_out_of_an_of_input_is_named_with_the_filter_that_keeps_it(
 def test_a_step_states_the_largest_gap_to_a_total_it_leaves_out_of_a_sum(
     step, figures, place, amounts
 ):
-    """What counts of aid to Kenya is 57 short of the DAC total, and of aid to Nigeria 1."""
+    """Aid to Kenya is 57 short of the DAC total, and to Nigeria 1."""
     flows: list[_Row] = [
         ("DACCountriesTotal", "country/KEN", "2020", 60.0),
         ("country/DEU", "country/KEN", "2020", 3.0),
@@ -2088,9 +2042,9 @@ def _donors_source(
     totals_alone_in: tuple[str, ...] = (),
     **fields: Any,
 ) -> StoredVersions:
-    """The versions of a derived build whose input, of the base definition `stated`, stores the 10
-    and 15 of two countries and a group total of 30 in the column `role`, and that total alone in
-    each year of `totals_alone_in`."""
+    """A base that stores two countries' 10 and 15 and a group total of 30, and that total alone in
+    the years of `totals_alone_in`.
+    """
     parties = [(_TOTALS[role], 30.0), ("country/DEU", 10.0), ("country/KEN", 15.0)]
     frame = frame_of_rows(
         ("stat_var", role, "time_period", "value", "measurementMethod", "provenance", "unit"),
@@ -2221,9 +2175,6 @@ def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
 
 
 class _Types:
-    """An `EnrichmentLookup` whose first read leaves out the type of every place but Kenya, and
-    whose read of the types alone has those of `alone`."""
-
     def __init__(self, alone: Mapping[str, str]) -> None:
         self.alone = alone
         self.asked: list[list[str]] = []
@@ -2271,7 +2222,7 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
 
     kept = evaluation.frame.table.column("financingRecipient").to_pylist()
     assert sorted(kept) == ["country/KEN", "country/UGA"]
-    # The check of missing codes reads the same types, and asks no third time.
+    # The missing-code check reads the same types and asks no third time.
     assert source.at_level(["country/SSD", "country/UGA"], "Country") == {"country/UGA"}
     assert types.asked == [["DACAfrica", "country/SSD", "country/UGA"]]
     [warning] = warnings_of(
@@ -2282,7 +2233,6 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
         fields={"country/SSD": {"label": "South Sudan"}},
     )
     assert not schema_errors("Warning", warning)
-    # The index has Africa's total as a group.
     assert warning["params"] == {
         "members": [{"id": "country/SSD", "label": "South Sudan"}],
         "count": 1,
@@ -2304,7 +2254,6 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
     ids=["growth", "rank", "rank-of-each-year", "filter"],
 )
 def test_an_input_whose_rows_do_not_tell_their_years_is_read_whole(step, whole):
-    """A filter on 2024 over an input that is a calculation with `step`."""
     kept = {"column": "time_period", "kind": "category_match", "values": ["2024"]}
     tree = {
         "op_spec": {"verb": Verb.FILTER, "parameters": {"predicates": [kept]}},
@@ -2370,7 +2319,6 @@ _SINCE_2020 = {"column": "time_period", "kind": "ordered_threshold", "op": "gte"
     ],
 )
 def test_a_step_over_two_sides_reads_only_the_years_that_both_have(tree, years):
-    """Aid of 2016 to 2023 beside a series from 2018 that is projected to 2030."""
     spans = {"cv_a": (2016, 2023), "cv_b": (2018, 2030)}
     build = SimpleNamespace(
         source=SimpleNamespace(

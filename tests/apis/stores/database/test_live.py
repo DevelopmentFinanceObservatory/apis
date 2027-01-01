@@ -1,8 +1,4 @@
-"""Live smoke tests against a real reachable Postgres, either CI's
-ephemeral service container or a developer's local/proxied instance.
-Skipped by default. Set DFO_DATASET_STORE_LIVE_DSN
-(postgresql://user:pass@host:port/db) to run these.
-"""
+"""Live tests against a real Postgres, skipped unless `DFO_DATASET_STORE_LIVE_DSN` is set."""
 
 from __future__ import annotations
 
@@ -122,11 +118,8 @@ from tests.apis.stores.database.live_database import (  # noqa: F401  (`live_dat
 from tests.apis.stores.specs.conftest import minimal_identity, shape_for
 from tests.apis.v2.support import facts_of
 
-# The server DSN gates the live tests. Each runs against `live_database`, a copy of the
-# database it names.
 _DSN = SERVER_DSN
 
-# The default settings the operation deadline comes from.
 _DEFAULT_SETTINGS = DatasetsBuildSettings()
 _OPERATION_DEADLINE = timedelta(seconds=_DEFAULT_SETTINGS.operation_deadline_seconds)
 
@@ -166,8 +159,7 @@ def test_transaction_commits_and_reads_back(live_store):
 
 
 def test_rollback_on_exception(live_store):
-    # Table created and committed separately. Postgres DDL is transactional,
-    # so creating it inside the rolled-back transaction would erase it too.
+    # Created and committed apart: Postgres DDL is transactional, so the rollback would erase it.
     with live_store.transaction() as tx:
         tx.execute(
             "CREATE TABLE IF NOT EXISTS dataset_store_live_rollback_probe (id INTEGER PRIMARY KEY)"
@@ -214,7 +206,6 @@ def test_a_failed_statement_keeps_its_sqlstate_and_fails_its_transaction(sql, pa
         cursor = conn.cursor()
         cursor.execute("CREATE TEMP TABLE one_trip (id int PRIMARY KEY)")
         cursor.execute("INSERT INTO one_trip VALUES (%s)", (1,))
-        # A statement that returns nothing counts its rows and has no columns.
         assert (cursor.rowcount, cursor.description) == (1, None)
         conn.commit()
 
@@ -252,10 +243,6 @@ def test_ddl_is_transactional_unlike_the_sqlite_fake(live_store):
 
 
 def test_artifact_inventory_tables_exist_after_migration(live_store):
-    # migrations.yml applies every pending migration (including
-    # 0003_artifact_inventory.sql) before running this file, so this is a
-    # live-gated DDL assertion rather than something test_migrate.py (a
-    # synthetic-only file) could check.
     with live_store.transaction() as tx:
         inventory_reg = tx.fetch_one("SELECT to_regclass('datasets.artifact_inventory') AS reg")
         location_reg = tx.fetch_one("SELECT to_regclass('datasets.artifact_location') AS reg")
@@ -286,10 +273,6 @@ def test_artifact_inventory_and_location_round_trip(live_store):
 
 
 def test_artifact_location_upsert_refreshes_stored_at_only_on_a_matching_upload(live_store):
-    # LiveArtifactInventory.record()'s stored_at refresh against real
-    # Postgres. A dedup hit (uploaded=False) leaves the existing row's
-    # stored_at untouched, and a fresh landing (uploaded=True) with a
-    # matching bucket/object_name advances it.
     digest = "sha256:test-live-upsert-refresh"
     bucket = "test-live-upsert-bucket"
     first_landing = datetime(2020, 1, 1, tzinfo=UTC)
@@ -393,8 +376,7 @@ def test_artifact_location_primary_key_rejects_a_duplicate_digest_tier_pair(live
 
 
 def test_percent_escaping_only_matters_outside_a_quoted_literal():
-    # With no params, pg8000 sends SQL verbatim (no %-processing). With
-    # params, it scans for a bare % outside quoted literals only.
+    # pg8000 processes `%` only when params are given, and then only outside quoted literals.
     pool = _pool(size=1)
     store = LiveDatasetStore(connections=pool)
     try:
@@ -417,15 +399,11 @@ def test_percent_escaping_only_matters_outside_a_quoted_literal():
 
 
 def test_version_record_tables_exist_after_migration(live_store):
-    # migrations.yml applies every pending migration (including
-    # 0004_version_records.sql) before running this file, mirroring
-    # test_artifact_inventory_tables_exist_after_migration's own approach.
     with live_store.transaction() as tx:
         record_reg = tx.fetch_one("SELECT to_regclass('datasets.version_record') AS reg")
         member_reg = tx.fetch_one("SELECT to_regclass('datasets.version_member') AS reg")
         artifact_reg = tx.fetch_one("SELECT to_regclass('datasets.version_artifact') AS reg")
     assert record_reg == {"reg": "datasets.version_record"}
-    # 0021_drop_collections.sql drops the collection member table.
     assert member_reg == {"reg": None}
     assert artifact_reg == {"reg": "datasets.version_artifact"}
 
@@ -499,8 +477,6 @@ _RELINK_RENDERING = {"format": "csv", "bundle": True}
 def _seed_linked_artifact(
     live_store, *, subject_id: str, digests: tuple[str, str], location: tuple[str, datetime]
 ) -> None:
-    """Record `subject_id` at cv1 linking `digests[0]`, stored at `location` (tier, stored_at).
-    `digests[1]` is in the inventory, ready for a re-render to link."""
     with live_store.transaction() as tx:
         for digest in digests:
             tx.execute(
@@ -552,11 +528,9 @@ def _an_advisory_lock_is_blocked(live_store) -> bool:
 
 
 def test_a_pin_blocked_behind_an_uncommitted_rerender_refuses_once_it_commits(live_store):
-    """The race the link lock closes. A re-render replaces the link of an expired working copy
-    under the lock, as version 1 did, and holds its transaction open. The pin then commits
-    its pinned location and starts its reference write, which still reads the old link unless
-    it waits for the re-render's lock. Once the re-render commits, the pin must refuse rather
-    than succeed for a digest the version no longer links."""
+    """A re-render keeps the link lock in an open transaction while a pin waits for it. Once it
+    commits, the pin must refuse a digest the version no longer links.
+    """
     now = datetime.now(UTC)
     suffix = uuid4().hex
     subject_id = f"spec:test-live-pin-race-{suffix}"
@@ -703,9 +677,6 @@ def test_version_revocation_round_trip(live_store):
 def test_read_version_state_reads_the_base_revocation_and_links_in_one_transaction(
     live_store, revoked, revoked_under_other
 ):
-    """A collapsed version reads as revoked when its base version is, or when either is
-    revoked under another id the read names (`revoked_under`), beside its linked locations,
-    from one `read_version_state` call."""
     subject_id = f"spec:test-live-version-state-{uuid4().hex}"
     other_id = f"spec:test-live-version-state-other-{uuid4().hex}"
     digest = f"sha256:test-live-version-state-{uuid4().hex}"
@@ -760,10 +731,6 @@ def test_read_version_state_reads_the_base_revocation_and_links_in_one_transacti
 
 
 def test_list_head_versions_reads_each_link_with_every_head_a_write_named(live_store):
-    """`list_head_versions` returns the subject's versions recorded
-    from the head or linking a file a write from it named, newest first, each with every link
-    under it and the heads that link records, whether or not the file has a location. A link
-    holding a head cannot be deleted."""
     subject_id = f"spec:test-live-head-{uuid4().hex}"
     other_id = f"spec:test-live-head-other-{uuid4().hex}"
     digests = {name: f"sha256:test-live-head-{name}-{uuid4().hex}" for name in "abcde"}
@@ -825,8 +792,7 @@ def test_list_head_versions_reads_each_link_with_every_head_a_write_named(live_s
 
     write(0, "cv_h1", None, ("a", plain))
     write(1, "cv_d1", "cv_h1", ("a", groupby))
-    # h2 made cv_d1 again: the groupby link names h1 and h2, the cut link h2, while the record
-    # keeps base h1.
+    # h2 made `cv_d1` again, so the record keeps base h1.
     link_from("cv_h2", "cv_d1", ("b", groupby), ("c", cut))
     write(3, "cv_d2", "cv_h2", ("d", groupby))
     write(4, "cv_d3", "cv_h2", ("b", cut))
@@ -888,8 +854,6 @@ def test_version_revocation_fk_rejects_an_unknown_version(live_store):
 
 
 def test_a_file_s_move_facts_rows_read_with_its_links(live_store):
-    """A version read lists each of its files with every move facts row of it, whichever link
-    names the file."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-move-facts-{suffix}"
     subject_id = f"spec_{suffix}"
@@ -968,7 +932,6 @@ def test_a_file_s_move_facts_rows_read_with_its_links(live_store):
     served_state = serving.read_version_state(subject_id, "cv1")
     assert served_state is not None
     assert [location.move_facts for location in served_state.locations] == [served, served]
-    # A reader of no move facts, as Presentation's, loads no row.
     unfacted = LiveSnapshotReader(store=live_store, facts_stamp=NO_FACTS)
     assert [loc.move_facts for loc in unfacted.read_artifact_locations(subject_id, "cv1")] == [
         (),
@@ -977,12 +940,6 @@ def test_a_file_s_move_facts_rows_read_with_its_links(live_store):
 
 
 def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(live_store):
-    """`datasets-maintenance reference-gate` reads each referenced version as
-    `read_servable_version` does, as the role `reference_gate_reader` and with its grants alone
-    (`0054_reference_gate_reader.sql`): the version, its revocation, its links, each linked
-    file's move facts rows, and its v2 version row and withdrawal (1002_v2_versions.sql). For an
-    analysis frame it also reads the withdrawals of what the frame was computed from
-    (1028_reference_gate_pinned_map.sql)."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-gate-{suffix}"
     subject_id = f"spec_{suffix}"
@@ -1041,14 +998,10 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
     assert role is not None and role["role"] == "reference_gate_reader"
     for served in (dataset, analysis):
         assert [location.move_facts for location in served.servable] == [(facts,)]
-    # The gate also reads each pair's v2 version row and its withdrawal (1002_v2_versions.sql).
     assert (v2_row, withdrawal) == (None, None)
 
 
 def _canonical_record(subject_id: str, *, dataset_version: str) -> RecipeRecord:
-    """A recipe for `subject_id`@`ocv1` in the canonical form the store keeps, a sum over the
-    root `dataset_version`, under the hashes it gives. Two pairs given one `dataset_version`
-    share its replay key."""
     dataset = {"spec_id": "spec_" + "a" * 32, "content_version": dataset_version}
     body: dict[str, Any] = {
         "schema_version": 2,
@@ -1084,8 +1037,6 @@ def _canonical_record(subject_id: str, *, dataset_version: str) -> RecipeRecord:
 
 
 def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
-    """The replay index holds the key once among recipes not superseded, so a second pair
-    takes it once the first is superseded, and the first keeps its recipe."""
     old, new = f"ops_{uuid4().hex}", f"ops_{uuid4().hex}"
     with live_store.transaction() as tx:
         for subject_id in (old, new):
@@ -1117,7 +1068,6 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
 
 
 def _recipe_frame(live_store) -> str:
-    """A fresh `ops_` pair's version row, which a recipe row needs."""
     subject_id = f"ops_{uuid4().hex}"
     with live_store.transaction() as tx:
         tx.execute(
@@ -1135,10 +1085,6 @@ _SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "S
 def test_a_run_warning_row_holds_its_reporter_count_beside_warnings_the_dev_image_reads(
     live_store,
 ):
-    """A run warning row stores the `reporting_organisation_count` of its `reporters_summed`
-    warning in a column of its own, so its `warnings` hold only fields the `dev` image's
-    `WarningModel` reads and a rollback serves the row. A read gives the warning its count
-    back."""
     subject_id = _recipe_frame(live_store)
     recipes = LiveRecipeStore(store=live_store)
     recipe = _canonical_record(subject_id, dataset_version=f"cv_{uuid4().hex}").body
@@ -1189,9 +1135,6 @@ def test_a_run_warning_row_holds_its_reporter_count_beside_warnings_the_dev_imag
 
 
 def test_subject_head_table_exists_after_migration(live_store):
-    # migrations.yml applies every pending migration (including
-    # 0009_subject_head.sql) before running this file, mirroring
-    # test_version_record_tables_exist_after_migration's own approach.
     with live_store.transaction() as tx:
         head_reg = tx.fetch_one("SELECT to_regclass('datasets.subject_head') AS reg")
     assert head_reg == {"reg": "datasets.subject_head"}
@@ -1208,10 +1151,7 @@ def test_subject_head_fk_rejects_an_unknown_version(live_store):
 
 
 def test_operation_insert_predating_submitted_at_still_succeeds(live_store):
-    """An insert without `submitted_at` receives the database's `now()` default.
-
-    An older worker image can run this insert during a rollout or rollback.
-    """
+    """An older worker image can run this insert during a rollout or rollback."""
     run_id = uuid4().hex
     op_id = f"op_test-live-legacy-insert-{run_id}"
     synthetic_created_at = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1246,9 +1186,6 @@ def test_operation_insert_predating_submitted_at_still_succeeds(live_store):
 
 
 class _HoldingTransaction:
-    """Forwards to a real transaction, noting whether any statement matched
-    `_HoldBeforeCommitStore.hold_when`."""
-
     def __init__(self, inner, *, hold_when) -> None:
         self._inner = inner
         self._hold_when = hold_when
@@ -1272,8 +1209,6 @@ class _HoldingTransaction:
 
 
 class _HoldBeforeCommitStore:
-    """Holds matching real transactions before commit so a second connection waits on their row locks."""
-
     def __init__(self, inner, *, hold_when=lambda sql: sql.startswith("UPDATE")) -> None:
         self._inner = inner
         self.bounds = inner.bounds
@@ -1293,8 +1228,6 @@ class _HoldBeforeCommitStore:
 
 
 class _Call:
-    """Runs a callable on a thread and re-raises its exception after join."""
-
     def __init__(self, fn) -> None:
         self.result: object = None
         self.error: BaseException | None = None
@@ -1304,7 +1237,6 @@ class _Call:
     def _run(self, fn) -> None:
         try:
             self.result = fn()
-        # surfaced on the main thread by join()
         except BaseException as exc:
             self.error = exc
 
@@ -1320,7 +1252,6 @@ class _Call:
 
 
 def _v1_operation(store, run_id: str, label: str, *, at: datetime) -> str:
-    """Write the pending row v1 wrote for an operation submitted at `at`, which has no `kind`."""
     operation_id = f"op_test_live_{run_id}_{label}"
     with store.transaction() as tx:
         tx.execute(
@@ -1340,7 +1271,6 @@ def _v1_claim(
     lease_seconds: int = 30,
     final_delivery: bool = False,
 ) -> int:
-    """Take the row for its next attempt at `at` as v1's worker did, and return the attempt."""
     with store.transaction() as tx:
         row = tx.fetch_one(
             "UPDATE datasets.operation SET state = 'running', claimed_at = %s, updated_at = %s, "
@@ -1366,8 +1296,6 @@ def _fail_abandoned(store, *, at: datetime) -> None:
 
 @pytest.mark.parametrize("clock", ["injected", "database"])
 def test_operation_ageing_fails_abandoned_rows_and_deletes_terminal_ones(live_store, clock: str):
-    """The ageing statements read the store's clock in SQL on PostgreSQL: a pending row past
-    the deadline fails, and a failed row older than the window is deleted."""
     run_id = uuid4().hex
     t0 = datetime.now(UTC) - timedelta(days=3)
     operation_id = _v1_operation(live_store, run_id, "ageing", at=t0)
@@ -1510,12 +1438,10 @@ def test_artifact_reference_write_once_per_principal_and_the_pk_matches_decision
     assert rows[0]["removed_at"] is None
 
 
-# The body of a seeded version nothing reads back. It holds a lineage, so the row stores facts.
 _LINEAGE_BODY = {"input_content_versions": ["cv_input"]}
 
 
 def _seed_reference_fk_targets(live_store, *, digest: str, subject_id: str) -> None:
-    """Seed the rows a reference names, and the link the guarded writer requires."""
     with live_store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) "
@@ -1540,7 +1466,6 @@ def _seed_reference_fk_targets(live_store, *, digest: str, subject_id: str) -> N
 
 def test_artifact_reference_upsert_inserts_a_fresh_pin(live_store):
     # Postgres parses the full upsert on insert, so this exercises SQLSTATE 42702.
-    # The unseeded revocation table also checks that the writer inserts an active version.
     digest = "sha256:test-live-reference-upsert-fresh"
     subject_id = "spec:test-live-reference-upsert-fresh"
     _seed_reference_fk_targets(live_store, digest=digest, subject_id=subject_id)
@@ -1606,9 +1531,6 @@ def test_artifact_reference_upsert_repeat_pin_of_a_live_row_keeps_the_original_c
 
 @pytest.mark.parametrize("together", [False, True], ids=["allowance", "budget-and-allowance"])
 def test_concurrent_allowance_spends_stop_at_the_limit(live_store, together: bool):
-    """Spends racing on one caller's day pass the limit by none, under Postgres row locking. A
-    pin's budget and allowance spent together stop at the tighter limit, and a refused pin
-    spends neither."""
     caller = Caller(kind="address", key="ip:" + uuid4().hex)
     budget = Spend(f"test-budget-{uuid4().hex}", AllowanceKind.open_pin_budget)
     ledger = LiveAllowanceLedger(
@@ -1680,7 +1602,6 @@ _CHARGED_AT = datetime(2026, 6, 1, 12, 0, 0, 123456, tzinfo=UTC)
 def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_real_postgres(
     live_store, monkeypatch
 ):
-    # A limit reads unfinished keeps.
     ledger = LiveAllowanceLedger(store=live_store, limits={AllowanceKind.pin: 1})
     spend = Spend(f"ip:{uuid4().hex}", AllowanceKind.pin)
     dataset, version = f"spec_{uuid4().hex}", f"cv_{uuid4().hex}"
@@ -1720,8 +1641,6 @@ def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_
 
 
 def test_a_refund_racing_a_spend_takes_its_unit_back(live_store):
-    """A refund that reads the day's last unit while a spend holds the row uncommitted waits for
-    the spend, then takes one from the count the spend leaves."""
     caller = Caller(kind="address", key="ip:" + uuid4().hex)
     limits = {AllowanceKind.share: 5}
     now = datetime.now(UTC)
@@ -1761,7 +1680,6 @@ def test_a_refund_racing_a_spend_takes_its_unit_back(live_store):
 
 
 def _waits_on_a_lock(store, *, table: str) -> bool:
-    """Whether another session waits on a lock in a statement naming `table`."""
     with store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT count(*) AS n FROM pg_stat_activity "
@@ -1790,7 +1708,7 @@ def test_artifact_reference_upsert_reactivates_a_soft_deleted_row(live_store):
         reference_kind=PIN_REFERENCE_KIND,
         now=first_pin,
     )
-    # Soft-delete directly because this test covers the store write path.
+    # Soft-delete directly, since this covers the store write path.
     with live_store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_reference SET removed_at = %s "
@@ -1829,8 +1747,6 @@ def test_artifact_reference_upsert_reactivates_a_soft_deleted_row(live_store):
 def test_claim_reference_refuses_a_revoked_version_or_base(
     live_store, revoked_version, revoked_under_other
 ):
-    """A revocation of the version or its base version, under the subject id or another id
-    the write names (`revoked_under`), refuses the write."""
     case = f"{revoked_version}-{revoked_under_other}-{uuid4().hex}"
     digest = f"sha256:test-live-reference-unless-revoked-{case}"
     subject_id = f"spec:test-live-reference-unless-revoked-{case}"
@@ -1892,7 +1808,6 @@ def test_0002_spec_registry_migration_creates_tables_and_constraints():
         store = LiveDatasetStore(connections=pool)
 
         expected_tables = {"spec_registry", "spec_definition", "identity_quarantine"}
-        # 0021_drop_collections.sql drops the two collection tables 0002 creates.
         dropped_tables = {"collection_registry", "collection_member"}
         with store.transaction() as tx:
             rows = tx.fetch_all(
@@ -1924,9 +1839,9 @@ def test_0002_spec_registry_migration_creates_tables_and_constraints():
 
 @contextmanager
 def _scratch_database():
-    """A database of its own, dropped on exit, for a migration test that must start from a
-    schema older than the shared database's. Yields its connect callable. Creating it and its
-    roles holds the cluster lock, since roles are shared by every worker's scratch database."""
+    """Creating the database and its roles takes the cluster lock, since roles are shared by every
+    worker.
+    """
     name = f"dataset_store_scratch_{uuid4().hex[:12]}"
     with cluster_lock() as admin:
         admin.run(f"CREATE DATABASE {name}")
@@ -1943,9 +1858,6 @@ def _scratch_database():
 
 
 def test_0024_leaves_an_in_flight_old_worker_run_to_its_heartbeat():
-    """A run the image before 0024 claimed keeps renewing `updated_at` after the migration. The
-    ageing leaves it while that heartbeat is fresh, and fails it once `updated_at` is
-    `LEASE_SECONDS` old."""
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     substitutions = {
         "RUNTIME_DB_USER": "dataset-store-scratch-runtime",
@@ -1979,7 +1891,7 @@ def test_0024_leaves_an_in_flight_old_worker_run_to_its_heartbeat():
             assert "0024_operation_attempt_fencing.sql" in apply_pending(
                 connect=scratch_connect, substitutions=substitutions
             )
-            # One heartbeat of the old worker, which renews `lease_until` and `updated_at`.
+            # The old worker's heartbeat renews `lease_until` and `updated_at`.
             heartbeat = t0 + timedelta(seconds=20)
             with store.transaction() as tx:
                 tx.execute(
@@ -1997,7 +1909,6 @@ def test_0024_leaves_an_in_flight_old_worker_run_to_its_heartbeat():
 
 
 def _manifest_of(body: dict[str, object]):
-    """The manifest a migrated body's facts assemble once 0031 backfills them."""
     from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
     from dfo_apis.stores.dataset_records.snapshot import StoredVersion
     from tests.apis.datasets._version_facts import facts_from_body
@@ -2014,7 +1925,6 @@ def _manifest_of(body: dict[str, object]):
 
 
 def _rerun_migration(live_store, version: str) -> list[str]:
-    """Drops `version`'s bookkeeping row and applies pending migrations, which reruns only it."""
     with live_store.transaction() as tx:
         tx.execute(
             "DELETE FROM datasets.dataset_store_schema_migrations WHERE version = %s",
@@ -2030,10 +1940,9 @@ def _rerun_migration(live_store, version: str) -> list[str]:
 _CONVERSION_FALLBACK = {"count": 3, "examples": [["KEN", "2019"]], "truncated": False}
 _CONVERSION_PROJECTED = {"count": 0, "examples": [], "truncated": False}
 
-# Stored `trace.conversion` values and what each migration leaves in their place. An object
-# loses `native_facets` and gains `members`, sorted by `stat_var` under COLLATE "C"
-# (code-point order, so upper case and `_` sort before lower case); every other key is kept,
-# present or absent. A list, a JSON null and a trace with no conversion are left alone.
+# Stored `trace.conversion` values and what each migration leaves. An object loses `native_facets`
+# and gains `members`, sorted by `stat_var` under COLLATE "C"; a list, null or absent conversion is
+# untouched.
 _STORED_CONVERSIONS: dict[str, tuple[object, object]] = {
     "legacy": (LEGACY_CONVERSION, MIGRATED_CONVERSION),
     "deflated": (LEGACY_DEFLATED_CONVERSION, MIGRATED_DEFLATED_CONVERSION),
@@ -2115,10 +2024,6 @@ def _conversion_body(spec_id: str, trace: dict[str, object] | None) -> dict[str,
 def test_trace_conversion_migrations_rewrite_object_shapes_into_one_entry_lists(
     live_store, migration
 ):
-    """Object-shaped `trace.conversion` bodies become one-entry lists with sorted `members`
-    and decode as manifests; every other key in the body and trace is kept, a list, null or
-    absent conversion and a body with no trace are left alone, and a rerun changes nothing."""
-
     suffix = uuid4().hex
     trace: dict[str, object] = {
         "graph_revision": "rev",
@@ -2176,8 +2081,6 @@ _BACKFILL_MIGRATION = "0018_backfill_prepared_at.sql"
 
 
 def _old_manifest_body(*, spec_id: str, content_version: str) -> dict[str, object]:
-    """A definition body as stored before `prepared_at` and the citation's licence and
-    documentation fields existed."""
     return {
         "schema_version": 1,
         "definition": {"schema_version": 1, "spec_id": spec_id, "identity": {}},
@@ -2203,10 +2106,6 @@ def _old_manifest_body(*, spec_id: str, content_version: str) -> dict[str, objec
 
 
 def test_0018_backfills_prepared_at_and_keeps_every_link(live_store):
-    """Old bodies gain `prepared_at` from `recorded_at`, a collapsed record its base's, and
-    collection members their own record's `prepared_at` and cited refs, a first member with no
-    record the collection trace's provenance facet; a definition body decodes with the current models,
-    every artifact link stays, `ops_` subjects are untouched, and a rerun changes nothing."""
     from dfo_apis.datasets.versions.storage.version_store import rendering_key
 
     suffix = uuid4().hex
@@ -2225,7 +2124,6 @@ def test_0018_backfills_prepared_at_and_keeps_every_link(live_store):
         first_unrecorded: first_mint + timedelta(days=2),
         derived: first_mint + timedelta(days=3),
     }
-    # A head-hit groupby on the definition, recorded days after its base.
     collapsed_recorded = first_mint + timedelta(days=5)
     provenance_facets = [
         {"axis": "stat_var", "ref": "dcid:x"},
@@ -2258,7 +2156,7 @@ def test_0018_backfills_prepared_at_and_keeps_every_link(live_store):
     member_a_citation = cast(dict, member_a_body["citation"])
     (oecd_source,) = member_a_citation["sources"]
     imf_source = {**oecd_source, "ref": "dc/base/IMF", "label": "IMF"}
-    # A repeated ref (here under a second processing level) counts once, at its first place.
+    # A repeated ref counts once, at its first place.
     member_a_citation["sources"] = [
         imf_source,
         oecd_source,
@@ -2363,8 +2261,7 @@ def test_0018_backfills_prepared_at_and_keeps_every_link(live_store):
         assert cast(dict, collapsed["immutable_body"])["prepared_at"] == "2026-09-02T08:30:15Z"
         assert "documentation" not in bodies[definition]["citation"]["sources"][0]
 
-        # Collection bodies stay stored after Datasets stopped serving them, so their raw
-        # JSON is checked.
+        # Datasets no longer serves collection bodies, so their raw JSON is checked.
         assert bodies[collection]["prepared_at"] == "2026-09-03T08:30:15Z"
         members = bodies[collection]["collection"]["members"]
         assert [member["prepared_at"] for member in members] == [
@@ -2399,10 +2296,6 @@ _REPEAT_BACKFILL_MIGRATION = "0019_backfill_prepared_at_after_deploy.sql"
 
 
 def test_0019_fills_rows_the_previous_revision_wrote_after_0018(live_store):
-    """A body and a collection member written without the new keys once 0018 had run take the
-    same values 0018 gives, a body that carries its keys keeps them, and a rerun changes
-    nothing."""
-
     suffix = uuid4().hex
     definition = f"spec_window_def_{suffix}"
     unrecorded = f"spec_window_none_{suffix}"
@@ -2487,10 +2380,6 @@ _NULL_COLLECTION_MIGRATION = "0022_drop_null_collection.sql"
 
 
 def _null_collection_body(spec_id: str) -> dict[str, object]:
-    """A definition body in the shape an earlier `encode_version_body` wrote, with `collection`
-    stored as null and every optional field and nested field set. The identity is the
-    projection of the `spec-kit` repository's `shape-statvar-schema-all-five-members`
-    identity vector."""
     return {
         "schema_version": 1,
         "definition": {
@@ -2633,10 +2522,6 @@ def _null_collection_body(spec_id: str) -> dict[str, object]:
 
 
 def test_0022_drops_a_null_collection_so_the_body_decodes(live_store):
-    """0022 drops a body's `"collection": null`, with every other key kept, so the body's
-    facts assemble a manifest. A non-null `collection` and a body without the key stay as
-    stored, and a rerun changes nothing."""
-
     suffix = uuid4().hex
     definition = f"spec_null_collection_{suffix}"
     collection = f"col_null_collection_{suffix}"
@@ -2755,9 +2640,6 @@ def test_raw_pin_principals_become_their_labels_and_fold_into_a_labelled_twin():
 def test_a_version_revocation_wins_over_a_base_revocation_under_another_id(
     live_store, own_under_other
 ):
-    """A collapsed version revoked under one id while its base version is revoked under the
-    other reads and refuses with the version's own revocation, in `read_version_state` and in
-    the guarded reference write."""
     case = uuid4().hex
     digest = f"sha256:test-live-revocation-precedence-{case}"
     subject_id = f"spec:test-live-revocation-precedence-{case}"
@@ -2812,9 +2694,6 @@ def test_a_version_revocation_wins_over_a_base_revocation_under_another_id(
 
 
 def test_0028_spec_alias_binds_a_posted_id_to_eachserved_id_once():
-    """`register_served_definition` and `read_served_spec_ids` against the real table: one
-    row per pair, newest binding first, both ids held to the registry by foreign key, and a
-    quarantined served id refusing the read and a later resolution under the posted id."""
     substitutions = {
         "RUNTIME_DB_USER": "dataset-store-scratch-runtime",
         "WORKER_DB_USER": "dataset-store-scratch-worker",
@@ -2890,7 +2769,6 @@ _STORED_FACT_COLUMNS = (*VERSION_FACT_COLUMNS, "frame_grammar_version")
 def _insert_as_the_previous_image(
     live_store, *, subject_id: str, content_version: str, body: object, base: str | None = None
 ) -> None:
-    """Insert a version row naming only the columns the previous image's writer names."""
     with live_store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.version_record "
@@ -2904,8 +2782,6 @@ def _insert_as_the_previous_image(
 
 
 def _clear_stored_facts(live_store, subjects: list[str]) -> None:
-    """Leave `subjects`' rows as rows inserted before migration 0030 are: a body, no fact and no
-    grammar version."""
     assignments = ", ".join(f"{column} = NULL" for column in _STORED_FACT_COLUMNS)
     with live_store.transaction() as tx:
         tx.execute(
@@ -2933,8 +2809,6 @@ def _delete_versions(live_store, subjects: list[str]) -> None:
 
 
 def test_0031_backfills_frame_grammar_version_from_the_stored_trace(live_store):
-    """A body whose trace names its grammar version gains the column, a body with no trace (a
-    derived `ops_` frame) keeps NULL, and a rerun changes nothing."""
     suffix = uuid4().hex
     traced = f"spec_fgv_traced_{suffix}"
     derived = f"ops_fgv_{suffix}"
@@ -2980,9 +2854,6 @@ def test_0031_backfills_frame_grammar_version_from_the_stored_trace(live_store):
 
 
 def test_0031_backfills_each_fact_from_the_stored_body(live_store):
-    """Every golden body (`tests/apis/datasets/version_facts_golden.json`) inserted before 0030
-    gains the facts it holds, which assemble the manifest the body rendered, and a rerun changes
-    nothing."""
     from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
     from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 
@@ -3029,9 +2900,6 @@ def test_0031_backfills_each_fact_from_the_stored_body(live_store):
 
 
 def test_0031_fails_and_fills_nothing_while_a_body_holds_no_facts(live_store):
-    """A row whose body has neither `prepared_at` nor `input_content_versions` fails 0031 with
-    the raise of its closing check (SQLSTATE P0001): the migration is not recorded as applied
-    and the row it would have filled keeps no facts. Without that row it applies."""
     from tests.apis.datasets._version_facts import golden_cases
 
     suffix = uuid4().hex
@@ -3084,9 +2952,6 @@ def test_0031_fails_and_fills_nothing_while_a_body_holds_no_facts(live_store):
 
 
 def test_a_row_the_previous_image_inserts_stores_the_facts_of_its_body(live_store):
-    """With every migration applied, a row inserted with only `immutable_body`, as the previous
-    image inserts it, reads through `LiveSnapshotReader.read_version` with the facts its body
-    holds and stores its body trace's `frame_grammar_version`."""
     from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 
     suffix = uuid4().hex
@@ -3119,9 +2984,6 @@ def test_a_row_the_previous_image_inserts_stores_the_facts_of_its_body(live_stor
 
 
 def test_a_row_inserted_with_facts_is_stored_as_written(live_store):
-    """The insert trigger leaves a row that arrives with facts alone: a dataset version and a
-    published frame whose bodies hold other values, and a grammar version the body's trace
-    contradicts, keep every column as inserted."""
     suffix = uuid4().hex
     prepared_at = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
     decoy = {
@@ -3178,11 +3040,6 @@ _STRIP_DOCUMENTATION_MIGRATION = "0035_strip_backfilled_documentation.sql"
 
 
 def test_0035_strips_documentation_from_bodies_prepared_before_the_cutoff(live_store):
-    """The migration drops `documentation` from each cited source of a body prepared before
-    2026-10-04T09:22:14Z, keeps every other member and the `citation` column equal to the
-    body, and leaves a body prepared at that instant and a body with no citation as stored. A
-    rerun changes nothing."""
-
     suffix = uuid4().hex
     before = f"spec_0035_before_{suffix}"
     at_cutoff = f"spec_0035_at_cutoff_{suffix}"
@@ -3250,7 +3107,6 @@ _PARTY_KIND_MIGRATION = "0033_output_profile_party_kind.sql"
 
 
 def _profile(*fields: str) -> dict[str, object]:
-    """An output profile with one role column and one enrichment entry per field, in order."""
     return {
         "schema_version": 1,
         "rows": 2,
@@ -3271,8 +3127,7 @@ def _profile(*fields: str) -> dict[str, object]:
 
 
 def _store_profile_past_the_trigger(live_store, subject_id: str, profile: object) -> None:
-    """Set `subject_id`'s `output_profile` column and body member to `profile` by UPDATE, which
-    0033's insert trigger does not see, as a row stored before 0033 holds it."""
+    """By UPDATE, which 0033's insert trigger does not see, as a row stored before 0033."""
     with live_store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.version_record SET output_profile = %s::jsonb, "
@@ -3283,7 +3138,6 @@ def _store_profile_past_the_trigger(live_store, subject_id: str, profile: object
 
 
 def _stored_profiles(live_store, subjects: list[str]) -> dict[str, tuple[object, object]]:
-    """Each subject's `output_profile` column and body member."""
     with live_store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, output_profile, immutable_body -> 'output_profile' AS body "
@@ -3294,10 +3148,6 @@ def _stored_profiles(live_store, subjects: list[str]) -> dict[str, tuple[object,
 
 
 def test_0033_renames_the_kind_enrichment_in_the_column_and_the_body(live_store):
-    """A profile stored with a `kind` entry before 0033 has it renamed `party_kind` in the
-    `output_profile` column and the body, in place, with its other entries and the column's
-    own `kind` kept. A profile with no `kind` entry and a version with no profile stay as
-    stored, and a rerun changes nothing."""
     suffix = uuid4().hex
     seeded = f"spec_party_kind_seeded_{suffix}"
     renamed = f"spec_party_kind_renamed_{suffix}"
@@ -3332,9 +3182,7 @@ def test_0033_renames_the_kind_enrichment_in_the_column_and_the_body(live_store)
 
 
 def test_a_kind_enrichment_inserted_after_0033_is_stored_as_party_kind(live_store):
-    """The previous image keeps writing `kind` after 0033 runs. A row it inserts with only
-    `immutable_body`, whose profile column 0030's trigger copies from the body, and a row it
-    inserts with its facts both store `party_kind` in the column and the body."""
+    """The previous image keeps writing `kind` after 0033 runs."""
     suffix = uuid4().hex
     body_only = f"spec_party_kind_body_only_{suffix}"
     with_facts = f"spec_party_kind_with_facts_{suffix}"

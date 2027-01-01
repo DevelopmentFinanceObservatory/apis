@@ -1,5 +1,3 @@
-"""`datasets-maintenance admin repair-definition-rows` against a migrated Postgres clone."""
-
 from __future__ import annotations
 
 import json
@@ -32,7 +30,6 @@ pytestmark = [
     pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
 ]
 
-# Search's engine form of `_V2_DEFINITION`, which route 8 cannot read.
 _ENGINE_FORM = {
     "identity_version": 2,
     "shape": {"kind": "stat_var", "id": "MalariaGrantDisbursements"},
@@ -58,16 +55,12 @@ def store() -> Iterator[LiveDatasetStore]:
 
 
 _TWO = {**_V2_DEFINITION, "roles": {"recipient": ["country/SEN", "country/KEN"]}}
-"""A definition whose recipients are out of order: the rules canonicalise it to the id of its
-canonical form, and its own bytes hash to another."""
+"""Recipients out of order: the rules canonicalise it to another id than its bytes hash to."""
 
 
 def test_the_repair_rewrites_rows_it_can_and_deletes_those_that_define_no_dataset(
     store, monkeypatch, request
 ):
-    """A row out of order whose canonical form hashes to its key is rewritten to that form, as
-    is. An expired engine-form row and a public row keyed by another definition's id go. A good public row and a version 1 row stay. A dry run first counts the same and
-    writes nothing, and a second run rewrites and deletes nothing."""
     _enable_v2_identity(monkeypatch, request)
     rules = identity_runtime.enabled_rules()
     good, _ = prepare_definition(_V2_DEFINITION, rules=rules)
@@ -108,8 +101,6 @@ def test_the_repair_rewrites_rows_it_can_and_deletes_those_that_define_no_datase
 
 
 def test_the_repair_counts_stored_derived_definitions_out_of_bounds(store, monkeypatch, request):
-    """A derived definition stored before the window bound, in a row or in the registry, is
-    counted once per dataset, and one within the bounds is not."""
     _enable_v2_identity(monkeypatch, request)
     good, _ = prepare_definition(_V2_DEFINITION, rules=identity_runtime.enabled_rules())
 

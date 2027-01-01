@@ -1,5 +1,3 @@
-"""What `LiveSnapshotReader` reads of a version 1 row."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -72,8 +70,6 @@ def test_a_version_reads_the_facts_its_columns_hold(version_store, name):
 
 
 def test_a_version_row_holding_no_facts_refuses_to_read(version_store):
-    """A row whose body names neither `prepared_at` nor `input_content_versions` holds no
-    facts. Reading it refuses."""
     with version_store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.version_record "

@@ -1,19 +1,4 @@
-"""The Search eval case model: one YAML case format, its loader, and its eligibility rules.
-
-A case file under ``corpus/`` is a YAML list of cases. Measure families live under
-``corpus/families/<source>.yaml`` as a mapping from family id to family. A family id is
-unique across files. Loading validates every case against ``Case`` with the families in
-the validation context, so each measure arrives with its families expanded into
-``Measure.forms`` and evaluators read one form whether the case named a family or wrote
-an inline shape.
-
-Under ``expect``, the status keys (``definite``, ``candidates``, ``no_data``,
-``unsupported``, ``mixed``) are the accepted statuses. Fields under a status key apply only
-when that status returns. Fields beside them (``measure``, ``entities``, ``provenance``,
-``window``, ``unit``, ``operations``, ``warnings``) apply to every accepted status, and
-``Expect.for_status`` merges the two. ``{gl: "..."}`` marks a value the grounding pass has
-yet to read from the graph, and a case with one is ineligible.
-"""
+"""The Search eval case model, its YAML loader and eligibility rules."""
 
 from __future__ import annotations
 
@@ -69,8 +54,6 @@ from dfo_apis.search.models.terms.vocab import (
 
 DEFAULT_CORPUS_DIR = Path(__file__).resolve().parents[3] / "corpus"
 
-# A case's tier. Core cases run on every eval of a pull request and on the scheduled
-# core run. The scheduled full run takes every eligible case.
 type Tier = Literal["core", "full"]
 CORE_TIER: Tier = "core"
 FULL_TIER: Tier = "full"
@@ -98,7 +81,6 @@ CheckName = Literal[
     "task_outcome",
     "agreement",
 ]
-"""Every check name the scorer reports and ``known_failure.checks`` may cite."""
 CHECK_NAMES: tuple[CheckName, ...] = get_args(CheckName)
 
 StatusKey = Literal["definite", "candidates", "no_data", "unsupported", "mixed"]
@@ -120,7 +102,6 @@ class _CaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# The closed tag vocabulary, one Literal per axis. A tag takes one value or a list of them.
 Theme = Literal[
     "aid",
     "climate",
@@ -200,8 +181,6 @@ LanguageTag = Literal["es", "fr"]
 ConjunctionTag = Literal["cross_shape", "none", "same_shape", "two_questions", "two_variables"]
 FeatureTag = Literal["skills"]
 ProfileTag = Literal["expert", "informed", "novice"]
-"""Who asks: a domain expert, an informed user, or a novice."""
-
 type _OneOrMany[T] = T | Annotated[list[T], Field(min_length=1)]
 
 
@@ -238,14 +217,11 @@ class Gl(_CaseModel):
 
 
 Pending = _NonEmpty | Gl
-"""A string value the case asserts, or a ``Gl`` marker standing in for it."""
 BoundValue = Pending | Annotated[list[Pending], Field(min_length=1)]
-"""A slot binding: one value, or a list for a set binding."""
 Shape = dict[ShapeKey, Pending | None]
-"""A partial five-tuple. An omitted key is unasserted, and ``None`` asserts absence."""
+"""An omitted key is unasserted, and `None` asserts absence."""
 Bound = dict[_NonEmpty, BoundValue]
 PendingBound = Annotated[Gl | Bound, Field(union_mode="left_to_right")]
-"""Slot bindings, or one ``Gl`` for slots not yet named. ``{gl: ...}`` reads as the marker."""
 
 
 class Provenance(_CaseModel):
@@ -267,8 +243,8 @@ class Provenance(_CaseModel):
 
     @model_serializer(mode="wrap")
     def _serialise(self, handler: SerializerFunctionWrapHandler) -> Any:
-        # An unasserted bound stays out of the dump, so a case that asserts none keeps the
-        # expectation hash it has without the field.
+        # Leaving an unasserted bound out of the dump keeps the expectation hash of cases without
+        # the field.
         dumped = handler(self)
         if self.bound is None:
             dumped.pop("bound", None)
@@ -276,7 +252,6 @@ class Provenance(_CaseModel):
 
     @property
     def names_source(self) -> bool:
-        """Whether it names an origin or dataset, which replaces a family's."""
         return self.origin is not None or self.dataset is not None
 
 
@@ -318,7 +293,6 @@ def _family_form(
     open_slots: list[Pending],
     stat_vars: list[Pending] | None,
 ) -> MeasureForm:
-    """Expand one family under a case's bound and open slots."""
     unconfirmed = [side for side in (family.fixed, bound) if isinstance(side, Gl)]
     fixed = {} if isinstance(family.fixed, Gl) else family.fixed
     case_bound = {} if isinstance(bound, Gl) else bound
@@ -354,12 +328,12 @@ class Measure(_CaseModel):
 
     @property
     def forms(self) -> list[MeasureForm]:
-        """The acceptable measures with families expanded. Any one matching passes."""
+        """Any one form matching passes."""
         return self._forms
 
     @classmethod
     def of_forms(cls, forms: list[MeasureForm]) -> Self:
-        """A measure whose forms are ``forms``, built without validation for scoring only."""
+        """Built without validation, for scoring only."""
         measure = cls.model_construct()
         measure._forms = forms  # noqa: SLF001 -- its own class, on a constructed copy
         return measure
@@ -454,8 +428,8 @@ class ExpectedEntity(_CaseModel):
 
     @model_serializer(mode="wrap")
     def _serialise(self, handler: SerializerFunctionWrapHandler) -> Any:
-        # An unasserted group_id or or_total stays out of the dump, so a case without one
-        # keeps the expectation hash it has without the field.
+        # Leaving unasserted fields out of the dump keeps the expectation hash of cases without
+        # them.
         dumped = handler(self)
         for field in ("group_id", "or_total"):
             if getattr(self, field) is None:
@@ -635,7 +609,6 @@ class _Assertions(_CaseModel):
 
 
 def _refuse_warning_conflicts(block: _Assertions) -> None:
-    """Raise when ``block`` both requires and forbids a warning code."""
     required = {code for code in block.warnings or [] if isinstance(code, str)}
     both = required & set(block.warnings_absent or ())
     if both:
@@ -665,7 +638,6 @@ class CandidatesExpect(_Assertions):
 
     @property
     def family_forms(self) -> dict[str, MeasureForm]:
-        """``include_families`` expanded, keyed by family id."""
         return self._family_forms
 
     @model_validator(mode="after")
@@ -710,11 +682,9 @@ type StatusExpect = (
 
 
 _CARRIED_FROM_CANDIDATES: tuple[str, ...] = ("entities", "window")
-"""The candidates-block fields a definite answer drawn from the candidate set must meet."""
 
 
 def _one_form_per_stat_var(measure: Measure | None) -> list[MeasureForm]:
-    """``measure``'s forms, with a form pinning several indicators split into one per indicator."""
     if measure is None:
         return []
     return [
@@ -736,11 +706,9 @@ class _StatusKeyed(_Assertions):
 
     @property
     def accepted_statuses(self) -> tuple[StatusKey, ...]:
-        """The status keys this expectation accepts, in declaration order."""
         return tuple(s for s in get_args(StatusKey) if getattr(self, s, None) is not None)
 
     def for_status(self, status: StatusKey) -> StatusExpect | None:
-        """The status key's fields merged with the shared ones, or None when not accepted."""
         block = getattr(self, status, None)
         if block is None:
             return None
@@ -748,16 +716,7 @@ class _StatusKeyed(_Assertions):
         return block.model_copy(update=shared)
 
     def definite_from_candidates(self) -> DefiniteExpect | None:
-        """The block a definite answer meets when this expectation accepts candidates and
-        has no ``definite`` block, or None otherwise.
-
-        A definite answer drawn from the candidate set passes: its measure is any candidate
-        form, with a form pinning several indicators split into one form per indicator, so the
-        answer serves exactly one of them, and each ``include_families`` family. It has the
-        shared fields and the candidates block's ``entities`` and ``window``. The other
-        candidates-block fields describe the offering, not the answer. Built at scoring
-        time, it never enters the expectation hash.
-        """
+        """Built at scoring time, so it never enters the expectation hash."""
         if self.definite is not None or self.candidates is None:
             return None
         block = self.candidates
@@ -805,8 +764,6 @@ class DeclinedExpect(_CaseModel):
 
 
 ExpectedKind = Literal["resolution", "catalogue", "declined", "problem"]
-"""The answer kinds a case may accept: the response kinds, plus ``problem`` for an RFC 9457
-problem document a door answers with in place of a response."""
 
 
 class ProblemExpect(_CaseModel):
@@ -865,7 +822,6 @@ class KnownFailure(_CaseModel):
     @field_validator("checks", mode="before")
     @classmethod
     def _not_answer(cls, checks: object) -> object:
-        # The driver derives `answer` from the other checks and judges it beside them.
         if isinstance(checks, list) and "answer" in checks:
             raise ValueError(
                 "answer is derived from the other checks; list the checks that fail instead"
@@ -967,7 +923,6 @@ class Case(_CaseModel):
 
     @model_validator(mode="after")
     def _door_tag_matches_door(self) -> Self:
-        """A tagged case names its door in tags, so coverage counts it for that door."""
         if self.tags and self.tags.get("door") != self.door:
             raise ValueError(
                 f"tags.door must be {self.door!r}, the case's door, when the case has tags"
@@ -976,7 +931,7 @@ class Case(_CaseModel):
 
 
 class CorpusError(Exception):
-    """The corpus failed to load. ``errors`` lists every problem found."""
+    """The corpus failed to load. `errors` lists every problem found."""
 
     def __init__(self, errors: list[str]):
         super().__init__("\n".join(errors))
@@ -984,7 +939,7 @@ class CorpusError(Exception):
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
-    """A safe loader that refuses a mapping repeating a key, which plain YAML overwrites."""
+    """Refuses a mapping that repeats a key, which plain YAML overwrites."""
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         seen = set()
@@ -1037,10 +992,8 @@ def _load_families(families_dir: Path) -> tuple[dict[str, Family], list[str]]:
 
 
 def load_families(families_dir: Path) -> dict[str, Family]:
-    """Load every family under ``families_dir``. A missing directory contains none.
-
-    Raises:
-        CorpusError: a file fails to parse, a family fails validation, or an id repeats.
+    """Raises:
+    CorpusError: a file fails to parse, a family fails validation, or an id repeats.
     """
     families, errors = _load_families(families_dir)
     if errors:
@@ -1049,16 +1002,12 @@ def load_families(families_dir: Path) -> dict[str, Family]:
 
 
 def validate_case(raw: object, *, families: Mapping[str, Family]) -> Case:
-    """Validate one case with ``families`` available for expansion."""
     return Case.model_validate(raw, context={"families": families})
 
 
 def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Case]]:
-    """Load ``corpus_dir/*.yaml`` keyed by file stem, with ``corpus_dir/families`` expanded.
-
-    Raises:
-        CorpusError: listing every parse error, schema error, unknown family, id
-            repeated across files, and intent whose variants differ (``check_intents``).
+    """Raises:
+    CorpusError: listing every load error.
     """
     families, errors = _load_families(corpus_dir / "families")
     by_file: dict[str, list[Case]] = {}
@@ -1091,8 +1040,6 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
 
 
 def cases_in_tier(by_file: Mapping[str, Sequence[Case]], tier: Tier) -> dict[str, list[Case]]:
-    """The cases a run of ``tier`` takes, keyed as ``by_file`` is: the core cases for
-    ``core``, every case for ``full``. Every file stays, empty when it has no such case."""
     return {
         stem: [case for case in cases if tier == FULL_TIER or case.tier == tier]
         for stem, cases in by_file.items()
@@ -1100,21 +1047,12 @@ def cases_in_tier(by_file: Mapping[str, Sequence[Case]], tier: Tier) -> dict[str
 
 
 def _expanded_expect(case: Case) -> dict[str, Any]:
-    """The expectation as authored with every family expanded: what the hash and the
-    intent rule both read, so they cannot drift."""
+    """Read by both the hash and the intent rule, so that they cannot drift."""
     return case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True})
 
 
 def check_intents(cases: Iterable[tuple[str, Case]]) -> list[str]:
-    """Every intent whose cases without ``intent_delta`` expect different answers.
-
-    ``cases`` pairs each case with the name of its file, which the error cites as
-    ``file: id``.
-
-    Variants of one intent ask the same question in other words, so they share the
-    expanded ``expect``; the request (query, door, payload) may differ. A variant whose
-    answer legitimately differs sets ``intent_delta`` and is left out of the comparison.
-    """
+    """List intents whose variants expect different answers, unless a variant sets `intent_delta`."""
     by_intent: dict[str, list[tuple[str, Case]]] = {}
     for file_name, case in cases:
         if case.intent is not None and case.intent_delta is None:
@@ -1132,14 +1070,11 @@ def check_intents(cases: Iterable[tuple[str, Case]]) -> list[str]:
 
 
 def load_cases(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> list[Case]:
-    """Every case under ``corpus_dir``, in file then list order. See ``load_case_files``."""
     return [case for cases in load_case_files(corpus_dir).values() for case in cases]
 
 
 def _normalised(case: Case) -> dict[str, Any]:
-    """The request and expectation as authored, with every family expanded. ``repeat``
-    and ``studio_routing`` join only where a case sets them, so a case without them keeps
-    its hash."""
+    """`repeat` and `studio_routing` join only where set, so that other cases keep their hash."""
     normalised = {
         "query": case.query,
         "door": case.door,
@@ -1158,12 +1093,7 @@ def _normalised(case: Case) -> dict[str, Any]:
 
 
 def expectation_hash(case: Case) -> str:
-    """sha256 over the normalised expectation (families expanded), query, door, payload,
-    ``repeat`` and ``studio_routing``.
-
-    Editing ``why``, ``tags``, ``intent``, ``intent_delta``, ``slice``, ``activation``,
-    ``tier``, ``reuse`` or ``known_failure`` leaves it unchanged. Editing a family changes it for every case citing the family.
-    """
+    """sha256 over the expanded expectation and the request. Editorial fields leave it unchanged."""
     canonical = json.dumps(
         _normalised(case), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
@@ -1183,14 +1113,10 @@ def _gl_paths(node: Any, path: str) -> Iterator[str]:
 
 
 def unconfirmed_paths(case: Case) -> list[str]:
-    """Paths of every ``gl`` value the case asserts, including those its families include."""
     return list(_gl_paths(_normalised(case)["expect"], "expect"))
 
 
 def assertion_checks(block: _Assertions) -> set[CheckName]:
-    """The part checks a status block asserts, from the fields it sets, and
-    ``materialisation`` under a ``definite`` or ``mixed`` block, whose definite parts it
-    counts."""
     fields = block.model_fields_set
     checks: set[CheckName] = set()
     if block.measure is not None:
@@ -1238,15 +1164,7 @@ def _status_keyed_checks(expect: _StatusKeyed) -> set[CheckName]:
 
 
 def asserted_checks(case: Case) -> frozenset[CheckName]:
-    """The field-driven checks a case's ``expect`` gives something to assert.
-
-    ``disposition`` reads kind, accepted statuses, ``scope_place`` and the problem code.
-    ``refusal`` reads the ``no_data``, ``unsupported`` and ``declined`` details. ``request``
-    reads ``window`` and ``unit``. ``provenance`` reads an explicit override or the
-    measure's family. ``materialisation`` joins under an accepted ``definite`` or ``mixed``
-    status, and ``agreement`` where the case sets ``repeat``. The checks that read no case
-    field (``entry_path``, ``structural``, ``groundedness``, ``task_outcome``) are left out.
-    """
+    """The field-driven checks a case's `expect` gives something to assert."""
     expect = case.expect
     checks: set[CheckName] = {"disposition"}
     if case.repeat is not None:
@@ -1260,11 +1178,7 @@ def asserted_checks(case: Case) -> frozenset[CheckName]:
 
 
 def ineligibility(case: Case, *, implemented_checks: Collection[str]) -> list[str]:
-    """Why the case cannot gate. Empty when it is eligible.
-
-    A case is eligible when it sits in the main slice, its activation is live, it has no
-    ``gl`` value, and every check it asserts is in ``implemented_checks``.
-    """
+    """Why the case cannot gate, empty when eligible."""
     reasons = []
     if case.slice != "main":
         reasons.append(f"slice {case.slice}")
@@ -1277,5 +1191,4 @@ def ineligibility(case: Case, *, implemented_checks: Collection[str]) -> list[st
 
 
 def corpus_schema() -> dict[str, Any]:
-    """The JSON schema of one case file: a list of cases."""
     return TypeAdapter(list[Case]).json_schema()

@@ -1,5 +1,3 @@
-"""Tests choosing a two-reading span's code or measure reading by the shape it is read against."""
-
 from __future__ import annotations
 
 import pytest

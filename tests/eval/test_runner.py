@@ -1,5 +1,3 @@
-"""The HTTP eval runner: request building, retries, degraded and rejected samples, the vote."""
-
 from __future__ import annotations
 
 import asyncio
@@ -97,8 +95,6 @@ def _sample(body: dict, status: int = 200) -> Sample:
 
 
 class _Script:
-    """Replay one scripted reply per post and record each posted body."""
-
     def __init__(self, *replies: httpx.Response | Exception) -> None:
         self.replies = list(replies)
         self.posted: list[dict] = []
@@ -132,9 +128,6 @@ def _run(
             )
 
     return asyncio.run(go())
-
-
-# Requests
 
 
 @pytest.mark.parametrize(
@@ -201,9 +194,6 @@ def test_the_runner_posts_the_cases_question_to_the_resolve_route():
 
     assert [str(r.url) for r in seen] == ["http://app/v2/search/resolve"]
     assert json.loads(seen[0].content) == {"question": "population of Kenya"}
-
-
-# Retries and sample flags
 
 
 @pytest.mark.parametrize(
@@ -288,7 +278,6 @@ def test_the_apps_own_request_timeout_is_infra_and_is_not_retried():
 
 
 def test_an_app_error_after_its_retries_is_kept_as_the_sample():
-    """A 500 is the app's own crash, so the checks score it; 502, 503 and 504 are infra."""
     script = _Script(*[httpx.Response(500, json={"code": "internal_error", "status": 500})] * 3)
 
     run = _run([_case()], script)["case-1"]
@@ -398,8 +387,7 @@ def test_posts_in_flight_never_exceed_the_concurrency_bound():
 
 @pytest.mark.parametrize(("samples", "posted"), [(1, 4), (6, 12)])
 def test_a_repeated_case_takes_at_least_its_repeat_in_samples(samples: int, posted: int):
-    """A case that sets `repeat` runs that many times where the run asks fewer samples, and
-    the asked samples where it asks more; a case without `repeat` runs the asked samples."""
+    """`repeat` raises the sample count but never lowers it."""
 
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_definite())
@@ -410,8 +398,6 @@ def test_a_repeated_case_takes_at_least_its_repeat_in_samples(samples: int, post
 
 
 def test_a_run_that_does_not_honour_repeat_posts_exactly_the_asked_samples():
-    """An extension asks for the samples a run still needs, so `repeat` does not raise it."""
-
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_definite())
 
@@ -423,9 +409,6 @@ def test_a_run_that_does_not_honour_repeat_posts_exactly_the_asked_samples():
 def test_samples_below_one_are_refused():
     with pytest.raises(ValueError, match="samples"):
         _run([_case()], _Script(), samples=0)
-
-
-# The modal vote
 
 
 def test_extending_a_run_votes_again_over_every_sample():
@@ -507,9 +490,6 @@ def test_the_vote_refuses_no_samples():
         modal_sample([])
 
 
-# Schema
-
-
 def test_fetch_schema_returns_the_app_document():
     document = {"components": {"schemas": {"Answer": {"type": "object"}}}}
 
@@ -525,9 +505,7 @@ def test_fetch_schema_returns_the_app_document():
 
 
 def _observed(answer, *cases: str, forwards: bool = True) -> tuple[dict, int]:
-    """The v2 runs of `cases` on an app that parses each post once, and the most posts it
-    had in flight. `answer` gives the status and body of the nth post, and an app that does
-    not forward the request id leaves its parser calls unattributed."""
+    """An app that does not forward the request id leaves parser calls unattributed."""
     calls: Counter[str | None] = Counter()
     posts = in_flight = most = 0
 
@@ -619,8 +597,9 @@ def test_fetch_schema_raises_when_the_app_fails():
 
 
 def test_the_runner_names_the_eval_and_sends_the_apis_token():
-    """Request logs and analytics tell eval traffic apart by its User-Agent, and every
-    client the runner owns shares the process's one ID token source."""
+    """Request logs and analytics tell eval traffic apart by User-Agent, and all clients share one
+    token source.
+    """
 
     async def identity() -> tuple[str, httpx.Auth]:
         async with runner._client_scope(None) as client:
@@ -639,8 +618,9 @@ def test_the_runner_names_the_eval_and_sends_the_apis_token():
     ids=["cloud-run", "proxied"],
 )
 def test_a_service_refusing_the_caller_stops_the_run_unscored(url, refusal, proof, status):
-    """The runner would otherwise score Cloud Run's HTML page as an infrastructure failure, and
-    the problem document of a service behind the local proxy as a wrong answer."""
+    """Cloud Run's HTML page would otherwise score as infrastructure, and the local proxy's problem
+    document as a wrong answer.
+    """
     proofs = []
 
     def refuse(request: httpx.Request) -> httpx.Response:
@@ -700,7 +680,7 @@ def test_the_vote_distinguishes_candidate_sets_refusals_and_steps():
 def test_the_app_under_measure_counts_the_question_at_the_credentials_rate(
     grant, tier, monkeypatch
 ):
-    """The credential the gate gives its apps is one they read as a first-party caller's."""
+    """The gate's apps must read its credential as a first-party caller's."""
     from starlette.requests import Request
 
     from dfo_apis.v2.answer.route import AnswerCallers

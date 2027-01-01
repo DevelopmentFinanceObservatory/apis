@@ -17,28 +17,18 @@ _DEADLINE_EXCEEDED_DETAIL = "the SDMX read exceeded its absolute caller deadline
 
 
 class ReadStoppedError(SdmxTransportError):
-    """Worker marker for a request stopped by a sibling failure or cap abort.
-
-    Coordinators report the earliest genuine failure in chunk-plan order
-    when a pop encounters this marker. It never reaches a caller of `data()` or `availability()`.
-    """
+    """A request stopped by a sibling's failure or cap. It never reaches a caller."""
 
     def __init__(self) -> None:
         super().__init__("the chunked read was aborted before this chunk's request was served")
 
 
 class DeadlineGuard:
-    """Share one deadline and abort signal across a read's open responses.
+    """One deadline and abort signal shared by a read's open responses.
 
-    httpx times each transport operation separately. This guard bounds the
-    whole chunked read and closes every armed response on expiry or sibling
-    failure. With `deadline=None`, time checks are disabled. Concurrent reads
-    retain the guard for sibling cancellation. Sequential reads pass no guard.
-    A read's deadline is the earlier of its caller's and the bound request
-    deadline (`dfo_data_tools.platform.runtime.request_deadline`).
-
-    `window_seconds` bounds the read from the moment its first GET has a slot
-    (`open_window`), so time spent waiting for a slot does not count against it.
+    httpx times each transport operation alone, so this bounds the whole read and closes armed
+    responses. The deadline is the earlier of the caller's and the bound request deadline.
+    `window_seconds` counts from when the first GET has a slot.
     """
 
     def __init__(
@@ -49,17 +39,14 @@ class DeadlineGuard:
         self._window_opened = False
         self.expired = threading.Event()
         self.stopped = threading.Event()
-        # Settles when the read is stopped or expires, so a wait on a read's sends can include
-        # it and wake at once (`_wait_for_sends`).
+        # Settles when the read stops or expires, so a wait on its sends can wake at once.
         self.ended: Future[None] = Future()
         self._lock = threading.Lock()
-        # Serialise worker admission with failure registration so a landed failure
-        # prevents later workers from starting GETs.
+        # Serialise worker admission with failure registration, so no later worker starts a GET.
         self._admission_lock = threading.RLock()
         self._active = True
         self._responses: set[httpx.Response] = set()
-        # Genuine worker failures, keyed by plan index, decide which error
-        # coordinators report. The callback writes from worker threads. Pops read.
+        # Failures by plan index decide which error is reported.
         self.failures: dict[int, BaseException] = {}
         self._failures_lock = threading.Lock()
         self.failure_landed = threading.Event()
@@ -71,8 +58,6 @@ class DeadlineGuard:
             self._timer = None
 
     def open_window(self) -> None:
-        """Narrow `deadline` to `window_seconds` from now, on the first call only. Called once
-        a GET has its slot."""
         with self._lock:
             if self.window_seconds is None or self._window_opened or not self._active:
                 return
@@ -116,7 +101,6 @@ class DeadlineGuard:
             raise ReadStoppedError()
 
     def disarm(self, response: httpx.Response) -> None:
-        """Remove a completed response from the abort set. Safe after expiry or abort."""
         with self._lock:
             self._responses.discard(response)
 
@@ -135,11 +119,7 @@ class DeadlineGuard:
             raise TimeoutError(_DEADLINE_EXCEEDED_DETAIL) from exc
 
     def abort(self) -> None:
-        """Set `stopped`, release slot waiters, and close every armed response.
-
-        Failure watchers and coordinators may both call this. It is
-        idempotent. Closing a response interrupts a blocked body read.
-        """
+        """Stop the read, release slot waiters and close armed responses. Idempotent."""
         with self._admission_lock, self._lock:
             if not self._active:
                 return
@@ -150,7 +130,6 @@ class DeadlineGuard:
             self._abort(response)
 
     def preflight(self) -> None:
-        """Refuse a worker that was admitted before a sibling failed."""
         with self._admission_lock:
             self.check()
             if self.stopped.is_set() or not self._active:
@@ -174,7 +153,7 @@ class DeadlineGuard:
             self._abort(response)
 
     def _end(self) -> None:
-        """Settle `ended`, once. Callers have `_lock`."""
+        """Settle `ended`, once. The caller has `_lock`."""
         if not self.ended.done():
             self.ended.set_result(None)
 
@@ -199,7 +178,6 @@ class DeadlineGuard:
 def rows_before_deadline(
     rows: Iterator[SdmxObservation], guard: DeadlineGuard
 ) -> Iterator[SdmxObservation]:
-    """Yield rows while checking the same absolute bound between chunks."""
     while True:
         guard.check()
         try:
@@ -217,7 +195,6 @@ def rows_before_deadline(
 def batches_before_deadline(
     batches: Iterator[pa.RecordBatch], guard: DeadlineGuard
 ) -> Iterator[pa.RecordBatch]:
-    """Check the absolute deadline between batches."""
     while True:
         guard.check()
         try:

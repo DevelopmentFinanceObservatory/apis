@@ -1,6 +1,3 @@
-"""Pins the parsed door's reading of a share or rate whose base names another part's
-measure or its own (`operations.sibling_share_operations`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -54,25 +51,21 @@ def _part(variable: str, quantity: dict | None = None, *qualifiers: str) -> dict
             [_part("debt service", {"form": "rate", "base": "exports"}), _part("exports")],
             [True, False],
         ),
-        # The base is the sibling's measure only once casefolded.
         (
             "health aid to Kenya as a share of total Aid to Kenya",
             [_part("health aid", {"form": "share", "base": "Aid"}), _part("aid", None, "total")],
             [True, False],
         ),
-        # A published ratio names no sibling, so it reads the published ratio as before.
         (
             "debt service of Kenya as a ratio of exports",
             [_part("debt service", {"form": "rate", "base": "exports"})],
             [False],
         ),
-        # The base is the part's own measure, so the whole is that measure over more places.
         (
             "share of aid going to Kenya",
             [_part("aid", {"form": "share", "base": "aid"})],
             [True],
         ),
-        # A kind of the measure over its whole is a ratio a source can publish.
         (
             "share of concessional debt of Kenya in its debt",
             [_part("debt", {"form": "share", "base": "debt"}, "concessional")],
@@ -91,10 +84,6 @@ def _part(variable: str, quantity: dict | None = None, *qualifiers: str) -> dict
 def test_a_share_of_a_sibling_part_answers_both_amounts(
     monkeypatch, query, parts, departed
 ) -> None:
-    """A share or rate whose base names another part's measure, or its own, answers every part
-    as its plain amount, the share's leg reading as its numerator measure
-    (`ResolveState.share_spans_variable`), and the share's part says Search did not compute
-    the share (`operation_not_applied` on `share_of`); a published ratio asks for none."""
     spans: dict[str, bool] = {}
 
     def spy(variable, operations):
@@ -122,8 +111,7 @@ def test_a_share_of_a_sibling_part_answers_both_amounts(
 
 
 class _ElectFirstLLM(FakeLLM):
-    """The recorded bank, with every bind call electing the first shape on its menu: the
-    tests read the request's operations and scope, which bind does not move."""
+    """Every bind call elects the first shape on its menu: bind does not move what these tests read."""
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema.__name__ == "_UniversalBindOutput":
@@ -132,9 +120,6 @@ class _ElectFirstLLM(FakeLLM):
 
 
 def _read(query: str, target: dict) -> tuple[Resolution, dict[str, bool], list[bool]]:
-    """Resolve the parser's `target` for `query` as the parsed door reads it: the answer,
-    whether each leg's `share_of` spans its variable, and whether each part's stated scope
-    asks for a total."""
     spans: dict[str, bool] = {}
     totals: list[bool] = []
 
@@ -175,7 +160,6 @@ _TOTAL_AID_SHARE = {"form": "share", "base": "total aid"}
 @pytest.mark.parametrize(
     ("query", "target", "shared", "totals"),
     [
-        # A published series of the posted form wins over the sibling's amount.
         (
             "Kenya debt to GDP and GDP in 2020",
             {
@@ -199,7 +183,6 @@ _TOTAL_AID_SHARE = {"form": "share", "base": "total aid"}
             [False, False],
             [False, False],
         ),
-        # The base is the sibling's measure with its qualifier, which keeps its total.
         (
             "health aid to Kenya as a share of total aid to Kenya",
             {
@@ -213,7 +196,6 @@ _TOTAL_AID_SHARE = {"form": "share", "base": "total aid"}
             [True, False],
             [False, True],
         ),
-        # A share of a sibling about another place has no amount to divide by.
         (
             "health aid to Kenya as a share of total aid to Uganda",
             {
@@ -240,10 +222,6 @@ _TOTAL_AID_SHARE = {"form": "share", "base": "total aid"}
 def test_a_sibling_share_needs_an_unpublished_share_over_one_scope(
     query, target, shared, totals
 ) -> None:
-    """The parser's reading asks for a share of a sibling part only when no published
-    series has the posted form, as for a base naming no declared measure, and both parts
-    have one place, date and source. The base names the sibling with its qualifiers, and
-    the sibling's stated scope reads those qualifiers."""
     response, spans, read_totals = _read(query, target)
     assert [
         any(d.code == "operation_not_applied" for d in part.departures) for part in response.parts

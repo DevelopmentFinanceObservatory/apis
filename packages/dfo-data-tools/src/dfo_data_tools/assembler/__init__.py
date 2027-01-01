@@ -1,7 +1,3 @@
-"""Core for resolving an intent into a versioned component revision.
-
-The package separates frame resolution and binding, minting, catalogue
-validation, storage ports, and write/read orchestration.
-"""
+"""Core for resolving an intent into a versioned component revision."""
 
 from __future__ import annotations

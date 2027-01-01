@@ -1,5 +1,3 @@
-"""Fixtures for the bundled presentation catalogue."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -22,7 +20,6 @@ def catalogue_dir() -> Path:
 
 @pytest.fixture(scope="session")
 def release(catalogue_dir: Path) -> CatalogueRelease:
-    """Load the resolved bundle once for read-only tests."""
     return load_release(catalogue_dir=catalogue_dir)
 
 

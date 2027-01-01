@@ -1,4 +1,4 @@
-"""Tests the unit class and whether it changes a series' magnitude, on units seen on the dev graph."""
+"""Units seen on the dev graph."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from dfo_data_tools.indexes.unit_words.unit_class import (
     unnamed_currency,
 )
 
-# The shape `graph.currency_units()` returns: CurrencyUnit members, the `Currency` members
-# named by their code (INR), and USDollar.
+# The shape `graph.currency_units()` returns, with `Currency` members named by their code (INR).
 _CURRENCY_UNITS = {"CurrencyUSD": "USD", "CurrencyKES": "KES", "INR": "INR", "USDollar": "USD"}
 _EXPORTS = "Amount_EconomicActivity_ExportsOfGoodsServicesAndPrimaryIncome_Nominal"
 
@@ -237,8 +236,7 @@ def test_classify_unit(
 @pytest.mark.parametrize(
     ("unit", "currency"),
     [
-        # Every UN unit with a currency part that the index or a recorded answer has. An amount per
-        # person is money, and a weight per dollar is none.
+        # An amount per person is money, and a weight per dollar is none.
         ("CR_LCU", "local"),
         ("CR_USD_PPP", "international"),
         ("CR_USD_PPP_2021", "international"),
@@ -247,7 +245,6 @@ def test_classify_unit(
         ("RATIO_ENERGY_MJ_PER_CR_USD_PPP2011", None),
         ("RATIO_WEIGHT_KG_PER_CR_USD_K", None),
         ("RATIO_COUNT_PER_1_CR_USD_GNI_PER_COUNT_POP", None),
-        # The unit registry reads these.
         ("CR_USD", None),
         ("CR_USD_K", None),
         ("PT", None),

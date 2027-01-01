@@ -1,5 +1,3 @@
-"""The shared validator formats must survive changes of their shared encoder."""
-
 import gzip
 import hashlib
 

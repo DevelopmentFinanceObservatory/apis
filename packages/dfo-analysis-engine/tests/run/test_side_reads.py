@@ -1,7 +1,3 @@
-"""What each verb states it read of each side (`verbs.side_read.SideRead`), and the two things
-decided by it: whether a call may bring back a member an earlier sum left out, and the records and
-one-year members a result keeps."""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +33,6 @@ def _ref(at: int) -> dict[str, str]:
 
 
 def _step(verb: str, *inputs: _Node, slot: str = "right_frame_ref", **parameters: Any) -> _Node:
-    """`verb` over `inputs`, the second in `slot`."""
     slots = dict(zip(("frame_ref", slot), inputs, strict=False))
     refs = {name: _ref(at) for at, name in enumerate(slots, start=1)}
     op_spec = build_op_spec({"verb": verb, **refs, **parameters})
@@ -75,7 +70,6 @@ def _rows(
     stat_var: str = "dcid:X",
     unit: str = "dcid:USDollar",
 ) -> Frame:
-    """A frame of `(*cells of columns, value)` rows, each with a row for both years."""
     return Frame.build(
         role_keys=list(columns),
         rows=[
@@ -98,8 +92,6 @@ _SIDES = [
     for slot in op_spec.model_fields
     if slot.endswith("frame_ref")
 ]
-"""Every frame slot of every op-spec."""
-
 _ENTITIES = {
     ("compare", "frame_ref"): "left_entity",
     ("compare", "right_frame_ref"): "right_entity",
@@ -113,12 +105,10 @@ _ENTITIES = {
 """The parameter that binds each side that can be bound to one cell."""
 
 _READS_ONE_ROW = {"compare", "growth", "join", "sum_of"}
-"""The verbs that refuse a key with two rows, so they drop a column with one cell alone."""
+"""These refuse a key with two rows, so they drop only a column with one cell."""
 
 
 def _by(verb: str, slot: str, held: _Node, whole: _Node, keys: list[str], **bound: Any) -> _Node:
-    """`verb` reading the list `held` in `slot` and `whole`, another list, in its other slot, whose
-    result has the columns `keys`."""
     other = _sum(whole, *keys, "time_period")
     sides = (held, other) if slot == "frame_ref" else (other, held)
     match verb:
@@ -142,7 +132,6 @@ def _by(verb: str, slot: str, held: _Node, whole: _Node, keys: list[str], **boun
 
 
 def _ways(verb: str, slot: str) -> list[str]:
-    """What a call of `verb` can do with a column of the side in `slot`."""
     if verb == "filter":
         return ["keeps"]
     ways = ["keeps", "drops-one-row"]
@@ -159,9 +148,7 @@ def _ways(verb: str, slot: str) -> list[str]:
 def test_no_verb_gives_a_left_out_member_back(
     verb: str, slot: str, way: str, stays: str, renamed: bool
 ) -> None:
-    """The code 100 includes 120, which the list leaves out, and the code 200 does not. A result
-    without the column says its figure leaves 120 out, whether the call added rows, read one
-    or named one."""
+    """The code 100 includes 120, which the list leaves out, and 200 does not."""
     codes = [stays, "110"] if way in ("adds-two-rows", "binds") else [stays]
     beside = [(channel, code, 1) for channel in ("C1", "C2") for code in codes]
     listed = [*beside, ("C1", "120", 1), ("C2", "120", 1)]
@@ -188,7 +175,6 @@ def test_no_verb_gives_a_left_out_member_back(
 
 
 def _pooled(tree: _Node, *frames: Frame, covers: Covers = _COVERS) -> dict[str, float]:
-    """The values by year of `tree` added across every column."""
     got = _evaluated(_sum(tree, "time_period"), *frames, covers=covers)
     return dict(
         zip(*(got.frame.table.column(c).to_pylist() for c in ("time_period", "value")), strict=True)
@@ -196,8 +182,6 @@ def _pooled(tree: _Node, *frames: Frame, covers: Covers = _COVERS) -> dict[str, 
 
 
 def test_a_column_a_side_pooled_is_not_judged_for_the_members_it_left_out() -> None:
-    """The denominator adds up without 120, and the shares are of a list that left nothing out,
-    100 among it."""
     purposes = _rows([_PURPOSE], ("100", 5), ("110", 5))
     total = _sum({"root": 1}, "time_period", without={_PURPOSE: "120"})
     shares = _step(
@@ -210,7 +194,6 @@ def test_a_column_a_side_pooled_is_not_judged_for_the_members_it_left_out() -> N
 
 
 def test_a_member_two_sides_left_out_apart_is_judged_by_each() -> None:
-    """The total leaves out 100, which covers 120, and the numerator's row of 100 stays."""
     covers = _index(
         {
             "120": Covered(held_by=frozenset({"100"})),

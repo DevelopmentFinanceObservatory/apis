@@ -1,8 +1,4 @@
-"""`maintenance normalise-recipes`: a recipe stored at schema version 1 outside the canonical
-form, such as with its root columns or `groupby.by` out of order, gets the recipe, hashes and
-schema version 2 that the v1 API stored for the same tree, in one transaction of the SQLite
-dataset store double, and the card revisions drawing its frame are left as they are in the
-Presentation store fake."""
+"""`maintenance normalise-recipes`, over the SQLite dataset store double and the Presentation fake."""
 
 from __future__ import annotations
 
@@ -68,7 +64,6 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     imputed_education_aid_identity,
 )
 
-# Every flow enrichment column, out of order: a flow root's request the run only sorts.
 _COLUMNS = [
     "party_whole",
     "party_kind",
@@ -101,7 +96,6 @@ def _stored(stores: Stores) -> list[dict[str, Any]]:
 
 
 def _hashes(recipe: dict[str, Any]) -> tuple[str, str]:
-    """The hashes of `recipe`, computed independently of the task under test."""
     normal = normal_form_hash(normal_form(recipe["tree"], recipe["roots"]))
     roots = [
         root_identity(r["dataset"], enrichment_stamp=r.get("enrichment_stamp"))
@@ -115,8 +109,6 @@ def _hashes(recipe: dict[str, Any]) -> tuple[str, str]:
 
 
 def _unsorted(recipe: dict[str, Any]) -> dict[str, Any]:
-    """`recipe` as data-mcp stored it: its root columns and any `groupby.by` in the order a
-    client sent them."""
     (root,) = recipe["roots"]
     assert root["options"]["columns"] == sorted(_COLUMNS)
     options: dict[str, Any] = {**root["options"], "columns": _COLUMNS}
@@ -129,7 +121,6 @@ def _unsorted(recipe: dict[str, Any]) -> dict[str, Any]:
 
 
 def _store_recipe(stores: Stores, spec_id: str, content_version: str, recipe: dict) -> None:
-    """Hold `recipe` under the pair in place of any recipe stored there."""
     with stores.store.transaction() as tx:
         tx.execute(
             "DELETE FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s",
@@ -150,20 +141,17 @@ def _store_recipe(stores: Stores, spec_id: str, content_version: str, recipe: di
 
 
 def _hold_aid(stores: Stores) -> None:
-    """Record the aid versions the doubles serve, holding both flow sides as `_COLUMNS` names
-    them, so the run reads the roles their roots' flow columns follow."""
+    """The run reads the roles that a root's flow columns follow from these aid versions."""
     for content_version in (AID_V1, AID_V2):
         if stores.snapshot_reader.read_version(AID, content_version) is None:
             _store_version(stores, AID, content_version, _roles_coverage(_ROLES[_FLOW]))
 
 
 def _v1_run(stores: Stores, request: dict[str, Any], *, roots: Any = None) -> V1Run:
-    """What the v1 API stored for `request`, a tree with the options of its run."""
     return run_analysis(**request, source=roots or source(stores), stores=stores)
 
 
 def _frame_of_key(stores: Stores, replay_key: str) -> tuple[object, object]:
-    """The pair of the one row that holds `replay_key`."""
     with stores.store.transaction() as tx:
         (row,) = tx.fetch_all(
             "SELECT subject_id, content_version FROM datasets.frame_recipe "
@@ -174,7 +162,6 @@ def _frame_of_key(stores: Stores, replay_key: str) -> tuple[object, object]:
 
 
 def _analysed(stores: Stores, tree: dict[str, Any] = _SUMMED) -> dict[str, Any]:
-    """The recipe row the v1 API stored for `tree`, its aid versions recorded."""
     _hold_aid(stores)
     _v1_run(stores, {"tree": tree})
     (row,) = _stored(stores)
@@ -206,7 +193,6 @@ _OUTCOMES = (
 )
 # Before every row the doubles record (`Stores.now`), so each reads as the runner's or a copy's.
 _RUNNER_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
-# The members of every root request the v1 API wrote.
 _FRAME_LAYOUT = {"format": "parquet", "bundle": False, "layout": "frame"}
 _COUNTS = (
     "normalised",
@@ -219,7 +205,6 @@ _COUNTS = (
 
 
 def _summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
-    """The summary's counts, once its outcome counts are checked to add up to its recipes."""
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"], summary
@@ -227,20 +212,16 @@ def _summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
 
 
 def _cards(presentation: FakePresentationStore) -> str:
-    # A fake transaction replaces the state's mappings when it commits.
     return json.dumps(presentation.state.component_revisions, sort_keys=True)
 
 
 def _upgraded(recipe: dict[str, Any]) -> dict[str, Any]:
-    """`recipe` at schema version 2 under the hashes it gives, as the run writes a row."""
     body = {key: value for key, value in recipe.items() if key not in _HASHES}
     normal, key = _hashes(body)
     return {**body, "schema_version": 2, "normal_form_hash": normal, "replay_key": key}
 
 
 def _rewritten(root: Mapping[str, Any], options: Mapping[str, Any]) -> dict[str, Any]:
-    """`root` with its request rewritten to `options`, as the run writes it: the options it
-    found, `null` read as `{}`, kept in `read_options` unless they are `options` already."""
     found = root.get("options")
     found = {} if found is None else found
     if found == options:
@@ -249,8 +230,6 @@ def _rewritten(root: Mapping[str, Any], options: Mapping[str, Any]) -> dict[str,
 
 
 def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
-    """`recipe` with each root's options stating the frame-layout file, as the v1 API's request
-    for options stating the rendering alone states it."""
     roots = [_rewritten(root, {**_FRAME_LAYOUT, **root["options"]}) for root in recipe["roots"]]
     return {**recipe, "roots": roots}
 
@@ -263,9 +242,9 @@ def _framed(recipe: dict[str, Any]) -> dict[str, Any]:
 def test_a_recipe_stored_unsorted_gets_the_v1_recipe_and_its_cards_stay(
     capsys: pytest.CaptureFixture[str], rendering: dict[str, Any]
 ):
-    """The run writes the v1 API's own row, schema version 2 included, its root keeping the
-    options it found in `read_options`, and moves no card: the render door reads a derived
-    frame's identity from the recipe rows."""
+    """The run must move no card: the render door reads a derived frame's identity from the recipe
+    rows.
+    """
     stores = Stores()
     analysed = _analysed(stores, _summed(rendering))
     assert analysed["recipe"]["schema_version"] == 2
@@ -314,12 +293,10 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
     analysed = _analysed(stores)
     old = {**_unsorted(analysed["recipe"]), "schema_version": 1}
     if reason == "unreproducible":
-        # A key computed over identities the stored recipe does not name.
         old = {**old, "replay_key": "rpk_" + "0" * 32}
-    # The same tree stored unsorted under an earlier frame of its own.
     _store_recipe(stores, "ops_earlier", "ocv_earlier", old)
     if reason == "replay_key_held":
-        # A version 2 holder whose body does not reproduce its hashes is no proof the two rows
+        # A version 2 holder whose body does not reproduce its hashes is no proof that the two rows
         # store one recipe, so the earlier row is not retired beside it.
         holder = {**analysed["recipe"], "execution_identity": "engine-other"}
         _store_recipe(stores, analysed["subject_id"], analysed["content_version"], holder)
@@ -372,8 +349,6 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
 def test_a_recipe_whose_rolling_entry_does_not_parse_is_skipped_naming_where(
     capsys: pytest.CaptureFixture[str], op_spec: Callable[[dict], dict], at: str
 ):
-    """A corrupt rolling entry, or a predicate that is no object, skips its recipe under
-    `rolling_entry_invalid` alone, naming where, and leaves it as it is."""
     stores = Stores()
     analysed = _analysed(stores)
     tree = analysed["recipe"]["tree"]
@@ -400,8 +375,7 @@ def test_a_recipe_whose_rolling_entry_does_not_parse_is_skipped_naming_where(
     assert "replay_key" not in skip
     assert (summary["recipes"], summary["rolling_entry_invalid"]) == (1, 1)
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"]
-    # The runner cannot walk the tree either (`replay_verdict`), so the row is frozen and
-    # leaves the exit status alone.
+    # The runner cannot walk the tree either (`replay_verdict`), so the row is frozen.
     assert (skipped, skip["verdict"]) == (0, "frozen")
     assert _stored(stores) == before
 
@@ -417,7 +391,6 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
         tx.execute(
             "DELETE FROM datasets.frame_recipe WHERE subject_id = %s", (analysed["subject_id"],)
         )
-    # A rewrite the normal form ignores: the recipe's own row holds the key it computes.
     monkeypatch.setattr(
         upgrades, "recipe_hashes", lambda _: (old["normal_form_hash"], old["replay_key"])
     )
@@ -514,34 +487,27 @@ def test_normalise_recipes_refuses_a_flag_it_cannot_read(argv: list[str]):
     assert exited.value.code == 2
 
 
-# Pins of a constant-price unit without its deflation basis.
-
 _DAC = "spec_" + "d" * 32
 _IDS = "spec_" + "e" * 32
 _POP = "spec_" + "f" * 32
 _UNRECORDED = "spec_" + "0" * 32
 _UNKNOWN_RECIPE = "spec_" + "1" * 32
 _NO_DEFLATOR_ROLE = "spec_" + "2" * 32
-# A root whose version the store does not hold.
 _UNHELD = "spec_" + "3" * 32
 _CV = "cv_" + "9" * 32
 _CONSTANT = {"currency": "NGN", "prices": "constant", "base_year": 2024}
-# What each root's mint converted: the recipe and the declared roles of each series.
 _ROOT_SERIES: dict[str, tuple[str | None, list[tuple[str, str]]]] = {
     _DAC: ("ConversionRecipeDAC", [("financingProvider", "country/DEU")]),
     _IDS: ("ConversionRecipeIDS", [("financingRecipient", "country/NGA")]),
     _POP: (None, []),
     _UNRECORDED: ("", []),
     _UNKNOWN_RECIPE: ("ConversionRecipeRetired", [("financingProvider", "country/DEU")]),
-    # The IDS recipe deflates on the recipient alone.
     _NO_DEFLATOR_ROLE: ("ConversionRecipeIDS", [("financingProvider", "country/DEU")]),
 }
 
 
 def _store_root(stores: Stores, spec_id: str) -> None:
-    """Record the version `_CV` of the root `spec_id` as its mint stores it: a constant-price
-    unit request and one conversion record per series (`_ROOT_SERIES`), `_POP` asking no unit
-    and `_UNRECORDED` storing no series record."""
+    """`_POP` asks for no unit and `_UNRECORDED` stores no series record."""
     recipe_id, roles = _ROOT_SERIES[spec_id]
     unit = {} if recipe_id is None else {"unit": {"request": _CONSTANT}}
     series = None
@@ -572,7 +538,6 @@ def _store_root(stores: Stores, spec_id: str) -> None:
                 "2026-01-01T00:00:00+00:00",
                 "2026-01-01T00:00:00+00:00",
                 json.dumps({"identity": {"facets": unit}}),
-                # Both flow sides, so the run reads the roles a flow root's columns follow.
                 json.dumps(_roles_coverage(_ROLES[_FLOW])),
                 None if series is None else json.dumps(series),
             ),
@@ -584,8 +549,7 @@ def _root(index: int) -> dict[str, Any]:
 
 
 def _op(verb: str, inputs: dict[str, Any], **parameters: Any) -> dict[str, Any]:
-    """A derived node of `verb` over `inputs`, its slots also named in its parameters. An
-    `aggregate` node sums unless `parameters` name its aggregation, so the engine parses it."""
+    """An `aggregate` node sums unless told otherwise, so that the engine parses it."""
     slots = {slot: {"spec_id": "ops_in", "content_version": "ocv_in"} for slot in inputs}
     if verb == "aggregate":
         parameters.setdefault("aggregation", "sum")
@@ -609,9 +573,6 @@ def _pinned(
     *,
     replay_key: str | None = None,
 ) -> dict[str, Any]:
-    """Store, under `ops_pinned`, the recipe of `tree` over the `_CV` versions of `roots`,
-    each root with `options`, recording each root, and return it. `replay_key` replaces the
-    key its hashes give."""
     for spec_id in dict.fromkeys(roots):
         if spec_id != _UNHELD:
             _store_root(stores, spec_id)
@@ -666,13 +627,11 @@ _COMPOSED = {"numerator": _CONSTANT, "denominator": {"stat_var": "dcid:Count_Per
             },
         ),
         (
-            # The other side is a second slice of `frame_ref`.
             _op("compare", {"frame_ref": _root(0)}, right_unit=_CONSTANT),
             [_IDS],
             {"right_unit": _with(_CONSTANT, "recipient")},
         ),
         (
-            # A composed unit's converted side takes the basis, its StatVar side stays.
             _op(
                 "aggregate",
                 {
@@ -735,7 +694,6 @@ _EVERY_BASIS = ["donor", "national", "recipient"]
 def test_a_rewrite_past_the_recipe_bound_is_skipped_and_left_as_it_is(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
-    """A recipe at the bound gains a pin's basis, which would store it past the bound."""
     stores = Stores()
     old = _pinned(stores, _op("compare", {"frame_ref": _root(0)}, right_unit=_CONSTANT), [_IDS])
     monkeypatch.setattr(recipes_normal_form, "MAX_RECIPE_BYTES", recipe_body_bytes(old))
@@ -774,8 +732,6 @@ def test_a_rewrite_past_the_recipe_bound_is_skipped_and_left_as_it_is(
         ),
         ([_UNRECORDED], {"frame_ref": _root(0)}, "no_series_record", [_UNRECORDED], _EVERY_BASIS),
         ([_POP], {"frame_ref": _root(0)}, "no_basis", [], _EVERY_BASIS),
-        # A root whose version cannot tell is named as unread, and the readable root's basis
-        # is the one candidate.
         (
             [_DAC, _UNHELD],
             {"frame_ref": _root(0), "right_frame_ref": _root(1)},
@@ -815,12 +771,7 @@ def test_a_pin_whose_roots_give_no_single_basis_is_listed_with_what_settles_it(
     unread: list[str],
     candidates: list[str],
 ):
-    """The dry run lists the row with its pair and the pin, with every root feeding it, those
-    whose version cannot tell, the cause and the bases a `--basis` may give it, and a real run
-    leaves it at version 1. Given one of those bases, the run writes the row at version 2 with
-    the pin naming it."""
     stores = Stores()
-    # `unit` reads every root under its op-spec.
     old = _pinned(
         stores, _op("aggregate", {"frame_ref": _op("compare", inputs)}, unit=_CONSTANT), roots
     )
@@ -881,11 +832,9 @@ _PAIR = "ops_pinned@ocv_pinned"
     ("bases", "refusals"),
     [
         ([("ops_other@ocv_other", None, "donor")], ["pair_not_held"]),
-        # The pins' roots deflated on the donor's and the recipient's prices alone.
         ([(_PAIR, None, "national")], ["basis_not_candidate"]),
         ([(_PAIR, "unit", "national")], ["basis_not_candidate"]),
         ([(_PAIR, "right_unit", "donor")], ["pin_not_held"]),
-        # Either would settle the pin, and the run takes neither over the other.
         ([(_PAIR, None, "donor"), (_PAIR, None, "recipient")], ["pair_repeated"] * 2),
         ([(_PAIR, "unit", "donor"), (_PAIR, "unit", "recipient")], ["pair_repeated"] * 2),
         ([(_PAIR, None, "donor"), (_PAIR, "unit", "donor")], ["pair_repeated"] * 2),
@@ -946,17 +895,12 @@ def test_a_basis_for_a_row_whose_pins_need_none_refuses_the_run(
 def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
     capsys: pytest.CaptureFixture[str], sort: str
 ):
-    """The sort of a root's options and the pin's basis are rewrites of one upgrade, and a
-    recipe takes one outcome. With unsorted columns and a pin its roots give two bases, it is
-    left whole as `basis_undetermined`, its line naming no replay key. A sort it cannot take
-    leaves it under that reason, its line naming the pin too."""
     stores = Stores()
     tree = _op(
         "aggregate",
         {"frame_ref": _op("compare", {"frame_ref": _root(0), "right_frame_ref": _root(1)})},
         unit=_CONSTANT,
     )
-    # A key computed over identities the stored recipe does not name.
     stored_key = "rpk_" + "0" * 32 if sort == "unreproducible" else None
     options = {**_FRAME_LAYOUT, "columns": _COLUMNS}
     _pinned(stores, tree, [_DAC, _IDS], options=options, replay_key=stored_key)
@@ -986,7 +930,6 @@ def test_a_recipe_whose_pin_basis_is_undetermined_takes_one_outcome(
     assert _stored(stores) == before
 
 
-# The `PinnedUnit` fields each op-spec model declares.
 _PINS = {
     "AggregateOpSpec": ("unit",),
     "CompareOpSpec": ("left_unit", "right_unit"),
@@ -1000,8 +943,7 @@ _PINS = {
 
 
 def test_every_unit_pin_of_an_op_spec_names_the_slot_feeding_it():
-    """The migration rewrites the pins `_PINS` lists, and each names a frame slot the models
-    that declare it hold, so a new `PinnedUnit` field fails here until it has one."""
+    """A new `PinnedUnit` field fails here until the migration's `_PINS` lists it."""
     models = {model.__name__: model for model in get_args(get_args(OpSpec)[0])}
     declared = {
         name: tuple(
@@ -1018,15 +960,11 @@ def test_every_unit_pin_of_an_op_spec_names_the_slot_feeding_it():
             assert slot is None or slot in models[name].model_fields, (name, pin, slot)
 
 
-# Root requests the v1 API wrote otherwise, the legacy `kind` column first.
-
 _FLOW = "spec_" + "4" * 32
 _PLACE = "spec_" + "5" * 32
-# A root whose stored coverage does not validate, so it cannot say its roles.
 _NO_COVERAGE = "spec_" + "6" * 32
-# A root whose version row holds no facts, so reading it raises `VersionFactsMissing`.
+# A root whose version row has no facts, so reading it raises `VersionFactsMissing`.
 _NO_FACTS = "spec_" + "d" * 32
-# A flow version holding one side, and one whose sides are spelt as the flow axes.
 _RECIPIENT_SIDE = "spec_" + "9" * 32
 _AXES = "spec_" + "c" * 32
 _ROLES = {
@@ -1036,7 +974,6 @@ _ROLES = {
     _AXES: ["destination", "origin", "years"],
 }
 _KINDS = ["party_class", "party_kind", "party_whole"]
-# The type column of each flow party role: the axis labels and the graph roles placed on them.
 _EVERY_PARTY_TYPE = [
     f"{role}_type"
     for role in (
@@ -1064,8 +1001,6 @@ def _store_version(
     trace: dict[str, Any] | None = None,
     base: str | None = None,
 ) -> None:
-    """Record the version `{spec_id, content_version}` with `coverage`, `trace` and no file,
-    a collapse of `base` when one is given."""
     with stores.store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
@@ -1090,10 +1025,9 @@ def _roles_coverage(roles: list[str]) -> dict[str, Any]:
 
 
 def _legacy_root(spec_id: str, columns: list[str], **options: Any) -> dict[str, Any]:
-    """The mint record data-mcp's publish path copied of a root of the `_CV` version of
-    `spec_id` read with `columns`: its frame named by the digest of the file it read, which it
-    also carries, no enrichment stamp, and a count of two StatVars, already judged to state its
-    own rendering, so the rendering marks leave it alone."""
+    """The mint record data-mcp's publish path copied: its frame named by the digest of the file it
+    read, no enrichment stamp, and a `StatVar` count.
+    """
     return {
         "schema_version": 1,
         "frame": {"spec_id": spec_id, "content_version": "cv_" + "7" * 32},
@@ -1113,9 +1047,6 @@ def _kind_recipe(
     unit: dict[str, Any] | None = None,
     pair: tuple[str, str] = ("ops_pinned", "ocv_pinned"),
 ) -> dict[str, Any]:
-    """Store, under `pair`, a sum over `roots`, recording each root version in `_ROLES` and
-    `_NO_COVERAGE` with no file, and `_NO_FACTS` with no facts, and return it. `unit` pins the
-    sum's unit."""
     if _NO_FACTS in {root["dataset"]["spec_id"] for root in roots}:
         with stores.store.transaction() as tx:
             tx.execute(
@@ -1167,7 +1098,6 @@ def _run(
         runner_since=runner_since,
         dry_run=dry_run,
         allow_moved_periods=allow_moved_periods,
-        # A pair's basis alone is the pair-wide form.
         bases=[
             (pair, None, basis) if len(flag) == 2 else flag
             for flag in (bases.items() if isinstance(bases, dict) else bases)
@@ -1192,7 +1122,6 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
             [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}, None],
             0,
         ),
-        # A kind token beside a current one is listed once, and `groupby.by` is sorted.
         (
             [
                 _legacy_root(
@@ -1210,12 +1139,8 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
             ],
             0,
         ),
-        # A version holding no flow party role takes no kind columns, and lists none.
         ([_legacy_root(_PLACE, ["kind"])], [dict(_FRAME_LAYOUT)], 0),
-        # A root the sort alone rewrites.
         ([_legacy_root(_FLOW, _COLUMNS)], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 0),
-        # The requests data-mcp's former replay widened on a flow root: no columns, a type
-        # selection, and a bare `party_kind`.
         ([_legacy_root(_FLOW, [])], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 1),
         (
             [_legacy_root(_FLOW, ["financingRecipient_type"])],
@@ -1223,44 +1148,36 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
             1,
         ),
         ([_legacy_root(_FLOW, ["party_kind"])], [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}], 1),
-        # Every kind column but one party type: the replay added the other side's.
         (
             [_legacy_root(_FLOW, ["financingRecipient_type", *_KINDS])],
             [{**_FRAME_LAYOUT, "columns": _FLOW_COLUMNS}],
             1,
         ),
-        # A version holding one side gains that side's type column alone.
         (
             [_legacy_root(_RECIPIENT_SIDE, [])],
             [{**_FRAME_LAYOUT, "columns": ["financingRecipient_type", *_KINDS]}],
             1,
         ),
-        # Sides spelt as the flow axes are flow party roles, as the mint door reads them.
         (
             [_legacy_root(_AXES, ["kind"])],
             [{**_FRAME_LAYOUT, "columns": ["destination_type", "origin_type", *_KINDS]}],
             0,
         ),
-        # A version that cannot say its roles, whose rewrite is the sort on any it may hold:
-        # its columns hold the type column of every flow party role the mint door admits.
         (
             [_legacy_root(_NO_COVERAGE, [*reversed(_EVERY_PARTY_TYPE), *_KINDS])],
             [{**_FRAME_LAYOUT, "columns": sorted([*_EVERY_PARTY_TYPE, *_KINDS])}],
             0,
         ),
-        # A cut asking for kinds alone reads the three kind columns.
         (
             [_legacy_root(_FLOW, ["party_kind"], without_party_totals=True)],
             [{**_FRAME_LAYOUT, "columns": _KINDS, "without_party_totals": True}],
             1,
         ),
-        # The replay widened every flow root, a label-only selection as any other.
         (
             [_legacy_root(_FLOW, ["financingRecipient_label"])],
             [{**_FRAME_LAYOUT, "columns": sorted(["financingRecipient_label", *_COLUMNS])}],
             1,
         ),
-        # A selection of other role columns and labels keeps them and gains the enrichment.
         (
             [_legacy_root(_FLOW, ["financingProvider_label", "years_label"])],
             [
@@ -1271,7 +1188,6 @@ _FLOW_COLUMNS = sorted(_COLUMNS)
             ],
             1,
         ),
-        # A cut whose columns are not kinds alone is widened as any other flow selection.
         (
             [_legacy_root(_FLOW, ["financingRecipient_label"], without_party_totals=True)],
             [
@@ -1308,8 +1224,6 @@ def test_a_roots_request_is_rewritten_and_its_reading_kept(
     options: list[dict[str, Any] | None],
     widened: int,
 ):
-    """Each root's options become the v1 API's request for them, and every other
-    member, its reading, stays field for field, though its version holds no file."""
     stores = Stores()
     old = _kind_recipe(stores, roots)
     expected_roots = [
@@ -1356,8 +1270,7 @@ _HASHES = ("normal_form_hash", "replay_key")
 
 
 def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_reading():
-    """The hashes of a rewritten one-root sum, computed here from their literal preimages
-    (`dfo_analysis_engine.spec.recipe`)."""
+    """The hashes are computed here from their literal preimages."""
     stores = Stores()
     _store_version(stores, _FLOW, _CV, _roles_coverage(_ROLES[_FLOW]))
     root = _legacy_root(_FLOW, ["kind"])
@@ -1387,7 +1300,6 @@ def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_readin
         rfc8785.dumps({"identity_version": "rnf1", "recipe": normal_form})
     ).hexdigest()
     expected_normal = "rnf_" + digest[:32]
-    # The root's identity is its stored pair: it had no stamp and gains none.
     digest = hashlib.sha256(
         rfc8785.dumps(
             {
@@ -1404,11 +1316,7 @@ def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_readin
 
 
 def test_a_kind_recipe_gets_the_hashes_v1_gives_the_same_request():
-    """A recipe the v1 API stored for the kind columns, stored with the mint record
-    data-mcp copied with the legacy token, is rewritten to the v1 API's own request and
-    hashes."""
     stores = Stores()
-    # The aid frame's sides are `financingRecipient` and `origin`.
     request = ["party_whole", "origin_type", "party_kind", "financingRecipient_type", "party_class"]
     _store_version(stores, AID, AID_V1, _roles_coverage(["financingRecipient", "origin", "years"]))
     analysed = _analysed(stores, _summed({"columns": request}))
@@ -1452,24 +1360,21 @@ def test_a_kind_recipe_gets_the_hashes_v1_gives_the_same_request():
             [(_UNHELD, "roles_unread"), (_NO_COVERAGE, "roles_unread")],
             None,
         ),
-        # Both data-mcp sides' type and kind columns: a version spelling its sides `origin`
-        # and `destination` would gain their type columns.
+        # Both data-mcp sides' type and kind columns: a version spelling its sides `origin` and
+        # `destination` would gain their type columns.
         ([_legacy_root(_NO_COVERAGE, _COLUMNS)], None, [(_NO_COVERAGE, "roles_unread")], None),
-        # A request the v1 API's request cannot say.
         (
             [_legacy_root(_FLOW, ["kind"], format="csv")],
             None,
             [(_FLOW, "rendering_unparsed")],
             None,
         ),
-        # The undetermined pin is named on the same line, under `pins`.
         (
             [_legacy_root(_FLOW, ["kind"]), _legacy_root(_UNHELD, ["kind"])],
             _CONSTANT,
             [(_UNHELD, "roles_unread")],
             "root_unread",
         ),
-        # A version row holding no facts says no roles, no basis and no contributors.
         (
             [
                 {
@@ -1512,8 +1417,8 @@ def test_a_kind_root_it_cannot_rewrite_is_reported_and_left_as_it_is(
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
     (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
     assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"] == 1
-    # A root the runner does not read, as a CSV request, freezes the row, which leaves the
-    # exit status alone; every other row is one an operator may still settle.
+    # A root the runner does not read freezes the row, which leaves the exit status alone. Every
+    # other row is one an operator may still settle.
     unread = any(root_cause == "rendering_unparsed" for _, root_cause in unresolved)
     assert (skipped, summary["root_unresolved"], summary["kind_roots"]) == (int(not unread), 1, 0)
     assert skip["verdict"] == ("frozen" if unread else "settleable")
@@ -1534,10 +1439,9 @@ def test_a_kind_root_it_cannot_rewrite_is_reported_and_left_as_it_is(
 def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_retire_the_second(
     capsys: pytest.CaptureFixture[str], dry_run: bool
 ):
-    """Two recipes whose requests differ only in order take one replay key once rewritten.
-    The run writes the first at version 2 and finds the second's key held by that row of the
-    same recipe, so it retires the second beside it; the dry run, the same transaction rolled
-    back, says so too."""
+    """The second row's new key is held by a version 2 row of the same recipe. The dry run, the same
+    transaction rolled back, reports the same.
+    """
     stores = Stores()
     first = _kind_recipe(
         stores,
@@ -1572,10 +1476,6 @@ def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_retire_the_se
 def test_options_naming_no_frame_layout_file_take_the_v1_request(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A root naming no `kind` whose options state no frame-layout member, which the runner
-    reads as the bare frame-layout Parquet (`root_options.record_rendering`), takes the v1 API's
-    request for them: the frame-layout file stated, its columns sorted and listed once and
-    `groupby.by` sorted (`root_options.canonical_options`)."""
     options = {
         "columns": ["b", "a", "a"],
         "groupby": {"by": ["time_period", "origin"], "op": "sum"},
@@ -1599,10 +1499,6 @@ def test_options_naming_no_frame_layout_file_take_the_v1_request(
 def test_options_outside_the_v1_request_leave_the_row_frozen_at_version_1(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A root whose options name a member outside the v1 API's request states a rendering the
-    runner does not read (`root_options.record_rendering`), so the rewrite reaches no canonical
-    form and the row stays as stored, frozen (`root_not_read`), which leaves the exit status
-    alone."""
     options = {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["b", "a", "a"]}
     stores = Stores()
     root = {**_legacy_root(_PLACE, []), "options": options}
@@ -1630,7 +1526,6 @@ def test_options_outside_the_v1_request_leave_the_row_frozen_at_version_1(
     [
         (_RECIPIENT_SIDE, ["financingRecipient_type", *_KINDS]),
         (_FLOW, sorted(_COLUMNS)),
-        # A label beside every flow enrichment column.
         (_FLOW, sorted(["financingRecipient_label", *_COLUMNS])),
     ],
     ids=["one-sided-full", "two-sided-full", "labels-and-full"],
@@ -1638,8 +1533,6 @@ def test_options_outside_the_v1_request_leave_the_row_frozen_at_version_1(
 def test_a_flow_request_the_replay_sends_as_it_is_stays(
     capsys: pytest.CaptureFixture[str], spec_id: str, columns: list[str]
 ):
-    """A flow root's request holding every column the replay adds on its version replays as
-    recorded, so the run leaves its recipe alone."""
     stores = Stores()
     old = _kind_recipe(stores, [_legacy_root(spec_id, columns)])
 
@@ -1651,8 +1544,6 @@ def test_a_flow_request_the_replay_sends_as_it_is_stays(
 
 
 def test_a_non_flow_root_recorded_with_no_columns_stays(capsys: pytest.CaptureFixture[str]):
-    """A root reading a version whose frame holds no flow party role with no columns reads its
-    stored frame, as data-mcp's former replay sent it."""
     stores = Stores()
     root = {**_legacy_root(_PLACE, []), "options": dict(_FRAME_LAYOUT)}
     old = _kind_recipe(stores, [root])
@@ -1676,8 +1567,9 @@ def _supersede(stores: Stores, spec_id: str) -> None:
 def test_a_superseded_twin_neither_claims_a_key_nor_is_held_out_of_one(
     capsys: pytest.CaptureFixture[str], dry_run: bool
 ):
-    """A superseded and a live recipe of one computation both take its key: the replay key's
-    unique index covers live rows alone, so the superseded row read first claims nothing."""
+    """The replay key's unique index covers live rows alone, so the superseded row read first claims
+    nothing.
+    """
     stores = Stores()
     columns = ["party_kind", "observationAbout_type"]
     _kind_recipe(stores, [_legacy_root(_PLACE, columns)], pair=("ops_first", "ocv_first"))
@@ -1714,8 +1606,6 @@ def test_a_superseded_recipe_whose_new_key_a_live_row_holds_is_rewritten(
     assert rows["ops_old"]["replay_key"] == rows["ops_live"]["replay_key"] == live["replay_key"]
 
 
-# Rolling trees naming no `anchor_roots`.
-
 _LATEST = {"anchor": "latest", "offset": 0}
 _RANKED = step(
     "rank",
@@ -1728,8 +1618,6 @@ _RANKED = step(
 
 
 def _routed(stores: Stores, request: dict[str, Any]) -> dict[str, Any]:
-    """The recipe row the v1 API stored for `request`, alone in the store, its aid
-    versions recorded."""
     _hold_aid(stores)
     with stores.store.transaction() as tx:
         tx.execute("DELETE FROM datasets.frame_recipe", ())
@@ -1738,13 +1626,10 @@ def _routed(stores: Stores, request: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-# The anchor root names the root `_RANKED` reads, as data-mcp's rolling calls name it.
 _ANCHOR = {**dataset(AID, AID_V1), "rendering": {"columns": _COLUMNS}}
 
 
 def _stored_without_anchor_roots(stores: Stores, row: dict[str, Any]) -> dict[str, Any]:
-    """Hold `row`'s recipe as the v1 API stored a rolling tree naming no
-    `anchor_roots` before it gave such a tree its rolling roots, and return that row."""
     recipe = {key: value for key, value in row["recipe"].items() if key not in _HASHES}
     recipe["tree"] = {key: value for key, value in recipe["tree"].items() if key != "anchor_roots"}
     recipe["schema_version"] = 1
@@ -1756,8 +1641,6 @@ def _stored_without_anchor_roots(stores: Stores, row: dict[str, Any]) -> dict[st
 
 
 def test_a_rolling_request_naming_no_anchor_roots_stores_the_recipe_of_one_naming_them():
-    """The v1 API gave a rolling tree naming no `anchor_roots` the roots its rolling periods
-    are taken over, so a bare request and one naming those roots store one recipe."""
     stores = Stores()
 
     anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [_ANCHOR]})
@@ -1772,8 +1655,6 @@ def test_a_rolling_request_naming_no_anchor_roots_stores_the_recipe_of_one_namin
 def test_a_rolling_tree_naming_no_anchor_roots_gets_the_v1_anchor_roots(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A rolling recipe stored with no `anchor_roots` gets the ones a request naming the roots
-    its rolling periods read stores, and the hashes of that request's recipe."""
     stores = Stores()
     anchored = _routed(stores, {"tree": _RANKED, "anchor_roots": [_ANCHOR]})
     bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
@@ -1827,8 +1708,6 @@ def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
     assert _stored(stores) == before
 
 
-# Roots whose recorded options may be another request's (`maintenance._rendering_shared`).
-
 _SHARED = "spec_" + "7" * 32
 _SUM_BY = {"by": ["time_period", "origin"], "op": "sum"}
 _LONG_BY = {"by": ["time_period", "e", "d", "c", "b"], "op": "sum"}
@@ -1846,8 +1725,6 @@ def _trace(*counts: int | None) -> dict[str, Any]:
 def _mint_copy(
     *, count: int | None = 1, groupby: dict[str, Any] | None = _SUM_BY, **members: Any
 ) -> dict[str, Any]:
-    """A root a recipe copied from a data-mcp mint record of the `_CV` version of `_SHARED`,
-    held under the version's own pair, as before data-mcp named a groupby."""
     options = {**_FRAME_LAYOUT, "columns": ["observationAbout_type"]}
     if groupby is not None:
         options["groupby"] = groupby
@@ -1863,8 +1740,6 @@ def _mint_copy(
 
 
 def _named(root: dict[str, Any], *, by: list[str], digest: str | None = None) -> dict[str, Any]:
-    """`root` with its frame held under the pair data-mcp names its options by, `by` as the
-    order of the groupby's axes, with `digest` as the preimage's `artifact_digest`."""
     options = root["options"]
     preimage = {
         "columns": sorted(options["columns"]),
@@ -1889,21 +1764,16 @@ def _shared_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     ("root", "trace", "base", "shared"),
     [
         (_mint_copy(), _trace(5), None, True),
-        # A record written before the count was kept.
         (_mint_copy(count=None), _trace(5), None, True),
         (_mint_copy(count=2), _trace(5), None, False),
-        # A trace that counts nothing, which only the stored frame could resolve.
         (_mint_copy(), _trace(None, None), None, True),
-        # A StatVar the trace resolved with no observations does not contribute.
         (_mint_copy(), _trace(5, 0), None, True),
         (_mint_copy(), _trace(5, 3), None, False),
-        # A collapse of a raw version.
         (_mint_copy(), _trace(5), "cv_" + "b" * 32, False),
-        # A pair that names the groupby, in the sorted order, the recorded order, or with
-        # the file's digest.
+        # A pair that names the groupby, in the sorted order, the recorded order, or with the file's
+        # digest.
         (_named(_mint_copy(), by=["origin", "time_period"]), _trace(5), None, False),
         (_named(_mint_copy(), by=["time_period", "origin"]), _trace(5), None, False),
-        # A `by` too long for every order, named in its recorded one.
         (_named(_mint_copy(groupby=_LONG_BY), by=_LONG_BY["by"]), _trace(5), None, False),
         (
             _named(
@@ -1913,14 +1783,12 @@ def _shared_summary(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
             None,
             False,
         ),
-        # A pair named without the groupby, by its columns alone.
         (
             _mint_copy(frame={"spec_id": _SHARED, "content_version": "cv_" + "a" * 32}),
             _trace(5),
             None,
             True,
         ),
-        # A record holding no groupby: the sibling's may have.
         (_mint_copy(groupby=None), _trace(5), None, True),
     ],
     ids=[
@@ -1964,7 +1832,6 @@ def test_a_mint_copy_whose_rendering_its_pair_may_share_is_marked(
     }
     summary = _shared_summary(capsys)
     assert (summary["shared_roots"], summary["judged_roots"]) == (int(shared), 1)
-    # The mark is a reading fact, which the normal form leaves out.
     unmarked = [{key: value for key, value in stored.items() if key != "rendering_shared"}]
     assert (row["normal_form_hash"], row["replay_key"]) == _hashes(
         {**row["recipe"], "roots": unmarked}
@@ -1974,8 +1841,6 @@ def test_a_mint_copy_whose_rendering_its_pair_may_share_is_marked(
 def test_a_mint_copy_whose_version_is_not_held_is_listed_unmarked(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A copy's request takes the replay's columns, which its version's roles decide, so a
-    copy on a version not held is listed as `roles_unread` and takes no mark."""
     stores = Stores()
     _kind_recipe(stores, [_mint_copy()])
 
@@ -1990,8 +1855,9 @@ def test_a_mint_copy_whose_version_is_not_held_is_listed_unmarked(
 def test_a_runner_root_is_never_marked_whatever_its_members(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A root with no `stat_var_count` is the runner's, as is every root of a row recorded
-    after the runner first wrote, so it is never judged, whatever members it holds."""
+    """A root with no `stat_var_count` is the runner's, as is every root of a row recorded after the
+    runner first wrote, so it is never judged.
+    """
     stores = Stores()
     sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
     copy = _mint_copy(groupby=sorted_by)
@@ -2000,8 +1866,7 @@ def test_a_runner_root_is_never_marked_whatever_its_members(
     _kind_recipe(stores, [runner, digested])
 
     assert _run(stores) == 0
-    # The copy naming a file stays a root of its own (`recipe_store.root_merge_key`), so the
-    # row is already in the form the run writes.
+    # The copy naming a file stays a separate root (`recipe_store.root_merge_key`).
     assert _shared_summary(capsys) == {
         "normalised": 0,
         "unchanged": 1,
@@ -2016,9 +1881,9 @@ def test_a_runner_root_is_never_marked_whatever_its_members(
 def test_a_row_from_before_the_count_is_listed_and_left_at_version_1(
     capsys: pytest.CaptureFixture[str], dry_run: bool
 ):
-    """A row recorded before the runner first wrote whose roots carry no `stat_var_count` is a
-    data-mcp row from before the count, whose copied roots the run cannot judge. A row of the
-    same shape recorded after is the runner's and is written."""
+    """Only a row from before the runner first wrote is a data-mcp row whose copied roots cannot be
+    judged.
+    """
     stores = Stores()
     sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
     uncounted = {k: v for k, v in _mint_copy(groupby=sorted_by).items() if k != "stat_var_count"}
@@ -2047,8 +1912,6 @@ def test_a_row_from_before_the_count_is_listed_and_left_at_version_1(
 def test_a_row_from_before_the_count_is_settled_by_the_mark_its_flag_gives(
     capsys: pytest.CaptureFixture[str], shared: bool
 ):
-    """`--shared` gives a `count_unrecorded` row's roots their `rendering_shared` mark, and
-    the row is written at version 2 with it, as a copy of a data-mcp mint record."""
     stores = Stores()
     _store_version(stores, _SHARED, _CV, _roles_coverage(_ROLES[_PLACE]), trace=_trace(3))
     sorted_by = {"by": ["origin", "time_period"], "op": "sum"}
@@ -2073,7 +1936,6 @@ def test_a_row_from_before_the_count_is_settled_by_the_mark_its_flag_gives(
     ("shared", "runner_days", "refusals"),
     [
         ([("ops_other@ocv_other", True)], 1, ["pair_not_held"]),
-        # Recorded after the runner first wrote, the row is the runner's own.
         ([("ops_pinned@ocv_pinned", True)], 0, ["shared_unneeded"]),
         (
             [("ops_pinned@ocv_pinned", True), ("ops_pinned@ocv_pinned", False)],
@@ -2132,11 +1994,9 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
             "FrameError",
             "frozen",
         ),
-        # A jsonb row that is no object.
         (lambda recipe: [recipe], "TypeError", "frozen"),
-        # A recipe holding no tree has no rolling entry to name (`rolling_entry_invalid`).
+        # A recipe with no tree has no rolling entry to name (`rolling_entry_invalid`).
         (lambda recipe: {k: v for k, v in recipe.items() if k != "tree"}, "KeyError", "frozen"),
-        # The rolling-entry check skips a tree the runner does not walk.
         (
             lambda recipe: {
                 **recipe,
@@ -2161,10 +2021,6 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
 def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
     capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str, verdict: str
 ):
-    """One malformed row takes `form_unreached`, naming the class of what reading it raised,
-    and stays as stored, while the run writes every other row. A body the runner cannot walk,
-    or one holding an op-spec the engine does not parse, such as a pin that is no unit, is
-    frozen (`body_unreadable`), which leaves the exit status alone."""
     stores = Stores()
     good = _kind_recipe(
         stores,
@@ -2198,10 +2054,6 @@ def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
 def test_a_judged_root_keeps_its_decision_so_a_second_run_changes_nothing(
     capsys: pytest.CaptureFixture[str],
 ):
-    """The first run judges each mint-record copy from its options as stored and writes the
-    decision. A flow root whose pair names its groupby under the legacy `kind` columns is
-    marked false, though under its rewritten columns its pair names nothing; the second run
-    reads both decisions and judges no root again."""
     stores = Stores()
     _store_version(stores, _SHARED, _CV, _roles_coverage(_ROLES[_FLOW]), trace=_trace(5))
     named = _named(
@@ -2232,8 +2084,6 @@ def test_a_judged_root_keeps_its_decision_so_a_second_run_changes_nothing(
 
 
 def test_data_mcps_sorted_name_is_frame_ref_under_with_no_format_or_sum_rule():
-    """The pair the mark matches a groupby against is `frame_ref_under` with no render format
-    and no sum rule when `by` is sorted and the preimage names no file."""
     columns = ["financingRecipient_type", "party_kind"]
     under = frame_ref_under(
         spec_id=_SHARED,
@@ -2264,9 +2114,6 @@ def test_data_mcps_sorted_name_is_frame_ref_under_with_no_format_or_sum_rule():
 def test_a_recipe_skipped_with_roots_pending_takes_no_marks_until_they_migrate(
     capsys: pytest.CaptureFixture[str], dry_run: bool
 ):
-    """A mark records a migrated root, so a recipe whose roots the run cannot yet rewrite keeps
-    them without one. Once the roots' roles read, the run judges the root from its options as
-    stored and rewrites it in the same pass."""
     stores = Stores()
     root = {
         **_mint_copy(groupby={"by": ["origin", "time_period"], "op": "sum"}),
@@ -2293,11 +2140,7 @@ def test_a_recipe_skipped_with_roots_pending_takes_no_marks_until_they_migrate(
 
 
 def test_a_skipped_recipe_takes_no_marks(capsys: pytest.CaptureFixture[str]):
-    """Marks are written with the rest of a row's upgrade or not at all, so a row skipped for
-    stored hashes its recipe does not reproduce keeps its copied roots unjudged."""
     stores = Stores()
-    # A rolling recipe stored anchorless over a copied mint record, under a replay key its
-    # recipe does not give.
     bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
     pair = (bare["subject_id"], bare["content_version"])
     recipe = {key: value for key, value in bare["recipe"].items() if key not in _HASHES}
@@ -2324,8 +2167,9 @@ def test_a_skipped_recipe_takes_no_marks(capsys: pytest.CaptureFixture[str]):
 def test_a_root_whose_definition_pins_one_stat_var_is_judged_false(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A version whose definition pins one StatVar holds it and no other in every version of
-    its spec, so its summed and unsummed renderings never differ."""
+    """A version whose definition pins one `StatVar` has it and no other in every version of its
+    spec, so its summed and unsummed renderings never differ.
+    """
     stores = Stores()
     with stores.store.transaction() as tx:
         tx.execute(
@@ -2354,8 +2198,6 @@ def test_a_root_whose_definition_pins_one_stat_var_is_judged_false(
 def test_a_runner_root_with_no_columns_on_a_flow_version_stays(
     capsys: pytest.CaptureFixture[str],
 ):
-    """The runner reads its own roots as they state their rendering, so only a copied mint
-    record takes the flow enrichment data-mcp's former replay gave it."""
     stores = Stores()
     runner = {
         key: value
@@ -2408,9 +2250,7 @@ def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
     dry_run: bool,
     mover_first: bool,
 ):
-    """When one recipe moves from K1 to K2 and another's rewrite takes K1, the row taking K1
-    waits for the row holding it, whatever the table order, so one run migrates both, and the
-    dry run, the same transaction rolled back, counts the same."""
+    """A row taking a key waits for the row that has it, whatever the table order."""
     stores = Stores()
     pairs = [("ops_a", "ocv_a"), ("ops_b", "ocv_b")]
     if not mover_first:
@@ -2418,8 +2258,6 @@ def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
     first = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_type"])], pair=pairs[0])
     second = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=pairs[1])
     body = {key: value for key, value in first.items() if key not in _HASHES}
-    # The earlier recipe moves to a key of its own; the later one's rewrite is the earlier
-    # recipe as stored, under its key K1.
     rewrites = {
         first["replay_key"]: {**body, "execution_identity": "engine-2"},
         second["replay_key"]: body,
@@ -2443,9 +2281,6 @@ def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
         assert rows[pairs[0][0]]["replay_key"] != first["replay_key"]
 
 
-# Anchor roots on the top node alone.
-
-
 def _rolling(root: dict[str, Any]) -> dict[str, Any]:
     return step(
         "rank",
@@ -2462,7 +2297,6 @@ def _aid(content_version: str) -> dict[str, Any]:
 
 
 def _over(ranked: dict[str, Any], content_version: str) -> dict[str, Any]:
-    """A quotient of `ranked` by a rolling path over its own aid root."""
     return step(
         "quotient_of",
         ranked,
@@ -2496,7 +2330,7 @@ _ROUTE_WRITES: dict[str, Any] = {
         )
     },
     "rolling-over-rolling": {"tree": _over(_rolling(_aid(AID_V1)), AID_V2)},
-    # The anchor roots name a root outside the tree.
+    # The tree does not read the second anchor root.
     "stated-anchors-over-rolling": {
         "tree": _over(_rolling(_aid(AID_V1)), AID_V1),
         "anchor_roots": [_aid(AID_V1), _aid(AID_V2)],
@@ -2515,7 +2349,6 @@ def test_every_recipe_v1_writes_is_at_version_2_and_a_fixed_point_of_the_task(
 
     rows = _stored(stores)
 
-    # The tree the run evaluated is the one stored.
     (own,) = [row for row in rows if row["subject_id"] == result.evaluation.ref.spec_id]
     answered = {key: value for key, value in result.evaluation.tree.items() if key != "frame"}
     stored = {key: value for key, value in own["recipe"]["tree"].items() if key != "frame"}
@@ -2553,10 +2386,7 @@ def _top_anchor_frames(row: dict[str, Any]) -> list[str]:
 @pytest.mark.parametrize(
     ("write", "frames"),
     [
-        # The path over each version.
         ("rolling-over-rolling", [AID_V1, AID_V2]),
-        # The stated anchors, the second version outside the tree included, and the path over
-        # the first version.
         ("stated-anchors-over-rolling", [AID_V1, AID_V2]),
     ],
 )
@@ -2570,10 +2400,9 @@ def test_a_tree_of_two_rolling_paths_anchors_each_of_them(write: str, frames: li
 
 
 def _apart(recipe: dict[str, Any]) -> dict[str, Any]:
-    """`recipe` as the v1 API stored it while it kept apart the roots of one record that two
-    request roots read: each input reach after the first of a root reads a copy of it, which
-    the top node's anchor roots name beside the root wherever they name the root, numbered
-    by the v1 API's walk."""
+    """The shape the v1 API stored while it kept apart the roots of one record that two request
+    roots read: each input reach after the first reads a numbered copy.
+    """
     roots = list(recipe["roots"])
     reached: set[int] = set()
     copies: dict[int, list[int]] = {}
@@ -2600,10 +2429,9 @@ def _apart(recipe: dict[str, Any]) -> dict[str, Any]:
 
 
 def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
-    """`row`'s recipe as the v1 API stored it while it kept a derived root's anchor roots on
-    the derived root's node, and the roots of one record two request roots read apart
-    (`_apart`), `inner` the roots they named, and its roots numbered by a walk reaching them
-    there: the top node names none."""
+    """The shape the v1 API stored while it kept a derived root's anchor roots on the derived root's
+    node, so the top node names none.
+    """
     recipe = _apart({key: value for key, value in row["recipe"].items() if key not in _HASHES})
     roots = recipe["roots"]
     tree = {key: value for key, value in recipe["tree"].items() if key != "anchor_roots"}
@@ -2631,10 +2459,6 @@ def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
 def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_v1_recipe(
     capsys: pytest.CaptureFixture[str], write: str, inner: list[int], moved: int, hoisted: int
 ):
-    """A tree the v1 API stored with a derived root's `anchor_roots` on that root's node, the
-    top node naming none, is rewritten to the recipe the v1 API stored for its request later, and
-    its cards stay; the run counts the hoist, and the period move where the roots its period
-    is taken over change."""
     stores = Stores()
     _hold_aid(stores)
     request = _ROUTE_WRITES[write]
@@ -2665,9 +2489,6 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_v1_r
 
 
 def _window(stores: Stores) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The v1 API's canonical row for `_RANKED`, stored again by the v1 API beside an anchorless
-    legacy row under an earlier pair, as a run between the v1 API's deploy and the task's
-    stores it, and that legacy recipe."""
     canonical = _routed(stores, {"tree": _RANKED})
     legacy = {key: value for key, value in canonical["recipe"].items() if key not in _HASHES}
     legacy["tree"] = {k: v for k, v in legacy["tree"].items() if k != "anchor_roots"}
@@ -2687,8 +2508,6 @@ def _window(stores: Stores) -> tuple[dict[str, Any], dict[str, Any]]:
 def test_a_holder_whose_body_does_not_give_its_own_hashes_keeps_the_held_skip(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A holder retires another row only when its stored body gives its own hashes, so a row
-    whose body is the legacy recipe under the canonical hashes proves nothing."""
     stores = Stores()
     canonical, legacy = _window(stores)
     body = {**legacy, **{key: canonical[key] for key in _HASHES}}
@@ -2705,11 +2524,6 @@ def test_a_holder_whose_body_does_not_give_its_own_hashes_keeps_the_held_skip(
 def test_a_row_v1_stored_again_under_the_canonical_key_is_retired_beside_it(
     capsys: pytest.CaptureFixture[str], dry_run: bool
 ):
-    """Between the v1 API's deploy and the task's run, a rolling request whose anchorless row
-    sits under an earlier pair misses its replay key, so the v1 API stored the canonical recipe
-    again under its own pair. The task then finds the old row's new key held by a row storing
-    the same recipe at version 2: it retires the old row under that recipe, and a second run
-    changes nothing."""
     stores = Stores()
     canonical, _legacy = _window(stores)
     before = _stored(stores)
@@ -2770,17 +2584,11 @@ def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
 def test_a_run_stops_before_writing_while_a_hoist_moves_a_period(
     capsys: pytest.CaptureFixture[str], mode: str
 ):
-    """A hoist that changes the roots a tree's latest period is taken over leaves its stored
-    frame under another period, which a rerun of its request diverges from under the same
-    pair. A run refuses before it writes anything unless the override is given, a superseded
-    row's as a live one's, since a card can draw either, and the dry run refuses with the same
-    line. A row the run skips counts apart and stops nothing."""
     stores = Stores()
     _hold_aid(stores)
     routed = _routed(stores, _ROUTE_WRITES["rolling-over-rolling"])
     legacy = _inner_anchored(routed, [0])
     if mode == "skipped":
-        # Stored hashes its recipe does not give skip it as unreproducible.
         legacy = {**legacy, "replay_key": "rpk_" + "0" * 32}
     _store_recipe(stores, routed["subject_id"], routed["content_version"], legacy)
     if mode == "superseded":
@@ -2811,8 +2619,8 @@ def test_a_run_stops_before_writing_while_a_hoist_moves_a_period(
     assert (_stored(stores) == before) is dry_run
 
 
-# Per-recipient years where the half rule's latest period over the first version alone is
-# 2022 and over both versions 2021: two of three recipients lack 2022 in the second.
+# Per-recipient years where the half rule's latest period is 2022 over the first version alone and
+# 2021 over both: two of three recipients lack 2022 in the second.
 _BOTH = ("2021", "2022")
 _MOVING_YEARS = {
     AID_V1: {"country/GHA": _BOTH, "country/KEN": _BOTH, "country/NGA": _BOTH},
@@ -2833,13 +2641,6 @@ def _moving_source(stores: Stores) -> Any:
 def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_refresh(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A row the v1 API stored with a derived rolling root's anchors on that root's node took
-    its period over the derived root's version alone, 2022. Hoisted, its anchors also name
-    the other path's version, over which the period is 2021, while its op-specs keep 2022.
-    An exact read of the frame refuses `literal_differs` before the task runs and after. The dry run counts the row under `periods_moved`; once the run is
-    allowed, a refresh on the newest data computes 2021 under a new pair, leaving the stored
-    frame where it is. Both versions are of one dataset, so the refresh reads the second
-    version on both paths."""
     stores = Stores()
     _hold_aid(stores)
     moving = _moving_source(stores)
@@ -2848,7 +2649,7 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
         return _v1_run(stores, request, roots=moving)
 
     tree = _over(_rolling(_aid(AID_V1)), AID_V2)
-    # The period the former rule took: over the derived root's own anchor alone.
+    # The period the former rule took: over the derived root's anchor alone.
     old = run({"tree": tree, "anchor_roots": [_aid(AID_V1)]})
     assert old.evaluation.resolved_periods.period == "2022"
     pair = (old.evaluation.ref.spec_id, old.evaluation.ref.content_version)
@@ -2893,9 +2694,6 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
 def test_a_tree_with_no_rolling_step_takes_its_root_rewrites_whatever_its_predicates(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A tree with no rolling op-spec takes no period, so a predicate the period walk does not
-    read, a `category_match` with no rolling reference, leaves its `kind` and sort rewrites to
-    land."""
     stores = Stores()
     recipe = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_type", "kind"])])
     tree = _op(
@@ -2924,9 +2722,6 @@ def test_a_tree_with_no_rolling_step_takes_its_root_rewrites_whatever_its_predic
 def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the_run(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, basis: str
 ):
-    """The frozen counts name the cards of the rows the run writes holding a root it marks
-    shared, each card's head and every revision drawing the frame, whatever rendering a
-    revision recorded. A row the run skips writes no mark and counts nothing."""
     if basis == "undetermined":
         real = recipes_normal_form.normalised_recipe
         undetermined = recipes_normal_form.UndeterminedPin(
@@ -2975,9 +2770,6 @@ def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the
 def test_the_frozen_cards_are_read_before_the_run_commits_and_unknown_when_unread(
     capsys: pytest.CaptureFixture[str], presentation_answers: bool
 ):
-    """The run reads the cards drawing its frozen rows while those rows are still unswept, so
-    a Presentation database that cannot answer never fails a run after its commit: the run
-    writes its rows and states their cards unknown."""
     stores = Stores()
     bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
     pair = (bare["subject_id"], bare["content_version"])
@@ -2991,8 +2783,6 @@ def test_the_frozen_cards_are_read_before_the_run_commits_and_unknown_when_unrea
     seen: list[list[dict[str, Any]]] = []
 
     class Reading:
-        """The Presentation store, recording the Datasets rows each time it is read."""
-
         def transaction(self, *, deadline: float | None = None) -> Any:
             seen.append(_stored(stores))
             if not presentation_answers:
@@ -3014,9 +2804,8 @@ def test_the_frozen_cards_are_read_before_the_run_commits_and_unknown_when_unrea
     )
 
 
-# A root A read on its own and again under a rolling path, beside a root B that path reads:
-# `quotient_of(A, rank[rolling](sum_of(B, A)))`, whose period is taken over B and A. B reads
-# the stored frame, so its normal form differs from A's and the order of the anchors counts.
+# `quotient_of(A, rank[rolling](sum_of(B, A)))`, whose period is taken over B and A. B reads the
+# stored frame, so its normal form differs from A's and the order of the anchors counts.
 _COPY_ANCHORED = step(
     "quotient_of",
     _aid(AID_V1),
@@ -3033,9 +2822,6 @@ _COPY_ANCHORED = step(
 
 
 def _copy_anchored(recipe: dict[str, Any]) -> dict[str, Any]:
-    """`recipe` stored apart (`_apart`), its roots `[A, B, A]`, with the top node's anchor roots
-    naming only the roots the rolling path reads, `[1, 2]`, as the v1 API stored them before it
-    merged the two reaches of A."""
     apart = _apart(recipe)
     tree = apart["tree"]
     anchors = sorted(
@@ -3047,15 +2833,10 @@ def _copy_anchored(recipe: dict[str, Any]) -> dict[str, Any]:
     return {**apart, "tree": {**tree, "anchor_roots": anchors}}
 
 
-# The roots `_COPY_ANCHORED` reads under its rolling path, B and then A.
 _STATED_ANCHORS = [{**dataset(AID, AID_V2), "rendering": {"columns": []}}, _aid(AID_V1)]
 
 
 def test_merging_a_copy_anchored_recipe_reaches_the_v1_recipe():
-    """The v1 API and the merge renumber stated anchor roots by one rule
-    (`recipe_store.with_root_index`): a row stored apart, its roots `[A, B, A]` and its anchor
-    roots `[1, 2]`, merged by the task hashes as the v1 API's own write of the request stating
-    them, which merges its roots before it numbers them."""
     stores = Stores()
     canonical = _routed(stores, {"tree": _COPY_ANCHORED, "anchor_roots": _STATED_ANCHORS})
     body = _copy_anchored({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
@@ -3075,13 +2856,12 @@ _OTHER_FILE = "sha256:" + "d" * 64
 @pytest.mark.parametrize(
     ("second", "first_pin", "merged"),
     [
-        # A mint record's count, and `read_options` equal to the options, locate the file the
-        # first root's options locate.
+        # A mint record's count, and `read_options` equal to the options, locate the file the first
+        # root's options locate.
         (lambda root: {**root, "stat_var_count": 3}, None, True),
         (lambda root: {**root, "read_options": root["options"]}, None, True),
         (lambda root: {**root, "artifact_digest": _OTHER_FILE}, _OTHER_FILE, True),
-        # Other `read_options`, or a copy's `artifact_digest`, locate another file, whether
-        # the first root names another file or none.
+        # Other `read_options`, or a copy's `artifact_digest`, locate another file.
         (lambda root: {**root, "read_options": {"columns": None}}, None, False),
         (lambda root: {**root, "artifact_digest": _OTHER_FILE}, None, False),
         (lambda root: {**root, "artifact_digest": _OTHER_FILE}, "sha256:" + "e" * 64, False),
@@ -3098,9 +2878,6 @@ _OTHER_FILE = "sha256:" + "d" * 64
 def test_stored_roots_are_one_root_where_they_locate_one_file(
     second: Callable[[dict[str, Any]], dict[str, Any]], first_pin: str | None, merged: bool
 ):
-    """`merged_recipe` merges two roots alike in every member a read of the root locates its
-    file by (`recipe_store.root_merge_key`), keeping the first root's other members, and keeps
-    two roots apart that would locate two files."""
     stores = Stores()
     canonical = _routed(stores, {"tree": _COPY_ANCHORED})
     body = _apart({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
@@ -3110,7 +2887,6 @@ def test_stored_roots_are_one_root_where_they_locate_one_file(
 
     roots = forms.merged_recipe(body)["roots"]
 
-    # B, beside A once merged.
     assert len(roots) == (2 if merged else 3)
     assert roots[0] == body["roots"][0]
 
@@ -3118,9 +2894,6 @@ def test_stored_roots_are_one_root_where_they_locate_one_file(
 def test_a_merged_root_keeps_a_copy_s_rendering_shared_mark_so_the_row_stays_frozen(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A version 1 row whose root 0 the v1 API wrote and whose root 2 is a data-mcp copy of
-    the same record judged `rendering_shared` merges the two into one root marked
-    `rendering_shared`, so the rewritten row stays frozen."""
     stores = Stores()
     canonical = _routed(stores, {"tree": _COPY_ANCHORED})
     body = _apart({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
@@ -3144,8 +2917,6 @@ def test_a_merged_root_keeps_a_copy_s_rendering_shared_mark_so_the_row_stays_fro
 def test_rows_whose_new_keys_each_other_hold_are_left_naming_each_other(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
-    """Two rows whose rewrites swap their replay keys wait for each other, so a pass changes
-    nothing and both are left at version 1, each naming the other as the holder."""
     stores = Stores()
     first = _kind_recipe(
         stores, [_legacy_root(_PLACE, ["observationAbout_type"])], pair=("ops_a", "ocv_a")
@@ -3186,9 +2957,6 @@ def test_rows_whose_new_keys_each_other_hold_are_left_naming_each_other(
 def test_a_row_another_run_swept_after_this_one_planned_stops_this_run_whole(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
-    """The run locks each row it would write and finds one at version 2: a second run wrote
-    it after this one read it. The run's transaction rolls back, so the other row it planned
-    is left as it was too."""
     stores = Stores()
     first = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind"])], pair=("ops_a", "ocv_a"))
     second = _kind_recipe(
@@ -3216,7 +2984,6 @@ def test_a_row_another_run_swept_after_this_one_planned_stops_this_run_whole(
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
-    """The run's lines, the `dry_run` flag and the `run_id`, null on a dry run, left out."""
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     return [
         {key: value for key, value in line.items() if key not in ("dry_run", "run_id")}
@@ -3225,9 +2992,6 @@ def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
 
 
 def test_a_dry_run_writes_the_lines_the_real_run_writes(capsys: pytest.CaptureFixture[str]):
-    """The dry run is the real run's transaction rolled back, so over rows taking every kind of
-    outcome, a twin retired beside a row the run writes among them, its lines are the real
-    run's, and it changes nothing."""
     stores = Stores()
     _kind_recipe(stores, [_legacy_root(_PLACE, ["party_kind", "kind"])], pair=("ops_a", "ocv_a"))
     _kind_recipe(stores, [_legacy_root(_PLACE, ["kind", "party_kind"])], pair=("ops_b", "ocv_b"))
@@ -3275,7 +3039,6 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
         key: value for key, value in _legacy_root(_PLACE, []).items() if key != "stat_var_count"
     }
     _kind_recipe(stores, [runner], pair=("ops_uncounted", "ocv_uncounted"))
-    # A row of the same shape already at version 2 waits on no mark.
     swept = _kind_recipe(
         stores, [{**runner, "options": dict(_FRAME_LAYOUT)}], pair=("ops_swept", "ocv_swept")
     )
@@ -3328,7 +3091,6 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
             "pin_without_basis",
         ),
         (lambda body: {**body, "roots": [*body["roots"], body["roots"][0]]}, "tree_not_canonical"),
-        # The form test leaves op-specs to the engine, so a verb it does not parse is no fault.
         (
             lambda body: {
                 **body,
@@ -3377,9 +3139,6 @@ def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: s
 def test_a_rewrite_that_misses_the_canonical_form_is_listed_with_its_faults(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
-    """The run writes version 2 only on a body the form test passes, so a rewrite that leaves a
-    `kind` column, as one missing a rewrite rule would, leaves the row at version 1 with the
-    faults named."""
     stores = Stores()
     old = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind", "observationAbout_type"])])
     real = recipes_normal_form.normalised_recipe
@@ -3404,7 +3163,6 @@ def test_a_rewrite_that_misses_the_canonical_form_is_listed_with_its_faults(
 
 
 def _swapped(node: dict[str, Any]) -> dict[str, Any]:
-    """`node` with root indices 0 and 1 exchanged, its anchor roots included."""
     if "root" in node:
         return {**node, "root": 1 - node["root"]}
     swapped = {**node, "inputs": {slot: _swapped(child) for slot, child in node["inputs"].items()}}
@@ -3415,9 +3173,6 @@ def _swapped(node: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("stated", ["absent", "empty"])
 def test_an_empty_anchor_roots_names_none_as_an_absent_one_does(stated: str):
-    """A top node stating `anchor_roots: []` over roots stored out of walk order takes the
-    derived anchor roots in root order, as one stating none does, so both hash as the v1 API's
-    row."""
     stores = Stores()
     request = {
         "tree": step(
@@ -3445,9 +3200,6 @@ def test_an_empty_anchor_roots_names_none_as_an_absent_one_does(stated: str):
 def test_a_key_v1_takes_after_the_holder_check_leaves_that_row_held(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, dry_run: bool
 ):
-    """A live row that takes a row's new replay key between the run's holder check and its
-    write trips the key's unique index. The run rolls that row's write back alone, lists it
-    as `replay_key_held` naming the row that took the key, and writes the others."""
     stores = Stores()
     raced = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind"])])
     _kind_recipe(
@@ -3496,9 +3248,6 @@ def test_a_key_v1_takes_after_the_holder_check_leaves_that_row_held(
 def test_a_root_a_shared_mark_settles_is_widened_as_a_copied_mint_record_is(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A `--shared` row's roots are copies of data-mcp mint records, so a flow root recorded
-    with no columns gains the flow enrichment data-mcp's former replay sent for it, where a
-    runner root would keep its columns."""
     stores = Stores()
     copy = _legacy_root(_FLOW, [])
     uncounted = {k: v for k, v in copy.items() if k not in ("stat_var_count", "rendering_shared")}
@@ -3516,9 +3265,6 @@ def test_a_root_a_shared_mark_settles_is_widened_as_a_copied_mint_record_is(
 def test_a_basis_contradicting_a_pins_readable_roots_refuses_the_run(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A pin over a root whose version cannot tell and a root deflated on the donor's prices
-    takes the donor's basis alone, so a `--basis` naming another refuses the run, and one
-    naming it writes the row."""
     stores = Stores()
     tree = _op(
         "aggregate",
@@ -3541,8 +3287,6 @@ def test_a_basis_contradicting_a_pins_readable_roots_refuses_the_run(
 
 
 def _two_pins() -> dict[str, Any]:
-    """A comparison whose left pin reads the donor-deflated root beside an unread one, and
-    whose right pin the recipient-deflated root beside it."""
     return _op(
         "compare",
         {
@@ -3557,8 +3301,6 @@ def _two_pins() -> dict[str, Any]:
 def test_pins_needing_different_bases_are_listed_each_with_its_candidates(
     capsys: pytest.CaptureFixture[str],
 ):
-    """Each undetermined pin is listed with its own candidates. The pair-wide `--basis` fits
-    no basis to both and refuses the run; one `--basis` per pin settles the row."""
     stores = Stores()
     _pinned(stores, _two_pins(), [_DAC, _UNHELD, _IDS])
     before = _stored(stores)
@@ -3591,7 +3333,6 @@ def test_pins_needing_different_bases_are_listed_each_with_its_candidates(
 
 
 def test_a_pair_wide_basis_settles_every_pin_it_fits(capsys: pytest.CaptureFixture[str]):
-    """Pins whose readable roots all deflated on one basis take the pair-wide form."""
     stores = Stores()
     _pinned(stores, _two_pins(), [_DAC, _UNHELD, _DAC])
 
@@ -3603,7 +3344,6 @@ def test_a_pair_wide_basis_settles_every_pin_it_fits(capsys: pytest.CaptureFixtu
 
 
 def test_a_pin_name_is_its_parameter_or_its_path_where_the_tree_repeats_it():
-    """A tree pinning `unit` on two op-specs names each by the slots leading to it."""
     tree = _op(
         "aggregate",
         {"frame_ref": _op("aggregate", {"frame_ref": _root(0)}, unit=_CONSTANT)},
@@ -3644,8 +3384,6 @@ def test_a_shared_mark_for_a_row_the_rewrite_cannot_read_refuses_the_run(
 
 
 def _two_bases(stores: Stores) -> dict[str, Any]:
-    """Store, under `ops_pinned`, a sum pinning a constant-price unit over roots that deflated
-    on two bases, a row the run leaves as `basis_undetermined`, and return it."""
     inputs = {"frame_ref": _root(0), "right_frame_ref": _root(1)}
     return _pinned(
         stores,
@@ -3660,10 +3398,7 @@ _ACCEPTED = "ops_pinned@ocv_pinned"
 def test_an_accepted_row_is_marked_frozen_and_keeps_its_hashes_and_version(
     capsys: pytest.CaptureFixture[str],
 ):
-    """`--accept` writes the owner's mark, the row's first skip reason, on a row the run leaves
-    at version 1. The hashes read no such member and the version stays, so the row's columns
-    stand, and the row then reads as frozen: its line says so and the run exits 0. A later
-    run leaves the mark as it is."""
+    """The hashes do not read the mark and the version stays, so the row's columns stand."""
     stores = Stores()
     old = _two_bases(stores)
 
@@ -3696,8 +3431,6 @@ def test_an_accepted_row_is_marked_frozen_and_keeps_its_hashes_and_version(
 def test_a_later_run_that_settles_an_accepted_row_writes_it_without_the_mark(
     capsys: pytest.CaptureFixture[str],
 ):
-    """Acceptance never holds a row back: a run that brings a marked row to the canonical
-    form, here once `--basis` settles its pin, writes version 2 without the mark."""
     stores = Stores()
     old = _two_bases(stores)
     _run(stores, accepts=[_ACCEPTED])
@@ -3714,12 +3447,9 @@ def test_a_later_run_that_settles_an_accepted_row_writes_it_without_the_mark(
 @pytest.mark.parametrize(
     ("accepts", "reasons"),
     [
-        # A row the run writes at version 2 leaves nothing to mark.
         (["ops_routed@ocv_routed"], ["row_normalised"]),
-        # A pair holding a version 2 row.
         (["current"], ["pair_not_held"]),
         ([_ACCEPTED, _ACCEPTED], ["pair_repeated", "pair_repeated"]),
-        # A jsonb row that is no object holds no body to mark.
         (["ops_array@ocv_array"], ["recipe_unreadable"]),
     ],
     ids=["row-normalised", "version-2-row", "repeated", "not-an-object"],
@@ -3775,9 +3505,9 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
 
 
 def _drawing_presentation(pair: tuple[str, str]) -> FakePresentationStore:
-    """A Presentation store where two card heads and two live share slots draw `pair`: an
-    earlier revision, a snapshot share and an earlier share revision drawing it count for
-    nothing."""
+    """An earlier revision, a snapshot share and an earlier share revision drawing the pair must not
+    be counted.
+    """
     other = ("ops_other", "ocv_other")
     presentation = FakePresentationStore()
     revisions = presentation.state.component_revisions
@@ -3815,10 +3545,6 @@ def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
     down: str | None,
     answers: bool,
 ):
-    """Accepting a row as frozen ends every later analysis on the cards drawing its frame, so
-    the run names, for each row it marks, the card heads and live share slots drawing it, and
-    their totals on the summary: unknown, with the failure's class, when Presentation cannot
-    answer, the frozen-card count failing first included."""
     stores = Stores()
     _two_bases(stores)
     presentation = _drawing_presentation(("ops_pinned", "ocv_pinned"))
@@ -3843,8 +3569,6 @@ def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
 
 
 def test_an_accept_is_judged_once_the_write_set_is_settled(capsys: pytest.CaptureFixture[str]):
-    """A row the run plans to write but leaves, its new replay key held by a version 2 row
-    that does not reproduce its hashes, takes the owner's mark, and the run exits 0."""
     stores = Stores()
     analysed = _analysed(stores)
     old = {**_unsorted(analysed["recipe"]), "schema_version": 1}
@@ -3869,9 +3593,6 @@ def test_an_accept_is_judged_once_the_write_set_is_settled(capsys: pytest.Captur
 
 
 def test_a_skip_line_names_the_mark_the_summary_counts(capsys: pytest.CaptureFixture[str]):
-    """An accepted row whose verdict an earlier rule decides, here a root the runner does not
-    read, still names the mark it holds on its line, as the summary counts it, in the run that
-    writes the mark and in a later one."""
     options = {**_FRAME_LAYOUT, "pivot": "time_period", "columns": ["a"]}
     stores = Stores()
     _kind_recipe(stores, [{**_legacy_root(_PLACE, []), "options": options}])
@@ -3893,9 +3614,6 @@ def test_a_skip_line_names_the_mark_the_summary_counts(capsys: pytest.CaptureFix
 def test_a_survey_refuses_an_accept_it_would_not_apply_and_exits_2(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
-    """`--survey` writes nothing, so an `--accept` beside it is refused before any store is
-    read, and the task exits 2."""
-
     def unreached() -> None:
         pytest.fail("a refused survey opens no pool")
 
@@ -3912,7 +3630,6 @@ def test_a_survey_refuses_an_accept_it_would_not_apply_and_exits_2(
 
 
 def _scoped_identity() -> tuple[dict[str, Any], dict[str, Any]]:
-    """A dataset identity and the identity a mint of it under `_SCOPE` serves."""
     base = {
         "identity_version": "spec1",
         "shape": {
@@ -3932,8 +3649,6 @@ _SCOPE = {"entities": {"observationAbout": ["country/KEN"]}}
 
 
 def _scoped_row(stores: Stores, *, registered: dict[str, Any], spec_id: str) -> dict[str, Any]:
-    """Register `registered` and store, under `ops_pinned`, a sum over one root of `spec_id`
-    the runner recorded under `_SCOPE`, and return the recipe."""
     recomputed = recompute_identity(registered)
     with stores.store.transaction() as tx:
         tx.execute(
@@ -3968,9 +3683,6 @@ def _scoped_row(stores: Stores, *, registered: dict[str, Any], spec_id: str) -> 
 def test_a_scope_that_is_a_fixed_point_of_its_roots_spec_is_cleared_and_no_hash_moves(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A root whose `spec_id` names the identity a mint served under its scope, the registered
-    definition that scope leaves as it is, reads the rows the scope kept by its spec alone, so
-    the run clears the scope and writes version 2 under the stored hashes."""
     stores = Stores()
     _, served = _scoped_identity()
     old = _scoped_row(stores, registered=served, spec_id=recompute_identity(served).spec_id)
@@ -3988,9 +3700,9 @@ def test_a_scope_that_is_a_fixed_point_of_its_roots_spec_is_cleared_and_no_hash_
 
 
 def _posted_aid_identity() -> dict[str, Any]:
-    """The fixture aid identity with its type-of-flow and aid-type slots unbound, which the
-    code index's canonical form binds (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so its served
-    id differs from the scope's surgery alone."""
+    """The code index's canonical form binds the unbound slots, so the served id differs from the
+    scope's surgery alone.
+    """
     identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     for slot in identity["slots"]:
         if slot["property"] in ("crsTypeOfFlow", AID_TYPE):
@@ -4001,10 +3713,6 @@ def _posted_aid_identity() -> dict[str, Any]:
 def test_a_get_data_root_naming_the_served_scoped_id_has_its_scope_cleared(
     capsys: pytest.CaptureFixture[str],
 ):
-    """data-mcp's `get_data` records a scoped root's `dataset.spec_id` as the id the mint served
-    (the scope applied, then the code index's canonical form,
-    which here binds two slots). That served definition is a fixed point of the recorded scope,
-    so the run clears the scope and writes the row at version 2 under its stored hashes."""
     stores = Stores()
     posted = recompute_identity(_posted_aid_identity())
     scope = Scope.model_validate(_SCOPE)
@@ -4030,9 +3738,9 @@ def test_a_get_data_root_naming_the_served_scoped_id_has_its_scope_cleared(
 def test_a_scope_its_roots_spec_does_not_prove_leaves_the_row_scope_unverified(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, registered: bool
 ):
-    """A root whose `spec_id` is the definition the scope narrows, not the one the mint served,
-    would read every member, so the run leaves its row at version 1 as `scope_unverified`, an
-    operator's to settle (`_verdict_cases`). So does a root whose spec is not registered."""
+    """A `spec_id` that is the definition the scope narrows, not the one the mint served, would read
+    every member.
+    """
     stores = Stores()
     base, _ = _scoped_identity()
     spec_id = recompute_identity(base).spec_id
@@ -4058,10 +3766,6 @@ def test_a_scope_its_roots_spec_does_not_prove_leaves_the_row_scope_unverified(
 def test_a_root_stating_a_scope_leaves_the_row_scope_unverified(
     capsys: pytest.CaptureFixture[str],
 ):
-    """The runner reads a root by its dataset alone, so a root stating a scope would read every
-    member its dataset holds unless its `spec_id` already names the scoped identity. A row
-    holding one stays at version 1, whole, as `scope_unverified`, naming the root, whose scope
-    the run cannot show its spec applies."""
     stores = Stores()
     root = {
         **_legacy_root(_PLACE, []),
@@ -4086,9 +3790,6 @@ def test_a_root_stating_a_scope_leaves_the_row_scope_unverified(
 def test_a_root_stored_with_null_options_takes_the_v1_bare_request(
     capsys: pytest.CaptureFixture[str],
 ):
-    """Options stored as `null` read as `{}`, as the runner reads them
-    (`root_options.record_rendering`), so the root takes the v1 API's bare request: the
-    frame-layout file and no columns."""
     stores = Stores()
     root = {**_legacy_root(_PLACE, []), "options": None}
     old = _kind_recipe(stores, [root])

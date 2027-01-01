@@ -1,5 +1,3 @@
-"""What one search's process measurement covers when others overlap it."""
-
 from __future__ import annotations
 
 import threading
@@ -9,7 +7,6 @@ from search.engine.process_use import measuring_process_use
 
 
 def _burn(ms: float) -> None:
-    """Use `ms` of this thread's processor time."""
     end = time.thread_time() + ms / 1000
     while time.thread_time() < end:
         pass

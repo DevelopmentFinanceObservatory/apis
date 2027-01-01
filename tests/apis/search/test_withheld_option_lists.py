@@ -1,11 +1,4 @@
-"""The two routes that list the options of a dataset with no answer beside them,
-`POST /api/search/options` and `GET /v2/datasets/{id}/options`, while a dataset is withdrawn.
-
-Route 7 lists the options of `test_provider`'s health aid from the United States to Kenya, over
-coverage that also has the United Kingdom's. `/api` states years on places alone, so it lists the
-places of Kenya's life expectancy, which Uganda has too. `/api` issues identity version 1 and
-`/v2` version 2, in one process.
-"""
+"""The two routes that list a dataset's options with no answer, while a dataset is withdrawn."""
 
 from __future__ import annotations
 
@@ -83,7 +76,6 @@ def _version_2() -> Generator[None]:
 
 
 def _place(ref: str) -> tuple[str, BaseIdentity]:
-    """The life expectancy of the place `ref`, as `/api` states it, with its id."""
     shape = identity_shape_for(
         pop_type_dcid="Person",
         meas_prop_dcid="lifeExpectancy",
@@ -114,9 +106,6 @@ def graph_of_two_donors() -> FakeGraph:
 
 @dataclass
 class Listed:
-    """One list of options as a route serves it: what each states of its data, by id, everything
-    else it states, the warnings and the headers."""
-
     figures: dict[str, dict[str, Any]]
     rest: dict[str, dict[str, Any]]
     warnings: list[dict[str, Any]]
@@ -125,7 +114,6 @@ class Listed:
 
 
 def listed_page(served: Any) -> Listed:
-    """The page route 7 answered with."""
     assert served.status_code == 200, served.text
     body = served.json()
     assert list(_OPTION_PAGE.iter_errors(body)) == []
@@ -139,9 +127,6 @@ def listed_page(served: Any) -> Listed:
 
 @dataclass
 class Doors:
-    """`/api` over places and route 7 over `spec`, stored, with one reader of the withdrawn
-    datasets."""
-
     spec: Spec
     reader: _Reader = field(default_factory=lambda: _Reader(()))
 
@@ -174,7 +159,6 @@ class Doors:
         self.v2 = self._over(_stored(self.spec), graph, member_walk_reader(graph))
 
     def _over(self, stored: StoredDefinition, graph: FakeGraph, reader: Any) -> TestClient:
-        """`/v2` over the one dataset `stored`."""
         cell = SearchDepsCell()
         cell.set(self._deps(graph, reader), request_scope=nullcontext)
         return TestClient(
@@ -200,14 +184,12 @@ class Doors:
         )
 
     def places(self, stored: StoredDefinition) -> Listed:
-        """The places route 7 lists beside that of `stored`."""
         served = self._over(stored, *self._places).get(
             f"/v2/datasets/{stored.spec_id}/options", params={"axis": "place"}
         )
         return listed_page(served)
 
     def page(self, axis: str, *, headers: Any = None, **params: str) -> Listed:
-        """The page of `axis` route 7 serves."""
         served = self.v2.get(
             f"/v2/datasets/{self.spec.spec_id}/options",
             params={"axis": axis, **params},
@@ -225,7 +207,7 @@ def option_doors(monkeypatch: pytest.MonkeyPatch, *, identity_version: IdentityV
     rows, extra = provider._coverage_rows(provider._ALL_YEARS)
     patch_coverage(monkeypatch, [*rows, *provider._rows_for((provider._GBR,), imputed=())], **extra)
     monkeypatch.setattr(provider, "_graph", lambda *_: graph_of_two_donors())
-    # The graph has two of the family's series, and a page over a part that lacks series is
+    # The graph has two of the family's series, and a page over a part lacking series would be
     # partial for that alone.
     monkeypatch.setattr(described, "_cut", lambda _resolution: False)
     PARTS.clear()
@@ -239,7 +221,6 @@ def option_doors(monkeypatch: pytest.MonkeyPatch, *, identity_version: IdentityV
 
 
 def _from_the_uk(spec: Spec) -> str:
-    """The dataset the search door answers with when the United Kingdom is posted as provider."""
     identity = spec.definition.identity
     entities = {**identity.entities, "origin": [provider._GBR]}
     return provider._described_edit(identity.model_copy(update={"entities": entities})).spec_id
@@ -253,16 +234,12 @@ _LISTS = {
         lambda spec: _pick(spec, (_PURPOSE, _HEALTH)).spec_id,
     ),
 }
-"""Each list, one of its options, and the dataset a pick of that option reads."""
 
 
 @pytest.mark.parametrize(("listing", "ref", "picked"), _LISTS.values(), ids=_LISTS)
 def test_an_option_states_no_figure_while_the_dataset_a_pick_of_it_reads_is_withdrawn(
     doors: Doors, listing: Callable[[Doors], Listed], ref: str, picked: Callable[[Spec], str]
 ) -> None:
-    """The option keeps its name and its edit, every other one its figures, and no warning is
-    given, as beside an answer. The routes' caches keep what they had, so a lifted block
-    brings the figures back."""
     before = listing(doors)
     assert before.figures[ref]
     assert len(before.figures) > 1
@@ -280,9 +257,6 @@ def test_an_option_states_no_figure_while_the_dataset_a_pick_of_it_reads_is_with
 
 
 def test_an_option_whose_pick_can_have_a_named_row_states_no_figure(doors: Doors) -> None:
-    """Of the providers of aid to Kenya, only the one the row names loses its figures. A row of the
-    listed dataset's own provider takes those of its other purposes, whose variables are not known.
-    One of a variable it serves takes the figures of every list of it."""
     served = doors.spec.resolved.served_variables
     assert served
     usa, gbr, ken = provider._USA, provider._GBR, provider._KEN
@@ -320,8 +294,6 @@ def test_no_option_of_a_withdrawn_dataset_states_a_figure(
     own_dataset: str | None = None,
     cacheable_page: bool = True,
 ) -> None:
-    """The same holds of every dataset while the withdrawals cannot be read. The page of that
-    read is one no cache keeps."""
     before = listing(doors)
     own = own_dataset or doors.spec.spec_id
     doors.reader.ids = frozenset({own}) if checked else None
@@ -345,7 +317,7 @@ def test_a_withdrawal_changes_the_etag_of_the_page_it_changes(doors: Doors) -> N
     doors.reader.ids = _UNRELATED
     assert doors.page("provider").headers["etag"] == held
     doors.reader.ids = frozenset({_from_the_uk(doors.spec)})
-    # `page` asserts a 200, so the validator of the figures is not confirmed.
+    # A 200 shows the validator of the figures is not confirmed.
     after = doors.page("provider", headers={"If-None-Match": held})
     assert after.headers["etag"] != held
 
@@ -355,7 +327,6 @@ def test_a_withdrawal_changes_the_etag_of_the_page_it_changes(doors: Doors) -> N
 def test_the_currencies_of_a_withdrawn_dataset_are_not_listed(
     doors: Doors, params: dict[str, str]
 ) -> None:
-    """The years a currency converts are those the dataset serves."""
     listed = doors.page(**params).rest
     assert listed
     doors.reader.ids = _UNRELATED
@@ -390,8 +361,6 @@ def test_an_option_whose_dataset_cannot_be_worked_out_states_no_figure(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The other options keep their figures, unless it is the listed dataset that cannot be told
-    from a withdrawn one: then no figure of the list can."""
     before = listing(doors)
     stated = [ref for ref, figures in before.figures.items() if figures]
     assert len(stated) > 1

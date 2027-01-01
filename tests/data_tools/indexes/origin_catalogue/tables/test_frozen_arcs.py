@@ -1,6 +1,3 @@
-"""A table answer is built once per snapshot and set of rows, is read-only, and reads as the
-wire answer the graph client returns."""
-
 from __future__ import annotations
 
 import copy
@@ -102,8 +99,6 @@ def test_an_answer_reads_as_the_wire_answer_and_refuses_every_mutation():
 
 
 def test_facts_parse_an_answer_once_and_a_live_answer_on_every_read(monkeypatch):
-    """Each phase of a resolve reads a member's constraints and five-tuple again. A table
-    answer is parsed on the first read only, and gives what the live answer gives."""
     reads: list[str] = []
     value_for = facts.value_for
     monkeypatch.setattr(

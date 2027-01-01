@@ -9,10 +9,9 @@ import pyarrow as pa
 
 
 def heap_bytes(root: object) -> int:
-    """`sys.getsizeof` summed over every object reachable from `root` once, through
-    `gc.get_referents`, apart from classes, which already exist without it. A record batch
-    counts its Python object and its Arrow buffers (`nbytes`), and the walk does not descend
-    into it."""
+    """`sys.getsizeof` over every object reachable from `root`, classes excluded. A record batch
+    counts its Arrow buffers (`nbytes`).
+    """
     seen: set[int] = set()
     pending: list[object] = [root]
     size = 0

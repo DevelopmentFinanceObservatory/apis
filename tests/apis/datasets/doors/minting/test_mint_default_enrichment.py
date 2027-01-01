@@ -1,6 +1,4 @@
-"""`options.enrichment = "default"` mints the version's default enrichment columns, chosen from
-the roles its frame holds once it is built (`dfo_apis.datasets.frames.default_enrichment`), and answers as a
-mint naming those columns does. The rigs are the export tests' fetched datasets."""
+"""`options.enrichment = "default"` answers as a mint naming those columns does."""
 
 from __future__ import annotations
 

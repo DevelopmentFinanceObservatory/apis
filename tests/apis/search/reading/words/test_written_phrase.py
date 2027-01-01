@@ -1,5 +1,3 @@
-"""Pins the stretch of a request that writes a variable phrase."""
-
 from __future__ import annotations
 
 import pytest

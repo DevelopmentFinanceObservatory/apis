@@ -1,5 +1,3 @@
-"""Read public dataset definitions for native answer scoring."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -12,13 +10,13 @@ from search.eval.apis_auth import apis_auth
 
 
 class DatasetUnknown(httpx.HTTPStatusError):
-    """The public dataset route confirms that this exact dataset does not exist."""
+    """The public dataset route confirms that this dataset does not exist."""
 
 
 def dataset_reader(
     url: str, *, client: httpx.Client | None = None
 ) -> Callable[[str], dict[str, Any]]:
-    """Read each named dataset once; never substitute a redirect or a different identity."""
+    """Never substitutes a redirect or a different identity."""
     cached: dict[str, dict[str, Any]] = {}
 
     def read(dataset_id: str) -> dict[str, Any]:

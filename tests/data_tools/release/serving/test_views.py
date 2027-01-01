@@ -1,11 +1,4 @@
-"""Pins the serving views of a release against the loaders they stand in for.
-
-The session release's coverage view equals the recorded coverage slice it is built from. The
-code index of a release whose part is the recorded index document (`INDEX_FIXTURE`) equals that
-index, its stamp naming the release. The recorded slice's own DFO parts open as both views. The
-origin view of the recorded release is the DFO arc table and family summaries the origin
-catalogue job reads from the same rows.
-"""
+"""A release's serving views equal the loaders they stand in for."""
 
 from __future__ import annotations
 
@@ -81,7 +74,6 @@ from tests.data_tools.release.support import (
 )
 
 _READ_AT = "2026-10-19T00:00:00Z"
-"""`build_test_release`'s `read_timestamp`, as `release_exported_at` writes it."""
 
 
 def _open(root: Path, manifest_id: str) -> LoadedRelease:
@@ -89,8 +81,6 @@ def _open(root: Path, manifest_id: str) -> LoadedRelease:
 
 
 def test_the_session_release_s_coverage_view_is_the_recorded_coverage_slice() -> None:
-    """Each slice row, years and all, though the release counts years from its own mask
-    epoch, and no other; its origin view holds no DFO variable."""
     release = current_release()
     view = release.views.coverage
     loaded = slice_index()
@@ -106,7 +96,6 @@ def test_the_session_release_s_coverage_view_is_the_recorded_coverage_slice() ->
 
 
 def _years_by_row(index: CoverageIndex, variables: Collection[str]) -> list[tuple]:
-    """`index`'s rows of `variables`, each with the years its mask counts, sorted."""
     rows = []
     for row in index._rows.table.to_pylist():
         if row["variable"] not in variables:
@@ -137,9 +126,9 @@ def test_the_code_index_view_is_the_fixture_index_and_the_release_holds_its_read
 
 
 def test_a_code_index_edited_after_export_fails_the_gate_read_alone(tmp_path: Path) -> None:
-    """The fixture index with its last party row cut still parses, but its blocks no longer
-    hash to the stamp's `content_hash`, so the gate's read refuses it and names both. A
-    serving process opens it: the part's bytes match the manifest, so it rehashes no blocks."""
+    """Only the gate's read rehashes the blocks: a serving process trusts bytes that match the
+    manifest.
+    """
     manifest = build_fixture_index_release(tmp_path.as_uri())
     release = _open(tmp_path, manifest.release_id)
     document = read_document(release.blobs[CODE_INDEX_PART])
@@ -160,8 +149,9 @@ def test_a_code_index_edited_after_export_fails_the_gate_read_alone(tmp_path: Pa
 
 
 def test_a_release_whose_code_index_party_lacks_types_refuses_the_view(tmp_path: Path) -> None:
-    """A party row without `types`, as format 2 wrote it, refuses where the release opens, so
-    `dfo_data_tools.release.jobs.verify` fails on such a release and the deploy rebuilds."""
+    """Format 2 wrote party rows without `types`; refusing on open makes `verify` fail and the
+    deploy rebuild.
+    """
     manifest = build_fixture_index_release(tmp_path.as_uri())
     release = _open(tmp_path, manifest.release_id)
     document = read_document(release.blobs[CODE_INDEX_PART])
@@ -190,8 +180,9 @@ def test_a_release_whose_code_index_party_lacks_types_refuses_the_view(tmp_path:
 def test_a_view_build_is_keyed_only_on_parts_and_json(
     tmp_path: Path, argument: Callable[[LoadedRelease], object], keyed: bool
 ) -> None:
-    """A derived table or a value with no JSON form leaves the build without a key, so the
-    release service builds the view for every release."""
+    """A derived table or a value with no JSON form leaves the build unkeyed, so every release
+    builds it.
+    """
     manifest = build_test_release(tmp_path.as_uri(), tables=sample_tables())
     loaded = _open(tmp_path, manifest.release_id)
 
@@ -201,9 +192,6 @@ def test_a_view_build_is_keyed_only_on_parts_and_json(
 
 
 def test_the_coverage_view_key_moves_with_the_donors_left_out_alone(tmp_path: Path) -> None:
-    """The coverage view keys on the donors its code index leaves out of official-finance
-    variables, by provenance (`dfo_data_tools.indexes.code_index.views.donor_classes.provenance_exclusions`): another index
-    leaving out the same donors keeps the key, and one leaving out fewer moves it."""
     manifest = build_view_release(tmp_path.as_uri())
     loaded = _open(tmp_path, manifest.release_id)
     index, _ = release_code_indexes(loaded)
@@ -238,8 +226,6 @@ def test_the_slice_release_opens_as_both_views(tmp_path: Path) -> None:
 
 
 def test_the_origin_view_is_the_catalogue_job_s_dfo_table(tmp_path: Path) -> None:
-    """Each DFO variable's rows, the import-added `sourceIndicatorCode` constraint and the
-    authored base targets included, and each family's members in order."""
     manifest = build_test_release(tmp_path.as_uri(), tables=platform_parts().tables())
     builder = ArcTablesBuilder()
     read = recorded_dfo_arcs(builder)
@@ -268,10 +254,6 @@ _LITERAL_NODES = {
 
 
 def test_the_origin_view_reads_edges_in_any_order_as_the_catalogue_job_reads_them() -> None:
-    """The view equals `ArcTablesBuilder`'s table over each variable's `Edge` rows, with edges
-    shuffled and repeated under a second provenance, two literal nodes of one value, a literal
-    whose value is another target's dcid, an authored target with no name, types or value, and
-    ids outside ASCII."""
     targets = {
         "typeOf": ["StatisticalVariable"],
         "name": ["name:2", "name:1"],
@@ -303,7 +285,7 @@ def test_the_origin_view_reads_edges_in_any_order_as_the_catalogue_job_reads_the
 
 
 def test_an_origin_view_target_neither_entity_nor_literal_is_refused() -> None:
-    """A typed node whose value is not its id refuses the view."""
+    """A typed node whose value is not its id."""
     nodes = _ENTITY_NODES | {"Debt": SpannerNode("Other", None, ("Class",))}
     edges = [
         ("Var", "typeOf", "StatisticalVariable", "dc/p1"),
@@ -320,8 +302,6 @@ def test_an_origin_view_target_neither_entity_nor_literal_is_refused() -> None:
 def _origin(
     edges: list[tuple[str, str, str, str]], nodes: Mapping[str, SpannerNode]
 ) -> ReleaseOrigin:
-    """The origin view of `edges` over `nodes`, every subject observed, and an empty authored
-    row for each end `nodes` lacks."""
     ends = {end for subject, _, target, _ in edges for end in (subject, target)}
     empty = SpannerNode(None, None, ())
     rows = [(end, nodes.get(end, empty), end not in nodes) for end in sorted(ends)]
@@ -375,8 +355,6 @@ def test_a_release_without_a_view_part_refuses_the_view(tmp_path: Path) -> None:
 
 
 def test_an_origin_release_answers_its_variables_arcs_as_the_arc_tables_hold_them() -> None:
-    """Typed targets, an untyped one and a literal, each variable's family summarised, and the
-    release under an id of its own."""
     variables = {
         "Debt_Total": {
             "typeOf": {"nodes": [{"dcid": "StatisticalVariable", "types": ["Class"]}]},
@@ -420,8 +398,6 @@ def test_a_surface_built_while_serving_a_release_binds_it_and_the_session_s_afte
 
 
 def _moved(name: str) -> dict[str, object]:
-    """Manifest changes giving the bound release's part `name` another hash, or adding it as a
-    JSON part of the DFO layer where the release holds none."""
     parts = current_release().manifest.parts
     if not any(ref.name == name for ref in parts):
         added = PartRef(
@@ -444,7 +420,6 @@ def _moved(name: str) -> dict[str, object]:
 
 
 def _source_revisions_added() -> dict[str, object]:
-    """Manifest changes adding a `source_revisions` part, which digests the platform parts."""
     added = PartRef(
         name=SOURCE_REVISIONS_PART,
         layer=PLATFORM,
@@ -525,7 +500,6 @@ _RECORDED = {
 
 
 def _recorded(revisions: dict[str, str], **manifest_changes: object) -> Release:
-    """The bound release carrying `revisions` as its `source_revisions` part."""
     document = json.dumps({"revisions": revisions}).encode()
     return release_with(blobs={SOURCE_REVISIONS_PART: document}, **manifest_changes)
 
@@ -566,8 +540,9 @@ def test_a_release_without_source_revisions_gives_every_source_its_imported_data
 
 
 def test_a_source_with_a_member_the_part_does_not_list_has_its_imported_data():
-    """A missing member would leave the digest moving only with the view inputs, so the source
-    falls back to the revision every import moves."""
+    """A missing member would leave the digest unmoved by its imports, so the source falls back to
+    the every-import revision.
+    """
     complete = _recorded(_RECORDED)
     missing = _recorded({key: value for key, value in _RECORDED.items() if key != _IATI_MEMBER})
 

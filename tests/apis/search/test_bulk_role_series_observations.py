@@ -1,7 +1,4 @@
-"""Tests for role-bearing bulk observations when the role-pair count exceeds the preview cap.
-Coverage selects facets. SDMX fetches points for the selected facet. Tests cover truncation,
-windowing, ranking, filtering, failures, and the bound-unit pipeline path.
-"""
+"""Bulk observations for role-bearing shapes whose role-pair count exceeds the preview cap."""
 
 from __future__ import annotations
 
@@ -132,12 +129,10 @@ _NODES: dict = {
 }
 _GRAPH = FakeGraph(nodes=_NODES, obs={})
 
-# Coverage rows use the StatVar's provider/recipient role names.
 _ROLE_NAMES = {_SV: RoleNames(donor="provider", recipient="recipient")}
 
 
 def _role_tuple(recipient: str) -> tuple[tuple[str, str], ...]:
-    # `role_series` keys are sorted by role name.
     return (("provider", _DONOR), ("recipient", recipient))
 
 
@@ -174,9 +169,6 @@ def _patch_role_coverage(
     sv: str = _SV,
     facet_metadata: dict[str, FacetMetadata] | None = None,
 ):
-    """Patch role-index rows and return their snapshot. Each row is `(facet_id, donor, recipient,
-    years)`. `sv` defaults to this module's StatVar.
-    """
     index = patch_coverage(
         monkeypatch,
         [(sv, facet_id, donor, recipient, years) for facet_id, donor, recipient, years in rows],
@@ -184,11 +176,6 @@ def _patch_role_coverage(
         facet_metadata=facet_metadata,
     )
     return FakeCoverageService(index).snapshot()
-
-
-# ---------------------------------------------------------------------------
-# (1) overflow delivers a truncated series
-# ---------------------------------------------------------------------------
 
 
 def test_role_bearing_overflow_delivers_series_instead_of_probe_failed(monkeypatch):
@@ -208,18 +195,15 @@ def test_role_bearing_overflow_delivers_series_instead_of_probe_failed(monkeypat
     assert observations is not None
     assert len(observations.series) > 0
     assert warn is None or warn.code != OBSERVATIONS_PROBE_FAILED
-    # The served facet's coverage metadata names its provenance.
     assert observations.series[0].facet["provenance"].ref == FIXTURE_PROVENANCE
     # Every confirmed recipient contributes its 2020 point to `total_obs`.
     assert observations.total_obs == len(_RECIPIENTS)
-    # The overflow branch dispatches exactly one narrowed series read,
-    # regardless of recipient count -- no LATEST-scoped SDMX call precedes
-    # it any more, since the role index came from coverage.
+    # The role index comes from coverage, so no LATEST-scoped SDMX call precedes the one narrowed
+    # read.
     assert len(sdmx.series_calls) == 1
 
 
 def test_role_bearing_overflow_windowed_takes_the_bulk_path(monkeypatch):
-    """A resolved window limits both coverage selection and the SDMX read to its years."""
     dates = ["2019", "2020", "2021", "2022"]
     coverage = _patch_role_coverage(
         monkeypatch, [("F1", _DONOR, r, [int(d) for d in dates]) for r in _RECIPIENTS]
@@ -253,10 +237,6 @@ def test_role_bearing_overflow_windowed_takes_the_bulk_path(monkeypatch):
 
 
 def test_role_bearing_overflow_window_before_epoch_year_clamps_to_it(monkeypatch):
-    """The explicit year list starts at BUILD_EPOCH_YEAR (1960), the scope floor.
-
-    Coverage cannot represent earlier years.
-    """
     dates = [str(y) for y in range(BUILD_EPOCH_YEAR, BUILD_EPOCH_YEAR + 3)]
     coverage = _patch_role_coverage(
         monkeypatch, [("F1", _DONOR, r, [int(d) for d in dates]) for r in _RECIPIENTS]
@@ -288,7 +268,6 @@ def test_role_bearing_overflow_window_before_epoch_year_clamps_to_it(monkeypatch
 def test_windowed_bulk_path_matches_per_pair_path_total_obs_and_points(
     monkeypatch, search_settings
 ):
-    """The per-pair and bulk paths return the same in-window points and `total_obs`."""
     window = TimeWindow(start_year=2020, end_year=2021)
     recipients = [f"country/BRParity{i}" for i in range(1, 4)]
     dates = ["2019", "2020", "2021", "2022"]
@@ -311,7 +290,6 @@ def test_windowed_bulk_path_matches_per_pair_path_total_obs_and_points(
                 ObsFacetFixture(
                     facet_id="F1",
                     points=tuple((d, float(i)) for d in dates),
-                    # A provenance id avoids the default-policy failure in the materialise fixture.
                     provenance_id="TEST/RoleParitySrc",
                 )
             ]
@@ -352,8 +330,8 @@ def test_windowed_bulk_path_matches_per_pair_path_total_obs_and_points(
     assert len(bulk_observations.series) == len(recipients)
 
     def _points_by_recipient(observations) -> dict[str, list[tuple[str, float | None]]]:
-        # Both paths project the "recipient" role name onto the wire's
-        # "destination" EntityRoleKey via _as_entity_role_key.
+        # Both paths project the "recipient" role name onto the wire's "destination"
+        # `EntityRoleKey`.
         return {
             next(e.ref for e in s.entities if e.role == "destination"): sorted(
                 (p.date, p.value) for p in s.points
@@ -366,7 +344,6 @@ def test_windowed_bulk_path_matches_per_pair_path_total_obs_and_points(
 
 
 def test_role_bearing_overflow_without_sdmx_still_degrades():
-    """A caller without an SDMX client gets the ceiling degrade."""
     observations, warn = build_observations_planned(
         [_SV],
         _obs_entities(_RECIPIENTS),
@@ -382,12 +359,7 @@ def test_role_bearing_overflow_without_sdmx_still_degrades():
     assert warn.code == OBSERVATIONS_PREVIEW_TOO_LARGE
 
 
-# Bound-unit requests on role-bearing bulk previews.
-
-
 def test_role_bearing_overflow_unit_request_without_an_election_withholds_preview(monkeypatch):
-    """A bound unit request with no unit election to convert by withholds the preview
-    before any SDMX call."""
     coverage = _patch_role_coverage(monkeypatch, [("F1", _DONOR, r, [2020]) for r in _RECIPIENTS])
     sdmx = FakeSdmxClient(
         observations={_SV: {_role_tuple(r): [_facet(dates=["2020"])] for r in _RECIPIENTS}}
@@ -410,7 +382,6 @@ def test_role_bearing_overflow_unit_request_without_an_election_withholds_previe
     assert warn is None
     assert sdmx.series_calls == []
 
-    # Without the unit request, the same fixture reaches SDMX.
     observations, warn = build_observations_planned(
         [_SV],
         _obs_entities(_RECIPIENTS),
@@ -442,8 +413,6 @@ def _facet_selection(
 
 
 def test_role_bearing_overflow_conversion_without_materialise_clients_calls_no_sdmx():
-    """A selected EUR facet needs converting to answer a USD request, which the bulk path
-    cannot do without the materialise clients, so it makes no SDMX call."""
     sdmx = FakeSdmxClient(
         observations={_SV: {_role_tuple(r): [_facet(dates=["2020"])] for r in _RECIPIENTS}}
     )
@@ -485,8 +454,6 @@ def test_role_bearing_overflow_conversion_without_materialise_clients_calls_no_s
 def test_role_bearing_overflow_unit_request_natively_satisfied_falls_through_to_bulk_path(
     monkeypatch,
 ):
-    """A native EUR match narrows the bulk plan to CurrencyEUR before the read, so the
-    USD facet that ranks first on coverage is never dispatched."""
     coverage = _patch_role_coverage(
         monkeypatch,
         [("F1", _DONOR, r, [2020]) for r in _RECIPIENTS[:-1]]
@@ -553,18 +520,10 @@ def test_role_bearing_overflow_unit_request_natively_satisfied_falls_through_to_
     assert {candidate.unit for candidate in plan.candidates.values()} == {"CurrencyEUR"}
 
 
-# ---------------------------------------------------------------------------
-# (2) merge/rank/dispatch logic, called directly
-# ---------------------------------------------------------------------------
-
-
 def test_facet_ranked_by_role_tuple_coverage_not_facet_id(monkeypatch):
     recipients = [f"country/BRSmall{i}" for i in range(1, 6)]  # 5 recipients
-    # ZZZLow covers 5/5 role tuples, AAAHigh only 3/5 -- coverage (the count
-    # of role tuples a facet_id's own coverage rows name) must win the
-    # ranking over facet_id ordering and over recency (AAAHigh's own facet
-    # is more recent, per its own SDMX points below). The two hold different
-    # sources, so the group ZZZLow leads holds it alone.
+    # ZZZLow covers 5/5 role tuples, AAAHigh 3/5 and is more recent: coverage must outrank facet id
+    # order and recency. Their sources differ, so each leads a group alone.
     coverage = _patch_role_coverage(
         monkeypatch,
         [("ZZZLow", _DONOR, r, [2019]) for r in recipients]
@@ -596,8 +555,8 @@ def test_facet_ranked_by_role_tuple_coverage_not_facet_id(monkeypatch):
 
 
 _R1, _R2, _R3 = "country/BRMethod1", "country/BRMethod2", "country/BRMethod3"
-# `FM1` and `FM3` share source, unit and method; `FM2` and `FM4`, an estimated method
-# (`dfo_data_tools.indexes.source_facts.method_status`), share their source and unit alone.
+# `FM1` and `FM3` share source, unit and method; `FM2` and `FM4`, an estimated method, share their
+# source and unit alone.
 _METHODS = {
     "FM1": "Commitment",
     "FM2": "Disbursement",
@@ -608,8 +567,6 @@ _METHODS = {
 
 
 _SIBLING = (_SV_B, "FM1", _R2, [2020])
-"""A second family member holding the lead facet, so an index-resolved group of `_SV` and
-it serves each member every method under its source and unit."""
 _SIBLING_SERIES = {(_SV_B, _R2): ("Commitment", [("2020", 1.0)])}
 
 
@@ -716,18 +673,10 @@ def test_an_index_sourced_bulk_read_serves_each_member_its_own_method_s_facet(
     facet_ids: set[str],
     series: dict[tuple[str, str], tuple[str | None, list[tuple[str, float]]]],
 ):
-    """`FM1` and `FM2` hold one source, unit and cadence under two methods. The group of an
-    index-resolved family of several members is that source and unit, so its one bulk read
-    asks for both facets and each pair serves its own, as its mint dispatches them; grouped
-    by facet id, the read asks for the lead's facet alone and serves its holder. A row
-    serving two methods holds `_SIBLING`, `_SV_B` at `_R2` under `FM1`, beside `_SV`, since
-    one member elects one method. Each series states
-    the method of the facet serving its pair. A pair holding both methods on one date keeps
-    both points, as a mint keeps rows of distinct methods, and states no method. A pair
-    holding `FM1` and `FM3`, one identity, on one date keeps the best-ranked facet's point
-    alone, as `dfo_data_tools.materialise.frames.facet_collapse` keeps a mint's, and counts its points so: every
-    pair is read, so `total_obs` is the points served, in a ranked read and in a fixed one
-    over the row gate alike. A pair served by an estimated method holds estimates."""
+    """An index-resolved family of several members groups facets by source and unit, as its mint
+    dispatches them; grouping by facet id would serve the lead's holder alone. One date keeps
+    both points of distinct methods and one point of the same identity, as a mint does.
+    """
     if order == "fixed":
         search_settings(role_bulk_rank_max_rows=0)
     sdmx, observations = _read_holdings(monkeypatch, holdings, index_sourced=index_sourced)
@@ -780,16 +729,9 @@ def test_a_bulk_read_labels_and_ranks_the_points_a_mint_keeps(
     facet_ids: set[str],
     series: dict[tuple[str, str], tuple[str | None, list[tuple[str, float]]]],
 ):
-    """A series states, and holds estimates by, only the points its pair serves. Under
-    `latest`, `_R1` holds `FM1` to 2021 and a lagging second method to 2019, which `_R2`
-    holds in 2021: the member's period is 2021, so `_R1` serves `FM1`'s point alone and
-    states `FM1`'s method, and holds no estimate where the lagging method is estimated.
-    `_SV_B` holds `FM1` at `_R2`, so the family has several members and its group serves
-    both methods.
-
-    `FM1` and `FM3`, one identity, contest 2020 at `_R1`. A mint with no conversion ranks
-    each facet over the member's whole table (`member_conversion.apply_member_conversion`),
-    where `FM1`'s five points outrank `FM3`'s two, so `_R1` keeps `FM1`'s 2020 value."""
+    """A series states its method, and has estimates, by the points its pair serves. A mint with no
+    conversion ranks each facet over the member's whole table, so `_R1` keeps `FM1`'s 2020 value.
+    """
     sdmx, observations = _read_holdings(
         monkeypatch, holdings, index_sourced=True, latest=read == "latest"
     )
@@ -802,19 +744,18 @@ _CONTESTED = [
     ("FM1", _R2, [2019, 2020]),
     ("FM3", _R1, [2018, 2020]),
 ]
-"""`FM1` and `FM3`, one identity, contest 2020 at `_R1`: `FM1`'s three points across the
-member outrank `FM3`'s two, though `FM3` spans more years, while at `_R1` alone `FM3`'s
-two outrank `FM1`'s one."""
+"""`FM1`'s three points across the member outrank `FM3`'s two, while at `_R1` alone `FM3`'s two
+outrank `FM1`'s one.
+"""
 
 
 @pytest.mark.parametrize("series_max", [1, 50])
 def test_a_fixed_read_of_some_pairs_ranks_facets_over_the_member_s_table(
     monkeypatch, search_settings, series_max: int
 ):
-    """Over the row gate a read fetches at most `role_bulk_series_max` pairs. With one, it
-    reads `_R1` alone, where `FM3` holds more points than `FM1`; the mint ranks over the
-    member's whole table, where `FM1` holds more, so `_R1` keeps `FM1`'s 2020 value
-    whichever pairs the read fetched."""
+    """With one pair read, `_R1` alone has more `FM3` points than `FM1`, but the mint ranks over the
+    member's whole table, so `_R1` must keep `FM1`'s 2020 value.
+    """
     search_settings(role_bulk_rank_max_rows=0, role_bulk_series_max=series_max)
     sdmx, observations = _read_holdings(
         monkeypatch, [(_SV, *holding) for holding in _CONTESTED], index_sourced=True
@@ -831,13 +772,10 @@ def test_a_fixed_read_of_some_pairs_ranks_facets_over_the_member_s_table(
 
 
 def test_a_converting_read_ranks_by_series_only_the_members_it_converts(monkeypatch):
-    """One USD request reads `_SV`, whose elected unit for the read's USD facets is USD
-    natively, and `_SV_B`, whose unit converts, each holding `_CONTESTED`. A mint ranks
-    within each series only for a member whose conversion runs arithmetic
-    (`generation._convert_by_series`), decided from the combination its rows convert under,
-    so `_SV` ranks over its whole table and keeps `FM1`'s 2020 value at `_R1` though another
-    of its combinations converts from EUR, and `_SV_B` ranks at `_R1` alone and keeps
-    `FM3`'s."""
+    """A mint ranks within each series only for a member whose conversion runs arithmetic
+    (`served_rows.convert_by_series`). `_SV` is native USD for these rows, so it ranks over its
+    whole table; `_SV_B` converts and ranks at `_R1` alone.
+    """
     monkeypatch.setattr(bulk_role_series, "convert_pairs", _identity_conversion)
 
     def unit(reason: str, ref: str = "CurrencyUSD") -> dict[str, FacetSelection]:
@@ -871,11 +809,9 @@ def test_a_converting_read_ranks_by_series_only_the_members_it_converts(monkeypa
 def test_continuing_facets_rank_over_the_rows_the_continuation_keeps(
     monkeypatch, search_settings, order: str
 ):
-    """`FM1` serves both pairs to 2020 and `FM4` and `FM5`, estimates of one identity,
-    continue it in a 2018 to 2022 range. `FM4` holds `_R1` from 2018 and `FM5` both pairs
-    from 2021. A mint ranks them over the rows its continuation mask keeps after `FM1`'s
-    2020, where `FM5`'s four outrank `FM4`'s two, so `_R1` serves `FM5`'s 2021 and 2022
-    values, though `FM4` holds more rows before the cut."""
+    """A mint ranks continuing facets over the rows left after `FM1`'s 2020, where `FM5`'s four
+    outrank `FM4`'s two, though `FM4` has more rows before the cut.
+    """
     if order == "fixed":
         search_settings(role_bulk_rank_max_rows=0)
     _sdmx, observations = _read_holdings(
@@ -906,12 +842,10 @@ def test_continuing_facets_rank_over_the_rows_the_continuation_keeps(
 def test_a_latest_member_falling_back_reads_a_selected_facet_without_its_elected_year(
     monkeypatch,
 ):
-    """Coverage holds `FM1` at `_R1` to 2020 and `FM3`, one source, unit and method, at
-    `_R1` in 2018, so the member elects 2020 and `FM3` holds no pair there. SDMX holds no
-    2020 row, `FM1`'s last at 2019 and `FM3`'s at 2021, so the member falls back to its
-    newest period, 2021, which only `FM3` serves. The election is stubbed at the year
-    coverage dates, so the test reads the fallback alone. The read asks for every selected
-    facet, `FM3` with `FM1`, and `_R1` serves `FM3`'s 2021 point."""
+    """SDMX has no row for the elected 2020, so the member falls back to its newest period, 2021,
+    which only `FM3`, a selected facet, serves. The election is stubbed to test the fallback
+    alone.
+    """
     index = patch_coverage(
         monkeypatch,
         [(_SV, "FM1", _DONOR, _R1, [2019, 2020]), (_SV, "FM3", _DONOR, _R1, [2018])],
@@ -968,11 +902,6 @@ def test_a_latest_member_falling_back_reads_a_selected_facet_without_its_elected
 def test_a_latest_member_falls_back_only_when_the_read_holds_every_pair(
     monkeypatch, search_settings, order: str, served: dict[str, list[tuple[str, float]]]
 ):
-    """Coverage holds `FM1` at `_R1` in 2019 and 2021 and at `_R2` in 2021, so the member
-    elects 2021. SDMX holds `_R1` in 2019 alone and `_R2` in 2021. A mint holds 2021 at
-    `_R2` and serves it. A `ranked` read holds both pairs and serves the same. A `fixed`
-    read of one pair holds `_R1` alone, with no 2021 point, and cannot tell which period a
-    mint serves, so it serves no series, and its preview says none was read."""
     if order == "fixed":
         search_settings(role_bulk_rank_max_rows=0, role_bulk_series_max=1)
     index = patch_coverage(
@@ -1024,11 +953,9 @@ def test_a_latest_member_falls_back_only_when_the_read_holds_every_pair(
 
 
 def test_a_latest_member_falling_back_ranks_facets_in_the_year_it_serves(monkeypatch):
-    """Coverage holds `FM1` at both pairs in 2021, so the member elects 2021, and `FM1` at
-    `_R1` and `FM3`, one identity, at both pairs in 2019. SDMX holds no 2021 row, so the
-    member falls back to 2019, where `FM1` and `FM3` contest `_R1`. A mint ranks over the
-    rows at that period, where `FM3`'s two outrank `FM1`'s one, so `_R1` serves `FM3`'s
-    value, though `FM1` alone holds rows in the elected year."""
+    """A mint ranks over the rows at the fallback period, where `FM3`'s two outrank `FM1`'s one,
+    though `FM1` alone has rows in the elected year.
+    """
     holdings = [
         ("FM1", _R1, [2019, 2021]),
         ("FM1", _R2, [2021]),
@@ -1085,9 +1012,9 @@ def test_a_latest_member_falling_back_ranks_facets_in_the_year_it_serves(monkeyp
 
 
 def _read_holdings(monkeypatch, holdings, *, index_sourced: bool, **read):
-    """The bulk read of `holdings`, each `(stat_var, facet_id, recipient, years)` with the
-    value `_METHODS` orders its facet by, under `_METHODS`' facets of one source, unit and
-    annual cadence: the SDMX double and the observations."""
+    """The bulk read of `holdings`, each `(stat_var, facet_id, recipient, years)`, valued by the
+    facet's order in `_METHODS`.
+    """
     stat_vars = list(dict.fromkeys(sv for sv, *_rest in holdings))
     recipients = sorted({r for _sv, _f, r, _y in holdings})
     index = patch_coverage(
@@ -1127,8 +1054,6 @@ def _read_holdings(monkeypatch, holdings, *, index_sourced: bool, **read):
 
 
 def _assert_serves(observations, series) -> None:
-    """`observations` hold exactly `series`, each pair's method and points, hold estimates
-    at the pairs an estimated method serves, and count the points served in `total_obs`."""
     assert observations is not None
     served = {
         (s.stat_var.ref, next(e.ref for e in s.entities if e.role == "destination")): (
@@ -1147,10 +1072,6 @@ def _assert_serves(observations, series) -> None:
 
 
 def test_a_pair_serves_no_point_of_a_facet_another_member_selects() -> None:
-    """`_SV`'s pair holds `FM2`, which the group's selection serves `_SV_B` alone (as when
-    `_SV`'s copy of it sits at another cadence), dated after `FM1`'s last point. `FM2`
-    continues no facet (`BulkPlan.continuing`), so the pair serves `FM1`'s point alone and
-    states `FM1`, as a mint of `_SV` dispatches no row of `FM2`."""
     pair = _role_tuple(_R1)
     candidates = {
         facet_id: role_candidate(
@@ -1188,10 +1109,6 @@ def test_a_pair_serves_no_point_of_a_facet_another_member_selects() -> None:
 
 
 def test_a_pair_a_continuation_extends_states_the_selection_s_method() -> None:
-    """`FM4`, an estimated method, continues `FM1` past its last year
-    (`BulkPlan.continuing`). A pair served by `FM1` to 2020 and `FM4` in 2021 serves both
-    points, states `FM1`'s method as a mint's selection states the facet a continuation
-    joins, and holds estimates."""
     pair = _role_tuple(_R1)
     candidates = {
         facet_id: role_candidate(
@@ -1232,9 +1149,6 @@ def test_a_pair_a_continuation_extends_states_the_selection_s_method() -> None:
 
 
 def test_merged_candidates_keep_or_drop_whole_and_preview_pairs_in_sorted_order():
-    """Preview role pairs in sorted order.
-    Filter whole candidates by metadata, then rank by width.
-    """
     role_tuples = [
         _role_tuple("country/BRStable3"),
         _role_tuple("country/BRStable1"),
@@ -1294,11 +1208,7 @@ def test_merged_candidates_keep_or_drop_whole_and_preview_pairs_in_sorted_order(
 
 
 def test_windowed_selection_prefers_the_only_facet_overlapping_the_window():
-    """A facet that reaches the requested years beats a wider one that ends before them.
-
-    Without a window the wider facet leads on pair count. A window no facet reaches leaves
-    the pool whole, so the wider facet leads again.
-    """
+    """Without a window the wider facet leads. A window no facet reaches leaves the pool whole."""
     role_tuples = [_role_tuple(f"country/BRWin{i}") for i in range(3)]
     stale_wide = role_candidate(
         facet_id="F-STALE",
@@ -1357,7 +1267,6 @@ def test_facet_filter_narrows_to_zero_returns_no_matching_source(monkeypatch):
 
 
 def test_shared_facet_labels_every_role_pair_with_the_coverage_metadata(monkeypatch):
-    """Pairs sharing a facet id receive its coverage metadata."""
     recipients = [f"country/BRMeta{i}" for i in range(1, 5)]
     coverage = _patch_role_coverage(
         monkeypatch,
@@ -1408,7 +1317,6 @@ def test_shared_facet_labels_every_role_pair_with_the_coverage_metadata(monkeypa
 
 
 def test_facet_filter_excludes_a_whole_facet_whose_coverage_metadata_disagrees(monkeypatch):
-    """An EUR facet is excluded entirely when its coverage metadata fails the USD filter."""
     usd_recipients = [f"country/BRUsd{i}" for i in range(1, 3)]
     eur_recipients = [f"country/BREur{i}" for i in range(1, 3)]
     coverage = _patch_role_coverage(
@@ -1451,7 +1359,6 @@ def test_facet_filter_excludes_a_whole_facet_whose_coverage_metadata_disagrees(m
 
 
 def test_overflow_facet_filter_keeps_only_the_matching_facets_role_pairs(monkeypatch):
-    """Unit filtering precedes truncation, so EUR pairs cannot take display slots."""
     half = len(_RECIPIENTS) // 2
     usd_recipients = _RECIPIENTS[:half]
     eur_recipients = _RECIPIENTS[half:]
@@ -1493,7 +1400,6 @@ def test_overflow_facet_filter_keeps_only_the_matching_facets_role_pairs(monkeyp
     assert observations is not None
     assert warn is not None
     assert warn.code == OBSERVATIONS_SERIES_TRUNCATED
-    # USD filtering happens before top-20 truncation.
     assert all(series.facet["unit"].ref == "USD" for series in observations.series)
     assert all(
         [source.ref for source in series.source_refs] == ["dc/base/UsdSource"]
@@ -1547,9 +1453,6 @@ def test_a_failed_series_read_omits_the_preview_under_its_reason(monkeypatch, ex
 def test_a_converted_role_read_whose_conversion_read_fails_omits_the_preview(
     monkeypatch, exc: Exception, code: str
 ):
-    """The bulk role read serves its pairs, then a read its conversion makes fails or
-    crosses the deadline. The preview is omitted under the failure's code with a matching
-    warning, as the scope read's is, and nothing raises."""
     recipients = [f"country/BRConv_{i}" for i in range(1, 4)]
     coverage = _patch_role_coverage(monkeypatch, [("F1", _DONOR, r, [2020]) for r in recipients])
     sdmx = FakeSdmxClient(
@@ -1567,7 +1470,7 @@ def test_a_converted_role_read_whose_conversion_read_fails_omits_the_preview(
         graph=_GRAPH,
         facet_filter=None,
         coverage=coverage,
-        # The conversion itself never runs: `convert_pairs` fails first.
+        # `convert_pairs` fails first, so the conversion never runs.
         conversion=SimpleNamespace(
             target_unit_ref="CurrencyUSD", converts_under=lambda _sv, _facet: True
         ),
@@ -1582,10 +1485,6 @@ def test_a_converted_role_read_whose_conversion_read_fails_omits_the_preview(
 
 @pytest.mark.parametrize("omitted_count", [1, 3], ids=["one-pair", "every-pair"])
 def test_a_role_conversion_names_the_pairs_whose_deflator_it_lacks(monkeypatch, omitted_count: int):
-    """The conversion leaves out every row of the first `omitted_count` pairs for a missing
-    deflator (`ConvertedPairs.omitted`). Those pairs hold data: the conversion's warning, or
-    its omission when nothing converts, names them under `deflator_missing_omitted`, and the
-    preview never reports that the read returned no rows."""
     recipients = [f"country/BRDefl_{i}" for i in range(1, 4)]
     omitted = {(_SV, _role_tuple(r)) for r in recipients[:omitted_count]}
     coverage = _patch_role_coverage(monkeypatch, [("F1", _DONOR, r, [2020]) for r in recipients])
@@ -1625,7 +1524,6 @@ def test_a_role_conversion_names_the_pairs_whose_deflator_it_lacks(monkeypatch, 
 
 
 def test_no_coverage_rows_at_all_returns_no_dispatchable_facet(monkeypatch):
-    """No coverage candidate can be dispatched when no facet filter is active."""
     recipients = [f"country/BRNoCand{i}" for i in range(1, 4)]
     coverage = _patch_role_coverage(monkeypatch, [])  # no rows for _SV at all
     sdmx = FakeSdmxClient(observations={_SV: {}})
@@ -1646,9 +1544,8 @@ def test_no_coverage_rows_at_all_returns_no_dispatchable_facet(monkeypatch):
 
 
 def test_narrowed_series_read_disagreeing_with_the_index_is_no_points():
-    """A reused index confirms a facet, but its points fall outside the requested 1900 period.
-
-    A fresh index build is narrowed by the period too and would find no candidate.
+    """A fresh index build is narrowed by the period too and would find no candidate, so the index
+    is reused.
     """
     recipients = [f"country/BRDisagree{i}" for i in range(1, 4)]
     obs = {_role_tuple(r): [_facet(dates=["2020"])] for r in recipients}
@@ -1680,8 +1577,6 @@ def test_narrowed_series_read_disagreeing_with_the_index_is_no_points():
 
 
 def test_an_elected_facet_with_no_pair_in_its_years_is_no_points_unread():
-    """A facet elected on a role tuple with no observation in the read's years dispatches
-    no pair, so nothing is read. SDMX refuses a read with no entity filter."""
     sdmx = FakeSdmxClient(
         observations={_SV: {_role_tuple("country/BR1"): [_facet(dates=["2024"])]}}
     )
@@ -1706,8 +1601,8 @@ def test_an_elected_facet_with_no_pair_in_its_years_is_no_points_unread():
     assert sdmx.series_calls == []
 
 
-# Under the row gate the read takes every series and ranks them. Over it, or converting
-# into each entity's own currency, coverage chooses a fixed selection before any value.
+# Over the row gate, or converting into each entity's currency, coverage fixes the selection before
+# any value is read.
 
 
 def _identity_conversion(pair_points, *, facet, conversion):
@@ -1737,7 +1632,6 @@ def test_series_truncated_to_the_order_the_row_gate_chooses(
     search_settings(role_bulk_rank_max_rows=gate)
     recipients = [f"country/BRTrunc{i}" for i in range(1, 26)]  # 25 recipients, 25 rows
     coverage = _patch_role_coverage(monkeypatch, [("F1", _DONOR, r, [2020]) for r in recipients])
-    # Values rise with the recipient's position, so ranking keeps the last 20.
     obs = {
         _role_tuple(r): [_facet(dates=["2020"], value=float(i))] for i, r in enumerate(recipients)
     }
@@ -1774,12 +1668,11 @@ def test_series_truncated_to_the_order_the_row_gate_chooses(
         next(e.ref for e in s.entities if e.role == "destination") for s in observations.series
     ]
     if order == "ranked":
-        # One read of every series, filtered on the bound provider. With every role open,
-        # the filter is the narrower role, the one provider against 25 recipients.
+        # With every role open, the filter is the narrower role.
         assert call["entities"] == {"provider": [_DONOR]}
         assert delivered == recipients[:4:-1]
     else:
-        # The first 20 by identity, read pair by pair, shown largest first.
+        # The first 20 by identity, shown largest first.
         fixed = sorted(recipients)[:shown]
         assert set(call["entities"]["recipient"]) == set(fixed)
         assert set(delivered) == set(fixed)
@@ -1787,10 +1680,9 @@ def test_series_truncated_to_the_order_the_row_gate_chooses(
 
 
 def test_a_read_in_served_years_keeps_the_facet_its_own_window_elects(monkeypatch):
-    """F1 holds every recipient from 2010 to 2016 and F2 two of them from 2017 to 2020.
-    Under the plan's own window, 2010 to 2020, F1 leads, as a Datasets mint under that
-    window elects it, while a plan built over the served years 2017 to 2020 alone elects F2.
-    Read in the served years, the plan keeps F1 and lists those years alone."""
+    """Under the plan's window, 2010 to 2020, F1 leads, as in a mint. A plan built over the served
+    years 2017 to 2020 alone would elect F2.
+    """
     recipients = [f"country/BRElect{i}" for i in range(5)]
     coverage = _patch_role_coverage(
         monkeypatch,
@@ -1838,18 +1730,13 @@ def test_a_read_in_served_years_keeps_the_facet_its_own_window_elects(monkeypatc
     ("years", "dates"),
     [
         pytest.param(frozenset(range(2018, 2021)), ["2019", "2020"], id="contiguous"),
-        # 2019 lies inside the span and outside the years: the read lists 2018 and 2020 alone.
+        # 2019 lies inside the span and outside the served years.
         pytest.param(frozenset({2018, 2020}), ["2020"], id="gap"),
     ],
 )
 def test_a_read_in_served_years_picks_counts_and_shows_their_series_alone(
     monkeypatch, search_settings, years, dates
 ):
-    """Three recipients hold data in 2011 alone and two in 2011, 2019 and 2020. Over the
-    plan's own window, 2010 to 2020, a fixed read of two series takes the first two by
-    identity, which hold no point in the served years, and warns that it shows two of five.
-    Read in the served years, it takes the two holding a point there, shows both with no
-    warning and counts their points in those years alone."""
     search_settings(role_bulk_rank_max_rows=0, role_bulk_series_max=2)
     old = [f"country/BRA{i}" for i in range(3)]
     new = [f"country/BRZ{i}" for i in range(2)]
@@ -1911,9 +1798,6 @@ def test_a_read_in_served_years_picks_counts_and_shows_their_series_alone(
 def test_a_read_in_served_years_lists_them_alone_only_for_annual_facets(
     monkeypatch, caplog, period, listed, bounded
 ):
-    """A facet the coverage states by month cannot be asked for by the year, so the read
-    lists the plan's whole window and keeps the served years once it has read it. Both
-    reads show the same points and log their span counts."""
     recipients = [f"country/BRM{i}" for i in range(2)]
     index = patch_coverage(
         monkeypatch,
@@ -1967,10 +1851,6 @@ def test_a_read_in_served_years_lists_them_alone_only_for_annual_facets(
 def test_a_converted_read_in_served_years_counts_and_converts_their_points_alone(
     monkeypatch, search_settings
 ):
-    """Thirty recipients hold data from 2010 to 2015 alone and two from 2010 to 2020, under
-    a plan over 2010 to 2020 that shows at most five series. Read in 2019 and 2020, the
-    preview converts, shows and counts the two recipients' points in those years alone,
-    with no truncation or partial-scope warning: the converter is handed no other year."""
     search_settings(role_bulk_series_max=5)
     old = [f"country/BRWide{i}" for i in range(30)]
     new = [f"country/BRServed{i}" for i in range(2)]
@@ -2039,7 +1919,6 @@ def test_a_converted_read_in_served_years_counts_and_converts_their_points_alone
 
 
 def _points_at(observations, recipient: str) -> list[tuple[str, float | None]]:
-    """The points `observations` serve at `recipient`, empty for none."""
     return [
         (p.date, p.value)
         for s in observations.series
@@ -2051,8 +1930,8 @@ def _points_at(observations, recipient: str) -> list[tuple[str, float | None]]:
 @pytest.mark.parametrize(
     ("holdings", "window", "years", "converted", "served"),
     [
-        # `FM1` and `FM3`, one identity, contest 2020. Over 2015 to 2020 `FM1`'s four rows
-        # outrank `FM3`'s two; over 2019 to 2020 alone `FM3`'s two outrank `FM1`'s one.
+        # `FM1`'s four rows outrank `FM3`'s two over 2015 to 2020, and the reverse over 2019 to
+        # 2020.
         pytest.param(
             [("FM1", [2015, 2016, 2017, 2020]), ("FM3", [2019, 2020])],
             (2015, 2020),
@@ -2061,8 +1940,7 @@ def _points_at(observations, recipient: str) -> list[tuple[str, float | None]]:
             [("2019", 3.0), ("2020", 1.0)],
             id="collapse-rank",
         ),
-        # The same contest for a member whose conversion runs arithmetic, which a mint
-        # ranks within each series.
+        # A member whose conversion runs arithmetic is ranked within each series.
         pytest.param(
             [("FM1", [2015, 2016, 2017, 2020]), ("FM3", [2019, 2020])],
             (2015, 2020),
@@ -2071,8 +1949,8 @@ def _points_at(observations, recipient: str) -> list[tuple[str, float | None]]:
             [("2019", 3.0), ("2020", 1.0)],
             id="collapse-rank-by-series",
         ),
-        # `FM4` continues `FM1` past 2020, its last year in the window. In 2018 and 2019 the
-        # read holds no `FM1` point, yet the continuation serves none of `FM4`'s there.
+        # The read has no `FM1` point in 2018 and 2019, yet `FM4`, which continues `FM1` past 2020,
+        # serves none there.
         pytest.param(
             [("FM1", [2015, 2016, 2017, 2020]), ("FM4", [2018, 2019, 2021, 2022])],
             (2015, 2022),
@@ -2081,8 +1959,8 @@ def _points_at(observations, recipient: str) -> list[tuple[str, float | None]]:
             [],
             id="continuation-cut",
         ),
-        # The read holds `FM1`'s 2018 point, and `FM4`'s 2019 one lies after it, yet before
-        # `FM1`'s last year in the window.
+        # `FM4`'s 2019 point lies after the read's `FM1` point but before `FM1`'s last year in the
+        # window.
         pytest.param(
             [("FM1", [2015, 2018, 2020]), ("FM4", [2019, 2021, 2022])],
             (2015, 2022),
@@ -2096,11 +1974,9 @@ def _points_at(observations, recipient: str) -> list[tuple[str, float | None]]:
 def test_a_read_in_served_years_serves_the_points_a_mint_of_its_window_keeps(
     monkeypatch, holdings, window, years, converted, served
 ):
-    """A Datasets mint of a composite's component masks and collapses its rows under the
-    component's window and keeps the served years afterwards. Read in those years
-    (`read_plan.read_in_years`), the bulk preview ranks and cuts its facets over coverage
-    in the window it elected under, so at `_R1` it serves what its read of the whole window
-    serves in them."""
+    """A mint ranks and cuts facets under its window and keeps the served years afterwards, and the
+    bulk preview must match.
+    """
     monkeypatch.setattr(bulk_role_series, "convert_pairs", _identity_conversion)
     index = patch_coverage(
         monkeypatch,
@@ -2175,9 +2051,7 @@ def test_a_read_in_served_years_serves_the_points_a_mint_of_its_window_keeps(
 
 
 def _read_in_years(monkeypatch, window, years: frozenset[int], *, covered=(2019, 2020)):
-    """The bulk preview of five recipients holding `F1` in 2019 and 2020 under a plan over
-    `window`, read in `years`, and the SDMX double. Coverage counts their series in
-    `covered`."""
+    """`covered` is the years coverage counts the series in."""
     recipients = [f"country/BRYear{i}" for i in range(5)]
     coverage = _patch_role_coverage(
         monkeypatch, [("F1", _DONOR, r, list(covered)) for r in recipients]
@@ -2207,8 +2081,6 @@ def _read_in_years(monkeypatch, window, years: frozenset[int], *, covered=(2019,
 def test_a_bulk_read_in_years_its_plan_does_not_hold_omits_with_no_points_and_no_read(
     monkeypatch,
 ):
-    """A plan over 2019 to 2020 read in 2015 alone holds no year to read: the preview omits
-    as holding no point, with no SDMX read."""
     observations, sdmx = _read_in_years(
         monkeypatch, TimeWindow(start_year=2019, end_year=2020), frozenset({2015})
     )
@@ -2230,10 +2102,7 @@ def test_a_bulk_read_in_years_its_plan_does_not_hold_omits_with_no_points_and_no
 def test_a_bulk_read_in_years_holding_no_point_omits_as_a_per_series_read_does(
     monkeypatch, covered, dispatched
 ):
-    """The plan over 2015 to 2020 holds 2017, where no recipient's read holds a point: the
-    preview omits for want of points in the year it serves, counting every dispatched pair
-    empty, stated as a per-series read states it
-    (`served_years.no_points_in_served_years`)."""
+    """Coverage counts a point in 2017 that no read returns."""
     years = frozenset({2017})
     observations, sdmx = _read_in_years(
         monkeypatch, TimeWindow(start_year=2015, end_year=2020), years, covered=covered
@@ -2246,11 +2115,7 @@ def test_a_bulk_read_in_years_holding_no_point_omits_as_a_per_series_read_does(
 
 
 def test_a_ranked_read_takes_every_stat_var_with_data_in_its_years():
-    """A StatVar whose role tuple holds no observation in the read's years takes no place in
-    a ranked read, however new its latest date, so every StatVar with data there is read
-    and shown, newest year first."""
     late, newer, older = (f"TEST/BulkRoleObs_{name}" for name in ("Late", "Newer", "Older"))
-    # Counts are the observations in the read's years: the late StatVar's one tuple has none.
     members = [
         (late, "country/BR1", "2024", 0),
         (newer, "country/BR2", "2018", 1),
@@ -2284,8 +2149,6 @@ def test_a_ranked_read_takes_every_stat_var_with_data_in_its_years():
 
 
 def test_a_fixed_range_read_takes_only_series_with_data_in_the_range(search_settings):
-    """Over the row gate a range read selects only role tuples holding an observation in
-    the range, so a tuple sorting first with none there takes no place in the preview."""
     search_settings(role_bulk_rank_max_rows=0)
     shown = observation_settings().role_bulk_series_max
     dataless = "country/BRFixed00"
@@ -2330,7 +2193,6 @@ def test_a_fixed_range_read_takes_only_series_with_data_in_the_range(search_sett
 def test_unshipped_pair_total_obs_selects_the_same_facet_as_the_shipped_ones(
     monkeypatch, search_settings
 ):
-    """An unshipped pair adds the selected facet's count to `total_obs`."""
     # Over the row gate the preview reads a fixed selection, which leaves BRTrunc7 out.
     search_settings(role_bulk_rank_max_rows=0)
     recipients = [f"country/BRTrunc{i}" for i in range(1, 26)]  # 25 recipients
@@ -2338,7 +2200,7 @@ def test_unshipped_pair_total_obs_selects_the_same_facet_as_the_shipped_ones(
     rows = [("F1", _DONOR, r, [2020]) for r in recipients if r != "country/BRTrunc7"]
     rows.append(("F1", _DONOR, "country/BRTrunc7", [2020, 2021]))
     rows.append(("F2", _DONOR, "country/BRTrunc7", [2020, 2021, 2022, 2023, 2024]))
-    # F2 holds another source, so the group F1 leads holds F1 alone.
+    # F2 has another source, so F1 leads its group alone.
     coverage = _patch_role_coverage(
         monkeypatch,
         rows,
@@ -2364,7 +2226,7 @@ def test_unshipped_pair_total_obs_selects_the_same_facet_as_the_shipped_ones(
     assert "country/BRTrunc7" not in {
         next(e.ref for e in s.entities if e.role == "destination") for s in observations.series
     }
-    # BRTrunc7 contributes F1's count to `total_obs`.
+    # BRTrunc7 contributes F1's count.
     assert observations.total_obs == 26
     assert warn is not None
     assert warn.code == OBSERVATIONS_SERIES_TRUNCATED
@@ -2372,7 +2234,7 @@ def test_unshipped_pair_total_obs_selects_the_same_facet_as_the_shipped_ones(
 
 _SINGLE_AXIS_SV = "TEST/BulkRoleObs_SingleAxis"
 _SINGLE_AXIS_UNBOUND_DONOR = "country/SAUnbound"
-# This shape has one entity role. Coverage rows use fixed donor/recipient columns.
+# One entity role; coverage rows use fixed donor/recipient columns.
 _SINGLE_AXIS_ROLE_NAMES = {_SINGLE_AXIS_SV: RoleNames(donor="provider", recipient="recipient")}
 
 
@@ -2381,12 +2243,10 @@ def _single_axis_role_tuple(recipient: str) -> tuple[tuple[str, str], ...]:
 
 
 def _single_axis_obs_entities(recipients: list[str]) -> dict[str, list[str]]:
-    # The one-role shape omits the provider key entirely.
     return {"recipient": list(recipients)}
 
 
 def test_unshipped_pair_total_obs_for_a_one_role_shape(monkeypatch):
-    """Unshipped counts must use the one-entry role tuple for a one-role shape."""
     recipients = [f"country/SATrunc{i}" for i in range(1, 26)]  # 25 recipients
     rows = [(_SINGLE_AXIS_SV, "F1", _SINGLE_AXIS_UNBOUND_DONOR, r, [2020]) for r in recipients]
     index = patch_coverage(monkeypatch, rows, role_names=_SINGLE_AXIS_ROLE_NAMES)
@@ -2406,8 +2266,7 @@ def test_unshipped_pair_total_obs_for_a_one_role_shape(monkeypatch):
     )
     assert observations is not None
     assert len(observations.series) == observation_settings().role_bulk_series_max
-    # Every one of the 25 confirmed pairs carries exactly one in-window
-    # `total_obs` includes 20 fetched pairs and 5 counted from coverage.
+    # 20 fetched pairs and 5 counted from coverage, one point each.
     assert observations.total_obs == 25
     assert warn is not None
     assert warn.code == OBSERVATIONS_SERIES_TRUNCATED
@@ -2458,10 +2317,6 @@ def test_narrowest_common_role_filters_on_the_role_with_fewest_dcids_every_pair_
 
 
 def test_preview_pairs_takes_stat_vars_newest_year_first_round_robin_up_to_the_limit() -> None:
-    """Preview `(StatVar, role_tuple)` pairs StatVar by StatVar, newest member year first,
-    taking each StatVar's next role tuple in turn. StatVars past the limit are not read.
-    """
-
     class _Unread:
         def head(self, limit, *, first_year, last_year, with_data=False):
             raise AssertionError("a StatVar past the preview limit was read")
@@ -2510,17 +2365,13 @@ def test_preview_pairs_takes_stat_vars_newest_year_first_round_robin_up_to_the_l
         member_year=member_years.get,
     )
 
-    # sv_b is newest, so it gives its first tuple. sv_a then gives its first before sv_b
-    # gives a second.
+    # sv_b is newest, so it gives its first tuple first.
     assert preview == [
         ((sv_b, _role_tuple("country/V")), 1),
         ((sv_a, _role_tuple("country/X")), 3),
     ]
     assert merged["F1"].pair_count == 5
     assert role_n_obs(merged["F1"], first_year=None, last_year=None) == 3 + 2 + 4 + 1 + 7
-
-
-# Pipeline test for a bound-unit request at the preview ceiling.
 
 
 _PIPE_SV_DCID = "TESTFIXTURE/BulkRolePipeline/Flow"
@@ -2540,8 +2391,6 @@ def _pipe_declaring_arcs() -> dict:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[]), None
@@ -2550,8 +2399,8 @@ class _FixedBindLLM:
 def test_role_bearing_bound_unit_overflow_never_escalates_to_graph_infra_error(
     monkeypatch, search_settings
 ):
-    """Two destinations exceed a one-pair cap, as more than 120 pairs do live.
-    The degrade must not become a retryable 503 GraphInfraError; the result is definite.
+    """Two destinations exceed a one-pair cap. The degrade must not become a retryable 503
+    `GraphInfraError`.
     """
     search_settings(obs_preview_max_pairs=1)
     resolve = {"Norway": _NOR, "Kenya": _KEN, "Uganda": _UGA}
@@ -2565,8 +2414,7 @@ def test_role_bearing_bound_unit_overflow_never_escalates_to_graph_infra_error(
         resolve=resolve,
         obs={},
     )
-    # Confirmation and bulk indexing share coverage. Its facet F1 must be the id SDMX serves
-    # points under, or the narrowed read comes back empty.
+    # Facet F1 must be the id SDMX serves points under, or the narrowed read comes back empty.
     coverage_index = patch_coverage(
         monkeypatch,
         [
@@ -2574,7 +2422,6 @@ def test_role_bearing_bound_unit_overflow_never_escalates_to_graph_infra_error(
             (_PIPE_SV_DCID, "F1", _NOR, _UGA, [2020]),
         ],
         role_names={_PIPE_SV_DCID: RoleNames(donor="provider", recipient="recipient")},
-        # The shared coverage facet carries native USD, so no recipe is needed.
         facet_metadata={"F1": FacetMetadata(provenance_id="dc/base/BRSrc", unit="CurrencyUSD")},
     )
     coverage = FakeCoverageService(coverage_index).snapshot()
@@ -2590,7 +2437,7 @@ def test_role_bearing_bound_unit_overflow_never_escalates_to_graph_infra_error(
             }
         },
     )
-    # Materialise uses a separate graph/client pair to confirm the native USD facet.
+    # Materialise uses a separate graph and client to confirm the native USD facet.
     materialise_body = csv_header(["provider", "recipient"]) + csv_row(
         stat_var=_PIPE_SV_DCID,
         role_dcids=[_NOR, _KEN],
@@ -2650,9 +2497,6 @@ def test_role_bearing_bound_unit_overflow_never_escalates_to_graph_infra_error(
 def test_a_bulk_preview_keeps_the_exact_headline_of_every_confirmed_pair(
     monkeypatch, search_settings
 ):
-    """Norway funds 25 recipients in 2020, read in bulk. The preview ships the first 20
-    series (`role_bulk_series_max`), and the headline still counts the 25 series and 25
-    recipients the read serves, never the 20 previewed."""
     search_settings(obs_preview_max_pairs=1)
     recipients = [f"country/BRTrunc{i:02d}" for i in range(1, 26)]
     role_query = "aid from Norway"
@@ -2711,8 +2555,6 @@ def test_a_bulk_preview_keeps_the_exact_headline_of_every_confirmed_pair(
 
 
 def _bulk_answer_in(monkeypatch, window: TimeWindow) -> tuple[RegionResult, FakeSdmxClient]:
-    """Norway's aid to Kenya and Uganda in 2020, asked for `window` over a one-pair cap,
-    so the preview reads in bulk. Returns the region result and the SDMX double."""
     resolve = {"Norway": _NOR, "Kenya": _KEN, "Uganda": _UGA}
     role_query = "aid from Norway to Kenya and Uganda"
     graph = FakeGraph(
@@ -2766,7 +2608,6 @@ def _bulk_answer_in(monkeypatch, window: TimeWindow) -> tuple[RegionResult, Fake
 
 
 def test_a_bulk_window_in_the_data_years_reads_in_bulk(monkeypatch, search_settings):
-    """The control for the pre-epoch window below: 2020 reads both pairs in one bulk read."""
     search_settings(obs_preview_max_pairs=1)
     result, sdmx = _bulk_answer_in(monkeypatch, TimeWindow(start_year=2020, end_year=2020))
 
@@ -2778,9 +2619,6 @@ def test_a_bulk_window_in_the_data_years_reads_in_bulk(monkeypatch, search_setti
 def test_a_bulk_window_wholly_before_the_epoch_year_answers_no_observations_unread(
     monkeypatch, search_settings
 ):
-    """1800 to 1850 ends before BUILD_EPOCH_YEAR (1960), the first year coverage can
-    represent, so the read holds no year (`read_plan.role_years` raises `NoYearsToRead`):
-    the answer is `no_observations` and no SDMX read is made."""
     from dfo_apis.search.retrieval.materialise import role_resolve, role_scope
     from dfo_apis.search.retrieval.plans import read_plan
 
@@ -2809,8 +2647,6 @@ def test_a_bulk_window_wholly_before_the_epoch_year_answers_no_observations_unre
 
 
 def test_shared_facet_unit_and_method_carry_their_graph_names(monkeypatch):
-    """The unit and measurement method are labelled from the graph, so a native USD answer
-    renders "US dollar" in place of the split dcid "Currency USD"."""
     recipients = [f"country/BRLabel{i}" for i in range(1, 3)]
     coverage = _patch_role_coverage(
         monkeypatch,
@@ -2870,8 +2706,6 @@ def _native_usd_elected(stat_vars) -> dict:
 def test_unit_availability_covers_every_confirmed_statvar_when_emission_truncates(
     monkeypatch, search_settings
 ):
-    """The preview ships `role_bulk_series_max` pairs, all of the first StatVar in identity
-    order; the evidence still names every StatVar the plan serves under the elected unit."""
     search_settings(obs_preview_max_pairs=1)
     sv_b = "TEST/BulkRoleObs_FlowB"
     recipients = [f"country/BRTrunc{i}" for i in range(1, 26)]
@@ -2908,7 +2742,6 @@ def test_unit_availability_covers_every_confirmed_statvar_when_emission_truncate
 
 
 def test_unit_availability_counts_only_in_window_coverage(monkeypatch):
-    """A StatVar whose coverage rows all fall before the window is not confirmed."""
     sv_b = "TEST/BulkRoleObs_FlowB"
     index = patch_coverage(
         monkeypatch,
@@ -2940,9 +2773,6 @@ def test_unit_availability_counts_only_in_window_coverage(monkeypatch):
 
 
 def test_unit_availability_under_latest_confirms_the_members_holding_the_read_year(monkeypatch):
-    """A `latest` bulk read serves every StatVar the one year it elects over their pooled
-    series, 2020, as a mint of them does, so a StatVar whose pairs end in 2015 serves nothing
-    and is not confirmed."""
     sv_b = "TEST/BulkRoleObs_FlowB"
     index = patch_coverage(
         monkeypatch,
@@ -2967,9 +2797,6 @@ def test_unit_availability_under_latest_confirms_the_members_holding_the_read_ye
 
 
 def test_unit_availability_confirms_only_the_elected_unit(monkeypatch):
-    """The StatVar's US dollar facet ends before the window and only its euro facet holds
-    in-window pairs. The plan narrowed to the elected US dollar unit serves no pair in the
-    window, so the StatVar is unconfirmed although the index holds it in the window."""
     index = patch_coverage(
         monkeypatch,
         [(_SV, "FUSD", _DONOR, r, [2015]) for r in _RECIPIENTS]
@@ -2997,9 +2824,6 @@ def test_unit_availability_confirms_only_the_elected_unit(monkeypatch):
 
 
 def test_official_role_series_drops_a_private_donor_s_facets_on_official_finance():
-    """A `role_series` result keeps Bloomberg Philanthropies' CRS private development finance
-    facet and the United States' DAC2a facet, and loses Bloomberg's DAC2a facet, the role
-    tuple with it, as a mint's ingestion drops its rows."""
     dac2a = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
     flow30 = (
         "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow30_CRSTypeOfFinance110_"

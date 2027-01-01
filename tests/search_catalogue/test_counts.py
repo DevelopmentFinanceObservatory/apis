@@ -1,7 +1,3 @@
-"""Pins the catalogue counts over the origin catalogue sample build and the
-coverage fixture: global figures, per-country figures, and the declared
-datasets' filter on the aid block."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -52,7 +48,6 @@ def counted(tmp_path):
 
 
 def test_provenance_ids_group_by_origin(counted):
-    # CRS is the DFO provenance, WDI and Eurostat the base ones, WHO the UN one.
     assert counted.provenances.dfo == [CRS]
     assert counted.provenances.data_commons == sorted([WDI, EUROSTAT_GDP])
     assert counted.provenances.un == [UN_WHO]
@@ -60,14 +55,13 @@ def test_provenance_ids_group_by_origin(counted):
 
 def test_global_counts(counted):
     counts = counted.counts
-    # Two base and two DFO variables sharing Count_Person, four coverage
-    # variables and two UN variables.
+    # Two base and two DFO variables sharing Count_Person, four coverage variables and two UN ones.
     assert counts.indicators == 9
     # The World Bank's provenance counts as its parent Dataset.
     assert counts.datasets == 4
-    # CRS's OECD source, the World Bank, Eurostat and WHO on the UN.
+    # CRS's OECD source, the World Bank, Eurostat and WHO.
     assert counts.publishers == 4
-    # KEN and USA from base bits; KEN, ETH, ZWE, FRA, DEU from coverage rows.
+    # KEN and USA from base bits; KEN, ETH, ZWE, FRA and DEU from coverage rows.
     assert counts.countries == 6
     # UNICEF is a donor too: the aid block does not filter to countries.
     assert counts.aid == AidCounts(donors=3, recipients=3, years=YearRange(first=1975, last=2023))
@@ -76,14 +70,11 @@ def test_global_counts(counted):
 def test_counts_split_by_origin(counted):
     split = counted.counts.by_origin
     groups = (split.dfo, split.data_commons, split.un)
-    # CRS is the one DFO provenance, WDI under its Dataset and Eurostat the base rows, and WHO
-    # the UN row.
+    # CRS is the one DFO provenance, WDI and Eurostat the base rows, WHO the UN one.
     assert [(group.datasets, group.publishers) for group in groups] == [(1, 1), (2, 2), (1, 1)]
-    # The fixture has no source shared across the groups, so datasets and publishers sum to the
-    # global figure.
+    # No source is shared across groups, so the groups sum to the global figure.
     assert sum(group.datasets for group in groups) == counted.counts.datasets
     assert sum(group.publishers for group in groups) == counted.counts.publishers
-    # Two DFO and four coverage variables (all on CRS), two base variables and two UN ones.
     # Count_Person is both a base and a DFO variable, so it counts in each group.
     assert [group.indicators for group in groups] == [6, 2, 2]
     assert sum(group.indicators for group in groups) == counted.counts.indicators + 1
@@ -97,8 +88,7 @@ def test_a_coverage_variable_under_a_base_provenance_counts_as_data_commons(tmp_
         parties={},
     )
     split = counted.counts.by_origin
-    # The DFO group keeps its two DFO variables. The four coverage variables join the two
-    # base ones.
+    # The four coverage variables join the two base ones.
     assert (split.dfo.indicators, split.data_commons.indicators, split.un.indicators) == (2, 6, 2)
     assert counted.counts.indicators == 9
 
@@ -185,8 +175,8 @@ def test_places_are_the_counted_countries(counted):
 
 
 def test_a_recipient_with_base_data(counted):
-    # Two base variables, both held there by the World Bank alone, and four
-    # coverage variables (OECD). Eurostat holds GDP at its NUTS region only.
+    # Two base variables from the World Bank alone and four coverage ones; Eurostat has GDP at its
+    # NUTS region only.
     assert counted.places["country/KEN"] == PlaceCounts(
         publishers=2,
         variables=6,
@@ -234,9 +224,6 @@ def test_a_publisher_counts_only_where_its_own_provenance_holds_data(tmp_path):
 
 
 def test_the_aid_block_counts_the_rows_of_every_declared_dataset(tmp_path):
-    """A one-role table's rows count the role they hold and their years and
-    add no entity on the other, and an undeclared provenance's rows stay out
-    of the block, on a variable a declared table also publishes (#1161)."""
     totals_table, totals_facet, debt_facet = "provenance/TotalsTable", "totals-facet", "debt-facet"
     receipts_table, receipts_facet = "provenance/ReceiptsTable", "receipts-facet"
     rows = [
@@ -286,16 +273,12 @@ def test_the_aid_block_counts_the_rows_of_every_declared_dataset(tmp_path):
     assert counted.places["country/DEU"].aid == AidCounts(
         donors=0, recipients=0, years=YearRange(first=1970, last=2022)
     )
-    # Debt rows still name countries with data.
     assert {"country/CHN", "country/ZMB"} <= set(counted.places)
     assert counted.places["country/ZMB"].aid == AidCounts(donors=0, recipients=0, years=None)
     assert counted.places["country/ZMB"].variables == 1
 
 
 def test_the_aid_block_counts_a_declared_dataset_s_member_rows_under_its_id(tmp_path):
-    """`dataset/Ledger` holds its rows under two member provenances
-    (`tests.data_tools.materialise._ledger`), and its declaration is keyed by its id: the member rows
-    are its aid rows, and a party that totals others in the dataset alone counts in none."""
     from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     north, south = "facet-north", "facet-south"
@@ -362,8 +345,6 @@ def test_indicators_leave_out_a_withheld_coverage_variable(tmp_path):
 
 
 def test_the_aid_block_leaves_out_the_parties_that_total_others(tmp_path):
-    """The G7 as a donor and DAC's Africa total as a recipient count in no aid figure, global
-    or at a country, and the rows they hold keep their years."""
     table, horizon = coverage_table(
         [
             (V1, FACET_ACTUALS, "country/FRA", "country/KEN", [2018]),
@@ -398,9 +379,6 @@ def test_the_aid_block_leaves_out_the_parties_that_total_others(tmp_path):
 
 
 def test_a_party_that_totals_others_on_one_axis_counts_on_the_other(tmp_path):
-    """The IMF trust funds total other donors in the table that publishes them as a donor and
-    are a recipient of their own in the one that publishes them as a recipient: the aid block
-    leaves them out as a donor and counts them as a recipient."""
     receipts = "provenance/ReceiptsTable"
     receipts_facet = "facet-receipts"
     table, horizon = coverage_table(
@@ -440,9 +418,6 @@ def test_a_party_that_totals_others_on_one_axis_counts_on_the_other(tmp_path):
 
 
 def test_the_trust_funds_count_as_a_donor_only_in_the_rows_where_they_total_no_one(tmp_path):
-    """The IMF trust funds total other donors in one aid table and give aid of their own in
-    another. A row of the first counts them nowhere; a row of the second counts them as a
-    donor, and its recipient as a recipient of theirs."""
     own_flows = "provenance/OwnFlowsTable"
     own_facet = "facet-own"
     table, horizon = coverage_table(
@@ -480,9 +455,6 @@ def test_the_trust_funds_count_as_a_donor_only_in_the_rows_where_they_total_no_o
 
 
 def test_the_trust_funds_count_as_a_donor_in_a_table_the_index_does_not_list_them_in(tmp_path):
-    """A coverage build newer than the index holds the trust funds in a table the index does
-    not list them in. Their kind there is unknown, so they count as a donor, as a party the
-    index does not list does, and borrow no total from the table that lists them."""
     new_table = "provenance/NewTable"
     new_facet = "facet-new"
     table, horizon = coverage_table([(V1, new_facet, "IMFTrustFunds", "country/GHA", [2019])])

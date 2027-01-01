@@ -1,5 +1,3 @@
-"""Verify Google service-account tokens with a locally generated key and mock cert transport."""
-
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor

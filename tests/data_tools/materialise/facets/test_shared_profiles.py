@@ -1,8 +1,3 @@
-"""The process's facet profile caches, one per source: holders naming one source read through
-one cache, so a cold variable takes one flight; another source gets a cache of its own; the last
-release of a source closes its cache; and teardown waits for a running flight before closing
-the clients it reads through."""
-
 from __future__ import annotations
 
 import contextvars
@@ -43,9 +38,6 @@ _FACETS = {(POPULATION, place): facets for place, facets in EVERY_PLACE_BOTH.ite
 
 
 class _Clients:
-    """The clients each shared cache builds, recording reads and closes in `events`, each
-    named by the host of the root it was built on. `graph` is the last graph client built."""
-
     def __init__(self, *, gate: threading.Event | None = None) -> None:
         self.events: list[str] = []
         self._gate = gate
@@ -111,9 +103,7 @@ def _profile(holder: shared_profiles.SharedProfiles) -> FacetProfile:
 
 
 def test_two_holders_share_one_cache_and_one_flight_for_a_cold_variable(monkeypatch):
-    """Graph and Search acquire over the same roots and token, a trailing slash apart. Search
-    asks for a variable while Graph's cold flight for it is reading, and
-    joins that flight."""
+    """Graph and Search acquire over the same roots and token, a trailing slash apart."""
     gate = threading.Event()
     clients = _Clients(gate=gate)
     _install(monkeypatch, clients)
@@ -131,8 +121,7 @@ def test_two_holders_share_one_cache_and_one_flight_for_a_cold_variable(monkeypa
     assert search.cache is graph_surface.cache
 
     found: list[FacetProfile] = []
-    # Each reader runs in a copy of the test's context, as a request pool's do, so it reads
-    # under the bound release.
+    # Each reader runs in a copy of the test's context, so it reads under the bound release.
     first = threading.Thread(
         target=contextvars.copy_context().run, args=(lambda: found.append(_profile(graph_surface)),)
     )
@@ -224,9 +213,7 @@ def test_the_last_release_closes_the_clients_and_the_next_acquire_builds_afresh(
 def test_another_source_gets_its_own_cache_and_releasing_it_leaves_the_first_open(
     monkeypatch, caplog, source, same_generation, closed
 ):
-    """A local rig pointing two surfaces at different roots, or holding different tokens,
-    starts and reads through one cache per source. The log names the sources without their
-    tokens. Releasing the second closes only its clients; the first still reads."""
+    """The log names the sources without their tokens."""
     clients = _Clients()
     _install(monkeypatch, clients)
     generation = FakeGeneration(token="g1")

@@ -1,7 +1,4 @@
-"""Typed registry errors.
-
-Store failures omit raw driver messages.
-"""
+"""Typed registry errors. Store failures omit raw driver messages."""
 
 from __future__ import annotations
 
@@ -9,7 +6,7 @@ from dfo_data_tools.platform.wire.problem import Refusal
 
 
 class SpecRegistryError(Exception):
-    """Base for every spec_registry exception."""
+    """Base for every spec registry exception."""
 
 
 class SpecIdMismatch(SpecRegistryError, Refusal):
@@ -60,12 +57,7 @@ class IdentityQuarantined(SpecRegistryError, Refusal):
 
 
 class SpecRegistryStoreError(SpecRegistryError):
-    """Registry store failure with safe diagnostics only.
-
-    Store-error text includes safe diagnostics without driver messages or exception context.
-    Logs include the exception class and SQLSTATE when available. `transient` says that a later
-    try can succeed (`connection.store_is_unavailable`).
-    """
+    """Registry store failure with safe diagnostics only, no driver message or context."""
 
     def __init__(self, failure: str, *, transient: bool = False) -> None:
         super().__init__(failure)
@@ -73,13 +65,11 @@ class SpecRegistryStoreError(SpecRegistryError):
 
 
 class StoredBytesMismatch(SpecRegistryError):
-    """The stored identity version 2 bytes under `spec_id`, a registry row's or a definition
-    row's, do not hash to it, so the row is not the definition the id names, and the bytes are
-    never served. For registry bytes it reaches the route unchanged and answers `500
-    internal_error` with the contract's retry action: the bytes are corrupted, the error log
-    naming the id is the operator's signal, and a client that retries a few times does no harm.
-    A definition row is a memo the next answer naming the dataset writes again, so its readers
-    (`known._row_definition`, `builds.promote_definition`) read such a row as no row."""
+    """Stored version 2 bytes do not hash to their id, so they are never served.
+
+    For a registry row it answers `500 internal_error`. A definition row is a memo the next answer
+    rewrites, so its readers treat it as no row.
+    """
 
     def __init__(self, *, spec_id: str) -> None:
         super().__init__(f"the stored identity bytes of {spec_id!r} do not hash to its id")
@@ -96,7 +86,6 @@ class SpecRegistryUnavailable(SpecRegistryError, Refusal):
 
 
 def registry_is_unavailable(exc: BaseException) -> bool:
-    """Whether `exc` says the registry could not answer and a later try can."""
     return isinstance(exc, SpecRegistryUnavailable) or (
         isinstance(exc, SpecRegistryStoreError) and exc.transient
     )

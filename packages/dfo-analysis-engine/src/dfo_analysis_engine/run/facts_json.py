@@ -14,9 +14,7 @@ from dfo_analysis_engine.verbs.rank import Ranking
 
 
 def facts_json(value: object, *, top: bool = False) -> object:
-    """`value`, an engine result or a part of one, as JSON. A frame is left out
-    of the top-level result. A unit is its pin form. Join's matched keys are
-    their rows, and a rank's `Ranking` its `EntityRank`s."""
+    """`value`, an engine result or a part of one, as JSON. A top-level result has no frame."""
     if isinstance(value, MatchedKeys):
         value = value.rows()
     if isinstance(value, Ranking):
@@ -35,9 +33,7 @@ def facts_json(value: object, *, top: bool = False) -> object:
 
 
 def _fact_fields(value: object, *, top: bool) -> list[tuple[str, object]]:
-    """The fields of the dataclass `value` its full JSON states, in field order: all but
-    those marked `NOT_A_FACT`, those marked `FACT_WHEN_SET` while empty, those marked
-    `FACT_WHEN_KNOWN` while None, and, in the top-level result, its frame."""
+    """The fields of `value` that its JSON states, in field order."""
     assert dataclasses.is_dataclass(value)
     fields: list[tuple[str, object]] = []
     for item in dataclasses.fields(value):

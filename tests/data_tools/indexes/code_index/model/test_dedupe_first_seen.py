@@ -1,5 +1,3 @@
-"""Pin ordered flattening and deduplication of value groups."""
-
 from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
@@ -10,7 +8,7 @@ def test_flattens_preserving_first_seen_order():
 
 
 def test_drops_a_repeat_wherever_it_recurs():
-    # `b` appears in two groups and stays at its first global position.
+    # `b` stays at its first position.
     assert dedupe_first_seen([["a", "b"], ["b", "c"], ["a"]]) == ("a", "b", "c")
 
 

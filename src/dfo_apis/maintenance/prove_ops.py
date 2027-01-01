@@ -1,10 +1,5 @@
-"""`datasets-maintenance admin prove-ops --bucket BUCKET --snapshot NAME --snapshot-sha256 HEX
-[--dry-run | --map]`: prove the legacy `ops_`
-recipes an identity rehearsal's snapshot references (`analysis.builds.ops_proof`), and with
-`--map` write the `ops` redirect of each proven id in the same run.
-
-The snapshot is the one `scripts/identity_pilot.py` rehearses. Its `ops_` references made with
-no rendering option are the bare ids a redirect names.
+"""`admin prove-ops`: prove the legacy `ops_` recipes that an identity rehearsal's snapshot
+references, and with `--map` write the `ops` redirect of each proven id in the same run.
 """
 
 from __future__ import annotations
@@ -65,13 +60,10 @@ _REFERENCES = TypeAdapter(list[Reference])
 
 
 def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
-    """The release the snapshot `snapshot` rehearses, and its `ops_` references. Those made with
-    no option are the bare ids a run proves. The rest decide which proven ids a redirect may
-    name (`redirectable`).
+    """Only references made with no rendering option are bare ids that a run proves.
 
     Raises:
-        ValueError: The snapshot is not JSON with a `release` and a `references` list of the
-            rehearsal's form.
+        ValueError: The snapshot does not have the rehearsal's form.
     """
     try:
         document = json.loads(snapshot)
@@ -85,17 +77,13 @@ def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
 
 
 _UNPROVEN_OPTIONS = {"status": "held", "reason": "options_unproven"}
-"""The outcome of an `ops_` reference made with an option: a run proves only the bare id, so
-the rehearsal holds it (`scripts/identity_pilot.py`)."""
+"""A run proves only the bare id, so the rehearsal marks as held a reference made with an option."""
 
 
 def redirectable(
     references: Sequence[Reference], outcomes: Mapping[str, Mapping[str, str]]
 ) -> frozenset[str]:
-    """The `ops_` ids the rehearsal maps (`id_map.reduce_outcomes`) over every `ops_` reference
-    of the snapshot, `references`, given the run's `outcomes` of the bare ones by key. A
-    reference with an option that is no rendering, which a bare id cannot name, leaves its id
-    unmapped, as it does in the rehearsal."""
+    """A reference with an option that is no rendering leaves its id unmapped, as in the rehearsal."""
     reduction = reduce_outcomes(
         references,
         {reference.key: outcomes.get(reference.key, _UNPROVEN_OPTIONS) for reference in references},
@@ -104,7 +92,6 @@ def redirectable(
 
 
 def held_redirects(store: DatasetStore, ops_ids: Sequence[str]) -> dict[str, str]:
-    """The target of each of `ops_ids` the map already redirects with kind `ops`."""
     targets: dict[str, str] = {}
     with store.transaction() as tx:
         for ops_id in ops_ids:
@@ -115,8 +102,6 @@ def held_redirects(store: DatasetStore, ops_ids: Sequence[str]) -> dict[str, str
 
 
 def count_ops(store: DatasetStore, references: Sequence[Reference]) -> dict[str, object]:
-    """Check 1 counts over the `ops_` ids `references` name (`ops_decompile.classify`):
-    referenced ids, how many have a `Replayable` recipe, and how many of those decompile."""
     ids = list(dict.fromkeys(reference.spec_id for reference in references))
     bodies = stored_bodies(store, ids)
     counts = classify(bodies, [replay_verdict(body) for body in bodies])
@@ -129,31 +114,26 @@ def count_ops(store: DatasetStore, references: Sequence[Reference]) -> dict[str,
 
 
 def prove_ops(prover: OpsProver, references: Sequence[Reference]) -> dict[str, dict[str, str]]:
-    """The outcome of each of `references` in the rehearsal's form, by its key, proving the
-    recipes of the `ops_` ids they name (`OpsProver.prove`)."""
     return by_reference(references, prover.prove(reference.spec_id for reference in references))
 
 
 def by_reference(
     references: Sequence[Reference], outcomes: Sequence[OpsOutcome]
 ) -> dict[str, dict[str, str]]:
-    """Each of `references`' outcome among `outcomes` in the rehearsal's form, by its key."""
     by_id = {outcome.ops_id: rehearsal_outcome(outcome) for outcome in outcomes}
     return {reference.key: by_id[reference.spec_id] for reference in references}
 
 
 def stopped_at(references: Sequence[Reference], outcomes: Sequence[OpsOutcome]) -> dict[str, str]:
-    """Where in its recipe each of `references` among `outcomes` is unproven, by its key."""
     places = {each.ops_id: each.unproven.at for each in outcomes if each.unproven is not None}
     return {ref.key: places[ref.spec_id] for ref in references if ref.spec_id in places}
 
 
 @contextmanager
 def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generator[OpsProver]:
-    """The prover over `store` and the datasets buckets `settings` names, on the graph release
-    the process serves, bound for the length of the block. The source reads a ranked place's type
-    from the graph and counts years without a row as zero, as the derived build does, so a run
-    needs the settings a build reads."""
+    """The source reads a ranked place's type from the graph and counts years without a row as zero,
+    as the derived build does, so a run needs the settings a build reads.
+    """
     artifacts = LiveArtifactStore(
         buckets={
             Tier.working: settings.artifact_bucket_working,
@@ -196,33 +176,10 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
 def prove_ops_command(
     *, bucket: str, snapshot: str, snapshot_sha256: str, dry_run: bool, map_redirects: bool = False
 ) -> int:
-    """Prove the snapshot's `ops_` references on the graph release the process serves. Prints
-    the outcomes as a rehearsal report (`{"release", "snapshot_sha256", "graph_release",
-    "proof_checks", "references", "stopped_at"}`, `stopped_at` being the place in each unproven
-    recipe (`stopped_at`), `release` the snapshot's, `proof_checks` the version
-    of the checks run, `ops_proof.PROOF_CHECKS`), whose entries `scripts/identity_pilot.py`
-    merges into its report, and writes one `datasets_ops_proved` line with the count of each
-    outcome. A recipe the runner or the grouping refuses is an unproven outcome
-    (`ops_proof.ProofReason`).
-
-    `--map` also writes the `ops` redirect of each proven `ops_` id the rehearsal maps
-    (`redirectable`) in this run (`ops_proof.write_redirects`), names `held` each proven id
-    the rehearsal leaves unmapped, or `held_mapped` when an earlier run's redirect of it
-    stands, which the run leaves as it is and names with its target in the report
-    (`held_mapped`, by `ops_` id), adds what each write did to the report (`redirects`, by
-    `ops_` id), the counts and the run's `RunOutcome` fields to the line (`found` bare `ops_`
-    ids, `completed` proven, the rest `left` by reason), and exits 1 when a write is refused
-    (`ops_proof.REFUSED`) or a bare `ops_` id is left unproven, since an unproven id gets no
-    redirect and no later step reads it. `--dry-run` runs check 1 alone,
-    writes nothing, and writes the counts on one `datasets_ops_counted` line. Any other run
-    writes a `datasets_way_back_ended` line once the store holds a version 2 definition, since
-    it registers each one it proves (`way_back.stating_the_way_back`).
-
-    The snapshot is the object `snapshot` of `bucket`, verified against `snapshot_sha256`
-    (`conversation_export.read_pinned_object`). Exits 1, before the database opens, for an
-    object absent or of other bytes (`reason` `unreadable` or `digest_mismatch`), a snapshot it
-    cannot read, and for any other failure of the run, each with one
-    `datasets_maintenance_failed` line and no report."""
+    """A run that is not dry registers each definition it proves. `--map` leaves an earlier redirect
+    as it stands, and exits 1 when a write is refused or a bare `ops_` id is left unproven, since
+    no later step reads it. `--dry-run` writes nothing. A failed run writes no report.
+    """
     try:
         with conversation_export.bucket_reads(bucket) as reads:
             data = conversation_export.read_pinned_object(reads, snapshot, sha256=snapshot_sha256)

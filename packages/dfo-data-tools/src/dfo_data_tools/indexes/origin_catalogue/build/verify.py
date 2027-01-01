@@ -1,20 +1,7 @@
-"""`python -m dfo_data_tools.indexes.origin_catalogue.build.verify` checks that the serving image can load
-its origin catalogue. It loads the build `current.json` names with
-`load_catalogue`, under the memory budget and UN setting the services read at
-startup (`CatalogueSettings`), which reads the build's UN tables once, and
-checks only this image's format root. It prints the
-build id, row counts and age, then the UN tables' row counts, size in memory
-and each agency's indicator and variable counts, notes a build whose UN rows,
-refused places and UN tables were included forward from an earlier one, and
-returns a non-zero status when no build loads or its UN tables do not.
+"""Checks that the serving image can load its origin catalogue, returning non-zero when it cannot.
 
-Pass an artefact URI as an argument, or set `ORIGIN_CATALOGUE_URI`. A job
-run can skip or discard its build and exit 0 without publishing, so deploys
-run this check before moving services to the image.
-
-Usage:
-    python -m dfo_data_tools.indexes.origin_catalogue.build.verify                       # reads ORIGIN_CATALOGUE_URI
-    python -m dfo_data_tools.indexes.origin_catalogue.build.verify file:///tmp/catalogue  # verifies an explicit URI
+A job run can skip or discard its build and exit 0, so deploys run this before moving services to
+the image. Pass an artefact URI or set `ORIGIN_CATALOGUE_URI`.
 """
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-"""Deployment discovers the actual key, including on an idempotent backfill."""
-
 import json
 from pathlib import Path
 from types import SimpleNamespace

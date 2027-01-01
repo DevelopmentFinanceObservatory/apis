@@ -1,6 +1,3 @@
-"""Pins the resolve response union: three kinds discriminated on `kind`, and the
-operations every part carries."""
-
 from __future__ import annotations
 
 import jsonschema
@@ -212,7 +209,6 @@ class TestNoDataNearMatch:
         ],
     )
     def test_a_flagged_match_without_a_gate(self, reason, accepted):
-        """Refusals that judge the elected shape itself flag it without a gate."""
         flagged = Spec.model_validate(minimal_spec("s1"))
         if accepted:
             assert NoData(reason=reason, flagged_match=flagged).gate is None

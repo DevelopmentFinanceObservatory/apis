@@ -1,5 +1,3 @@
-"""Shared SDMX fixture readers and HTTP transports."""
-
 from __future__ import annotations
 
 import threading
@@ -13,18 +11,15 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
 def read_fixture_bytes(name: str) -> bytes:
-    """Read a fixture file's raw bytes (preserves CRLF line endings verbatim)."""
     return (FIXTURES_DIR / name).read_bytes()
 
 
 def read_fixture_text(name: str) -> str:
-    """Read a fixture file as text, without normalising its line endings."""
+    """Line endings are not normalised."""
     return read_fixture_bytes(name).decode("utf-8")
 
 
 class RecordingTransport(httpx.BaseTransport):
-    """Record each request and replay a fixed response for offline request tests."""
-
     def __init__(self, response: httpx.Response) -> None:
         self._response = response
         self.requests: list[httpx.Request] = []
@@ -40,8 +35,6 @@ class RecordingTransport(httpx.BaseTransport):
 
 @pytest.fixture
 def recording_transport():
-    """Factory: build a RecordingTransport that always replays `response`."""
-
     def _make(response: httpx.Response) -> RecordingTransport:
         return RecordingTransport(response)
 
@@ -49,10 +42,7 @@ def recording_transport():
 
 
 class StreamingTransport(httpx.BaseTransport):
-    """Serve fresh responses as 16-byte chunks for incremental-read tests.
-
-    Fresh generators avoid `httpx.StreamConsumed` when a client makes several requests.
-    """
+    """Fresh generators avoid `httpx.StreamConsumed` when a client makes several requests."""
 
     def __init__(
         self,
@@ -91,8 +81,6 @@ class StreamingTransport(httpx.BaseTransport):
 
 @pytest.fixture
 def streaming_transport():
-    """Factory: build a `StreamingTransport` replaying `body` as chunked bytes."""
-
     def _make(body: bytes, **kwargs: object) -> StreamingTransport:
         return StreamingTransport(body=body, **kwargs)
 
@@ -100,10 +88,7 @@ def streaming_transport():
 
 
 class SequencedTransport(httpx.BaseTransport):
-    """Replay chunked response bodies in request order and record requests and responses.
-
-    An extra request raises `IndexError`, exposing a test with too few bodies.
-    """
+    """An extra request raises `IndexError`, exposing a test with too few bodies."""
 
     def __init__(
         self,
@@ -137,8 +122,6 @@ class SequencedTransport(httpx.BaseTransport):
 
 @pytest.fixture
 def sequenced_transport():
-    """Factory: build a `SequencedTransport` replaying `bodies` in order, one per call."""
-
     def _make(bodies: Sequence[bytes], **kwargs: object) -> SequencedTransport:
         return SequencedTransport(bodies, **kwargs)
 
@@ -146,11 +129,8 @@ def sequenced_transport():
 
 
 class KeyedConcurrentTransport(httpx.BaseTransport):
-    """Route concurrent requests by `c[variableMeasured]`, not arrival order.
-
-    `release` events can force a completion order. A lock protects request and concurrency counts.
-    `completed` lists the keys whose responses have been returned, and `wait_completed` blocks
-    until a number of them have.
+    """Routes by `c[variableMeasured]`, not arrival order. `release` events can force a completion
+    order.
     """
 
     def __init__(
@@ -180,7 +160,7 @@ class KeyedConcurrentTransport(httpx.BaseTransport):
         try:
             event = self._release.get(key)
             if event is not None:
-                # The 5s timeout fails the test if it omits this release event.
+                # The timeout fails a test that omits this release event.
                 assert event.wait(timeout=5), f"release event for {key!r} was never set"
             return httpx.Response(
                 200, headers={"content-type": self._content_type}, content=self._bodies[key]
@@ -192,17 +172,12 @@ class KeyedConcurrentTransport(httpx.BaseTransport):
                 self._completion.notify_all()
 
     def wait_completed(self, count: int, *, timeout: float = 5) -> bool:
-        """Whether `count` requests have been answered within `timeout` seconds."""
         with self._completion:
             return self._completion.wait_for(lambda: len(self.completed) >= count, timeout=timeout)
 
 
 @pytest.fixture
 def keyed_concurrent_transport():
-    """Factory: build a `KeyedConcurrentTransport` keyed on each request's
-    own `c[variableMeasured]` value.
-    """
-
     def _make(bodies: Mapping[str, bytes], **kwargs: object) -> KeyedConcurrentTransport:
         return KeyedConcurrentTransport(bodies, **kwargs)
 

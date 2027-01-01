@@ -1,11 +1,5 @@
-"""Pins the builder's tick: each exit, the gate's two failure kinds, publication, pruning under
-the lease, the backoff, hold and retry, the heartbeat and the stale line.
-
-The tick builds the recorded slice (`tests.data_tools.release.recorded`) for real. Spanner is a fake
-that answers the import-key and ingested-imports statements, with `read_inputs` returning the
-recorded `RawInputs` under the key the fake snapshot holds. The Admin API is `CloudRunAdmin`
-over an `httpx.MockTransport`; the mixer answers from the slice's own arcs and parties; SDMX
-returns each series row's count; the release root is a `file://` directory.
+"""The builder's tick, building the recorded slice for real against fakes of Spanner, the Admin API,
+the mixer, SDMX and a `file://` release root.
 """
 
 from __future__ import annotations
@@ -91,7 +85,7 @@ def _history(
     return (execution, status, status != "SUCCESS", _COMPLETED, completed)
 
 
-# The recorded `RawInputs` carry this key; a fake snapshot holding it re-reads it unchanged.
+# A fake snapshot with this key re-reads the recorded inputs unchanged.
 _RECORDED_ROW = _history()
 
 
@@ -115,8 +109,6 @@ class FakeSnapshot:
 
 
 class FakeDatabase:
-    """Holds the import workflow's rows; `snapshots` records each snapshot's options."""
-
     def __init__(self) -> None:
         self.lock_owner: str | None = None
         self.newest: tuple[object, ...] | None = _RECORDED_ROW
@@ -134,9 +126,6 @@ class FakeDatabase:
 
 
 class FakeAdminApi:
-    """The Admin API: serves `revisions` in turn (the last repeats), each created at
-    `created`, and records each job run in `runs`, answering it with `run_status`."""
-
     def __init__(self) -> None:
         self.revisions = ["dc-00001"]
         self.created = _COMPLETED + timedelta(minutes=5)
@@ -182,10 +171,6 @@ _PARTIES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
 
 
 class FakeMixer:
-    """Answers the slice's parties and each variable's arcs as the release holds them, and no
-    node for the dcids in `missing`. Its `->*` and reverse reads serve the release's own
-    arcs, and its arc and reverse reads the arcs of the `extra` variables too."""
-
     def __init__(self) -> None:
         parts = platform_parts()
         self._edges = visible_edges(parts.edges)
@@ -259,8 +244,6 @@ def _subjects(edges: pa.Table, predicate: str, target: str) -> list[str]:
 
 
 class FakeSdmx:
-    """Returns `observation_count` rows for each series row, plus `extra`."""
-
     def __init__(self) -> None:
         self.extra = 0
         self._counts = {}
@@ -332,8 +315,7 @@ class Builder:
         return [json.loads(line) for line in self.capsys.readouterr().out.splitlines()]
 
     def tick(self) -> list[dict]:
-        """Runs one tick and returns its events, checking the heartbeat closes it with the
-        tick's outcome."""
+        """Returns the events, checking the heartbeat closes with the tick's outcome."""
         self.capsys.readouterr()
         self.run()
         events = self.events()
@@ -364,7 +346,7 @@ def builder(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch) -> 
     def read_recorded(snapshot, *, declared, value_fingerprints=False, series_cache=None):
         raw = raw_inputs()
         if value_fingerprints:
-            # One fingerprint per series row, as the series read gives with the setting on.
+            # One fingerprint per series row, as with the setting on.
             fingerprints = pa.array(range(1, raw.series_summary.num_rows + 1), pa.int64())
             raw = dataclasses.replace(
                 raw,
@@ -387,9 +369,6 @@ def builder(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch) -> 
     )
 
 
-# ---------------------------------------------------------------- publish and step 3
-
-
 def test_a_tick_publishes_the_release_and_the_next_exits_at_step_three(builder):
     events = builder.tick()
 
@@ -407,7 +386,7 @@ def test_a_tick_publishes_the_release_and_the_next_exits_at_step_three(builder):
     assert published["rows"]["series"] == platform_parts().series.num_rows
     assert set(published["phases"]) == {"reads", "platform", "dfo", "gate", "publish"}
     assert all(phase["peak_rss_bytes"] > 0 for phase in published["phases"].values())
-    # Step 1's key read and the build's read each take one multi-use snapshot.
+    # The key read and the build's read each take one snapshot.
     assert len(builder.database.snapshots) == 2
     assert builder.database.snapshots[0] == {"multi_use": True}
     assert builder.database.snapshots[1]["multi_use"] is True
@@ -454,7 +433,6 @@ def test_a_build_of_the_serving_release_records_its_inputs_and_publishes_nothing
 ):
     builder.tick()
     before = read_uri_bytes_and_generation(pointer_uri(builder.root))
-    # A builder change that changes no part gives new inputs and the same release id.
     monkeypatch.setattr(job, "builder_code_hash", lambda: "another-builder")
 
     events = builder.tick()
@@ -468,8 +446,6 @@ def test_a_build_of_the_serving_release_records_its_inputs_and_publishes_nothing
 
 
 def test_verify_passes_the_release_a_build_finds_unchanged_under_new_inputs(builder, monkeypatch):
-    # The deploy verifies, builds once when verify fails, and verifies again. A builder change
-    # that changes no part keeps the release, whose manifest holds the inputs that first built it.
     monkeypatch.setenv("GRAPH_RELEASE_URI", builder.root)
     monkeypatch.setattr(job, "release_declarations", lambda _settings: SLICE_DECLARATIONS)
     builder.tick()
@@ -525,8 +501,7 @@ def test_a_failed_catalogue_start_is_logged_and_the_tick_still_publishes(builder
 def test_a_change_to_a_loader_the_view_gate_applies_moves_the_builder_hash(
     monkeypatch, package, module
 ):
-    """The gate refuses a release whose views these modules refuse, so a change to one must
-    build the last failed inputs again."""
+    """The gate applies these modules, so a change must build the last failed inputs again."""
     baseline = job.builder_code_hash()
     files = job.resources.files
 
@@ -574,7 +549,7 @@ def test_a_held_pointer_raises_no_stale_and_clearing_it_republishes_the_newest_b
     newest = read_pointer(builder.root)
     assert first is not None and newest is not None and newest != first
     hold_release(builder.root, first.release_id)
-    # A failed import 31 minutes ago would raise stale, but the hold is a deliberate rollback.
+    # The failed import would raise stale, but the hold is a deliberate rollback.
     builder.database.newest = _history("wf-2", status="FAILURE")
     builder.now = _COMPLETED + timedelta(minutes=31)
 
@@ -638,7 +613,7 @@ def test_a_waiting_run_builds_once_the_holder_releases_the_lease(builder, monkey
         job.LEASE_WAIT_SECONDS
     ]
     assert elapsed == [30.0]
-    # The lease lasts until the run's task timeout, the wait plus one build, ends it.
+    # The lease lasts until the run's task timeout.
     assert taken[0] is None
     assert taken[1].expires_at == start + job.LEASE_WAIT_SECONDS + job.LEASE_TTL_SECONDS
     assert builder.lease_free()
@@ -657,9 +632,6 @@ def test_a_waiting_run_gives_up_after_one_lease_and_one_poll(builder):
     assert _outcome(events) == "lease_held"
     assert elapsed == [job.LEASE_WAIT_SECONDS]
     assert read_pointer(builder.root) is None
-
-
-# ---------------------------------------------------------------- steps 1 and 2
 
 
 @pytest.mark.parametrize(
@@ -727,7 +699,7 @@ def test_the_oldest_serving_revision_decides_step_two() -> None:
 
 
 def test_the_admin_api_asks_adc_for_the_cloud_platform_scope(monkeypatch) -> None:
-    """Impersonated ADC mints a token with the scopes asked for, and none is refused."""
+    """Impersonated ADC mints a token with the scopes asked for."""
     import google.auth
 
     asked: list[object] = []
@@ -740,9 +712,6 @@ def test_the_admin_api_asks_adc_for_the_cloud_platform_scope(monkeypatch) -> Non
     serving_revision.default_credentials_factory()
 
     assert asked == [["https://www.googleapis.com/auth/cloud-platform"]]
-
-
-# ---------------------------------------------------------------- gate outcomes
 
 
 def test_a_finding_records_the_failed_inputs_and_the_next_tick_skips_them(builder):
@@ -816,8 +785,6 @@ def test_a_platform_refusal_is_a_finding(builder, monkeypatch):
 
 
 def test_a_code_index_the_loader_refuses_is_a_gate_finding(builder, monkeypatch):
-    """A built code index whose two code rows share a dcid stages, and the gate refuses it as
-    `code_index_unloadable`, as for any document `parse_index` refuses."""
     export_graph_blocks = code_index_export.export_graph_blocks
 
     def duplicated_code(*args, **kwargs):
@@ -863,7 +830,6 @@ def _unreadable_bucket(error: Exception):
             lambda b, m: m.setattr(
                 b.mixer,
                 "node_subjects",
-                # Entity populations read whole, so only the currency-unit listing truncates.
                 lambda dcid, **_kwargs: SubjectPage(dcids=(), truncated=dcid == "CurrencyUnit"),
             ),
             "mixer",
@@ -926,7 +892,7 @@ def test_inputs_that_ended_unavailable_back_off_for_ten_minutes(builder):
     assert repeated["backoff"] is True
     assert repeated["unavailable"] == unavailable["unavailable"]
 
-    # The retry build holds the lease for minutes; the ticks that overlap it keep the line.
+    # Overlapping ticks keep the line while the retry build has the lease.
     builder.now += timedelta(seconds=1)
     retry = acquire_lease(
         builder.root, build_id="retry", ttl_seconds=600, now=builder.now.timestamp
@@ -980,9 +946,6 @@ def test_a_stale_check_that_cannot_read_is_logged_when_the_tick_already_failed(
     assert logged == [["mixer"], ["bucket"]]
 
 
-# ---------------------------------------------------------------- moved inputs
-
-
 def test_a_key_that_moved_before_the_build_snapshot_discards_the_build(builder, monkeypatch):
     def moved(snapshot, *, declared, value_fingerprints=False, series_cache=None):
         key = read_import_key(snapshot)
@@ -1009,8 +972,7 @@ def _sdmx_unavailable(builder: Builder, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(job, "run_gate", lambda staged, **_: GateResult(unavailable=(unavailable,)))
 
 
-# Whatever the build decided, a moved revision records nothing, so the next tick at the
-# original revision builds the same inputs again.
+# A moved revision records nothing, whatever the build decided.
 @pytest.mark.parametrize(
     ("break_it", "rebuilt"),
     [
@@ -1058,13 +1020,7 @@ def test_an_admin_api_that_cannot_recheck_an_unavailable_build_joins_its_line(bu
     assert [u["dependency"] for u in unavailable["unavailable"]] == ["mixer", "admin_api"]
 
 
-# ---------------------------------------------------------------- stored series
-
-
 class _TickSpanner(_RecordedSpanner):
-    """Answers a build's reads from the recorded tables, and the import key and the ingested
-    imports from the tick's own snapshot."""
-
     def __init__(self) -> None:
         super().__init__(raw_inputs())
         self.tick: FakeSnapshot | None = None
@@ -1082,7 +1038,7 @@ class _TickSpanner(_RecordedSpanner):
 
 @pytest.fixture
 def spanner(builder, monkeypatch) -> _TickSpanner:
-    """Runs the builder on `read_inputs` itself, and records the statements it issues."""
+    """Runs the builder on the real `read_inputs`."""
     spanner = _TickSpanner()
 
     def read_inputs(snapshot, **options):
@@ -1122,7 +1078,6 @@ def test_a_new_builder_reads_the_series_again_only_without_a_sound_stored_table(
 
     events = builder.tick()
 
-    # The same release id, whichever way the series came.
     assert _outcome(events) == "release_unchanged"
     assert spanner.series_reads == series_reads
     cache_events = _named(events, "graph_release_series_cache")
@@ -1176,9 +1131,6 @@ def test_a_series_table_that_cannot_be_stored_leaves_the_build_alone(builder, sp
     assert _outcome(events) == "published"
     outcomes = [e["outcome"] for e in _named(events, "graph_release_series_cache")]
     assert outcomes == ["miss", "store_failed"]
-
-
-# ---------------------------------------------------------------- lease and prune
 
 
 def test_pruning_runs_under_the_lease_and_the_lease_is_released_after(builder, monkeypatch):
@@ -1265,7 +1217,6 @@ def test_hold_retry_lets_the_next_tick_build_the_failed_inputs_again(
     builder.sdmx.extra = 0
     assert _outcome(builder.tick()) == "inputs_failed"
 
-    # A state file that changes under every write leaves the failed inputs recorded.
     with monkeypatch.context() as patched:
         patched.setattr(job, "write_uri_bytes_if_unchanged", lambda *a, **k: False)
         assert hold_main(["--local-dir", str(tmp_path / "releases"), "retry"]) == 1
@@ -1290,7 +1241,6 @@ def test_a_state_write_keeps_what_another_writer_lands_after_its_read(builder, m
         def wrapped(target):
             found = read(target)
             if target == uri and pending[0]:
-                # An overlapping tick records unavailable inputs after this read.
                 pending[0] -= 1
                 state = json.loads(read_uri_bytes(uri))
                 state["last_unavailable"] = {"at": races - pending[0]}
@@ -1309,9 +1259,6 @@ def test_a_state_write_keeps_what_another_writer_lands_after_its_read(builder, m
         return
     assert job.clear_failed(builder.root) == {"a": 1}
     assert builder.state() == {"last_built": {"b": 2}, "last_unavailable": {"at": 1}}
-
-
-# ---------------------------------------------------------------- stale
 
 
 def test_a_failed_import_raises_stale_after_thirty_minutes(builder):
@@ -1333,9 +1280,6 @@ def test_a_published_import_is_never_stale(builder):
     builder.tick()
 
     assert _named(builder.tick(), "graph_release_stale") == []
-
-
-# ---------------------------------------------------------------- settings
 
 
 @pytest.mark.parametrize(

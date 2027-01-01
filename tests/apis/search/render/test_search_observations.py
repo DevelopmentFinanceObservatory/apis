@@ -1,5 +1,3 @@
-"""Tests `dfo_apis.search.render.observations`: the preview caps, the shared pure helpers, and the engine-free import."""
-
 from __future__ import annotations
 
 import logging
@@ -24,9 +22,6 @@ from dfo_apis.search.runtime.observation_settings import (
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES as _ROLE_AXES
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
-# The Search modules (package `__init__`s aside, which count with their children) that importing
-# `dfo_apis.search.render.observations` may load: what it loads once the Search hubs re-export nothing, each
-# named where it now lives.
 _ALLOWED_SEARCH_MODULES = frozenset(
     {
         "dfo_apis.search.models.parts.departure",
@@ -92,13 +87,7 @@ class TestObservationSettings:
         assert observation_settings() is observation_settings()
 
 
-# ---------------------------------------------------------------------------
-# member_row_label: pure composition, no graph/materialise involved.
-# ---------------------------------------------------------------------------
-
-
 def test_member_row_label_composes_sorted_constraint_values():
-    # Sorting property names puts crsPurpose before gender.
     constraints = {"gender": "gender-value/Female", "crsPurpose": "crsPurpose-value/Malaria"}
     labels = {"crsPurpose-value/Malaria": "Malaria", "gender-value/Female": "Female"}
     assert member_row_label("sv1", constraints, labels) == "Malaria and Female"
@@ -109,19 +98,16 @@ def test_member_row_label_falls_back_to_statvar_label_when_no_constraints():
 
 
 def test_member_row_label_fallback_stays_none_when_unresolved():
-    """Missing constraints and StatVar labels produce `None`."""
     assert member_row_label("sv1", {}, {}) is None
 
 
 def test_member_row_label_identical_empty_constraints_render_whatever_each_svs_own_label_is():
-    """Members with no constraints can share identical resolved StatVar labels."""
     labels = {"sv1": "same name", "sv2": "same name"}
     assert member_row_label("sv1", {}, labels) == "same name"
     assert member_row_label("sv2", {}, labels) == "same name"
 
 
 def test_member_row_label_identical_nonempty_constraints_render_the_same_text():
-    """Members bound to the same constraint value produce the same label."""
     constraints = {"crsPurpose": "crsPurpose-value/Malaria"}
     labels = {"crsPurpose-value/Malaria": "Malaria"}
     assert (
@@ -132,7 +118,6 @@ def test_member_row_label_identical_nonempty_constraints_render_the_same_text():
 
 
 def test_member_row_label_synthetic_property_no_crs_system_declares():
-    """An unknown constraint property composes from its resolved label."""
     constraints = {"widgetColor": "widgetColor-value/Blue"}
     labels = {"widgetColor-value/Blue": "Blue"}
     assert member_row_label("sv1", constraints, labels) == "Blue"
@@ -184,9 +169,6 @@ def test_role_bulk_order_ranks_at_or_under_the_row_gate_and_never_a_role_currenc
 
 
 class TestAsEntityRoleKey:
-    """Every declared name _ROLE_AXES places gets a non-None key on its own
-    side, read off the table itself so this test tracks the table if it grows."""
-
     @pytest.mark.parametrize("role", _ORIGIN_ROLES)
     def test_origin_axis_role_maps_to_origin_key(self, role: str) -> None:
         assert as_entity_role_key(role) == "origin"

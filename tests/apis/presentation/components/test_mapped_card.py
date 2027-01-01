@@ -1,5 +1,3 @@
-"""The intent of a mapped v1 card, and the comparison of its two drawings."""
-
 from __future__ import annotations
 
 import copy
@@ -137,7 +135,6 @@ def _payload(sources=(_SOURCE,), warnings=(_GAP,), **described) -> dict:
         (_payload(sources=[{"id": "src_a", "ref": "dc/b", "name": "A"}]), {"sources_differ"}),
         (_payload(sources=[], warnings=[]), {"sources_differ", "warnings_differ"}),
         (_payload(warnings=[{**_GAP, "detail": "2021 has no value"}]), {"warnings_differ"}),
-        # A card with a description states its sources and warnings there, in other words.
         (
             {
                 "provenance": {},
@@ -164,13 +161,11 @@ def test_what_two_drawings_state_about_their_data_is_compared_by_identity(saved,
         (["reporters_summed"], ["reporters_summed"], False),
         (["reporters_combined"], ["reporters_combined"], False),
         (["coverage_gap"], ["currency_unmapped_omitted"], False),
-        # The description states these as steps, as a gap, or not at all.
         ([], ["facet_default_selected", "stat_vars_summed"], False),
         ([], ["revision_unavailable", "processing_level_undeclared"], False),
         ([], ["coverage_below_scope"], False),
         (["estimated"], [], False),
         ([], ["deflator_projected"], False),
-        # A series that a drawing leaves out has a warning without a code.
         (["coverage_gap"], [None], False),
         ([], [None], True),
         ([], ["reporters_summed"], True),
@@ -210,7 +205,6 @@ def test_every_field_a_v1_card_can_store_has_a_place_and_any_other_defers():
 
 
 def test_a_card_from_a_newer_release_is_named_by_its_digest(monkeypatch):
-    """The refusal of v1's render quotes the card's id, which opens the card."""
     record = SimpleNamespace(
         component_id="cmp_legacy", revision=3, catalog_version="2099.1.0", stored_intent={}
     )
@@ -233,7 +227,6 @@ def test_a_card_from_a_newer_release_is_named_by_its_digest(monkeypatch):
 
 
 _COLUMNS = "stat_var, recipient"
-"""The title v1 once gave a table that nobody titled."""
 
 
 @pytest.mark.parametrize(

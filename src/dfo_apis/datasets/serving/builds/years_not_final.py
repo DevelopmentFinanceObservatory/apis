@@ -1,11 +1,6 @@
-"""The years of a version whose figures are not final.
-
-A source can have reported a year in part, or project years after its newest actual one. The mint
-judges both as the `held_back` runs of the version's coverage. A version states each run
-(`stated_run`, `run_entry`), and one whose rows have years of a served run warns of those years
-(`not_final_caution`). Figures converted with a projected exchange rate or deflator have a warning
-of their own (`projected_prices_caution`). A calculation passes either on for the years it reads
-(`of_years`).
+"""The years of a version whose figures are not final: partly reported or projected years, and
+projected exchange rates or deflators. A calculation passes the warnings on for the years it
+reads.
 """
 
 from __future__ import annotations
@@ -15,24 +10,16 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, cast
 
 YEARS_NOT_FINAL = "years_not_final"
-"""The warning of a version whose rows have partly reported or projected years."""
-
 DEFLATOR_PROJECTED = "deflator_projected"
-"""The warning of a version with figures converted at a projected exchange rate or deflator."""
-
 _KINDS = {"partial": "partial_years", "projected": "projected_years"}
-"""The param that has the years of each kind of run."""
 
 
 def stated_run(run: Mapping[str, Any]) -> str:
-    """A `held_back` run in the words of the contract: "2026 to 2033 (projected, served)"."""
     span = _span(run["start_year"], run["end_year"])
     return f"{span} ({run['kind']}{', served' if run.get('served') else ''})"
 
 
 def stated_missing(*, series: int, start_year: int, end_year: int) -> str:
-    """The series a latest year leaves out in the words of the contract: "1992 to 2023 (latest year
-    of 675 series)"."""
     return f"{_span(start_year, end_year)} (latest year of {series} series)"
 
 
@@ -41,7 +28,6 @@ def _span(first: object, last: object) -> str:
 
 
 def run_entry(run: Mapping[str, Any]) -> dict[str, Any]:
-    """The `held_back_runs` entry of a `held_back` run."""
     return {
         "start_year": run["start_year"],
         "end_year": run["end_year"],
@@ -55,8 +41,6 @@ def run_entry(run: Mapping[str, Any]) -> dict[str, Any]:
 def not_final_caution(
     runs: Iterable[Mapping[str, Any]], *, first: int | None, last: int | None
 ) -> dict[str, Any] | None:
-    """The warning of a version whose rows go from the year `first` to `last`, for the years among
-    them of the served `runs`. `None` where they have none."""
     if first is None or last is None:
         return None
     years: dict[str, set[int]] = {}
@@ -72,8 +56,6 @@ def not_final_caution(
 def projected_prices_caution(
     trace: Mapping[str, object], *, years: Collection[int]
 ) -> dict[str, Any] | None:
-    """The warning of a version some of whose figures a conversion of its `trace` priced at a
-    projected rate or deflator, those of `years`. `None` where the trace counts none."""
     entries = cast("Sequence[Mapping[str, Any]]", trace.get("conversion") or ())
     projected = [entry["projected"] for entry in entries if entry["projected"]["count"]]
     if not projected:
@@ -85,9 +67,9 @@ def projected_prices_caution(
 
 
 def of_years(caution: Mapping[str, Any], years: Collection[int]) -> Mapping[str, Any] | None:
-    """`caution` of figures that are not final, for those of `years` alone, `None` where it has
-    none of them. What it counts and quotes of the rows of the input is left out. Any other caution
-    stays as it is, and so does one that states no years, as that of a version kept from `/api`."""
+    """`caution` for `years` alone, `None` where it has none of them. One that states no years, as
+    on a version kept from `/api`, stays as it is.
+    """
     if caution["code"] not in (YEARS_NOT_FINAL, DEFLATOR_PROJECTED):
         return caution
     names = (*_KINDS.values(), "years")
@@ -102,7 +84,7 @@ def of_years(caution: Mapping[str, Any], years: Collection[int]) -> Mapping[str,
     }
     if not kept:
         return None
-    # An input that is a calculation can say before the sentence which of its own inputs it is of.
+    # An input that is a calculation can put its input's name before the sentence.
     detail = caution["detail"].replace(_sentence(stated), _sentence(kept))
     return {**caution, "params": kept, "detail": detail}
 
@@ -121,7 +103,6 @@ def _caution(code: str, params: Mapping[str, Sequence[int]]) -> dict[str, Any]:
 
 
 def _sentence(params: Mapping[str, Sequence[int]]) -> str:
-    """The sentence of a caution with the years `params`."""
     if "years" in params:
         return (
             "Some figures are converted with a projected exchange rate or price deflator: those "

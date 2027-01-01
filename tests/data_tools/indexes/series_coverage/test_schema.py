@@ -1,8 +1,3 @@
-"""`dfo_data_tools.indexes.series_coverage.schema.YearHorizon`: sizing from the data, the per-word
-year-mask arithmetic (`masks_from_years`, `window_masks`), and the on-disk
-schema it names.
-"""
-
 from __future__ import annotations
 
 import pytest

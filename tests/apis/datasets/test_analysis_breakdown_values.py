@@ -1,5 +1,4 @@
-"""A replay of a stored recipe resolves the labels and synonyms its filters name against its code
-index."""
+"""A replay resolves the labels and synonyms in a stored recipe's filters by its code index."""
 
 from __future__ import annotations
 
@@ -14,8 +13,8 @@ from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
-# The purpose labels fragility-finance filters `stat_var_crsPurpose` by (the website's
-# fragility-finance `_data/live.json` `purposes`), and hiv-financing's loans filter.
+# The purpose labels that the website's fragility-finance and hiv-financing pages filter
+# `stat_var_crsPurpose` by.
 _FRAGILITY_PURPOSES = (
     "emergency food assistance",
     "immediate post-emergency reconstruction and rehabilitation",
@@ -46,8 +45,7 @@ _FRAGILITY_PURPOSES = (
 def _sent(
     index: CodeIndex, column: str, values: list[str], *, held: Sequence[str] = ("TestAxisA",)
 ) -> list[str]:
-    """The values that a stored filter of `column` by `values` is run with, over a frame whose
-    cells are `held`."""
+    """The values a stored filter runs with over a frame whose cells are `held`."""
     frame = build_frame(
         role_keys=[] if column in ("stat_var", "time_period") else [column],
         rows=[
@@ -76,7 +74,6 @@ _HELD = {"recipient": ("TestAxisA",), "stat_var": ("dcid:TestAxisA",), "time_per
 
 
 def _sharing(index: CodeIndex, *, synonym: str | None = None, label: str | None = None):
-    """`index` with both test-axis codes given `synonym` or the one `label`."""
     codes = tuple(
         replace(
             row,
@@ -94,7 +91,6 @@ def _sharing(index: CodeIndex, *, synonym: str | None = None, label: str | None 
 
 
 def test_a_label_matched_exactly_wins_over_a_synonym() -> None:
-    """A text that is one code's label and another code's synonym names the labelled code."""
     index = _hierarchical_code_index()
     codes = tuple(
         replace(row, synonyms=("Axis value A",)) if row.dcid == "TestAxisB" else row
@@ -130,7 +126,7 @@ def test_a_value_naming_one_code_goes_as_its_dcid_and_label(
 
 
 def test_a_code_whose_label_another_code_shares_goes_as_its_dcid_alone() -> None:
-    """Both codes hold one label, so the label would also match the other code's old cells."""
+    """Both codes have one label, so the label would also match the other code's old cells."""
     index = _sharing(_hierarchical_code_index(), label="One label")
 
     assert _sent(index, _AXIS, ["A"]) == ["TestAxisA"]
@@ -151,9 +147,7 @@ def test_a_value_on_another_column_stays_as_given(column: str) -> None:
 def test_the_website_filter_labels_each_name_one_code_of_the_recorded_index(
     column: str, label: str
 ) -> None:
-    """Each label the website's pages filter by names one code of the code index recorded from
-    dev, the index the suite's release serves, so it resolves to that code's dcid and its own
-    label."""
+    """The recorded index is the one from dev that the suite's release serves."""
     index = load_index(INDEX_FIXTURE)
     held = [row.dcid for row in index.codes if row.label.casefold() == label.casefold()]
 

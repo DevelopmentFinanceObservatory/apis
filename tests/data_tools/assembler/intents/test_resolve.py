@@ -1,5 +1,3 @@
-"""Tests selector validation, series grouping, minted-id lookup, and window refusals."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -137,8 +135,7 @@ def test_bound_series_follow_the_binding_list_order(bindings, expected):
 
 
 def _typed_frame(cells):
-    """A frame whose `recipient_type` column (outside the frame grammar, as the
-    enrichment columns are) holds each recipient's cell."""
+    """`recipient_type` is outside the frame grammar, as enrichment columns are."""
     rf = _resolved_frame([_row(recipient=recipient, period="2020") for recipient in cells])
     doc = {
         **rf.frame,
@@ -319,7 +316,6 @@ def test_binding_the_splitting_facet_avoids_the_refusal():
 
 @pytest.mark.parametrize(("facet", "row_key"), [("unit", "unit"), ("measurementMethod", "method")])
 def test_an_unbound_facet_set_and_null_on_one_series_refuses(facet, row_key):
-    """One StatVar and place under a set facet value and under a null one is a split."""
     rows = [_row(period="2020", **{row_key: "value/A"}), _row(period="2020")]
     rf = _resolved_frame(rows)
     with pytest.raises(BindingInvalid) as excinfo:
@@ -351,8 +347,7 @@ def test_the_split_refusal_names_the_values_of_the_ambiguous_series_only():
 
 
 def test_series_whose_unbound_facets_differ_resolve_without_binding_them():
-    """Issue #953: GDP in USDollar beside population with a null unit is two series, one
-    unit each."""
+    """#953."""
     rows = [
         _row(stat_var="dcid:GDP", period="2020", unit="USDollar"),
         _row(stat_var="dcid:Population", period="2020"),
@@ -372,8 +367,7 @@ def test_series_whose_unbound_facets_differ_resolve_without_binding_them():
 
 
 def test_a_bound_facet_split_resolves_when_another_facet_varies_with_it():
-    """Binding `unit` to two values asks for both series. Provenance that differs with the unit
-    distinguishes nothing further, so it is not refused."""
+    """Provenance that differs with the unit distinguishes nothing further, so it is not refused."""
     rows = [
         _row(period="2020", unit="unit/USD", provenance="src_a"),
         _row(period="2020", unit="unit/EUR", provenance="src_b"),
@@ -388,7 +382,6 @@ def test_a_bound_facet_split_resolves_when_another_facet_varies_with_it():
 
 
 def test_unbound_facets_do_not_multiply_the_series():
-    """12 StatVars at 2 places, each StatVar from one of 3 sources, is 24 series."""
     rows = [
         _row(
             stat_var=f"dcid:X{index:02d}",
@@ -410,9 +403,7 @@ def test_unbound_facets_do_not_multiply_the_series():
 
 
 def test_empty_cross_product_refuses():
-    # Both values are individually legal (each appears somewhere in the
-    # frame) but never co-occur on the same row -- a genuinely empty
-    # cross-product, distinct from an unknown-value refusal.
+    # Each value appears in the frame but never together, unlike an unknown value.
     rows = [
         _row(recipient="country/ETH", period="2020", method="m1"),
         _row(recipient="country/GHA", period="2020", method="m2"),
@@ -435,7 +426,6 @@ def test_empty_cross_product_refuses():
 
 
 def test_a_select_resolving_past_the_series_limit_refuses():
-    # 26 recipients exceed the 24-series limit when recipient is unbound.
     rows = [_row(recipient=f"country/{i:03d}", period="2020") for i in range(26)]
     rf = _resolved_frame(rows)
     selectors = [{"bindings": [{"dimension": "stat_var", "values": ["dcid:X"]}]}]
@@ -459,7 +449,6 @@ def test_a_select_resolving_past_the_series_limit_refuses():
             ["recipient (26 values) is the series dimension", "at most {listed} values"],
             id="one-unbound",
         ),
-        # A listed dimension stays the series; the unbound one is bound.
         pytest.param(
             5,
             [
@@ -475,10 +464,6 @@ def test_a_select_resolving_past_the_series_limit_refuses():
     ],
 )
 def test_the_series_refusal_names_the_dimensions_it_multiplies(stat_vars, selectors, named):
-    """Five variables at six recipients resolve 30 series; one variable at 26 recipients
-    resolves 26. The refusal names the limit it tests, `MAX_SERIES_PER_COMPONENT`, each
-    dimension with the count of values the series hold, and the number of values a component
-    takes."""
     recipients = 6 if stat_vars > 1 else 26
     rows = [
         _row(stat_var=f"dcid:X{index:02d}", recipient=f"country/{place:03d}", period="2020")
@@ -496,7 +481,6 @@ def test_the_series_refusal_names_the_dimensions_it_multiplies(stat_vars, select
 
 
 def _donor_rows(*, donors, stat_vars):
-    """`donors` recipients, the one at position `i` holding the variables `stat_vars(i)`."""
     return [
         _row(stat_var=stat_var, recipient=f"country/{place:03d}", period="2020")
         for place in range(donors)
@@ -505,8 +489,6 @@ def _donor_rows(*, donors, stat_vars):
 
 
 def test_a_select_whose_rows_resolve_within_the_limit_resolves_whatever_its_dimensions_count():
-    """15 recipients each hold one of two variables. Both dimensions left unbound count 15
-    and 2 values, 30 together, and the rows resolve 15 series, within the limit of 24."""
     rows = _donor_rows(donors=15, stat_vars=lambda place: (f"dcid:X{place % 2}",))
     series = resolve_selectors(
         resolved_frame=_resolved_frame(rows), selectors=[{"bindings": []}], window=None
@@ -530,8 +512,6 @@ def test_a_select_resolving_30_series_refuses_with_the_count_and_each_dimension(
 
 
 def test_a_null_on_an_unbound_dimension_resolves_one_series_more_than_its_values_count():
-    """24 recipients and a row with no recipient: the view counts 24 values, and the rows
-    resolve 25 series, one over the limit."""
     rows = _donor_rows(donors=25, stat_vars=lambda _place: ("dcid:X",))
     resolved_frame = with_null_cells(_resolved_frame(rows), column="recipient", value="country/024")
     (recipient,) = (
@@ -549,9 +529,6 @@ def test_a_null_on_an_unbound_dimension_resolves_one_series_more_than_its_values
 
 
 def test_a_null_on_an_unbound_facet_adds_no_series():
-    """GDP in USDollar and population with no unit, at three recipients: the view counts one
-    unit and states a null, and one recipient resolves two series, one per variable, since an
-    unbound facet never splits a series."""
     rows = [
         _row(
             stat_var=stat_var,
@@ -577,8 +554,6 @@ def test_a_null_on_an_unbound_facet_adds_no_series():
 
 
 def test_a_select_past_the_limit_that_binds_a_value_the_frame_lacks_refuses_that_binding():
-    """The bindings resolve before the series are counted, so the unknown value refuses
-    first, though the select would resolve 26 series without it."""
     rows = _donor_rows(donors=26, stat_vars=lambda _place: ("dcid:X",))
     with pytest.raises(BindingInvalid) as excinfo:
         resolve_selectors(
@@ -592,7 +567,6 @@ def test_a_select_past_the_limit_that_binds_a_value_the_frame_lacks_refuses_that
 
 
 def test_resolve_by_id_finds_a_batch_extended_id_for_a_collision(monkeypatch):
-    """An id selector finds a collision-extended id minted for the full batch."""
     # 20 recipients fit the 24-series cap but must collide across 16 tail values.
     monkeypatch.setattr(series_id_module, "BASE_TAIL_LENGTH", 1)
     rows = [_row(recipient=f"country/{i:03d}", period="2020") for i in range(20)]
@@ -679,17 +653,8 @@ def test_duplicate_resolution_across_selectors_is_deduped():
     assert len(series) == 1
 
 
-# -- Converted units (`unit` cells carrying `{currency, prices, base_year}`,
-# rather than `None` or a bare unit dcid string) ----------------------------
-#
-# Built by hand, bypassing `build_resolved_frame`: `Frame.build` stores a
-# converted unit cell as a `dfo_frame_grammar.grammar.UnitRequest` object
-# (already hashable), not the plain JSON dict a real frame1 document
-# actually carries once `UnitRequest.as_json()` has run -- the shape
-# `LiveFrameStore.load`'s `json.loads` always yields, and the shape that
-# used to crash `group_by_coordinate` with `TypeError: unhashable type:
-# 'dict'` the moment a coordinate tuple carrying it was used as a dict key
-# (see `tests/data_tools/assembler/core/test_frame_view.py`'s identical note).
+# Built by hand: `Frame.build` stores a converted unit as a `UnitRequest` object, and a loaded
+# frame1 document has a plain dict, which is unhashable.
 _UNIT_COLUMNS = ("stat_var", "recipient", "unit", "time_period", "value")
 
 
@@ -706,10 +671,7 @@ def _unit_resolved_frame(rows):
 
 
 def test_group_by_coordinate_normalises_a_converted_unit_cell_for_hashing():
-    """The exact shape that used to raise `TypeError: unhashable type:
-    'dict'`: a converted unit's resolved unit-request object, grouped
-    directly through `group_by_coordinate` rather than the full
-    `resolve_selectors` path."""
+    """A dict unit cell must not raise `TypeError` when grouped."""
     groups = group_by_coordinate(
         columns=["stat_var", "recipient", "unit", "time_period", "value"],
         rows=[["dcid:X", "country/FRA", {"currency": "USD", "prices": "current"}, "2020", 1.0]],
@@ -852,11 +814,6 @@ def test_resolve_selectors_collapses_two_rows_sharing_one_converted_unit_into_on
 
 
 def test_resolve_selectors_binds_a_converted_unit_facet_by_its_rendered_text():
-    """A `unit` facet splitting one series into a bare string and a converted
-    unit must be bound to avoid the split refusal, and the selector's
-    binding value is the rendered text -- the same text `DimensionView.values`
-    and this resolution's own coordinate both carry -- since `select`
-    bindings only ever supply strings."""
     rf = _unit_resolved_frame(
         [
             ["dcid:X", "country/ETH", "USDollar", "2020", 1.0],
@@ -879,8 +836,8 @@ def test_resolve_selectors_binds_a_converted_unit_facet_by_its_rendered_text():
     assert series[0].rows[0]["value"] == 2.0
 
 
-# The Zambia frame Datasets served for IMF WEO gross national saving: reported values for
-# 2015-2024 under a null method, continued by the source's estimates for 2025-2026.
+# The Zambia frame Datasets served for IMF WEO gross national saving: 2015-2024 reported under a
+# null method, then the source's estimates for 2025-2026.
 _ZAMBIA_VALUES = {
     "2015": 40.116951,
     "2016": 34.94189,
@@ -927,8 +884,6 @@ def _zambia_frame(*, continued: bool) -> ResolvedFrame:
 
 
 def _method_view(rf: ResolvedFrame) -> tuple[tuple[str, ...], bool]:
-    """The frame view's `measurementMethod` values and whether it marks the axis plural, the
-    signal the frames door gives a caller about which dimensions split series."""
     (method,) = (one for one in rf.structural_view.dimensions if one.name == "measurementMethod")
     return method.values, method.plural
 
@@ -939,10 +894,9 @@ def _zambia_select(**bound: str) -> list[dict[str, object]]:
 
 
 def test_a_series_and_the_estimates_continuing_it_resolve_as_one_series():
-    """A frame continued by its source's estimates (`trace.continuations`) draws all twelve
-    years as one series, each row keeping its own method cell. The frame view lists
-    `Estimated` as a value a select may bind and leaves the method axis not plural, so a
-    caller is not told to bind it. Issue: the Zambia chart that drew only 2025-2026."""
+    """A continued series draws as one, so the method axis is not plural and a caller is not told to
+    bind it.
+    """
     rf = _zambia_frame(continued=True)
     (series,) = resolve_selectors(resolved_frame=rf, selectors=_zambia_select(), window=None)
 

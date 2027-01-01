@@ -1,7 +1,6 @@
-"""A canonical frame stored before the unit `request` struct carried `recipe` (frame grammar
-kit 959f8bc) reads through every reader with the cells and frame hash its own release gave it.
-The oracle is that release's reading (`_canonical_frame.stored_canonical_frame_959f8bc`); the
-fresh frame is the same rows built by this release's grammar."""
+"""A canonical frame stored before the unit `request` struct had `recipe` reads with the cells and
+frame hash its release gave it.
+"""
 
 from __future__ import annotations
 
@@ -32,17 +31,15 @@ _DATA, _FRAME_SHA256, _DOCUMENT = stored_canonical_frame_959f8bc()
 
 
 def _as_this_pyarrow_writes(data: bytes) -> bytes:
-    """`data` with the writer the Parquet footer names (`created_by`) as this pyarrow's. The
-    footer names the pyarrow version that wrote the file, so a writer upgrade changes those
-    bytes alone; a writer version of another length changes the footer's length and fails."""
+    """The footer names the writing pyarrow version, so an upgrade changes `created_by` alone. A
+    version of another length changes the footer's length and fails.
+    """
     stored = pq.read_metadata(pa.BufferReader(data)).created_by.encode()
     current = f"parquet-cpp-arrow version {pa.__version__}".encode()
     return data.replace(stored, current)
 
 
 def test_the_fixture_holds_the_959f8bc_unit_layout_and_every_unit_kind():
-    """The stored `request` struct has no `recipe`, and the rows hold a ref, converted
-    requests, composed units and an empty unit."""
     unit = pq.read_schema(pa.BufferReader(_DATA)).field("unit").type
     assert unit.field("request").type.names == ["currency", "prices", "base_year"]
     units = [row[_DOCUMENT["columns"].index("unit")] for row in _DOCUMENT["rows"]]
@@ -76,9 +73,7 @@ def test_the_frame_readers_give_the_frame_its_release_stored(read):
     ids=["read-back", "built-fresh"],
 )
 def test_a_frame_without_recipes_is_written_as_its_release_stored_it(frame):
-    """A frame whose units carry no conversion recipe, read back or built from the same rows,
-    is written in the layout 959f8bc stored, so either release stores the same object under
-    one pyarrow version."""
+    """So either release stores the same object under one pyarrow version."""
     sink = io.BytesIO()
     write_canonical_frame((frame(),), sink=sink)
 
@@ -87,8 +82,6 @@ def test_a_frame_without_recipes_is_written_as_its_release_stored_it(frame):
 
 
 def test_the_table_readers_give_its_document_and_rows():
-    """Presentation's frame store reads the document, the observations door the projected
-    rows."""
     fresh = frame_of_document(_DOCUMENT)
     projected = [name for name in fresh.columns if name != STATUS_COLUMN]
     status = fresh.columns.index(STATUS_COLUMN)

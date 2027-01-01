@@ -1,8 +1,7 @@
-"""A file reads a party's kind on a composite's rows over the composite's component tables,
-whatever its version cites, so a frame of the DAC2a bilateral composite types the IMF trust
-funds a `total`, as DAC2A declares them, though the CRS declares them a `party`. Its
-frame-layout file says so and a partitioned rank of its providers answers, its long file writes
-`total` in `<role>_kind`, and a cut of its party totals leaves the trust funds out."""
+"""A file reads a party's kind on a composite's rows over the composite's component tables, whatever
+its version cites: the DAC2a composite types the IMF trust funds a `total`, as DAC2A does, though
+the CRS declares them a `party`.
+"""
 
 from __future__ import annotations
 
@@ -69,8 +68,6 @@ _FRAME_LAYOUT = MintOptions(format="parquet", bundle=False, layout="frame", colu
 
 
 def _frame(provenance: str) -> Frame:
-    """The DAC2a total ODA each provider gave each recipient in 2022, every row carrying
-    `provenance`."""
     return Frame.build(
         role_keys=("financingProvider", "financingRecipient"),
         rows=[
@@ -95,7 +92,6 @@ def _render(
     options: MintOptions,
     code_index: CodeIndex | None = _INDEX,
 ) -> bytes:
-    """The file `frame` renders to under `options` for a version citing `cited`."""
     artifact_store = FakeArtifactStore()
     rendered = render_and_store(
         facts_stamp=serving_facts_stamp(_INDEX),
@@ -119,14 +115,10 @@ def _render(
 
 
 def _frame_layout(frame: Frame, *, cited: list[str]) -> Frame:
-    """`frame` rendered to its frame-layout file for a version citing `cited`, read back as the
-    analysis runner reads a root."""
     return frame_from_frame_layout(_render(frame, cited=cited, options=_FRAME_LAYOUT))
 
 
 def _long_provider_kinds(frame: Frame, *, cited: list[str], cut: bool = False) -> dict[str, str]:
-    """Each provider's `financingProvider_kind` in `frame`'s long parquet file for a version
-    citing `cited`, with its party totals cut out when `cut`."""
     options = MintOptions(format="parquet", bundle=False, without_party_totals=cut)
     table = pq.read_table(io.BytesIO(_render(frame, cited=cited, options=options)))
     return dict(
@@ -211,8 +203,6 @@ def test_a_cut_of_a_dac2a_composite_leaves_the_trust_funds_out() -> None:
 
 
 def test_a_composite_render_without_a_code_index_refuses() -> None:
-    """The code index declares a composite's components and party tables, so a render without
-    one refuses."""
     with pytest.raises(MaterialisationUsageError, match=DAC2A_BILATERAL):
         _render(
             _frame(DAC2A_BILATERAL),

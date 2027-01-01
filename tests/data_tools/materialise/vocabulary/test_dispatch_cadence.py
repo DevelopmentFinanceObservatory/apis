@@ -1,11 +1,8 @@
-"""A dispatch serves one observation period (`dfo_data_tools.materialise.facets.selection.dispatch_cadence`), and a
-group serves one for every member.
+"""A dispatch serves one observation period, and a group serves one for every member (#347).
 
-#347: the UN graph publishes Kenya's ILO unemployment rate as an annual (`P1Y`) and a
-quarterly (`P3M`) facet with the same provenance and unit. Both matched the elected facet's
-axes, so both were fetched, and the frame held `2019` beside `2019-01`; the presentation
-assembler could then bind no chart over it (`'2022-10' is not a year period`). The facets,
-dates and values below are the UN graph's for `country/KEN`, recorded 2026-10-07.
+The UN graph publishes Kenya's ILO unemployment rate as an annual and a quarterly facet with the
+same provenance and unit, which once put `2019` beside `2019-01`. The data is the UN graph's for
+`country/KEN`.
 """
 
 from __future__ import annotations
@@ -61,13 +58,11 @@ _QUARTERLY = {
     "2021-01": 8.543, "2021-04": 9.496, "2021-07": 7.92, "2021-10": 9.545,
     "2022-01": 10.051, "2022-04": 8.452, "2022-07": 6.803, "2022-10": 7.357,
 }  # fmt: skip
-# A second annual facet, as an import publishing the rate twice would carry.
 _REISSUE_ID = "77777777777777777777"
-# A facet stating no period, written with an empty `observationPeriod` cell.
 _UNSTATED_ID = "55555555555555555555"
 _PERIOD_OF = {_ANNUAL_ID: "P1Y", _QUARTERLY_ID: "P3M", _REISSUE_ID: "P1Y", _UNSTATED_ID: ""}
-# More annual points than quarterly ones in 2019-2022, so the youth rate alone elects its
-# annual facet; the group's summed counts elect the quarterly one.
+# The youth rate alone elects its annual facet, while the group's summed counts elect the quarterly
+# one.
 _YOUTH_ANNUAL = {"2018": 15.1, "2019": 15.3, "2020": 16.0, "2021": 15.8, "2022": 15.5}
 _YOUTH_QUARTERLY = {"2019-01": 16.2, "2020-04": 25.1, "2022-04": 15.9}
 _ALL_BOUND = {
@@ -97,9 +92,6 @@ def _facet(facet_id: str, values: dict[str, float]) -> Facet:
 
 
 def _sdmx(rows: dict[tuple[str, str], dict[str, float]], fetched: list[set[str]]) -> SdmxClient:
-    """Serves `rows`, keyed `(variable, facet id)`, for the facets each request names, as the
-    service filters on `c[facetId]`."""
-
     def handler(request: httpx.Request) -> httpx.Response:
         variables = str(request.url.params.get("c[variableMeasured]")).split(",")
         facet_ids = set(str(request.url.params.get("c[facetId]")).split(","))
@@ -138,9 +130,6 @@ def _materialise(
     witnesses: set[str] | None = None,
     absent_reads_zero: AbsentRule | None = None,
 ) -> dict[str, list[str]]:
-    """Each StatVar's served periods, after a default-window bind check over the frame. The
-    result's warnings go to `warnings`, by code, and the trace's per-axis
-    `dispatch_facet_id`s to `witnesses`, when given."""
     result = materialise_group(
         list(requests),
         sdmx=sdmx,
@@ -160,7 +149,6 @@ def _materialise(
     view = compute_structural_view(
         frame={"columns": list(frame.columns), "rows": rows}, continuation=None
     )
-    # The presentation assembler's default window over the frame binds without refusal.
     assert view.coverage is not None
     count_periods(
         start=view.coverage[0], end=view.coverage[1], grain=view.period_grain, span=view.span
@@ -187,11 +175,8 @@ def test_kenya_unemployment_serves_the_elected_facets_quarters_alone():
 
 
 def test_a_group_member_serves_no_row_from_a_facet_only_another_member_dispatched():
-    # Both members elect the annual facet; the rate's probe also holds a reissue of it, so
-    # the chunk fetches the reissue's id for both variables. The youth rate's probe reports
-    # the reissue under another source, so its place admission admits the id at Kenya but
-    # the id is no joint match of its own. Its rows under that id come back under the
-    # shared filter and do not serve: only the filter to its own dispatch ids stops them.
+    # The youth rate's probe reports the reissue under another source, so it admits the id but it is
+    # no joint match. Only the filter to its dispatch ids stops those rows.
     reissue = {"2023": 1.0}
     graph = FakeGraphReader(
         facets={
@@ -231,8 +216,6 @@ def test_a_group_member_serves_no_row_from_a_facet_only_another_member_dispatche
 
 @pytest.mark.parametrize("annual_first", [True, False])
 def test_a_bound_source_serves_the_window_whatever_the_candidate_order(annual_first):
-    # An old annual series ending in 2009 beside the quarterly one: binding the source must
-    # not let its first-matching witness pick the annual facet and serve nothing in 2019-2026.
     old_annual = {str(year): 5.0 for year in range(1960, 2010)}
     facets = [_facet(_ANNUAL_ID, old_annual), _facet(_QUARTERLY_ID, _QUARTERLY)]
     graph = FakeGraphReader(facets={(_RATE, _KENYA): facets if annual_first else facets[::-1]})
@@ -246,7 +229,6 @@ def test_a_bound_source_serves_the_window_whatever_the_candidate_order(annual_fi
 
     assert fetched == [{_QUARTERLY_ID}]
     assert periods == {f"dcid:{_RATE}": sorted(_QUARTERLY)}
-    # Every axis's trace witness is a facet the dispatch fetched.
     assert witnesses == {_QUARTERLY_ID}
 
 
@@ -254,8 +236,6 @@ def test_a_bound_source_serves_the_window_whatever_the_candidate_order(annual_fi
 def test_a_declared_default_source_serves_the_window_whatever_the_candidate_order(
     annual_first,
 ):
-    # A graph-declared default's witness is the first candidate
-    # carrying its value too, so it must not pick the period either.
     old_annual = {str(year): 5.0 for year in range(1960, 2010)}
     facets = [_facet(_ANNUAL_ID, old_annual), _facet(_QUARTERLY_ID, _QUARTERLY)]
     request = _request(
@@ -282,13 +262,10 @@ def test_a_declared_default_source_serves_the_window_whatever_the_candidate_orde
 
     assert fetched == [{_QUARTERLY_ID}]
     assert periods == {f"dcid:{_RATE}": sorted(_QUARTERLY)}
-    # Every axis's trace witness is a facet the dispatch fetched.
     assert witnesses == {_QUARTERLY_ID}
 
 
 def test_a_fully_bound_group_serves_the_groups_one_cadence_for_every_member():
-    # Every axis bound: the group's ranking over its summed counts elects the quarterly
-    # facet, and the youth rate, which alone would elect its annual one, serves quarters too.
     graph = FakeGraphReader(
         facets={
             (_RATE, _KENYA): [_facet(_ANNUAL_ID, _ANNUAL), _facet(_QUARTERLY_ID, _QUARTERLY)],
@@ -320,14 +297,10 @@ def test_a_fully_bound_group_serves_the_groups_one_cadence_for_every_member():
         f"dcid:{_RATE}": sorted(_QUARTERLY),
         f"dcid:{_YOUTH}": sorted(_YOUTH_QUARTERLY),
     }
-    # Every member served, so coverage does not fall short.
     assert "coverage_below_scope" not in warnings
 
 
 def test_a_group_elects_the_cadence_serving_the_most_members():
-    # An index-sourced group agrees on provenance and unit only. The rate's quarterly facet
-    # holds the most observations, but only the rate holds quarters, while both members
-    # hold an annual facet, so the group serves years for both.
     rate = [_facet(_ANNUAL_ID, _ANNUAL), _facet(_QUARTERLY_ID, _QUARTERLY)]
     youth = [_facet(_REISSUE_ID, _YOUTH_ANNUAL)]
     graph = FakeGraphReader(facets={(_RATE, _KENYA): rate, (_YOUTH, _KENYA): youth})
@@ -359,13 +332,11 @@ def test_a_group_elects_the_cadence_serving_the_most_members():
 @pytest.mark.parametrize(
     ("rate", "youth"),
     [
-        # The merged facet's bounds are bare years, though the youth rate's copy is monthly.
         pytest.param(
             {str(year): 1.0 for year in range(2019, 2025)},
             {f"2020-{month:02d}": 2.0 for month in range(1, 13)},
             id="annual-bounds",
         ),
-        # The merged facet's bounds are months, though the rate's copy is annual.
         pytest.param(
             {str(year): 1.0 for year in range(2020, 2023)},
             {f"{year}-{month:02d}": 2.0 for year in (2019, 2023) for month in range(1, 13)},
@@ -374,10 +345,8 @@ def test_a_group_elects_the_cadence_serving_the_most_members():
     ],
 )
 def test_a_group_serves_a_shared_unstated_facet_only_to_members_dating_it_alike(rate, youth):
-    # One facet id states no period and holds years for the rate and months for the youth
-    # rate. Each member's copy is judged apart, so the rate's is annual and the youth's is
-    # not, no cadence holds both, and the earlier member's wins: the frame holds years alone
-    # and binds, and the youth rate is reported as serving nothing.
+    # Each member's copy of the unstated facet is judged apart: annual for the rate, not for the
+    # youth rate. The earlier member wins, and the youth rate serves nothing.
     def unstated(values: dict[str, float]) -> Facet:
         return Facet(
             facet_id=_UNSTATED_ID,
@@ -406,9 +375,6 @@ def test_a_group_serves_a_shared_unstated_facet_only_to_members_dating_it_alike(
 
 
 def test_a_chunk_serves_nothing_for_a_member_whose_populated_probe_dispatches_no_facet():
-    # The youth rate's probe reported the quarterly facet, so its place admission admits it
-    # at Kenya, but its plan dispatches no facet. The chunk fetches the quarterly id for the
-    # rate, and the youth rate's rows under it do not serve.
     rate, youth = _request(_RATE), _request(_YOUTH)
     quarterly = _facet(_QUARTERLY_ID, _QUARTERLY)
     selections = select_group_facets(
@@ -451,16 +417,12 @@ def test_a_chunk_serves_nothing_for_a_member_whose_populated_probe_dispatches_no
 @pytest.mark.parametrize(
     ("rows", "chunk_rows"),
     [
-        # One member's facet dates its rows by year and by month.
         pytest.param({_RATE: {"2019": 1.0, "2020-06": 2.0}}, None, id="member"),
-        # Two members share the facet, the rate's rows dated by year and the youth rate's by
-        # month; neither copy reads as annual, so both dispatch it.
         pytest.param(
             {_RATE: {"2019": 1.0, "2020": 2.0}, _YOUTH: {"2020-01": 3.0, "2020-06": 4.0}},
             None,
             id="group",
         ),
-        # The same group with each member in its own chunk, each of one grain.
         pytest.param(
             {_RATE: {"2019": 1.0, "2020": 2.0}, _YOUTH: {"2020-01": 3.0, "2020-06": 4.0}},
             1,
@@ -471,8 +433,8 @@ def test_a_chunk_serves_nothing_for_a_member_whose_populated_probe_dispatches_no
 def test_a_mint_refuses_rows_of_two_grains(rows, chunk_rows, monkeypatch):
     if chunk_rows is not None:
         monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", chunk_rows)
-    # The facet states no period, and its bounds, `2019` and `2020-06`, are no evidence of
-    # one grain, so nothing tells the election its rows mix until they arrive.
+    # Bare bounds `2019` and `2020-06` are no evidence of one grain, so the mix shows only when rows
+    # arrive.
     facet = Facet(
         facet_id=_UNSTATED_ID,
         provenance_id="undata/p/ILO",
@@ -492,7 +454,6 @@ def test_a_mint_refuses_rows_of_two_grains(rows, chunk_rows, monkeypatch):
 
 
 def _unstated(facet_id: str, values: dict[str, float], *, obs_count: int | None = None) -> Facet:
-    """An ILO facet stating no period, dated by `values`' keys."""
     return Facet(
         facet_id=facet_id,
         provenance_id="undata/p/ILO",
@@ -504,11 +465,8 @@ def _unstated(facet_id: str, values: dict[str, float], *, obs_count: int | None 
 
 
 def test_an_unstated_facet_rides_with_an_annual_facet_only_for_a_member_dating_it_by_year():
-    # Both members hold a stated annual facet and one facet stating no period, which the
-    # rate dates by year and the youth rate by month. The merged facet's bounds are bare
-    # years, but each member's copy is judged apart: the rate dispatches the unstated facet
-    # beside the annual one, and the youth rate the annual one alone, so no member serves
-    # months beside years.
+    # The unstated facet is dated by year for the rate and by month for the youth rate, so only the
+    # rate dispatches it.
     years = {str(year): 1.0 for year in range(2019, 2025)}
     months = {f"2020-{month:02d}": 3.0 for month in range(1, 13)}
     annual = replace(_facet(_ANNUAL_ID, years), obs_count=40)
@@ -538,9 +496,6 @@ def test_an_unstated_facet_rides_with_an_annual_facet_only_for_a_member_dating_i
 @pytest.mark.parametrize(
     ("members", "expected"),
     [
-        # Two of three members hold an unstated id, one dated by year and one by month: the
-        # id is outside the group's shared facets, and each copy is judged apart, so the
-        # member dating it by year dispatches it beside the annual facet.
         pytest.param(
             [
                 [_ANNUAL_ID, ("X", {"2021": 1.0, "2023": 1.0})],
@@ -550,8 +505,6 @@ def test_an_unstated_facet_rides_with_an_annual_facet_only_for_a_member_dating_i
             [(_ANNUAL_ID, "X"), (_ANNUAL_ID,), (_ANNUAL_ID,)],
             id="held-by-some",
         ),
-        # Every member holds both ids; the unstated one is annual for every copy, so it
-        # serves beside the stated annual facet.
         pytest.param(
             [
                 [_ANNUAL_ID, ("X", {"2021": 1.0, "2023": 1.0})],
@@ -582,10 +535,7 @@ def test_a_group_judges_an_unstated_facet_id_by_each_members_own_copies(members,
 @pytest.mark.parametrize(
     ("uganda", "expected"),
     [
-        # One place dates the unstated facet by month: the merged bounds are bare years, but
-        # the place's own dates are not, so the facet is a cadence of its own.
         pytest.param({f"2020-{month:02d}": 3.0 for month in range(1, 13)}, ("A",), id="monthly"),
-        # Every place dates it by year, so it serves beside the stated annual facet.
         pytest.param({str(year): 3.0 for year in range(2019, 2022)}, ("A", "X"), id="annual"),
     ],
 )
@@ -630,9 +580,6 @@ _OLD_ANNUAL = replace(
 @pytest.mark.parametrize(
     ("declares", "candidates", "expected"),
     [
-        # Both members declare provenance `P` and unit `U`; no shared facet carries both, but
-        # each member holds its own facet that does. The cadence is ranked over those, and
-        # each member dispatches its own.
         pytest.param(
             True,
             [
@@ -650,8 +597,6 @@ _OLD_ANNUAL = replace(
             [("C1",), ("C2",)],
             id="no-shared-match",
         ),
-        # The rate also holds a quarterly facet of its own with more points than the shared
-        # annual one, but only the rate holds quarters, so both members serve years.
         pytest.param(
             False,
             [
@@ -661,9 +606,8 @@ _OLD_ANNUAL = replace(
             [("A",), ("A",)],
             id="member-only-outranks-shared-top",
         ),
-        # Every member holds an annual facet, but its points all fall before the window,
-        # while the third member's quarterly facet holds points in it. Only facets the window
-        # keeps count, so the group serves quarters, and only the third member has them.
+        # Only facets the window keeps count, so the group serves quarters, which the third member
+        # alone has.
         pytest.param(
             False,
             [
@@ -674,9 +618,7 @@ _OLD_ANNUAL = replace(
             [(), (), ("Q",)],
             id="out-of-window-majority",
         ),
-        # The rate's copy of the annual facet holds points in the window, the other members'
-        # copies do not, and those members hold quarters in it. Each member counts through its
-        # own copies, so quarters serve two members against the annual facet's one.
+        # Each member counts through its copies, so quarters serve two members and annual one.
         pytest.param(
             False,
             [
@@ -687,8 +629,8 @@ _OLD_ANNUAL = replace(
             [(), ("Q",), ("Q",)],
             id="one-copy-in-window",
         ),
-        # The two members' copies of the annual facet fall either side of the window, so their
-        # merged span reaches it while neither copy does.
+        # The copies fall either side of the window: their merged span reaches it while neither copy
+        # does.
         pytest.param(
             False,
             [
@@ -732,10 +674,10 @@ _MEMBER_FIELDS = ("member_count", "off_cadence_members", "out_of_window_members"
 @pytest.mark.parametrize(
     ("youth_in_window", "reads_zero", "fields"),
     [
-        # Its quarters fall in the window, so the figures leave out what it holds there.
+        # Its quarters fall in the window, so the figures leave out what it has there.
         pytest.param(True, False, {"off_cadence_members"}, id="other-frequency"),
         pytest.param(True, True, {"off_cadence_members"}, id="other-frequency-reads-zero"),
-        # It holds nothing in the window, a gap the dataset may read as zero.
+        # It has nothing in the window, a gap the dataset may read as zero.
         pytest.param(False, False, {"out_of_window_members"}, id="out-of-window"),
         pytest.param(False, True, None, id="out-of-window-reads-zero"),
     ],
@@ -743,11 +685,9 @@ _MEMBER_FIELDS = ("member_count", "off_cadence_members", "out_of_window_members"
 def test_a_member_holding_the_groups_period_only_before_the_window_is_reported(
     youth_in_window, reads_zero, fields
 ):
-    # Two members hold the annual facet in the window. The youth rate holds it only before
-    # the window, so the group serves years and the youth rate, though it dispatches the
-    # annual facet, serves nothing. Holding quarters in the window, it reports there at
-    # another frequency; holding none, it reports nothing there, and a dataset reading an
-    # absent member as zero raises no warning for it.
+    # The youth rate's annual facet ends before the window, so it serves nothing. With quarters
+    # there it reports at another frequency; without, nothing, and reading it as zero raises no
+    # warning.
     in_window = {str(year): 1.0 for year in range(2012, 2016)}
     early = {str(year): 1.0 for year in range(2000, 2006)}
     quarters = {f"{year}-{month:02d}": 1.0 for year in range(2012, 2016) for month in (1, 4, 7, 10)}
@@ -784,7 +724,6 @@ def test_a_member_holding_the_groups_period_only_before_the_window_is_reported(
     periods = _materialise(requests, graph, sdmx, warnings, absent_reads_zero=absent_reads_zero)
 
     assert periods == {f"dcid:{_RATE}": sorted(in_window), f"dcid:{adult}": sorted(in_window)}
-    # The rule is the served provenance's, read for a member out of the window alone.
     assert set(read) == (set() if youth_in_window else {"undata/p/ILO"})
     if fields is None:
         assert "coverage_below_scope" not in warnings
@@ -799,10 +738,8 @@ def test_a_member_holding_the_groups_period_only_before_the_window_is_reported(
 
 @pytest.mark.parametrize("month_first", [True, False])
 def test_a_tie_goes_to_the_period_of_the_best_ranked_facet_a_counted_member_holds(month_first):
-    # The rate dates unstated facet X by month in the window. The youth rate dates its copy
-    # of X by year before the window, so that copy does not count, and holds an annual facet
-    # Y in it. Each period serves one member; X ranks first, but only the rate's copy of it
-    # counts, so the rate's period wins whichever member comes first.
+    # Only the rate's copy of X counts in the window, so the rate's period wins whichever member
+    # comes first.
     def dated(facet_id: str, dates: list[str]) -> Facet:
         return Facet(
             facet_id=facet_id,
@@ -832,10 +769,8 @@ def test_a_tie_goes_to_the_period_of_the_best_ranked_facet_a_counted_member_hold
 
 @pytest.mark.parametrize("annual_first", [True, False])
 def test_a_null_provenance_read_cites_only_facets_its_served_group_holds(annual_first):
-    # A search read does not require provenance, so an unsourced top facet is selected
-    # (`group_served`), and search refuses a pair whose selection witnesses fall outside the
-    # served group. The annual facet carries no provenance either and comes first in graph
-    # order, but the quarterly one is elected and served, so every witness must name it.
+    # Search refuses a pair whose witnesses fall outside the served group, so every witness must
+    # name the elected quarterly facet.
     def unsourced(facet_id: str, period: str, obs_count: int, latest: str) -> Facet:
         return Facet(
             facet_id=facet_id,

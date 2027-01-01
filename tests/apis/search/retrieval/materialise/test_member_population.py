@@ -1,6 +1,5 @@
-"""#893: an unbound standard answer ships one elected StatVar but measures the
-full confirmed population. These tests pin population counts and exactness at
-the resolver and response levels, including capped recall samples.
+"""#893: an unbound standard answer ships one elected StatVar but counts the whole confirmed
+population, also with a capped recall sample.
 """
 
 from __future__ import annotations
@@ -49,8 +48,6 @@ _MEMBER_C = "TestPopulationMember_C"
 
 
 def _three_member_shape() -> ShapeDraft:
-    """Three members of one shape, none declaring a constraint property, so
-    an entirely unbound query (bindings=[]) excludes none of them."""
     return ShapeDraft(
         shape_id="test_member_population_shape",
         label="test population shape",
@@ -66,9 +63,6 @@ def _three_member_shape() -> ShapeDraft:
 
 
 def test_standard_resolve_confirmed_population_exceeds_the_elected_winner():
-    """All three unbound members have data, but the single-match branch ships
-    only the first. `population.confirmed` counts all three (#893).
-    """
     shape = _three_member_shape()
     graph = graph_with_data_for(_MEMBER_A, _MEMBER_B, _MEMBER_C)
 
@@ -92,7 +86,6 @@ def test_standard_resolve_confirmed_population_exceeds_the_elected_winner():
 
 
 def test_set_binding_collected_count_matches_population_confirmed():
-    """A set binding ships every confirmed member, so both counts agree."""
     shape = two_member_set_shape()
     bindings = [
         SlotBindingDraft(
@@ -122,10 +115,6 @@ def test_set_binding_collected_count_matches_population_confirmed():
 
 
 def _index_sourced_shape() -> ShapeDraft:
-    """The fixture index contains this CRS five-tuple. The one-member recall
-    pool is incomplete; `declared_roles` are fixture labels and do not affect
-    five-tuple matching.
-    """
     return ShapeDraft(
         shape_id="test_population_exact_index_sourced_shape",
         label="test index-sourced shape",
@@ -148,9 +137,6 @@ def _index_sourced_shape() -> ShapeDraft:
 
 
 def test_index_sourced_population_is_exact(monkeypatch):
-    """The fixture index carries this CRS five-tuple, so its full population
-    is exact despite an incomplete one-member recall pool (#893).
-    """
     shape = _index_sourced_shape()
     bindings = [
         SlotBindingDraft(
@@ -191,10 +177,9 @@ _RECALL_MEMBER = "TestRecallPoolMember_A"
 
 
 def _recall_pool_shape() -> ShapeDraft:
-    """A fabricated five-tuple the fixture index does not
-    carry, with sv_arc_facts_complete=False -- derive_shapes' own stamp for
-    every shape its capped confirm fetch produces, regardless of how many
-    members that fetch actually returned."""
+    """The fixture index does not have this five-tuple; `sv_arc_facts_complete=False` is what
+    `derive_shapes` stamps on any capped fetch.
+    """
     return ShapeDraft(
         shape_id="test_population_exact_recall_pool_shape",
         label="test recall-pool shape",
@@ -211,8 +196,6 @@ def _recall_pool_shape() -> ShapeDraft:
 
 
 def test_recall_pool_population_is_inexact():
-    """This synthetic five-tuple misses the index, so the capped recall pool
-    supplies only a floor and `exact` is false."""
     shape = _recall_pool_shape()
     graph = graph_with_data_for(_RECALL_MEMBER)
 
@@ -285,8 +268,6 @@ _OBS_POP = {
 
 
 class _NoBindingLLM:
-    """Returns no bindings, so no member is excluded by a bound value."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return (
@@ -319,10 +300,6 @@ def _run_population_query():
 
 
 def test_definite_standard_response_reports_the_confirmed_population_not_just_the_elected_winner():
-    """Three unbound siblings have data, while the single-match branch ships
-    only the bare aggregate. The response counts all three and serves the one,
-    reproducing #893.
-    """
     result = _run_population_query()
 
     assert result.status == "definite"

@@ -1,5 +1,6 @@
-"""`phase_intake._phase_resolve_places` reads a resolved name as a region by the membership
-policy (`MembershipPolicy.holds_region`), never by the node's graph types."""
+"""A resolved name reads as a region by the membership policy (`MembershipPolicy.holds_region`),
+never by the node's graph types.
+"""
 
 from __future__ import annotations
 
@@ -30,11 +31,10 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _AMERICAS = "undata-geo/G00134000"
-# A region-typed node the policy neither holds nor omits.
 _UNLISTED = "undata-geo/G00099999"
 
-# The types dev's graph gives each node: the Americas is a `GeoRegion`, a type no graph-type
-# rule reads as a region.
+# The types dev's graph gives: the Americas is a `GeoRegion`, which no graph-type rule reads as a
+# region.
 _NODES = {
     _AMERICAS: {"label": "Americas", "type": "GeoRegion"},
     "antarctica": {"label": "Antarctica", "type": "Continent"},
@@ -71,9 +71,6 @@ def _state(graph: FakeGraph, names: list[str]) -> ResolveState:
 
 
 def test_a_region_is_what_the_policy_holds_or_omits_whatever_its_graph_type():
-    """The Americas, a `GeoRegion` node, resolves and expands to the policy's countries.
-    Antarctica, which the policy omits, reads as its node alone with no degraded note. A
-    region-typed node the policy neither holds nor omits is an ordinary place."""
     graph = FakeGraph(nodes=_NODES)
     state = _state(graph, ["Americas", "Antarctica", "Unlisted"])
     resolver = state.resolver
@@ -98,7 +95,6 @@ def test_a_region_is_what_the_policy_holds_or_omits_whatever_its_graph_type():
 
 
 def test_a_member_the_registry_does_not_name_is_left_to_the_graph():
-    """A member the registry names only by its dcid is labelled by its node."""
     graph = FakeGraph(nodes={"country/ALA": {"label": "Åland Islands", "type": "Country"}})
     state = _state(graph, ["Group"])
     members = tuple(
@@ -117,13 +113,10 @@ def test_a_member_the_registry_does_not_name_is_left_to_the_graph():
     ("resolution", "read"),
     [
         (Resolved(entity=Entity("country/USA", "United States", "country", "Country")), ["US"]),
-        # A group with no usable members holds no place set, so it binds no party.
         (Group(members=(), entity=None, dcid="country/USA", label="United States"), []),
     ],
 )
 def test_the_variable_reads_only_a_party_a_place_set_binds(resolution, read):
-    """ "US" in "total US ODA" reads as the United States only where the name resolves to a
-    party the part binds as a place set."""
     state = _state(FakeGraph(nodes=_NODES), ["United States"])
     state.variable = "total US ODA"
     state.rcl = Recall(candidates=[], resolutions={"United States": resolution})

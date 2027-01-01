@@ -1,11 +1,3 @@
-"""Direct coverage for `five_tuple_reverse_filters` and `five_tuple_arcs_match`
-(`dfo_data_tools.indexes.statvar_members.enumerate`): the two halves of a five-tuple's own
-`populationType`/`measuredProperty`/`statType`/`measurementQualifier`/
-`measurementDenominator` match -- the server-side filter dict, and the
-client-side check for all five fields, including the ones a filter cannot
-always express absence for. Otherwise exercised only indirectly, through
-`_reverse_query`/`_matches_five_tuple`."""
-
 from __future__ import annotations
 
 import pytest
@@ -63,10 +55,8 @@ def test_arcs_match_requires_denominator_absence_when_ask_names_none():
 
 
 def test_arcs_match_rejects_a_denominator_the_ask_does_not_name():
-    # This is exactly what a node_subjects reverse-arc filter cannot express
-    # server-side: an absent measurement_denominator ask has no dcid to
-    # filter on, so a member carrying ANY denominator arc still passes the
-    # reverse query and must be excluded here instead.
+    # A reverse-arc filter cannot express an absent `measurementDenominator`, so a member with one
+    # passes the reverse query.
     arcs = {"measurementDenominator": ("Count_Person",)}
     assert not _arcs_match(arcs, measurement_qualifier=None, measurement_denominator=None)
 

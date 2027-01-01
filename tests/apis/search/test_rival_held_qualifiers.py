@@ -1,12 +1,8 @@
-"""An answer refuses ``qualifier_not_bound`` on a code term its shape leaves unread that
-another family of its five-tuple and role class records, naming the dataset that records it
-(`phase_rank_bind._rival_held_qualifiers`).
+"""An answer refuses `qualifier_not_bound` on a code term its shape leaves unread but another family
+of its five-tuple and role class records.
 
-The index and graph are those of `test_recall_reading_families`: CRS health and agriculture
-rows beside ONE's climate finance rows on the FinancialFlow amount, DAC1 ODA commitments
-beside ONE's climate finance commitments on the FinancialObligation amount, and series
-outside the index. This index adds the CRS purpose "primary education", so a World Bank
-enrolment series meets a code phrase no family of its five-tuple records.
+The index is that of `test_recall_reading_families` plus the CRS purpose "primary education", which
+no family of the enrolment series' five-tuple records.
 """
 
 from __future__ import annotations
@@ -54,8 +50,6 @@ _PRIMARY_EDUCATION = code("CRSPurposeCode11220", "crsPurpose", "primary educatio
 
 
 class Reply:
-    """Answers the bind call electing menu shape `chosen`."""
-
     def __init__(self, chosen: int) -> None:
         self._chosen = chosen
 
@@ -65,8 +59,6 @@ class Reply:
 
 
 class _ElectHolding(GeminiBinder):
-    """The Gemini binder electing the menu shape that holds StatVar `dcid`."""
-
     def __init__(self, dcid: str) -> None:
         self._dcid = dcid
 
@@ -123,11 +115,9 @@ def _resolve(query, variable, recalled, elect, *, entities, source=None, series=
     ],
 )
 def test_a_term_only_a_rival_family_records_refuses_naming_its_dataset(query, variable, source):
-    """The CRS answer leaves "adaptation" unread and the climate finance family of its
-    five-tuple records it, so the part refuses on it and names ONE Data Climate Finance.
-    Under the named CRS, election never sees the climate family; in the tie, the CRS reads
-    "health" and the climate family "adaptation", so neither leaves and the binder elects
-    the CRS. Refuse is the default coverage mode."""
+    """In the tie, the CRS reads "health" and the climate family "adaptation", so neither leaves the
+    menu and the binder elects the CRS.
+    """
     result = _resolve(
         query,
         variable,
@@ -199,10 +189,9 @@ def test_a_term_only_a_rival_family_records_refuses_naming_its_dataset(query, va
 def test_a_shape_reading_its_terms_or_meeting_no_rival_records_nothing(
     query, variable, recalled, elect, entities, series, status, answers
 ):
-    """The CRS reads "health" itself; the World Bank series shares no five-tuple with the
-    CRS rows that record "primary education", and with no observation in the fake it
-    refuses ``no_observations``; the climate family reads "climate finance" and
-    "adaptation" beside DAC1 and the CRS. None of them refuses on a term."""
+    """The World Bank series shares no five-tuple with the CRS and, with no observation, refuses
+    `no_observations`.
+    """
     result = _resolve(query, variable, recalled, elect, entities=entities, series=series)
 
     assert result.status == status, result
@@ -238,9 +227,6 @@ def test_a_shape_reading_its_terms_or_meeting_no_rival_records_nothing(
 def test_a_rival_held_term_follows_the_coverage_mode_in_log_mode(
     search_settings, query, variable, source, refuses
 ):
-    """In log mode a part naming no source answers the CRS and departs "adaptation" as not
-    applied, as it departs a term naming codes no shape can bind; a part naming the CRS
-    refuses on it in every mode."""
     search_settings(qualifier_coverage="log")
     result = _resolve(
         query,

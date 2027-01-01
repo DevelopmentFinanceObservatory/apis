@@ -1,5 +1,3 @@
-"""Which two series count the same amounts, which do not, and which facts may refuse a sum."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -402,7 +400,7 @@ def test_two_variables(
     expected: tuple[SeriesRelation, bool],
     dimension: str,
 ):
-    # A misspelt variable is not known, which would pass a case that expects a caution.
+    # A misspelt variable would pass a case that expects a caution.
     assert index.statvar_by_dcid(one)
     assert index.statvar_by_dcid(other) or other == "NoSuchVariable"
     found = relations(one, other)
@@ -491,7 +489,6 @@ def test_two_dac1_lines_are_apart_where_one_definition_adds_them_up(
 def test_debt_relief_refuses_only_on_the_bases_its_citation_covers(
     index: CodeIndex, relations: SeriesRelations
 ):
-    """Every CRS series of a debt relief type beside total ODA on its own basis."""
     totals = {
         "gross": _ODA_GROSS,
         "net": _ODA_NET,
@@ -686,11 +683,10 @@ def test_an_agency_of_a_country_passes_nothing_on(monkeypatch: pytest.MonkeyPatc
 
 
 type _Aid = tuple[str, str] | tuple[str, str, str]
-"""A variable, a donor and a recipient, Kenya where none is given."""
+"""The recipient is Kenya where none is given."""
 
 
 def _added(*amounts: _Aid) -> Amounts:
-    """One value that adds up amounts of aid in 2021."""
     zero = pa.array([0], pa.int32())
     return Amounts(
         parts=tuple(
@@ -887,7 +883,7 @@ _BY_SEPARATE = (
 def test_a_refusal_rests_on_the_publishers_definition(
     relations: SeriesRelations, monkeypatch: pytest.MonkeyPatch
 ):
-    """Without its `source`, each kind of declared relation gives a caution."""
+    """Without its `source`, each declared relation only cautions."""
     pairs = (
         _BY_PARTITION,
         _BY_ABSENT_VALUE,
@@ -921,8 +917,9 @@ def test_every_row_that_refuses_cites_a_definition():
 
 
 def test_a_changed_table_raises_the_version_of_the_rules():
-    """A stored result is told from one checked by other facts by `SHARED_AMOUNTS_RULES` alone. The
-    words of a citation change nothing. Whether there is one does, and which rows share it."""
+    """A stored result is told apart by `SHARED_AMOUNTS_RULES` alone, so a changed table must raise
+    it. A citation's words change nothing; whether there is one does.
+    """
     sources = {"": 0}
 
     def plain(value: Any) -> Any:
@@ -955,8 +952,7 @@ def test_a_changed_table_raises_the_version_of_the_rules():
 def test_a_parent_code_and_its_child_hold_different_rows(
     index: CodeIndex, relations: SeriesRelations
 ):
-    """In a system that is `disjoint_from_children` a variable coded to a parent is apart from
-    one coded to its child, with every other property equal."""
+    """A `disjoint_from_children` system."""
     by_rest: dict[object, dict[str, str]] = {}
     for row in index.statvars:
         if row.datasets == (_CRS,):
@@ -990,7 +986,7 @@ def _definition(
 def _line(
     line: str, finance: str = "", *, netting: str = "Gross", dataset: str = "OECDDAC1"
 ) -> SeriesDefinition:
-    """A line of a DAC table, all of it or its amounts of one type of finance."""
+    """All of a DAC table line, or its amounts of one finance type."""
     system = "dac1AidType" if dataset == "OECDDAC1" else "dac2aAidType"
     values = {"nettingBasis": netting, system: f"DAC{system[3:]}{line}"}
     if finance:
@@ -1103,8 +1099,9 @@ def test_codes_a_dataset_binds(
     other: Mapping[str, Collection[str] | None],
     expected: tuple[SeriesRelation, bool],
 ):
-    """Two datasets of one table read the same stored rows where their codes meet, so a code holds
-    its descendants here."""
+    """Two datasets of one table read the same rows where codes meet, so a code includes its
+    descendants here.
+    """
     first, second = (
         codes_definition(_FLOW, bound, datasets=(_CRS,), index=index) for bound in (one, other)
     )
@@ -1114,8 +1111,7 @@ def test_codes_a_dataset_binds(
 
 
 def test_iati_beside_the_crs_is_a_caution(index: CodeIndex, relations: SeriesRelations):
-    """IATI's publishers each file an account of their own, so no pair with another table
-    refuses, and a commitment beside its disbursement is no pair of separate transactions."""
+    """IATI publishers each file their own account, so no pair with another table refuses."""
     iati = [row for row in index.statvars if "iatiTransactionType" in row.constraint_properties]
     by_codes = {
         (row.population_type, *(row.constraint_properties[prop] for prop in _CRS_SYSTEMS)): row.dcid
@@ -1174,10 +1170,7 @@ def test_every_declared_code_is_one_a_graph_has(index: CodeIndex):
 
 
 def test_the_written_nestings_agree_with_the_parents_the_data_publishes(index: CodeIndex):
-    """The graph gives a line's parent without the definition that states it, so a line is
-    written here for its citation (`NESTINGS`). One that the data has moved must not refuse a sum
-    by its old total. The committed index says what the data published when it was recorded. It gives
-    no parent to the lines left over."""
+    """A `NESTINGS` line the data has moved must not refuse a sum by its old total."""
     parents = {row.dcid: row.parent for row in index.codes if row.parent is not None}
     published = [row for row in NESTINGS if row.part in parents]
 
@@ -1272,7 +1265,7 @@ _STOCK, _DEBT_SERVICE = (
 def test_the_total_of_debt_has_every_kind_of_it(
     index: CodeIndex, relations: SeriesRelations, total: str
 ):
-    """Every debtor, creditor, maturity and term, and no arrears nor amounts not yet paid out."""
+    """No arrears nor amounts not yet paid out."""
     whole = index.statvar_by_dcid(total)
     assert whole is not None
     kinds = [
@@ -1316,7 +1309,7 @@ def test_arrears_and_amounts_not_paid_out_refuse_nothing_beside_the_total_of_deb
 
 
 def test_long_term_debt_is_not_inside_the_debt_of_one_debtor(relations: SeriesRelations):
-    """A series that itself states a debtor is no total of all debt."""
+    """A series that states a debtor is no total of all debt."""
     one = f"{_POSITION}_AmountOutstanding_IDSCreditorTypeMLAT_IDSDebtorTypePS_Nominal"
     other = f"{_POSITION}_AmountOutstanding_IDSCreditorTypeMLAT_Nominal"
 
@@ -1435,7 +1428,7 @@ def test_a_sum_with_a_variable_no_index_lists_is_not_known(index: CodeIndex):
     ],
 )
 def test_anything_over_a_scale_is_a_ratio(index: CodeIndex, one: str, other: str, ratio: bool):
-    """Where it is a part of it, as the women of the population are, a share of it is one."""
+    """Where one is a part of the other, as women are of the population, a share of it is a ratio."""
     assert SeriesRelations(index, _UNLISTED)(one, f"dcid:{other}").ratio is ratio
 
 

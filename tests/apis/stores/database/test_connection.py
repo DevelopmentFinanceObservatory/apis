@@ -1,4 +1,4 @@
-"""Test `dfo_apis.stores.database.connection`; pg8000 has no injection hook for plain TCP."""
+"""pg8000 has no injection hook for plain TCP."""
 
 from __future__ import annotations
 
@@ -36,8 +36,6 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 
 
 class _FakeUsock:
-    """Stands in for pg8000's private `_usock` socket attribute."""
-
     def __init__(self) -> None:
         self.settimeout_calls: list[float] = []
 
@@ -46,7 +44,6 @@ class _FakeUsock:
 
 
 def _read_error(data: bytes, context: Context) -> None:
-    """Stands in for pg8000's handler of an error the server sends."""
     context.error = pg8000.exceptions.DatabaseError(
         {field[:1].decode(): field[1:].decode() for field in data.split(b"\0") if field}
     )
@@ -254,10 +251,6 @@ def _reply(code: bytes, body: bytes = b"") -> bytes:
 
 
 class _ScriptedServer:
-    """A socket whose server answers every statement with one row, 7 under `n`, and sends its
-    replies once it reads a sync, as Postgres does. `writes` holds the codes of the messages in
-    each write since the login."""
-
     _ANSWERS: ClassVar = {
         b"Q": _reply(b"C", b"BEGIN\0") + _reply(b"Z", b"T"),
         b"P": _reply(b"1"),
@@ -343,7 +336,6 @@ _TOKEN = "made-up-token"
 
 
 def _refused_admin_call() -> Exception:
-    """The connector's error when the Cloud SQL Admin API refuses the service account."""
     url = URL("https://sqladmin.example/connectSettings")
     sent = CIMultiDictProxy(CIMultiDict({"Authorization": f"Bearer {_TOKEN}"}))
     return ClientResponseError(
@@ -408,7 +400,7 @@ def test_connector_path_hung_connect_raises_promptly_instead_of_blocking():
 
     class _HangingConnector:
         def connect(self, instance_connection_string: str, driver: str, **kwargs: object):
-            # Bound the wait so a failed timeout guard cannot strand a worker after the test.
+            # Bounded so a failed timeout guard cannot strand a worker after the test.
             release.wait(timeout=5)
             return _FakeConnection()
 

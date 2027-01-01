@@ -1,6 +1,3 @@
-"""`datasets-maintenance admin list-excluded-versions` (`dfo_apis.maintenance.excluded_versions`)
-over a migrated Postgres clone holding versions of both APIs."""
-
 from __future__ import annotations
 
 import json
@@ -49,8 +46,6 @@ def _trace(variable: str, provenance: str | None = _SOURCE) -> dict[str, object]
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[LiveDatasetStore]:
-    """The command's store, read two versions at a time, under a registry that excludes one
-    series."""
     monkeypatch.setattr(
         excluded_series, "base_series_exclusions", lambda: {_SERIES: frozenset({_SOURCE})}
     )
@@ -122,7 +117,6 @@ def _v1(
 
 
 def _contents(store: LiveDatasetStore) -> dict[str, object]:
-    """Every row of every table of the store."""
     with store.transaction() as tx:
         tables = tx.fetch_all(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'datasets' ORDER BY tablename"
@@ -136,8 +130,6 @@ def _contents(store: LiveDatasetStore) -> dict[str, object]:
 
 
 def _run(capsys: pytest.CaptureFixture[str]) -> tuple[int, list[dict], list[dict], dict]:
-    """The exit code, the found and the unjudged lines by the fields a test compares, and the
-    totals."""
     capsys.readouterr()
     status = main(["admin", "list-excluded-versions"])
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]

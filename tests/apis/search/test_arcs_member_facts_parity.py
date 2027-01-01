@@ -1,5 +1,3 @@
-"""Check that arcs-dict and MemberFacts readers produce identical grounding results."""
-
 from __future__ import annotations
 
 import pytest
@@ -31,7 +29,6 @@ _VAL_RESOLVED = "TestValue1"
 _SV_FULL = "TEST/FullMember"
 _SV_PARTIAL = "TEST/PartialMember"
 
-# SV_FULL has resolved and unresolved properties. SV_PARTIAL has neither.
 _ARCS_BY_SV: dict[str, dict] = {
     _SV_FULL: {
         "constraintProperties": {"nodes": [{"dcid": _PROP_RESOLVED}, {"dcid": _PROP_UNRESOLVED}]},
@@ -84,7 +81,6 @@ def test_unresolved_slots_agree_between_arcs_and_member_facts_forms(sv_dcids):
 
 
 def test_the_three_state_partition_is_exactly_as_documented():
-    """Resolved, unresolved, and absent properties land in distinct states."""
     inapplicable = inapplicable_slots_from_member_facts(
         slots=_SLOTS, sv_dcids=[_SV_FULL], member_facts=_MEMBER_FACTS
     )
@@ -98,7 +94,6 @@ def test_the_three_state_partition_is_exactly_as_documented():
 
 
 def test_build_stat_vars_agrees_between_arcs_and_member_facts_forms():
-    """A bound slot yields identical StatVar values from either source."""
     from dfo_apis.search.models.terms.grammar import BindingValue, SlotValue
 
     bound_slot = Slot(

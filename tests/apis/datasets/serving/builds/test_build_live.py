@@ -1,6 +1,6 @@
-"""A v2 build and its publication (`builds.build`, `builds.publication`) against a migrated
-Postgres clone: the build core's materialisation over a fake graph and SDMX feed, the files in a
-directory bucket, and every v2 row in the live tables. No v1 row or artefact is written."""
+"""A v2 build and its publication against a migrated Postgres clone. No v1 row or artefact is
+written.
+"""
 
 from __future__ import annotations
 
@@ -139,7 +139,6 @@ pytestmark = [
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
 _CONTRACT = Path(__file__).resolve().parents[5] / "contract" / "identity-v2"
 
-# The v1 tables a v1 build writes. A v2 build leaves every one empty.
 _V1_TABLES = (
     "version_record",
     "materialisation",
@@ -169,7 +168,6 @@ def objects(tmp_path: Path) -> DirectoryObjects:
     return DirectoryObjects(tmp_path / "bucket")
 
 
-# The first deferral of the job for a release swap, moved an hour back.
 _FIRST_DEFERRED_AN_HOUR_AGO = (
     "UPDATE datasets.operation SET resume_state = jsonb_set(resume_state, "
     "'{swap_deferred_since}', to_jsonb(now() - interval '1 hour')) WHERE id = %s"
@@ -177,7 +175,6 @@ _FIRST_DEFERRED_AN_HOUR_AGO = (
 
 
 def _build_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    """The warnings the build's progress writer logged: each one a write the fence refused."""
     return [
         record
         for record in caplog.records
@@ -218,8 +215,6 @@ def _version(store, version_id: str) -> v2.Version:
 
 
 def _working_expiry(version: v2.Version) -> datetime:
-    """`VERSION_LIFETIME` after the version's build, capped at `WORKING_OBJECT_LIFETIME` after
-    the earliest working-tier registration of its file names."""
     ((registered,),) = _sql(
         "SELECT min(registered_at) FROM datasets.version_write "
         "WHERE version_id = %s AND tier = 'working' AND object_name = ANY (%s::text[])",
@@ -235,7 +230,6 @@ def _descriptions(store, *version_ids: str) -> dict[str, Any]:
 
 
 def _described(dataset: str, version_id: str, name: str, *inputs: DescriptionRecord):
-    """A stored description that has `name` for its title, over the short records `inputs`."""
     record = family_description()
     evidence = record.evidence.model_copy(update={"title": name})
     named = {"id": dataset, "content_version": version_id, "evidence": evidence}
@@ -257,9 +251,7 @@ def _version_facts_validator() -> jsonschema.Draft202012Validator:
 
 
 def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None:
-    """The stored facts, with the members the version row and route 8 add, validate against
-    the contract's `VersionFacts`, every observed number is a row value, and the CSV has every
-    enrichment column."""
+    """The stored facts validate against the contract's `VersionFacts`."""
     assert not stored_facts_errors(version.facts)
     facts = public_facts(version.facts)
     files = cast("dict[str, dict[str, object]]", facts["files"])
@@ -296,7 +288,7 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
     preview = cast("list[dict[str, Any]]", facts["preview"])
     assert {(row["period"], row["value"]) for row in preview} == values
     assert {row["recipient"] for row in preview} == {"Kenya"}
-    # Stored facts hold no trace: route 10 renders it from the row's manifest and sources.
+    # Stored facts have no trace: route 10 renders it from the row's manifest and sources.
     assert "trace" not in facts
     assert version.manifest is not None and version.release is not None
     with store.transaction() as tx:
@@ -368,7 +360,6 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     } <= set(phases)
     assert {(each["job_id"], each["attempt"]) for each in phases.values()} == {(job.id, 1)}
     assert phases["total"]["duration_ms"] >= phases["publish"]["duration_ms"] > 0
-    # The progress writer stops before publication, so no write follows the job's end.
     assert _build_warnings(caplog) == []
     version_id = final.result_version
     assert version_id is not None
@@ -412,8 +403,9 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
 def test_the_serving_release_is_read_after_the_last_progress_write(
     store, jobs, objects, monkeypatch
 ):
-    """A release that flips while the last heartbeat writes reaches the publication's
-    revision comparison."""
+    """A release that flips while the last heartbeat writes must reach the publication's revision
+    comparison.
+    """
     events: list[str] = []
     bound = build_module.current_release()
 
@@ -443,8 +435,7 @@ def test_the_serving_release_is_read_after_the_last_progress_write(
 def test_the_frame_is_freed_before_the_build_returns_its_reservation(
     store, jobs, objects, monkeypatch
 ):
-    """Publication runs on what the build kept of its frame, so the ledger's bytes go back
-    with no frame left in memory."""
+    """So the ledger's bytes go back with no frame left in memory."""
 
     class _Chunks:
         def __init__(self, chunks) -> None:
@@ -488,7 +479,6 @@ def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objec
     before = _version(store, first.result_version)
     checked = _dataset(store, dataset).checked_at
 
-    # Other labels: a version's id hashes the rows, which hold none.
     second = _build(
         store,
         jobs,
@@ -533,9 +523,7 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     }
     assert rebuilt.built_at > expired.built_at
     assert rebuilt.expires_at == _working_expiry(rebuilt)
-    # The rebuild's manifest replaces the expired row's.
     assert rebuilt.manifest is not None and rebuilt.manifest["prepared_at"]
-    # The rebuild's read replaces the expired row's.
     assert rebuilt.read_at == second_job.claimed_at
     assert rebuilt.read_at > expired.read_at
     assert rebuilt.facts == expired.facts
@@ -572,7 +560,6 @@ def test_an_expired_version_rebuilt_under_new_labels_carries_them_in_files_and_f
 def test_a_version_titled_by_its_variable_has_the_publishers_name_of_it(
     store, jobs, objects, monkeypatch
 ):
-    """The title of a calculation is made of those of its inputs."""
     monkeypatch.setattr(compose.blocks, "defined_measure", lambda *_, **__: None)
     monkeypatch.setattr(publisher_names, "publisher_name", {_STAT_VAR: "Aid at 2023 prices"}.get)
 
@@ -684,7 +671,7 @@ def test_a_withdrawn_cv_is_never_published(store, jobs, objects, caplog, replace
 
     assert again.status == "failed"
     assert _build_warnings(caplog) == []
-    # The build refused the cv_ before it uploaded the withdrawn bytes again.
+    # The build refused the `cv_` before it uploaded the withdrawn bytes again.
     assert objects.names() == uploaded
     assert again.problem is not None and again.problem["code"] == code
     assert again.problem["status"] == 410
@@ -692,10 +679,6 @@ def test_a_withdrawn_cv_is_never_published(store, jobs, objects, caplog, replace
 
 
 class _TakenDownMidUpload:
-    """`DirectoryObjects` where a takedown of the version lands while the CSV uploads: it
-    takes the version's write lock, writes the withdrawal and a tombstone under the name, then
-    lets the upload finish."""
-
     def __init__(self, inner: DirectoryObjects, store: LiveDatasetStore) -> None:
         self.inner = inner
         self._store = store
@@ -736,7 +719,6 @@ def test_an_upload_a_takedown_tombstones_fails_and_the_build_answers_withdrawn(
 
 @pytest.mark.parametrize("named_by", ["inputs", "uncut_versions"])
 def test_a_withdrawn_input_refuses_a_derived_version(store, jobs, named_by):
-    """The version that a definition without party totals cuts counts as an input."""
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
     input_id = "cv_" + "b" * 32
@@ -779,8 +761,7 @@ _FIRST, _LATER = "cv_" + "a" * 32, "cv_" + "b" * 32
 def test_a_build_at_the_countries_fallback_replaces_only_a_head_at_one(
     store, jobs, first_short, head
 ):
-    """Over a head with the full list of places the job returns that head's version, writes no
-    row and holds the head. A takedown's stale mark ends the hold."""
+    """A takedown's stale mark ends the hold."""
     dataset = register_definition(build_deps(store))
     read_at = datetime.now(UTC)
     first = _built(dataset, read_at=read_at, scope_unsettled=first_short)
@@ -817,8 +798,6 @@ def test_a_build_at_the_countries_fallback_replaces_only_a_head_at_one(
 def test_a_failed_repair_of_a_short_scope_returns_the_stored_version(
     store, jobs, objects, monkeypatch, caplog, short, blocked
 ):
-    """A head stale for its scope alone answers when its repair fails. One stale for its age,
-    or whose dataset a takedown blocked meanwhile, fails the job."""
     dataset = register_definition(build_deps(store))
     age = timedelta(minutes=20) if short else timedelta(days=2)
     built = _built(dataset, read_at=datetime.now(UTC) - age, scope_unsettled=short)
@@ -856,11 +835,7 @@ def _blocked_lock_waits() -> int:
 def test_a_refused_head_move_and_the_daily_delete_take_the_version_rows_first(
     store, jobs, monkeypatch
 ):
-    """`refuse_withdrawn` moves the head to a withdrawn version that is not the head while
-    the daily delete (`v2_versions.delete_definition`) runs on the same dataset. The delete
-    starts once the refusal holds the dataset row and waits on a row lock. Both lock the
-    version rows before the dataset row, so neither deadlocks: the refusal commits, and the
-    delete then finds the job and keeps the dataset."""
+    """Both paths lock the version rows before the dataset row, so neither deadlocks."""
     dataset = register_definition(build_deps(store))
     read_at = datetime.now(UTC)
     withdrawn = "cv_" + "c" * 32
@@ -919,9 +894,9 @@ def test_a_refused_head_move_and_the_daily_delete_take_the_version_rows_first(
 def test_a_version_whose_files_were_registered_long_ago_expires_before_the_bucket_deletes_them(
     store, jobs
 ):
-    """The build registered its file names 30 days before it publishes: the working bucket's
-    lifecycle deletes the objects 31 days after their creation, so the version expires a run's
-    deadline before that, within one day, rather than `VERSION_LIFETIME` on."""
+    """The working bucket's lifecycle deletes objects 31 days after creation, so the version must
+    expire a run's deadline before that.
+    """
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
     version_id = "cv_" + "a" * 32
@@ -956,9 +931,9 @@ def test_a_version_whose_files_were_registered_long_ago_expires_before_the_bucke
 
 
 def test_a_version_recording_an_unregistered_file_is_refused_with_nothing_published(store, jobs):
-    """Every build registers its names before it writes, so a recorded name with no
-    registration is a fault: publication rolls back rather than give an expiry the working
-    bucket may not honour, and the job stays running for its attempt to fail."""
+    """Publication rolls back rather than give an expiry the working bucket may not honour, and the
+    job stays running for its attempt to fail.
+    """
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
     version_id = "cv_" + "a" * 32
@@ -987,8 +962,6 @@ def test_a_version_recording_an_unregistered_file_is_refused_with_nothing_publis
 
 
 def _serving(**revisions: str) -> ServingRelease:
-    """A serving release whose pointer was activated after every build's here, and gives each
-    source the revision it names, as `Release.source_revision` does."""
     return ServingRelease(
         activation=_ACTIVATION + 1,
         revision=lambda source: revisions[source.removeprefix("dfo/")],
@@ -1047,8 +1020,6 @@ def test_a_release_that_moved_another_source_leaves_the_published_head_fresh(sto
 
 
 def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(store, jobs):
-    """The version row keeps the revisions of the build that wrote it, and the head those of
-    the build that observed it, which the staleness rule reads."""
     dataset = register_definition(build_deps(store))
     start = datetime.now(UTC) - timedelta(days=1)
     first = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
@@ -1079,7 +1050,6 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
 
 
 def _stating(caution: str, *, check: CheckFacts | None = None, amount: str = "USD") -> dict:
-    """The facts of a build of the same rows that states `caution`, and `amount` of a variable."""
     variables = {"SV": VariableFacts(amount=SeriesAmount(amount, "current"))}
     return {
         **_built_facts(),
@@ -1090,9 +1060,7 @@ def _stating(caution: str, *, check: CheckFacts | None = None, amount: str = "US
 
 @pytest.mark.parametrize("kind", ["base", "derived", "imported"])
 def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, jobs, kind):
-    """The rows, the files and what the files rest on stay, unless the build knows the rows by other
-    amounts, which the files name them by. A base build checks the list of places, and a derived one
-    its amounts."""
+    """A base build checks the list of places, and a derived one its amounts."""
     settled = CheckFacts(rules=SHARED_AMOUNTS_RULES) if kind == "derived" else None
     deps = build_deps(store)
     dataset = register_definition(deps)
@@ -1136,7 +1104,7 @@ def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, job
     publish(listed, scope_unsettled=kind != "derived")
     cautioned = {**stored.facts, "warnings": [*stored.facts["warnings"], wrong]}
     assert _version(store, _A) == replace(stored, facts=cautioned)
-    # Neither does it hold back the rules the rows are made under, which the next build is due for.
+    # Nor does it delay the rules the rows are made under, which the next build is due for.
     _sql("UPDATE datasets.v2_version SET facts = facts #- '{build,rules}' WHERE id = %s", _A)
     publish(unchecked, scope_unsettled=kind != "derived")
     assert _version(store, _A) == stored
@@ -1148,7 +1116,6 @@ def test_a_build_of_stored_rows_restates_them_unless_its_check_failed(store, job
     assert [each["detail"] for each in again.facts["warnings"]] == ["second"]
     assert (again.files, again.resolved_periods) == (stored.files, periods)
     if kind != "imported":
-        # A build completes a row that no release built, and restates any other.
         assert again.facts["build"] == stored.facts["build"]
 
     other = _stating("not checked", check=open_check, amount="local")
@@ -1227,7 +1194,6 @@ def test_an_unregistered_dataset_is_an_internal_error_and_writes_nothing(store, 
 
 
 def test_a_refused_build_fails_the_job_with_the_synchronous_problem(store, jobs, objects):
-    """An unregistered dataset refuses as a retrieval of it does, before any read."""
     job = _claimed(jobs, "spec_" + "c" * 32)
 
     final = _build(store, jobs, objects, job)
@@ -1242,8 +1208,8 @@ def test_a_composite_whose_dropped_year_has_no_rate_is_built_and_described(
     store, jobs, objects, monkeypatch
 ):
     """CRS has 2019 and the imputed table does not, so the composite drops 2019 and its missing
-    riyal rate. The build keeps 2020 and 2021, and Search describes those years. Without a rate
-    for 2021, which it serves, both refuse."""
+    riyal rate. Without a rate for 2021, which it serves, build and Search both refuse.
+    """
     identity = composite_mint.riyal_identity()
     spec_id = recompute_identity(identity).spec_id
     deps = build_deps(store)
@@ -1311,8 +1277,6 @@ def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
 
 
 def _party_deps(store) -> Any:
-    """Build deps over `test_serve_party_totals`' flow fixture: Kenya's receipts from France and
-    the DAC total, which the code index declares a total in OECD DAC2a."""
     return replace(
         build_deps(store),
         graph=party_fixture._graph(),
@@ -1327,7 +1291,6 @@ def _party_deps(store) -> Any:
 
 
 def _build_with(store, jobs, objects, job: Job, *, deps: Any = None) -> Job:
-    """`_build` over `deps`, by default the party fixture's (`_party_deps`)."""
     run_build_job(
         job=job,
         job_store=jobs,
@@ -1340,7 +1303,6 @@ def _build_with(store, jobs, objects, job: Job, *, deps: Any = None) -> Job:
 
 
 def _store_v2(store, definition: dict) -> str:
-    """Register the version 2 `definition` as route 5 stores it and return its id."""
     dataset_id, canonical = prepare_definition(definition, rules=identity_runtime.enabled_rules())
     with store.transaction() as tx:
         stored = store_v2_definition(
@@ -1352,7 +1314,6 @@ def _store_v2(store, definition: dict) -> str:
 
 @pytest.fixture
 def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The identity rules over the contract's fixture taxonomy."""
     taxonomy = identity_runtime.Taxonomy.model_validate_json(
         (_CONTRACT / "taxonomy.fixture.json").read_bytes()
     )
@@ -1371,9 +1332,9 @@ def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     store, jobs, objects, monkeypatch, composite, problem
 ):
-    """Each build elects the year, so the dataset keeps its id when a year arrives, and a rebuild
-    of a version reads the year that version recorded. A composite whose lines can end in
-    different years is refused."""
+    """Each build elects the year, so the dataset keeps its id when a year arrives. A composite
+    whose lines can end in different years is refused.
+    """
     packaged = Path(identity_runtime.__file__).with_name("taxonomy")
     rules = identity_runtime.load_rules(packaged)
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
@@ -1484,8 +1445,6 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
         manifest = cast("dict[str, Any]", version.manifest)
         assert manifest["coverage"]["rows"] == len(rows)
         assert manifest["series_count"] == facts["series_total"]
-    # The v1 manifest records the cut as a v1 cut version's trace does, and the facts name the
-    # parties left out.
     assert TRACE_KEY not in cast("dict[str, Any]", kept.manifest)["trace"]
     assert "party_totals_left_out" not in kept.facts
     [entry] = cast("dict[str, Any]", left_out.manifest)["trace"][TRACE_KEY]
@@ -1494,7 +1453,6 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
         {"id": party_fixture._DAC_TOTAL, "label": party_fixture._DAC_TOTAL}
     ]
 
-    # Once the uncut rows are withdrawn, a build that leaves their totals out is refused as well.
     with store.transaction() as tx:
         v2.insert_withdrawal(tx, version_id=kept.version_id, withdrawn_by="ops", reason="takedown")
     again = _build_with(store, jobs, objects, _claimed(jobs, left_out.dataset_id))
@@ -1562,10 +1520,8 @@ def test_a_latest_version_states_the_series_its_year_leaves_out(
     }
 
 
-# The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV,
-# for the plain fixture and both party-totals definitions, with each role's v1 default enrichment
-# columns. Moving the build's frame work under its reservation and slicing the CSV's enrichment
-# leave every byte as it was.
+# SHA-256 of each build's facts without its release's id (canonical JSON), and of its CSV. Framing
+# under the reservation and slicing the CSV's enrichment must leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
         "8fa6044c1ed433591e074d44cb39ce8c6e469c816cca899e8bffbd17539c91a6",
@@ -1585,7 +1541,8 @@ _FACTS_AND_CSV_SHA256 = {
 def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
     assert final.result_version is not None
     version = _version(store, final.result_version)
-    # The release's id is a digest of the fixtures it is made from, so any change of theirs moves it.
+    # The release's id is a digest of the fixtures it is made from, so any change of theirs moves
+    # it.
     facts = dict(version.facts)
     assert facts.pop("release") == current_release().release_id
     build = dict(facts["build"])
@@ -1601,9 +1558,6 @@ def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
 def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(
     store, jobs, objects, monkeypatch, caplog, fault
 ):
-    """The build stores its description record beside facts and files that do not change by it. A
-    record that cannot be made or is over the limit leaves the version without one and logs one
-    line."""
     dataset = register_definition(build_deps(store))
 
     def fail(*_args, **_options):
@@ -1694,9 +1648,9 @@ def test_the_facts_and_csv_bytes_of_a_party_totals_build_are_pinned(
 def test_a_party_totals_cut_past_the_ledger_is_refused_before_it_reserves(
     store, jobs, objects, v2_identity, monkeypatch, totals, status
 ):
-    """A cut prices its rows, here at more than the worker's ledger holds, so the build is
-    refused `over_ceiling` (`too_many_rows` on /v2) before it reads or writes anything. The
-    same definition keeping its totals reserves the flat build charge and builds."""
+    """A cut prices its rows, here at more than the worker's ledger can grant. The same definition
+    keeping its totals reserves the flat build charge.
+    """
     monkeypatch.setattr(pricing, "PARTY_TOTALS_CUT_BYTES_PER_ROW", 2**40)
     definition = {
         "facets": {
@@ -1741,7 +1695,6 @@ def test_checked_at_is_the_head_observations_read_time(store, jobs):
         serving=None,
     )
     after_first = _dataset(store, dataset)
-    # The same cv_, built later under a new release.
     publish_registered(
         store,
         job=_claimed(jobs, dataset),
@@ -1789,10 +1742,9 @@ def test_the_head_is_the_version_the_latest_observation_found(store, jobs, order
 
 @pytest.mark.parametrize("first", ["earlier", "later"])
 def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, monkeypatch, first):
-    """Two `latest` jobs of one dataset, on different build-rule revisions, each insert their
-    version before either observes the head. The foreign key of each insert holds `KEY SHARE`
-    on the dataset row, so the observation's row lock must leave that compatible. Whichever
-    observes first, both publish and the later read holds the head."""
+    """Each insert's foreign key takes `KEY SHARE` on the dataset row, so the observation's row lock
+    must be compatible with it.
+    """
     dataset = register_definition(build_deps(store))
     with store.transaction() as tx:
         # The row exists before either publication, as it does once a dataset has a version.
@@ -1812,8 +1764,8 @@ def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, m
     def observe_after_both_inserts(tx, **arguments):
         inserted.wait()
         if threading.current_thread().name != first:
-            # The second observer waits until the first has its row lock, or, while the first
-            # is still waiting for one, long enough for it to be waiting.
+            # The second observer waits until the first has its row lock, or long enough to be
+            # waiting for one.
             observed.wait(timeout=2)
         moved = observe(tx, **arguments)
         observed.set()
@@ -1936,8 +1888,6 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
 
 
 def test_a_rewritten_version_takes_the_description_of_its_new_build(store, jobs):
-    """A build with none leaves the one the row has. An unexpired row takes a description where it
-    has none, and stays as it was in all else."""
     dataset = register_definition(build_deps(store))
     start = datetime.now(UTC) - timedelta(days=1)
     expired = "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s"
@@ -1982,9 +1932,8 @@ def test_a_job_that_meets_a_release_swap_past_the_refresh_cap_waits_in_the_queue
     store, jobs, objects, tmp_path, monkeypatch, flips
 ):
     """A swap outlasts the worker's refresh cap, so the delivery claims its job under the old
-    release and asks a ledger the swap holds. Its wait for bytes runs out, or the swap ends
-    inside it and replaces the bound release. Either way the job returns to the queue with its
-    last attempt unspent, and the next delivery builds it."""
+    release. Either way the job returns to the queue with its last attempt unspent.
+    """
     monkeypatch.setattr(worker_app, "REFRESH_TIMEOUT_SECONDS", 0.05)
     release, swap = _swapping_release(monkeypatch, tmp_path)
     deps = build_deps(store)
@@ -2109,8 +2058,7 @@ def test_a_worker_build_refused_for_a_full_ledger_fails_for_a_retry_and_logs_wha
 def test_a_job_a_swap_keeps_refusing_is_flagged_and_ends_an_hour_after_its_first_deferral(
     store, jobs, objects, caplog
 ):
-    """Each deferral restarts the operation deadline and is dispatched, and the first dispatch
-    fails, which leaves the job for the `recover` task."""
+    """The first dispatch fails, which leaves the job for the `recover` task."""
     caplog.set_level(logging.INFO)
     deps = build_deps(store)
     ledger = ByteLedger.single(deps.settings.materialise_build_charge_bytes)

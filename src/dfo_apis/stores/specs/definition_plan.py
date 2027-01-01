@@ -1,27 +1,7 @@
-"""The definition plan of a stored definition is the one statement of what every reader of it reads.
+"""The one statement of what every reader of a stored definition reads.
 
-A build (`dfo_apis.datasets.serving.builds.engine_query`) reads a version 2 definition through `read_plan`.
-So do a describe and the options it
-lists (`search.engine.region.definition_read`), and the describe's stored-id mint check
-(`search.engine.region.definition_ground.minted_answer`). A facet one of them admits is one every other admits:
-
-- `query`, what the definition asks of the data (`runtime.member_query`),
-- `datasets`, the datasets the definition's family admits, namely the family's `datasets`. Where
-  the definition pins a declared composite the family lists in `composite_sources`,
-  they include the dataset of every one of the composite's component recipes (`DECLARED_COMPOSITES`). A
-  composite reads its components' tables, which may lie outside the family's datasets
-  (the CRS-inclusive composite reads ONE's imputed multilateral table beside the CRS),
-- `provenances`, the facet provenances those datasets admit: every dataset and every member
-  provenance the bound release's code index lists for it (`CodeIndex.provenances_of`), the one
-  set the describe's catalogue scope and every facet filter read, and
-- `party_totals_left_out`, whether a read leaves the group totals of the open party roles out
-  (`dfo_apis.datasets.frames.party_totals`).
-
-`read_key` digests every one of these, so a cache that keys a read on it keys every input that
-changes what the read returns.
-
-A definition with no family, and every spec1 definition, has the plan of its identity as
-stored, which admits every provenance.
+Build, describe and the mint check all use it, so a facet one admits every one admits. `read_key`
+digests every field, so a cache keyed on it covers every input that changes a read.
 """
 
 from __future__ import annotations
@@ -46,10 +26,9 @@ __all__ = ["DefinitionPlan", "definition_plan"]
 
 @dataclass(frozen=True)
 class DefinitionPlan:
-    """What a read of one stored definition reads. `family` is the working taxonomy's family
-    the definition states, `None` for one stating none. `composite_datasets` are the datasets
-    of the components of the declared composite the definition pins, where its family lists
-    that composite."""
+    """`composite_datasets` are the component datasets of a pinned composite, which may lie outside
+    the family's.
+    """
 
     query: MemberQuery
     family: Family | None
@@ -58,10 +37,7 @@ class DefinitionPlan:
 
     @cached_property
     def read_key(self) -> str:
-        """The sha256 hex digest of the RFC 8785 canonical JSON of every field that changes what
-        a read under the plan returns: `query`, the family's id and the datasets it admits,
-        `composite_datasets` and `party_totals_left_out`. Two plans with equal keys read the
-        same rows under one release."""
+        """Equal keys read the same rows under one release."""
         family = self.family
         document = {
             "query": self.query.document,
@@ -74,20 +50,17 @@ class DefinitionPlan:
 
     @property
     def datasets(self) -> frozenset[str] | None:
-        """The datasets a read may elect, `None` when the plan admits every one."""
+        """None admits every dataset."""
         if self.family is None:
             return None
         return self.family.datasets | self.composite_datasets
 
     @cached_property
     def provenances(self) -> frozenset[str] | None:
-        """The facet provenances the plan admits, `None` when it limits no facet: every one of
-        `datasets` and every member provenance the bound release's code index lists for it
-        (`CodeIndex.provenances_of`). A family with no datasets admits graph reads alone, so
-        it limits none. Read from the release bound at the first call.
+        """Datasets and their member provenances, or None when no facet is limited.
 
-        Raises:
-            ReleaseNotBound: no release is bound.
+        A family with no datasets admits graph reads alone, so it limits none. Raises
+        `ReleaseNotBound`.
         """
         if self.family is None or not self.family.datasets:
             return None
@@ -99,28 +72,19 @@ class DefinitionPlan:
 
     @property
     def scopes_facets(self) -> bool:
-        """Whether a graph read's facets are limited to `provenances`."""
         return self.family is not None and bool(self.family.datasets)
 
     def admits_dataset(self, provenance: str) -> bool:
-        """Whether the plan admits a member the code index elected from `provenance`."""
         datasets = self.datasets
         return datasets is None or provenance in datasets
 
     def admits_facet(self, provenance: str | None) -> bool:
-        """Whether the plan admits a graph facet of `provenance`, one of `provenances`. A facet
-        with no provenance is admitted only by a plan that limits no facet."""
+        """A facet with no provenance is admitted only when no facet is limited."""
         return self.provenances is None or provenance in self.provenances
 
 
 def definition_plan(document: Mapping[str, Any]) -> DefinitionPlan:
-    """The definition plan of the stored base identity `document`, at either identity version.
-
-    Raises:
-        dfo_spec_kit.identity.IdentityError: `schema_violation` when the working taxonomy
-            states no family `document` names for its shape, and what
-            `member_query` raises.
-    """
+    """Raises `IdentityError` when the taxonomy has no family the document names."""
     if document.get("identity_version") != 2:
         return DefinitionPlan(
             query=MemberQuery(document),

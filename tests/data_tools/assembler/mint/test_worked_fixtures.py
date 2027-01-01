@@ -1,5 +1,3 @@
-"""Worked, minimal, and constraint fixtures validate against the release schemas."""
-
 from __future__ import annotations
 
 import json

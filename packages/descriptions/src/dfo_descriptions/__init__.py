@@ -1,10 +1,5 @@
-"""Step records and descriptions.
-
-Ships the step schema, the description schema, the operation list and
-their vector suite as package data, and checks the structure rules a step
-list and a description must meet beyond their schemas. `check_steps` and
-`check_description` are pure. They raise `StepsError`, whose `reason` is
-drawn from `StepsErrorReason`, on the first rule broken.
+"""Step records and descriptions: the schemas, operation list and vectors as package data, and the
+structure rules beyond the schemas. `check_steps` and `check_description` raise `StepsError`.
 """
 
 from dfo_descriptions.schemas import (

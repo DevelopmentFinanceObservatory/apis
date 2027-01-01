@@ -49,7 +49,7 @@ V2_ENDPOINT = "v2"
 
 
 class ValidationError(Exception):
-    """Raised to collect a validation error for reporting; not a control-flow signal."""
+    """A validation error to report."""
 
 
 def load_json(path: Path) -> Any:
@@ -101,10 +101,7 @@ def check_entries(entries: list[dict[str, Any]]) -> list[str]:
 
 
 def check_mirror() -> list[str]:
-    """`registries/codes.json` is canonical; the package mirror at
-    `MIRROR_RELATIVE_PATH` must stay byte-for-byte identical (uv_build cannot
-    include files from outside the package directory, so the package carries
-    its own copy rather than a path reference)."""
+    """The mirror is a copy because uv_build cannot include files from outside the package."""
     try:
         canonical_bytes = REGISTRY_PATH.read_bytes()
     except FileNotFoundError:
@@ -129,7 +126,6 @@ def check_mirror() -> list[str]:
 
 
 def latest_release_tag() -> str | None:
-    """Return the most recent `v*` tag reachable from HEAD, or None if there isn't one."""
     try:
         result = subprocess.run(
             ["git", "describe", "--tags", "--abbrev=0", "--match", "v*"],
@@ -147,10 +143,9 @@ def latest_release_tag() -> str | None:
 
 
 def resolve_baseline(requested: str | None) -> str:
-    """The git ref to compare against: `requested`, or the latest release tag.
+    """`requested`, or the latest release tag.
 
-    Raises ValidationError when neither exists, since a compatibility check
-    with nothing to compare against would pass without checking anything.
+    Raises ValidationError when neither exists, since comparing with nothing would pass.
     """
     if requested:
         return requested
@@ -183,7 +178,6 @@ def spec_kit_pin(ref: str, package: str = "dfo-spec-kit") -> str | None:
 
 
 def check_history(baseline: str) -> None:
-    """The fold must retain both the imported history and the base branch's pin."""
     source = (REPO_ROOT / "SOURCE").read_text().strip()
     if not re.fullmatch("[0-9a-f]{40}", source):
         raise ValidationError("contract/SOURCE must name a full spec-kit commit")
@@ -196,8 +190,8 @@ def check_history(baseline: str) -> None:
     pin = previous.stdout.strip() if not previous.returncode else spec_kit_pin(baseline)
     if not pin or not re.fullmatch("[0-9a-f]{40}", pin):
         raise ValidationError(f"No spec-kit pin or contract/SOURCE at {baseline}")
-    # Before the fold, v1 must already serve the imported client contract.
-    # An ancestor alone would let this PR change v1 on the first v2 merge.
+    # v1 must already serve the imported client contract: an ancestor alone would let this PR
+    # change v1 on the first v2 merge.
     if (
         previous.returncode
         and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
@@ -209,8 +203,7 @@ def check_history(baseline: str) -> None:
             f"({source}) before folding spec-kit into v2."
         )
     required = [(source, "HEAD"), (pin, source)]
-    # During the fold the previous v2 tree already has SOURCE. A weekly
-    # merge can still bring in a newer dev pin that must be imported too.
+    # A merge can bring in a newer dev pin that must be imported too.
     merged_dev = subprocess.run(
         ["git", "merge-base", "HEAD", "origin/dev"], cwd=REPO_ROOT, capture_output=True, text=True
     )
@@ -228,8 +221,7 @@ def check_history(baseline: str) -> None:
 
 
 def registry_at_ref(ref: str) -> Any:
-    """The parsed registry at `ref`, or None for a ref that only pins the spec-kit repository,
-    whose registry has an older format.
+    """The registry at `ref`, or None for a ref with the older spec-kit-only format.
 
     Raises ValidationError when git cannot read it or it is not JSON.
     """
@@ -253,10 +245,7 @@ def registry_at_ref(ref: str) -> Any:
 def check_meanings(
     entries: list[dict[str, Any]], old_entries: list[dict[str, Any]], *, baseline: str
 ) -> list[str]:
-    """Same code, same meaning: an entry `baseline` has too keeps every field other than its
-    `mappings` and `causes`, and the status of each mapping outside `V2_ENDPOINT`, whose statuses
-    the `/v2` document gives (`check_v2_codes`). A changed meaning needs a new code. An entry may
-    be deleted."""
+    """A changed meaning needs a new code. `V2_ENDPOINT` statuses are left to `check_v2_codes`."""
     old_by_code = {entry["code"]: entry for entry in old_entries}
     problems: list[str] = []
     for entry in entries:
@@ -282,8 +271,6 @@ def check_meanings(
 
 
 def _own_statuses(entry: dict[str, Any]) -> dict[tuple[str, str], int | None]:
-    """The status of each mapping of `entry` that the `/v2` document does not give, by its
-    endpoint and channel."""
     return {
         (mapping["endpoint"], mapping["channel"]): mapping.get("http_status")
         for mapping in entry["mappings"]
@@ -292,9 +279,7 @@ def _own_statuses(entry: dict[str, Any]) -> dict[tuple[str, str], int | None]:
 
 
 def v2_mappings(document: Any) -> dict[str, list[dict[str, Any]]]:
-    """The `V2_ENDPOINT` mappings of each code of the `/v2` document: `problem_details` at its
-    status, or `answer_refusal` for a code an answer part carries (`in_answer`), for a code of
-    `x-problem-registry`, and `warning` for a code of `x-warning-codes`."""
+    """The `V2_ENDPOINT` mappings of each code of the `/v2` document."""
     out: dict[str, list[dict[str, Any]]] = {}
     for code, rule in document["x-problem-registry"].items():
         if rule.get("in_answer"):
@@ -314,7 +299,6 @@ def v2_mappings(document: Any) -> dict[str, list[dict[str, Any]]]:
 
 
 def v2_causes(document: Any) -> dict[str, list[str]]:
-    """The causes each code of the `/v2` document's `x-problem-registry` lists, sorted."""
     return {
         code: sorted(rule["causes"])
         for code, rule in document["x-problem-registry"].items()
@@ -323,8 +307,6 @@ def v2_causes(document: Any) -> dict[str, list[str]]:
 
 
 def check_v2_codes(entries: list[dict[str, Any]], document: Any) -> list[str]:
-    """Every code of the `/v2` document has an entry, and each entry's `V2_ENDPOINT` mappings
-    and causes are the document's."""
     expected, causes = v2_mappings(document), v2_causes(document)
     problems = [
         f"{code}: {V2_DOCUMENT_RELATIVE_PATH} registers it; add its entry"
@@ -347,8 +329,6 @@ def check_v2_codes(entries: list[dict[str, Any]], document: Any) -> list[str]:
 
 
 def write_v2(entries: list[dict[str, Any]], document: Any) -> list[dict[str, Any]]:
-    """`entries` with the `/v2` document's `V2_ENDPOINT` mappings and causes, without those this
-    leaves with no mapping."""
     expected, causes = v2_mappings(document), v2_causes(document)
     out = []
     for entry in entries:

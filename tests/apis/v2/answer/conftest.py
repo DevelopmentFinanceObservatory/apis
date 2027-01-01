@@ -1,5 +1,3 @@
-"""Shared helpers for the answer projection tests: the contract validator and a context."""
-
 from __future__ import annotations
 
 import json
@@ -19,8 +17,6 @@ CONTEXT = ProjectionContext(release=RELEASE, as_of=date(2026, 12, 14))
 
 
 def _validator(schema: str) -> jsonschema.Draft202012Validator:
-    """A validator for `schema` in the strict document, where a member the contract does not
-    declare fails."""
     document = json.loads(STRICT_CONTRACT.read_text(encoding="utf-8"))
     root = {"$ref": f"#/components/schemas/{schema}", "components": document["components"]}
     return jsonschema.Draft202012Validator(
@@ -32,7 +28,6 @@ ANSWER = _validator("Answer")
 
 
 def schema_errors(answer: dict[str, Any]) -> list[str]:
-    """Every way `answer` breaks the strict contract's `Answer` schema."""
     return [
         f"{'/'.join(map(str, e.absolute_path))}: {e.message}" for e in ANSWER.iter_errors(answer)
     ]
@@ -40,7 +35,6 @@ def schema_errors(answer: dict[str, Any]) -> list[str]:
 
 @pytest.fixture
 def unchecked_edits() -> Iterator[None]:
-    """Edits applied alone (`edit_checks.unchecked`), for tests that call the projection or an
-    edit producer directly, outside a route's `checking` scope."""
+    """For tests that call the projection or an edit producer outside a route's `checking` scope."""
     with edit_checks.unchecked():
         yield

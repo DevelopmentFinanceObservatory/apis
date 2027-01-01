@@ -1,6 +1,3 @@
-"""The spend ledger (`dfo_apis.v2.limits.ledger`) cuts its pool borrow to the count's
-deadline, narrowed by the bound request deadline, through `LiveDatasetStore.transaction`."""
-
 from __future__ import annotations
 
 import time
@@ -23,8 +20,6 @@ _NOON = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 
 
 class _ExhaustedSource:
-    """Record each borrow timeout and refuse the borrow, as an exhausted pool does."""
-
     connect_timeout = 30.0
 
     def __init__(self) -> None:

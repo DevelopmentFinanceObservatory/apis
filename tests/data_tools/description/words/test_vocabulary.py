@@ -1,5 +1,3 @@
-"""The vocabulary snapshot, its builder, its packaged publisher names and its `voc_` revision."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -85,8 +83,7 @@ _INDEX = CodeIndex(
     statvars=(),
 )
 
-# Keyed as the fixture measure index keys its partition labels and nouns: on the shape's
-# members beside the constraint axes.
+# Keyed as the fixture measure index keys partition labels and nouns.
 _MEASURES = MeasureIndex(
     axes=(
         MeasureAxis(axis="populationType", kind="shape", role="free", prefer=()),
@@ -349,8 +346,7 @@ _GNI_PPP = MeasurePartitionLabel(
     ],
 )
 def test_per_capita_keeps_a_qualifier_after_a_comma_at_the_end(denominator: str | None, label: str):
-    """A measure noun with a qualifier after a comma reads "per capita" before it: "GNI, PPP"
-    per head reads "GNI per capita, PPP"."""
+    """ "GNI, PPP" per head reads "GNI per capita, PPP"."""
     measures = dataclasses.replace(_MEASURES, nouns=(*_MEASURES.nouns, _GNI_PPP))
     shape = _GNI_PPP_SHAPE | (
         {"measurementDenominator": denominator} if denominator is not None else {}
@@ -369,9 +365,9 @@ def test_per_capita_keeps_a_qualifier_after_a_comma_at_the_end(denominator: str 
 
 
 def test_a_bound_iati_transaction_type_names_the_measure():
-    """IATI's transaction types share the gross disbursement partition, so a definition
-    fixing expenditure (type 4) names its measure by the type's short name and definition,
-    and states the type (`dfo_data_tools.indexes.code_index.views.labels.bound_code_label`)."""
+    """IATI's transaction types share the gross disbursement partition
+    (`views.labels.bound_code_label`).
+    """
     words = _vocabulary(
         index=load_index(INDEX_FIXTURE), measure_index=load_measure_axes(INDEX_FIXTURE)
     )
@@ -454,7 +450,6 @@ _REVISION_INPUTS = {
 
 @pytest.fixture
 def fresh_words_digest() -> Iterator[None]:
-    """Clears the cached table digest around a test that patches a word table."""
     packaged_words_digest.cache_clear()
     yield
     packaged_words_digest.cache_clear()

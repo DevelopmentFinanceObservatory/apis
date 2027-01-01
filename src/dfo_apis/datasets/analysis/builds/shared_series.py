@@ -1,17 +1,6 @@
-"""What a derived build says of a step that counts the same amounts twice, or may.
-
-The engine finds three faults (`Evaluation.counted_twice`, `added_over_years` and
-`part_of_no_whole`): two series that share amounts, the years of an amount at one date added up, and
-a share of a total that has nothing of its part. A certain one is refused before a file is written
-(`refused`), with the words of `dfo_apis.datasets.shared_amounts` and the step to change. One
-that is not certain is a caution of the version (`fault_stated`), and so is a certain one where a rebuild
-gives a version that is stored already.
-
-Each of the three checks ends in a `Checked`: a finding, or a `Cut` where it could not be made to its
-end (`unmade_checks`). `open_again` says whether a later build may settle one.
-
-`unlisted_series` reads what the check needs of the statistical variables the code index does not
-list. It fails open to a caution: what it cannot read is not known, which refuses nothing.
+"""What a derived build says of a step that counts the same amounts twice, or may. A certain fault
+refuses the build before a file is written, and is a caution where a rebuild gives a stored
+version again. An uncertain one is a caution.
 """
 
 from __future__ import annotations
@@ -61,10 +50,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 logger = logging.getLogger(__name__)
 
 UNLISTED_READ_S = 3.0
-"""The most seconds one try waits for the definitions of the variables a build's code index lacks."""
 UNLISTED_TRIES = 3
-"""How often a build asks the graph for them before its version says that it could not check."""
-
 _CONSTRAINTS = "constraintProperties"
 _TYPE_OF = "typeOf"
 _STATISTICAL_VARIABLE = "StatisticalVariable"
@@ -75,8 +61,6 @@ _MEASURE_ARCS = {
     "measurement_qualifier": "measurementQualifier",
     "measurement_denominator": "measurementDenominator",
 }
-"""The arc of each field of a `FiveTuple`."""
-
 type Fault = CountedTwice | AddedOverYears | PartOfNoWhole
 type SeriesCheck = Literal["series", "years", "share"]
 
@@ -84,11 +68,10 @@ type SeriesCheck = Literal["series", "years", "share"]
 def unlisted_series(
     variables: Collection[str], *, index: CodeIndex, graph: GraphReader, deadline: float | None
 ) -> dict[str, SeriesDefinition] | None:
-    """The definition of each of `variables`, bare dcids, that `index` does not list, as the graph
-    states it. One is left out where the graph has several values of an arc of its measure, or none
-    of a constraint it declares. `None` where the graph fails each of `UNLISTED_TRIES`, of
-    `UNLISTED_READ_S` at most, or has none left by `deadline`, so that a later build may know
-    more."""
+    """The graph's definition of each of `variables`, bare dcids, that `index` does not list. This
+    fails open to a caution: one it cannot read whole is left out, which refuses nothing. `None`
+    where the graph keeps failing or `deadline` leaves no time, so a later build may know more.
+    """
     refs = sorted(ref for ref in variables if index.statvar_by_dcid(ref) is None)
     if not refs:
         return {}
@@ -113,8 +96,6 @@ def unlisted_series(
 def _definitions(
     refs: Sequence[str], *, graph: GraphReader, ends_at: float
 ) -> dict[str, SeriesDefinition]:
-    """The definitions `unlisted_series` gives of `refs`, read by `ends_at`."""
-
     def read(dcids: Sequence[str], properties: Sequence[str]) -> Mapping[str, Any]:
         return graph.node_arcs_many(
             dcids,
@@ -144,7 +125,7 @@ def _definitions(
 
 
 class SharedAmountsRefused(Exception):
-    """A step surely counts the same amounts twice. `problem` is what the build's job fails with."""
+    """`problem` is what the build's job fails with."""
 
     def __init__(self, problem: Mapping[str, object]) -> None:
         super().__init__(problem["detail"])
@@ -153,15 +134,11 @@ class SharedAmountsRefused(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Asked:
-    """What a calculation does that a check is about, of its own steps or those of a calculation it
-    reads: `years` where it may add values of several years, `share` where it takes a share."""
-
     years: bool
     share: bool
 
 
 def _checks(evaluation: Evaluation, asked: Asked) -> dict[SeriesCheck, Checked[Any]]:
-    """The checks of `evaluation` that say something of what the calculation does."""
     return {
         "series": evaluation.counted_twice,
         **({"years": evaluation.added_over_years} if asked.years else {}),
@@ -170,15 +147,14 @@ def _checks(evaluation: Evaluation, asked: Asked) -> dict[SeriesCheck, Checked[A
 
 
 def unmade_checks(evaluation: Evaluation, asked: Asked) -> list[SeriesCheck]:
-    """Those of the checks of `evaluation` that could not be made and found nothing."""
     checks = _checks(evaluation, asked)
     return [name for name, each in checks.items() if each.found is None and each.cut is not None]
 
 
 def open_again(evaluation: Evaluation, *, asked: Asked, all_defined: bool) -> bool:
-    """Whether a later build may settle what a check of `evaluation` left open: it ended for a cause
-    that another run may not meet, or it is not sure and the read of the definitions it lacked
-    failed, for which `all_defined` is false."""
+    """Whether a later build may settle a check: it ended for a cause another run may not meet, or
+    it is not sure and the read of missing definitions failed (`all_defined` false).
+    """
     checks = _checks(evaluation, asked).values()
     return any(each.cut is Cut.AGAIN for each in checks) or (
         not all_defined
@@ -189,15 +165,14 @@ def open_again(evaluation: Evaluation, *, asked: Asked, all_defined: bool) -> bo
 
 
 def of_places(evaluation: Evaluation) -> CountedTwice | None:
-    """The two places or parties that a value of `evaluation` counts twice, which are no fault of a
-    series."""
     found = evaluation.counted_twice.found
     return found if found is not None and found not in series_faults(evaluation) else None
 
 
 def series_faults(evaluation: Evaluation) -> list[Fault]:
-    """What `evaluation` found of its series, the certain ones first, and of each kind series, then
-    years, then a share. Two places or parties that overlap are no fault of a series."""
+    """The certain ones first, and of each kind series, years, share. Overlapping places or parties
+    are no fault of a series.
+    """
     twice = evaluation.counted_twice.found
     if twice is not None and twice.refs and not (twice.certain or twice.donors):
         twice = None
@@ -207,12 +182,10 @@ def series_faults(evaluation: Evaluation) -> list[Fault]:
 
 
 def certain_faults(evaluation: Evaluation) -> list[Fault]:
-    """The faults of `evaluation` that refuse it, in the order of `series_faults`."""
     return [each for each in series_faults(evaluation) if each.certain]
 
 
 def named_refs(faults: Collection[Fault]) -> set[str]:
-    """The cells of the `faults` that a sentence names, whose names the graph gives."""
     refs: set[str] = set()
     for fault in faults:
         if isinstance(fault, AddedOverYears):
@@ -226,10 +199,7 @@ def named_refs(faults: Collection[Fault]) -> set[str]:
 
 @dataclass(frozen=True, kw_only=True)
 class SeriesWords:
-    """What the sentences about the series of a derived `definition` call them. `held` has the
-    variables of each input, as bare dcids, and those of the inputs it was computed from.
-    `stands_for` has the variables behind each name that a sum of several gives its rows, `names`
-    the graph's name of each variable, place and party that has one."""
+    """What sentences about a definition's series call them. Variables are bare dcids."""
 
     definition: Mapping[str, Any]
     sides: Sides
@@ -239,35 +209,31 @@ class SeriesWords:
     codes: CodeIndex
 
     def variables(self, series: str) -> tuple[str, ...]:
-        """The variables, as bare dcids, that the rows under the cell `series` are of."""
         cell = bare_dcid(series)
         return tuple(map(bare_dcid, self.stands_for.get(cell, (cell,))))
 
     def inputs(self, series: str, *, step: str) -> list[str]:
-        """The inputs that have `series`, of those that `step` reads."""
         wanted = set(self.variables(series))
         read = self.inputs_of(step)
         return [name for name, held in self.held.items() if name in read and wanted <= held]
 
     def pair(self, one: str, other: str, *, step: str) -> Labels:
-        """The labels of two series. Two of one label, as those of one input are, have the names of
-        their variables, and both are empty where one has no name."""
+        """Two series of one label take their variables' names, and both are empty where one has
+        none.
+        """
         labels = self.label(one, step=step), self.label(other, step=step)
         if labels[0] == labels[1]:
             labels = self._own(one), self._own(other)
         return labels if all(labels) else ("", "")
 
     def label(self, series: str, *, step: str) -> str:
-        """What the one input of `step` with `series` measures, else the variable's own name, and
-        nothing where it has none."""
         inputs = self.inputs(series, step=step)
         if len(inputs) == 1 and self.sides.has_measure(inputs[0]):
             return self.sides.called(inputs[0])
         return self._own(series)
 
     def node(self, series: str, *, step: str) -> dict[str, str]:
-        """`series` as the `params` of a problem name it: its variable, or the dataset of a sum of
-        several, whose cell starts with the dataset's id."""
+        """A sum of several is named by its dataset, whose id starts its cell."""
         variables = self.variables(series)
         if len(variables) == 1:
             return {"id": variables[0], "label": self.names.get(variables[0], variables[0])}
@@ -275,8 +241,7 @@ class SeriesWords:
         return {"id": dataset, "label": self.label(series, step=step).strip('"') or dataset}
 
     def share_labels(self, found: PartOfNoWhole, *, step: str) -> Labels:
-        """The part and the whole, each with its place or party where those tell the two apart, as
-        none that the whole lacks does. The two are the sides of the share where no name does."""
+        """Places or parties are added only where they tell the two apart."""
         labels = self.pair(*found.series, step=step)
         if not all(labels) or (found.lacking and labels[0] == labels[1]):
             labels = self._shared_sides(step)
@@ -290,7 +255,6 @@ class SeriesWords:
         return self._shared_sides(step) if part == whole else (part, whole)
 
     def coded_under_whole(self, found: PartOfNoWhole) -> bool:
-        """Whether the part has a code under that of the whole, and all else alike."""
         if len(found.series) != 2 or found.refs:
             return False
         rows = [
@@ -319,7 +283,6 @@ class SeriesWords:
         return self.sides.pair(found["as"], found["input"])
 
     def inputs_of(self, name: str) -> frozenset[str]:
-        """The inputs that the step or input `name` reads, directly or through other steps."""
         if name in self.definition["inputs"]:
             return frozenset({name})
         step = _step(self.definition, name)
@@ -331,8 +294,7 @@ class SeriesWords:
 def refused(
     faults: Sequence[Fault], *, evaluation: Evaluation, words: SeriesWords
 ) -> SharedAmountsRefused:
-    """The refusal of the first of the certain `faults`, whose `params` have the `others`: the run
-    finds the first of each kind."""
+    """The `params` have the `others`: the run finds the first fault of each kind."""
     first, *others = [_told(fault, evaluation=evaluation, words=words) for fault in faults]
     params = {**first.pop("params"), **({"others": others} if others else {})}
     return SharedAmountsRefused(
@@ -347,8 +309,6 @@ def refused(
 
 
 def of_an_input(detail: str, measure: str | None) -> str:
-    """The `detail` of the fault of a calculation of `measure`, or of none with a name, for one that
-    reads it, directly or through others, and what to do there."""
     named = f' of "{measure}"' if measure else ""
     return (
         f"An input of this calculation is, or reads, a calculation{named} that has a fault. {detail} "
@@ -357,8 +317,6 @@ def of_an_input(detail: str, measure: str | None) -> str:
 
 
 def in_a_wrong_unit(detail: str, measure: str | None) -> str:
-    """The `detail` of a dataset of `measure` that is not in the unit it asks for, for a
-    calculation that reads it, directly or through others, and what to do there."""
     named = f' of "{measure}"' if measure else ""
     return (
         f"An input of this calculation is, or reads, a dataset{named} that is not in the unit "
@@ -369,8 +327,7 @@ def in_a_wrong_unit(detail: str, measure: str | None) -> str:
 
 @dataclass(frozen=True, slots=True)
 class CertainFault:
-    """A stored version of `dataset_id` whose figures surely have a fault: the `cause` of the refusal
-    to read it, and the `detail` and `params` of its caution."""
+    """A stored version whose figures surely have a fault."""
 
     dataset_id: str
     cause: str
@@ -381,8 +338,7 @@ class CertainFault:
 def faulty_input(
     fault: CertainFault, *, input_name: str, measure: str | None, calculated: bool = True
 ) -> SharedAmountsRefused:
-    """The refusal to read, as the input `input_name`, a version that rests on one with `fault`. A
-    dataset that is not `calculated` has its figures in a wrong unit."""
+    """A dataset that is not `calculated` has its figures in a wrong unit."""
     says = of_an_input if calculated else in_a_wrong_unit
     params = {
         key: each for key, each in fault.params.items() if key not in ("inputs", "cause", "check")
@@ -401,7 +357,6 @@ def faulty_input(
 
 
 def fault_stated(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, dict[str, Any]]:
-    """The sentence of the `AMOUNTS_OVERLAP` warning of the `fault` of `step`, and its `params`."""
     detail, amounts = _caution(fault, step=step, words=words)
     params = {**_params(fault, amounts, step=step, words=words), "check": _check_of(fault)}
     if fault.certain:
@@ -410,7 +365,6 @@ def fault_stated(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, d
 
 
 def cause_of(fault: Fault) -> SharedAmountsCause:
-    """The cause of the refusal of a `fault` that is certain."""
     match fault:
         case CountedTwice():
             return SharedAmountsCause.SERIES_COUNTED_TWICE
@@ -420,7 +374,6 @@ def cause_of(fault: Fault) -> SharedAmountsCause:
 
 
 def _check_of(fault: Fault) -> SeriesCheck:
-    """Which of the three checks found `fault`."""
     match fault:
         case CountedTwice():
             return "series"
@@ -430,16 +383,13 @@ def _check_of(fault: Fault) -> SeriesCheck:
 
 
 def several_series(held: Mapping[str, Collection[str]]) -> bool:
-    """Whether the inputs that have the variables `held` have two or more between them."""
     return len(frozenset().union(*held.values())) > 1
 
 
 _NOT_NAMED = {"financingProvider": "one donor", "financingRecipient": "one recipient"}
-"""What a sentence calls a donor or a recipient with no name. A place is one place."""
 
 
 def _caution(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, tuple[str, ...]]:
-    """The sentence of `fault` in a version that has it, and the amounts the sentence names."""
     match fault:
         case CountedTwice(periods=periods) if periods:
             refusal = _refusal(fault, step=step, words=words)
@@ -503,7 +453,6 @@ def _caution(fault: Fault, *, step: str, words: SeriesWords) -> tuple[str, tuple
 
 
 def step_of(fault: Fault, *, evaluation: Evaluation, definition: Mapping[str, Any]) -> str:
-    """The step of `definition` at `fault`, the last where the engine does not know it."""
     if fault.node is None:
         return definition["steps"][-1]["as"]
     return step_names(definition, evaluation.tree)[fault.node]
@@ -512,9 +461,7 @@ def step_of(fault: Fault, *, evaluation: Evaluation, definition: Mapping[str, An
 def _params(
     fault: Fault, amounts: Sequence[str], *, step: str, words: SeriesWords
 ) -> dict[str, Any]:
-    """The series of `fault`, the inputs that have them, the `amounts` its sentence names where it
-    names any, and the period where it has one. A share has the series of its part and of its whole,
-    which can be one series twice."""
+    """A share has the series of part and whole, which can be one series twice."""
     series: tuple[str, ...]
     match fault:
         case AddedOverYears():
@@ -538,7 +485,6 @@ def _params(
 
 
 def _told(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> dict[str, Any]:
-    """The members of a problem that say what `fault` is, and in which step."""
     name = step_of(fault, evaluation=evaluation, definition=words.definition)
     refusal = _refusal(fault, step=name, words=words)
     params = {"step": name, **_params(fault, refusal.amounts, step=name, words=words)}
@@ -555,7 +501,6 @@ def _told(fault: Fault, *, evaluation: Evaluation, words: SeriesWords) -> dict[s
 
 
 def _refusal(fault: Fault, *, step: str, words: SeriesWords) -> SharedAmountsRefusal:
-    """The refusal of the certain `fault`."""
     match fault:
         case CountedTwice(series=(one, _), periods=periods) if periods:
             name = words.names.get(fault.refs[0], "") if fault.refs else ""

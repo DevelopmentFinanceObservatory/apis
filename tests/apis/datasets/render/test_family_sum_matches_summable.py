@@ -1,12 +1,5 @@
-"""Search's `Slot.summable` and `ResolvedStatVars.sums_components` equal the outcome of the
-mint's sum over the same family.
-
-Each family is resolved as the mint resolves it, one of its members holds a row and the
-rest hold none, and the mint sums the frame down to one series per year. The sum completes
-exactly when Search reads the family's summable axes true. Search serves `sums_components`
-true on a stacked composite and `splices_components` true on the spliced headline, and the
-mint collapses each one's components: a stacked composite's by adding them, the headline's by
-serving each year from the one component holding it.
+"""Search's `Slot.summable` and `ResolvedStatVars.sums_components` equal the outcome of the mint's
+sum over the same family.
 """
 
 from __future__ import annotations
@@ -93,9 +86,6 @@ def _index_where_the_imputed_dataset_declares_no_absence_reading() -> CodeIndex:
 def _mint_sum(
     identity: dict, *, code_index: CodeIndex, populated: int = 1
 ) -> tuple[str, int, ReshapeResult | None]:
-    """The elected dataset, the member count, and the mint's sum of a frame in which
-    `populated` members of the family hold a row, or `None` when the sum refuses for a
-    missing member."""
     graph = FakeMintGraphReader()
     shapes = resolve_definition_members(
         MemberQuery(identity),
@@ -206,8 +196,6 @@ def test_search_summable_equals_the_mints_sum_outcome(
 
 
 def test_the_summed_imputed_frame_is_a_grammar_frame_without_the_classifier_column():
-    """Every imputed member carries one aid type, so the decoded classifier column is
-    constant across the family and the summed frame leaves it out."""
     identity = imputed_education_aid_identity()
 
     _elected, _members, summed = _mint_sum(identity, code_index=get_index(), populated=2)
@@ -233,7 +221,6 @@ def test_the_summed_imputed_frame_is_a_grammar_frame_without_the_classifier_colu
 
 
 def _composite_case(identity: dict, populated: download._Populated):
-    """A case minting `identity`, named by the composite provenance it binds."""
     return pytest.param(identity, populated, id=identity["facets"]["provenance"]["ref"])
 
 
@@ -262,7 +249,6 @@ _HEADLINE_COLUMNS = ("stat_var", "financingProvider", "time_period", "value", "u
 
 
 def _headline_rows(*years_by_member: tuple[str, int, tuple[int, ...]]) -> tuple[tuple, ...]:
-    """Rows of the headline frame: each member's value in each of its years."""
     return tuple(
         (f"dcid:{member}", _PROVIDER, str(year), float(value), "USD", coverage_fixtures._HEADLINE)
         for member, value, years in years_by_member
@@ -282,8 +268,6 @@ def _headline_time_sum(
         f"dcid:{coverage_fixtures._GRANT_EQUIVALENT}",
     ),
 ):
-    """The mint's sum over time of the headline frame of `rows`, resolved to `members`, read
-    as one table or as the frame slices of one row each a streamed render folds."""
     frame = frame_of_rows(_HEADLINE_COLUMNS, rows)
     if streamed:
         monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 1)
@@ -311,9 +295,7 @@ def _headline_time_sum(
 def test_a_headline_frame_whose_components_share_a_year_is_refused(
     monkeypatch: pytest.MonkeyPatch, streamed: bool
 ):
-    """The headline's sum over time splices disjoint years into one line, and refuses
-    `rollup_not_summable` (`spliced_overlap`) for a frame in which net flows and grant
-    equivalents both hold 2018, rather than adding the two."""
+    """The sum splices disjoint years, so a year both components have must refuse and not add."""
     spliced = _headline_time_sum(
         monkeypatch,
         _headline_rows(
@@ -347,7 +329,6 @@ def test_a_headline_frame_whose_components_share_a_year_is_refused(
 
 
 def _index_with(*rows: StatVarRow) -> CodeIndex:
-    """The fixture index with `rows` added."""
     index = get_index()
     return CodeIndex(
         stamp=index.stamp,
@@ -360,15 +341,12 @@ def _index_with(*rows: StatVarRow) -> CodeIndex:
 
 
 def _net_copy(dcid: str, **changes: object) -> StatVarRow:
-    """The headline's net member under `dcid`, with `changes`."""
     net = get_index().statvar_by_dcid(coverage_fixtures._NET)
     assert net is not None
     return dataclasses.replace(net, dcid=dcid, **changes)
 
 
 def _headline_check(*, missing_reads_zero: bool) -> SpliceCheck:
-    """A check of the headline frame over an index where net flows hold two members with the
-    same codes, the second a copy of the first under another dcid."""
     members = (
         f"dcid:{coverage_fixtures._NET}",
         "dcid:TwinNet",
@@ -386,7 +364,6 @@ def _headline_check(*, missing_reads_zero: bool) -> SpliceCheck:
 
 
 def _note(check: SpliceCheck, rows: Sequence[tuple[str | None, str]]) -> None:
-    """Note `rows`, each a `stat_var` ref or none and a year, at the one provider."""
     check.note(
         pa.array([stat_var for stat_var, _year in rows], pa.string()),
         pa.table(
@@ -399,7 +376,6 @@ def _note(check: SpliceCheck, rows: Sequence[tuple[str | None, str]]) -> None:
 
 
 def test_a_spliced_cell_lacking_a_member_of_its_own_component_is_refused():
-    """A cell expects every member of the component holding it and none of the others'."""
     complete = _headline_check(missing_reads_zero=False)
     _note(
         complete,
@@ -432,9 +408,9 @@ def test_a_spliced_cell_lacking_a_member_of_its_own_component_is_refused():
 def test_a_spliced_refusal_names_the_first_noted_cell_whatever_arrow_s_group_order(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Each refusal names the first cell noted that breaks it, with Arrow's `group_by`
-    giving its groups in reverse. Each cell is noted in a chunk of its own, so the reversal
-    of the chunks' cells and of the merged cells do not cancel."""
+    """Each cell is noted in a separate chunk, so the reversal of the chunks' cells and of the
+    merged cells do not cancel.
+    """
     reverse_group_by(monkeypatch)
     net, twin, grant = (
         f"dcid:{coverage_fixtures._NET}",
@@ -459,8 +435,6 @@ def test_a_spliced_refusal_names_the_first_noted_cell_whatever_arrow_s_group_ord
 
 
 def test_a_spliced_row_with_no_stat_var_is_refused_unless_absence_reads_zero():
-    """The fold reads a spliced cell's absent members as no row, so the splice keeps its
-    refusal of a row holding no member."""
     rows = [(f"dcid:{coverage_fixtures._NET}", "2017"), ("dcid:TwinNet", "2017"), (None, "2018")]
     read_as_zero = _headline_check(missing_reads_zero=True)
     _note(read_as_zero, rows)
@@ -484,16 +458,15 @@ _STRAY = _net_copy(
         "dac1AidType": "DAC1AidType1015",
     },
 )
-"""A net member no headline component serves, since DAC2A publishes it and not DAC1, of
-another aid type, so no decoded code makes it ambiguous beside the members."""
+"""DAC2A publishes it and not DAC1, of another aid type, so no decoded code makes it ambiguous
+beside the members.
+"""
 
 
 @pytest.mark.parametrize("streamed", [False, True], ids=["whole", "streamed"])
 def test_a_spliced_frame_holding_a_member_no_component_serves_is_refused(
     monkeypatch: pytest.MonkeyPatch, streamed: bool
 ):
-    """A StatVar `component_of` cannot place is no component of its own: the splice refuses
-    it (`spliced_component_unknown`) rather than reading it as a third component."""
     with pytest.raises(RollupNotSummableError) as refused:
         _headline_time_sum(
             monkeypatch,
@@ -534,10 +507,9 @@ def test_a_spliced_frame_holding_a_member_no_component_serves_is_refused(
 def test_the_headline_s_two_members_add_only_outside_the_splice(
     composite, contributors: list[str], adds: bool
 ):
-    """Net flows and grant equivalents hold one tuple of kept codes, so outside a composite
-    their collapse adds them; keyed on their headline components, it adds nothing, which the
-    analysis door's summed count reads as well. A member no component serves is no component
-    of its own, so beside it the collapse reads as adding."""
+    """Keyed on their headline components, the two members' collapse adds nothing, which the
+    analysis door's summed count reads too.
+    """
     assert (
         adds_stat_vars(
             contributors,
@@ -563,7 +535,6 @@ _NET_B = _net_copy(
 
 
 def _ge_copy(dcid: str, **constraints: str) -> StatVarRow:
-    """The headline's grant-equivalent member under `dcid`, with `constraints` added."""
     ge = get_index().statvar_by_dcid(coverage_fixtures._GRANT_EQUIVALENT)
     assert ge is not None
     return dataclasses.replace(
@@ -580,9 +551,6 @@ _SECTOR_MEMBERS = ("dcid:NetA", "dcid:NetB", "dcid:GeA")
 def test_a_splice_whose_components_hold_different_codes_on_a_summed_axis_serves_each(
     monkeypatch: pytest.MonkeyPatch, streamed: bool
 ):
-    """Net flows hold two sectors and grant equivalents one. The sum over time collapses the
-    sector axis too, and each year expects the sectors of the component holding it, so 2018
-    serves grant equivalents' one sector and lacks none."""
     spliced = _headline_time_sum(
         monkeypatch,
         _headline_rows(("NetA", 100, (2017,)), ("NetB", 50, (2017,)), ("GeA", 90, (2018,))),
@@ -609,8 +577,7 @@ def test_a_splice_whose_components_hold_different_codes_on_a_summed_axis_serves_
 
 
 def test_a_spliced_row_with_no_stat_var_outside_the_selection_is_not_refused():
-    """A `groupby.codes` selection keeps no row without a member, so the fold never reads one,
-    and the splice refuses none."""
+    """A `groupby.codes` selection keeps no row without a member, so the splice refuses none."""
     rows = (
         *_headline_rows(("NetA", 100, (2017,)), ("NetB", 50, (2017,)), ("GeA", 90, (2018,))),
         (None, _PROVIDER, "2019", 3.0, "USD", coverage_fixtures._HEADLINE),

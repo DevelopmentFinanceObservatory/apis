@@ -1,5 +1,3 @@
-"""A grant check reveals no token."""
-
 from __future__ import annotations
 
 import pytest
@@ -13,8 +11,7 @@ from tests.service_accounts import granting, service_headers
 
 @pytest.mark.parametrize("grant", [Grant.publish, Grant.refresh])
 def test_a_refused_principal_carries_no_token_in_its_repr_or_refusal(grant: Grant) -> None:
-    """A caller whose account holds another grant leaves its token on no repr or refusal a later
-    log line could print."""
+    """A later log line could print the repr or refusal."""
     held = next(other for other in Grant if other != grant)
     principals = granting({"caller": held})
     headers = service_headers("caller")

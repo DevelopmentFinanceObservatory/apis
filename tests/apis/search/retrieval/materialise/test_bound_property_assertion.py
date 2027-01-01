@@ -1,10 +1,6 @@
-"""A role-bearing answer serves only members that assert every bound property.
-
-The IDS debt-service family on the dev graph: the public or publicly guaranteed (PPG)
-total asserts `guaranteeStatus`, while the public-sector debtor total and the creditor-type
-breakdowns of public-sector debt leave it off. A query binding
-`guaranteeStatus=PublicOrPubliclyGuaranteed` must serve the PPG total alone, as the code
-index, the mint and the resubmit already require.
+"""A role-bearing answer serves only members that assert every bound property, as the code index,
+the mint and the resubmit require. The fixture copies the dev graph's IDS debt-service family,
+where only the PPG total asserts `guaranteeStatus`.
 """
 
 from __future__ import annotations
@@ -44,7 +40,6 @@ _YEARS = [2022, 2023, 2024]
 
 
 def _arcs(indicator: str, constraints: dict[str, str]) -> dict:
-    """A member's arcs as the dev graph serves them: recipient role only."""
     constraints = {"financialFlowType": "ServicingPayment", **constraints}
     constraints["sourceIndicatorCode"] = indicator
     return {
@@ -129,7 +124,6 @@ def test_members_silent_on_every_bound_value_leave_binding_mismatch():
 
 
 def test_an_unbound_guarantee_status_still_serves_a_member_silent_on_it():
-    """Control: the rule reads bound properties only."""
     result = _resolve(_MEMBERS, [_binding("financialFlowType", "ServicingPayment")])
 
     assert isinstance(result, Materialised)

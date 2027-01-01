@@ -1,6 +1,4 @@
-"""Require `dataset_store` imports to avoid `search`, `dfo_apis`, and `fastapi` dependencies.
-A fresh subprocess prevents earlier imports from masking a leak.
-"""
+"""A fresh subprocess stops earlier imports from masking a leak."""
 
 from __future__ import annotations
 

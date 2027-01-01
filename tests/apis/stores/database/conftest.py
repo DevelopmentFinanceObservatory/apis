@@ -1,5 +1,4 @@
-"""Provide recording DB-API doubles and a SQLite-backed store for dataset_store tests.
-Domain tests should mock their own store protocol."""
+"""Recording DB-API doubles and a SQLite-backed store for `dataset_store` tests."""
 
 from __future__ import annotations
 
@@ -35,8 +34,6 @@ class RecordingCursor:
 
 
 class RecordingConnection:
-    """Return `fetchall_result` for every read; `on_execute` can change it after writes."""
-
     def __init__(
         self,
         *,
@@ -68,10 +65,8 @@ class RecordingConnection:
         self.closed = True
 
 
-# One SQLite connection backs every transaction, so commits appear in later reads.
-# SQLite keeps DDL after rollback, unlike Postgres.
-# Outside quotes, `%s` becomes `?`, `%%` becomes `%`, and other percent sequences raise.
-# pg8000 skips this conversion when params are empty; the SQLite translator still applies it.
+# SQLite keeps DDL after rollback, unlike Postgres. pg8000 skips `%s` conversion when params are
+# empty, but this translator still applies it.
 
 _QUOTED_LITERAL_OR_PERCENT = re.compile(r"('(?:[^']|'')*')|%(.)")
 

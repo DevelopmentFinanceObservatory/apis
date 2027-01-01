@@ -35,12 +35,7 @@ __all__ = [
 
 @dataclass(kw_only=True)
 class DefinitionDeps:
-    """What resolving, estimating and building a definition reads and writes.
-
-    `registry` registers a served identity `served_definition.resolve_served_definition` finds
-    unregistered. `execution.definition.definition_deps` builds one per request from the
-    surface's `Deps`, and the worker builds a separate one.
-    """
+    """What resolving, estimating and building a definition reads and writes."""
 
     registry: SpecRegistry
     spec_reader: SpecReader
@@ -51,47 +46,31 @@ class DefinitionDeps:
     capability_version: str
     ceiling: int
     member_concurrency: int
-    # The process's shared member enumerator (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`).
     enumerator: MemberEnumerator
-    # Process-wide country-code and label cache, built with the graph and passed to `ServeDeps`.
     enrichment: EnrichmentLookup
-    # The code index this request or run reads, passed to `ServeDeps`.
     code_index: CodeIndex
-    # Shared by re-materialisations and passed to `ServeDeps`.
     rate_cache: RateTableCache
-    # Used for coverage estimates before any SDMX call.
     coverage: ServedCoverage
-    # Reads stored versions and the artefacts linked to them.
     snapshot_reader: SnapshotReader = field(default_factory=lambda: cast(SnapshotReader, None))
-    # Bounds re-materialisations across doors sharing this ledger. `None` means unbounded.
+    # `None` means unbounded.
     materialise_ledger: ByteLedger | None = None
-    # Injectable clock.
     now: Clock = utc_now
-    # Per-request monotonic deadline forwarded to SDMX. The earlier of it and the transport
-    # timeout applies.
+    # The earlier of this and the transport timeout applies.
     deadline: float | None = None
-    # Supplies sync/async budgets, ledger wait time, and pivot cell cap. Door construction
-    # injects it. The default serves direct `DefinitionDeps` callers.
+    # The default serves direct `DefinitionDeps` callers.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)
-    # Lists a subject's stored versions. `None` lists nothing.
+    # `None` lists nothing.
     version_lister: VersionLister | None = None
-    # Bound around each materialisation, so a request binding one place breaks a facet tie on
-    # each facet's places across the whole variable (`dfo_apis.datasets.runtime.profile_breadth`). None
-    # leaves the tie to the unit's name.
+    # Breaks a facet tie for one place on coverage across the whole `StatVar`; `None` leaves it to
+    # the unit's name.
     variable_breadth: VariableBreadthReader | None = None
-    # The key of the coverage of the release this request or run serves
-    # (`move_facts.coverage_key`), read from the release bound where the deps are built, so
-    # work this request hands to a separate context reads the stamp the request serves
-    # (`facts_stamp`).
+    # Read where the deps are built, so that work handed to another context reads the release this
+    # request serves.
     facts_coverage: str | None = None
 
     def __post_init__(self) -> None:
-        """Read the bound release's coverage key when none is given, and read the move facts
-        rows of `facts_stamp` alone through `snapshot_reader` (`stamped_reader`).
-
-        Raises:
-            dfo_data_tools.indexes.binding.release.ReleaseNotBound: No `facts_coverage` is given and no
-                release is bound.
+        """Raises:
+        ReleaseNotBound: no `facts_coverage` is given and no release is bound.
         """
         if self.facts_coverage is None:
             self.facts_coverage = coverage_key(current_release())
@@ -100,13 +79,10 @@ class DefinitionDeps:
 
     @property
     def facts_stamp(self) -> str:
-        """The facts stamp this request or run serves (`move_facts.facts_stamp`): of its code
-        index and its release's coverage."""
         return facts_stamp(self.code_index, cast(str, self.facts_coverage))
 
 
 def serve_deps(deps: DefinitionDeps) -> ServeDeps:
-    """The `serve.materialise_definition` view of `deps`."""
     return ServeDeps(
         sdmx=deps.sdmx,
         graph=deps.graph,

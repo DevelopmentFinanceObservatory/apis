@@ -1,5 +1,3 @@
-"""Checks presentation store settings parsed from `PRESENTATION_STORE_*` environment variables."""
-
 from __future__ import annotations
 
 import pytest
@@ -112,10 +110,8 @@ class TestConnectCallable:
             captured.update(kwargs)
             return object()
 
-        # `connect_callable` is inherited from `dfo_apis.stores.database.connection
-        # .BaseConnectionSettings`, so its own `connect` name resolves in
-        # that module's globals regardless of which settings subclass
-        # calls it -- patch it there, not in this module.
+        # `connect_callable` is inherited from `BaseConnectionSettings`, so `connect` resolves in
+        # that module's globals: patch it there.
         monkeypatch.setattr("dfo_apis.stores.database.connection.connect", fake_connect)
 
         settings = PresentationStoreSettings(

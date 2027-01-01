@@ -1,5 +1,3 @@
-"""The label of each unit, as every reader prints it, from what the build stored and without it."""
-
 from __future__ import annotations
 
 import io
@@ -92,11 +90,9 @@ _TWO = _money(
 
 class _Case(NamedTuple):
     cells: tuple[tuple[str, object], ...]
-    """The variable and the unit of each row."""
     prices: NativePrices
     calculated: bool = False
     names: Mapping[str, str] = MappingProxyType({})
-    """The names that the version gives what a calculation wrote."""
 
 
 _CASES = {
@@ -284,14 +280,10 @@ _PRINTED = {
         ["Current US dollars", "Constant US dollars"],
     ),
 }
-"""What the rows and the files print for each case, in the frame's order, then what a chart and the
-frame view print, and the words of a card, both in the order of its cells. A card's words are its
-label, with the words of both sides and whether it is a ratio where it is a quotient that has them."""
+"""What rows and files print, then what a chart and the frame view print, then a card's words."""
 
 
 class _Labels:
-    """A graph that gives `names`."""
-
     def __init__(self, names: Mapping[str, str]) -> None:
         self._names = names
 
@@ -300,8 +292,6 @@ class _Labels:
 
 
 def _version(case: _Case, *, stores: bool) -> tuple[io.BytesIO, Version, Frame, CsvEnrichment]:
-    """The version of the rows of `case` with its frame, and what its build writes its files from.
-    One that `stores` has the words for its units in its facts."""
     rows = [
         {
             "stat_var": f"dcid:{stat_var}",
@@ -340,7 +330,6 @@ def _version(case: _Case, *, stores: bool) -> tuple[io.BytesIO, Version, Frame, 
 def _printed(
     case: _Case, *, stores: bool, graph: Mapping[str, str] = MappingProxyType(_GRAPH)
 ) -> dict[str, list[object]]:
-    """What each reader prints for the rows of `case`, once the graph has the names `graph`."""
     stream, version, frame, enrichment = _version(case, stores=stores)
     lookup: Any = _Labels(graph)
     selected = read_rows(stream, kind="table", select={})
@@ -445,8 +434,9 @@ def test_a_reader_composes_no_label_that_the_build_stored(monkeypatch) -> None:
 def test_a_saved_card_s_unit_that_no_build_stored_is_worded_from_what_is_known(
     mapped, labels
 ) -> None:
-    """The rows of a card that v1 saved: on a version that has rows in one of its units alone, and
-    on no version."""
+    """The rows of a card that v1 saved: on a version with rows in one of its units alone, and on no
+    version.
+    """
     _, version, _, _ = _version(_Case((("SV_A", "CurrencyUSD"),), _AT_CURRENT), stores=True)
     stream, _, _, _ = _version(_CASES["native"], stores=False)
     graph: Any = _Labels({"CurrencyUSD": "US Dollar", "CurrencyKES": "Kenyan Shilling"})
@@ -487,7 +477,7 @@ def test_a_rebuild_with_other_unit_labels_or_the_first_ones_replaces_no_files() 
 
 
 def test_a_build_that_does_not_know_a_member_reads_the_others() -> None:
-    """An instance that knows no `units` reads a row that has them as it reads any unknown member."""
+    """As an instance that knows no `units` reads any unknown member."""
     facts = facts_of(build=BuildFacts(rules=3, amounts=stored_amounts(_AT_CURRENT)), rules=3)
     later = {**facts, BUILD: {**facts[BUILD], "not_known_here": [{"stat_var": "SV_A"}]}}
 

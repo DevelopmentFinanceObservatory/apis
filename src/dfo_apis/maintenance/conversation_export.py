@@ -1,25 +1,7 @@
-"""The conversation export `ai` writes for the cited-frame backfill and its gate.
+"""The conversation export that `ai` writes for the cited-frame backfill and its gate, and the
+reader of every bucket input an operator names with its SHA-256.
 
-`ai`'s harness job `harness.cited_frames_export` reads the frame pairs its stored conversations
-cite and writes them to `ai`'s frame bucket under `exports/conversation-frames/v1/`, as JSON
-Lines: a header `{"export_version": 1, "generated_at", "conversations", "pairs"}`, then one line
-per distinct pair `{"spec_id", "content_version", "roles", "conversations", "last_seen"}`. It
-prints the object's name and the SHA-256 of its bytes, which the operator hands to
-`admin backfill-cited-frames` and `admin cited-frames-gate`.
-
-`read_pinned_object` reads one object an operator names with the SHA-256 of its bytes, and
-refuses it (`ExportRefused`, with a `Refusal` reason) when it is absent or the read fails, a
-denied permission or missing credentials among them (`unreadable`, naming the cause), or its
-bytes hash to another SHA-256 (`digest_mismatch`). Every maintenance input read from a bucket
-goes through it: the conversation export, and the rehearsal report and snapshot `admin
-load-id-map` and `admin prove-ops` read (`bucket_reads` opens the bucket).
-
-`read_conversation_export` reads the export through `read_pinned_object` and also refuses it
-when the header's `pairs` differs from
-the number of pair lines, when its `generated_at` is more than `EXPORT_MAX_AGE` before now, or
-when a line does not parse as the format states (`malformed`, naming the line and the member at
-fault, and no value of the export). Each pair's `roles` lists how conversations
-name it (`Role`).
+Refusals name the line and member at fault and no value of the export.
 """
 
 from __future__ import annotations
@@ -40,7 +22,6 @@ from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 EXPORT_VERSION = 1
 EXPORT_MAX_AGE = timedelta(hours=24)
-"""The oldest export a run accepts, from its header's `generated_at`."""
 
 
 class Role(StrEnum):
@@ -51,7 +32,7 @@ class Role(StrEnum):
     REQUESTED = "requested"
     """The pair a card's write named, when the platform served another."""
     MEMBER = "member"
-    """A retrieval a card's or a fetched frame's lineage rests on."""
+    """A retrieval that a card's or a fetched frame's lineage rests on."""
     FETCHED = "fetched"
     """A frame a turn fetched or built."""
 
@@ -77,8 +58,6 @@ class ExportRefused(Exception):
 
 @dataclass(frozen=True)
 class ExportedPair:
-    """One pair the conversations cite and how they name it."""
-
     spec_id: str
     content_version: str
     roles: frozenset[Role]
@@ -90,8 +69,6 @@ class ExportedPair:
 
 @dataclass(frozen=True)
 class ConversationExport:
-    """A verified export: its object, when it was generated, and its pairs in file order."""
-
     object_name: str
     generated_at: datetime
     pairs: tuple[ExportedPair, ...]
@@ -99,10 +76,8 @@ class ConversationExport:
 
 @contextmanager
 def bucket_reads(bucket: str) -> Generator[NamedReads]:
-    """Reads of the objects of `bucket`, through a storage client closed on exit.
-
-    Raises:
-        ExportRefused: No storage client could be made, as with no credentials (`UNREADABLE`).
+    """Raises:
+    ExportRefused: No storage client could be made, as with no credentials.
     """
     try:
         client = storage.Client()
@@ -118,11 +93,8 @@ def bucket_reads(bucket: str) -> Generator[NamedReads]:
 
 
 def read_object(reads: NamedReads, object_name: str) -> bytes:
-    """The bytes of the object `object_name` in `reads`.
-
-    Raises:
-        ExportRefused: The object is absent or its read failed, as on a denied permission
-            (`UNREADABLE`).
+    """Raises:
+    ExportRefused: The object is absent or its read failed.
     """
     try:
         return reads.read(object_name)
@@ -139,11 +111,8 @@ def read_object(reads: NamedReads, object_name: str) -> bytes:
 
 
 def read_pinned_object(reads: NamedReads, object_name: str, *, sha256: str) -> bytes:
-    """The bytes of the object `object_name` in `reads`, verified against `sha256`.
-
-    Raises:
-        ExportRefused: The object cannot be read (`UNREADABLE`), or its bytes hash to another
-            SHA-256 (`DIGEST_MISMATCH`).
+    """Raises:
+    ExportRefused: The object cannot be read, or its bytes hash to another SHA-256.
     """
     data = read_object(reads, object_name)
     digest = hashlib.sha256(data).hexdigest()
@@ -158,12 +127,9 @@ def read_pinned_object(reads: NamedReads, object_name: str, *, sha256: str) -> b
 def read_conversation_export(
     reads: NamedReads, object_name: str, *, sha256: str, now: datetime
 ) -> ConversationExport:
-    """Read the export `object_name` from `reads` and verify it against `sha256` and `now`.
-
-    Raises:
-        ExportRefused: The object is absent, its bytes hash to another SHA-256, its header's
-            pair count differs from its pair lines, it was generated more than
-            `EXPORT_MAX_AGE` before `now`, or a line does not parse.
+    """Raises:
+    ExportRefused: The object cannot be read or verified, the pair count differs, it is older
+        than `EXPORT_MAX_AGE`, or a line does not parse.
     """
     data = read_pinned_object(reads, object_name, sha256=sha256)
     try:
@@ -192,10 +158,8 @@ def _malformed(number: int, fault: str) -> ExportRefused:
 
 
 def _members(number: int, line: str, *names: str) -> dict[str, Any]:
-    """The JSON object on `line`, the export's line `number`, which has each of `names`.
-
-    Raises:
-        ExportRefused: The line is no JSON object or lacks one of `names`.
+    """Raises:
+    ExportRefused: The line is no JSON object or lacks one of `names`.
     """
     try:
         members = json.loads(line)
@@ -209,10 +173,8 @@ def _members(number: int, line: str, *names: str) -> dict[str, Any]:
 
 
 def _header(number: int, line: str) -> tuple[datetime, int]:
-    """When the export was generated and how many pairs its header counts.
-
-    Raises:
-        ExportRefused: The version is another, or a member is missing or not of its type.
+    """Raises:
+    ExportRefused: The version is another, or a member is missing or not of its type.
     """
     header = _members(number, line, "export_version", "generated_at", "pairs")
     if header["export_version"] != EXPORT_VERSION:
@@ -229,11 +191,8 @@ def _header(number: int, line: str) -> tuple[datetime, int]:
 
 
 def _pair(number: int, line: str) -> ExportedPair:
-    """The pair of one export line.
-
-    Raises:
-        ExportRefused: A member is missing, the pair is not two strings, or its roles are not
-            known ones.
+    """Raises:
+    ExportRefused: A member is missing or not of its type.
     """
     pair = _members(number, line, "spec_id", "content_version", "roles")
     spec_id, content_version, named = pair["spec_id"], pair["content_version"], pair["roles"]

@@ -1,34 +1,9 @@
-"""Parse time phrases into the ``ExtractedDate`` form used by the parsed door.
-The caller passes results to ``dates.dates_to_request`` for window semantics.
+"""Parse the parsed door's time phrases, in English, French and Spanish, into `ExtractedDate`.
 
-Input is stripped and casefolded. Four-digit years yield points. A bounded phrase is an
-optional lead, a start year, a separator and an end, and the lead fixes the separator:
-``between`` takes ``and``, ``from`` takes ``to`` or ``until``, and no lead takes ``to``,
-``-`` or ``–``. A year end yields an ordered range; a latest end ("the latest", "most
-recent year available") yields an open-ended range, as ``since``, ``depuis``, and
-``desde`` do. The latest phrase alone yields a latest entry.
-
-Wording measured from now resolves against the caller-supplied ``current_year``. Spans
-back ("last 5 years", "la última década", "au cours des dix dernières années") yield
-closed ranges that include the current year and include their count of years as
-``trailing_years``: they ask for the newest years with data, which the resolver
-settles after reading the observations (`dates.DateRequest`). "This decade" runs from the
-decade's first year to the current one and trails nothing. Spans ahead ("the next 5
-years", "los próximos cinco años") start the year after the current one, so a forecast
-over them targets their last year and its window leaves the data years alone. "Last
-year", "this year", "so far this year" and "next year" yield single years. "The past
-year" and "the last year" are one trailing year. Bare "last year" is the previous
-calendar year. A count of months trails as many years as it covers, part years rounded
-up, so "the last 12 months" is one year and "the last 18 months" two. A span ahead with
-no count ("the coming years") names no last year and stays unparsed. The relative rows read with
-accents folded and after any leading "in", "during", "over", "for" or "within" and
-their Spanish and French counterparts. An English "the" stays, since it separates "the
-last year" from "last year".
-``TIME_TEXT_FORMS`` lists every accepted form. Counts accept digits or number words
-through twenty, and the fixed vocabulary covers English, French, and Spanish.
-
-Other phrases, including reversed ranges, return an empty list and a
-``TIME_TEXT_NOT_PARSED`` warning. The request stays valid and dateless.
+`TIME_TEXT_FORMS` lists every accepted form; any other returns no dates and a warning, and the
+request stays valid. Spans counted back include the current year and have `trailing_years`. Spans
+ahead start next year and name no years without a count. "Last year" is the previous calendar year,
+while "the last year" is one trailing year, so an English "the" is not stripped.
 """
 
 from __future__ import annotations
@@ -44,16 +19,13 @@ from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 
 TIME_TEXT_NOT_PARSED: str = "time_text_not_parsed"
 
-# "latest" and "most recent" take "the" and a "year"/"available" suffix. "current" and
-# "now" stand alone.
 _LATEST = r"(?:(?:the\s+)?(?:latest|most\s+recent)(?:\s+year)?(?:\s+available)?|current|now)"
 _LATEST_RE = re.compile(rf"^{_LATEST}$")
 _BOUNDED_RE = re.compile(
     r"^(?:(?P<lead>from|between|since|depuis|desde)\s+)?(?P<start>\d{4})"
     rf"(?:\s*(?P<separator>to|until|and|-|–)\s*(?P<end>\d{{4}}|{_LATEST}))?$"
 )
-# The separators each lead takes; `None` is a phrase that ends at its start year, a bare
-# year without a lead and an open-ended range after a "since" lead.
+# `None` is a phrase that ends at its start year.
 _SEPARATORS_BY_LEAD: dict[str | None, frozenset[str | None]] = {
     None: frozenset({None, "to", "-", "–"}),
     "from": frozenset({"to", "until"}),
@@ -63,8 +35,7 @@ _SEPARATORS_BY_LEAD: dict[str | None, frozenset[str | None]] = {
     "desde": frozenset({None}),
 }
 
-# Every form the grammar accepts, as the not-parsed warning lists them. `YYYY` stands
-# for a four-digit year and `N` for a count in digits or words up to twenty.
+# `YYYY` is a four-digit year and `N` a count up to twenty in digits or words.
 TIME_TEXT_FORMS: tuple[str, ...] = (
     "YYYY",
     "YYYY to YYYY",
@@ -132,8 +103,7 @@ TIME_TEXT_FORMS: tuple[str, ...] = (
     "l'année prochaine",
 )
 
-# Number words one to twenty in English, Spanish and French, accents folded. Larger
-# counts use digits.
+# Accents folded.
 _NUMBER_WORDS_BY_LANGUAGE: tuple[str, ...] = (
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
     "fifteen sixteen seventeen eighteen nineteen twenty",
@@ -149,39 +119,28 @@ _NUMBER_WORDS: dict[str, int] = {
 }
 _COUNT = rf"(?P<count>\d{{1,3}}|{'|'.join(_NUMBER_WORDS)})"
 
-# Words that may open a relative wording and add nothing to its years, in any number
-# and order: "in the last 5 years", "durante los últimos 10 años", "au cours des dix
-# dernières années". The English rows take "the" themselves.
+# The English rows take "the" themselves.
 _RELATIVE_LEADS_RE = re.compile(
     r"^(?:(?:in|during|over|for|within|en|durante|los|las|la|el"
     r"|au\s+cours\s+des?|pendant|durant|sur|dans|les|ces)\s+)*"
 )
 
 _DECADE_YEARS = 10
-# "Recent years" states no count and reads as the last five years ending at the
-# current year, as do "the last few years", "los últimos años" and "ces dernières
-# années".
+# "Recent years" and the like read as the last five.
 _RECENT_YEARS = 5
 _THE = r"(?:the\s+)?"
 
 
 class _Span(NamedTuple):
-    """A span's first and last years, and the count of newest years it asks for when it
-    trails back from now (`ExtractedDate.trailing_years`)."""
-
     start: int
     end: int
     trailing: int | None = None
 
 
-# A span from its count and the current year.
 _SpanYears = Callable[[int, int], _Span]
 
 
 def _back(unit_years: int) -> _SpanYears:
-    """Years counted back from now, the current year included: "last 10 years" from
-    2026 is 2017 to 2026, trailing 10 years."""
-
     def span(count: int, current_year: int) -> _Span:
         years = count * unit_years
         return _Span(current_year - years + 1, current_year, trailing=years)
@@ -190,24 +149,19 @@ def _back(unit_years: int) -> _SpanYears:
 
 
 def _ahead(unit_years: int) -> _SpanYears:
-    """Years counted on from the year after now: "the next 5 years" from 2026 is 2027 to
-    2031, so a forecast over them targets 2031."""
     return lambda count, current_year: _Span(current_year + 1, current_year + count * unit_years)
 
 
 def _months_back(count: int, current_year: int) -> _Span:
-    """Months counted back from now trail as many years as they cover, a part year rounded
-    up: 12 months from 2026 are 2026 alone, 18 are 2025 to 2026."""
+    """A part year rounds up: 18 months are two years."""
     return _back(1)(-(-count // 12), current_year)
 
 
 def _this_decade(_count: int, current_year: int) -> _Span:
-    """The current decade so far: 2020 to 2026 from 2026."""
     return _Span(current_year - current_year % _DECADE_YEARS, current_year)
 
 
-# Each row is a span measured from now, accents folded and leads removed, and the years
-# it covers. A row without a count covers one unit.
+# Accents folded and leads removed; a row without a count covers one unit.
 _SPAN_ROWS: tuple[tuple[str, _SpanYears], ...] = (
     (rf"{_THE}(?:last|past)\s+{_COUNT}\s+years?", _back(1)),
     (rf"{_THE}(?:last|past)\s+decade", _back(_DECADE_YEARS)),
@@ -237,8 +191,6 @@ _SPAN_ROWS: tuple[tuple[str, _SpanYears], ...] = (
     (rf"{_COUNT}\s+prochaines\s+annees", _ahead(1)),
 )
 _RELATIVE_SPANS = tuple((re.compile(rf"^(?:{p})$"), f) for p, f in _SPAN_ROWS)
-# Each row is a single year measured from now, read like the spans, and its offset
-# from the current year.
 _YEAR_ROWS: tuple[tuple[str, int], ...] = (
     (r"last\s+year", -1),
     (r"(?:so\s+far\s+)?this\s+year(?:\s+so\s+far)?", 0),
@@ -256,15 +208,7 @@ _WARN_SEVERITY: WarningSeverity = "warn"
 
 
 def parse_time_text(text: str, *, current_year: int) -> tuple[list[ExtractedDate], Warning | None]:
-    """Parse a free-form time phrase into zero or more ExtractedDate entries
-    -- the same structured shape raw_text's LLM extraction produces -- so a
-    caller feeds the result through dates.dates_to_request() unchanged.
-    Pure and deterministic. Returns dates or a warning without I/O. ``current_year`` resolves
-    wording measured from now: a span back ("last N years", "last decade", "recent years",
-    "the past year") is a closed range ending at that year that trails its count of years,
-    "this decade" a closed range ending at that year, a span ahead ("the next N years") a
-    closed range starting the year after it, and "last year", "this year" and "next year"
-    are the years before, at and after it."""
+    """Parse a time phrase as raw_text extraction would shape it. Pure and deterministic."""
     normalised = text.strip().casefold()
 
     if _LATEST_RE.match(normalised):
@@ -305,12 +249,10 @@ def parse_time_text(text: str, *, current_year: int) -> tuple[list[ExtractedDate
     return [], _not_parsed_warning(text)
 
 
-# A calendar year written in free text: 1900 to 2099, outside a longer number or an amount
-# ("5,2025", "2025.5"), so the year a bounded phrase starts or ends at (`_BOUNDED_RE`) reads
-# alone.
+# Excludes numbers inside longer numbers and amounts ("5,2025", "2025.5").
 _TEXT_YEAR_RE = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?!\d|[.,]\d)")
 _THE_BEFORE_RE = re.compile(r"\bthe\s+$")
-# "2030 Agenda" and "Agenda 2030" name a programme, not a year.
+# "2030 Agenda" names a programme, not a year.
 _AGENDA_BEFORE_RE = re.compile(r"\bagenda\s+$")
 _AGENDA_AFTER_RE = re.compile(r"^\s+agenda\b")
 
@@ -324,14 +266,9 @@ _RELATIVE_YEARS_IN_TEXT = tuple((_in_text(p), o) for p, o in _YEAR_ROWS)
 
 
 def scan_named_years(text: str, *, current_year: int) -> list[int]:
-    """The calendar years free text names, ascending and without repeats: each four-digit
-    year, which is a point or the end of a range ("2024 to 2028" names 2024 and 2028 only),
-    "last year", "this year" and "next year" resolved against ``current_year``, and the
-    first and last years of a span ahead ("the next 3 years" from 2026 names 2027 and
-    2029). "2030 Agenda" and "Agenda 2030" name none. A span back ("the last couple of
-    years", "the past 5 years") and "the last year" name none, since they ask for the
-    newest years with data. The relative wording reads in the languages
-    `parse_time_text` accepts."""
+    """The calendar years free text names, ascending. A span back and "the last year" name none,
+    since they ask for the newest years with data.
+    """
     folded = fold_accents(text.casefold())
     years = {
         int(m.group())
@@ -343,7 +280,6 @@ def scan_named_years(text: str, *, current_year: int) -> list[int]:
     }
     for pattern, offset in _RELATIVE_YEARS_IN_TEXT:
         for m in pattern.finditer(folded):
-            # "the last year" is a span back, not the previous calendar year.
             if not _THE_BEFORE_RE.search(folded[: m.start()]):
                 years.add(current_year + offset)
     for pattern, span_years in _RELATIVE_SPANS_IN_TEXT:
@@ -359,14 +295,10 @@ def scan_named_years(text: str, *, current_year: int) -> list[int]:
 
 
 def fold_accents(text: str) -> str:
-    """`text` with combining accents dropped and a typographic apostrophe made plain, so
-    "últimos años" reads as "ultimos anos" and "l’année" as "l'annee"."""
     decomposed = unicodedata.normalize("NFKD", text.replace("\u2019", "'"))
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
-# The wordings of a last year with no first: those that include the year and those that stop
-# before it.
 _END_ALONE_RE = re.compile(
     r"^(?:(?P<before>before|prior\s+to|avant|antes\s+de)"
     r"|(?:up\s+)?(?:to|until)|till|through|hasta|jusqu'(?:en|a))"
@@ -375,8 +307,7 @@ _END_ALONE_RE = re.compile(
 
 
 def last_year_alone(text: str) -> int | None:
-    """The last year of a phrase that names no first one: 2015 for "until 2015" and for
-    "before 2016". `parse_time_text` reads no such phrase."""
+    """The last year of a phrase with no first, such as "until 2015"; `parse_time_text` reads none."""
     match = _END_ALONE_RE.match(fold_accents(text.strip().casefold()))
     if match is None:
         return None
@@ -386,13 +317,10 @@ def last_year_alone(text: str) -> int | None:
 def _bounded_dates(
     *, lead: str | None, start: str, separator: str | None, end: str | None
 ) -> list[ExtractedDate]:
-    """The dates a lead, start year, separator and end phrase yield, or an empty list when
-    the lead does not take the separator or a year end precedes the start."""
     if separator not in _SEPARATORS_BY_LEAD[lead]:
         return []
     if separator is None and lead is None:
         return [ExtractedDate(kind="point", start=start, end=None)]
-    # A "since" lead or a latest end leaves the range open.
     if end is None or not end.isdigit():
         return [ExtractedDate(kind="range", start=start, end=None)]
     if int(start) > int(end):
@@ -401,9 +329,7 @@ def _bounded_dates(
 
 
 def _resolve_span_count(token: str) -> int | None:
-    """A relative-span count token (a bare digit string or a number word up to twenty
-    in English, Spanish or French) resolved to a positive int, or None for a zero count
-    ("last 0 years" is well-formed grammar with no representable range)."""
+    """None for a zero count, which has no range."""
     count = int(token) if token.isdigit() else _NUMBER_WORDS[token]
     return count if count > 0 else None
 
@@ -420,13 +346,10 @@ def _not_parsed_warning(text: str) -> Warning:
     )
 
 
-# Emitted when the parsed door receives no time_text and defaults to all periods.
-# Supplied text outside the grammar gets TIME_TEXT_NOT_PARSED.
 TIME_WINDOW_DEFAULTED = "time_window_defaulted"
 
 
 def time_window_defaulted_warning() -> Warning:
-    """The time_window_defaulted warning for a part with no time_text at all."""
     return Warning(
         code=TIME_WINDOW_DEFAULTED,
         severity=_WARN_SEVERITY,

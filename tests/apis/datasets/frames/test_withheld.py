@@ -1,6 +1,3 @@
-"""Which rows an operator's entry matches (`datasets.frames.withheld`), and how the command reads
-one (`maintenance.takedown_command.named_rows`)."""
-
 from __future__ import annotations
 
 import argparse

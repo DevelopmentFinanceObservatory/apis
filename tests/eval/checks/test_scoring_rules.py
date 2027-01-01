@@ -1,7 +1,3 @@
-"""The scoring rules beside the per-check tables: a definite answer drawn from the candidate
-set (``cases._StatusKeyed.definite_from_candidates``), departure codes present and absent,
-warning codes that must be absent, and a definite answer that must be one total."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -33,11 +29,8 @@ def _verdicts(expect: dict[str, Any], response: dict[str, Any], ctx: ScoreContex
 @pytest.mark.parametrize(
     ("candidates", "measure"),
     [
-        # One of the pinned StatVars is the definite answer's.
         ({"measure": {"stat_vars": ["Other_StatVar", WEO_033_STAT_VAR]}}, PASS),
-        # None of them is.
         ({"measure": {"stat_vars": ["Other_StatVar", "Count_Person"]}}, FAIL),
-        # A candidate shape the definite answer matches, with no pin.
         ({"measure": {"shape": {"population_type": "EconomicUnit"}}}, PASS),
         ({"measure": {"shape": {"population_type": "FinancialFlow"}}}, FAIL),
     ],
@@ -53,7 +46,7 @@ def test_a_definite_answer_drawn_from_the_candidate_set_passes(
 
 
 def test_a_definite_answer_serving_two_pinned_stat_vars_fails(ctx: ScoreContext):
-    """Each pinned StatVar is one candidate, so a definite answer serving two is none."""
+    """Each pinned `StatVar` is one candidate, so serving two matches none."""
     served = _served("crs-032")[:2]
     response = panel("crs-032")
 
@@ -70,7 +63,7 @@ def test_an_included_family_is_a_candidate_form(family: str, verdict: Verdict, c
 
     assert verdicts["disposition"] == PASS
     assert verdicts["measure"] == verdict
-    # Both families name the CRS, so the answer's provenance passes either way.
+    # Both families name the CRS.
     assert verdicts["provenance"] == PASS
 
 
@@ -99,7 +92,6 @@ def test_a_shared_field_applies_to_the_definite_answer(ctx: ScoreContext):
 
 
 def test_the_candidates_blocks_other_fields_do_not_apply(ctx: ScoreContext):
-    """Warnings, operations and the like describe the offering, not a definite answer."""
     expect = {"candidates": {"warnings": ["observations_omitted"], "operations": []}}
 
     verdicts = _verdicts(expect, panel("weo-033"), ctx)
@@ -108,7 +100,6 @@ def test_the_candidates_blocks_other_fields_do_not_apply(ctx: ScoreContext):
 
 
 def test_a_definite_block_is_scored_as_written(ctx: ScoreContext):
-    """With both blocks, the definite answer meets the definite block alone."""
     expect = {
         "definite": {"measure": {"stat_vars": ["Count_Person"]}},
         "candidates": {"measure": {"stat_vars": [WEO_033_STAT_VAR]}},
@@ -127,7 +118,7 @@ def test_the_candidate_set_rule_adds_no_asserted_check():
     assert asserted_checks(case) == {"disposition", "measure"}
 
 
-# weo-033's part carries the `modelled_values` departure and no warning.
+# weo-033's part has the `modelled_values` departure and no warning.
 WEO_033_DEPARTURE = "modelled_values"
 
 
@@ -253,7 +244,7 @@ def without_served_count(row_id: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("response", "verdict"),
     [
-        # weo-033 serves one StatVar; crs-032's definition serves 1268.
+        # weo-033 serves one `StatVar`; crs-032's definition serves 1268.
         (panel("weo-033"), PASS),
         (panel("crs-032"), FAIL),
         # A declared composite sums or splices its components into one total.

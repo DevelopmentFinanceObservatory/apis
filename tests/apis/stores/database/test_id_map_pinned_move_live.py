@@ -1,5 +1,3 @@
-"""1016 applied after 1015 to a database whose `id_map` holds `pinned_cv` rows."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,8 +19,9 @@ _BEFORE = sorted(path.name for path in MIGRATIONS_DIR.glob("*.sql") if "1011" <=
 
 
 def test_pinned_rows_move_to_the_pair_their_dataset_matches(tmp_path: Path):
-    """A's record moves under A; B's dataset is not the version's, and the derived rendering is
-    never kept, so neither gets a row. No `pinned_cv` row stays, and none can be written."""
+    """B's dataset is not the version's, and the derived rendering is never kept, so neither gets a
+    row.
+    """
     assert _BEFORE[-1] == "1015_v2_head_activation.sql"
     with staged_database(tmp_path, first=_BEFORE[0]) as (run, apply):
         assert apply(_BEFORE) == _BEFORE

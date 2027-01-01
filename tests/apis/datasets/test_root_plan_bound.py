@@ -1,5 +1,3 @@
-"""A root stops planning when every acquisition leaves it waiting."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -16,8 +14,7 @@ from tests.apis.datasets._deps_doubles import Unwired
 def test_a_root_whose_plans_never_stop_waiting_refuses_after_the_most_plans(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A root whose every plan waits on a fact, each acquired, is planned `_MOST_PLANS` times
-    and then fails, where an unbounded loop would never return."""
+    """An unbounded loop would never return."""
     plans: list[object] = []
 
     def waiting(self: Any, root: Any, **_: Any) -> Needs:

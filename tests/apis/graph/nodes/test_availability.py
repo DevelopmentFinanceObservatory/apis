@@ -1,7 +1,3 @@
-"""A variable card's `availability`: the coverage summary folds a role-bearing variable, the facet
-profile every other one, the default is the profile's election (P4), and a profile miss or a
-countries-only scope leaves the gap it should."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -44,8 +40,6 @@ _FLOW_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient
 
 
 class _ProfileGraph(FakeGraphReader):
-    """`FakeGraphReader` taking the facet read's byte cap."""
-
     def observation_facets_batch_many(
         self,
         *,
@@ -60,8 +54,7 @@ class _ProfileGraph(FakeGraphReader):
 
 
 class _NoGraph:
-    """A graph and availability reader a coverage-read profile reads only declared defaults
-    from, which the origin client answers from the catalogue's tables; here none."""
+    """The origin client answers declared defaults from the catalogue's tables; here none."""
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> None:
         return None
@@ -112,13 +105,10 @@ def _build(stat_var, profile, *, coverage, catalogue, parties=None, currencies=N
     )
 
 
-# --- the design's CRS example, from the coverage summary ---------------------------------------
-
-
 def _crs_coverage() -> tuple[CoverageIndex, dict[str, PartyRow]]:
-    """The education example as the 8 October build holds it: 29 donors (the last five
-    private), 166 recipient parties and 17 residual entries, 1990 to 2012, 6,604 observations. A second facet sits
-    under a provenance the catalogue does not admit."""
+    """The education example as the 8 October build has it. A second facet sits under a provenance
+    the catalogue does not admit.
+    """
     donors = [f"donor/D{i:02d}" for i in range(29)]
     recipients = [f"recipient/R{i:03d}" for i in range(183)]
     rows = []
@@ -248,16 +238,14 @@ def test_the_crs_example_folds_from_the_coverage_summary():
     assert card["more_sources"] == 0
 
 
-# --- the WEO GDP fold ------------------------------------------------------------------------
-
 _GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _COUNTRIES = tuple(f"country/C{i:03d}" for i in range(197))
 
 
-# C000 uses US dollars, C001-C025 the euro, C026-C195 139 other currencies (some shared), and
-# C196 has no mapping.
+# C000 uses US dollars, C001-C025 the euro, C026-C195 139 other currencies (some shared), and C196
+# has no mapping.
 def _code(n: int) -> str:
-    """A made-up currency code the unit registry still reads as one: three capital letters."""
+    """Three capital letters, which the unit registry still reads as a currency."""
     return f"Q{chr(65 + n // 26)}{chr(65 + n % 26)}"
 
 
@@ -269,8 +257,6 @@ _NATIONAL = {
 
 
 def _weo_series(method: str | None, *, reach: int, first: str, last: str, currencies: int):
-    """One WEO series: US dollars at the first `reach` countries, and each national currency
-    among the first `currencies` other ones (the euro first) at its countries in reach."""
     places_by_unit = {"CurrencyUSD": frozenset(_COUNTRIES[:reach])}
     codes = ["EUR", *(_code(i) for i in range(currencies - 1))]
     for code in codes:
@@ -453,8 +439,6 @@ def test_a_currency_unit_reads_with_the_price_basis_it_states(unit, label):
     assert read.availability.default.unit.label == label
 
 
-# --- a roleless variable at entities no place scan reaches (design acceptance case 8) --------
-
 _EXCHANGE = "DACExchangeRate"
 _ENTITIES = ("DACCountriesTotal", "CurrencyEUR", "CurrencyJPY")
 
@@ -489,9 +473,6 @@ def test_a_roleless_variable_shows_its_facets_at_dac_countries_total_and_currenc
     assert (card.default.places, card.default.without_data) == (3, 0)
 
 
-# --- gaps ------------------------------------------------------------------------------------
-
-
 def test_a_countries_only_scope_is_a_permanent_gap_and_the_card_still_folds():
     facet = Facet(
         facet_id="fB",
@@ -520,8 +501,6 @@ def test_a_countries_only_scope_is_a_permanent_gap_and_the_card_still_folds():
     assert read.availability.summary.places == {"country": 2}
 
 
-# --- P4: the card's default is the profile's ----------------------------------------------------
-
 _POPULATION = "Count_Person"
 _PLACES = ("country/P1", "country/P2", "country/P3")
 
@@ -539,8 +518,9 @@ def _population_facet(facet_id: str, provenance: str, obs_count: int) -> Facet:
 
 
 def test_a_subject_only_cards_default_is_the_profiles_and_names_the_broader_base_source():
-    """DFO holds one place of three and the base source all three, so the base facet serves the
-    request naming nothing (design acceptance case 9 at small scale), and the card says so."""
+    """DFO has one place of three and the base source all three, so the base facet serves the
+    request naming nothing.
+    """
     dfo = _population_facet("fD", _DAC, 60)
     base = _population_facet("fB", _WDI, 66)
     graph = _ProfileGraph(
@@ -565,8 +545,9 @@ def test_a_subject_only_cards_default_is_the_profiles_and_names_the_broader_base
 
 
 def test_a_role_bearing_cards_default_is_the_profiles_coverage_election():
-    """`fWide` covers three recipients in one year and `fLong` one over eleven, so breadth
-    elects `fWide`."""
+    """`fWide` covers three recipients in one year and `fLong` one over eleven, so breadth elects
+    `fWide`.
+    """
     flows = "Amount_Flows"
     recipients = ("country/R1", "country/R2", "country/R3")
     coverage = build_coverage_index(

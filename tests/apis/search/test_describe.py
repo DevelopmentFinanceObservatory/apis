@@ -1,6 +1,4 @@
-"""`describe` answers a stored dataset through the engine's describe entry, which answers it
-as stored, with no words and no model call, on the offline fixture graph
-`test_dataset_resubmit` uses."""
+"""`describe` answers a stored dataset as stored, with no words and no model call."""
 
 from __future__ import annotations
 
@@ -44,15 +42,11 @@ def _listed_catalogue(bind_catalogue, serve_catalogue) -> None:
 
 
 class _NoModelLLM:
-    """Fails any model call: `describe` composes its part without one."""
-
     async def generate_structured(self, *, prompt, system, schema):
         raise AssertionError("describe called a model")
 
 
 def _gdp_of_india(*beside: str) -> StoredDefinition:
-    """India's GDP, and that of the places `beside` it, the identity `test_a_described_dataset_resolves_definite` describes, as the
-    registry stores it."""
     posted = make_identity(
         GDP_SHAPE,
         [_ACTIVITY_SOURCE_SLOT],
@@ -92,7 +86,6 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
     assert part.variable_text is None
     # A describe asks for no measure, so it departs from none.
     assert "closest_match" not in {departure.code for departure in part.departures}
-    # Timing is the one member two runs of one path differ on.
     untimed = {"timing_ms"}
     assert part.model_dump(mode="json", exclude=untimed) == described.model_dump(
         mode="json", exclude=untimed

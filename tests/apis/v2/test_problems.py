@@ -1,6 +1,3 @@
-"""`/v2` problems take status and action from the contract's registry, and the app's
-handlers answer routing and unhandled failures with them."""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +30,7 @@ from dfo_apis.v2.problems import (
 from dfo_data_tools.platform.web.json_body import CheckedBodyRoute
 from tests.apis.v2.support import contract
 
-# `_app()` builds its routes for these tests alone; the service serves none of these paths.
+# The service serves none of `_app()`'s paths.
 pytestmark = pytest.mark.conformance_exempt(
     "the routes are test-built, to carry the problem handlers",
     paths=(

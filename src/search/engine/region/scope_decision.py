@@ -1,14 +1,9 @@
-"""The scope a definite answer states, decided from its identity and the part's facts
-before its preview launches.
+"""The scope a definite answer states, decided from its identity before its preview launches.
 
-The answer phase decides it once the answer's identity is known
-(`spec_build.answer_identity`), and the candidates path from its survivor's Spec, so an
-answer the binders settle as a composite reads no preview of the one table it resolved.
-The finished answer is checked against the decision once (`phase_answer.finished_scope`),
-and the definite result includes the decision that check returns
-(`RegionResult.scope_decision`), which `pipeline._with_scope_choices` states. A finished
-answer no decision states is decided again from its Spec, which chooses nothing and fails
-closed where it disagrees with the Spec (`decide_after_read`)."""
+Deciding early means an answer settled as a composite reads no preview of one table. The finished
+answer is checked against the decision once, and one no decision states is decided again from its
+Spec, failing closed on disagreement.
+"""
 
 from __future__ import annotations
 
@@ -85,13 +80,9 @@ logger = logging.getLogger(__name__)
 
 @dataclasses.dataclass(frozen=True)
 class ScopeDecision:
-    """The scope the answer `spec_id` states, built over `facts`; None when it states none.
-    `composite` when its compiled identity is a declared composite (`composite_ref`), which
-    the answer's Spec is then minted as (`spec_build.build_spec(composite=)`). `warnings` contain
-    the answer's `bilateral_reading_unavailable` warning where it reads total ODA because the
-    bilateral default could not apply (`bilateral_withheld_warning`), which every reading the
-    decision labels has. A part states its `stated_choice_not_applied` warnings where it
-    attaches `scope` (`stated_scope_warnings`)."""
+    """The scope the answer `spec_id` states, None when it states none. A `composite` decision means
+    the Spec is minted as that composite.
+    """
 
     spec_id: str
     facts: ScopeFacts
@@ -102,19 +93,11 @@ class ScopeDecision:
 
 @dataclasses.dataclass(frozen=True)
 class ProviderChoice:
-    """What a fresh reading chooses of its provider scope before its scope is built
-    (`choose_provider`), which `build_part_scope` applies to the identity it is given.
+    """The provider choice of a fresh reading, made before its scope is built.
 
-    `states_scope` is false where the answer states no scope at all (`states_no_scope`, with
-    the bilateral default not applied). `bilateral` is the composite the bilateral default
-    reads (`provider.bilateral_default_reading`), None where the reading keeps the table.
-    `withheld` is why the default reaches the reading and cannot apply
-    (`provider.bilateral_default_withheld`), None otherwise. `selection` is the part's
-    selection with the entries the default served removed and the summed and multilateral
-    words read (`provider.with_summed_provider`, `provider.without_unoffered_multilateral`),
-    and `provider` the provider record settled over the served identity
-    (`provider.settle_provider`), None where the axis does not apply or no scope is stated.
-    The scope build writes into a copy, so `selection` keeps its entries."""
+    `withheld` says why the bilateral default reaches the reading and cannot apply. The scope build
+    writes into a copy of `selection`.
+    """
 
     states_scope: bool
     bilateral: str | None
@@ -133,11 +116,6 @@ def answer_scope_facts(
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeFacts:
-    """What the axis rules read of the part an answer stating `entity_groups`, `facets`
-    and `sources` answers: the bound release's code index, `coverage`, the part's
-    `operations`, the groups its roles stand for, the datasets it is served from
-    (`departures.datasets_served`) and the member provenances its source mentions exclude
-    (`excluded`)."""
     return ScopeFacts(
         identity_version=identity_version,
         index=get_index(),
@@ -159,7 +137,6 @@ def scope_facts(
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeFacts:
-    """What the axis rules read of the part `spec` answers (`answer_scope_facts`)."""
     return answer_scope_facts(
         identity_version=identity_version,
         entity_groups=spec.resolved.entity_groups or {},
@@ -180,8 +157,6 @@ def decide_spec_scope(
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeDecision:
-    """The scope the finished answer `spec` states (`decide_scope`), over the facts it
-    states (`scope_facts`)."""
     return decide_scope(
         spec.spec_id,
         spec.definition.identity,
@@ -207,22 +182,13 @@ def guarded_scope_decision(
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeDecision:
-    """The decision `decide` makes for the answer `spec_id` of `identity`, or, when it
-    raises, a decision that states no scope and no composite, so the answer reads as the one
-    table it resolved. `decide` builds the facts it reads, so an error there is guarded too.
-    Where the bilateral default reaches `identity`, that answer reads DAC2a's total ODA with
-    no scope to say so, so the fallback includes the `bilateral_reading_unavailable` warning
-    with `why` `scope_undecided` (`undecided_choice`).
+    """The decision `decide` makes, or on error one that states no scope and no composite.
 
-    A composite its components cannot serve (`CompositeNotServable`) or a read the decision
-    lost (`degraded_reads.LOST_READ_ERRORS`) is logged, and the answer can be stored. Any
-    other error is a fault in the scope code, so it is logged with its traceback and noted
-    as a degraded read (`note_degraded_read`), and the answer is served but no cache stores
-    it.
-
-    The answer phase and the candidates path decide before the carve-outs judge the answer,
-    so a decision error must not fail an answer they would refuse. The fallback's facts
-    are those of an empty part, which nothing reads of a decision that is not a composite."""
+    A decision error must not fail an answer the carve-outs would refuse. Where the bilateral
+    default reaches the identity, the fallback warns that it reads total ODA. An unservable
+    composite or lost read leaves the answer cacheable; any other error is a fault that no cache
+    stores.
+    """
     try:
         return decide()
     except Exception as exc:
@@ -241,12 +207,9 @@ def guarded_scope_decision(
 
 
 def note_undecided(subject: str, exc: Exception) -> None:
-    """Log `exc`, raised deciding the scope or provider choice of `subject`, whose answer
-    then reads as one table that states no scope. A composite its components cannot serve
-    (`CompositeNotServable`) or a read the decision lost (`degraded_reads.LOST_READ_ERRORS`)
-    is a warning, and the answer can be stored. Any other error is a fault in the scope
-    code, logged with its traceback and noted as a degraded read (`note_degraded_read`), so
-    the answer is served but no cache stores it."""
+    """An unservable composite or lost read is a warning and the answer can be stored. Any other
+    error is a fault, noted as degraded so no cache stores it.
+    """
     if isinstance(exc, (CompositeNotServable, *LOST_READ_ERRORS)):
         logger.warning(
             "scope decision for %s failed; the answer reads as one table that states no scope",
@@ -266,12 +229,10 @@ def note_undecided(subject: str, exc: Exception) -> None:
 def undecided_choice(
     identity: BaseIdentity, *, selection: ScopeState, facts: ScopeFacts, subject: str
 ) -> ProviderChoice:
-    """The provider choice of a reading of `identity`, named `subject` in logs, whose
-    choice or scope could not be decided: it states no scope and keeps the table. Where the
-    bilateral default reaches `identity` (`provider.bilateral_default_reaches`) and no
-    stated or included provider entry asks for total ODA, the reading is DAC2a's total ODA
-    with no scope to say so, so it is withheld with `why` `scope_undecided`. A reach check
-    that raises too is logged and withholds nothing."""
+    """The provider choice when none could be decided: no scope, the table kept. Where the bilateral
+    default reaches `identity` and no entry asks for total ODA, it is withheld as
+    `scope_undecided`.
+    """
     return ProviderChoice(
         states_scope=False,
         bilateral=None,
@@ -286,8 +247,6 @@ def undecided_choice(
 def _undecided_reach(
     identity: BaseIdentity, selection: ScopeState, facts: ScopeFacts, subject: str
 ) -> bool:
-    """Whether an undecided reading of `identity` says it reads total ODA
-    (`undecided_choice`)."""
     stated = selection.entries_on("provider")
     if stated and stated[0].option_id == CONTRIBUTIONS:
         return False
@@ -299,11 +258,7 @@ def _undecided_reach(
 
 
 def states_answer(decision: ScopeDecision, spec: Spec, *, minted: bool, read_within: bool) -> bool:
-    """Whether `decision` is the scope the finished answer `spec` states: decided for its
-    spec_id, compiling the composite `spec` is where `spec` is minted as one (`minted`), and
-    compiling none where it is not. A Spec whose rows were read within a composite's
-    population (`read_within`) is stated only as that composite, so where it is not minted
-    as one, no decision states it."""
+    """A Spec whose rows were read within a composite's population is stated only as that composite."""
     if decision.spec_id != spec.spec_id:
         return False
     if not minted:
@@ -326,22 +281,13 @@ def decide_after_read(
     excluded: frozenset[str],
     coverage: CoverageSnapshot,
 ) -> ScopeDecision | None:
-    """The scope the finished answer `spec` states where no decision made before its read
-    states it (`states_answer`). The reading was decided once, before the read, so this
-    decision chooses nothing. It is decided from `spec` (`decide_spec_scope`) and kept only
-    where it states `spec` as minted, the composite `spec` is where `minted`, no composite
-    otherwise.
+    """Decide from `spec` the scope of a finished answer that no earlier decision states. It chooses
+    nothing.
 
-    A Spec whose rows were read within a composite's population (`read_within`) and that is
-    not minted as that composite is a fault before anything is decided: no decision can label
-    those rows, the table's would state the whole table and a composite's would not state the
-    Spec. A decision that raises, or that states any other scope, is a fault too. A fault is
-    logged at ERROR and noted as a degraded read, so no cache stores the answer, and the
-    answer fails closed. A Spec minted as a composite, or read within a composite's
-    population, has no table label to stand under, so the decision is None and the caller
-    answers no_data `facet_not_available`. Any other answer reads as the one table it
-    resolved and states no scope, saying it reads total ODA where the bilateral default
-    reaches it (`undecided_choice`)."""
+    Any disagreement or error is a fault: logged, noted as degraded, and failed closed. A Spec
+    minted as a composite or read within its population has no table label, so the result is None
+    and the caller answers `facet_not_available`. Other answers read as one table with no scope.
+    """
     if read_within and not minted:
         logger.error(
             "the finished answer %s was read within a composite's population but is not "
@@ -395,31 +341,20 @@ def decide_after_read(
 
 
 def states_no_scope(identity: BaseIdentity, selection: ScopeState) -> bool:
-    """Whether an answer of `identity` states no scope, and so no composite, whatever its
-    facts (`decide_scope`): no binder settled an axis (`selection`) and the measure-basis
-    axis does not apply to the identity (`basis.basis_dataset`). It reads no facts."""
+    """Reads no facts."""
     return not selection.records and basis_dataset(identity, get_index()) is None
 
 
 def choose_provider(
     identity: BaseIdentity, selection: ScopeState, facts: ScopeFacts
 ) -> ProviderChoice:
-    """The provider choice of a fresh reading of `identity` under the axis records and
-    entries the pass's binders select (`selection`), read in `facts` (`ProviderChoice`).
+    """The provider choice of a fresh reading under the binders' records and entries.
 
-    DAC2a's total ODA is read at its bilateral destinations alone where the part names none
-    or only bilateral ones (`provider.with_bilateral_default`), before any axis is read. A
-    provider entry asking for total ODA withholds that default
-    (`provider.bilateral_default_reading`). The provider record is settled over the
-    identity so served, once words summing the bilateral and multilateral lines are read as
-    its dataset sums them and words naming multilateral ODA are dropped where that dataset
-    does not offer any such option and the answer binds the party a dataset declares
-    "multilateral" names (`provider.without_unoffered_multilateral`). Elsewhere they stay,
-    to be judged as any stated provider entry the scope leaves out
-    (`provider.unserved_provider_cause`, `axis_absent` on a part counting no provider). An
-    answer whose default does not apply and whose binders settled no axis, on an identity
-    the measure-basis axis does not apply to, states no scope, and nothing more is
-    settled."""
+    The bilateral default is applied first, before any axis is read, and a provider entry asking for
+    total ODA withholds it. A word for multilateral ODA is dropped only where the dataset offers no
+    such option and the answer binds the party the word names. Elsewhere it is judged as any stated
+    entry the scope leaves out.
+    """
     withheld = bilateral_default_withheld(identity, selection, facts)
     served, selection = bilateral_default_reading(identity, selection, facts)
     if served is identity and states_no_scope(identity, selection):
@@ -451,29 +386,12 @@ def choose_provider(
 def build_part_scope(
     identity: BaseIdentity, choice: ProviderChoice, *, spec_id: str, facts: ScopeFacts
 ) -> ScopeDecision:
-    """The scope the definite answer `spec_id` of `identity` states under the provider
-    `choice` made for it (`choose_provider`), built over `facts`. It chooses nothing. The
-    composite `choice.bilateral` names is bound to `identity` as the bilateral default binds
-    it, and `choice.provider` is written as the provider record.
+    """The scope the answer states under `choice`, choosing nothing.
 
-    The scope is built from the axis records the pass's binders select
-    (`choice.selection`) and the provider record. Only the entries a binder applied compile
-    (`AxisRecord.entry`). The other entries that attach to the part (`ScopeState.attached`)
-    are reported in `PartScope.dropped_entries`. An answer the recorded axes do not reach, as
-    a region read at its published total, states none. A part whose binders settled no axis,
-    such as one naming no place, states the scope of its identity where the measure-basis
-    axis applies to it, with the stated or included basis that identity applies
-    (`basis.unbound_basis_record`). A fresh search does not refuse its scope
-    (`dfo_apis.search.scope.build.build_part_scope` with `refuse` false).
-
-    Where the bilateral default applies, the scope's base is its composite, with or without
-    a provider axis, and a part with no axis states a scope with no choice, whose compiled
-    identity is the composite. A choice whose default could not apply includes the warning
-    saying so (`bilateral_withheld_warning`). A part with no choice and no composite states a
-    scope only where it leaves out an entry the request's words state and compiles the
-    identity `spec_id` names (`answer_scope`), so each such entry has its `dropped_entries`
-    row. A choice stating no scope (`ProviderChoice.states_scope` false) has no axis record,
-    so no stated entry attaches to it (`ScopeState.attached`)."""
+    Only entries a binder applied compile; other attached entries are reported in `dropped_entries`.
+    A fresh search does not refuse its scope. Where the bilateral default applies, the base is its
+    composite, with or without a provider axis.
+    """
     withheld = () if choice.withheld is None else (_withheld_warning(spec_id, choice.withheld),)
     if not choice.states_scope:
         return ScopeDecision(
@@ -489,8 +407,7 @@ def build_part_scope(
     selection = choice.selection
     records = dict(selection.records)
     if not records:
-        # No binder settled an axis, as on a part naming no place. The basis axis applies
-        # to the served identity, so the scope reads it and the part's entries.
+        # The basis axis applies to the served identity even where no binder settled an axis.
         stated = selection.entries_on("measure_basis")
         if (basis := unbound_basis_record(identity, get_index(), stated)) is not None:
             records[basis.axis] = basis
@@ -521,14 +438,10 @@ def build_part_scope(
 
 
 def answer_scope(scope: PartScope, *, spec_id: str, composite: bool) -> PartScope | None:
-    """The scope the answer `spec_id` states of `scope`, built for it: `scope` where it has a
-    choice or its compiled identity is a `composite`. A scope with neither states only the
-    entries the request's words state that it leaves out (`dropped_entries`), and is `scope`
-    unchanged where its compiled identity hashes to `spec_id`. It is None where it leaves
-    out no such entry, or compiles an identity other than the answer's, so the part
-    has neither the rows nor their warnings, and the checks that a scope states its
-    answer's Spec (`result.unserved_scope_refusal`, `same_shape._collapse_group`) read
-    only scopes compiled for it."""
+    """`scope` where it has a choice or is composite. Otherwise it states only left-out entries, and
+    is None if there are none or it compiles another identity, whose rows and warnings the part
+    lacks.
+    """
     if scope.choices or composite:
         return scope
     if not any(d.code == STATED_CHOICE_NOT_APPLIED for d in scope.dropped_entries):
@@ -541,19 +454,14 @@ def answer_scope(scope: PartScope, *, spec_id: str, composite: bool) -> PartScop
 def decide_scope(
     spec_id: str, identity: BaseIdentity, *, selection: ScopeState, facts: ScopeFacts
 ) -> ScopeDecision:
-    """The scope the definite answer `spec_id` of `identity` states: the provider choice
-    made over `identity` itself (`choose_provider`), applied to it (`build_part_scope`).
-    A fresh reading whose choice is made before its read applies it to the identity minted
-    after it (`reading.elect_reading`)."""
+    """`choose_provider` over `identity`, applied to it by `build_part_scope`."""
     return build_part_scope(
         identity, choose_provider(identity, selection, facts), spec_id=spec_id, facts=facts
     )
 
 
 READ_WINDOW_NOT_COVERED: WithheldWhy = "read_window_not_covered"
-"""The `why` of an answer whose reading was elected over the years its read reads
-(`reading.elect_reading`), where the bilateral destinations cover the range the answer
-settled on but not every year read, so it reads total ODA."""
+"""The range settled on is covered by the bilateral destinations, but not every year read."""
 
 _WITHHELD_REASONS: Mapping[WithheldWhy, str] = {
     "destination_unclassified": (
@@ -570,26 +478,20 @@ _WITHHELD_REASONS: Mapping[WithheldWhy, str] = {
         "the bilateral destinations cannot be read with what the part binds ({slot})"
     ),
 }
-"""The message's reason for each `why` (`provider_options.WithheldWhy`), `{slot}` the property of the
-slot a `slot_not_served` reason names."""
+"""`{slot}` is the property of the slot a `slot_not_served` reason names."""
 
 
 def bilateral_withheld_warning(
     spec_id: str, identity: BaseIdentity, *, selection: ScopeState, facts: ScopeFacts
 ) -> Warning | None:
-    """The info warning `bilateral_reading_unavailable` for the fresh reading `spec_id` of
-    `identity`, stamped with that spec_id, where the bilateral default reaches it on a part
-    with no provider axis and cannot apply (`provider.bilateral_default_withheld`), so its
-    DAC2a numbers are total ODA, core contributions to multilateral agencies included. Its
-    params name why: the reason `provider.bilateral_default_withheld` gives. None
-    otherwise."""
+    """The `bilateral_reading_unavailable` warning where DAC2a numbers are total ODA, core
+    multilateral contributions included, because the default cannot apply.
+    """
     withheld = bilateral_default_withheld(identity, selection, facts)
     return None if withheld is None else _withheld_warning(spec_id, withheld)
 
 
 def _withheld_warning(spec_id: str, withheld: Withheld) -> Warning:
-    """The `bilateral_reading_unavailable` warning for the reading `spec_id`, its params
-    naming why the bilateral default is `withheld` (`Withheld.params`)."""
     return Warning(
         code=BILATERAL_READING_UNAVAILABLE,
         severity="info",
@@ -603,7 +505,6 @@ def _withheld_warning(spec_id: str, withheld: Withheld) -> Warning:
 
 
 def _withheld_reason(withheld: Withheld) -> str:
-    """The message's words for `withheld` (`_WITHHELD_REASONS`), naming its slot."""
     return _WITHHELD_REASONS[withheld.why].format(slot=withheld.slot)
 
 
@@ -626,11 +527,9 @@ _NOT_OFFERED_WHYS: Mapping[NotOfferedWhy, str] = {
     "provider": "the imputed multilateral table carries no rows for the donor named",
     "slot_not_served": "the series that scope combines do not serve the answer's {slot}",
 }
-"""The message's reason for each `why` a `provider_not_offered` option carries
-(`OptionAvailability.detail`), `{slot}` the property a `slot_not_served` why names. The
-bilateral and inclusive options both carry `slot_not_served`, `destination_unclassified`
-and `composite_not_servable` (`provider_options._composite_fault`), so their reasons name no
-composite. The others come from the inclusive option alone."""
+"""`bilateral` and `inclusive` options share three of these whys, so those reasons name no
+composite.
+"""
 
 _CAUSES: Mapping[str, str] = {
     "basis_not_published": "the dataset does not publish that measure basis",
@@ -654,34 +553,20 @@ _CAUSES: Mapping[str, str] = {
     ),
     "source_excluded": "the request excludes a source it reads",
 }
-"""The message's reason for each cause of a dropped stated entry that warns
-(`stated_scope_warnings`): an option's unavailability reason (`ScopeReasonCode`, or
-`option_<status>` where it names none), `provider_not_offered`, and `not_served`, an
-available option the answer does not hold. A cause outside it, as `entry_on_axis`,
-`option_unknown` or `axis_absent`, names no option the data withholds."""
+"""A dropped entry whose cause is not listed, such as `axis_absent`, names no option the data
+withholds and does not warn.
+"""
 
 
 def stated_scope_warnings(
     spec_id: str, scope: PartScope | None, *, facts: ScopeFacts, withheld: bool
 ) -> tuple[Warning, ...]:
-    """The info `stated_choice_not_applied` warnings of a part that attaches `scope`, a fresh
-    search's or a merge's, to its answer `spec_id` (`RegionResult.scope_choices`). It is the one place they
-    are built, from the scope the part states, so each has its `dropped_entries` row and a part
-    attaching no scope (a refusal, a no_data part, a candidate, an alternate, a flagged match)
-    raises none. `facts` are those the scope was built over, and `withheld` whether the part
-    has `bilateral_reading_unavailable`.
+    """The `stated_choice_not_applied` warnings of a part attaching `scope`.
 
-    One warning per entry the request's words state (explicit, with a text origin) that
-    `scope` leaves out for a cause `_CAUSES` lists: the option's unavailability reason,
-    `provider_not_offered`, or, on an axis the part has a choice on, `not_served`. A merge
-    leftover inside the option served (`option_unknown`), an axis another entry settles
-    (`entry_on_axis`) and an axis the part does not count (`axis_absent`) warn nothing. Nor
-    does a stated `provider:bilateral` on a part with no provider choice that has
-    `bilateral_reading_unavailable`, which states why the part reads total ODA. Its params are
-    `axis`, `stated` (the option id), `served` (the option the axis has, absent where the
-    part has no choice on it), `cause` and, for `provider_not_offered`, the `why` the stated
-    option names, or where the part has no provider choice the one
-    `provider.unserved_provider_cause` gives."""
+    Built only here, from the scope the part states, so each has its `dropped_entries` row and a
+    part with no scope raises none. A stated `provider:bilateral` does not warn beside
+    `bilateral_reading_unavailable`, which already explains the total.
+    """
     if scope is None:
         return ()
     warnings: list[Warning] = []
@@ -703,8 +588,6 @@ def stated_scope_warnings(
 
 
 def carries_withheld(spec_id: str, warnings: Iterable[Warning]) -> bool:
-    """Whether `warnings`, an answer's, contain `bilateral_reading_unavailable` for its Spec
-    `spec_id` (`bilateral_withheld_warning`)."""
     return any(
         warning.code == BILATERAL_READING_UNAVAILABLE and warning.spec_id == spec_id
         for warning in warnings
@@ -719,10 +602,7 @@ def _stated_warning(
     *,
     facts: ScopeFacts,
 ) -> Warning:
-    """The `stated_choice_not_applied` warning of `dropped` on `scope`, whose choice on the
-    entry's axis is `choice` (`stated_scope_warnings`). Its message names the axis, both
-    options and the reason. An `option_not_covered` option the data covers in part reads as
-    `option_partial`."""
+    """An `option_not_covered` option covered in part reads as `option_partial`."""
     entry = dropped.entry
     options = {} if choice is None else {option.option_id: option for option in choice.options}
     stated = options.get(entry.option_id)
@@ -761,8 +641,6 @@ def _stated_warning(
 
 
 def _judged_detail(judged: Unserved) -> dict[str, str]:
-    """The `why` and `slot` the judge gives a stated provider entry (`Unserved`), as an
-    option's availability detail names them."""
     detail: dict[str, str] = {} if judged.why is None else {"why": judged.why}
     if judged.slot is not None:
         detail["slot"] = judged.slot
@@ -770,8 +648,6 @@ def _judged_detail(judged: Unserved) -> dict[str, str]:
 
 
 def _option_words(option_id: str, option: Option | None) -> str:
-    """A reader's words for the option `option_id`: its label where the part lists it, the
-    provider scope's declared label (`provider_scope_label`), else the option's value."""
     if option is not None:
         return option.label
     return provider_scope_label(option_id) or option_id.partition(":")[2]

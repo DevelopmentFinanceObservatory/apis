@@ -30,23 +30,17 @@ _FIXTURE_NODES_PATH = _REPO_ROOT / "tests" / "fixtures" / "graph_nodes.json"
 
 _THROTTLE_S = 0.3
 _BATCH_SIZE = 40
-# Reverse enumeration covers more than 20,000 instances, with hundreds per page.
-# The 1,000-page cap leaves room above that count while bounding malformed runs.
+# Above what real enumeration needs, and bounds malformed runs.
 _DEFAULT_MAX_REVERSE_PAGES = 1_000
-# A typical run uses about 1,040 requests: 40 enumeration pages plus two reads
-# for roughly 500 batches of 40. The 1,200 cap leaves room for growth and stops
-# unexpectedly broad or looping runs.
+# A typical run uses about 1,040 requests, so this stops looping runs.
 _DEFAULT_MAX_REVERSE_REQUESTS = 1_200
 
 ArcState = Literal["resolved", "unresolved", "absent"]
 
 
 def classify_arc(arcs: dict, prop: str) -> ArcState:
-    """Return `resolved`, `unresolved`, or `absent` for one arc.
-
-    An unresolved arc contains dcid-less nodes. An absent arc contains zero nodes.
-    Keeping both states prevents an asserted unresolved denominator from
-    appearing missing.
+    """An unresolved arc has dcid-less nodes, and an absent one none, so an asserted denominator
+    never reads as missing.
     """
     nodes = arcs.get(prop, {}).get("nodes", [])
     if not nodes:
@@ -57,7 +51,6 @@ def classify_arc(arcs: dict, prop: str) -> ArcState:
 
 
 def seed_sv_dcids() -> list[str]:
-    """Return the StatVars the corpus cases name, unioned with fixture StatisticalVariables."""
     seeds: set[str] = set()
 
     for case in load_cases():
@@ -81,22 +74,13 @@ def seed_sv_dcids() -> list[str]:
 
 
 class SurveyResult(NamedTuple):
-    """Per-property state counts, unresolved pairs in survey order, and classified SV count.
-
-    `n_classified` counts SVs with batch payloads.
-    `unresolved_pairs` retains each affected SV for follow-up.
-    """
-
     counts: dict[str, Counter]
     unresolved_pairs: list[tuple[str, str]]
     n_classified: int
 
 
 def survey(graph: LiveGraphClient, sv_dcids: list[str]) -> SurveyResult:
-    """Batch-fetch and classify denominator, qualifier, and constraint-property arcs.
-
-    Sleeps `_THROTTLE_S` between `_BATCH_SIZE`-sized batches.
-    """
+    """Sleeps `_THROTTLE_S` between batches."""
     counts: dict[str, Counter] = {}
     unresolved_pairs: list[tuple[str, str]] = []
     n_classified = 0
@@ -123,13 +107,11 @@ def survey(graph: LiveGraphClient, sv_dcids: list[str]) -> SurveyResult:
 
 
 class ReversePaginationError(RuntimeError):
-    """A paginated reverse query cannot be reported as complete."""
+    """A paginated reverse query is incomplete."""
 
 
 @dataclass
 class _ReverseRequestBudget:
-    """Run-scoped cap on raw reverse /v2/node requests."""
-
     limit: int
     remaining: int
 
@@ -160,11 +142,7 @@ def _reverse_node_pages(
     description: str,
     request_budget: _ReverseRequestBudget,
 ):
-    """Yield pages for one reverse `/v2/node` request.
-
-    Each continuation resends the same nodes and property, changing only
-    `nextToken`. `max_pages` bounds each enumeration or batch request.
-    """
+    """A continuation resends the same request with only `nextToken` changed."""
     if max_pages < 1:
         raise ValueError("max_pages must be positive")
 
@@ -206,12 +184,7 @@ def _reverse_provisional_instance_dcids(
     max_pages: int,
     request_budget: _ReverseRequestBudget,
 ) -> list[str]:
-    """Enumerate reachable ProvisionalNode ids in first-seen order.
-
-    Reads the raw response through `graph._client.post` to follow top-level
-    `nextToken` pagination. Raises `ReversePaginationError` for malformed or
-    repeated tokens and an exhausted page bound.
-    """
+    """Raises `ReversePaginationError` for a malformed or repeated token or an exhausted page bound."""
     instance_dcids: list[str] = []
     seen_dcids: set[str] = set()
     for body in _reverse_node_pages(
@@ -239,11 +212,7 @@ def reverse_probe(
     max_pages: int,
     max_requests: int = _DEFAULT_MAX_REVERSE_REQUESTS,
 ) -> tuple[list[str], int]:
-    """Probe reverse denominator and qualifier arcs for ProvisionalNode ids.
-
-    Returns the ids and hit count. An empty result is valid.
-    `max_pages` bounds each request and `max_requests` bounds the whole probe.
-    """
+    """An empty result is valid."""
     request_budget = _ReverseRequestBudget.create(max_requests)
     instance_dcids = _reverse_provisional_instance_dcids(
         graph,
@@ -277,7 +246,6 @@ def reverse_probe(
 
 
 def _positive_page_count(value: str) -> int:
-    """argparse validator for a finite, positive pagination bound."""
     try:
         page_count = int(value)
     except ValueError as exc:
@@ -288,7 +256,6 @@ def _positive_page_count(value: str) -> int:
 
 
 def _positive_request_count(value: str) -> int:
-    """argparse validator for a finite, positive reverse request bound."""
     try:
         request_count = int(value)
     except ValueError as exc:

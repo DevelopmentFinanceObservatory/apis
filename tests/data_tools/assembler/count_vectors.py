@@ -1,14 +1,8 @@
-"""The chart count vectors: small frames and chart requests, each with the counts and the
-verdict dfo-apis' own write gives it.
+"""Small frames and chart requests with the counts and verdict the dfo-apis write gives them, for
+clients to hold their counts to (`tests/fixtures/chart_count_vectors.json`).
 
-A client that counts a chart's series, periods and table rows before writing it holds its
-count to dfo-apis' with `tests/fixtures/chart_count_vectors.json`. `build_vectors` runs each
-request through `build_candidate`, the code a new chart runs, and records the series
-`resolve_selectors` resolves, the periods `candidate.window_periods` spans and a table's
-rows beside the refusal or acceptance. A change to a resolve rule changes
-the vectors, and `test_the_chart_count_vectors_are_current` fails until the file is
-regenerated with `just count-vectors`
-(`python -m tests.data_tools.assembler.count_vectors`)."""
+Regenerate with `just count-vectors` after a change to a resolve rule.
+"""
 
 from __future__ import annotations
 
@@ -146,12 +140,9 @@ class _Cases:
         unit_cells: Mapping[str, Mapping[str, object]] | None = None,
         top_one_per_period: bool = False,
     ) -> str:
-        """Adds a frame named `name`, its `null_cells` each a (column, placeholder) pair
-        whose cells are set to null (`with_null_cells`). Each `unit_cells` key is a unit ref
-        the rows state, replaced in the frame by the converted unit JSON it maps to
-        (`_with_unit_cells`), as a stored frame carries it. With `top_one_per_period` the frame
-        is a computed one whose record ranks the top entity of each period, so it keeps a
-        selection in each period."""
+        """`null_cells` are (column, placeholder) pairs to set to null. `unit_cells` maps a unit ref
+        to the converted unit JSON a stored frame has.
+        """
         index = len(self.frames) + 1
         prefix = ("ops", "ocv") if top_one_per_period else ("spec", "cv")
         frame_ref = FrameRef(
@@ -198,9 +189,6 @@ class _Cases:
 def _with_unit_cells(
     resolved: ResolvedFrame, *, unit_cells: Mapping[str, Mapping[str, object]]
 ) -> ResolvedFrame:
-    """`resolved` with each `unit` cell holding a key of `unit_cells` replaced by the unit
-    JSON it maps to, its structural view computed again. `Frame.build` stores a converted
-    unit as an object with no order, where a stored frame carries its JSON."""
     frame = resolved.frame
     index = list(cast("Sequence[str]", frame["columns"])).index("unit")
     rows = [
@@ -264,8 +252,6 @@ def _cases() -> _Cases:
     stat_var = {"stat_var": "dcid:X"}
     eth = {"stat_var": "dcid:X", "recipient": "country/ETH"}
 
-    # A series the estimates continue: one series whole, the estimates alone when the method
-    # is bound, and two series when both methods are listed.
     continued = cases.frame(
         "continued",
         rows=[
@@ -309,8 +295,6 @@ def _cases() -> _Cases:
         {**eth, "measurementMethod": ["Reported", "Estimated"]},
     )
 
-    # A facet splits series only where a select binds it; left unbound it refuses where it
-    # splits one series and adds nothing where it does not.
     facets = cases.frame(
         "facets",
         rows=[
@@ -340,8 +324,7 @@ def _cases() -> _Cases:
     )
     cases.ask("facet/unbound-and-splitting-a-series", facets, "line_chart", eth)
 
-    # A null on an unbound dimension that is no facet is a series of its own; a null on an
-    # unbound facet adds none.
+    # A null on an unbound dimension that is no facet is a series; on an unbound facet it adds none.
     null_dimension = cases.frame(
         "null-dimension",
         rows=[
@@ -365,7 +348,7 @@ def _cases() -> _Cases:
     )
     cases.ask("null/on-an-unbound-facet", null_facet, "line_chart", stat_var)
 
-    # `reporting_organisation` is an attribute of each observation and splits no series.
+    # `reporting_organisation` splits no series.
     reporters = cases.frame(
         "reporting-organisation",
         rows=[
@@ -376,8 +359,7 @@ def _cases() -> _Cases:
     cases.ask("reporting-organisation/present", reporters, "line_chart", eth)
     cases.ask("reporting-organisation/present-in-a-table", reporters, "table", eth)
 
-    # An enrichment column sits in the series key, so a recipient holding two of its cells
-    # is two series.
+    # An enrichment column is in the series key.
     enriched = cases.frame(
         "enrichment",
         role_keys=("recipient", "recipient_type"),
@@ -391,7 +373,6 @@ def _cases() -> _Cases:
     cases.ask("enrichment/column-in-the-series-key", enriched, "line_chart", stat_var)
     cases.ask("enrichment/column-in-the-series-key-one-recipient", enriched, "line_chart", eth)
 
-    # Table windows against the frame's coverage, and the order of the table limits.
     twelve = cases.frame("year-twelve", rows=_recipients(12, ("2020", "2021")))
     cases.ask(
         "table/window-narrower-than-coverage",
@@ -448,9 +429,8 @@ def _cases() -> _Cases:
     )
     cases.ask("day/line-chart", days, "line_chart", stat_var)
 
-    # A frame that keeps each period's top entity holds one row for one series in a period,
-    # so a table lists only those rows and the years no row holds, and a bar chart draws the
-    # one entity of its period.
+    # A top-one-per-period frame has one row a period, so a table lists only those rows and the
+    # years no row holds.
     top_one = cases.frame(
         "top-one-per-period",
         rows=[
@@ -490,7 +470,6 @@ def _cases() -> _Cases:
     )
     cases.ask("per-period/table-over-years-no-row-holds", top_one_gap, "table", stat_var)
 
-    # Series limits: the line chart's cap, the component's, and a select inside both.
     thirty = cases.frame("year-thirty", rows=_recipients(30, ("2020", "2021")))
     cases.ask("series/line-chart-between-the-caps", twelve, "line_chart", stat_var)
     cases.ask("series/line-chart-over-the-component-limit", thirty, "line_chart", stat_var)
@@ -520,9 +499,7 @@ def _cases() -> _Cases:
         one_period,
     )
 
-    # A select binds `unit` by a key naming no deflation basis, `USD/constant/2024`, to the one
-    # cell the frame holds under it (`bind_unit_key`): `.../donor` on a frame minted with a
-    # basis, the key itself on one without. The series limits judge the bound unit's series.
+    # `USD/constant/2024` names no deflation basis and binds the one unit cell under it.
     donor = {"UNIT_DONOR": _constant("USD", "donor")}
     based_thirty = cases.frame(
         "unit-with-a-basis-thirty",
@@ -587,8 +564,8 @@ def _cases() -> _Cases:
         {**stat_var, "unit": "EUR/constant/2024"},
     )
 
-    # A window states both sides or one. Both sides stated and inverted refuse as inverted;
-    # one side stated past the frame's coverage holds no observation.
+    # Both sides stated and inverted refuse as inverted; one side past coverage holds no
+    # observation.
     plain = cases.frame("year-three", rows=_recipients(3, ("2020", "2021", "2022")))
     cases.ask(
         "window/inverted-with-both-sides-stated",
@@ -612,8 +589,8 @@ def _cases() -> _Cases:
         {"start": "2021"},
     )
 
-    # A line chart over its cap with a relative window offers another type only where that
-    # type's window holds an observation for the series.
+    # A line chart over its cap offers another type only where that type's window holds an
+    # observation.
     relative = {
         "start": {"anchor": "latest", "offset": -1},
         "end": {"anchor": "latest", "offset": 0},
@@ -644,9 +621,8 @@ def _cases() -> _Cases:
         "rolling/table-per-period-window-with-a-gap-year", top_one_gap, "table", stat_var, back_four
     )
 
-    # A table over a frame that keeps a selection in each period counts the points the
-    # selection kept, so 24 series over 100 months (2,400 series times periods, over the rows
-    # limit) list 100 rows. The same rows on a frame with no selection per period refuse.
+    # With a selection per period a table counts the kept points (100 rows here); without one the
+    # same 2,400 series times periods refuse.
     monthly = [
         _row(
             recipient=f"country/C{index % 24:02d}",
@@ -677,8 +653,7 @@ def _cases() -> _Cases:
         latest_hundred,
     )
 
-    # Every recipient keeps every month on a per-period frame, so the kept points are the rows:
-    # 10 recipients over 240 months keep 2,400, over the rows limit, and 8 keep 1,920.
+    # The kept points are the rows: 2,400 over the rows limit, 1,920 under it.
     for recipients, name in ((10, "over"), (8, "under")):
         kept = cases.frame(
             f"per-period-kept-{recipients}-recipients",
@@ -694,8 +669,8 @@ def _cases() -> _Cases:
         )
         cases.ask(f"per-period/table-kept-points-{name}-the-rows-limit", kept, "table", stat_var)
 
-    # A relative window on a frame with no rolling anchor counts from the newest period the
-    # selected series hold, not from the frame's coverage end: KEN reaches 2024 and ETH 2022.
+    # With no rolling anchor a relative window counts from the selected series' newest period (ETH
+    # 2022), not the frame's end (2024).
     selection_end = cases.frame(
         "rolling-selection-ends-before-coverage",
         rows=[
@@ -734,9 +709,7 @@ def _cases() -> _Cases:
         "rolling/table-window-found-at-the-selection-end", selection_gap, "table", eth, relative
     )
 
-    # A relative window on a frame that keeps a selection in each period counts from the newest
-    # period the selected series hold (`rolling._anchor_of_selection`), here 2022 where the
-    # frame reaches 2024; the frame's end would put the window where ETH holds no row.
+    # Counted from the frame's end (2024), ETH would have no row in the window.
     per_period_selection_end = cases.frame(
         "per-period-selection-ends-before-coverage",
         rows=[
@@ -756,10 +729,8 @@ def _cases() -> _Cases:
         relative,
     )
 
-    # Ten recipients keep every month of 2000 to 2019 (2,400 points) and an eleventh keeps 2020
-    # to 2024. A window of 240 months counted from the selection's end, 2019-12, holds the 2,400
-    # points and refuses the rows limit of 2,000; counted from the frame's end, 2024-12, it
-    # holds 1,800 and passes.
+    # 240 months back from the selection's end (2019-12) holds 2,400 points and refuses; from the
+    # frame's end (2024-12) it holds 1,800 and passes.
     per_period_wide = cases.frame(
         "per-period-wide-selection-ends-before-coverage",
         rows=[
@@ -791,7 +762,7 @@ def _cases() -> _Cases:
         },
     )
 
-    # The selection's end is 2015; the window of 2012 to 2013 holds no row of ETH.
+    # The selection's end is 2015; the 2012 to 2013 window holds no ETH row.
     per_period_selection_gap = cases.frame(
         "per-period-selection-gap-before-coverage",
         rows=[
@@ -810,9 +781,8 @@ def _cases() -> _Cases:
         in_a_gap,
     )
 
-    # A window with one end a label and the other counted from the latest, in either order.
-    # Ten recipients keep every month of 2015 to 2024; the window 2000-01 to 2024-12 holds 300
-    # months, so ten series are 3,000 rows against the limit of 2,000 and six are 1,800.
+    # 2000-01 to 2024-12 is 300 months: ten series are 3,000 rows against the limit of 2,000, six
+    # are 1,800.
     ten_years_of_months = cases.frame(
         "month-ten-recipients-ten-years",
         rows=[
@@ -873,9 +843,7 @@ def _cases() -> _Cases:
         {"start": {"anchor": "latest", "offset": -59}, "end": "2024-12"},
     )
 
-    # A day frame's latest is its newest day. `shift_period` moves a day by offset 0 only, so a
-    # window counted from the latest with offset 0 on both ends is one day, and a label on the
-    # other end counts the calendar days between the two.
+    # `shift_period` moves a day by offset 0 only.
     latest_day = {"anchor": "latest", "offset": 0}
     two_days = cases.frame(
         "day-latest-two-days",
@@ -907,9 +875,8 @@ def _cases() -> _Cases:
         {"start": "2019-01-01", "end": latest_day},
     )
 
-    # A day frame can hold a day the calendar lacks (2023-02-30); a window that spans it counts
-    # it as one more period, so the points cap of 500 falls between windows of 498 and 500
-    # calendar days.
+    # A day the calendar lacks (2023-02-30) counts as one more period, so the 500 points cap falls
+    # between windows of 498 and 500 calendar days.
     calendar_invalid = cases.frame(
         "day-calendar-invalid",
         rows=[
@@ -941,9 +908,7 @@ def _cases() -> _Cases:
         {"start": "2023-03-01", "end": "2024-07-12"},
     )
 
-    # An enrichment column's cell that differs between a member's rows makes the member two
-    # series. Eight members at the line chart's cap of 8 series are nine series when one of
-    # them holds two types.
+    # Eight members at the line chart's cap of 8 are nine series when one holds two types.
     typed = cases.frame(
         "enrichment-one-member-two-types",
         role_keys=("recipient", "recipient_type"),
@@ -975,7 +940,6 @@ def _cases() -> _Cases:
 
 
 def _limit_none() -> Limit:
-    """A series limit no vector reaches, so a count is taken whole."""
     return Limit(name="MAX_SERIES_PER_COMPONENT", cap=10**9)
 
 
@@ -990,9 +954,6 @@ def _counts(
     select: Mapping[str, object],
     window: Mapping[str, object] | None,
 ) -> dict[str, object]:
-    """The counts a write sizes the request by, as the header states them. A relative window
-    is first resolved on the frame by `resolve_rolling`, and `resolved_window` is the
-    absolute window it gives."""
     counts: dict[str, object] = {
         "resolved_window": None,
         "series": None,
@@ -1046,8 +1007,6 @@ def _outcome(
     frame: ResolvedFrame,
     release: CatalogueRelease,
 ) -> dict[str, object]:
-    """What `build_candidate` gives a new chart from `request` on `frame`: accepted, or its
-    refusal."""
     store = FakeFrameStore()
     store.put(resolved_frame=frame)
     intent: dict[str, object] = {
@@ -1117,8 +1076,6 @@ def _leads(
     rows: Sequence[Sequence[object]],
     continuation: Sequence[ContinuedSeries],
 ) -> list[int | None]:
-    """Per row, the row whose series it continues, as `series_keys` asks
-    `continuation_leads`."""
     keys = series_keys(columns=columns, rows=rows, continuation=None)
     axis = columns.index("measurementMethod")
     source = columns.index("provenance")
@@ -1131,8 +1088,6 @@ def _leads(
 
 
 def build_vectors(*, release: CatalogueRelease) -> dict[str, object]:
-    """The vectors for `release`: its limits, every frame and every request with its counts
-    and outcome."""
     cases = _cases()
     by_name = {one.name: one for one in cases.frames}
     requests = []
@@ -1159,7 +1114,7 @@ def build_vectors(*, release: CatalogueRelease) -> dict[str, object]:
 
 
 def render_vectors(vectors: Mapping[str, object]) -> str:
-    """`vectors` as the committed file's text: a container short enough stays on one line."""
+    """A container short enough stays on one line."""
     return _format(vectors, depth=0) + "\n"
 
 

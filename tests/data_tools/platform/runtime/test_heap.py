@@ -1,7 +1,3 @@
-"""Tests the heap freeze's configuration, its freeze count, its due and periodic
-refreezes, and the collector's pause (`dfo_data_tools.platform.runtime.heap`). `tests/conftest.py` resets the heap state around each
-test."""
-
 from __future__ import annotations
 
 import gc
@@ -14,21 +10,18 @@ import dfo_data_tools.platform.runtime.heap as heap
 
 
 class _Node:
-    """A tracked object that can sit in a reference cycle and be weakly referenced."""
-
     cycle: object = None
 
 
 def _heap_frozen() -> bool:
-    """Whether the heap is frozen: the frozen generation outnumbers the tracked objects the
-    collector still walks. A collection moves immortal objects into the frozen generation on
-    Python 3.12, so a count above zero does not tell."""
+    """A Python 3.12 collection moves immortal objects into the frozen generation, so a count above
+    zero does not mean frozen.
+    """
     return gc.get_freeze_count() > len(gc.get_objects())
 
 
 def _frozen_garbage() -> weakref.ref[_Node]:
-    """Freezes the heap with a cyclic cache entry in it, then evicts the entry, so only a
-    refreeze can collect it."""
+    """Evicts a cyclic entry after the freeze, so only a refreeze can collect it."""
     cache = {"entry": _Node()}
     cache["entry"].cycle = cache["entry"]
     evicted = weakref.ref(cache["entry"])
@@ -41,7 +34,6 @@ def _frozen_garbage() -> weakref.ref[_Node]:
 
 @pytest.fixture
 def _own_thresholds() -> Iterator[None]:
-    """Give the collector its thresholds back after a test that sets them."""
     own = gc.get_threshold()
     yield
     gc.set_threshold(*own)
@@ -80,8 +72,6 @@ def test_the_startup_freeze_is_off_for_any_usual_false_value(
 @pytest.mark.parametrize("third", [10, 1000])
 @pytest.mark.usefixtures("_own_thresholds")
 def test_the_heap_stays_frozen_until_every_freeze_is_released(third: int) -> None:
-    """Full collections are rarer for as long, unless the process had made them rarer still,
-    and the collector's own thresholds come back."""
     before = (*gc.get_threshold()[:2], third)
     gc.set_threshold(*before)
     heap.freeze_heap()
@@ -131,7 +121,6 @@ def _collector_restored() -> Iterator[None]:
 @pytest.mark.usefixtures("_collector_restored")
 @pytest.mark.parametrize("was_on", [True, False])
 def test_a_pause_gives_back_the_collector_as_it_found_it(was_on: bool) -> None:
-    """Nested pauses end with the outer one, and an exception ends one as a return does."""
     (gc.enable if was_on else gc.disable)()
 
     with heap.collection_paused():

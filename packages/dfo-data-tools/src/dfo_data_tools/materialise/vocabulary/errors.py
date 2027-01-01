@@ -1,6 +1,6 @@
-"""Materialisation refusals, caller errors, and upstream response failures.
-`MaterialisationError` subclasses become typed HTTP problems. Graph and SDMX
-infrastructure errors pass through. `UpstreamResponseError` marks inconsistent data.
+"""Materialisation refusals, caller errors and upstream response failures.
+
+`MaterialisationError` subclasses become typed HTTP problems. Graph and SDMX errors pass through.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 MaterialisationIssue = ProblemIssue
-"""Shared pydantic type for one aggregated refusal issue. Fields use attribute access."""
 
 
 class MaterialisationError(Refusal):
@@ -36,7 +35,6 @@ class MaterialisationError(Refusal):
         pointer: str | None = None,
         facet_pointer: str | None = None,
         alternatives: list[Alternative] | None = None,
-        # Aggregated axis refusals include one `issues` entry per unbound or unavailable axis.
         issues: tuple[MaterialisationIssue, ...] | None = None,
         detail: str | None = None,
     ) -> None:
@@ -101,7 +99,6 @@ class FacetNotAvailableError(MaterialisationError):
             alternatives=alternatives,
             issues=issues,
         )
-        # `group_facets.as_issue` combines this with its cap check for the wire `truncated` flag.
         self.alternatives_truncated = alternatives_truncated
 
 
@@ -252,14 +249,11 @@ class PinnedPeriodGoneError(UpstreamVersionChangedError):
 
 
 class MaterialisationUsageError(ValueError):
-    """Caller-side input bug, raised before network calls. `stat_var` values include the
-    `dcid:` prefix."""
+    """Caller-side input bug, raised before network calls."""
 
 
 class ZeroRowUnitError(MaterialisationUsageError):
-    """A composite component with zero rows in a cell has no unit to restate, because the
-    cell's rows state `unit_count` units where one is needed. `cell` is the cell's role
-    tuple and period, as `(role values, period)`."""
+    """A composite's zero row has no unit: its cell's rows state `unit_count` units."""
 
     def __init__(self, message: str, *, cell: tuple[tuple[object, ...], object], unit_count: int):
         super().__init__(message)
@@ -268,24 +262,16 @@ class ZeroRowUnitError(MaterialisationUsageError):
 
 
 class UpstreamResponseError(Exception):
-    """Marks upstream data that conflicts with a valid request. `frame_build` raises when a
-    row's `variableMeasured` differs from the requested `StatVar`. Generation raises when
-    response roles differ from declared roles, which can drift between resolution and fetch.
-    This marks upstream data breakage for a valid request."""
+    """Upstream data conflicts with a valid request, such as roles that drifted since resolution."""
 
 
 class VariableBreadthUnreadError(Exception):
-    """A single-place election's facets tie on every key before whole-variable breadth, the
-    order the breadth would give them decides the axes or the cadence the election serves, and
-    the breadth could not be read (`facets.rank_candidates`, `facets.dispatch_cadence`). Only a
-    caller that stores its election refuses on an unread breadth
-    (`facets.bound_variable_breadth(refuse_unread=True)`), rather than record another facet.
+    """Whole-variable breadth would decide a single-place election and could not be read.
 
-    `transient` is true when the read failed in a way a later read can answer
-    (`facets.BreadthUnread.UNREAD`), so a Datasets mint answers 503 and a retry reads again,
-    and false when the variable's profile raised for another reason
-    (`facets.BreadthUnread.DEFECT`), a defect a retry would meet again, so it answers 500. Not
-    a `MaterialisationError`, so per-axis aggregation does not fold it into a facet refusal."""
+    Only a caller that stores its election raises. `transient` means a retry can succeed (503),
+    otherwise it is a defect (500). Not a `MaterialisationError`, so per-axis aggregation does not
+    fold it into a facet refusal.
+    """
 
     def __init__(self, candidates: Sequence[str], *, transient: bool = True) -> None:
         self.candidates = tuple(candidates)

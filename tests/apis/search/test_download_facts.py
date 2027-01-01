@@ -1,7 +1,6 @@
-"""Checks the download facts a Spec states where the recorded mints
-(`test_download_mint_contract`) do not reach: a member the release's coverage view does not hold,
-a series whose facets carry no complete date list, and the licence. Also checks the years a
-Spec's series hold data in (`answer_years`) on plans built directly."""
+"""The download facts the recorded mints do not reach: a member the coverage view lacks, incomplete
+date lists and the licence. Also `answer_years`.
+"""
 
 from __future__ import annotations
 
@@ -105,8 +104,7 @@ _EMPTY_INDEX = build_coverage_index([], role_names={})
 
 
 def _two_facet_plan(*, dated: bool) -> PairPlan:
-    """Kenya's series in two facets of one provenance, method and unit, which one group
-    serves: 2018 to 2020 and 2020 to 2022, five distinct years over six observations."""
+    """2018 to 2020 and 2020 to 2022: five distinct years over six observations."""
     spans = {"annual": ("2018", "2019", "2020"), "yearly": ("2020", "2021", "2022")}
     facets = tuple(
         Facet(
@@ -130,8 +128,7 @@ def _two_facet_plan(*, dated: bool) -> PairPlan:
     ("dated", "rows", "exact"), [(True, 5, True), (False, 6, False)], ids=["dated", "undated"]
 )
 def test_a_series_in_two_facets_counts_its_dates_once(dated: bool, rows: int, exact: bool) -> None:
-    """With every date listed the file's rows are the distinct dates; without, the facets'
-    observation counts are an upper bound, since their dates can coincide."""
+    """Without every date, observation counts are only an upper bound, since dates can coincide."""
     download = download_facts(
         _two_facet_plan(dated=dated),
         _EMPTY_INDEX,
@@ -153,8 +150,7 @@ def test_a_series_in_two_facets_counts_its_dates_once(dated: bool, rows: int, ex
 def test_a_series_with_an_unknown_bound_states_no_window(
     earliest: str | None, latest: str | None, dated_sibling: bool
 ) -> None:
-    """A facet whose first or last date is unknown leaves the file's years unknown, also
-    beside a facet whose span is known, whose bounds would otherwise stand for the series'."""
+    """A known sibling's bounds must not stand for the series'."""
     facets = [
         Facet(
             obs_count=5,
@@ -260,7 +256,6 @@ def _facet(facet_id: str, years: list[int], *, dated: bool = True) -> Facet:
 
 
 def _standard_plan(series: dict[str, list[Facet]], *, years: TimeWindow | None = None) -> PairPlan:
-    """One series per place in `series`, each in its facets, read under `years`."""
     planned = [
         PlanSeries(stat_var=_SV, role_tuple=(("observationAbout", place),), candidates=tuple(f))
         for place, f in series.items()
@@ -271,7 +266,6 @@ def _standard_plan(series: dict[str, list[Facet]], *, years: TimeWindow | None =
 
 
 def _deflating(place: str, years: range) -> CountedConversion:
-    """A constant-price conversion whose deflator for `place` holds `years`."""
     return CountedConversion(
         tables=RecipeTables(
             rate_years={},
@@ -349,13 +343,9 @@ def test_a_standard_plan_states_the_years_its_facets_hold(
     stated: YearsWithData | None,
     index,
 ) -> None:
-    """A facet listing its dates keeps its gaps (the member leaves them out when there
-    are none). A facet listing none can hold every year of its own span and proves its first
-    and last year. The years run from the first to the last year any facet can hold, stated
-    only where some facet proves both, with gaps stated only where every year in range is
-    proven or excluded. Rates inside an undated span leave its ends unproven. An undecidable
-    conversion or rate states none. The facet metadata alone counts them, with or without a
-    coverage index."""
+    """A facet listing no dates proves only its first and last year. Gaps are stated only where
+    every year in range is proven or excluded.
+    """
     plan = _standard_plan(series)
 
     assert answer_years(plan, index, conversion=conversion, rates=rates) == stated
@@ -364,8 +354,7 @@ def test_a_standard_plan_states_the_years_its_facets_hold(
 def test_an_undated_span_whose_last_date_the_partial_mark_moved_states_no_years(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A partial mark on 2005 ends an undated 2000 to 2005 span at 2004, a year the facet
-    may hold no point in, so the last year is unproven and no years are stated."""
+    """The partial mark moves the end to 2004, a year the facet may have no point in."""
     monkeypatch.setattr(
         plan_series,
         "facet_cut",
@@ -380,8 +369,7 @@ def test_an_undated_span_whose_last_date_the_partial_mark_moved_states_no_years(
 
 @pytest.mark.parametrize("stated_end", ["earliest_date", "latest_date"])
 def test_an_incomplete_date_sample_does_not_bound_a_span(stated_end: str) -> None:
-    """Two dates sampled from a facet that states one end leave the other end unknown, so
-    no years are stated even though the sample alone would give 2019 to 2020."""
+    """Two sampled dates leave the unstated end unknown."""
     bounds = {"earliest_date": None, "latest_date": None}
     bounds[stated_end] = "2019" if stated_end == "earliest_date" else "2020"
     facet = Facet(
@@ -399,8 +387,6 @@ def test_an_incomplete_date_sample_does_not_bound_a_span(stated_end: str) -> Non
 
 
 def test_a_standard_series_with_an_unknown_bound_states_no_years() -> None:
-    """A facet whose first date is unknown leaves the years unknown, also beside a facet
-    whose dates are known."""
     facet = Facet(
         obs_count=4,
         earliest_date=None,
@@ -422,8 +408,6 @@ _USD = "USDollar"
 
 
 def test_a_role_plan_reading_a_member_coverage_lacks_states_no_years() -> None:
-    """A plan reading a second member the index does not hold states no years, since the
-    mint reads that member from SDMX and the years could start or end elsewhere."""
     index = build_coverage_index(
         [(_FLOW, "f1", _FRA, _KEN, [2000, 2001])],
         role_names={_FLOW: _FLOW_ROLES, "Amount_Uncovered": _FLOW_ROLES},
@@ -456,17 +440,15 @@ _FLOWS = [
     ("f1", _DEU, list(range(1995, 2000))),
     ("f2", _FRA, list(range(2008, 2021))),
 ]
-"""Flows to Kenya under two methods: `f1` holds France's 2000 and 2002 to 2006 and Germany's
-1995 to 1999, `f2` France's 2008 to 2020. A window reaching only `f2`'s years elects it,
-and every date elects `f1`, which holds both donors."""
+"""A window reaching only `f2`'s years elects it; every date elects `f1`, which has both donors."""
 _STANDARD = [
     (_PLACE, "fA-KEN", "MethodA", _GAPPED),
     (_PLACE, "fB-KEN", "MethodB", list(range(2008, 2021))),
     (_ZETA, "fA-ZZZ", "MethodA", [1990, 1991]),
 ]
-"""Kenya's series holds 2000 to 2006 less 2003 and 2004 under one method and 2008 to 2020
-under another, a second place's 1990 and 1991 under the first. A window reaching only the
-second method's years elects it, and every date elects the first, which holds both places."""
+"""A window reaching only the second method's years elects it; every date elects the first, which
+has both places.
+"""
 _METHODS = {"f1": "MethodA", "f2": "MethodB"}
 _RATED = _years(1990, 2030)
 _CONVERSION_CATALOGUE = ConversionCatalogue(
@@ -488,8 +470,6 @@ _CONVERSION_CATALOGUE = ConversionCatalogue(
     national_currencies=MappingProxyType({}),
     default_base_year=2010,
 )
-"""Dollar rates every year from 1990 and euro rates missing 2005 and 2015, under deflators
-for France from 2003, for Germany to 1996 and for any other entity from 1991."""
 
 
 def _unit(currency: str, prices: Literal["current", "constant"]):
@@ -509,8 +489,7 @@ _UNITS = {
 def _invariant_plan(
     kind: str, window: str | int, search_settings
 ) -> tuple[ReadPlan, CoverageIndex]:
-    """A recorded plan of `kind` read under `window`, a named window or one year, with the
-    index its counts read."""
+    """A recorded plan of `kind` read under `window`, with the index its counts read."""
     request = (
         DateRequest(window=TimeWindow(start_year=window, end_year=window), latest=False)
         if isinstance(window, int)
@@ -576,7 +555,6 @@ def _invariant_plan(
 
 
 def _stated(plan: ReadPlan, index: CoverageIndex, facets) -> YearsWithData | None:
-    """The years the answer built from `plan` states, as `spec_build.build_spec` reads them."""
     free = window_free(plan)
     assert free is not None
     return answer_years(
@@ -588,12 +566,9 @@ def _stated(plan: ReadPlan, index: CoverageIndex, facets) -> YearsWithData | Non
 
 
 def _serves(windowed: ReadPlan, index: CoverageIndex, facets, year: int) -> bool:
-    """Whether `windowed`, a plan read under `year` alone, counts a row: its download counts
-    one (`download_facts`), and under a unit request the door converts its rows in the
-    year. The door's builder (`rate_years.converted_years`) reads the rows whose elected
-    unit selection reads the tables (`convertibility.facet_selections`, `_reads_tables`),
-    as `convertibility.unit_request_period` passes them. The door refuses a year it does
-    not convert, and a conversion the tables cannot read, so neither serves a row."""
+    """Whether a read of `year` alone counts a row in the download and, under a unit request,
+    converts it.
+    """
     window = TimeWindow(start_year=year, end_year=year)
     conversion = counted_conversion(windowed, facets, catalogue=_CONVERSION_CATALOGUE)
     download = download_facts(
@@ -623,15 +598,13 @@ def _serves(windowed: ReadPlan, index: CoverageIndex, facets, year: int) -> bool
 
 
 _DECLARED_ROLES = {False: ("financingProvider", "financingRecipient"), True: ("observationAbout",)}
-"""The roles the flow and standard members declare, keyed by whether the plan is standard,
-which the door reads from the survivors (`convertibility.survivor_declared_roles`)."""
+"""Keyed by whether the plan is standard."""
 
 
 def _elected_selections(
     plan: ReadPlan, request: IdentityUnitRequest
 ) -> dict[str, tuple[dict[str, FacetSelection], ...]]:
-    """Each StatVar's unit election as the door makes it under `request`: one selection per
-    facet key `plan` serves, converting that key's unit under the request."""
+    """Each StatVar's unit election as the door makes it under `request`."""
 
     def selection(axis: str, ref: str | None, unit: UnitRequest | None = None) -> FacetSelection:
         return FacetSelection(
@@ -658,19 +631,15 @@ def _elected_selections(
 
 
 def _served_ids(plan: ReadPlan) -> frozenset[str]:
-    """The facet ids `plan` dispatches: each series' group, or in bulk the group's
-    selection and the facets continuing its lead."""
     if isinstance(plan, BulkPlan):
         return frozenset({*plan.served_facet_ids, *plan.continuing})
     return frozenset(f.facet_id for s in plan.series for f in s.group if f.facet_id)
 
 
 def _read_in(plan: ReadPlan, kind: str, year: int, search_settings) -> ReadPlan:
-    """`plan` read under `year` alone (`ReadPlan.windowed`), keeping only the facets `plan`
-    dispatches (`ReadPlan.narrowed`), as a card binding the answer's facets fetches it. A
-    bulk plan's candidates hold only the pairs of its own year list (`BulkPlan.candidates`),
-    so a bulk read of another year is the plan the same request builds under that year,
-    narrowed the same way."""
+    """A bulk plan's candidates have only the pairs of its year list, so a read of another year is
+    the plan built under that year, narrowed alike.
+    """
     served = _served_ids(plan)
     read = (
         _invariant_plan(kind, year, search_settings)[0]
@@ -688,8 +657,7 @@ def _held(stated: YearsWithData | None) -> frozenset[int]:
 
 @pytest.mark.parametrize("kind", ["per_pair", "bulk"])
 def test_a_converted_headline_counts_the_rows_the_download_does(search_settings, kind: str) -> None:
-    """France's flows of 2002 to 2004 have no deflator in 2002, so the headline counts no
-    observation in it, as the download serves none."""
+    """France has no deflator in 2002."""
     plan, index = _invariant_plan(kind, "early-range", search_settings)
     window = TimeWindow(start_year=2001, end_year=2004)
     conversion = counted_conversion(
@@ -718,8 +686,7 @@ def test_a_converted_headline_counts_the_rows_the_download_does(search_settings,
 def test_a_converted_latest_headline_counts_the_rows_the_download_does(
     monkeypatch: pytest.MonkeyPatch, search_settings, kind: str
 ) -> None:
-    """France and Germany both have flows in 2006, the year a `latest` answer elects, and
-    Germany has no deflator in it. The headline keeps the year and counts France's row alone."""
+    """Germany has no deflator in 2006, the elected latest year."""
     flows = [("f1", donor, [2005, 2006]) for donor in (_FRA, _DEU)]
     monkeypatch.setitem(globals(), "_FLOWS", flows)
     plan, index = _invariant_plan(kind, "latest", search_settings)
@@ -744,8 +711,7 @@ _BESIDE = [
     (_FLOW, "f1", _DEU, [2003]),
     (_FLOW, "f1", "DACCountriesTotal", [2002, 2003, 2004]),
 ]
-"""Flows to Kenya read for 2004. That year has France alone, and 2003 has Germany beside it.
-2002 has a group's total alone."""
+"""2004 has France alone, 2003 has Germany beside it, and 2002 a group's total alone."""
 _OTHER_FLOW = "Amount_OtherFlow"
 
 
@@ -757,8 +723,7 @@ def _beside_plan(
     members: Sequence[str] = (_FLOW,),
     provenance: str | None = _PROVENANCE,
 ) -> tuple[ReadPlan, CoverageIndex]:
-    """The plan of `members` to Kenya under `years` over `_BESIDE` and `rows`, whose facet `f2`
-    differs from `f1` in method alone and `f3` in unit alone."""
+    """`f2` differs from `f1` in method alone and `f3` in unit alone."""
     index = build_coverage_index(
         [(sv, facet_id, donor, _KEN, held) for sv, facet_id, donor, held in (*_BESIDE, *rows)],
         role_names=dict.fromkeys((_FLOW, _OTHER_FLOW), _FLOW_ROLES),
@@ -821,7 +786,7 @@ _BESIDE_CATALOGUE = replace(
     ),
     national_currencies=MappingProxyType({_FRA: "EUR", _DEU: "DEM"}),
 )
-"""The deflators of `_CONVERSION_CATALOGUE`, no sterling rate in 2003 and marks in 2004 alone."""
+"""No sterling rate in 2003, and marks in 2004 alone."""
 
 
 @pytest.mark.parametrize("kind", ["per_pair", "bulk"])
@@ -876,10 +841,9 @@ _BESIDE_CATALOGUE = replace(
 def test_a_year_beside_a_named_one_is_counted_where_no_party_of_the_dataset_is_missing(
     search_settings, kind: str, other: tuple, facets, origins: dict[int, int]
 ) -> None:
-    """A row of the family's other variable, or of a facet the plan did not elect, counts for
-    nothing, and one of a party the count lacks leaves its year out, unless the question names
-    a method or unit the row does not have. Germany has no deflator
-    in 2003, and a group's total no currency of its own."""
+    """Germany has no deflator in 2003, and a group's total no currency. A row of a party the count
+    lacks leaves its year out.
+    """
     search_settings(obs_preview_max_pairs=1 if kind == "bulk" else 120)
     request = DateRequest(window=TimeWindow(start_year=2004, end_year=2004), latest=False)
     plan, index = _beside_plan(request, rows=[other], family=dict.fromkeys([_FLOW, other[0]]))
@@ -902,8 +866,7 @@ def test_a_year_beside_a_named_one_is_counted_where_no_party_of_the_dataset_is_m
 def test_a_plan_narrowed_to_a_window_counts_no_member_without_a_point_in_it(
     search_settings, kind: str
 ) -> None:
-    """A trailing question's plan keeps the members of the wider read. The other variable
-    ends in 2003, where it alone has Italy, so a plan narrowed to 2004 does not count it."""
+    """The other variable alone has Italy, and ends in 2003."""
     search_settings(obs_preview_max_pairs=1 if kind == "bulk" else 120)
     wide = DateRequest(window=TimeWindow(start_year=2002, end_year=2004), latest=False)
     plan, index = _beside_plan(
@@ -952,15 +915,10 @@ _INVARIANT_YEARS = range(1988, 2024)
 def test_a_year_is_stated_exactly_when_a_read_of_that_year_counts_a_row(
     search_settings, kind: str, window: str, unit: str
 ) -> None:
-    """For each recorded plan and each year Y around its data, Y is among the years the
-    answer states exactly when the plan read under Y alone counts a row, under no unit
-    request, current euros (whose rates miss 2005 and 2015) and constant dollars (whose
-    deflators bound France, Germany and the other entities). The read of Y keeps the facets
-    the window elected, as a card binding the answer's facets fetches, so where the window
-    elects the second method and every date the first, only the second's years count. A
-    per-pair plan holds the pairs holding a point under its window and a bulk plan every
-    pair of its facets, so a per-pair read of 2010 to 2012 holds no Germany pair and states
-    none of its years."""
+    """Y is among the stated years exactly when a read of Y alone, over the facets the window
+    elected, counts a row. A per-pair plan has only the pairs with a point in its window, a bulk
+    plan every pair.
+    """
     plan, index = _invariant_plan(kind, window, search_settings)
     facets = _UNITS[unit]
 
@@ -976,11 +934,9 @@ def test_a_year_is_stated_exactly_when_a_read_of_that_year_counts_a_row(
 
 
 def test_the_years_with_data_elect_nothing_again_and_read_no_breadth() -> None:
-    """A plan at one place whose window holds only the euro facet's early years elects it
-    with no tie. Over every date the euro and dollar facets tie on every key before the
-    variable's breadth, so electing again would read the breadth, and a failed read would
-    mark the answer degraded. The years with data keep the window's euro facet, so they
-    read nothing and leave the answer undegraded."""
+    """Electing again over every date would tie and read the variable's breadth, so a failed read
+    could degrade the answer.
+    """
     early = [*range(1990, 1996), *range(2016, 2021)]
     eur = replace(_facet("fEUR", early), unit="CurrencyEUR")
     usd = replace(_facet("fUSD", list(range(2010, 2021))), unit="CurrencyUSD")

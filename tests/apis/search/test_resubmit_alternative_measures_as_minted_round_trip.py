@@ -1,6 +1,5 @@
-"""Posts every real minted alternative back through resubmit without a member seed.
-
-The CRSPurposeCode11330 fixture covers siblings that cross `populationType`, exercising identity padding.
+"""The CRSPurposeCode11330 fixture has siblings that cross `populationType`, which exercises
+identity padding.
 """
 
 from __future__ import annotations
@@ -52,10 +51,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _PURPOSE_PROP = "crsPurpose"
 _PURPOSE = "CRSPurposeCode11330"
-# The amount family's own declared role names (observationProperties on
-# every member, see _arcs_for_row in test_resubmit_alternative_measure_round_trip.py).
 _ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
-# All family routing axes are declared on the base identity for confirmation.
 _ROUTING_PROPS = ("crsCooperationModality", "crsTypeOfFinance", "crsTypeOfFlow")
 
 
@@ -91,7 +87,6 @@ def _elected_identity():
 
 
 def _real_election():
-    """Elects the default partition of the real CRSPurposeCode11330 family."""
     axes = get_measure_index().axes
     shape = ShapeDraft(
         shape_id="",
@@ -137,7 +132,6 @@ def _members_matching(**want: str | None) -> list:
 
 
 def _round_trip(alternative, monkeypatch) -> str:
-    """Resubmits a minted identity and returns its recovered measure label."""
     identity = alternative.definition.identity
     shape = identity.shape
     member_rows = _members_matching(
@@ -175,7 +169,6 @@ def _round_trip(alternative, monkeypatch) -> str:
 
 
 def _kind(identity) -> str:
-    """Returns a readable name for an alternative's measure kind."""
     shape = identity.shape
     netting = _bound_slot_value(identity, "nettingBasis")
     obligation = _bound_slot_value(identity, "financialObligationType")
@@ -188,7 +181,6 @@ def _kind(identity) -> str:
 
 
 def test_every_real_amount_family_alternative_round_trips(monkeypatch):
-    """Both real alternatives keep their labels."""
     election = _real_election()
     assert len(election.siblings) == 2
 

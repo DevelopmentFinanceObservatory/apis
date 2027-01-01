@@ -38,7 +38,7 @@ from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _FIXTURES_DIR = _REPO_ROOT / "tests" / "data_tools" / "materialise" / "fixtures" / "rate_tables"
 
-# Read raw /data bytes so the fixture preserves the response before CSV parsing.
+# Raw bytes, so the fixture keeps the response before CSV parsing.
 _DATA_PATH = "/sdmx/v3/data/dataflow/DC/DF_OBS/1.0.0/*"
 _ACCEPT_DATA_CSV = "application/vnd.sdmx.data+csv;version=2.0.0"
 _SUBJECT_ROLE = "observationAbout"

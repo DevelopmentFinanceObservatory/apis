@@ -1,5 +1,3 @@
-"""Tests for the description store, over the SQLite store double that runs its real SQL."""
-
 from __future__ import annotations
 
 import copy
@@ -61,7 +59,6 @@ def _evidence(title: str) -> Evidence:
 
 
 def _record(*, title: str = "Gross ODA per capita", **overrides: Any) -> DescriptionRecord:
-    """An `ops_` record whose `steps` and status counts are still `null`."""
     fields: dict[str, Any] = {
         "id": _OPS_ID,
         "content_version": _OCV,
@@ -175,8 +172,6 @@ def test_a_row_of_a_later_schema_reads_as_none_and_is_not_logged_as_damaged(
 
 
 def _store_version_1_row(dataset_store: FakeVersionRecordDatasetStore, record: DescriptionRecord):
-    """Store `record` as an image of schema version 1 wrote it: its JSON and its column both
-    say 1, and it holds no member version 2 added. Returns the stored JSON."""
     stored = {**record.model_dump(mode="json"), "schema_version": 1}
     with dataset_store.transaction() as tx:
         tx.execute(
@@ -212,9 +207,6 @@ _VERSION_1_RECORD = _record(
 def test_a_version_1_row_reads_as_the_latest_version_and_is_not_rewritten(
     dataset_store: FakeVersionRecordDatasetStore, store: LiveDescriptionStore
 ) -> None:
-    """A record an earlier image wrote reads whole, its basis, label evidence and late fields
-    kept, at this image's schema version, which its description serves; the read leaves the
-    row as it was."""
     stored = _store_version_1_row(dataset_store, _VERSION_1_RECORD)
 
     read = store.read_description(id=_OPS_ID, content_version=_OCV)
@@ -233,9 +225,6 @@ def test_a_stored_record_reads_on_the_shape_of_the_version_it_is_stamped(
     binding: Mapping[str, Any] | None,
     stamp: int,
 ) -> None:
-    """A record holding nothing version 2 added is stored at version 1, and its JSON is one
-    an image of version 1 validates; a record narrowing a dimension to a set is stored at
-    version 2, whose shape reads it and version 1's refuses it. Both read back here whole."""
     record = _mint(family_raw_bound(binding))
 
     _insert(dataset_store, record)
@@ -249,7 +238,6 @@ def test_a_stored_record_reads_on_the_shape_of_the_version_it_is_stamped(
     assert read == record.model_copy(update={"schema_version": SCHEMA_VERSION})
 
 
-# The digest of `DescriptionRecord.model_json_schema()` under each `SCHEMA_VERSION`.
 _RECORD_SCHEMA_DIGESTS = {
     1: "0bb8f26a863e0a7ed2a4a5500a078dcb45e96133bf78700fae694df77d640b42",
     2: "d23afdaef1a2f273b0145014153dc85f16d96a9266b652f298b94f9827cf2148",
@@ -260,7 +248,6 @@ _RECORD_SCHEMA_DIGESTS = {
     7: "561d7315ca8dce30df581f1066188407e2781915f145398594eddc6a1dc4f651",
 }
 
-# The members each schema version added to the record's models, by model name.
 _ADDED_IN = {
     2: (("DimensionFacts", "within_set"),),
     3: (("SimpleUnit", "deflation_basis"),),
@@ -270,15 +257,13 @@ _ADDED_IN = {
     7: (("LeftOut", "unranked_members"), ("LeftOut", "undeclared_totals")),
 }
 
-# The values each schema version added to an enumerated member, by model and member name.
 _VALUES_ADDED_IN = {
     4: (("CaveatFact", "kind", "reporters_summed"),),
     5: (("CaveatFact", "kind", "reporters_combined"),),
     6: (("CaveatFact", "kind", "change_left_out"),),
 }
 
-# The digest of each schema version's record shape (`_record_shape`). Version 1's is that of
-# the version 1 image's own model, descriptions aside.
+# Version 1's digest is that of the version 1 image's model, descriptions aside.
 _RECORD_SHAPE_DIGESTS = {
     1: "e3197940e10137db6cf5e84378cc620b245468c7a176dc0e19e87e97b3b8aa66",
     2: "f4e469419b8dccce899ed42093ff5c21a009e879af0838f48bfde403fd366af0",
@@ -299,9 +284,6 @@ def _without_descriptions(schema: object) -> object:
 
 
 def _record_shape(version: int) -> dict[str, Any]:
-    """The JSON schema an image of schema `version` validates a stored record against, read
-    from this model: its `schema_version` is `version`, and it lacks each member a later
-    version added. Descriptions are left out, since they do not change what reads."""
     schema = copy.deepcopy(DescriptionRecord.model_json_schema())
     schema["properties"]["schema_version"] = {
         "const": version,
@@ -324,9 +306,10 @@ def _digest(schema: object) -> str:
 
 
 def test_the_record_model_is_the_one_its_schema_version_names() -> None:
-    """A row names the schema version it was written at, so a record model that changes under
-    the same version would read as damaged to an earlier image after a rollback. A changed model either takes a new `SCHEMA_VERSION` or, while no
-    released image has written the old one, a new digest here."""
+    """A record model that changes under the same version would read as damaged to an earlier image
+    after a rollback. A changed model takes a new `SCHEMA_VERSION` or, while no released image
+    has written the old one, a new digest here.
+    """
     annotation = DescriptionRecord.model_fields["schema_version"].annotation
 
     assert get_args(annotation) == tuple(range(1, SCHEMA_VERSION + 1))
@@ -337,7 +320,5 @@ def test_the_record_model_is_the_one_its_schema_version_names() -> None:
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7])
 def test_each_schema_version_reads_the_shape_its_image_validates(version: int) -> None:
-    """A record stamped `version` is one an image of that version reads: this model at
-    `version` keeps the shape that version's model had, so a change to the record's models
-    that an earlier image would refuse takes a new version."""
+    """So a change that an earlier image would refuse takes a new version."""
     assert _RECORD_SHAPE_DIGESTS[version] == _digest(_record_shape(version))

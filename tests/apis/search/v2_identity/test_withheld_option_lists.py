@@ -1,6 +1,3 @@
-"""Route 7 over a withdrawn dataset: the dataset each option is looked up as is the one its
-edit stores."""
-
 import json
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
@@ -60,8 +57,6 @@ def _public(spec: Spec) -> dict:
 def _each_edit_withdrawn(
     page: Callable[[], Listed], reader: _Reader, base: Mapping[str, Any], base_id: str
 ) -> int:
-    """Withdraw the dataset each item's edit stores, one at a time. That item alone loses its
-    figures. The number of items checked."""
     before = page()
     seen = 0
     for ref, item in before.rest.items():
@@ -83,7 +78,6 @@ def _each_edit_withdrawn(
 def test_the_dataset_looked_up_for_an_item_is_the_one_its_edit_stores(
     doors: Doors, axis: str
 ) -> None:
-    """For every item but that of the dataset itself."""
     page = partial(doors.page, axis)
     assert _each_edit_withdrawn(page, doors.reader, _public(doors.spec), doors.spec.spec_id)
 
@@ -91,8 +85,6 @@ def test_the_dataset_looked_up_for_an_item_is_the_one_its_edit_stores(
 def test_the_places_of_a_version_2_dataset_with_no_family_are_listed_whole(
     doors: Doors, no_families: None
 ) -> None:
-    """Its identity alone does not tell the ids of the dataset, and its described part does. An
-    unrelated withdrawal then changes nothing on the page."""
     document = _place(_KENYA)[1].model_dump(mode="json", exclude_none=True)
     canonical = runtime.registry_bytes(runtime.import_search_query(document, sources=[]))
     stored = StoredDefinition(
@@ -117,8 +109,6 @@ def test_the_places_of_a_version_2_dataset_with_no_family_are_listed_whole(
 def test_a_stored_version_1_dataset_with_an_open_side_is_withdrawn_under_each_id_it_has(
     rig: Rig, axis: str
 ) -> None:
-    """Its import keeps the totals on the open side, and a fresh question leaves them out. A
-    withdrawal under either id, or of either's edit, holds here."""
     stored = OPEN_DONOR_TO_GUATEMALA
     reader = _Reader(())
     rig.cell.set(replace(rig.cell.get(), withdrawn_datasets=reader), request_scope=nullcontext)

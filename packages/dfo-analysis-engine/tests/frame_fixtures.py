@@ -1,31 +1,8 @@
-"""Fixture frames: development-finance shapes the verbs need, built the way
-`dfo_data_tools.materialise` builds them -- through `Frame.build` alone, never the bare
-dataclass constructor -- so every fixture already includes the grammar's
-guarantees (NFC normalisation, finite values, row-key uniqueness) rather
-than a hand-assembled shape that merely looks like a `Frame`.
+"""Fixture frames in development-finance shapes, built through `Frame.build` so they include the
+grammar's guarantees.
 
-A "null-bearing frame (status-annotated missing observations)" is not
-buildable against `dfo_frame_grammar.Frame.build`'s *actual* current
-contract. `grammar.py`/`frame.py` (frame-grammar pinned at
-`0325320ebcb08f034bef6f209024771c02732eb0`) require every row's `value` to
-be a finite `int`/`float` and refuse `status` outright if a caller supplies
-it -- `status` is reserved and always `None` "at this grammar version"
-(`Frame.build`'s docstring). There is no cell-level way to spell "this
-observation is missing" today; the closest honest analogue is a frame with
-*fewer rows than its full entity-by-time grid*, i.e. missing rows rather
-than a missing value in a present row. `sparse_coverage_frame` below is that
-analogue, named for what it is. It bounds what the policy language
-can mean: "aggregate skips nulls and records realised coverage" can only
-mean "skips absent grain cells," not "skips a null cell," until
-frame-grammar's `status` column populates.
-
-Every fixture shares one `stat_var` vocabulary (development-finance content:
-ODA disbursements, GNI, sized in the tens of rows).
-
-Policy language downstream should say "skips absent grid cells," not "skips
-nulls" -- `dfo_analysis_engine.verbs.aggregate` already states it that way, and
-every later verb's coverage language should follow the same wording rather
-than the "null-bearing" framing above.
+A frame cannot state a missing value: every `value` is finite and `status` is refused. A gap is an
+absent row, so coverage language says "skips absent grid cells", not "skips nulls".
 """
 
 from __future__ import annotations
@@ -41,8 +18,7 @@ _STAT_VAR_GNI = "dcid:GrossNationalIncome"
 _STAT_VAR_ODA_BILATERAL = "dcid:OdaBilateralGrossDisbursement"
 _STAT_VAR_ODA_IMPUTED_MULTILATERAL = "dcid:OdaImputedMultilateralGrossDisbursement"
 
-# The fixture uses synthetic USD amounts. The tests would also pass at
-# a different scale.
+# Synthetic USD amounts.
 _ODA_DISBURSED_BY_DONOR_YEAR: dict[tuple[str, str], float] = {
     ("dcid:USA", "2021"): 47_805_000_000.0,
     ("dcid:USA", "2022"): 55_303_000_000.0,
@@ -96,7 +72,7 @@ _ODA_SINGLE_REPORTER_TIME_SERIES: dict[str, float] = {
     "2018": 34_728_000_000.0,
     "2019": 34_620_000_000.0,
     "2020": 35_575_000_000.0,
-    # 2021 is deliberately absent, an interior gap `growth` computes across and reports.
+    # 2021 is deliberately absent, an interior gap `growth` computes across.
     "2022": 55_303_000_000.0,
     "2023": 63_575_000_000.0,
     "2024": 65_000_000_000.0,
@@ -104,8 +80,6 @@ _ODA_SINGLE_REPORTER_TIME_SERIES: dict[str, float] = {
 
 
 def plain_single_unit_frame() -> Frame:
-    """Five providers, three years, one `stat_var`, one unit -- the baseline
-    shape every verb's happy path runs against."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -122,10 +96,9 @@ def plain_single_unit_frame() -> Frame:
 
 
 def multi_unit_frame() -> Frame:
-    """The same provider/year grain reported in two heterogeneous units --
-    ODA in USD alongside ODA as a share of GNI -- so a verb that resolves
-    unit before computing has real heterogeneity to refuse or disambiguate
-    over -- every verb refuses on unit/facet heterogeneity."""
+    """ODA in USD beside ODA as a share of GNI, which every verb refuses unless the unit is
+    resolved.
+    """
     rows = [
         {
             "stat_var": _STAT_VAR_ODA_DISBURSED,
@@ -151,10 +124,6 @@ def multi_unit_frame() -> Frame:
 
 
 def sparse_coverage_frame() -> Frame:
-    """Four recipients across three years with some (recipient, year) cells
-    absent as rows -- the closest fixture the current frame-grammar
-    contract allows to a "missing observation" shape (see the module
-    docstring: there is no null-value cell to build instead)."""
     return Frame.build(
         role_keys=["recipient"],
         rows=[
@@ -171,13 +140,9 @@ def sparse_coverage_frame() -> Frame:
 
 
 def unit_partially_declared_frame() -> Frame:
-    """Three provider/2022 ODA rows, two declaring `unit=dcid:USDollar` and one
-    leaving `unit` unbound fully -- a shape no other fixture includes.
-    Models a row still awaiting currency normalisation upstream: the
-    observation itself exists, but its `unit` cell was never populated.
-    Exercises `filter`'s `category_match` narrowing exemption (see
-    `engine/filter.py`'s module docstring) against a real `None` cell,
-    rather than a frame where every row happens to declare a unit."""
+    """One row leaves `unit` unbound, to exercise `filter`'s `category_match` narrowing exemption
+    against a real `None` cell.
+    """
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -194,9 +159,6 @@ def unit_partially_declared_frame() -> Frame:
 
 
 def join_compatible_frame_pair() -> tuple[Frame, Frame]:
-    """Two frames sharing a `(reporter, time_period)` grain over different
-    `stat_var`s -- ODA disbursed and GNI -- joinable on that shared grain,
-    for `join`'s refusal and happy-path tests alike."""
     donors_years = tuple(_GNI_BY_DONOR_YEAR)
     oda = Frame.build(
         role_keys=["reporter"],
@@ -227,9 +189,8 @@ def join_compatible_frame_pair() -> tuple[Frame, Frame]:
     return oda, gni
 
 
-# One provider's aid to one recipient in USD, from two datasets. Reported
-# bilateral flows run over 2010-2024 and modelled imputed multilateral shares
-# over 2011-2023.
+# USD for both. Reported bilateral flows run over 2010 to 2024 and modelled imputed multilateral
+# shares over 2011 to 2023.
 _ODA_BILATERAL_FRA_GTM_BY_YEAR: dict[str, float] = {
     str(year): 4_000_000.0 + 250_000.0 * (year - 2010) for year in range(2010, 2025)
 }
@@ -239,10 +200,6 @@ _ODA_IMPUTED_MULTILATERAL_FRA_GTM_BY_YEAR: dict[str, float] = {
 
 
 def two_source_sum_frame_pair() -> tuple[Frame, Frame]:
-    """France's ODA to Guatemala from two datasets, for `sum_of`. The first
-    contains reported bilateral flows (2010-2024) and the second modelled
-    imputed multilateral shares (2011-2023), both in USD, each with its
-    `provenance` and `measurementMethod`. The periods overlap on 2011-2023."""
     bilateral = Frame.build(
         role_keys=["donor", "recipient"],
         rows=[
@@ -279,8 +236,6 @@ def two_source_sum_frame_pair() -> tuple[Frame, Frame]:
 
 
 def time_series_with_gap_year_frame() -> Frame:
-    """One reporter's observation group across seven years with 2021 missing --
-    a genuine interior gap, which `growth` computes across and reports."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -297,12 +252,9 @@ def time_series_with_gap_year_frame() -> Frame:
 
 
 def unit_disjoint_by_reporter_frame() -> Frame:
-    """USA reporting in USD across 2020-2021, GBR reporting in Percent over
-    the same two years -- each reporter internally unit-homogeneous, unlike
-    `multi_unit_frame` (where USA itself includes both units). A caller
-    narrowed to one reporter's scope (comparing USA's 2020 against its
-    2021, say) resolves cleanly, though the frame at large is
-    heterogeneous."""
+    """Each reporter is unit-homogeneous, so narrowing to one resolves although the frame is
+    heterogeneous.
+    """
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -329,12 +281,9 @@ def unit_disjoint_by_reporter_frame() -> Frame:
 
 
 def unit_disjoint_facet_leak_frame() -> Frame:
-    """USA in USD across 2021-2022 declaring `measurementMethod=dcid:M1`.
-    GBR in Percent over the same two years declaring `measurementMethod=dcid:M2`.
-    The same reporter-disjoint unit split as `unit_disjoint_by_reporter_frame`,
-    with a facet axis heterogeneous at the frame level (M1 vs M2).
-    When pinned to USA's unit, a resolver should exclude GBR's rows and thus
-    never expose M2 as a facet selection or raise a facet heterogeneity error."""
+    """Like `unit_disjoint_by_reporter_frame`, with `measurementMethod` differing too. Pinning the
+    unit must exclude GBR before any facet selection sees M2.
+    """
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -363,13 +312,9 @@ def unit_disjoint_facet_leak_frame() -> Frame:
 
 
 def facet_disjoint_by_reporter_frame() -> Frame:
-    """USA and GBR, both in USD across 2021-2022, each declaring a different
-    `provenance` -- unlike the unit-disjoint fixtures, they agree on `unit`
-    so only a facet axis distinguishes them. Each reporter's
-    slice resolves cleanly independently (one `provenance` value apiece). A
-    two-sided verb pairing one reporter's slice against the other's must
-    refuse the pairing, since resolving either side alone never exposes the
-    other side's provenance."""
+    """Same `unit`, different `provenance` per reporter. Each side resolves alone, so a two-sided
+    verb must refuse the pairing itself.
+    """
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -398,10 +343,7 @@ def facet_disjoint_by_reporter_frame() -> Frame:
 
 
 def unit_and_unitless_row_frame() -> Frame:
-    """One recipient declaring `unit=dcid:USDollar`, the other leaving
-    `unit` unbound. Tests the unitless-row exclusion policy: an
-    unpinned computation excludes the unitless row from its arithmetic,
-    consistent with what pinning already does."""
+    """One row leaves `unit` unbound, which an unpinned computation excludes as a pinned one does."""
     return Frame.build(
         role_keys=["recipient"],
         rows=[

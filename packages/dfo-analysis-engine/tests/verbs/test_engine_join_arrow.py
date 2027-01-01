@@ -1,9 +1,3 @@
-"""`run_join` matches keys on Arrow tables: matched keys come out in the
-code-point order of their string parts, each matched key emits one output
-row per side with its value copied verbatim, and a converted unit is
-copied onto its side's rows.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -12,8 +6,7 @@ from dfo_frame_grammar.grammar import UnitRequest
 
 from dfo_analysis_engine.verbs.join import run_join
 
-# Case, accents, astral characters and prefixes, where code-point order
-# differs from any locale's collation.
+# Where code-point order differs from any locale's collation.
 _REPORTERS = ["dcid:é", "dcid:a", "dcid:ab", "dcid:A", "dcid:\U0001d538", "dcid:Z"]
 
 

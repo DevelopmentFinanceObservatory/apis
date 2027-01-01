@@ -1,7 +1,6 @@
-"""Our recall, UN data: a superseded base variable our resolver recalls, or one of our Topics
-expands to, stands in our pass as its successor UN variable at our rank and score. Our pass
-reads our resolver's candidates alone and the UN pass the UN resolver's, each scored by its
-own resolver."""
+"""A superseded base variable our resolver recalls, or a Topic expands to, stands in our pass as its
+successor UN variable at our rank and score. Each pass is scored by its resolver.
+"""
 
 from __future__ import annotations
 
@@ -71,7 +70,6 @@ _TOPIC_BASE = "dc/topic/sdg_4.6"
 FACET = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
 
 
-# The graph's names of the literacy series, which the coverage rule reads the variable by.
 _NAMES = {
     SDG: "Literacy rate, by sex",
     _WHO: "Literacy rate",
@@ -126,8 +124,6 @@ _NODES = {
 
 
 def _catalogue(*, un_system_enabled: bool = True, transfer: bool = True) -> CatalogueSnapshot:
-    """`_BASE` and its variant are superseded and stand as `_SDG`; `_BASE_ALONE` is
-    superseded with no successor. Without `transfer` no variable has a successor."""
     return restrictive_catalogue(
         provenances=[
             provenance_row(_WDI, BASE),
@@ -168,8 +164,6 @@ def _graph(
     data: tuple[str, ...] = (SDG,),
     cls: type[FakeGraph] = FakeGraph,
 ) -> FakeGraph:
-    """Our resolve returns `ours` and the UN's `un` (`None` fails it); the variables in `data`
-    have observations at Kenya."""
     return cls(
         nodes=_NODES,
         obs={f"{dcid}|{KEN}": [FACET] for dcid in data},
@@ -180,8 +174,6 @@ def _graph(
 
 
 class ElectFirstLLM:
-    """Elects the first shape on the menu with no bindings, and records each menu it saw."""
-
     def __init__(self) -> None:
         self.prompts: list[str] = []
 
@@ -229,15 +221,11 @@ def _gap_fill_line(caplog: pytest.LogCaptureFixture) -> str:
 
 
 def names(text: str, dcid: str) -> bool:
-    """Whether `text` names `dcid` itself, apart from a UN id that ends with it."""
     return re.search(rf"(?<![\w/]){re.escape(dcid)}", text) is not None
 
 
 def _candidate(dcid: str, score: float) -> DetectedSV:
     return DetectedSV(dcid=dcid, score=score, type_of="StatisticalVariable", sentence=None)
-
-
-# -- a superseded variable stands as its successor --
 
 
 def test_a_recalled_superseded_variable_answers_from_its_successor_at_our_score(
@@ -251,7 +239,6 @@ def test_a_recalled_superseded_variable_answers_from_its_successor_at_our_score(
     assert result.status == "definite"
     assert elected(result) == [SDG]
     (menu,) = llm.prompts
-    # The successor ranks at the recalled variable's score, 0.9, ahead of ours at 0.8.
     assert menu.index(SDG) < menu.index(OURS)
     assert not names(menu, _BASE) and not names(repr(result), _BASE)
 
@@ -265,9 +252,6 @@ def test_superseded_variants_with_one_successor_make_one_candidate_at_their_best
 
 
 def test_supersession_brings_in_no_candidate_the_cut_left_out() -> None:
-    """Eighty hits fill the cut where no variable is superseded: 77 admitted ones around a
-    replaced variable, a variant merged into it and a superseded one with no successor. The
-    three admitted hits ranked after them stay out, as they do without a successor table."""
     kept = [_candidate(f"Kept_{n}", 0.9 - n / 1000) for n in range(77)]
     superseded = [
         _candidate(_BASE, 0.95),
@@ -284,9 +268,7 @@ def test_supersession_brings_in_no_candidate_the_cut_left_out() -> None:
 
 @dataclasses.dataclass(frozen=True)
 class _SizeRefusingCatalogue(FakeCatalogue):
-    """Refuses `dc/topic/Health` as a catalogue refuses a Topic past the member cap. A leaf
-    of it is superseded, and the Topic itself is not: the catalogue would admit it on the
-    leaves dev counted only if they fit the cap, and they do not."""
+    """The Topic is not superseded though a leaf is: its dev-counted leaves do not fit the cap."""
 
     def admit_candidate(self, dcid: str):
         return None if dcid == "dc/topic/Health" else super().admit_candidate(dcid)
@@ -302,8 +284,6 @@ def test_a_topic_refused_for_size_leaves_its_slot_to_the_next_hit() -> None:
 
 
 def test_a_candidate_refused_for_another_reason_leaves_its_slot() -> None:
-    """`undata/who/GONE` is in no UN table and is not superseded, so the next hit takes
-    its slot."""
     pool = [_candidate("undata/who/GONE", 0.9), _candidate(OURS, 0.8), _candidate(_WHO, 0.7)]
 
     admitted = admit_candidates(pool, catalogue=_catalogue(), detect_k=2)
@@ -314,8 +294,7 @@ def test_a_candidate_refused_for_another_reason_leaves_its_slot() -> None:
 def test_a_live_hit_under_a_full_cut_takes_the_place_of_a_dropped_variable(
     bind_catalogue,
 ) -> None:
-    """Our index answers a whole cut of variables that an import dropped from the graph, which
-    the catalogue build recorded as absent, ahead of the one live hit."""
+    """The catalogue build recorded the dropped variables as absent."""
     dropped = [f"Dropped_{n}" for n in range(settings().detect_k)]
     bind_catalogue(
         dataclasses.replace(
@@ -345,8 +324,7 @@ def test_a_topic_of_superseded_leaves_yields_their_successors(bind_catalogue) ->
     graph = FakeGraph(nodes=_NODES, obs={}, detect={}, resolve={})
 
     assert expand_topics([_TOPIC], graph=graph) == {SDG: _TOPIC}
-    # The cap counts the three superseded leaves the graph holds, merged or dropped, as it
-    # counted them when their base provenance was admitted.
+    # The cap counts superseded leaves the graph has, as when their base provenance was admitted.
     assert expand_topics([_TOPIC], graph=graph, max_members=3) == {SDG: _TOPIC}
     assert expand_topics([_TOPIC], graph=graph, max_members=2) == {}
 
@@ -365,8 +343,6 @@ def test_a_recalled_topic_of_superseded_leaves_answers_from_their_successor(
 
 
 def test_a_superseded_topic_holds_its_slot_in_the_cut() -> None:
-    """Every leaf of `_TOPIC_ALONE` is superseded with no successor, so the Topic is dropped
-    and the hit ranked after it stays out, as it does where the Topic is admitted."""
     pool = [_candidate(_TOPIC_ALONE, 0.9), _candidate(OURS, 0.8)]
 
     assert admit_candidates(pool, catalogue=_catalogue(), detect_k=1) == ()
@@ -402,12 +378,7 @@ def test_with_the_un_origin_off_nothing_is_replaced_and_no_un_pass_runs(
     assert [dcid for dcid in (SDG, _WHO, _BASE) if names(repr(result), dcid)] == []
 
 
-# -- the passes --
-
-
 def test_our_pass_holds_no_candidate_of_the_un_resolver(bind_catalogue) -> None:
-    """The UN resolve returns two candidates that outscore ours, and one is the successor
-    our recall also stands a variable as."""
     bind_catalogue(_catalogue())
     llm = ElectFirstLLM()
 
@@ -422,9 +393,6 @@ def test_our_pass_holds_no_candidate_of_the_un_resolver(bind_catalogue) -> None:
 
 
 def test_each_passs_candidates_are_scored_by_one_resolver(bind_catalogue, monkeypatch) -> None:
-    """`_SDG` reaches our pass through our recall at 0.9 and the UN pass through the UN
-    resolve at 0.7, and has no data, so both passes run. Each pass's shapes carry the scores
-    its own resolver gave."""
     bind_catalogue(_catalogue())
     derived: list[dict[str, float]] = []
     derive = phase_intake.derive_shapes
@@ -444,8 +412,6 @@ def test_each_passs_candidates_are_scored_by_one_resolver(bind_catalogue, monkey
 def test_the_un_pass_does_not_elect_the_transferred_shape_our_pass_found_empty(
     bind_catalogue,
 ) -> None:
-    """`_SDG` has no data. Our pass elects it through our recall; the UN resolve ranks
-    it first again, and the UN pass's menu holds `_WHO` alone."""
     bind_catalogue(_catalogue())
     llm = ElectFirstLLM()
 
@@ -460,9 +426,6 @@ def test_the_un_pass_does_not_elect_the_transferred_shape_our_pass_found_empty(
 def test_our_pass_answers_from_a_held_series_member_recall_did_not_find(
     bind_catalogue,
 ) -> None:
-    """Our pass elects `_SDG`'s shape, which stands for the series the catalogue
-    holds, so its population holds `_SDG_FEMALE`, which has data, though only the UN
-    resolve recalls it. Our pass answers from it and no UN pass runs."""
     bind_catalogue(_catalogue())
     llm = ElectFirstLLM()
 
@@ -494,8 +457,6 @@ def test_our_pass_answers_from_a_held_series_member_recall_did_not_find(
     ],
 )
 def test_a_superseded_hit_is_read_only_as_its_successor(bind_catalogue, monkeypatch, ours) -> None:
-    """A merged or dropped hit, recalled directly or as a Topic leaf, is never read or
-    drafted under its own dcid, and every other candidate, `_OURS_LOW` included, is."""
     bind_catalogue(_catalogue())
     llm = ElectFirstLLM()
     graph = _graph(ours=ours, data=(SDG, OURS, _OURS_LOW))
@@ -519,13 +480,10 @@ def test_a_superseded_hit_is_read_only_as_its_successor(bind_catalogue, monkeypa
     assert _OURS_LOW in menu
     superseded = (_BASE, _BASE_VARIANT, _BASE_ALONE)
     assert [d for d in superseded if d in read or d in drafted or names(menu, d)] == []
-    # The control: the reads did reach the confirmed variables.
     assert SDG in read and SDG in drafted
 
 
 class _PendingUnGraph(FakeGraph):
-    """Hands out a UN leg that never settles, as a resolve still running does."""
-
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.leg: Future = Future()
@@ -557,8 +515,6 @@ def test_a_un_resolve_that_never_answers_leaves_a_transferred_answer_intact(
 def test_the_bind_prompt_is_unchanged_when_recall_holds_no_superseded_variable(
     bind_catalogue,
 ) -> None:
-    """The same recall under a catalogue with a successor table and a UN resolve that returns
-    candidates, and under one with neither."""
     prompts = []
     for catalogue, un in (
         (_catalogue(), ((SDG, 0.95), (_WHO, 0.9))),

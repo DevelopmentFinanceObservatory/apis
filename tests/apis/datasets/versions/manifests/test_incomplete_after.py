@@ -1,12 +1,6 @@
-"""The mint's record of how complete a version's rows are, judged per source
-(`ManifestFacts.incomplete_after`, `dfo_apis.datasets.versions.manifests.coverage.incomplete_after`), read from the
-`partialObservationDate` the origin catalogue carries for each source and stored in its own
-column, which the version's manifest document carries (`version_document`).
-
-The rig mints aid to Malawi from nine donors, two of which report 2025
-(`tests.apis.datasets.test_elected_year`). Its source takes the arcs the dev graph's Provenance
-nodes hold (`tests/fixtures/dev_provenance_nodes.json`): DAC2A marks 2025 partial, DAC1 marks
-nothing.
+"""The mint's record of how complete a version's rows are, judged per source from the catalogue's
+`partialObservationDate`. The rig's source takes the arcs of the dev graph's Provenance nodes:
+DAC2A marks 2025 partial, DAC1 marks nothing.
 """
 
 from __future__ import annotations
@@ -50,8 +44,6 @@ _DAC1 = "provenance/OECDDAC1"
 
 
 def _source_as(node: str, *, marked: bool = True) -> FakeCatalogue:
-    """A catalogue documenting the rig's source with the arcs the dev graph holds for `node`,
-    less its `partialObservationDate` when not `marked`, as the prod graph holds them."""
     arcs = dict(dev_provenance_nodes()[node])
     if not marked:
         arcs.pop("partialObservationDate", None)
@@ -63,8 +55,6 @@ def _document(rig: _Rig, minted: Manifest) -> dict[str, object]:
 
 
 def _recorded(rig: _Rig, minted: Manifest) -> object:
-    """The version's stored record, `"absent"` when its document carries none. Its
-    `coverage` and its wire manifest never hold one."""
     document = _document(rig, minted)
     assert "incomplete_after" not in cast("dict[str, object]", document["coverage"])
     assert "incomplete_after" not in minted.model_dump(mode="json")["coverage"]
@@ -72,7 +62,6 @@ def _recorded(rig: _Rig, minted: Manifest) -> object:
 
 
 def _flagged(rig: _Rig, minted: Manifest) -> bool:
-    """`partial_period` of a card drawing a 2025 row of the minted version."""
     frame = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_x", content_version="cv_x"),
         role_keys=("recipient",),
@@ -121,7 +110,7 @@ def test_a_frame_reaching_its_source_s_partial_year_records_it(
 def test_a_frame_ending_before_its_source_s_partial_year_records_none(
     version_store: FakeVersionRecordDatasetStore,
 ) -> None:
-    """A latest window elects 2024, since 2025 holds two of nine donors."""
+    """A latest window elects 2024, since 2025 has two of nine donors."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A)):
@@ -134,8 +123,7 @@ def test_a_frame_ending_before_its_source_s_partial_year_records_none(
 def test_the_prod_graph_s_unmarked_sources_record_an_empty_list(
     version_store: FakeVersionRecordDatasetStore,
 ) -> None:
-    """Prod states no `partialObservationDate` and serves no 2025 rows, so the version is
-    judged and nothing is partial."""
+    """Prod states no `partialObservationDate` and serves no 2025 rows."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A, marked=False)):
@@ -148,8 +136,7 @@ def test_the_prod_graph_s_unmarked_sources_record_an_empty_list(
 def test_a_dac1_frame_reaching_2025_is_not_flagged_and_keeps_2025(
     version_store: FakeVersionRecordDatasetStore,
 ) -> None:
-    """The pipeline marks no DAC1 year partial, so DAC1's newest year, preliminary but not
-    partial, stands as every other year does."""
+    """The pipeline marks no DAC1 year partial, so its preliminary newest year stands."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC1)):
@@ -163,8 +150,9 @@ def test_a_dac1_frame_reaching_2025_is_not_flagged_and_keeps_2025(
 def test_a_catalogue_that_does_not_document_the_source_records_nothing(
     version_store: FakeVersionRecordDatasetStore,
 ) -> None:
-    """A stale catalogue, or one missing the source's row, cannot say whether the source is
-    marked, so the version's completeness is unknown rather than complete."""
+    """A stale catalogue cannot say whether the source is marked, so completeness is unknown rather
+    than complete.
+    """
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(FakeCatalogue()):
@@ -175,8 +163,6 @@ def test_a_catalogue_that_does_not_document_the_source_records_nothing(
 
 
 def _result(latest_by_source: dict[tuple[str | None, str], str]) -> MaterialisationResult:
-    """A mint result whose series reach the periods `latest_by_source` gives, every row
-    actual, for asking the record alone."""
     return cast(
         "MaterialisationResult",
         SimpleNamespace(
@@ -199,11 +185,6 @@ _WHO = "undata/p/WHO"
 
 
 def test_each_source_is_judged_on_its_own() -> None:
-    """A version mixing CRS rows reaching CRS's partial 2025 with a UN series and a row with
-    no provenance, which no catalogue documents, records CRS's partial cells and lists the
-    other two as unknown, and a card drawing the CRS row reads it partial. A version drawn
-    only from a UN agency the catalogue documents with no mark is judged complete, as a
-    base or DFO source is."""
     result = _result({(_CRS, "dcid:X"): "2025", (_UN, "dcid:Y"): "2025", (None, "dcid:Z"): "2025"})
 
     with bound_catalogue(documenting({_CRS: dev_provenance_nodes()[_CRS]})):
@@ -272,8 +253,6 @@ def test_each_source_is_judged_on_its_own() -> None:
 def _held_result(
     *, actual: str | None, projected: str | None, runs: tuple[HeldRun, ...]
 ) -> MaterialisationResult:
-    """A mint result whose `dcid:X` rows from CRS reach `actual` and are projected from
-    `projected`, the latest of them reached at 2027 when projected, whose read found `runs`."""
     latest = {(_CRS, "dcid:X"): "2027" if projected is not None else str(actual)}
     return cast(
         "MaterialisationResult",
@@ -336,9 +315,6 @@ def _held_result(
 def test_every_held_entry_lies_in_a_served_run_of_its_kind_and_source(
     result: MaterialisationResult, window: RequestedWindow, runs: list[tuple[object, ...]]
 ) -> None:
-    """A reader of `held_back` alone finds every year the frame serves held back: a run the
-    read did not find, left out, or starting after the entry's period is added, served or
-    widened from the entry, to the newest year its rows reach when added."""
     request = cast("MaterialisationRequest", SimpleNamespace(window=window))
 
     with bound_catalogue(documenting({_CRS: dev_provenance_nodes()[_CRS]})):
@@ -351,9 +327,7 @@ def test_every_held_entry_lies_in_a_served_run_of_its_kind_and_source(
 
 
 def test_a_catalogue_judging_nothing_states_the_runs_the_read_found() -> None:
-    """A catalogue documenting none of the frame's sources judges nothing, so no judged record
-    is stored, and a new version still states the projected run its read found, which needs
-    no catalogue."""
+    """The projected run the read found does not need a catalogue."""
     result = _held_result(
         actual="2024", projected=None, runs=(HeldRun("projected", _CRS, 2026, 2030),)
     )
@@ -372,8 +346,7 @@ def test_a_catalogue_judging_nothing_states_the_runs_the_read_found() -> None:
 
 
 def test_a_mark_the_frame_grammar_cannot_read_records_its_rows_unknown() -> None:
-    """The CRS node states a quarter, which no frame period spells, so nothing says whether
-    its 2025 rows reach it; DAC1's unmarked rows keep the record judged."""
+    """The CRS node states a quarter, which no frame period spells."""
     nodes = dev_provenance_nodes()
     catalogue = documenting(
         {_CRS: {**nodes[_CRS], "partialObservationDate": ("2025-Q3",)}, _DAC1: nodes[_DAC1]}
@@ -399,8 +372,7 @@ def test_a_mark_the_frame_grammar_cannot_read_records_its_rows_unknown() -> None
 def test_a_mint_with_no_catalogue_bound_records_nothing(
     bind_catalogue: Callable[[Catalogue], None],
 ) -> None:
-    """A mint elsewhere needs a catalogue for admission, so this asks the record alone, over
-    a result whose rows reach a partial year."""
+    """A mint needs a catalogue for admission, so this asks the record alone."""
     result = _result({(_PROVENANCE, f"dcid:{_AID}"): "2025"})
     with bound_catalogue(_source_as(_DAC2A)):
         judged = incomplete_after(result)

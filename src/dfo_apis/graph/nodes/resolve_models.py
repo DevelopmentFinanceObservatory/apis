@@ -1,15 +1,7 @@
-"""Request and response models for resolving names to graph nodes
-(`dfo_apis.graph.operations.resolve.run_resolve`).
+"""Request and response models for resolving names to graph nodes. `results` is index-aligned with
+`texts`.
 
-`results` is index-aligned with `texts`, and every result has one shape whatever its status.
-The four statuses are outcomes in HTTP 200 responses: `resolved` names one entity, `ambiguous`
-lists the candidates the text names, `not_found` means no candidate of the requested kinds
-matched, and `not_held` means the resolver named a real entity this graph has no node for.
-Infrastructure failures raise refusals.
-
-A group or a region resolves like any entity, with its kind (`group`, `continent` or
-`subregion`), the projection its count follows, `member_count` and a `members` link to the
-node route's list. `expand: ["members"]` puts the members inline in place of the link.
+`not_found` means no candidate matched, and `not_held` a real entity the graph has no node for.
 """
 
 from __future__ import annotations
@@ -37,24 +29,18 @@ from dfo_data_tools.indexes.entity_resolution.types import (
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 RESOLVE_TEXT_MAX_LENGTH = 200
-"""The most characters one resolve text holds once stripped."""
+"""The most characters of one resolve text, once stripped."""
 _MAX_TEXTS = 25
 
 MAX_INLINE_MEMBERS = 256
-"""The most members `expand: ["members"]` puts inline in one result."""
-
 _ResolveText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=RESOLVE_TEXT_MAX_LENGTH)
 ]
 
 RESOLVE_KINDS: tuple[EntityKind, ...] = get_args(EntityKind)
-"""The kinds a request may name: the resolver's kinds, a subset of `dfo_data_tools.indexes.entity_resolution.types.KINDS`."""
-
 DEFAULT_RESOLVE_KINDS: tuple[EntityKind, ...] = tuple(
     k for k in RESOLVE_KINDS if k in DEFAULT_KINDS
 )
-"""The kinds a request that names none admits: every place and organisation kind and `group`."""
-
 Status = Literal["resolved", "ambiguous", "not_found", "not_held"]
 
 
@@ -79,8 +65,8 @@ class GraphResolveRequest(BaseModel):
     @field_validator("code_system")
     @classmethod
     def _code_system_needs_code(cls, value: str | None, info: ValidationInfo) -> str | None:
-        # `kinds` is absent from `info.data` when it failed its validation, which already
-        # reports the request. This check then stays silent.
+        # `kinds` is absent from `info.data` when it failed validation, which already reports the
+        # request.
         kinds = info.data.get("kinds")
         if value is not None and kinds is not None and "code" not in kinds:
             raise ValueError("code_system narrows the code kind, which kinds does not include")

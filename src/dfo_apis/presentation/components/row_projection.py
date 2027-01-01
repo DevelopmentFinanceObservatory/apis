@@ -1,13 +1,8 @@
 """The rows a component serves, and the bound on them.
 
-Every component's `payload.rows` states the canonical Parquet's rows in the row shape of route 11's
-`format=json` pages (`page_rows`): each id bare, a unit as its text, then the variable's label,
-each role's label, code, code system and party columns, and the label of the unit, the measurement
-method and the provenance. A component's names are read from the graph when the rows are served
-(`read_enrichment`), while route 11 serves the names the version's files have, so the two can
-differ. `served_rows` projects the rows a component
-selected from the Parquet and bounds the projection (`selection.bounded_rows`), so the `/v2`
-component read and the component pass's check of a drawing measure the same rows.
+Names are read from the graph when rows are served, so they can differ from those in the version's
+files. The `/v2` read and the component pass's check both use `served_rows`, so they measure the
+same rows.
 """
 
 from __future__ import annotations
@@ -40,13 +35,9 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 
 def page_rows(table: pa.Table, enrichment: CsvEnrichment) -> list[dict[str, Any]]:
-    """The JSON rows of `table`, rows of the canonical Parquet, with the CSV's columns and
-    cells, as the CSV's writer enriches them (`files.enriched_chunks`). A cell the CSV leaves
-    empty is null, such as the label of a variable the graph has no name for, and a text cell is
-    the value before the CSV's spreadsheet escape (`sanitize_csv_cell`), so a label the CSV
-    writes as `'-` is `-` here. The ids, values and units are the version's. The label, code and
-    party columns come from `enrichment`, which is read from the graph when the rows are served
-    (`read_enrichment`), so they can differ from those of the version's files."""
+    """A cell the CSV leaves empty is null, and text is the value before the CSV's spreadsheet
+    escape. Labels, codes and party columns come from `enrichment`, read when served.
+    """
     frame = Frame(columns=tuple(table.column_names), table=table)
     return [
         dict(zip(chunk.columns, row, strict=True))
@@ -64,18 +55,12 @@ def read_enrichment(
     deadline: float | None,
     names: Mapping[str, str] | None = None,
 ) -> CsvEnrichment:
-    """The enrichment of the rows of `table`, read from the graph when they are served: the
-    fields of the nodes the rows name (`facts.frame_refs`, `facts.read_entity_fields`), read
-    through `lookup`, the process's cached `EnrichmentLookup`, so the read grows with the rows
-    and a node read once is cached across reads; `code_index`; and the words for the units of
-    `version`, the version the rows are of (`version_units`), those that the cells tell for a saved
-    v1 card's rows of no v2 version. `names` are the labels of the variables, where the caller has
-    read them, and those that `version` records otherwise (`variable_labels`). The read
-    stops at `deadline`, an absolute `time.monotonic()` value, or at the graph transport's timeout
-    when it is `None`.
+    """The enrichment of the rows of `table`, read from the graph when they are served.
+
+    `deadline` is an absolute `time.monotonic()` value; `None` leaves the graph transport's timeout.
 
     Raises:
-        GraphReadError: the graph read failed.
+        GraphReadError: The graph read failed.
     """
     frame = Frame(columns=tuple(table.column_names), table=table)
     refs = frame_refs(lambda: iter([frame]))
@@ -94,10 +79,9 @@ def read_enrichment(
 
 
 def stored_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
-    """`rows`, rows of a frame document (`formats.canonical_frame_document`), such as a chart's
-    drawn rows, in the form the Parquet stores them (`selection.read_rows`): each `unit` its
-    canonical struct (`unit_cell_array`) and not its JSON form, and each `value` a float, where
-    the document writes a whole number as an integer that Arrow may refuse beside a fraction."""
+    """Each `unit` as its canonical struct and each `value` a float, since Arrow may refuse a whole
+    number written as an integer beside a fraction.
+    """
     structs: dict[bytes, object] = {}
 
     def struct(cell: object) -> object:
@@ -118,10 +102,7 @@ def stored_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]
 
 
 def saved_card_rows(shown: ShownRows) -> list[dict[str, object]]:
-    """The rows a saved v1 card shows (`component_shown_rows`) in the Parquet's row form
-    (`stored_rows`), within the stored-row bound (`selection.bounded_rows`) that guards the
-    label read. The `/v2` read of a mapped card and the component pass's check of it both
-    read them, then project and bound them (`served_rows`)."""
+    """Within the stored-row bound, which guards the label read."""
     return stored_rows(
         bounded_rows(dict(zip(shown.columns, row, strict=True)) for row in shown.rows)
     )
@@ -136,14 +117,10 @@ def served_rows(
     deadline: float | None,
     names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
-    `stored_rows`), as route 11's JSON pages state them (`page_rows`), within the component
-    row bounds (`selection.bounded_rows`) measured on the projected rows, whose variable, unit,
-    method and provenance names the byte bound leaves out (`selection.UNCOUNTED_COLUMNS`): what
-    the component read sends.
+    """Rows as route 11's JSON states them, within the component bounds measured after projection.
 
     Raises:
-        GraphReadError: the label read failed (`read_enrichment`).
+        GraphReadError: The label read failed.
         SelectionRejected: `limit_exceeded` for projected rows past the row or byte bound.
     """
     return bounded_rows(
@@ -167,11 +144,10 @@ def projected_rows(
     deadline: float | None,
     names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """`rows`, rows of `version`, as route 11's JSON pages state them (`page_rows`), before the
-    component bound `served_rows` applies.
+    """Without the component bound `served_rows` applies.
 
     Raises:
-        GraphReadError: the label read failed (`read_enrichment`).
+        GraphReadError: The label read failed.
     """
     if not rows:
         return []

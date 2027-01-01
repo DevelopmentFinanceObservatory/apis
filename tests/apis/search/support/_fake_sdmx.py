@@ -1,9 +1,5 @@
-"""Fixture-backed `EngineSdmxClient` for offline tests.
-
-Defaults load the observations and availability fixtures; explicit maps override them.
-`role_series` filters by roles, facets, and period. `stub_keys` marks one-point `LATEST`
-placeholders that lack history and trigger `StubSeriesReadError` on a matching read.
-`subject_observations` has no fixture file and defaults to an empty mapping.
+"""Fixture-backed `EngineSdmxClient`. `stub_keys` marks one-point `LATEST` placeholders with no
+history, and a read of that history raises `StubSeriesReadError`.
 """
 
 from __future__ import annotations
@@ -39,8 +35,6 @@ def _load_json(name: str) -> dict:
 
 
 def facet_from_dict(raw: dict) -> Facet:
-    """Build a Facet from a raw fixture dict. It is the same per-Facet shape
-    tests/fixtures/record.py already writes for graph_obs.json entries."""
     return Facet(
         earliest_date=raw.get("earliestDate"),
         latest_date=raw.get("latestDate"),
@@ -62,7 +56,6 @@ def facet_from_dict(raw: dict) -> Facet:
 
 
 def parse_role_tuple(role_tuple_text: str) -> tuple[tuple[str, str], ...]:
-    """Parse a "role=dcid,role=dcid" segment back into a sorted role tuple."""
     if not role_tuple_text:
         return ()
     pairs = (segment.split("=", 1) for segment in role_tuple_text.split(","))
@@ -76,9 +69,9 @@ _StubKey = tuple[str, tuple[tuple[str, str], ...], str]  # (variable, role_tuple
 def _load_observations_fixture() -> tuple[
     dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]], set[_StubKey]
 ]:
-    """Load observation facets and keys marked as one-point stubs, once per process. A
-    `FakeSdmxClient` copies the two outer mappings and the stub set it keeps; the facet lists
-    inside are shared, and the client only reads them (`Facet` is frozen)."""
+    """Loaded once per process. Clients copy the outer mappings; the facet lists are shared and only
+    read.
+    """
     raw = _load_json("sdmx_obs.json")
     result: dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]] = {}
     stub_keys: set[_StubKey] = set()
@@ -95,12 +88,10 @@ def _load_observations_fixture() -> tuple[
 
 
 class StubSeriesReadError(RuntimeError):
-    """Raised when `role_series` reads a one-point `LATEST` placeholder without history."""
+    """`role_series` read a one-point `LATEST` placeholder that has no history."""
 
 
 def _load_availability_fixture() -> dict[str, list[str]]:
-    """Load sdmx_availability.json, keyed by _availability_key(component,
-    variables, filters, time_period) -> [dcid, ...]."""
     raw = _load_json("sdmx_availability.json")
     return {k: list(v) for k, v in raw.items() if k != "_comment"}
 
@@ -111,12 +102,7 @@ def _availability_key(
     filters: Mapping[str, EntityFilter] | None,
     time_period: str | Sequence[str] | None = None,
 ) -> str:
-    """Build the fixture key from component, variables, filters, and period.
-
-    Variables are sorted and deduplicated; role names are sorted, with values in caller order.
-    A containment filter renders as `containedIn:<parent>/<child type>`. Each filter and period
-    can change members. Keep this format in sync with `record.py`.
-    """
+    """Build the fixture key. Keep this format in sync with `record.py`."""
     key = f"{component}|variables={','.join(sorted(set(variables)))}"
     if filters:
         parts = ";".join(f"{role}={filter_text(filt)}" for role, filt in sorted(filters.items()))
@@ -128,9 +114,7 @@ def _availability_key(
 
 
 def scope_availability_of(obs: Mapping[str, Sequence[object]]) -> ScopeAvailability:
-    """The default place scope's availability for graph observations in `graph_obs.json`'s
-    shape: each `StatVar|place` key holding a recorded facet names that place as holding data,
-    whatever its type. Live, availability and the graph name the same places."""
+    """Live, availability and the graph name the same places."""
     pairs = []
     for key, facets in obs.items():
         variable, _, place = key.partition("|")
@@ -145,21 +129,17 @@ def _recorded_scope_pairs() -> tuple[tuple[str, str], ...]:
 
 
 def recorded_scope_availability() -> ScopeAvailability:
-    """The default place scope's availability for the recorded graph observations. Each call
-    returns a fresh reader, so no test shares another's read log."""
+    """Each call returns a fresh reader, so no test shares another's read log."""
     return ScopeAvailability(data=_recorded_scope_pairs())
 
 
 def filter_text(filt: EntityFilter) -> str:
-    """An entity filter as fixture keys write it."""
     if isinstance(filt, ContainedIn):
         return f"containedIn:{filt.parent}/{filt.child_type}"
     return ",".join(filt)
 
 
 def _narrow_facet(facet: Facet, time_period: RoleTimePeriod) -> Facet:
-    """Filter a fixture facet to `time_period`; `None` keeps its full history and `LATEST` its
-    latest point, as the mixer computes it per series."""
     if time_period is None:
         return facet
     if time_period == "LATEST":
@@ -184,9 +164,6 @@ def _narrow_facet(facet: Facet, time_period: RoleTimePeriod) -> Facet:
 
 
 def plan_observations(plan: BulkPlan) -> _ObsResult:
-    """The `observations` of an SDMX that agrees with coverage on `plan`: every pair of the
-    facets the plan dispatches for each served member, with one point in each year coverage
-    dates it."""
     observations: _ObsResult = {}
     for sv in plan.served_members:
         for candidate in plan.served_candidates(sv):
@@ -206,11 +183,8 @@ def plan_observations(plan: BulkPlan) -> _ObsResult:
     return observations
 
 
-# A hook can raise a fixed exception or return one by zero-based call index; `None` succeeds.
 _RaiseSpec = BaseException | Callable[[int], BaseException | None] | None
 
-# Availability hooks key by component because role-scope probes run concurrently.
-# Other hooks use the call index.
 _AvailabilityRaiseSpec = BaseException | Callable[[str], BaseException | None] | None
 
 
@@ -233,27 +207,11 @@ def _maybe_raise_for_component(spec: _AvailabilityRaiseSpec, component: str) -> 
 def _role_tuple_matches(
     role_tuple: tuple[tuple[str, str], ...], entities: Mapping[str, Sequence[str]]
 ) -> bool:
-    """Match every requested role to a dcid in the row's role tuple.
-
-    Rows missing a requested role or carrying an unrequested dcid do not match.
-    """
     role_map = dict(role_tuple)
     return all(role_map.get(role) in values for role, values in entities.items())
 
 
 class FakeSdmxClient:
-    """Record calls and replay fixtures or injected errors.
-
-    Omitted `observations` and `availability` load recorded files; explicit mappings replace them.
-    `observations` maps variables to role tuples and facets; `availability` uses `_availability_key`.
-    `subject_observations` maps variables to entity rows and defaults empty.
-    File markers identify one-point `LATEST` placeholders; explicit observations default to no stubs.
-    Raise hooks accept exceptions or callables; availability callables receive the component.
-    An unfiltered `observationAbout` read that the availability map lacks is the default place
-    scope's: it names every place `scope_availability` holds data at, the recorded graph
-    observations' unless given.
-    """
-
     def __init__(
         self,
         *,
@@ -295,7 +253,6 @@ class FakeSdmxClient:
         self.series_calls: list[dict[str, Any]] = []
         self.availability_calls: list[dict[str, Any]] = []
         self.subject_observations_calls: list[dict[str, Any]] = []
-        # Lock call indexing because role-scope availability probes run concurrently.
         self._calls_lock = threading.Lock()
 
     def role_series(
@@ -315,7 +272,6 @@ class FakeSdmxClient:
             facet_ids=facet_ids,
             time_period=time_period,
         )
-        # UN variables only: raw test threads carry no bound catalogue for the base check.
         assert_no_un_variables(method="role_series", variables=variables)
         with self._calls_lock:
             call_index = len(self.series_calls)
@@ -439,8 +395,6 @@ class FakeSdmxClient:
             )
         _maybe_raise(self._raise_subject_observations, call_index)
         named = set(places)
-        # The service returns only the requested facets' rows. A row naming no facet passes,
-        # as a malformed upstream row would, so the read's own check sees it.
         wanted = set(facet_ids) if facet_ids else None
         return {
             v: {
@@ -456,9 +410,9 @@ class FakeSdmxClient:
 
 
 class CountingSdmxClient(FakeSdmxClient):
-    """A `FakeSdmxClient` that records, beside each `role_series` request in
-    `series_calls`, the rows the call returned (`"rows"`). Calls in flight together must
-    name different variables, which is how a request finds its own record."""
+    """Records the rows each `role_series` call returned. Calls in flight together must name
+    different variables, which is how a request finds its own record.
+    """
 
     def role_series(self, **read: Any) -> _ObsResult:
         rows = super().role_series(**read)

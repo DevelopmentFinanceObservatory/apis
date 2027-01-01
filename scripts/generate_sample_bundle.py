@@ -1,12 +1,5 @@
-"""Generate a deterministic Data Package v2 bundle for the R round-trip gate.
-
-The fixed sample table uses `csv.writer`'s default dialect. `assemble_bundle` produces the
-descriptor, citation, readme and codes table checked by R's `frictionless` package. The two
-entity columns carry foreign keys to the codes table, so the gate reads that shape too.
-
-Writes the CSV at the descriptor's resource path, plus `datapackage.json`, `CITATION.cff`,
-`README.md`, `SOURCES.md` and `data/codes.csv`, under the output directory. Exits non-zero if any file is
-empty.
+"""Generate a deterministic Data Package v2 bundle for the R round-trip gate. Exits non-zero if any
+file is empty.
 """
 
 from __future__ import annotations
@@ -87,7 +80,6 @@ def _digest(data: bytes) -> str:
 
 
 def build_sample_bundle() -> tuple[str, bytes, dict[str, bytes]]:
-    """Assemble the bundle and return the CSV's bundle path, its bytes, and the other files."""
     csv_bytes = _render_csv()
     slug = sources_slug([_SOURCE_NAME])
     title = heading(source_names=[_SOURCE_NAME], start_year=2023, end_year=2024)

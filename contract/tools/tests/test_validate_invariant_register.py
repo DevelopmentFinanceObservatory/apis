@@ -1,5 +1,3 @@
-"""Mutations of the invariant register must fail on the full and cached paths."""
-
 import json
 
 import jsonschema

@@ -1,10 +1,6 @@
-"""A UN series whose facet probe is empty through the real origin client, materialisation,
-`serve.build_version` and `serve.describe_version`. At places it names that the UN front door
-refuses, the mint refuses `upstream_error` naming them. A request that binds no place covers
-every place the UN's availability lists, including those the front door refuses on every read,
-so it is the empty result with the `un_system_unavailable` warning naming the refused places, and
-`upstream_error` when the UN deployment fails. `test_un_doors` drives the same outcomes
-through the doors."""
+"""A UN series whose facet probe is empty because the UN front door refuses places, driven through
+the real origin client to the built version.
+"""
 
 from __future__ import annotations
 
@@ -37,7 +33,7 @@ from tests.data_tools.materialise.frames.test_observation_rows import (
 from tests.data_tools.materialise.un_deployment import OURS_API, UN_VARIABLE, UnDeployments
 
 _GRC = "country/GRC"
-# Our mixer holds no data for `Count_Person` here, so its default place scope is empty.
+# Our mixer has no data for `Count_Person` here, so its default place scope is empty.
 _NO_DATA = ScopeAvailability(data=())
 
 
@@ -55,9 +51,6 @@ def _mint(
     client: OriginGraphClient,
     *requests: MaterialisationRequest,
 ) -> Built:
-    """A build of `requests`. Our SDMX service answers the default place scope's
-    availability read with no place and refuses a data read."""
-
     def refuse(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"a UN variable reached the SDMX service: {request.url}")
 
@@ -91,9 +84,8 @@ def test_a_request_binding_no_place_with_no_data_anywhere_is_the_empty_result(
     graph: OriginGraphClient,  # noqa: F811
     deployments: UnDeployments,  # noqa: F811
 ) -> None:
-    # The UN's availability lists Greece and Nigeria, and Nigeria holds no facet. Greece is
-    # refused, as it is on every read, so it does not turn a request with no data into a
-    # retryable failure. The warning names it, as it does on a request that served rows.
+    # Greece is refused on every read, so it does not turn a request with no data into a retryable
+    # failure.
     deployments.available = [_GRC, "country/NGA"]
     deployments.refused = {_GRC}
 
@@ -112,9 +104,9 @@ def test_a_request_binding_no_place_takes_its_un_countries_when_its_un_availabil
     graph: OriginGraphClient,  # noqa: F811
     deployments: UnDeployments,  # noqa: F811
 ) -> None:
-    # The UN's availability read fails with a gateway status, so the UN variable takes the
-    # countries where the UN holds its data, for this request only, and says its places are
-    # not every place with data.
+    # The UN's availability read fails with a gateway status, so the UN variable takes the countries
+    # where the UN has data, for this request only, and says its places are not every place with
+    # data.
     deployments.availability_status = 503
 
     probe = probe_collection_facets(
@@ -133,8 +125,6 @@ def test_a_request_binding_no_place_takes_its_un_countries_when_its_un_availabil
 
 
 def _mixed_group(client: OriginGraphClient) -> list[MaterialisationRequest]:
-    """A group of the UN variable and one of ours, both binding no place. Neither member holds
-    a candidate."""
     requests = [_request(), _request(stat_var="Count_Person")]
     probe = probe_collection_facets(requests, settle=True, graph=client, availability=_NO_DATA)
     assert probe.candidates == ((), ())
@@ -145,8 +135,8 @@ def test_an_empty_group_refuses_upstream_error_when_its_un_member_read_failed(
     graph: OriginGraphClient,  # noqa: F811
     deployments: UnDeployments,  # noqa: F811
 ) -> None:
-    # The UN's facet read fails while the probe also reads one of our variables. The probe
-    # carries the failed read into the record the build refuses from.
+    # The UN's facet read fails while the probe also reads one of our variables. The probe takes the
+    # failed read into the record the build refuses from.
     countries = [_GRC, "country/KEN"]
     deployments.available = countries
     deployments.status = 503
@@ -166,8 +156,6 @@ def test_an_empty_group_with_no_failed_un_read_is_the_empty_result(
     graph: OriginGraphClient,  # noqa: F811
     deployments: UnDeployments,  # noqa: F811
 ) -> None:
-    # The UN's availability lists Greece and Nigeria, neither holds a facet, and every UN read
-    # succeeded.
     deployments.available = [_GRC, "country/NGA"]
     requests = _mixed_group(graph)
 
@@ -192,8 +180,8 @@ def test_a_place_with_no_data_that_was_not_refused_is_the_empty_result(
 def test_a_preview_of_a_place_with_no_data_refuses_default_facet_undefined(
     graph: OriginGraphClient,  # noqa: F811
 ) -> None:
-    # The empty result is the mint's. A preview selects facets over the empty probe and
-    # refuses, which its callers handle.
+    # The empty result is the mint's. A preview selects facets over the empty probe and refuses,
+    # which its callers handle.
     with pytest.raises(DefaultFacetUndefinedError):
         materialise_preview(
             _request("country/NGA"), sdmx=sdmx_never_called(), graph=graph, limit=10

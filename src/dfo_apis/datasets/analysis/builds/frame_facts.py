@@ -1,10 +1,5 @@
-"""What is known of a frame of a calculation beyond its cells, carried from step to step.
-
-The engine carries a `FrameFacts` beside each frame (`policy.Rules.after`). That of an input is what
-its version stores (`of_version`). Each step makes its own from those of the frames it reads
-(`after`), and the value after the last step is what the build stores (`variables`, and
-`price_basis.stored_amounts` of `stored_prices`). So no step, later build or reader reads the
-calculations under a version again.
+"""What is known of a calculation's frame beyond its cells, carried from step to step and stored, so
+that nothing reads the calculations under a version again.
 """
 
 from __future__ import annotations
@@ -25,17 +20,16 @@ from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import SeriesAmount
 
 _SOURCE = None
-"""The key in `FrameFacts.kinds` of every variable that no step names: those of a base version."""
+"""The variables of a base version, which no step names."""
 
 _WRITING = frozenset({Verb.COMPARE, Verb.SUM_OF, Verb.SHARE_OF, Verb.QUOTIENT_OF})
 
 
 @dataclass(frozen=True, kw_only=True)
 class FrameFacts:
-    """What is known of a frame. `prices` is what is known of the native units of money of every
-    input under it. `shared` says that a step of this run divides by a whole, and the per cent of
-    such a share is no native unit. `written` has, for each variable that a step wrote, the amount
-    that its values are. `kinds` has the kind of the values of each variable."""
+    """`shared` says a step of this run divides by a whole, and the per cent of such a share is no
+    native unit.
+    """
 
     prices: NativePrices
     shared: bool = False
@@ -44,21 +38,17 @@ class FrameFacts:
 
     @property
     def native(self) -> NativePrices:
-        """`prices` as a step of this run compares the units of the frame by them."""
         return replace(self.prices, in_percent=False) if self.shared else self.prices
 
     @property
     def stored_prices(self) -> NativePrices:
-        """`prices` as the version of the frame stores them. The per cent of a share is no native
-        unit, whichever run divided."""
+        """The per cent of a share is no native unit, whichever run divided."""
         shared = not_amounts(Makes.SHARE) in self.prices.not_amounts
         return replace(self.prices, in_percent=self.prices.in_percent and not shared)
 
     def variables(
         self, refs: Collection[str], *, steps: Mapping[str, str]
     ) -> dict[str, VariableFacts]:
-        """What a version stores of `refs`, the variables of its rows, where `steps` has the step
-        that wrote each."""
         return {
             ref: VariableFacts(
                 step=steps.get(ref),
@@ -70,8 +60,7 @@ class FrameFacts:
 
 
 def of_version(version: Version) -> FrameFacts:
-    """What `version` states of its rows. A calculation read as one total has its rows under its
-    dataset."""
+    """A calculation read as one total has its rows under its dataset."""
     stored = build_facts(version.facts)
     prices = read_amounts(stored.amounts, dataset_id=version.dataset_id)
     if not version.inputs:
@@ -86,8 +75,9 @@ def of_version(version: Version) -> FrameFacts:
 
 
 def holds_positions(version: Version | None) -> bool:
-    """Whether every value of `version` is a position in a ranking, 1 being first. Nothing in a row
-    says it: a position has no unit, and neither has a ratio."""
+    """Nothing in a row says a value is a ranking position: a position has no unit, and neither has
+    a ratio.
+    """
     if version is None or not version.inputs:
         return False
     kinds = {each.kind for each in build_facts(version.facts).variables.values()}
@@ -95,7 +85,6 @@ def holds_positions(version: Version | None) -> bool:
 
 
 def after(op_spec: Any, inputs: Collection[FrameFacts], *, name: str) -> FrameFacts:
-    """What is known of the result of `op_spec`, whose id is `name`, from that of its `inputs`."""
     verb = op_spec.verb
     makes = call_makes(op_spec)
     prices = reduce(or_, (each.prices for each in inputs))
@@ -128,15 +117,14 @@ def after(op_spec: Any, inputs: Collection[FrameFacts], *, name: str) -> FrameFa
 
 
 def _amount_of(prices: NativePrices, ref: str) -> dict[str, SeriesAmount]:
-    """The amount that the values of `ref`, computed from amounts at `prices`, are, by it. Empty for
-    amounts of several kinds, or of a kind not known."""
+    """Empty for amounts of several kinds or of an unknown one."""
     return {} if (amount := prices.declared) is None else {ref: amount}
 
 
 def _beside(
     one: Mapping[str | None, Kind | None], other: Mapping[str | None, Kind | None]
 ) -> dict[str | None, Kind | None]:
-    """The kinds of the rows of two frames together, `None` for a variable of two kinds."""
+    """`None` for a variable of two kinds."""
 
     def in_both(ref: str | None) -> Kind | None:
         found = {

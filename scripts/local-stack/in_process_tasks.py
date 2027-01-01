@@ -1,11 +1,5 @@
-"""A task client that runs each enqueued v2 job in the API's own process.
-
-On Cloud Run an enqueue becomes a Cloud Tasks delivery to the worker, which claims the job and
-runs its kind's entry point (`dfo_apis.datasets.doors.worker.app`). The local stack has no queue
-and no worker, so `InProcessTaskClient` starts a timer thread per enqueue that does the same
-through `JOB_RUNNERS` and, for a `pass` job, `LiveSlotPass`. The thread waits `DELAY_SECONDS`
-first, so the request that enqueued the job commits its row before the job claims it and a
-client sees a file as `file_pending` before its job finishes.
+"""A task client that runs each enqueued v2 job in the API's process, after a delay so the request
+commits its row first.
 """
 
 from __future__ import annotations
@@ -36,8 +30,6 @@ DELAY_SECONDS = 2.0
 
 
 class InProcessTaskClient:
-    """Runs each enqueued job on a timer thread, as the worker would on delivery."""
-
     def __init__(self, cell: DepsCell) -> None:
         self._cell = cell
         self._slot_pass = LiveSlotPass()
@@ -71,7 +63,6 @@ class InProcessTaskClient:
             return (operation_id, submission_count) in self._waiting
 
     def _run(self, job_id: str, submission_count: int) -> None:
-        """Claim `job_id` and run its kind's entry point, as the worker's `_run_job` does."""
         try:
             self._run_claimed(job_id, submission_count)
         except Exception:

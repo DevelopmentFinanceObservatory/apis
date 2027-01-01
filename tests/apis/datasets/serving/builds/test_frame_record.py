@@ -1,6 +1,3 @@
-"""`frame_record.resolve_frame` when the keyed `datasets.v2_version` read fails after a v1
-miss."""
-
 from __future__ import annotations
 
 import pytest
@@ -14,8 +11,6 @@ _VERSION = "cv_" + "e" * 32
 
 
 class _FailingStore:
-    """A dataset store whose every transaction raises `error`."""
-
     def __init__(self, error: Exception) -> None:
         self._error = error
 

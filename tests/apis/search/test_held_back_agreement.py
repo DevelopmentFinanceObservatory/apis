@@ -1,16 +1,6 @@
-"""Search's answer and the mint of the same request state the same held-back runs
-(`dfo_apis.search.retrieval.plans.held_back`, `dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`), whatever
-the window.
-
-The per-series rows read the sources of `tests.data_tools.indexes.source_facts.test_held_back`: a CRS-like source
-marked partial for 2025 whose ninety recipients end in 2024 or reach 2025, and an IDS-like
-source whose three debtors hold reported values to 2025 and `Estimated` projections from 2026
-to 2030, for a StatVar no coverage index holds. The mint holds back the partial and projected
-rows unless its window opts in, so its frame holds no row of a run it states held back.
-
-The role-bearing rows read IDS debt flows per pair and in bulk, both sides from the coverage
-probe a mint reads. The composite row reads the CRS inclusive composite, whose CRS component
-reaches a partial year, and the groupby row sums a frame whose partial year the mint cut."""
+"""Search's answer and the mint of the same request state the same held-back runs, whatever the
+window.
+"""
 
 from __future__ import annotations
 
@@ -98,8 +88,6 @@ type _Stated = tuple[str, bool, str, int, int]
 
 @pytest.fixture
 def _sdmx_and_catalogue(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """SDMX serves the periods a read asks for, and CRS marks 2025 partial as its dev graph
-    node does."""
     monkeypatch.setattr(weo, "sdmx", partial(weo.sdmx, honour_periods=True))
     unmarked = {"lastDataRefreshDate": ("2026-10-29",)}
     with bound_catalogue(
@@ -152,8 +140,6 @@ _RAGGED_PROJECTIONS = sources.source_of(
         ],
     }
 )
-"""Two debtors whose reported values end in 2022 and 2024, each projected from the year
-after, so the source's projected run starts in 2023."""
 
 
 @pytest.mark.parametrize(
@@ -208,8 +194,6 @@ def test_search_and_the_mint_of_one_request_state_the_same_runs(
 
 
 def _role_metadata(estimate_period: str | None) -> dict[str, FacetMetadata]:
-    """IDS's recorded debt flows, annual, and its `Estimated` projections, whose coverage
-    states `estimate_period`."""
     return {
         "f-rec": FacetMetadata(provenance_id=sources.IDS, observation_period="P1Y"),
         "f-est": FacetMetadata(
@@ -236,8 +220,6 @@ _DEBTORS = {role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")}
 def _role_answer(
     monkeypatch: pytest.MonkeyPatch, metadata: dict[str, FacetMetadata]
 ) -> tuple[RegionResult, CoverageIndex]:
-    """Search's answer for Kenya's and Norway's debt flows from 2015 to 2020, and the
-    coverage index it read."""
     index = patch_coverage(monkeypatch, _ROLE_ROWS, role_names=_DEBTORS, facet_metadata=metadata)
     result = role_bearing.run(
         entities=["Kenya", "Norway"],
@@ -257,8 +239,6 @@ def _role_answer(
 def _role_searched(
     monkeypatch: pytest.MonkeyPatch, metadata: dict[str, FacetMetadata], *, max_pairs: int
 ) -> list[_Stated]:
-    """Search's runs for Kenya's and Norway's debt flows from 2015 to 2020, per pair or in
-    bulk."""
     result, _index = _role_answer(monkeypatch, metadata)
     return [
         (h.kind, h.served, h.source, h.start_year, h.end_year)
@@ -267,7 +247,6 @@ def _role_searched(
 
 
 def _role_minted(metadata: dict[str, FacetMetadata]) -> list[_Stated]:
-    """The mint's runs for the same flows and years, over the same coverage."""
     index = build_coverage_index(_ROLE_ROWS, role_names=_DEBTORS, facet_metadata=metadata)
     request = MaterialisationRequest(
         stat_var=f"dcid:{role_bearing.SV_DCID}",
@@ -297,9 +276,7 @@ def _role_minted(metadata: dict[str, FacetMetadata]) -> list[_Stated]:
     ("estimate_period", "stated"),
     [
         pytest.param("P1Y", [("projected", False, sources.IDS, 2026, 2030)], id="annual"),
-        # An estimate whose coverage states no period is a cadence of its own
-        # (`dfo_data_tools.materialise.facets.facets.cadences_by_member`), so it continues no annual series, though
-        # the coverage index holds its years past the recorded ones.
+        # An estimate with no stated period is a separate cadence, so it continues no annual series.
         pytest.param(None, [], id="no-stated-period"),
     ],
 )
@@ -320,11 +297,9 @@ def test_a_role_bearing_answer_and_its_mint_state_the_same_runs(
 def test_a_bulk_answer_s_runs_read_the_coverage_candidates_alone(
     monkeypatch: pytest.MonkeyPatch, search_settings: Callable[..., object]
 ) -> None:
-    """A bulk plan's runs read each member's coverage candidates and none of the admitted
-    pairs a mint's probe also builds, a scan of every coverage row of the member, so a
-    plan read again after a narrowing pays no scan. Every member's candidates are read in
-    one pass over the index, so a family of hundreds of members, as a CRS identity's,
-    scans it once."""
+    """The probe also builds admitted pairs for a mint, which is a scan of every coverage row; runs
+    must not pay it.
+    """
     search_settings(obs_preview_max_pairs=1)
     result, index = _role_answer(monkeypatch, _role_metadata("P1Y"))
     (plan,) = result.served_plans
@@ -366,9 +341,7 @@ _OPEN_FROM_2020 = {"kind": "range", "start_year": 2020, "include": ["projected"]
 def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
     window: dict, start: int, served: bool
 ) -> None:
-    """A composite's runs are served as its identity's window serves them, and a mint of the
-    identity ends an open window at the clock year (2026 here) before it tests a run's
-    years, so Search does too."""
+    """A mint ends an open composite window at the clock year (2026 here), so Search does too."""
     run = HeldRun(kind="projected", source=sources.IDS, start_year=start, end_year=2030)
     minted = identity_requested_window(MemberQuery({"requested_window": window}))
 
@@ -379,7 +352,6 @@ def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
 
 
 def _composite_identity() -> dict:
-    """The CRS inclusive education composite over 2019 to 2024."""
     identity = _composite_doubles._identity()
     identity["requested_window"] = {"kind": "range", "start_year": 2019, "end_year": 2024}
     return identity
@@ -388,14 +360,12 @@ def _composite_identity() -> dict:
 _CRS_OTHER_FACET = "facet_crs_commitment"
 
 type _CompositeRow = tuple[str, str, str, tuple[int, ...]]
-"""One member's series under one facet: its dcid, facet id, measurement method and years."""
 
 
 def _composite_rows(*, unelected: bool) -> list[_CompositeRow]:
-    """The CRS members to 2025, a year CRS marks partial, and the imputed member to 2024, all
-    grant equivalents. With `unelected`, the CRS members' grant equivalents end in 2024 and
-    each holds a CRS commitments facet in 2024 and 2025 that the component's election leaves
-    out, as it ranks the grant equivalents' six years in the window above it."""
+    """With `unelected`, CRS members also have a commitments facet in 2024 and 2025 that the
+    election leaves out.
+    """
     members = _composite_doubles._members()
     bilateral = [member.removeprefix("dcid:") for member in members["bilateral"]]
     imputed = members["imputed"][0].removeprefix("dcid:")
@@ -411,7 +381,6 @@ def _composite_rows(*, unelected: bool) -> list[_CompositeRow]:
 
 
 def _composite_coverage(rows: list[_CompositeRow]) -> FakeCoverageService:
-    """The coverage index of `rows`, each facet described by its source and method, in USD."""
     provenance = {**_composite_doubles._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
     methods = {facet: method for _dcid, facet, method, _years in rows}
     index = build_coverage_index(
@@ -434,7 +403,6 @@ def _composite_coverage(rows: list[_CompositeRow]) -> FakeCoverageService:
 
 
 def _composite_sdmx(rows: list[_CompositeRow], request: httpx.Request) -> httpx.Response:
-    """The rows of `rows` for the members `request` names, as SDMX CSV."""
     provenance = {**_composite_doubles._SDMX_PROVENANCE, _CRS_OTHER_FACET: sources.CRS}
     named = str(request.url.params.get("c[variableMeasured]", "")).split(",")
     body = _composite_doubles._CSV_HEADER + "".join(
@@ -453,9 +421,6 @@ def _composite_sdmx(rows: list[_CompositeRow], request: httpx.Request) -> httpx.
 def _composite_searched(
     identity: dict, coverage: FakeCoverageService, *, path: str
 ) -> list[_Stated]:
-    """The runs Search's composite answer states on `path` ("plain" or "embedded") once its components' read plans settle (`composite_answer.settled_composite`):
-    each component resolved as a request reading no preview resolves it, over a graph holding
-    every member and both places."""
     facts = ScopeFacts(identity_version="spec1", index=get_index(), coverage=coverage.snapshot())
     mint = CompositeMint(
         identity=BaseIdentity.model_validate(identity),
@@ -532,11 +497,6 @@ _BEFORE_2025 = frozenset(range(2025))
 def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
     include: list[str] | None, served: set[int]
 ) -> None:
-    """Both components' rows reach 2025, or 2026, which CRS marks partial and the imputed source does
-    not. Under a window naming 2025 that opts in to partial years, as a mint of the
-    composite reads its components, the CRS component holds 2025, so the stacked composite
-    serves and previews it in both. Under the default window the CRS component holds none
-    of it, so neither serves it."""
     last = max({2025, *served})
     identity = _composite_identity()
     identity["requested_window"] = {
@@ -570,7 +530,6 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
 
     assert found == {"bilateral": (served, served), "imputed": (served, served)}
 
-    # The counts of the years beside the headline's read the partial year as the headline does.
     mint = CompositeMint(
         identity=BaseIdentity.model_validate(identity),
         spec_id="spec_" + "0" * 32,
@@ -591,7 +550,6 @@ def test_a_composite_component_serves_the_partial_year_its_window_opts_in_to(
 
 
 def _two_year_sdmx() -> httpx.MockTransport:
-    """Both of `test_serve_groupby_collapse`'s members at Kenya in 2019 and 2020."""
     body = collapse._CSV_HEADER + "".join(
         f"dataflow,DC:DF_OBS(1.0.0),I,{member},{collapse._RECIPIENT},USD,GrantEquivalent,"
         f"NotApplicable,{collapse._PROVENANCE},{year},{value},,{collapse._FACET_ID}\r\n"
@@ -615,10 +573,6 @@ def _two_year_sdmx() -> httpx.MockTransport:
 def test_search_cuts_a_facet_where_the_mint_cuts_its_rows_under_a_sub_annual_mark(
     first: str, last: str, served: str
 ) -> None:
-    """The source marks June 2025 partial. A range mint keeps a monthly series' months to
-    May 2025 and none of an annual series' 2025, and Search's cut of the facet's newest
-    period (`served_until`) ends where the frame does. Search's dates of the facet listing
-    every period (`plan_series.kept_dates`, `plan_series.kept_points`) are the frame's."""
     periods = (
         sources.months(first, last) if len(first) == 7 else [str(y) for y in range(2023, 2026)]
     )

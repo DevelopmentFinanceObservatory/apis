@@ -1,5 +1,3 @@
-"""The price table's cost arithmetic, the spend settings' split, and the /56 caller key."""
-
 from __future__ import annotations
 
 from decimal import Decimal
@@ -40,9 +38,7 @@ def test_the_most_a_call_costs_takes_its_output_limit_for_every_call():
 
 
 def test_jev_bills_input_only_at_its_documented_price():
-    """Jev's documented price is US$0.042 per million input tokens with output free, so a
-    request at its documented 65,536-token maximum reserves 2,753 micro-USD whatever it
-    answers."""
+    """US$0.042 per million input tokens, output free: 65,536 tokens reserve 2,753 micro-USD."""
     from dfo_apis.search.runtime.clients.jev_split import JEV_REQUEST_TOKENS
 
     for model in ("jev-1.13.0", "jev-1.14.0"):
@@ -57,8 +53,7 @@ def test_jev_bills_input_only_at_its_documented_price():
     [("gemini-3.5-flash-lite", "0.30", "2.50"), ("gemini-decision-1", "0.10", "0")],
 )
 def test_gemini_rows_carry_googles_list_prices(model, input_usd, output_usd):
-    """Flash-Lite bills its thinking tokens as output, so a call at its 16,384-token cap
-    reserves the cap at the output price: 1,000 x 0.30 + 16,384 x 2.50 = 41,260 micro-USD."""
+    """Thinking tokens bill as output: 1,000 x 0.30 + 16,384 x 2.50 = 41,260 micro-USD."""
     price = PRICES[model]
     assert (price.input_usd_per_million, price.output_usd_per_million) == (
         Decimal(input_usd),
@@ -79,7 +74,6 @@ def test_every_configured_model_has_a_price_and_an_unknown_one_refuses():
 
 
 def test_every_model_named_in_search_code_has_a_price():
-    """A model id written as a literal, such as a setting's default, is priced too."""
     import re
     from pathlib import Path
 

@@ -307,8 +307,9 @@ LICENCE_SPELLINGS = {
     "licence_type": "license_type",
     "licence_url": "license_url",
 }
-"""Each `CitationSource` licence member a served body carries, mapped to the field of the
-older spelling that holds its value. A stored citation holds the older spelling alone."""
+"""Each served `license*` spelling's older `licence*` counterpart. A stored citation has only the
+older spelling.
+"""
 
 
 class CitationSource(BaseModel):
@@ -359,10 +360,7 @@ class CitationSource(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _older_spelling(cls, data: Any) -> Any:
-        """A served body's `licence*` members as the `license*` fields that have them, so a
-        served citation validates. A body with both spellings of a member must give them
-        the same value, null included. Differing values refuse `licence_spellings_differ`,
-        naming the `licence*` member."""
+        """Lets a served citation validate. Both spellings of a member must agree, null included."""
         if not isinstance(data, Mapping) or not LICENCE_SPELLINGS.keys() & data.keys():
             return data
         held = dict(data)
@@ -401,17 +399,13 @@ class CitationModel(BaseModel):
     sources: list[CitationSource]
 
     def stored_json(self) -> dict[str, Any]:
-        """The citation as a version stores it: its JSON without the `licence*` members a
-        served body adds (`LICENCE_SPELLINGS`)."""
         return self.model_dump(
             mode="json", exclude={"sources": {"__all__": set(LICENCE_SPELLINGS)}}
         )
 
     def sources_by_ref(self) -> dict[str, CitationSource]:
-        """`sources` keyed by `ref`. There is one entry per `(ref,
-        processing_level)` pair, and no member but `processing_level`
-        varies by processing level, so the first entry for a ref stands for
-        all of them.
+        """`sources` by `ref`. Only `processing_level` varies between a ref's entries, so the first
+        stands for all.
         """
         by_ref: dict[str, CitationSource] = {}
         for source in self.sources:
@@ -642,10 +636,7 @@ class DiagnosticModel(BaseModel):
     message: str
 
 
-# The move facts models. A null states a fact, so every member is sent and the published
-# schema requires each one: a member that admits null defaults to None, as the datasets
-# response rule asks of a field that admits None, and the serialisation schema still lists it
-# as required.
+# A null states a fact, so every member is sent and the published schema requires each one.
 _MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
 
 
@@ -779,8 +770,7 @@ class MoveFactsModel(BaseModel):
     )
 
 
-# A `MoveFactsModel` serialises with its nulls, which state facts, though the doors dump
-# responses with `exclude_none=True`.
+# Serialises with its nulls, which state facts, though the doors dump with `exclude_none=True`.
 MoveFactsWire = Annotated[
     MoveFactsModel,
     PlainSerializer(lambda facts: facts.model_dump(mode="json"), return_type=dict),
@@ -788,8 +778,6 @@ MoveFactsWire = Annotated[
 
 
 def _states_move_facts(rendering: Mapping[str, object]) -> bool:
-    """Whether a file of `rendering` is one whose link states move facts, a bare frame-layout
-    Parquet file, as `render.states_move_facts` reads a rendering's options."""
     return (
         rendering.get("layout") == "frame"
         and rendering.get("format") == "parquet"
@@ -800,9 +788,9 @@ def _states_move_facts(rendering: Mapping[str, object]) -> bool:
 def shared_move_facts(
     files: Iterable[tuple[Mapping[str, object], MoveFactsModel | None]],
 ) -> MoveFactsModel | None:
-    """The move facts a version's listed files share, given each file's rendering and the
-    facts its link states: those every bare frame-layout Parquet file states, `None` when none
-    is listed, one states none or two differ, which `Manifest.move_facts` states."""
+    """The move facts every listed bare frame-layout Parquet file states, or `None` if one states
+    none or two differ.
+    """
     stated = [facts for rendering, facts in files if _states_move_facts(rendering)]
     if not stated or any(facts is None or facts != stated[0] for facts in stated):
         return None
@@ -810,8 +798,6 @@ def shared_move_facts(
 
 
 FILE_FACTS_CONTEXT = "file_move_facts"
-"""The serialization context key under which each artifact entry states its own
-`move_facts` (`ArtifactEntryModel`). The snapshot door dumps with it set."""
 
 
 class ArtifactEntryModel(BaseModel):
@@ -857,13 +843,9 @@ class ArtifactEntryModel(BaseModel):
         "the manifest's own `move_facts` is absent. Absent on an entry whose file states none "
         "and on every entry of a build's own manifest, which lists the one rendering it made",
     )
-    # `move_facts` is stored under its key (`datasets.move_facts`): `move_facts_stamp`, the
-    # stamp of the code index they were read under (`move_facts.facts_stamp`), and
-    # `move_facts_judged`, the digest of the version's judged inputs they read
-    # (`move_facts.judged_digest`). The manifest states them (`Manifest.move_facts`). A stamp
-    # beside no facts says the file states none under that key. No stamp says they are unread
-    # under it. `move_facts_judged` is set on every file that states move facts whose version's
-    # judged record is known, read or not, so a reader can tell which key an unread file lacks.
+    # `move_facts` is stored under its key: the stamp and the judged digest. A stamp with no facts
+    # means the file states none, and no stamp means they are unread. `move_facts_judged` is set
+    # even when unread, so a reader can tell which key is missing.
     move_facts_stamp: str | None = Field(default=None, exclude=True)
     move_facts_judged: str | None = Field(default=None, exclude=True)
 
@@ -871,7 +853,6 @@ class ArtifactEntryModel(BaseModel):
     def _file_facts_when_asked(
         self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
     ):
-        """Leave `move_facts` out unless the dump's context sets `FILE_FACTS_CONTEXT`."""
         dumped = handler(self)
         if not (info.context or {}).get(FILE_FACTS_CONTEXT):
             dumped.pop("move_facts", None)
@@ -880,10 +861,7 @@ class ArtifactEntryModel(BaseModel):
 
 @dataclass(frozen=True)
 class FactsKey:
-    """The key a file's move facts are stored and read under, beside the file's digest
-    (`datasets.move_facts`): `stamp`, the facts stamp of the code index and the release
-    coverage (`move_facts.facts_stamp`), and `judged`, the digest of the version's judged
-    inputs the facts read (`move_facts.judged_digest`). A row is final for its key."""
+    """A stored row is final for its key."""
 
     stamp: str
     judged: str
@@ -892,8 +870,6 @@ class FactsKey:
 def facts_row_under(
     rows: Iterable[Mapping[str, object]], key: FactsKey | None
 ) -> Mapping[str, object] | None:
-    """The row of `rows`, the rows stored for one file (`StoredArtifactLocation.move_facts`),
-    whose key is `key`, `None` when none is or `key` is `None`."""
     if key is None:
         return None
     return next(
@@ -907,7 +883,6 @@ def facts_row_under(
 
 
 def _nested_model(annotation: object) -> type[BaseModel] | None:
-    """The model `annotation` contains, alone, optional or as list items, else `None`."""
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return annotation
     for arg in get_args(annotation):
@@ -917,9 +892,7 @@ def _nested_model(annotation: object) -> type[BaseModel] | None:
 
 
 def _missing_members(model: type[BaseModel], value: object, *, at: str = "") -> list[str]:
-    """The members `model` declares that `value`, and each model nested in it, lacks, by
-    dotted path. A member stated only when it differs from its default (`exclude_if`) may be
-    absent."""
+    """Members absent from `value`, by dotted path. One with `exclude_if` may be absent."""
     if not isinstance(value, Mapping):
         return []
     missing: list[str] = []
@@ -941,12 +914,9 @@ def _missing_members(model: type[BaseModel], value: object, *, at: str = "") -> 
 def stored_move_facts(
     stored: object, *, row: str, level: int = logging.WARNING
 ) -> MoveFactsModel | None:
-    """`stored`, move facts read from a store's JSON, as `MoveFactsModel`, `None` when it is
-    null or unreadable. Unreadable is a shape this build does not read, or a dict lacking any
-    member the models declare: the models default a nullable member to None, and a null
-    `sum_all`, `sum_over` or call `code` says the call passes, so a truncated row must not
-    read as one. An unreadable row logs one line naming `row`, at `level`. Every read of stored
-    facts takes this helper (`linked_move_facts`)."""
+    """`None` when null or unreadable. A dict lacking a declared member is unreadable: a null `code`
+    or `sum_all` says a call passes, so a truncated row must not read as one.
+    """
     if stored is None:
         return None
     missing = _missing_members(MoveFactsModel, stored)
@@ -962,10 +932,6 @@ def stored_move_facts(
 def linked_move_facts(
     row: Mapping[str, object] | None, *, subject_id: str, artifact_digest: str
 ) -> MoveFactsModel | None:
-    """The facts `row`, the row stored for the file of `artifact_digest` under the serving
-    key (`facts_row_under`), states, else `None`: no row, a row of none and a row of a shape
-    this build does not read state none. An unreadable shape is logged with the subject and
-    the digest."""
     if row is None:
         return None
     return stored_move_facts(
@@ -1235,10 +1201,8 @@ class TraceModel(TypedDict, extra_items=object):
     ]
 
 
-# A trace states what is unknown as null (`family_member_digest`, a `party_totals_left_out`
-# entry's `provenance`), and the doors dump responses with `exclude_none=True`, which drops
-# null keys from a typed dict. A trace serialises as the dict it validated to, so its nulls
-# reach the wire, while validation and the JSON schema stay `TraceModel`'s.
+# A trace states unknowns as null, which the doors' `exclude_none=True` would drop from a typed
+# dict, so it serialises as the dict it validated to.
 Trace = Annotated[TraceModel, PlainSerializer(lambda trace: trace)]
 
 
@@ -1264,8 +1228,7 @@ class Manifest(BaseModel):
     instant.
     """
 
-    # `move_facts` is computed and left out when None, so the serialisation schema keeps it
-    # out of `required`.
+    # `move_facts` is left out when None, so the serialisation schema keeps it out of `required`.
     model_config = ConfigDict(extra="forbid", json_schema_extra=optional_in_schema("move_facts"))
     schema_version: int = 1
     definition: DefinitionModel
@@ -1321,7 +1284,4 @@ class Manifest(BaseModel):
     )
     @property
     def move_facts(self) -> MoveFactsWire | None:
-        """The move facts every listed bare frame-layout Parquet file states, the files whose
-        rendering states them (`render.states_move_facts`), `None` when none is listed, one
-        states none or two differ. The facts therefore apply to any of the listed files."""
         return shared_move_facts((a.rendering, a.move_facts) for a in self.artifacts)

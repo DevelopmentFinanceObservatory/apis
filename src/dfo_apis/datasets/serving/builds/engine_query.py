@@ -1,30 +1,8 @@
-"""The query a version build hands the legacy build core, and the checks that make it the
-definition's.
+"""The query a version build hands the legacy build core.
 
-A version 1 definition is the query (`definition_to_build` returns it unchanged). A version
-2 definition is read through its definition plan
-(`stores.specs.definition_plan.definition_plan`), the plan its describe reads too, whose query
-`member_query` translates once: the
-family's fixed bindings become value slots, every family property the definition omits becomes
-an unbound slot, `absent` slots are dropped and `family` and `party_totals` are removed. The
-result is a version 1 shaped identity under the version 2 id, so the build core reads the
-members version 1 reads (`identities.adapter.require_legacy_data_path` lets it through) while
-the `cv_` and every `/v2` body keep the version 2 id. The v1 manifest of the version records
-the translated query under the version 2 id, since its v1 readers (`totals_axes`, the output
-options, the xlsx split) parse that form; the public definition is read by id from the
-registry. The translated identity is never hashed.
-
-A definition stating `party_totals: left_out` reads the same query: the build cuts the group
-totals out of its frame after materialisation (`build.leave_party_totals_out`).
-
-A version 2 definition the translation cannot express refuses with `DefinitionNotBuildable`:
-one whose registry form is its public document (`registry_projection` keeps `inputs`, `steps`,
-a role beyond provider and recipient, or a null provenance facet public), and one whose
-family the working taxonomy does not state. After member resolution, `scope_to_family` refuses
-a build whose members the build core elected from a dataset its definition plan does not admit.
-The admitted datasets are the family's datasets and the component datasets of a declared composite the definition pins.
-`scope_to_family` also limits every member read from the graph, which elects no dataset before facet selection, to
-facets of those datasets.
+A version 1 definition is the query. A version 2 definition is translated into a version 1 shaped
+identity under the version 2 id, so the `cv_` and every `/v2` body keep that id. The v1 manifest
+records the translated query, which its v1 readers parse. The translated identity is never hashed.
 """
 
 from __future__ import annotations
@@ -50,8 +28,7 @@ __all__ = [
 
 
 class DefinitionNotBuildable(Exception):
-    """A version 2 definition the build core cannot build as written. `/v2` answers it with
-    `doors.worker.v2_jobs.not_buildable_problem`."""
+    """A version 2 definition the build core cannot build as written."""
 
     def __init__(self, detail: str) -> None:
         self.detail = detail
@@ -59,12 +36,11 @@ class DefinitionNotBuildable(Exception):
 
 
 def definition_to_build(stored: StoredDefinition) -> StoredDefinition:
-    """The definition the build core reads for `stored`: `stored` itself at version 1, else a
-    copy whose identity is the translated query (`member_query`), with the same id.
+    """The definition the build core reads for `stored`, with the same id.
 
     Raises:
-        DefinitionNotBuildable: `stored` is a version 2 definition whose registry form is its
-            public document, or one whose family the working taxonomy does not state.
+        DefinitionNotBuildable: a version 2 `stored` whose registry form is its public
+            document, or whose family the working taxonomy does not state.
     """
     if stored.identity_version != "2":
         return stored
@@ -80,12 +56,6 @@ def definition_to_build(stored: StoredDefinition) -> StoredDefinition:
 
 
 def _plan(stored: StoredDefinition) -> DefinitionPlan:
-    """The definition plan of `stored` (`definition_plan.definition_plan`).
-
-    Raises:
-        DefinitionNotBuildable: the working taxonomy states no family `stored` names, or
-            `stored` cannot be read as a member query.
-    """
     try:
         return definition_plan(stored.identity)
     except IdentityError as exc:
@@ -97,17 +67,9 @@ def _plan(stored: StoredDefinition) -> DefinitionPlan:
 def scope_to_family(
     stored: StoredDefinition, requests: Sequence[MaterialisationRequest]
 ) -> Sequence[MaterialisationRequest]:
-    """`requests`, the resolved members of a version 2 build of `stored`, reading only
-    the datasets its definition plan admits (`definition_plan.DefinitionPlan`): the family's
-    datasets, and the component datasets of a declared composite the definition pins.
-
-    A member the code index resolved names its elected dataset
-    (`MaterialisationRequest.dataset`), which the plan must admit
-    (`DefinitionPlan.admits_dataset`). A member read from the graph names none: its dataset is
-    the provenance of the facet selection elects. Every such member of a family with datasets
-    gets a facet filter admitting only the facets the plan admits (`DefinitionPlan.admits_facet`),
-    so the build reads no facet outside the plan. A family with no datasets admits graph
-    reads alone. A definition with no family is returned unchanged.
+    """`requests` limited to the datasets the definition plan of `stored` admits. A member read from
+    the graph names no dataset, so it gets a facet filter instead, which keeps the build from
+    reading a facet outside the plan.
 
     Raises:
         DefinitionNotBuildable: an elected dataset is outside the plan, or the working
@@ -137,8 +99,9 @@ def scope_to_family(
 def sharing_years(
     stored: StoredDefinition, requests: Sequence[MaterialisationRequest]
 ) -> Sequence[MaterialisationRequest]:
-    """`requests`, those of a version 2 build of `stored`, each that reads the latest year of a list
-    of 2 to `MAX_NAMED` places reading the one they share (`RequestedWindow.shared`)."""
+    """`requests` with each latest-year read of a list of 2 to `MAX_NAMED` places reading the year
+    they share.
+    """
     if stored.identity_version != "2":
         return requests
     return [
@@ -155,8 +118,6 @@ def sharing_years(
 def _within(
     plan: DefinitionPlan, candidate_filter: Callable[[Facet], bool] | None
 ) -> Callable[[Facet], bool]:
-    """A facet filter admitting what `candidate_filter` admits, if any, that `plan` admits."""
-
     def admits(facet: Facet) -> bool:
         return plan.admits_facet(facet.provenance_id) and (
             candidate_filter is None or candidate_filter(facet)

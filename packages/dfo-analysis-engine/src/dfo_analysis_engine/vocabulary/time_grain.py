@@ -1,12 +1,4 @@
-"""Time-period grain classification: `year`, `month`, or `day`, read from a
-`time_period` cell by `dfo_frame_grammar.grammar.parse_time_period`, so a
-point (`2018`) and an interval (`2018/2022`) at one grain classify alike.
-`is_interval` tells the two apart, and `span_label` writes the one cell that
-covers a set of periods.
-
-A materialisation-time check, coercing an upstream artefact's
-`time_period` column, can reuse the identical classifier.
-"""
+"""Time-period grain classification and the one cell that covers a set of periods."""
 
 from __future__ import annotations
 
@@ -20,41 +12,27 @@ _GRAIN_ORDER: tuple[TimeGrain, ...] = ("year", "month", "day")
 
 
 def time_grain(period: str) -> TimeGrain:
-    """`period`'s grain.
-
-    Raises:
-        FrameError: `invalid_time_period` when `period` is not a grammar-valid
-            `time_period` cell.
+    """Raises:
+    FrameError: `invalid_time_period` for an invalid cell.
     """
     return parse_time_period(period).grain
 
 
 def distinct_time_grains(periods: Iterable[str]) -> tuple[TimeGrain, ...]:
-    """Every distinct grain `periods` includes, in `year`/`month`/`day`
-    order. More than one entry means `periods` is not single-grain. Empty
-    only when `periods` itself is empty.
-    """
     found = {time_grain(period) for period in periods}
     return tuple(grain for grain in _GRAIN_ORDER if grain in found)
 
 
 def is_interval(period: str) -> bool:
-    """Whether `period` is an interval (`"2018/2022"`) rather than one point (`"2018"`).
-
-    Raises:
-        FrameError: `invalid_time_period` when `period` is not a grammar-valid
-            `time_period` cell.
+    """Raises:
+    FrameError: `invalid_time_period` for an invalid cell.
     """
     cell = parse_time_period(period)
     return cell.start != cell.end
 
 
 def span_label(periods: Iterable[str]) -> str:
-    """The `time_period` cell covering every one of `periods`, from the earliest
-    start to the latest end, written as the point when they are equal.
-
-    `["2018", "2020", "2022"]` gives `"2018/2022"`, `["2018/2022"]` gives
-    `"2018/2022"` and `["2022"]` gives `"2022"`.
+    """The cell from the earliest start to the latest end, the point when they are equal.
 
     Raises:
         ValueError: `periods` is empty or mixes grains.

@@ -1,6 +1,5 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""The source rows an operator names with `admin takedown --rows`, and the builds that read one,
-against a migrated Postgres clone. The feed holds `_STAT_VAR` for Kenya in 2015 and 2016."""
+"""The source rows an operator names with `admin takedown --rows`, and the builds that read one."""
 
 from __future__ import annotations
 
@@ -53,7 +52,6 @@ pytestmark = [
     pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
 ]
 
-# A version of another dataset, taken down.
 _ELSEWHERE = "spec_" + "7" * 32
 _TAKEN_DOWN = "cv_" + "7" * 32
 _NAMED = "variable={variable};nodes=country/KEN;periods={periods}"
@@ -159,8 +157,6 @@ def test_publication_compares_what_the_build_did_not(store, jobs, variables, kno
 
 
 def _store_v1(store, objects, dataset: str) -> None:
-    """Record `_V1` of `dataset`, a version read from the source, with the canonical file of its
-    Kenya rows for 2015 and 2016."""
     store_version(store, _v1_record(dataset, _V1))
     _count_rows()
     rows = [

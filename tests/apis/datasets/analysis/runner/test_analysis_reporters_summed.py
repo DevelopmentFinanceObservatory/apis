@@ -1,11 +1,5 @@
-"""An analysis run counts the reporting organisations whose rows a value it computes adds, and
-those its frame sets side by side, over a dataset declaring
-`members_report_overlapping_accounts`, the policy a Datasets groupby sum reads. The steps of its
-description state both, and the derived manifest of a frame stored with run warnings serves the
-warning its rows give.
-
-The roots are rows of `dataset/Ledger`, whose series `provenance/LedgerNorth` and
-`provenance/LedgerSouth` file (`tests.data_tools.materialise._ledger`).
+"""A run counts the reporting organisations a value adds, over a dataset declaring
+`members_report_overlapping_accounts`.
 """
 
 from __future__ import annotations
@@ -51,7 +45,6 @@ _THIRD = "provenance/LedgerThird"
 
 
 _WARNED = [{"code": "reporters_summed", "severity": "warn", "message": reporters_summed_message()}]
-# The warning of a run whose top step adds two of the Ledger's reporting organisations.
 _COUNTED = [{**_WARNED[0], "reporting_organisation_count": 2}]
 
 
@@ -63,9 +56,7 @@ def _ledger_frame(
     *,
     stat_var: str = "dcid:Amount_Disbursed",
 ) -> Frame:
-    """Kenya's 2022 receipts as North reports 100 from the USA and South reports 80 from the
-    UK, one flow two publishers can each account for, or Kenya's `(origin, year, member,
-    value)` receipts of `rows`."""
+    """One flow two publishers can each account for."""
     table = pa.table(
         {
             "stat_var": [stat_var] * len(rows),
@@ -100,7 +91,6 @@ def _run(stores: Stores, tree: dict, root_source: Any) -> Any:
 
 
 def _values(stores: Stores, result: Any) -> list[float]:
-    """The values of the frame `result` stored, which an answer holds no copy of."""
     return _stored_frame_of(stores, result.evaluation.ref).table.column("value").to_pylist()
 
 
@@ -114,12 +104,10 @@ def _recipe_body(stores: Stores, result: Any) -> dict[str, Any]:
 
 
 def _summed(result: V1Run) -> dict[int, int]:
-    """The reporting organisations a value of each step adds, by the step's node, 0 the top."""
     return {step.node: step.reporters_summed for step in result.evaluation.steps}
 
 
 def _framed(result: V1Run) -> frozenset[str]:
-    """The reporting organisations the rows of the run's frame set side by side."""
     return min(result.evaluation.steps, key=lambda step: step.node).framed_reporters
 
 
@@ -177,9 +165,6 @@ def test_a_sum_over_a_dataset_declaring_no_overlap_counts_no_reporters() -> None
 def test_a_sum_of_two_publishers_rows_describes_the_caveat_on_its_step(
     reporters: bool,
 ) -> None:
-    """The run's description has an aggregate step that states `reporters_summed` and a caveat
-    that points at that step. A sum over a dataset declaring no
-    overlap adds the same rows and states neither."""
     stores = Stores()
 
     result = _run(stores, _SUMMED, _ledger_source(stores, reporters=reporters))
@@ -195,8 +180,7 @@ def test_a_sum_of_two_publishers_rows_describes_the_caveat_on_its_step(
     )
 
 
-# The USA's subtotal adds North's 2022 receipts to Third's 2023 ones, Third outside the
-# Ledger's policy of North and South; the UK's adds South's two years.
+# Third is outside the Ledger's policy of North and South.
 _SUBTOTALLED = (
     ("country/USA", "2022", NORTH, 100.0),
     ("country/USA", "2023", _THIRD, 30.0),
@@ -209,8 +193,7 @@ _SUBTOTAL = step(
 
 
 def test_a_total_over_subtotals_counts_the_reporters_no_subtotal_adds() -> None:
-    """Neither subtotal adds North to South, whose rows the subtotals set side by side. The
-    total adds both."""
+    """North and South report on different origins, so only the total adds them."""
     stores = Stores()
     roots = source(
         stores,
@@ -228,16 +211,12 @@ def test_a_total_over_subtotals_counts_the_reporters_no_subtotal_adds() -> None:
 
 
 class _SummedRootSource(FakeRootSource):
-    """A source whose every root's version warns `reporters_summed`, as a groupby sum over
-    the Ledger records it."""
-
     def resolve(self, root: Any, **kwargs: Any) -> ResolvedRoot:
         return replace(super().resolve(root, **kwargs), reporters_summed=True)
 
 
 def test_a_root_whose_version_summed_several_publishers_states_it_on_its_retrieve_step() -> None:
-    """The root's own sum folded several publishers' rows, so its `reporting_organisation`
-    cells are gone and the description reads the root's own warning."""
+    """Its `reporting_organisation` cells are gone, so the root's warning is read."""
     stores = Stores()
     plain = source(stores)
     roots = _SummedRootSource(frames=plain.frames, newest=plain.newest, recipes=stores.recipe_store)
@@ -284,9 +263,7 @@ _LEDGER_OTHER_SPEC = "spec_" + "e" * 32
 
 
 def test_a_join_of_two_frames_of_two_reporters_each_counts_all_four_once() -> None:
-    """North and South report one frame, the third and fourth members the other. The joined
-    frame sets the four side by side. The description a read serves under the warning that
-    counts them states one caveat naming no step, its count stated on the join step."""
+    """The caveat names no step and states its count on the join step."""
     stores = Stores()
     members = (NORTH, SOUTH, _THIRD, _D)
     roots = source(
@@ -340,9 +317,9 @@ _D = "provenance/D"
 def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_summed_reporters(
     summed: list[set[str]], serving: frozenset[str], warned: bool
 ) -> None:
-    """A row stored under a policy of A, B, C and D warns under any policy naming two
-    reporters one of its values adds together, and a row a root version's own warning raised
-    warns under every policy."""
+    """A run's row warns only under a policy naming two of its summed reporters; a version's warning
+    warns under any.
+    """
     row = RunWarnings(
         policy_key=overlap_policy_key({_A, _B, _C, _D}),
         overlapping_reporters=frozenset({_A, _B, _C, _D}),
@@ -357,9 +334,6 @@ def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_summed_repor
     "own_first", [pytest.param(True, id="own-older"), pytest.param(False, id="own-newer")]
 )
 def test_a_manifest_lists_a_code_once_from_the_row_of_its_own_policy(own_first: bool) -> None:
-    """A row stored under a subset P of the serving policy Q, in an older wording, and Q's own
-    row: the manifest under Q lists `reporters_summed` once, as Q's row words it, whichever
-    row is newer."""
     older = RunWarnings(
         policy_key=overlap_policy_key({_A, _B}),
         overlapping_reporters=frozenset({_A, _B}),
@@ -381,9 +355,6 @@ def test_a_manifest_lists_a_code_once_from_the_row_of_its_own_policy(own_first: 
     "own_first", [pytest.param(True, id="own-older"), pytest.param(False, id="own-newer")]
 )
 def test_a_stale_combined_row_is_not_served_beside_the_own_policys_sum(own_first: bool) -> None:
-    """A row stored under an older policy warns `reporters_combined` over A and B, and
-    the serving policy's own row warns `reporters_summed`. The own row decides the reporter
-    warning, so the manifest serves `reporters_summed` alone, whichever row is newer."""
     stale = RunWarnings(
         policy_key=overlap_policy_key({_A, _B}),
         overlapping_reporters=frozenset({_A, _B}),
@@ -412,9 +383,6 @@ def test_a_stale_combined_row_is_not_served_beside_the_own_policys_sum(own_first
 def test_a_combined_row_of_another_policy_states_the_count_of_the_serving_one(
     serving: frozenset[str], served: list[dict[str, Any]]
 ) -> None:
-    """A run under a policy of A, B and C set the three side by side and stored a row counting
-    3, with those three as its evidence. Under a policy naming two of them the manifest counts
-    the two, as a run under it would, and under a policy naming one it warns nothing."""
     row = RunWarnings(
         policy_key=overlap_policy_key({_A, _B, _C}),
         overlapping_reporters=frozenset({_A, _B, _C}),
@@ -442,8 +410,7 @@ def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_r
 
 
 def test_an_overlap_warning_is_served_where_its_row_s_reporter_warning_is_not() -> None:
-    """`places_or_donors_overlap` reads no reporter policy, and a run that raised it alone leaves
-    an earlier run's reporter warning standing."""
+    """`places_or_donors_overlap` reads no reporter policy."""
     overlap = {"code": "places_or_donors_overlap", "severity": "warn", "message": "Both."}
 
     def row(*warnings: dict[str, Any], policy: set[str], summed: set[str]) -> RunWarnings:

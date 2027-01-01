@@ -1,7 +1,6 @@
-"""In-memory stores behind the offline `/v2` routes: the definition rows route 4 writes, the
-spend ledger it reserves from, and the dataset store a `base` body's definition is read from.
-The live stores are tested in `tests/apis/stores/database/test_definition_rows_live.py` and
-`tests/apis/v2/limits/test_ledger_live.py`."""
+"""In-memory doubles for the definition rows, spend ledger and dataset store behind the offline
+`/v2` routes.
+"""
 
 from __future__ import annotations
 
@@ -20,14 +19,9 @@ from dfo_apis.v2.limits.ledger import Reservation, Share
 
 
 class Definitions:
-    """A Datasets store double for route 4's definition rows: each transaction records the
-    rows its one statement writes, by id, and the transaction numbered `fail_on` (from 0)
-    fails as a store fault. `quarantined` are the ids the identity quarantine holds, and a
-    quarantine read waits for `read_gate` when one is set. `timeouts` has the
-    `statement_timeout`, in milliseconds, each write set before its statement, and
-    `read_timeouts` each quarantine read's. `locks` has the advisory lock keys each write took
-    before its insert (`definition_rows.lock_key`), and an insert of an id whose key its
-    transaction has not locked fails."""
+    """Write number `fail_on` (from 0) fails as a store fault, and an insert of an id whose advisory
+    lock its transaction has not taken fails.
+    """
 
     def __init__(
         self,
@@ -90,10 +84,7 @@ class Definitions:
 
 
 class Ledger:
-    """A `SpendLedger` double that grants every reservation in full, or refuses with
-    `refusal`. It records the parts each reservation counts in `reserved_parts`, the answer
-    counts made without one in `counted`, the parts taken back in `released`, and the other
-    daily counts by class in `daily`. `charged` is the answer count that remains."""
+    """A `SpendLedger` double that grants every reservation, or refuses with `refusal`."""
 
     def __init__(self, refusal: Exception | None = None) -> None:
         self.refusal = refusal
@@ -141,19 +132,13 @@ _CREATED = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class _Transaction:
-    """Answers the registry reads `stored_dataset` and `read_stored_definitions` make, the
-    definition rows an answer writes (`definition_rows`), and the registration that promotes
-    one (`LiveSpecRegistry.register_definition`)."""
-
     def __init__(self, store: StoredDatasets) -> None:
         self._store = store
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:
         if "set_config('statement_timeout'" in sql:
-            # A definition-row write under a bound request deadline sets its timeout first.
             return
         if "pg_advisory_xact_lock" in sql:
-            # A definition-row write locks the ids it writes first; nothing here contends.
             return
         if "INSERT INTO datasets.memo" in sql:
             payloads = json.loads(str(params[1]))
@@ -184,7 +169,6 @@ class _Transaction:
                 return None
             return {"old_id": key, "new_id": new_id, "kind": "spec_v1", "support": "single"}
         if "FROM datasets.v2_dataset" in sql:
-            # Every stored identity version 2 dataset has its dataset row, with no version built.
             found = self._store.stored.get(key)
             if key not in self._store.datasets and (found is None or found.identity_version != "2"):
                 return None
@@ -199,21 +183,17 @@ class _Transaction:
                 "stale_at": None,
                 "created_at": _CREATED,
                 "head_sources_read_at": None,
-                # The head's recorded sources, which `v2_versions.get_head` reads beside the
-                # row: none with no build.
                 **({"sources": []} if "AS sources" in sql else {}),
             }
         if any(
             f"FROM datasets.{table}" in sql
             for table in ("v2_version", "withdrawal", "pinned_version_map")
         ):
-            # No dataset has a version built or kept.
             return None
         if "FROM datasets.memo" in sql:
             row = self._store.rows.get(key)
             return None if row is None else {"payload": json.dumps(row)}
         if "INSERT INTO datasets.v2_dataset" in sql:
-            # A stored definition's dataset row, which route 5 writes beside the registry's.
             if key in self._store.datasets:
                 return None
             self._store.datasets.add(key)
@@ -242,7 +222,6 @@ class _Transaction:
         if "identity_quarantine" in sql:
             return [{"subject_id": i} for i in ids if i in self._store.quarantined]
         if "JOIN datasets.withdrawal" in sql:
-            # No version is withdrawn, itself or through its inputs.
             return []
         found = [self._store.stored[i] for i in ids if i in self._store.stored]
         if "FROM datasets.spec_registry" in sql:
@@ -267,9 +246,7 @@ class _Transaction:
 
 
 class StoredDatasets:
-    """A dataset store holding `stored`, counting its transactions. `rows` holds the
-    definition rows written to it, by id, and `datasets` the ids of the dataset rows: each
-    stored identity version 2 dataset's and each route 5 wrote. `id_map` maps old ids to their identity version 2 ids."""
+    """`id_map` maps old ids to their identity version 2 ids."""
 
     def __init__(
         self, stored: Mapping[str, StoredDefinition], *, quarantined: set[str] | None = None

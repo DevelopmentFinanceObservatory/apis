@@ -1,81 +1,12 @@
-"""The `share_of` engine: numerator/denominator ratio over two slices.
-`share_of` divides over the periods both sides report and records the rest.
+"""`share_of`: numerator over denominator in per cent, per key and period.
 
-A "slice" is `frame_ref` (or `denominator_frame_ref`) plus an `entity`
-binding, the same `{role_column: value}` narrowing shape
-`dfo_analysis_engine.verbs.compare` uses. The one place `share_of` diverges from
-`compare`: an `entity` binding that leaves more than one row per period on a
-side is not ambiguous here, it is summed -- `sums.summed_total` totals any
-summed side -- because a share's denominator is often a
-deliberate total (the named example `"USA's ODA as a share of *all* DAC donors' ODA"` binds
-nothing on the denominator side, summing every provider's row per period).
-
-Each side resolves its unit independently, and the two sides' units
-must match -- a ratio of two different units (dollars over a headcount, say)
-is silently wrong, so `run_share_of` refuses (`ShareOfUnitMismatchError`) if
-the units differ. One side's rows leaving `unit` unbound fully is a
-separate case (`ShareOfUnitUnboundError`): one side has no declared unit at
-all, so there is no second unit to compare. Facets are checked across the
-sides too: each side resolves its facet selections independently, and
-when both sides have the same `StatVar`, a numerator scoped to
-`provenance=dcid:P1` paired against a denominator scoped to `dcid:P2` refuses
-(`ShareOfFacetMismatchError`), since that is one measure from two sources.
-Two different statistical variables (debt service over GDP) divide with a warning naming
-both selections. Neither check runs when
-either side's slice is empty. `ShareOfGrainMismatchError` names that real
-problem once the period sets are compared.
-
-The period policy is `quotient_of`'s, through the same
-`dfo_analysis_engine.paired_verbs.two_sided.pair_periods`: each side's summed
-`{time_period: value}` observation group is computed independently, each numerator key
-divides over the periods it shares with its denominator group, and every
-(key, period) either side has outside them is recorded as a
-`period_unmatched` exclusion with its side. A key sharing no period with
-its group is left out of the result and named
-(`ShareOfResult.keys_without_shared_period`), as `quotient_of` leaves it
-out. The call refuses (`ShareOfGrainMismatchError`) only when no key shares
-a period. This is the proceeding side of the
-partial-overlap policy in `dfo_analysis_engine.kernel.common`. A denominator
-period whose summed value is exactly zero makes the ratio undefined and
-refuses (`ShareOfNonFiniteResultError`) before any division is attempted.
-
-A side in a composed unit (dollars per person, a `quotient_of` result) is
-one figure per (key, period) or nothing: a cell with more than one such
-row refuses (`dfo_analysis_engine.verbs.aggregate.ComposedUnitSumError`, naming
-the side), since numbers per head have no total. Two sides of one row per
-cell divide as any two numbers in one unit do.
-
-`numerator_by`/`denominator_by` key the sum: `numerator_by` names role
-column(s) on the numerator's frame, so the sum runs once per (key,
-period) instead of collapsing every row into one period-level total, and
-the output frame includes one row per (key, period), keyed by `numerator_by`
-itself. `denominator_by` pairs each `numerator_by` column with the
-denominator's column with the same role -- **by name, never by
-position**: two independently sorted column lists silently pair the wrong
-columns (`identity._normalise_parameters` and
-`calls.canonical_columns` both sort every
-array-shaped parameter, so two callers naming
-`numerator_by=["donor","sector"]` and `denominator_by` as a positional
-`["provider","area"]` list would see that sort to `["area","provider"]`
-against `["donor","sector"]` -- provider paired with area). `denominator_by`
-left empty means a pooled denominator: one total per period, shared by
-every numerator key -- the same total an un-keyed call already computes.
-When non-empty, `denominator_by` must be **total** over `numerator_by`
-(every numerator_by column has an entry): a partial mapping has no defined
-pairing for the column(s) it leaves out (`ShareOfKeyUnknownError`). A
-numerator key with no matching denominator group under this mapping is left
-out and recorded as `unmatched_key` (`ShareOfResult.unmatched_keys`), as
-`quotient_of` records it; the call refuses (`ShareOfKeyUnmatchedError`) only
-when no numerator key has a group. `numerator_by=()` (the default) computes
-a single total, with no key.
-
-Its `value` is the share in per cent
-(numerator / denominator x 100), its `unit` is
-`dfo_analysis_engine.vocabulary.unit_refs.PERCENT_UNIT`, the ref apis writes on a published
-share such as a "% of GDP" indicator, and its `stat_var` is the caller-supplied
-`stat_var`, the operation's minted ref, as `quotient_of` labels its
-rows. A computed share and a published one therefore compare and plot
-together.
+A side with several rows per period is summed, since a denominator is often a deliberate total.
+Units must match, and so must facets when both sides have one `StatVar`. `numerator_by` keys the
+sum. `denominator_by` pairs columns by name, never by position, since array parameters are sorted
+independently; empty means one pooled denominator per period. A zero denominator refuses, and
+unpaired keys and periods are recorded. A composed unit allows one row per cell only, since per-head
+numbers have no total. `stat_var` and `PERCENT_UNIT` let a computed share plot beside a published
+one.
 """
 
 from __future__ import annotations
@@ -150,15 +81,8 @@ from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 
 
 class ShareOfGrainMismatchError(Exception):
-    """No numerator key shares a period with its denominator group, so the
-    call has no share to report.
-
-    `numerator_periods`/`denominator_periods` are every period the
-    numerator's keys and their denominator groups contain on each side,
-    sorted. `key` names the call's one key when it has exactly one, and is
-    empty (`()`) otherwise, an un-keyed call included. Both tuples empty
-    means a side's entity binding matched no row: both sides for an
-    un-keyed call, the numerator for a keyed one.
+    """No numerator key shares a period with its group. `key` is set only when there is exactly one.
+    Both tuples empty means a side matched no row.
     """
 
     def __init__(
@@ -178,7 +102,7 @@ class ShareOfGrainMismatchError(Exception):
 
 
 class ShareOfNonFiniteResultError(Exception):
-    """A period's denominator summed to exactly zero, or the ratio overflowed."""
+    """A period's denominator summed to zero, or the ratio overflowed."""
 
     def __init__(self, *, time_period: str, reason: str) -> None:
         self.time_period = time_period
@@ -187,15 +111,7 @@ class ShareOfNonFiniteResultError(Exception):
 
 
 class ShareOfUnitMismatchError(Exception):
-    """The numerator's and denominator's independently-resolved units differ.
-
-    A share is a ratio, but the two sides are summed and compared before
-    that division happens, and a numerator/denominator pair reported in two
-    different units (USD over a headcount, say) is exactly the same
-    "silently wrong" combination `compare`'s `CompareUnitMismatchError`
-    refuses -- checked before either side's periods are compared, let alone
-    divided.
-    """
+    """The two sides resolved to different units."""
 
     def __init__(
         self,
@@ -213,15 +129,8 @@ class ShareOfUnitMismatchError(Exception):
 
 
 class ShareOfUnitUnboundError(Exception):
-    """One side's rows leave `unit` unbound, while the other
-    side resolved to a real declared unit. Distinct from
-    `ShareOfUnitMismatchError`, which fires when both sides resolve to a
-    real, differing unit -- here there is no second resolved unit to
-    disagree with, only a fact about `unbound_side`'s data: none of its
-    rows ever declared one. Inheriting `bound_side`'s
-    resolved unit would state something `unbound_side`'s rows never
-    declared -- the same distinction `dfo_analysis_engine.verbs.compare.
-    CompareUnitUnboundError` already draws for `compare`.
+    """One side never declared a unit, and inheriting the other's would state what its rows never
+    did.
     """
 
     def __init__(
@@ -238,17 +147,7 @@ class ShareOfUnitUnboundError(Exception):
 
 
 class ShareOfFacetMismatchError(Exception):
-    """Both sides have the same `stat_var` and resolved their facet
-    selections independently, but they disagree on at least one axis, for
-    example a `provenance=dcid:P1` numerator compared against a
-    `provenance=dcid:P2` denominator. Distinct from
-    `dfo_analysis_engine.kernel.common.FacetHeterogeneousError`, which fires when
-    *one* slice itself includes more than one declared value on an axis;
-    here each side is internally uniform (or unbound) independently, and it's
-    the pairing across sides that's unsafe -- the same "each side resolves
-    independently, the pairing is what's checked" shape
-    `ShareOfUnitMismatchError` already applies to `unit`.
-    """
+    """Both sides have one `stat_var` but disagree on a facet axis, which mixes two sources."""
 
     def __init__(
         self, *, axis: str, numerator_ref: str, denominator_ref: str, stat_var: str
@@ -264,12 +163,7 @@ class ShareOfFacetMismatchError(Exception):
 
 
 class ShareOfKeyUnknownError(Exception):
-    """`denominator_by` is non-empty but does not cover every `numerator_by`
-    column -- a partial mapping has no defined pairing for the column(s) it
-    leaves out. `column` is the first `numerator_by` column with no
-    `denominator_by` entry (sorted, for a deterministic message);
-    `denominator_by_keys` are the keys `denominator_by` does include.
-    """
+    """A non-empty `denominator_by` leaves out `column`, the first such `numerator_by` column."""
 
     def __init__(
         self, *, column: str, numerator_by: Sequence[str], denominator_by_keys: Sequence[str]
@@ -284,13 +178,8 @@ class ShareOfKeyUnknownError(Exception):
 
 
 class ShareOfKeyUnmatchedError(Exception):
-    """No numerator key has a denominator group under `denominator_by`'s
-    mapping, so the call has no share to report.
-    `numerator_keys`/`denominator_keys` are each side's sample of keys
-    (`dfo_analysis_engine.paired_verbs.two_sided.key_sample`), each as `(column, value)`
-    pairs under that side's column names.
-    `numerator_key_count`/`denominator_key_count` are how many keys each side
-    contains. `totals_left_out` are the numerator's group totals that the denominator left out.
+    """No numerator key has a denominator group. `totals_left_out` are numerator group totals that
+    the denominator left out.
     """
 
     def __init__(
@@ -315,11 +204,7 @@ class ShareOfKeyUnmatchedError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class PeriodShare:
-    """A matched (key, period) pair's numerator and denominator values and
-    their share in per cent, the `value` its output row has, addressed by
-    `time_period` and `key` -- the same "never trust row order" discipline
-    `dfo_analysis_engine.verbs.compare.PeriodComparison` follows. `key` is `()`
-    for an un-keyed call, where every row shares the one implicit key."""
+    """Read by `time_period` and `key`, never by row order. `key` is `()` for an un-keyed call."""
 
     time_period: str
     numerator_value: float
@@ -330,44 +215,12 @@ class PeriodShare:
 
 @dataclass(frozen=True, kw_only=True)
 class ShareOfResult:
-    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the
-    store, and render the digest.
+    """A `share_of` result. Periods and coverage read as in `QuotientOfResult`.
 
-    Periods, coverage and the periods one side has alone read as
-    `dfo_analysis_engine.paired_verbs.quotient_of.QuotientOfResult`'s do
-    (`dfo_analysis_engine.paired_verbs.two_sided.PeriodPairing`): `matched_periods` are
-    the periods some key shares with its denominator group, and each side's
-    coverage fraction divides the (key, period) cells it shares by all the cells
-    on that side. `coverage` counts the keys and periods the result has and the
-    entities each period's denominator sums
-    (`dfo_analysis_engine.paired_verbs.two_sided.ResultCoverage`).
-
-    Two sorted tuples name the dropped keys, the numerator keys the frame
-    has no row for: `unmatched_keys`, with no denominator group, and
-    `keys_without_shared_period`, which pair and do not share any period with their
-    group. `dropped_key_count` is their total, as
-    `dfo_analysis_engine.paired_verbs.quotient_of.QuotientOfResult.dropped_key_count`
-    counts only those keys. `keys_of_totals_left_out` has the numerator keys
-    that name a group total this call left out of the denominator
-    (`dfo_analysis_engine.paired_verbs.two_sided.keys_of_totals_left_out`).
-
-    `stat_var` labels every output row. `numerator_stat_var` and
-    `denominator_stat_var` are the statistical variables each side resolved to.
-    `numerator_pooled` and `denominator_pooled` have what each side's sums
-    pooled in each flow party role (`dfo_analysis_engine.kernel.common.PooledParties`),
-    read from the cells behind `frame`'s rows, so a cell left out adds nothing.
-    `reporters_summed` is the most overlapping reporters
-    (`overlapping_reporters`) one side's sum of two or more rows behind a row
-    adds together, every one those rows read (`columnar.group_cells`); a
-    ratio itself adds none. Each row's reporter cell continues the overlapping
-    reporters its numerator read, whose figure the row states; the denominator
-    only divides it.
-    `summed_reporters` has the distinct sets of them each value adding two or
-    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` contains one reporter cell per row of `frame`, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows. `outside` has the rows of
-    `frame`, by their number, that are no share of the denominator (`_outside_the_whole`).
+    `dropped_key_count` counts `unmatched_keys` and `keys_without_shared_period` only.
+    `reporters_summed` is the most overlapping reporters one side's sum adds, 0 for none; a row's
+    reporter cell follows the numerator alone, whose figure it states. `outside` has the rows, by
+    number, that are no share of the denominator.
     """
 
     frame: Frame
@@ -413,9 +266,7 @@ class ShareOfResult:
 
 @dataclass(frozen=True, kw_only=True)
 class DividedAmounts:
-    """The two amounts of each row of a share, with the variable and the unit of each. `rows` has
-    the period and the key of a row, its `part` and the `whole` that divides it. None of the lists
-    of the `ShareOfResult` is kept, so a caller can hold it while it writes the frame."""
+    """The two amounts of each share row, kept apart from `ShareOfResult` so its lists can be freed."""
 
     rows: pa.Table
     part_stat_var: str
@@ -424,9 +275,9 @@ class DividedAmounts:
     whole_unit: UnitCell | None
 
     def beside(self, frame: Frame) -> DividedAmounts | None:
-        """The amounts row for row of `frame`, whose rows are rows of the share: those of a row's
-        own key and period, null where the share has no such row. `None` where it has none of them,
-        as of one value over several periods, whose period is their span."""
+        """Row for row of `frame`, null where the share has no such row, or None where it has none
+        of them.
+        """
         names = self.rows.column_names[:-2]
         if not set(names) <= set(frame.columns):
             return None
@@ -440,12 +291,11 @@ class DividedAmounts:
 
 
 def _key_cells(cells: pa.ChunkedArray) -> pa.ChunkedArray:
-    """`cells` as text, one with no member the empty text, since a join matches no null."""
+    """A join matches no null, so a missing member is the empty text."""
     return cells.cast(pa.string()).fill_null(pa.scalar(""))
 
 
 def divided_amounts(result: ShareOfResult) -> DividedAmounts:
-    """The amounts of `result`."""
     shares = result.period_shares
     roles = [column for column, _ in shares[0].key] if shares else []
     columns = {
@@ -467,9 +317,9 @@ def divided_amounts(result: ShareOfResult) -> DividedAmounts:
 
 
 def _exceeding_whole_warnings(period_shares: Sequence[PeriodShare]) -> tuple[str, ...]:
-    """A `share_exceeds_whole` warning when any share is above 100 per cent:
-    the numerator is then no part of the denominator, as a gross figure over a
-    net one can be, or the two count something twice. Empty otherwise."""
+    """A share above 100 per cent means the numerator is no part of the denominator, such as gross
+    over net, or something counts twice.
+    """
     above = [share for share in period_shares if share.percent > 100.0]
     if not above:
         return ()
@@ -482,11 +332,8 @@ def _exceeding_whole_warnings(period_shares: Sequence[PeriodShare]) -> tuple[str
 
 
 def _differing_facet_warning(axis: str, numerator_ref: str, denominator_ref: str) -> str:
-    """One `cross_side_differing_facet_axes` finding, worded for share_of's
-    numerator/denominator vocabulary. It reaches a result only when the two
-    sides use different statistical variables, each read under its selection. Short
-    enough to fit `dfo_analysis_engine.refusal.MAX_LABEL_CHARS` with refs of
-    45 characters each, the digest's cap on one warning line.
+    """Must fit `refusal.MAX_LABEL_CHARS` with refs of 45 characters, the digest's cap on a warning
+    line.
     """
     return (
         f"facet {axis!r} differs: numerator {numerator_ref!r}, denominator "
@@ -497,10 +344,8 @@ def _differing_facet_warning(axis: str, numerator_ref: str, denominator_ref: str
 def _one_sided_facet_warning(
     axis: str, numerator_ref: str | None, denominator_ref: str | None
 ) -> str:
-    """One `cross_side_one_sided_facet_axes` finding, worded for share_of's
-    numerator/denominator vocabulary. The result includes only the numerator's
-    facet selections, so the warning states not only which side left the axis
-    unbound, but whether the other side's value reaches the result.
+    """Says whether the other side's value reaches the result, which has only the numerator's
+    facets.
     """
     if numerator_ref is not None:
         return (
@@ -518,8 +363,6 @@ def _one_sided_facet_warning(
 
 @contextmanager
 def _share_of_refusals() -> Generator[None]:
-    """Re-raise `dfo_analysis_engine.paired_verbs.two_sided`'s exceptions as the
-    `share_of` exceptions with the same fields."""
     try:
         yield
     except NonFiniteCellError as exc:
@@ -548,17 +391,10 @@ def run_share_of(
     summed: SummedRows | None = None,
     compare_units: ComparesUnits = compare_cells,
 ) -> ShareOfResult:
-    """Compute `numerator_frame`'s (narrowed by `numerator_entity`) share of
-    `denominator_frame`'s (narrowed by `denominator_entity`) value, per
-    matched (key, period), in per cent, labelling every result row
-    `stat_var`. See the module docstring for the keying, grain-match and
-    zero-denominator policies. See each raised exception's docstring for
-    its refusal condition. `numerator_by=()` (the default) computes a single
-    total, with no key.
-    `overlapping_reporters` names the member provenances whose accounts overlap,
-    which the result's `reporters_summed` counts. `memberships` is
-    `without_party_totals`'s `members`, for both sides. `summed` is told the rows of each side.
-    `compare_units` says whether two units are one, by their cells where it is not given.
+    """Compute the numerator's share of the denominator per matched (key, period), in per cent.
+
+    `memberships` is used as `without_party_totals`'s members, and `summed` is told the rows of each
+    side. `compare_units` defaults to comparing unit cells.
     """
     numerator_by = tuple(numerator_by)
     denominator_by = dict(denominator_by or {})
@@ -598,21 +434,15 @@ def run_share_of(
         numerator_by=numerator_by,
         denominator_columns=denominator_columns,
     )
-    # An un-keyed call (`by=()`) has exactly one implicit key, `()`,
-    # whatever it summed to, including nothing. `two_sided.sum_side`
-    # records only a key some row produced: when an entity binding matches
-    # no row, `()` has no entry in `cells.keys`. Adding it here has the
-    # pairing below run its grain-mismatch check once for the un-keyed case.
+    # `sum_side` records only keys that a row produced, so `()` is added for an un-keyed call with
+    # no rows, for the grain check below to run.
     numerator_cells = numerator.cells if numerator_by else numerator.cells.with_key(())
     denominator_cells = denominator.cells if denominator_columns else denominator.cells.with_key(())
     numerator_unit, denominator_unit = numerator.unit, denominator.unit
     numerator_facets = numerator.facet_selections
     denominator_facets = denominator.facet_selections
 
-    # A keyed numerator whose entity binding matched zero rows at all
-    # has no key to report a per-key mismatch against -- refuse the same
-    # "matched nothing" fault the un-keyed case already refuses, rather
-    # than a pairing of no key silently returning a vacuous success.
+    # A keyed numerator that matched nothing must refuse, not return an empty success.
     if numerator_by and not numerator_cells.keys:
         if memberships is not None and (lacking := totals_the_whole_lacks(numerator)):
             raise ShareOfKeyUnmatchedError(
@@ -624,13 +454,8 @@ def run_share_of(
             )
         raise ShareOfGrainMismatchError(numerator_periods=(), denominator_periods=())
 
-    # Both checks only run when both sides have rows -- an empty
-    # slice (an `entity` binding matching nothing) resolves to `unit=None`
-    # with no facet selections (`narrow_and_resolve`'s documented
-    # behaviour), which would otherwise misread here as a mismatch against
-    # whatever the other, populated side resolved to. The real problem an
-    # empty side has is that it has no periods at all, which the
-    # `ShareOfGrainMismatchError` check below already names.
+    # Only with rows on both sides: an empty slice resolves to no unit or facet and would read as a
+    # mismatch. The grain check below names that fault.
     numerator_has_rows = len(numerator_cells) > 0
     denominator_has_rows = len(denominator_cells) > 0
     cross_side_facet_warnings: tuple[str, ...] = ()
@@ -669,19 +494,8 @@ def run_share_of(
                 stat_var=numerator.stat_var,
             )
 
-        # A one-sided axis (see `cross_side_one_sided_facet_axes`'s
-        # docstring) doesn't refuse, but it still deserves the same
-        # visibility a single slice's auto-selection already gives --
-        # worded here, not in the shared helper, because only this verb
-        # knows its rule for which side's facets a caller
-        # sees again: the share_of tool's trace records the
-        # numerator's facet selections as `resolved_facets`, never the
-        # denominator's, regardless of which side happened to declare the
-        # axis (`share_of`'s output rows have no facet columns at all
-        # -- see `run_share_of`'s output frame below).
-        # An axis both sides declare to different values reaches here only
-        # when the two sides use different statistical variables, each with a separate
-        # selection (see `first_cross_side_facet_mismatch`).
+        # The trace records only the numerator's facet selections, so one-sided axes are worded
+        # here. Axes with different values reach here only for different statistical variables.
         cross_side_facet_warnings = (
             *(
                 _differing_facet_warning(axis, numerator_ref, denominator_ref)
@@ -697,12 +511,8 @@ def run_share_of(
             ),
         )
 
-    # In per-axis mode (`denominator_columns` non-empty) a numerator key
-    # pairs with the denominator group of the same values
-    # (`denominator_columns` is `denominator_by` mapped through
-    # `numerator_by`'s order), and a key with no group is left out and
-    # recorded. In pooled mode (`denominator_columns` empty) every numerator
-    # key shares the single `()` group.
+    # Pooled: every numerator key shares the group `()`. Otherwise a key pairs with the same values,
+    # `denominator_columns` being in `numerator_by`'s order.
     pooled = not denominator_columns
     paired_keys, unmatched_keys = split_keys(
         sorted(numerator_cells.keys), denominator_cells.keys, pooled=pooled
@@ -726,10 +536,7 @@ def run_share_of(
         paired_keys=paired_keys,
         pooled=pooled,
     )
-    # A key sharing no period is left out and named
-    # (`pairing.keys_without_shared_period`); with no key sharing one,
-    # including a call whose two sides both have no row (a typo'd entity
-    # binding on each side), there is no share to report.
+    # No shared period, including two empty sides, leaves no share to report.
     if not pairing.matched_periods:
         unshared = pairing.keys_without_shared_period
         raise ShareOfGrainMismatchError(
@@ -743,8 +550,8 @@ def run_share_of(
         periods=numerator_cells.period.take(pairing.matched),
         names=numerator_cells.periods,
     )
-    # Everything read off the two sides' cells is taken before the output
-    # frame is built, so the sides are freed before its sort.
+    # Read everything off the cells before building the output frame, so the sides are freed before
+    # its sort.
     coverage = result_coverage(
         numerator_cells,
         denominator,
@@ -894,10 +701,9 @@ def run_share_of(
 def _outside_the_whole(
     numerator: SideSums, denominator: SideSums, *, cells: pa.Array, wholes: pa.Array
 ) -> dict[tuple[str, ...], PartOfNoWhole]:
-    """The figures, by key and period, that are no share of the denominator: one has a row of a group
-    total that the denominator left out, and is larger than the denominator's amounts of its sign
-    together, which no part of them can be. `cells` and `wholes` are the cells of the two sides
-    that divide."""
+    """A figure with a group total row the denominator left out, larger than the denominator's
+    amounts of its sign together, can be no part of them.
+    """
     if not denominator.totals_left_out:
         return {}
     values = denominator.table.column(VALUE_COLUMN).combine_chunks()
@@ -941,7 +747,6 @@ def _outside_the_whole(
 def _by_row(
     outside: Mapping[tuple[str, ...], PartOfNoWhole], frame: Frame, *, by: Sequence[str]
 ) -> dict[int, PartOfNoWhole]:
-    """`outside` by the number of the row of `frame` that each figure is."""
     columns = [frame.table.column(name).to_pylist() for name in (*by, TIME_PERIOD_COLUMN)]
     return {
         row: outside[figure]
@@ -957,11 +762,9 @@ def _percents(
     periods: pa.Array,
     names: Sequence[str],
 ) -> pa.Array:
-    """Each matched cell's share in per cent, `float64`: its numerator over
-    its denominator (`two_sided.divide_cell`) times 100. Refuses
-    (`ShareOfNonFiniteResultError`) at the first cell, in order, whose
-    denominator is zero or whose ratio or share overflows, with that cell's
-    `periods` code into `names`."""
+    """Refuses (`ShareOfNonFiniteResultError`) at the first cell with a zero denominator or
+    overflow.
+    """
     quotients = array_kernel("divide", numerator_values, denominator_values)
     percents = array_kernel("multiply", array_kernel("add", quotients, 0.0), 100.0)
     failing = array_kernel(

@@ -1,56 +1,8 @@
-"""List what belongs to a node, for `GET /v2/graph/node/members`, and where a listing starts,
-for `GET /v2/graph/node?kind=`.
+"""List what belongs to a node, and where a listing starts.
 
-`read_members_page` lists a node's members under one `relation`, each with one owner, read in
-process. `/v2` names the relations `includes` (`members`, or `countries` for a region), `child`,
-`code`, `variable` and `dataset`:
-
-- `codes`: a code system's codes, from the code index (`CodeIndex.codes_by_system`), ordered by
-  code. The node is the system's graph id (`CodeSystemDeclaration.enum_dcid`).
-- `children`: a code's direct children, from the code index (`CodeIndex.children`), ordered by
-  code. A leaf answers an empty list.
-- `datasets`: a source's upstream Datasets, from the origin catalogue through the source index
-  (`build_source_catalogue`), ordered by dcid. A provenance with no Dataset is its entry, as
-  the source index lists it.
-- `variables`: the variables listed under a Dataset or a Provenance, ordered by dcid. The
-  catalogue maps a Dataset to its Provenances, each Provenance is read as the dataset it is a
-  member of in the code index (`CodeIndex.dataset_of`), and the code index's map from dataset to
-  variables (`CodeIndex.variables_by_provenance`) gives the items, or, for a base provenance,
-  the origin catalogue's variable table (`Catalogue.provenance_variables`). A dataset neither
-  table lists variables under does not add any items, and the answer says `complete: false` with the gap
-  `variables_not_indexed`. A member provenance of a declared dataset has no separate list,
-  since the code index records variables by dataset, so the read refuses it at `/relation`,
-  naming the dataset whose list has its variables.
-- `members`: a group's members under a projection and an `as_of` date, from the membership
-  policy, ordered by dcid.
-- `countries`: a region's countries under its policy and a projection, ordered by dcid.
-
-A membership answer includes the authority's gap (`membership_incomplete`) where it has the
-projection only in part, and `projection_not_recorded` with no items where it records none. Both
-answer `complete: false`. Items include the owner's label: the code index's for codes, the
-catalogue's for Datasets, and the membership authority's canonical name for members. A
-`variables` page takes its labels from one batched graph name read on the DCP-read executor,
-under `GRAPH_NODE_TIMEOUT_SECONDS`; a read that fails, runs past it, or that the executor
-refuses leaves them `null` with the gap `labels_not_read`. A label is `null` where its owner has no name.
-
-The cursor (`dfo_apis.graph.wire.cursor`) is bound to the node, relation, projection, `as_of` date and order,
-and to the build the caller names (`listing_build`), and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
-when the page reaches the end of a whole list, and `total` is the list's length, `null` where
-the list is partial. `built_from` names the build of each table the list read.
-
-Refusals are exceptions, which `dfo_apis.v2.graph` turns into problem responses.
-`ListRequestInvalid` names a pointer: `/cursor` for a cursor that does not decode or belongs to
-another walk, `/relation` for a relation a stored node lacks, and `/as_of` for a date asked of
-an undated membership. An absent dcid raises `NodeNotHeld` in place of the `/relation` refusal. One node read
-(`holds_node`) tells the two apart, and only a refusal makes it. The membership policy suffices
-to recognise a group or region with or without a graph node. A membership policy the surface has
-not published raises `MembershipUnavailable`. A failed node read raises its `GraphReadError`.
-
-`code_roots` lists each code system with its code count, and `membership_roots` each group or
-region with its member count under the default projection.
-
-`read_members_page` returns beside the page whether a gap in it is transient, and the route then
-answers `no-store`.
+A variable list that the tables cannot give in full answers `complete: false` with a gap. The code
+index records variables by dataset, so a member provenance of a declared dataset has no list and is
+refused. The cursor is bound to the node, relation, projection, `as_of` date, order and build.
 """
 
 from __future__ import annotations
@@ -111,8 +63,6 @@ logger = logging.getLogger(__name__)
 
 
 MembersRelation = Literal["codes", "children", "datasets", "variables", "members", "countries"]
-"""The relations `read_members_page` lists."""
-
 _MEMBERSHIP_KINDS: dict[MembersRelation, MembershipKind] = {
     "members": "group",
     "countries": "region",
@@ -206,9 +156,9 @@ class ListRequestInvalid(Exception):
 
 
 class RelationLacked(ListRequestInvalid):
-    """The node has no list of the requested relation. It is refused at `/relation`
-    when the node exists, and `NodeNotHeld` replaces it otherwise. `listed_under` names the
-    node with the requested list, if one exists."""
+    """Refused at `/relation` when the node exists, else `NodeNotHeld` replaces it. `listed_under`
+    names the node that has the list.
+    """
 
     def __init__(
         self, dcid: str, relation: MembersRelation, *, listed_under: str | None = None
@@ -228,8 +178,6 @@ class MembershipUnavailable(Exception):
 
 @dataclass(frozen=True, slots=True)
 class _Listing[R]:
-    """A whole list in its order, and what a page of it says about the list."""
-
     rows: Sequence[R]
     sort_key: Callable[[R], SortKey]
     item: Callable[[R], MemberItem]
@@ -237,15 +185,11 @@ class _Listing[R]:
     built_from: dict[BuiltFromTable, str]
     gaps: tuple[str, ...] = ()
     whole: bool = True
-    # The page's items without a label take the graph's, from one name read.
     graph_labels: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class _CatalogueLists:
-    """The origin catalogue's lists for one build: each source's label and Datasets, and each
-    Dataset's provenances."""
-
     sources: dict[str, str]
     datasets_by_source: dict[str, tuple[MemberItem, ...]]
     provenances_by_dataset: dict[str, tuple[str, ...]]
@@ -253,8 +197,7 @@ class _CatalogueLists:
 
 @functools.lru_cache(maxsize=1)
 def catalogue_lists(build_id: str) -> _CatalogueLists:
-    """The lists of the bound catalogue, built once per catalogue build from the source index
-    (`build_source_catalogue`). `build_id` keys the cache and must identify the bound catalogue."""
+    """`build_id` keys the cache and must identify the bound catalogue."""
     index = build_source_catalogue(registry=load_registry(), catalogue=current_catalogue())
     sources: dict[str, str] = {}
     datasets: dict[str, dict[str, MemberItem]] = {}
@@ -276,19 +219,15 @@ def catalogue_lists(build_id: str) -> _CatalogueLists:
 
 type _Unions = dict[str, tuple[Sequence[str], bool]]
 
-# The catalogue and code index `variable_unions` last served, each by weak reference, with
-# their unions, swapped whole so a reader never pairs one catalogue with another's unions. A
-# reload frees the pair it replaces.
+# Held by weak reference, so a reload frees the replaced pair, and swapped whole, so a reader never
+# pairs one catalogue with another's unions.
 _held_unions: tuple[weakref.ref[Catalogue], weakref.ref[CodeIndex], _Unions] | None = None
 
 
 def variable_unions(catalogue: Catalogue, index: CodeIndex) -> _Unions:
-    """Each Dataset's or Provenance's variables (`variables`) and whether every dataset
-    it reads lists its variables, filled as dcids are asked for, so each page of one
-    listing reads the union built once. The unions belong to the catalogue and code index
-    objects themselves, so another catalogue or index starts empty whatever build id or
-    stamp it includes. A process serves one loaded pair until it reloads either, and the
-    unions have neither alive."""
+    """The unions belong to the catalogue and code index objects, so another object starts empty
+    whatever build id it states.
+    """
     global _held_unions
     held = _held_unions
     if held is not None and held[0]() is catalogue and held[1]() is index:
@@ -365,17 +304,10 @@ def _datasets(dcid: str) -> _Listing[MemberItem]:
 
 
 def variables(dcid: str, index: CodeIndex) -> _Listing[str]:
-    """A Dataset's variables are the union of the variables of the datasets its provenances
-    belong to, each provenance read as the dataset it is a member of
-    (`CodeIndex.dataset_of`), which keys the code index's variables. A dataset the code
-    index does not have takes the variables the origin catalogue's variable table lists
-    under it (`Catalogue.provenance_variables`), which covers base provenances. A dcid the
-    catalogue lists as no Dataset is read as a Provenance, if either table has it. A
-    member provenance of a declared dataset raises `RelationLacked` naming the dataset,
-    since the index records which variables the dataset has and not which of its members
-    has each. For the same reason a catalogue Dataset with some members of a declared
-    dataset and not all (`CodeIndex.provenances_of`) raises `RelationLacked` naming the
-    declared dataset."""
+    """A member provenance of a declared dataset, or a catalogue Dataset with only some of its
+    members, raises `RelationLacked` naming the declared dataset, since the index does not record
+    which member has each variable.
+    """
     if (dataset := index.dataset_of(dcid)) != dcid:
         raise RelationLacked(dcid, "variables", listed_under=dataset)
     catalogue = current_catalogue()
@@ -429,8 +361,7 @@ def _membership(
     projection: Projection | None,
     as_of: date | None,
 ) -> _Listing[str]:
-    """The members under `projection`, or with none the places a figure over the group or region
-    counts (`PLACE_PROJECTIONS`)."""
+    """With no projection, the places that a figure over the group or region counts."""
     membership = policy.get(dcid) if dcid in policy else None
     if membership is None or membership.kind != _MEMBERSHIP_KINDS[relation]:
         raise RelationLacked(dcid, relation)
@@ -483,7 +414,6 @@ def _listing(
 def _page[R](
     listing: _Listing[R], binding: cursor.Binding, after: str | None, limit: int
 ) -> tuple[list[MemberItem], str | None]:
-    """The page of `listing` that follows the cursor `after`, and the cursor past it."""
     start = 0
     if after is not None:
         try:
@@ -503,8 +433,7 @@ def _page[R](
 
 
 def _names_sync(graph: GraphNodeReader, dcids: list[str], *, deadline: float) -> dict[str, str]:
-    """Each dcid's `display_name`, read from its `name` arc alone, as the node door labels it;
-    a dcid with none is left out. An `alternateName` never becomes a label."""
+    """An `alternateName` never becomes a label."""
     arcs = graph.node_arcs_many(dcids, properties=("name",), deadline=deadline)
     return {
         dcid: label
@@ -514,13 +443,11 @@ def _names_sync(graph: GraphNodeReader, dcids: list[str], *, deadline: float) ->
 
 
 async def _graph_labels(deps: GraphDeps, items: list[MemberItem]) -> tuple[list[MemberItem], bool]:
-    """`items`, those with no label labelled from one batched name read on the DCP executor,
-    under the node deadline, and whether the read failed. A failed or refused read leaves those
-    labels null."""
+    """A failed or refused read leaves the labels null."""
     unnamed = [item.ref for item in items if item.label is None]
     if not unnamed:
         return items, False
-    # Under the caller's `GRAPH_NODE_TIMEOUT_SECONDS`, so a slow read costs labels alone.
+    # Below the caller's `GRAPH_NODE_TIMEOUT_SECONDS`, so a slow read costs only labels.
     timeout = GRAPH_NODE_TIMEOUT_SECONDS / 2
     deadline = time.monotonic() + timeout
     try:
@@ -554,7 +481,6 @@ async def read_members_page(
     page_size: int,
     listing_build: str | None = None,
 ) -> tuple[MembersPage, bool]:
-    """Read one ordered page and report when any of its gaps are transient."""
     try:
         listing = _listing(
             runtime,
@@ -606,7 +532,6 @@ def membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[Roo
 
 
 def code_roots(index: CodeIndex) -> list[RootEntry]:
-    """The indexed code systems and their member counts."""
     return sorted(
         (
             RootEntry(

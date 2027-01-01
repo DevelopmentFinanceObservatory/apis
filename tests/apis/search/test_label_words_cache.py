@@ -1,5 +1,4 @@
-"""A text's words are split once and kept: `_label_words` and `tokenize` are cached pure
-functions, and a search splits no text twice."""
+"""`_label_words` and `tokenize` are cached, so a search splits no text twice."""
 
 import re
 import sys
@@ -56,8 +55,7 @@ def test_member_names_hits_cache(monkeypatch):
 
 
 class _CountingPattern:
-    """`tokens._TOKEN_RE`, counting how often each text is split, by the function splitting
-    it: `tokenize` (through `_split`) and `words_of` each feed a memo of their own."""
+    """`tokenize` and `words_of` each feed a separate memo."""
 
     def __init__(self) -> None:
         self.splits: Counter[tuple[str, str]] = Counter()
@@ -108,7 +106,6 @@ def test_each_spelling_of_a_text_is_kept_apart(variant: str):
 
 
 def test_only_a_short_text_is_kept():
-    """The memo of `tokenize` holds a bounded number of texts of a bounded length."""
     short = "x" * tokens._KEPT_CHARS
     tokens._kept_tokens.cache_clear()
 

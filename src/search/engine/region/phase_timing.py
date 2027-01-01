@@ -1,5 +1,4 @@
-"""Book a pass's phase time that its steps left unbooked, so a part's `by_step`
-accounts for the wall time its resolve took."""
+"""Book phase time its steps left out, so `by_step` accounts for the whole resolve."""
 
 from __future__ import annotations
 
@@ -12,14 +11,11 @@ from search.engine.envelope import now_ms
 
 
 class Timed(Protocol):
-    """A pass's state, whose `timing` maps each step it booked to its ms."""
-
     timing: dict[str, int]
 
 
 def booked_ms(state: Timed) -> int:
-    """The ms `state.timing` books, leaving out the stages inside `shape`
-    (`conjoin.NESTED_SHAPE_STEPS`), since `shape` already spans them."""
+    """Booked ms, leaving out `conjoin.NESTED_SHAPE_STEPS`, which `shape` already spans."""
     return sum(ms for step, ms in state.timing.items() if step not in NESTED_SHAPE_STEPS)
 
 
@@ -31,11 +27,11 @@ def book_unbooked_time(
     elapsed: int,
     booked: int,
 ) -> None:
-    """Book under `step` the part of a phase's `elapsed` ms that its steps (`booked`)
-    left out, so no millisecond is counted twice. A step that books from before its phase
-    began (`shape` starts in `_phase_derive_shapes` and ends in `_phase_prune_and_rank`)
-    books more than the phase ran, and the excess comes off the latest earlier phases
-    already booked in `unbooked`, whose entries `state.timing` mirrors."""
+    """Book the unbooked part of a phase under `step` without counting any millisecond twice.
+
+    A step that began before its phase books more than the phase ran, and the excess comes off
+    earlier phases.
+    """
     excess = booked - elapsed
     for earlier in reversed(unbooked):
         if excess <= 0:
@@ -49,7 +45,6 @@ def book_unbooked_time(
 
 @contextmanager
 def timed_step(state: Timed, step: str) -> Generator[None]:
-    """Book the block's wall time under `step` in `state.timing`, however it exits."""
     t0 = now_ms()
     try:
         yield

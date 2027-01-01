@@ -1,9 +1,3 @@
-"""`frame_view.compute_structural_view`: dimension derivation (stat_var +
-entity roles + the three facet columns), distinct-value listing and
-truncation, `plural`, period grain from time_period lexical form, coverage,
-and series count.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -201,9 +195,8 @@ def test_dimension_columns_excludes_time_period_value_status():
     )
 
 
-# Converted-unit dictionaries match the JSON shape loaded from a frame1 document.
-# Frame.build stores UnitRequest objects, so these fixtures bypass build_frame_doc.
-# The dictionaries also guard against unhashable unit cells in compute_structural_view.
+# Converted units have the dict shape of a loaded frame1 document, which `Frame.build` never
+# produces, so these fixtures bypass `build_frame_doc`.
 _UNIT_DOC_COLUMNS = ("stat_var", "recipient", "time_period", "unit", "value")
 
 
@@ -247,7 +240,6 @@ def test_unit_dimension_mixes_none_bare_string_and_converted_unit():
     )
     view = compute_structural_view(frame=doc, continuation=None)
     unit = next(d for d in view.dimensions if d.name == "unit")
-    # `None` is not listed; bare and rendered unit strings share one sorted listing.
     assert unit.total_count == 2
     assert unit.values == ("USD/current", "USDollar")
     assert unit.plural is True
@@ -294,7 +286,6 @@ def test_converted_unit_dimension_ordering_is_total_and_stable():
     view = compute_structural_view(frame=doc, continuation=None)
     unit = next(d for d in view.dimensions if d.name == "unit")
     assert unit.values == ("EUR/constant/2010", "USD/current", "USDollar")
-    # Recomputing from the same document preserves the ordering across set iteration.
     view_again = compute_structural_view(frame=doc, continuation=None)
     assert view_again.dimensions == view.dimensions
 
@@ -324,8 +315,9 @@ def test_a_composed_unit_keys_apart_from_every_other_cell(other):
 
 
 def test_converted_units_key_apart_by_deflation_basis_as_the_anchor_groups_them():
-    """Aid a donor's deflator converts and debt the debtor's converts share a currency and
-    base year. Their keys differ, and the analysis anchor groups a series by the same text."""
+    """Donor-deflated and debtor-converted amounts share a currency and base year; the analysis
+    anchor groups a series by the same key text.
+    """
     ngn = {"currency": "NGN", "prices": "constant", "base_year": 2024}
     cells = [ngn, {**ngn, "deflation_basis": "donor"}, {**ngn, "deflation_basis": "recipient"}]
 
@@ -344,8 +336,7 @@ def test_converted_units_key_apart_by_deflation_basis_as_the_anchor_groups_them(
     ids=["composed", "converted"],
 )
 def test_a_unit_ref_spelling_a_structured_unit_s_key_refuses_binding_invalid(structured, ref):
-    """The two cells would share one grouping key, so the frame refuses in place of grouping
-    one cell's rows under the other's unit."""
+    """The two cells would share one grouping key."""
     doc = _unit_doc(
         [
             ["dcid:X", "country/KEN", "2020", structured, 1.0],

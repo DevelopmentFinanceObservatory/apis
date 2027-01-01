@@ -1,5 +1,4 @@
-"""The published quickstart: its commands post requests the v2 contract takes and read members
-its answers have, and its Python script runs as written over the answers it shows."""
+"""The published quickstart's commands and Python script match the v2 contract."""
 
 import json
 import re
@@ -38,8 +37,6 @@ def _is_valid(instance: object, ref: str) -> bool:
 
 
 def _posted(url: str, body: object) -> str:
-    """The contract path a post to `url` reaches, once its query and `body` are ones the
-    operation takes."""
     path, _, query = url.partition("?")
     (template,) = [
         each for each in SPEC["paths"] if re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", each), path)

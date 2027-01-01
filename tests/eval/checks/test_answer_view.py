@@ -1,4 +1,4 @@
-"""Every direct ``read_path`` call with a literal path goes through ``answer_view``."""
+"""Every `read_path` call with a literal path must go through `answer_view`."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ def _is_reader(node: ast.expr) -> bool:
 
 
 def _reader_names(tree: ast.AST) -> set[str]:
-    """Every local name bound to ``read_path`` by an import (with or without ``as``) or a plain assignment."""
     names = {"read_path"}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):

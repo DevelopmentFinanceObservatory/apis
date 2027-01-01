@@ -1,5 +1,3 @@
-"""Tests per-pair observation failure isolation, warnings, and request-error propagation."""
-
 from __future__ import annotations
 
 from unittest.mock import patch
@@ -41,16 +39,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Upstream failures degrade one pair; request-building errors propagate.
-# ---------------------------------------------------------------------------
-
-
 def _make_raising_spy(exc_for_entity: dict[str, Exception]):
-    """Raises the mapped exception for selected entities and returns a stub for the rest.
-
-    Reusing each exception instance keeps all-fail classification deterministic."""
-
     def _spy(
         request,
         *,
@@ -76,7 +65,6 @@ def _make_raising_spy(exc_for_entity: dict[str, Exception]):
 
 
 def test_facet_not_available_without_filter_is_silent_and_isolates_other_pairs():
-    """An unfiltered no-data pair is silent while another pair contributes."""
     spy = _make_raising_spy({"country/BAD": FacetNotAvailableError()})
     with patch.object(region_fetch, "materialise_preview", spy):
         observations, warn = build_observations_planned(
@@ -94,8 +82,6 @@ def test_facet_not_available_without_filter_is_silent_and_isolates_other_pairs()
 
 
 def test_facet_not_available_with_active_filter_and_every_pair_empty_warns_no_matching_source():
-    """A facet_filter active, and EVERY pair ends up contributing nothing:
-    surfaces OBSERVATIONS_NO_MATCHING_SOURCE."""
     spy = _make_raising_spy({"country/IND": FacetNotAvailableError()})
     filter_ = {"provenance": FacetAxisFilter(predicate=lambda f: True)}
     with patch.object(region_fetch, "materialise_preview", spy):
@@ -117,7 +103,6 @@ def test_facet_not_available_with_active_filter_and_every_pair_empty_warns_no_ma
 
 
 def test_default_facet_undefined_degrades_pair_and_warns_but_other_pairs_still_contribute():
-    """A missing default facet warns for this pair without blocking other pairs."""
     spy = _make_raising_spy({"country/BAD": DefaultFacetUndefinedError()})
     with patch.object(region_fetch, "materialise_preview", spy):
         observations, warn = build_observations_planned(
@@ -137,7 +122,6 @@ def test_default_facet_undefined_degrades_pair_and_warns_but_other_pairs_still_c
 
 
 def test_upstream_response_error_degrades_pair_and_warns_but_other_pairs_still_contribute():
-    """Role divergence degrades its pair with a warning and leaves other pairs intact."""
     spy = _make_raising_spy({"country/BAD": UpstreamResponseError("role divergence")})
     with patch.object(region_fetch, "materialise_preview", spy):
         observations, warn = build_observations_planned(
@@ -157,8 +141,6 @@ def test_upstream_response_error_degrades_pair_and_warns_but_other_pairs_still_c
 
 
 def _one_failing_policy_read(error: Exception):
-    """Plan `Count_Person` and `Count_Bad` at `country/GOOD` from one reader, and preview them
-    through a reader whose facet-policy read fails for `Count_Bad` alone with `error`."""
     pairs = {
         (sv, (("observationAbout", "country/GOOD"),)): [
             ObsFacetFixture(facet_id="facet1", points=(("2020", 100.0),), provenance_id="prov1")
@@ -186,9 +168,6 @@ def _one_failing_policy_read(error: Exception):
 
 
 def test_graph_read_error_degrades_pair_and_warns_but_other_pairs_still_contribute():
-    """A graph transport failure warns for its pair while another pair contributes. The
-    preview's graph read is materialise's facet-policy read; the candidates come from the
-    plan."""
     from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     observations, warn = _one_failing_policy_read(GraphReadError("simulated transport error"))
@@ -201,9 +180,7 @@ def test_graph_read_error_degrades_pair_and_warns_but_other_pairs_still_contribu
 
 
 def test_graph_infra_error_from_the_shared_search_client_degrades_pair_and_warns():
-    """`GraphReadFailure` subclasses `GraphReadError`, so the per-pair handler must isolate it.
-
-    This pins the shared Search graph client's transport-error translation."""
+    """`GraphReadFailure` subclasses `GraphReadError`, so the per-pair handler must isolate it."""
     from dfo_apis.search.runtime.errors import GraphReadFailure
 
     observations, warn = _one_failing_policy_read(
@@ -218,9 +195,6 @@ def test_graph_infra_error_from_the_shared_search_client_degrades_pair_and_warns
 
 
 def test_sdmx_transport_error_degrades_pair_and_warns_but_other_pairs_still_contribute():
-    """A mocked SDMX connection failure warns for its pair while another pair contributes.
-
-    The test uses a real `SdmxClient` with `httpx.MockTransport`."""
     import httpx
 
     from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -287,13 +261,7 @@ def test_sdmx_transport_error_degrades_pair_and_warns_but_other_pairs_still_cont
     assert warn.code == OBSERVATIONS_PROBE_FAILED
 
 
-# ---------------------------------------------------------------------------
-# All-fail messages name each failed read in a stable order.
-# ---------------------------------------------------------------------------
-
-# The one, stable rendering of each read name in the all-fail message --
-# asserted by content, so a message that names the wrong read (or drops the
-# count) fails even though the code and counts stay right.
+# Asserted by content, so a message naming the wrong read fails although code and counts stay right.
 _ALL_SDMX_FAILURE = (
     "all 1 requested series could not be served; the sdmx read failed, so "
     "Spec.resolved.observations was not populated."
@@ -309,7 +277,6 @@ _ALL_UPSTREAM_FAILURE = (
 
 
 def _assert_all_fail_names(exc: Exception, expected: str) -> None:
-    """Checks that the omission and Warning name the read represented by `exc`."""
     spy = _make_raising_spy({"country/BAD": exc})
     with patch.object(region_fetch, "materialise_preview", spy):
         observations, warn = build_observations_planned(
@@ -333,26 +300,22 @@ def _assert_all_fail_names(exc: Exception, expected: str) -> None:
 
 
 def test_all_pairs_sdmx_client_error_names_the_sdmx_read():
-    """When every pair fails with `SdmxClientError`, the message names the SDMX read."""
     from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 
     _assert_all_fail_names(SdmxClientError("simulated SDMX failure"), _ALL_SDMX_FAILURE)
 
 
 def test_all_pairs_graph_read_error_names_the_graph_read():
-    """When every pair fails with `GraphReadError`, the message names the graph read."""
     from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     _assert_all_fail_names(GraphReadError("simulated transport error"), _ALL_GRAPH_FAILURE)
 
 
 def test_all_pairs_upstream_response_error_names_the_upstream_response_read():
-    """Role divergence occurs after graph and SDMX reads, so the message names the upstream read."""
     _assert_all_fail_names(UpstreamResponseError("role divergence"), _ALL_UPSTREAM_FAILURE)
 
 
 def test_all_pairs_mixed_failures_name_every_failing_read():
-    """Mixed graph and SDMX failures appear in the fixed graph-then-SDMX order."""
     from dfo_data_tools.datacommons.graph.errors import GraphReadError
     from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 
@@ -385,7 +348,6 @@ def test_all_pairs_mixed_failures_name_every_failing_read():
 
 
 def test_all_pairs_no_dispatchable_facet_names_no_read():
-    """Pairs without dispatchable facets are named without inventing a failed read."""
     spy = _make_raising_spy({"country/BAD": DefaultFacetUndefinedError()})
     with patch.object(region_fetch, "materialise_preview", spy):
         observations, warn = build_observations_planned(
@@ -412,8 +374,6 @@ def test_all_pairs_no_dispatchable_facet_names_no_read():
 
 
 def test_materialisation_usage_error_propagates_uncaught():
-    """Request-building errors propagate instead of being classified as upstream failures."""
-
     def _spy(
         request,
         *,
@@ -447,7 +407,6 @@ def test_materialisation_usage_error_propagates_uncaught():
 
 
 def test_real_request_building_never_triggers_materialisation_usage_error():
-    """A real per-pair fetch completes with `limit >= 1` using mocked SDMX and a `FakeGraphReader`."""
     materialise_graph, materialise_sdmx, _requests = build_materialise_double(
         {
             ("Count_Person", (("observationAbout", "country/IND"),)): [

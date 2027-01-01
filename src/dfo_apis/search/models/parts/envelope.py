@@ -8,8 +8,6 @@ from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 
-# QueryEcho, Warning, Timing, Diagnostics
-
 
 class QueryEcho(StrictModel):
     """What the response was understood to be answering."""
@@ -28,7 +26,6 @@ class QueryEcho(StrictModel):
 
 
 type Menu = Literal["slot", "entity", "facet", "currency"]
-"""A kind of option menu a part lists."""
 
 
 def _is_none(value: object) -> bool:
@@ -128,12 +125,10 @@ class Warning(StrictModel):
 
     @property
     def lost_menu(self) -> Menu | None:
-        """The one kind of menu the lost read behind this warning fills, None when the read
-        may touch more of the answer. It stays inside the process."""
+        """The one kind of menu the lost read fills, or None if it may affect more. Not on the wire."""
         return self._lost_menu
 
     def losing(self, menu: Menu) -> Self:
-        """This warning, marked as a lost read that fills `menu` alone."""
         self._lost_menu = menu
         return self
 

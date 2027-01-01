@@ -1,23 +1,7 @@
 """The recipe store: the recipes of derived frames, and their run warnings.
 
-A recipe is the op-spec tree that computed an `ops_`/`ocv_` frame. It is in
-`datasets.frame_recipe`, keyed by the frame's pair. Its `schema_version` states its form: 2
-(`RECIPE_FORM`) is the canonical form (`forms.form_faults`), and `maintenance normalise-recipes`
-brings the rows at 1 to it where it can. The row's `normal_form_hash` and `replay_key` columns
-have the frame's identity, which the render door compares across frames. `replay_key` hashes the
-recipe's normal form, what each member its sums leave out covered, its root dataset versions, and
-the execution identity, so one key identifies one frame. A row that gave up its key has
-`superseded_at` and is read by its pair alone. The store gives `tree` as stored, whatever its
-shape: `replay_verdict` says whether the runner can read it.
-
-The warnings of the analysis runs of a frame are in `datasets.frame_run_warning`, keyed by the pair
-and the run's overlap policy (`RunWarnings.policy_key`). The `reporting_organisation_count` of a
-`reporters_summed` or `reporters_combined` warning has a separate column beside the digest of the
-warnings it was written with, and is given back on read while that digest matches
-(`_read_warnings`). The manifest validates each stored warning as a `WarningModel`, so a change of
-that model's shape needs a migration of this table's rows.
-
-Store errors become `DatasetsStoreUnavailable` after the transaction exits.
+Stored warnings are validated as `WarningModel`, so changing that model's shape needs a migration of
+the rows. Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 """
 
 from __future__ import annotations
@@ -40,10 +24,7 @@ _REPORTER_COUNT = "reporting_organisation_count"
 
 
 def warnings_digest(stored: Sequence[Mapping[str, object]]) -> str:
-    """The sha256 of the canonical JSON of `stored`, a run warning row's `warnings` as stored,
-    which the row's `reporting_organisation_count_of` stores beside the
-    count written with them. JSONB keeps neither key order nor spacing, so the digest sorts
-    keys and drops spaces, and gives the same value for the warnings as written and as read."""
+    """JSONB keeps neither key order nor spacing, so the digest is over canonical JSON."""
     canonical = json.dumps(
         [dict(warning) for warning in stored],
         sort_keys=True,
@@ -56,11 +37,9 @@ def warnings_digest(stored: Sequence[Mapping[str, object]]) -> str:
 def _read_warnings(
     stored: Sequence[Mapping[str, object]], *, count: int | None, count_of: str | None
 ) -> tuple[Mapping[str, object], ...]:
-    """A run warning row's `warnings`, the `reporters_summed` or `reporters_combined` warning
-    given `count`, the row's `reporting_organisation_count`, when it is set and `count_of`, the
-    digest it was written with, is that of `stored` (`warnings_digest`). An image without the
-    count that replaced the warnings since leaves a digest of others, and its warnings do not get a
-    count."""
+    """The stored warnings, given the reporting organisation `count` only while their digest matches
+    `count_of`: an image without the count may have replaced the warnings since.
+    """
     if count is None or count_of != warnings_digest(stored):
         return tuple(stored)
     return tuple(
@@ -71,14 +50,12 @@ def _read_warnings(
 
 @dataclass(frozen=True)
 class RunWarnings:
-    """The warnings the analysis runs of a frame raised under one overlap policy:
-    `overlapping_reporters`, the reporting organisations the code index declared overlapping, and
-    `policy_key`, their key (`reporter_counts.overlap_policy_key`). `warnings` are Datasets
-    warnings as JSON, and a row has at least one. `summed_reporters` is the evidence they rest on:
-    the distinct sets of `overlapping_reporters` the values of the frame adding two or more of them
-    add together, or none when a root version's warning raised them. A row whose sets were too
-    large has their union, one set, which also warns under a policy naming two reporters no single
-    value added together."""
+    """The warnings the analysis runs of a frame raised under one overlap policy.
+
+    `summed_reporters` is the distinct reporter sets the summed values add together, empty when a
+    root version's warning raised them. A row whose sets were too large has their union, which also
+    warns under a policy naming two reporters that no single value added.
+    """
 
     policy_key: str
     overlapping_reporters: frozenset[str]
@@ -87,13 +64,10 @@ class RunWarnings:
 
 
 class RecipeReader(Protocol):
-    def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
-        """Return the pair's stored recipe, or `None` when it has none."""
-        ...
+    def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None: ...
 
     def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
-        """Return every run warning row of the pair, oldest `recorded_at` first, then by
-        `policy_key`, reading no recipe body."""
+        """Every run warning row of the pair, oldest first, without reading a recipe body."""
         ...
 
 
@@ -104,11 +78,6 @@ _READ_RECIPE = (
 
 
 def _stored_sets(stored: object) -> frozenset[frozenset[str]]:
-    """A run warning row's `summed_reporters`, a JSON array of arrays of reporters.
-
-    Raises:
-        ValueError: `stored` is not an array of arrays of strings.
-    """
     sets: set[frozenset[str]] = set()
     for each in stored if isinstance(stored, list) else [stored]:
         if not isinstance(each, list) or not all(isinstance(name, str) for name in each):
@@ -133,8 +102,6 @@ def _recipe_record(
 
 
 class LiveRecipeStore:
-    """The recipe store over the Datasets database."""
-
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store
 
@@ -189,12 +156,9 @@ _READ_RUN_WARNINGS = (
     "WHERE subject_id = %s AND content_version = %s "
     "ORDER BY recorded_at, policy_key"
 )
-"""Every run warning row of one pair, oldest `recorded_at` first, then by `policy_key`. The
-table's key leads with the pair, so the read touches the pair's rows alone."""
 
 
 def _run_warnings(row: Mapping[str, object]) -> RunWarnings:
-    """A `_READ_RUN_WARNINGS` row as `RunWarnings`."""
     return RunWarnings(
         policy_key=cast(str, row["policy_key"]),
         overlapping_reporters=frozenset(cast(list[str], row["overlapping_reporters"])),

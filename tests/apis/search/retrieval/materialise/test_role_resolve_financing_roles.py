@@ -1,5 +1,3 @@
-"""Test financing-role resolution and coverage confirmation with synthetic StatVars."""
-
 from __future__ import annotations
 
 import pytest
@@ -60,7 +58,6 @@ def test_role_names_by_axis_places_the_financing_names() -> None:
 
 
 def test_materialise_resolves_a_financing_role_bearing_shape(monkeypatch) -> None:
-    """Bound financing roles reach coverage confirmation and resolve the StatVar."""
     shape = _derived_shape()
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -89,7 +86,6 @@ def test_materialise_resolves_a_financing_role_bearing_shape(monkeypatch) -> Non
 def test_materialise_two_destinations_sharing_one_facet_id_report_one_source(
     monkeypatch,
 ) -> None:
-    """Two destination rows sharing facet_id f1 count as one source."""
     shape = _derived_shape()
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -131,7 +127,6 @@ def _unplaceable_role_arcs() -> dict:
 
 
 def test_materialise_refuses_role_not_resolved_for_an_unplaceable_role() -> None:
-    """An unplaceable declared role yields role_not_resolved before coverage or SDMX reads."""
     nodes = {
         _UNPLACEABLE_SV_DCID: {
             "label": "Unplaceable role fixture",
@@ -156,8 +151,6 @@ def test_materialise_refuses_role_not_resolved_for_an_unplaceable_role() -> None
     assert result.reason == "role_not_resolved"
 
 
-# Alternate shapes fail or pass role validation independently.
-
 _ALT_SV_DECLARING = "Amount_EconomicActivity_FinancingRoleAltDeclaring"
 
 _ALT_POP_TYPE = "FinancialFlow"
@@ -168,7 +161,6 @@ _KEN = "country/KEN"
 
 
 def _alt_shape(sv_dcid: str, *, observation_properties: tuple[str, ...]) -> ShapeDraft:
-    """Build an alternate shape with the requested member role arcs."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": _ALT_POP_TYPE}]},
         "measuredProperty": {"nodes": [{"dcid": _ALT_MEAS_PROP}]},
@@ -194,10 +186,9 @@ def _alt_shape(sv_dcid: str, *, observation_properties: tuple[str, ...]) -> Shap
 
 
 def test_materialise_alt_shapes_serves_the_alt_declaring_the_bound_roles(monkeypatch) -> None:
-    """An alternate declaring both bound roles materialises at its provider and recipient.
-
-    A subject-only alternate never reaches materialisation for this query: its places name
-    both flow ends, so `bind_place_roles` refuses it at admission."""
+    """A subject-only alternate never reaches materialisation here: the places name both flow ends,
+    so `bind_place_roles` refuses it at admission.
+    """
     from tests.apis.search.support._builders import materialise_alternates
 
     _auto_coverage_index_1 = patch_coverage(
@@ -232,14 +223,11 @@ def test_materialise_alt_shapes_serves_the_alt_declaring_the_bound_roles(monkeyp
     assert surviving_svs == [_ALT_SV_DECLARING]
 
 
-# Preserve the unavailable carrier when the bound role pair has no data.
-
 _TOKEN_SV_DCID = "Amount_EconomicActivity_FinancingRoleTokenFixture"
 _TOKEN_SV_ALT_DCID = "Amount_EconomicActivity_FinancingRoleTokenAltFixture"
 
 
 def _token_shape(*, complete: bool) -> ShapeDraft:
-    """Build two role-bearing members. `complete` marks their population as exact."""
     return ShapeDraft(
         shape_id="test_financing_token_shape",
         label="financing flow",
@@ -260,10 +248,6 @@ def _token_shape(*, complete: bool) -> ShapeDraft:
 
 
 def test_zero_observation_role_bearing_resolve_returns_the_flagged_carrier(monkeypatch) -> None:
-    """An empty bound pair returns a no-observations carrier with the shape as flagged_match.
-
-    A stocked control confirms the lookup ran successfully.
-    """
     entities = {"financingProvider": ["country/FRA"], "financingRecipient": [_KEN]}
 
     _auto_coverage_index_1 = patch_coverage(
@@ -311,7 +295,6 @@ def test_zero_observation_role_bearing_resolve_returns_the_flagged_carrier(monke
 
 
 def test_zero_observation_carrier_reports_a_capped_population_as_inexact() -> None:
-    """A capped recall sample makes admitted a lower bound and the population inexact."""
     result = materialise(
         _token_shape(complete=False),
         [],

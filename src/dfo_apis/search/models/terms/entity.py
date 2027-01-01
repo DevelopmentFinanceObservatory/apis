@@ -15,10 +15,6 @@ from dfo_apis.search.models.terms.vocab import (
     RoleAxis,
 )
 
-# ---------------------------------------------------------------------------
-# Entity and EntityRole
-# ---------------------------------------------------------------------------
-
 
 class EntityRoleSubject(StrictModel):
     """The entity is the primary subject of the data."""
@@ -126,8 +122,7 @@ class ResolvedEntity(StrictModel):
 
 
 _ENTITY_GROUP_LABEL_MAX_LENGTH = 120
-"""Code points a group's name may span. Real names ("least developed countries",
-"EU institutions") run under 40; the heading and departures echo the label."""
+"""Real group names run far shorter; the heading and departures echo the label."""
 
 
 class EntityGroup(StrictModel):

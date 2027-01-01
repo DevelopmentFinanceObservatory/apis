@@ -1,13 +1,4 @@
-"""Build the live `FrameStore` of the share operations, with the
-snapshot, recipe and description readers it reads through. Its pins spend from the limit
-ledger the caller passes (`dfo_apis.datasets.admission.retention_admission`). The store has
-the keeping deps (`dfo_apis.datasets.serving.builds.keeping`), on the same dataset store and the
-artefact store's buckets: it keeps a v2 version it pins, loads one, and releases its `hold` row
-through them. A share slot decides whether a target frame may stand in for a stored one from the snapshot and
-recipe readers.
-Each caller borrows the ref-counted dataset pool independently. This function closes the pool
-borrow and graph client if construction fails.
-"""
+"""Build the live `FrameStore` of the share operations and its readers."""
 
 from __future__ import annotations
 
@@ -44,9 +35,7 @@ __all__ = ["LiveFrames", "build_live_frame_store"]
 
 @dataclass(frozen=True)
 class LiveFrames:
-    """A live frame store, the graph client to close at teardown, and the readers over the
-    datasets pool the frame store was built on. `keeping` is what the frame store keeps v2 versions through, which the slot pass keeps
-    through too."""
+    """`keeping` is shared with the slot pass."""
 
     frame_store: LiveFrameStore
     graph: OriginGraphClient
@@ -60,10 +49,8 @@ def build_live_frame_store(
     settings: PresentationSettings,
     allowances: SharedAllowanceLedger | None,
 ) -> LiveFrames:
-    """Build a frame store over the datasets pool and return it with its graph client and
-    readers. Its pins spend from `allowances`, `None` for a door that never pins
-    (`LiveFrameStore`). Success registers one pool borrow for the caller to release. Failure
-    closes that borrow and any graph client already built.
+    """`allowances` is `None` for a door that never pins. On success the caller releases one pool
+    borrow; failure closes it and any graph client.
     """
     connections = dataset_shared_pool()
     graph: OriginGraphClient | None = None
@@ -87,8 +74,6 @@ def build_live_frame_store(
         )
         reference_writer = LiveArtifactReferenceWriter(store=store)
         spec_reader = LiveSpecReader(store=store)
-        # A pin of a v2 version keeps it. A pin, a load or a
-        # release reads the v2 store on a v1 miss (`frame_record.resolve_frame`).
         keeping = KeepingDeps(
             store=store,
             copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),

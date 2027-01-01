@@ -1,5 +1,3 @@
-"""Each test isolates the process-wide singleton while owning its acquire/release lifecycle."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -101,8 +99,8 @@ def test_the_wordings_queue_time_excludes_hashing_and_build_and_is_zero_for_a_ca
         skew[0] += step_seconds
         return real_build(*args, **kwargs)
 
-    # The hashing and the build each take an hour on the module's own clock, so a queue time
-    # that counts either stands out from any wait for the worker.
+    # The hashing and the build each take an hour on a fake clock, so a queue time that counts
+    # either stands out.
     monkeypatch.setattr(
         shared_module,
         "time",
@@ -139,9 +137,7 @@ WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 
 
 def test_the_pack_builds_over_a_read_only_cache_and_its_files_go_with_the_resolver(tmp_path):
-    """The serving image bakes the composed geo store and mounts the resolvekit cache
-    read-only. Acquiring over that cache builds the pack elsewhere; releasing the last holder
-    deletes the pack's files."""
+    """The serving image bakes the composed geo store and mounts the resolvekit cache read-only."""
     release_shared(acquire_shared(cache_dir=tmp_path))  # composes the geo store, as the bake does
     _set_writable(tmp_path, writable=False)
     try:
@@ -181,7 +177,6 @@ def test_close_drains_the_worker_before_closing_the_resolver(tmp_path):
     closer = threading.Thread(target=shared.close)
     closer.start()
     try:
-        # The blocked job keeps the resolver usable until close finishes.
         time.sleep(0.2)
         assert shared.resolver.resolve("France") is not None
     finally:
@@ -192,7 +187,6 @@ def test_close_drains_the_worker_before_closing_the_resolver(tmp_path):
 
 
 def _without_imf(release: Release) -> Release:
-    """`release` with entity records that lack the IMF, under a digest of their own."""
     entities = ReleaseEntities(
         records=tuple(
             r for r in release.views.entities.records if r.dcid != "InternationalMonetaryFund"
@@ -203,9 +197,6 @@ def _without_imf(release: Release) -> Release:
 
 
 def test_a_request_resolves_with_the_pack_of_the_release_bound_to_it(tmp_path):
-    """Two releases with other entity records each read their own pack: a request bound to the
-    release without the IMF stores none of its names, while one bound to the served release
-    still does. Preparing a release whose records the served one shares builds nothing."""
     release = current_release()
     shared = acquire_shared(cache_dir=tmp_path)
     try:
@@ -266,7 +257,6 @@ def test_follow_swaps_prepares_each_release_before_the_service_serves_it(tmp_pat
     with caplog.at_level(logging.INFO, logger=shared_module.__name__):
         shared = acquire_shared(cache_dir=tmp_path)
     try:
-        # The first pack is built by `acquire_shared`, with one entry per build step.
         [first_build] = [
             fields
             for record in caplog.records
@@ -301,9 +291,9 @@ def _refuse_to_build(*_args: object) -> None:
 
 
 def test_the_policy_is_read_once_for_the_process_without_a_shared_resolver(monkeypatch):
-    """A caller holding no resolver (`rerender_golden`, a surface built with an
-    injected resolver) built and closed the whole resolver on every policy read, and raised
-    without a cache directory. Reading the bundled geo modules takes about a second."""
+    """Callers without a resolver once built and closed a whole one on every policy read, and raised
+    without a cache directory.
+    """
     monkeypatch.delenv("RESOLVEKIT_CACHE_DIR", raising=False)
     monkeypatch.setattr(shared_module.singleton, "_build", _refuse_to_build)
     monkeypatch.setattr(shared_module, "memberships", None)
@@ -316,8 +306,6 @@ def test_the_policy_is_read_once_for_the_process_without_a_shared_resolver(monke
 
 
 def test_the_process_memberships_match_the_shared_resolvers_stores(tmp_path):
-    """The bundled geo modules alone give the policy the composed resolver's stores give, and
-    every shared resolver carries the process's snapshot."""
     shared = acquire_shared(cache_dir=tmp_path)
     try:
         groups = shared.run(build_group_registry, shared.resolver).result()

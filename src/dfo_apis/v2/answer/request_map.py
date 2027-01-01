@@ -1,23 +1,8 @@
-"""Map a route 4 body onto the engine's `ResolveRequest`, and an engine re-ask back onto a
-route 4 body.
+"""Map a route 4 body onto the engine's `ResolveRequest`, and an engine re-ask back onto a body.
 
-A `question` body is the raw-text door. A `parts` body is the parsed door, one v2 part to
-one `ParsedPart`, field by field (`PART_FIELDS`), and its `context` to the `ParsedInput`
-fields v1's parsed door reads the conversation from (`INPUT_FIELDS`). A `base` body names a
-stored definition, which route 4 serves itself (`BaseRequest`).
-
-`ask_body` is the inverse: a v1 re-ask, the one-part `ParsedInput` of a `NoDataOption` or
-a raw-text query, becomes the body of `POST /v2/search/resolve` that asks the same
-question. A reader's structured dates and unit are stated in the part's words where those
-read the same (`_time_words`, `_text_and_unit`). A re-ask the v2 part cannot state raises
-`NotAskable`, so no pin is dropped.
-
-A part's `text` maps to `variable_text` as sent, so a re-ask body maps back to the
-`ParsedPart` it came from. The engine's query (`query_text`) writes each member phrase the
-text does not already write, so no phrase is stated in it twice.
-
-`skip_cache` maps through as given. Route 4 refuses it from a caller that is not first
-party (`403 forbidden`) before the mapper runs.
+A v2 part maps to a `ParsedPart` field by field, and its `text` to `variable_text` as sent, so that
+a re-ask body maps back to the part it came from. A re-ask the v2 part cannot state raises
+`NotAskable`, so no pin is dropped. Route 4 refuses `skip_cache` before the mapper runs.
 """
 
 from collections.abc import Mapping, Sequence
@@ -49,11 +34,7 @@ from dfo_apis.v2.scope_names import engine_axis, engine_option, public_params
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 MAX_QUESTION_CHARS = 2000
-"""The longest `question` a body may carry."""
-
 PART_TEXT_SEPARATOR = "; "
-"""What joins the part texts of a `parts` body into the answer's `question`."""
-
 PART_FIELDS: Mapping[str, str] = {
     "variable_text": "text",
     "entities": "entities: one row per v1 entity (ENTITY_FIELDS)",
@@ -80,8 +61,7 @@ PART_FIELDS: Mapping[str, str] = {
     "breakdowns": "breakdowns",
     "purpose_codes": "purpose_codes",
 }
-"""Every `ParsedPart` field and the v2 part member that carries it. Each maps both ways
-but those marked as from the engine only, which a v2 part states in its other members."""
+"""Every `ParsedPart` field and the v2 part member that states it."""
 
 ENTITY_FIELDS: Mapping[str, str] = {
     "text": "text",
@@ -95,8 +75,6 @@ ENTITY_FIELDS: Mapping[str, str] = {
     ),
     "excluded": "exclude",
 }
-"""Every `ParsedEntity` field and the v2 entity row member that carries it."""
-
 INPUT_FIELDS: Mapping[str, str] = {
     "raw_query": (
         "set from the parts as a question writes them (query_text), which the engine reads "
@@ -112,8 +90,6 @@ INPUT_FIELDS: Mapping[str, str] = {
     "analysis": "no member: a parts body asks for no Studio route",
     "entities": "no member: a parts body names its places on its parts",
 }
-"""The `ParsedInput` fields outside the parts, and the v2 member that carries each."""
-
 _ROLE_TEXT: Mapping[str, str | None] = {
     "provider": "from",
     "recipient": "to",
@@ -126,37 +102,30 @@ _ROLE_OF_AXIS: Mapping[RoleAxis, str] = {"origin": "provider", "destination": "r
 
 @dataclass(frozen=True, slots=True)
 class BaseRequest:
-    """A body naming a stored definition, which asks for its full part. Route 4 serves it
-    without the parsed or raw-text door."""
+    """A body naming a stored definition, which route 4 serves without the engine's parsed or raw
+    door.
+    """
 
     base: str
     skip_cache: bool
 
 
 class RequestInvalid(ValueError):
-    """A body the engine's request models refuse, as `400 request_invalid` at `pointer`."""
-
     def __init__(self, detail: str, *, pointer: str) -> None:
         super().__init__(detail)
         self.pointer = pointer
 
 
 def metered_class(body: object) -> str:
-    """The class whose limits count a route 4 `body`: a `base` is a read, and anything else, a
-    malformed body included, an answer."""
+    """A malformed body counts as an answer."""
     return READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
 
 
 def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
-    """The engine request a route 4 `body` asks, or a `BaseRequest` for a `base` body.
+    """Every request sets `include_observations` and `include_skills`, which the answer's previews
+    and `guides` read. `body` has passed the `AnswerRequest` schema.
 
-    `body` has passed the contract's `AnswerRequest` schema. Every request sets
-    `include_observations`, which the answer's previews read, and `include_skills`, which
-    its `guides` read.
-
-    Raises:
-        RequestInvalid: the body breaks a bound of the engine's request models that the
-            schema does not state, such as an entity text past 128 characters.
+    Raises `RequestInvalid` for a bound of the engine's models that the schema does not state.
     """
     skip_cache = bool(body.get("skip_cache", False))
     if "base" in body:
@@ -196,7 +165,6 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
 
 
 def over_part_cap(body: Mapping[str, Any]) -> str | None:
-    """The refusal of a `body` with more parts than a request holds, or None."""
     parts = body.get("parts")
     if not isinstance(parts, list) or len(parts) <= PARSED_MAX_PARTS:
         return None
@@ -210,10 +178,11 @@ def over_part_cap(body: Mapping[str, Any]) -> str | None:
 
 
 def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
-    """The v1 scope `Entry` of the route 4 `CarriedEntry` `entry`, `context.carried_entries`'s
-    `index`th. v1's `Entry` states an origin, which route 4's `CarriedEntry` may omit, and
-    compile weighs a `CarriedEntry` by its axis, option and concept alone. An entry that
-    omits it is stated as switched on the choice its body member names."""
+    """The v1 scope `Entry` of a route 4 `CarriedEntry`.
+
+    Compile weighs it by axis, option and concept alone, so one that omits its origin is stated as
+    switched on the choice its body member names.
+    """
     entry = {
         **entry,
         "axis": engine_axis(entry["axis"]),
@@ -225,29 +194,22 @@ def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
 
 
 def question_text(parts: Sequence[Mapping[str, Any]]) -> str:
-    """The question a `parts` body asks, as the answer states it, the part texts joined."""
     return PART_TEXT_SEPARATOR.join(part["text"] for part in parts)
 
 
 def query_text(parts: Sequence[Mapping[str, Any]]) -> str:
-    """The query the engine reads beside a `parts` body: each part's `text` followed by the
-    member phrases it does not already write (`part_ask.unwritten_phrases`), and the parts
-    joined. The engine finds a left-out phrase or place in the query (`parsed_exclusions`),
-    so a query without them would lose it, and a qualifier after its measure keeps a label
-    the two write together ("official development assistance excluding debt relief")
-    whole. A part with none of these members writes its text alone, as `question_text`
-    does."""
+    """Each part's `text` and the member phrases it does not already write, joined.
+
+    The engine finds a left-out phrase or place in the query, so a query without them would lose it.
+    A qualifier goes after its measure, which keeps a label the two write together whole.
+    """
     return PART_TEXT_SEPARATOR.join(
         " ".join([part["text"], *unwritten_phrases(part)]) for part in parts
     )
 
 
 def ask_body(request: ParsedInput | RawTextInput) -> dict[str, Any]:
-    """The route 4 body that asks `request`, a v1 re-ask.
-
-    Raises:
-        NotAskable: the re-ask states something no v2 member states (`ENTITY_FIELDS`).
-    """
+    """Raises `NotAskable` for a re-ask that states something no v2 member states."""
     if isinstance(request, RawTextInput):
         return {"question": request.query}
     body: dict[str, Any] = {"parts": [_v2_part(part) for part in request.parts]}
@@ -288,14 +250,13 @@ _BODY_MEMBER: Mapping[str | int, str | None] = {
     "excluded": "exclude",
     "query": None,
 }
-"""The body member each engine field a refusal locates is stated by (`PART_FIELDS`,
-`ENTITY_FIELDS`), so the pointer names the member the caller sent. `None` marks the field the
-pointer already names, a question's `query`."""
+"""The body member each engine field a refusal locates is stated by. `None` marks the field the
+pointer already names.
+"""
 
 
 def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
-    """The `ParsedPart` a v2 part states (`PART_FIELDS`), each member as sent, so a refusal
-    points at the member the caller wrote."""
+    """Each member is taken as sent, so a refusal points at the member the caller wrote."""
     data: dict[str, Any] = {"variable_text": part["text"]}
     if part.get("separate"):
         data["separate"] = True
@@ -356,11 +317,7 @@ def _operation(step: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _v2_part(part: ParsedPart) -> dict[str, Any]:
-    """The v2 part that states `part` (`PART_FIELDS`), the inverse of `_parsed_part`.
-
-    Raises:
-        NotAskable: `part` states something no v2 member states.
-    """
+    """The inverse of `_parsed_part`. Raises `NotAskable`."""
     measure, unit = _text_and_unit(part)
     body: dict[str, Any] = {"text": measure}
     if part.separate:
@@ -391,13 +348,10 @@ def _v2_part(part: ParsedPart) -> dict[str, Any]:
 
 
 def _time_words(dates: Sequence[ParsedDate]) -> str:
-    """The time words that read as `dates` (`_parsed_part`).
+    """The time words that read as `dates`.
 
     Several dates read as one window from the earliest start to the latest end
-    (`dates.dates_to_request`), so closed ones are stated as that window.
-
-    Raises:
-        NotAskable: the time words cannot state `dates`, such as an open range beside a year.
+    (`dates.dates_to_request`), so closed ones are stated as that window. Raises `NotAskable`.
     """
     if len(dates) == 1:
         (date,) = dates
@@ -423,12 +377,8 @@ def _time_words(dates: Sequence[ParsedDate]) -> str:
 
 
 def _text_and_unit(part: ParsedPart) -> tuple[str, str | None]:
-    """The measure words and the unit words of `part`. A unit the engine posts in members is
-    stated in the unit grammar, and a member that names a measure family ("PPP") joins the
-    measure's words, as the parsed door reads it (`posted_unit.unit_text`).
-
-    Raises:
-        NotAskable: the unit names a member the unit grammar does not hold.
+    """The measure words and the unit words of `part`, as the parsed door reads them. A member that
+    names a measure family ("PPP") joins the measure's words.
     """
     if part.unit is None:
         return part.variable_text, part.unit_text
@@ -454,13 +404,8 @@ def _v2_entity(entity: ParsedEntity) -> dict[str, Any]:
 
 
 def _v2_role(role_text: str) -> str:
-    """The v2 role a v1 role word of an entity or of an open side states: a debt party as
-    itself, since the engine reads no contradiction from the wording for it
-    (`role_text.contradicts`) and binds an open side by its word
-    (`parsed_fields.parsed_bind_query`), else its flow axis.
-
-    Raises:
-        NotAskable: `role_text` names no flow axis.
+    """The v2 role a v1 role word states. A debt party stays as itself, since the engine reads no
+    contradiction from the wording for it and binds an open side by its word.
     """
     axis = role_axis_for_text(role_text)
     if axis is None:

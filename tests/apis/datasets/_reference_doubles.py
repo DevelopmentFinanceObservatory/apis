@@ -1,5 +1,3 @@
-"""Test double for the reference writer."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -11,8 +9,6 @@ from dfo_apis.stores.dataset_records.snapshot import ArtifactReferenceWriter, Re
 
 @dataclass
 class FakeArtifactReferenceWriter(ArtifactReferenceWriter):
-    """Keeps the first write's time for each reference."""
-
     records: dict[tuple[str, str, str, str, str], datetime] = field(default_factory=dict)
 
     def claim_reference_unless_revoked(

@@ -1,5 +1,3 @@
-"""`scripts/eval_nightly_fingerprint.py` against a stubbed service and local buckets."""
-
 from __future__ import annotations
 
 import json
@@ -131,7 +129,6 @@ def test_a_malformed_read_leaves_the_others():
 
 @pytest.fixture
 def mock_service(monkeypatch):
-    """Use the real CLI and an HTTPX transport with redirect following enabled."""
     monkeypatch.delenv(m.RELEASE_ENV, raising=False)
     monkeypatch.delenv(m.CATALOGUE_ENV, raising=False)
     monkeypatch.setattr(m, "apis_auth", lambda: None)

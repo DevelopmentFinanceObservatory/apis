@@ -1,9 +1,5 @@
-"""One interpreted part per posted part, the only input the fan-out reads.
-
-Every door builds its request through `parsed.interpret_parts`: the parsed door for a
-client's post and a reader's reading of raw text. A leg reads its part whole
-(`InterpretedPart`), so a field one door fills is filled on every door, and a posted
-restatement reaches the fan-out as the first answer's part did.
+"""One interpreted part per posted part, the only input the fan-out reads. Every door builds through
+`parsed.interpret_parts`, so a posted restatement reaches the fan-out as the first answer's did.
 """
 
 from __future__ import annotations
@@ -72,13 +68,9 @@ from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Reading:
-    """A reader's `parts` as the corrections leave them (`corrections`), those `posted` to the
-    stage, and what the corrections say beside them. `unread` are words for a currency that no part is in. `unclaimed` are the stretches of
-    the question with a word no field holds. `every_place` are the positions of the parts that
-    named every place as an entity they no longer hold. For each part, `unapplied` are the words
-    it says it did not apply, `unread_sectors` the sectors' names left unread on a measure that
-    does not ask for aid, and `cut` the warnings of the lists past the door's caps. All are empty
-    for none."""
+    """A reader's `parts` after the corrections, those `posted` to the stage, and what the
+    corrections say beside them.
+    """
 
     parts: Sequence[ParsedPart] = ()
     posted: Sequence[ParsedPart] = ()
@@ -92,11 +84,7 @@ class Reading:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReaderContext:
-    """The reader a request's parts were read by, on the parser contract: the parser service or
-    its Gemini fallback. `query` is the text it read, `reader` the reader's name
-    (`EntryParams.read_by`), and `reading` the parts read against the question
-    (`corrections.read_parser_query`). A client's post and a replay have no
-    reader, and every rule that reads a reader's parts apart from a client's tests for it."""
+    """The reader of a request's parts. A client's post and a replay have none."""
 
     query: str
     reader: str
@@ -105,63 +93,9 @@ class ReaderContext:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class InterpretedPart:
-    """One posted part as its fan-out leg reads it. Every field is required, so a door
-    cannot build a part that leaves one out.
+    """One posted part as its fan-out leg reads it.
 
-    `pointer` is the posted part's JSON pointer, which its refusals point into.
-    `variable_text` is its measure: its variable text less the words its sources and
-    publisher code state, with a unit member the unit grammar cannot state ("PPP")
-    joined. `source_code` is its publisher code compiled within its source scope
-    (`source_code.compile_part_code`), and `quantity` the form and base it posts, None for
-    a plain amount or count.
-
-    Its `entities` are their identities (`ParsedEntity.identity`), less the ones it
-    leaves out (`parsed_fields.without_excluded`). `entity_surfaces` map each unpinned
-    entity's identity to its text where the text names it in other words, the words its
-    resolution reads beside the name (`surface_resolution.resolve_names`).
-    `entity_words` map every identity that is not its row's text to that text, the words
-    bind masks and its refusals quote (`RegionResult.entity_words`). `entity_roles` map
-    each identity to its declared axes (`DoorRole`), `member_entities` and
-    `whole_entities` are the identities it posts `members` true and false for, and
-    `role_query` is its variable text and bare entity names, which checks its roles
-    against their words, and `bind_query` that text with the words for the sides it opens
-    (`parsed_fields.parsed_bind_query`), which its bind reads in place of a query. `open_axes`
-    are the flow axes it asks every member of, and `giving_role` the word it asks for givers by,
-    its own or its query's (`parsed._givers_asked`), which its answer notes where the data does
-    not mark them. `giver_phrases` are the posted
-    phrases that ask for them and open no axis, which the part reports where its answer's data
-    has sides. `every_place` is whether the query a part with a `giving_role` was read from names
-    every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
-    as an entity its reading left out (`Reading.every_place`). `each_giver` is whether it
-    asks for a figure of each of them (`role_sets.asks_for_each`), and `by_giver` whether it asks
-    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`). `by_receiver`
-    is what it asks for its answer receiver by receiver in (`role_sets.listed_receiver`).
-    `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
-
-    `dates` are its posted or parsed dates, less the years a forecast it posts targets,
-    and `date_request` the window they ask for. `unprojected` is the forecast it asks for where
-    no source projects those years (`operations.with_forecast`). `unit_text` is its unit text, or its
-    posted unit written in the unit grammar (`posted_unit.unit_text`), and
-    `unit_best_effort` whether the unit is read as the raw-text door reads its typed unit
-    phrase. `source_scope` is its compiled source mentions: None when it names none, a
-    `SourceRefusal` when they resolve to no source or to several.
-
-    `coded_qualifiers` are its posted qualifiers read as coded qualifiers, and
-    `bind_phrases` the phrases its bind reads beside them, its dropped qualifiers less the
-    words of its provider scope (`parsed_fields.read_qualifiers`). `unread_sectors` are the
-    sectors' names it leaves unread (`Reading.unread_sectors`). `measure_qualifiers`
-    are the words narrowing its measure that no posted qualifier states
-    (`dropped_phrases.narrowing_words`). `exclusions` are the stretches of the query it
-    discloses, with the requirements judging its answers on them, and
-    `organisation_exclusions` those leaving out an organisation by its bare name
-    (`parsed_fields.parsed_exclusions`). `operations` are its posted ones, then those its
-    reading derives (`parsed.interpret_parts`). `scope_intake` is its stated scope and
-    total intent (`stated_scope.part_scope_intakes`).
-
-    `separate` marks a part compared with the others, `warnings` are the warnings its
-    reading raised, `restatement` the part as a client posts it back, None when its text
-    is empty, and `table_words` the request's words for the tables it covers when the
-    request's text names sources and nothing else (`source_scan.SourcesAlone`).
+    Every field is required, so a door cannot build a part that leaves one out.
     """
 
     pointer: str
@@ -205,19 +139,14 @@ class InterpretedPart:
 
     @property
     def givers_alone(self) -> GivingRole | None:
-        """The `giving_role` of a part that asks for each of its givers and names no class of
-        places beside them."""
         return self.giving_role if self.each_giver and not self.every_place else None
 
     def __post_init__(self) -> None:
-        """Refuse a part that breaks the reading's invariants: a flow axis both open and
-        bound by an entity's role, or a date a forecast of the part targets
-        (`dates.forecast_target_of`) left among its dates.
-        The builder checks the third, that each posted phrase lands in one place
-        (`parsed.interpret_parts`).
+        """A flow axis must not be both open and bound, and no forecast's target year may stay in
+        `dates`.
 
         Raises:
-            AssertionError: The part breaks one, a fault of the code that built it.
+            AssertionError: the code that built the part is at fault.
         """
         bound = {role.axis for roles in self.entity_roles.values() for role in roles}
         if both := sorted(self.open_axes & bound):
@@ -233,17 +162,9 @@ class InterpretedPart:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class InterpretedRequest:
-    """A request's interpreted parts, in posted order, and what the request adds to every
-    leg.
+    """A request's interpreted parts, in posted order, and what the request adds to every leg.
 
-    `door` is the door the parts were posted on (`resolve_variable`). `query_text` is the
-    query a reader read, each admitted stretch blanked, and `unclaimed` the stretches of
-    it no field claims; both are set only on a request of one part, whose bind reads them.
-    `members_in_words` is whether the parts were read from a query, whose asker lists a
-    side's members in words (`RegionResult.members_in_words`). `name_corrections` are the
-    corrections a reader's entity names took (`parser_parts.parser_name_corrections`).
-    `timing` has how long each step before the fan-out took, from which every leg's
-    timing starts.
+    `query_text` and `unclaimed` are set only on a request of one part, whose bind reads them.
     """
 
     parts: tuple[InterpretedPart, ...]
@@ -256,24 +177,17 @@ class InterpretedRequest:
 
 
 _SIDE: dict[GivingRole, str] = {"creditor": "to", "lender": "to"}
-"""The word for the side of givers who are owed, where the others give "from" theirs."""
+"""Givers who are owed take "to" where the others take "from"."""
 
 
 def _restated_givers(
     restatement: ParsedPart, region: RegionResult, part: InterpretedPart
 ) -> dict[str, list[str]]:
-    """The qualifiers `restatement` posts back. Where `region` answers or refuses on data that does
-    not mark the part's `giving_role` (`result.with_dropped_open_roles`), they include that word
-    as a phrase, since a client's post has no query to read it from: "of every donor" where the
-    repost must refuse or names the places, "per donor" where the part asks giver by giver
-    (`InterpretedPart.by_giver`) and answers, and else "from all donors", which asks for their
-    total. "Per donor" also stands for a part that names every place, as a post cannot
-    (`InterpretedPart.every_place`). A posted phrase with the word that asks the same ("top 5
-    donors") stays instead. A phrase opens no
-    side (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the
-    question asked, and both doors state it as posted, where `/v2` has one word for every giving
-    role. An open side with no word (`role_sets.GivingRole`) is restated as posted, and a part
-    at the door's cap restates without the phrase."""
+    """The restatement's qualifiers, with a word for the givers added where the answer's data does
+    not mark `giving_role`, since a client's post has no query to read it from.
+
+    A phrase opens no side, so the repost asks the binder what the question asked.
+    """
     posted, role = restatement.qualifiers, part.giving_role
     if role in (None, "origin") or not (
         marks_no_side(region) or region.unmarked_givers is not None
@@ -305,23 +219,9 @@ def finished_region(
     request: InterpretedRequest,
     max_candidates: int | None = None,
 ) -> RegionResult:
-    """`region`, the fan-out leg of `part`, with the part's warnings after the region's
-    warnings, the words of each entity (`with_entity_words`), and its restatement with its
-    source mentions and their resolved references, or for a part naming none the dataset
-    the leg's answer binds (`restated_sources`), and with the word for its givers that the
-    answer's note reads (`_restated_givers`).
-
-    Each phrase the answer leaves unapplied (`_unapplied_phrases`) adds a
-    `query_qualifier_dropped` warning, with the departure a dropped phrase asks for
-    (`dropped_phrases.dropped_phrase_fact`), and so does each stretch of the part's
-    `exclusions` the answer does not leave out, with its `measure_not_applied` departure
-    (`exclusions.exclusion_fact`), as on the raw-text door. Each reading the part shows
-    warns for an organisation a stretch left out as a source that it still counts as a
-    party (`exclusions.OrganisationExclusion`): a definite part's one, the first `max_candidates`
-    of a candidates part's (`exclusions.shown_specs`), the setting's when None. Where no data
-    comes from that organisation, the warning replaces the one that says so. An answer's
-    sentence states it too, by a `measure_not_applied` departure. The request's name corrections
-    replace the region's when it has any."""
+    """`region`, one leg's answer, with the part's warnings, entity words and restatement, and a
+    warning and departure for each phrase or exclusion it leaves unapplied.
+    """
     if max_candidates is None:
         max_candidates = settings().max_candidates
     restatement = part.restatement
@@ -355,7 +255,7 @@ def finished_region(
     for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
         if (fact := dropped_phrase_fact(phrase)) is not None:
             facts[warning_key(warning)] = fact
-    # A stretch the part already reports as not applied does not get an organisation warning.
+    # A stretch already reported as not applied gets no organisation warning too.
     stated = [
         exclusion for exclusion in part.organisation_exclusions if exclusion.stretch not in unmet
     ]
@@ -397,8 +297,6 @@ def finished_region(
 
 
 def _posted_name(coded: CodedQualifier) -> str:
-    """A posted code as a warning names it: by its name alone where the question does not
-    write the number, else "110 (education)"."""
     posted = coded.posted
     if posted is None or posted.shown:
         return coded.shown
@@ -406,9 +304,9 @@ def _posted_name(coded: CodedQualifier) -> str:
 
 
 def _posted_within(part: InterpretedPart, region: RegionResult) -> dict[str, Warning]:
-    """Each posted code of `part` that `region` does not bind though it binds one within it or
-    around it that the part posts too, by its phrase, with the warning that says which of the two
-    the answer shows: 111 beside 110."""
+    """Posted codes left unbound where a posted code within or around them is bound (111 beside
+    110).
+    """
     index = get_index()
     bound = {
         ref.ref
@@ -440,18 +338,11 @@ def _posted_within(part: InterpretedPart, region: RegionResult) -> dict[str, War
 
 
 def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]:
-    """The phrases of `part` its answer, `region`, leaves unapplied: each coded qualifier
-    and bind phrase, and on an answer with Specs each of its `measure_qualifiers`, that the
-    region did not admit (`RegionResult.admitted_qualifier_phrases`), compared stripped and
-    case-folded. A narrowing word is applied when every Spec binds a value or party it
-    names (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
-    Concessional. A phrase that asks for givers (`InterpretedPart.giver_phrases`) is unapplied
-    on an answer whose data has sides and lists none of them, and one for all of them
-    (`role_sets.asks_for_all`) on an answer that binds some alone, since the total over them
-    meets it. A sector's name the part leaves unread (`InterpretedPart.unread_sectors`) is
-    unapplied on an answer with a flow or a debt (`_has_sectors`). An answer whose data has no side notes the word
-    (`result.with_dropped_open_roles`), so a word for givers alone ("donor",
-    `role_sets.names_givers`) is applied wherever the part lists that side."""
+    """The phrases of `part` that `region` leaves unapplied.
+
+    A phrase for all givers is met by a total, and a word for givers alone is applied wherever that
+    side is listed.
+    """
     lists_givers = "origin" in part.open_axes | region.listed_axes
     some_givers = any(_binds_some_givers(spec) for spec in region.specs)
     judged = [
@@ -488,26 +379,20 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
 
 
 def _has_sectors(spec: Spec) -> bool:
-    """Whether `spec` measures money that goes to a purpose, a flow or a debt: "disbursements"
-    for "health", and no GDP."""
+    """A flow or a debt goes to a purpose, and GDP does not."""
     shape = spec.definition.identity.shape
     return getattr(shape, "population_type", None) in ("FinancialFlow", "FinancialObligation")
 
 
 def _binds_some_givers(spec: Spec) -> bool:
-    """Whether `spec` binds its giving side to places other than the whole of it."""
     sides = {role_key_axis(role) for role in spec.definition.identity.entities}
     return "origin" in sides and "origin" not in dict(whole_sides_of(spec))
 
 
 def answered_provenance(region: RegionResult) -> str | None:
-    """The declared dataset a leg's answer binds: the one every Spec's identity binds as
-    its source, else the one a no-data run settled on (`RegionResult.settled_dataset`),
-    else none.
-
-    The one opt-in table electing a shape names is bound but was not asked for, so naming
-    it makes a reposted part read only that table. With no `specs`, use the region's
-    `settled_dataset` even if there is no flagged match.
+    """The declared dataset a leg's answer binds, or the one a no-data run settled on. An opt-in
+    table that an elected shape names counts though it was not asked for, so a repost reads only
+    that table.
     """
     if not region.specs:
         return region.settled_dataset
@@ -524,11 +409,9 @@ def restated_sources(
     scope: SourceScope | SourceRefusal | None,
     answered: str | None,
 ) -> list[SourceMention]:
-    """The source mentions a leg's restatement includes: those its part posted, each with
-    the reference it resolved to (`SourceScope.mentions`, `SourceRefusal.mentions`), else,
-    for a part that names no source, the dataset its answer binds (`answered`, from
-    `answered_provenance`) as one included mention, so posting the restatement mints the
-    same `spec_id`."""
+    """A part naming no source restates the dataset its answer binds, so a repost mints the same
+    `spec_id`.
+    """
     if scope is not None:
         return list(scope.mentions)
     return [SourceMention(ref=answered)] if answered is not None else []

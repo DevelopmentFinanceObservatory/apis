@@ -1,4 +1,4 @@
-"""Tests response assembly, echo handling, candidate ordering, and same-shape merges."""
+"""Response assembly, echo handling, candidate ordering and same-shape merges."""
 
 from __future__ import annotations
 
@@ -53,13 +53,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# echo kwarg passthrough
-# ---------------------------------------------------------------------------
-
-
 def _assemble_kwargs(region: RegionResult, **overrides):
-    """Minimal keyword args for assemble_region / combine_regions."""
     return {
         "query": "test query",
         "extra_warnings": [],
@@ -79,7 +73,6 @@ def _resubmit_echo(variable_text: str = "aid to ethiopia") -> QueryEcho:
 
 
 def test_assemble_region_default_echo_uses_raw_text():
-    """Without an explicit echo, assemble_region builds entry_path='raw_text'."""
     spec = _spec(PERSON_SHAPE, "any")
     region = region_result(spec, "population")
     response = assemble_region(region, **_assemble_kwargs(region))
@@ -89,8 +82,6 @@ def test_assemble_region_default_echo_uses_raw_text():
 
 @pytest.mark.parametrize("assemble", ["one", "many"])
 def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
-    """The request's total is stamped once its parts are built, so it covers their
-    assembly."""
     clock = [0]
     monkeypatch.setattr(conjoin, "now_ms", lambda: clock[0])
     build_part = conjoin._build_part
@@ -113,7 +104,6 @@ def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
 
 
 def test_assemble_region_supplied_echo_used_verbatim():
-    """When echo is supplied, assemble_region uses it verbatim (entry_path preserved)."""
     spec = _spec(PERSON_SHAPE, "any")
     region = region_result(spec, "aid to ethiopia")
     supplied = _resubmit_echo("aid to ethiopia")
@@ -124,8 +114,6 @@ def test_assemble_region_supplied_echo_used_verbatim():
 
 
 def test_a_parts_total_leaves_out_the_stages_nested_inside_shape():
-    """`shape` spans its `shape_*` stages, so the part's total sums only the top-level
-    steps, and the shared `extract` step stays on the envelope."""
     stages = {
         "shape_arcs": 30,
         "shape_probe": 20,
@@ -146,8 +134,6 @@ def test_a_parts_total_leaves_out_the_stages_nested_inside_shape():
 
 
 def test_assemble_region_candidates_keep_the_status_rules_order():
-    """A candidates region states the elected reading first and its rivals in menu order,
-    and assembly keeps that order whatever the retrieval scores, as `intent_rank`."""
     spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
     spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     spec_c = _spec(PERSON_SHAPE, "other", sv_dcid="sv_c")
@@ -173,7 +159,6 @@ def test_assemble_region_candidates_keep_the_status_rules_order():
 
 
 def test_combine_regions_default_echo_uses_raw_text():
-    """Without an explicit echo, combine_regions builds entry_path='raw_text'."""
     spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
     spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     regions = [
@@ -193,7 +178,6 @@ def test_combine_regions_default_echo_uses_raw_text():
 
 
 def test_combine_regions_no_data_part_carries_gate_and_alternate_match():
-    """The first no_data part keeps its gate and alternate match when a second part is combined."""
     alternate = _spec(ECON_SHAPE, "any", sv_dcid="sdg/SH_HIV_INCD")
     regions = [
         region_result(
@@ -262,9 +246,6 @@ _KEN = "country/KEN"
 
 
 def test_assemble_region_entity_not_resolved_keeps_ambiguous_candidates_off_the_wire():
-    """The entity check names an ambiguous entity with its candidates whatever reason it
-    elects. The wire carries candidates only on entity_ambiguous, the one reason whose part
-    a client can post back with a candidate pinned."""
     region = RegionResult(
         variable_text="population",
         status="no_data",
@@ -300,10 +281,7 @@ def test_assemble_region_entity_not_resolved_keeps_ambiguous_candidates_off_the_
 
 
 def test_assemble_region_threads_every_ambiguous_entity_term():
-    """Guinea precedes Congo in query order but not alphabetically, so a
-    sorted() regression in _no_data_entity_terms would reorder entity_terms
-    and this assertion would catch it.
-    """
+    """Guinea precedes Congo in query order but not alphabetically, so a sort would show."""
     region = RegionResult(
         variable_text="population",
         status="no_data",
@@ -346,8 +324,7 @@ _ROC_NAME = "Republic of the Congo"
 
 
 def _congo_to_congo(roles: tuple[RoleAxis | None, RoleAxis | None]) -> RegionResult:
-    """An entity_ambiguous region of two names the request writes "Congo", the door giving
-    each name the axis in `roles`."""
+    """The door gives each name the axis in `roles`."""
     return RegionResult(
         variable_text="aid",
         status="no_data",
@@ -380,8 +357,7 @@ def _congo_to_congo(roles: tuple[RoleAxis | None, RoleAxis | None]) -> RegionRes
     ids=["axis-words", "no-roles-by-order", "equal-roles-by-order"],
 )
 def test_one_wording_naming_two_groups_is_told_apart_in_the_message(roles, wordings):
-    """Two groups both written "Congo" keep the one word in every term and slot, and the
-    message and sentence tell them apart outside the quotes."""
+    """Two groups both written "Congo" must be told apart outside the quotes."""
     part = _entity_terms_part(_congo_to_congo(roles))
 
     expected = f'{wordings} each match more than one entity: "{_DRC_NAME}" and "{_ROC_NAME}".'
@@ -394,8 +370,6 @@ def test_one_wording_naming_two_groups_is_told_apart_in_the_message(roles, wordi
 
 
 def test_a_refused_role_quotes_the_requests_words_for_the_entity():
-    """A role-not-admitted entity is named by its identity, and the refusal quotes the
-    request's words for it, keying an unlisted population by those words too."""
     population = UnlistedPopulation(axis="origin", left_out=("private",))
     region = RegionResult(
         variable_text="aid",
@@ -465,9 +439,6 @@ _TWO_AMBIGUOUS = RegionResult(
 
 
 def test_each_option_pins_one_ambiguous_wording_and_leaves_the_other_bare():
-    """Two ambiguous wordings give one option per wording and candidate, in query order.
-    Each pins its wording and every entity that resolved to one node, and leaves the other
-    wording unpinned for a second refusal."""
     part = _entity_terms_part(_TWO_AMBIGUOUS)
 
     def pins(option) -> list[tuple[str, str | None]]:
@@ -496,9 +467,9 @@ def test_each_option_pins_one_ambiguous_wording_and_leaves_the_other_bare():
 def test_a_group_candidate_on_a_members_row_posts_the_group_name_without_a_pin(
     group_name, group_option
 ):
-    """A pin on a group's own node cannot ask for its members, so the candidate's option
-    posts the group's registered name with the members flag and no dcid. A group node with
-    no name that resolves to its group alone has no option."""
+    """A pin on a group's node cannot ask for its members, so the option posts the name with the
+    members flag. A group node with no name that resolves to its group alone has no option.
+    """
     region = dataclasses.replace(
         _TWO_AMBIGUOUS,
         parsed_form=ParsedPart(
@@ -532,9 +503,6 @@ def test_a_group_candidate_on_a_members_row_posts_the_group_name_without_a_pin(
 
 
 def test_an_option_the_parsed_door_would_refuse_is_not_offered():
-    """The group candidate's option would post "Africa" asked for its members beside the
-    row "Africa" asked as a whole, which the parsed door refuses, so only the continent's
-    pin is offered."""
     region = dataclasses.replace(
         _TWO_AMBIGUOUS,
         parsed_form=ParsedPart(
@@ -567,12 +535,8 @@ def test_an_option_the_parsed_door_would_refuse_is_not_offered():
 
 
 def test_assemble_region_non_entity_reason_ignores_unresolved_entity_names():
-    """C50b: entity_terms is empty for every no_data reason other than
-    entity_not_resolved, entity_ambiguous, and entity_role_not_admitted, even
-    when unresolved_entity_names is (spuriously) populated. This must go
-    through assemble_region/build_no_data_part -- a bare NoData(...) never
-    reaches _no_data_entity_terms, the function that decides this, and would
-    pass vacuously.
+    """Goes through `assemble_region` because a bare `NoData` never reaches `_no_data_entity_terms`
+    and would pass vacuously.
     """
     region = RegionResult(
         variable_text="population",
@@ -614,7 +578,6 @@ def test_assemble_region_threads_every_role_not_admitted_entity_term():
 
 
 def test_combine_regions_supplied_echo_used_verbatim():
-    """When echo is supplied, combine_regions uses it verbatim across all branches."""
     spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
     spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     regions = [
@@ -637,9 +600,6 @@ def test_combine_regions_supplied_echo_used_verbatim():
 
 
 def test_combine_regions_full_collapse_threads_echo():
-    """A same-shape collapse reducing every part to one shared spec still
-    threads the supplied echo through combine_regions' own per-part loop."""
-    # Two regions with the same five-tuple collapse to one shared spec.
     spec_a = _spec(PERSON_SHAPE, "grants", sv_dcid="sv_grants")
     spec_b = _spec(PERSON_SHAPE, "loans", sv_dcid="sv_loans")
     regions = [
@@ -666,7 +626,6 @@ def test_combine_regions_full_collapse_threads_echo():
 
 @pytest.mark.parametrize("doubted", [(True, False), (False, True), (True, True)])
 def test_each_doubted_part_of_a_merge_marks_the_merged_readings(doubted):
-    """The merged chart shows both series, so the mark names neither."""
     regions = [
         dataclasses.replace(
             region_result(_spec(PERSON_SHAPE, name, sv_dcid=f"sv_{name}"), name, earliest_index=i),
@@ -686,17 +645,8 @@ def test_each_doubted_part_of_a_merge_marks_the_merged_readings(doubted):
     ]
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape propagates value_kind from source binding
-# ---------------------------------------------------------------------------
-
-
 def test_collapse_same_shape_propagates_enum_value_kind():
-    """Merged BindingSet carries value_kind from the source slot, not hardcoded 'entity'.
-
-    _value_slot builds what-axis slots with value_kind='enum_value'. After collapse,
-    the merged BindingSet values must also carry 'enum_value', not 'entity'.
-    """
+    """Value slots build with `value_kind='enum_value'`, which the merged `BindingSet` must keep."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -708,7 +658,6 @@ def test_collapse_same_shape_propagates_enum_value_kind():
     assert residual == []
     merged_binding = effective[0].spec.resolved.slots[0].binding
     assert isinstance(merged_binding, BindingSet)
-    # value_kind must come from the source slot (enum_value), not hardcoded entity
     for sv in merged_binding.values:
         assert sv.value_kind == "enum_value", (
             f"expected 'enum_value' from source binding, got {sv.value_kind!r}"
@@ -716,10 +665,9 @@ def test_collapse_same_shape_propagates_enum_value_kind():
 
 
 def test_each_part_of_a_fold_states_its_own_departures(monkeypatch):
-    """Two parts of one shape fold into one merged Spec ("aid for health and education").
-    Its preview, a resubmit of the merged identity, used projected rates, so each part
-    states `modelled_values`. The folded part lacks the dropped-filter departure that part
-    0 raised, and holds the closest-match mark of its own doubt."""
+    """The preview of the merged identity used projected rates, so each part states
+    `modelled_values`. Only part 0 raised the dropped-filter departure.
+    """
     from typing import Any, cast
 
     from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED

@@ -1,5 +1,3 @@
-"""Each candidate renders a distinct sentence that round-trips and marks its own variable."""
-
 from __future__ import annotations
 
 import pytest
@@ -20,10 +18,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_candidate_sentences_index_aligned_and_distinct():
-    """The query returns distinct candidate sentences. Each plan round-trips, marks its `what`
-    token as distinguishing, and leaves the place both readings share unmarked. The bind
-    reply is the hand-built `REMITTANCES_CANDIDATES`, since the sampled one answers definite.
-    """
+    """The bind reply is hand-built, since the sampled one answers definite."""
     req = ResolveRequest(
         input=RawTextInput(query="remittances as percentage of GDP in Nigeria"),
         response_options=ResolveOptions(),

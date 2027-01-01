@@ -1,5 +1,3 @@
-"""Pins both response-cache layers through the offline request path."""
-
 from __future__ import annotations
 
 import asyncio
@@ -68,8 +66,6 @@ QUERY_B = "fertility rate for Kenya"
 
 
 class CountingLLM:
-    """Count schema calls and assign distinct usage totals to each call."""
-
     def __init__(self, inner: FakeLLM) -> None:
         self._inner = inner
         self.calls: list[str] = []
@@ -83,7 +79,6 @@ class CountingLLM:
         return parsed, usage
 
 
-# The reading of each raw-text query the tests post; bind answers from the recorded bank.
 READINGS = {
     QUERY_A: target(measures=["fertility rate"], entities=["Kenya"]),
     QUERY_B: target(measures=["fertility rate"], entities=["Kenya"]),
@@ -93,14 +88,10 @@ READINGS = {
 
 
 def reader() -> ReadingLLM:
-    """Reads each query of `READINGS` as its reading, and answers the rest from the bank."""
     return ReadingLLM(READINGS, per_query=True)
 
 
 class PinnedReader(LLM):
-    """The readings of `reader()` and the recorded bank under this client's own model.
-    `queries` lists each query it read."""
-
     def __init__(self) -> None:
         super().__init__(seed=1)
         self._answers = reader()
@@ -114,8 +105,6 @@ class PinnedReader(LLM):
 
 
 class AliasedLLM(ReadingLLM):
-    """Reads an alias query as the canonical query's reading."""
-
     def __init__(self, *, alias_query: str, canonical_query: str) -> None:
         reading = READINGS[canonical_query]
         super().__init__({alias_query: reading, canonical_query: reading}, per_query=True)
@@ -132,8 +121,6 @@ def _run(
     materialise_graph: FakeMintGraphReader | None = None,
     record: ResolveRecord | None = None,
 ):
-    """Run `resolve_async` with offline fakes and a pinned date. The mint's member walk reads
-    `graph` unless `materialise_graph` replaces it."""
     graph = graph if graph is not None else FakeGraph()
     with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         return asyncio.run(
@@ -156,8 +143,6 @@ def _run(
 
 
 def test_identical_requests_share_one_warm_cache():
-    """Two identical requests cost two LLM calls in total, not four: one reading and one
-    bind on the first, none on the second."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -169,9 +154,6 @@ def test_identical_requests_share_one_warm_cache():
 
 
 def test_a_fallback_answer_is_not_stored_for_the_parser_service(monkeypatch, search_settings):
-    """With a parser service configured layer 1 is keyed on it, so an answer whose query the
-    Gemini fallback read after the service failed is not stored there: a repeat asks the
-    service again."""
     asked = []
 
     async def failing(*args, **kwargs):
@@ -189,8 +171,6 @@ def test_a_fallback_answer_is_not_stored_for_the_parser_service(monkeypatch, sea
 
 
 class _RefusedBinder(PinnedReader):
-    """Reads every query as `PinnedReader` does, and gets bind replies the schema refuses."""
-
     async def generate_structured(self, *, prompt: str, system: str, schema):
         if issubclass(schema, _UniversalBindOutput):
             raise LLMOutputRefused("a binding that names no value")
@@ -198,9 +178,6 @@ class _RefusedBinder(PinnedReader):
 
 
 class _RefusedReader(PinnedReader):
-    """Reads every query as one the parsed door refuses: past its 128-character cap on an
-    entity's text."""
-
     def __init__(self) -> None:
         super().__init__()
         self._answers = ReadingLLM(
@@ -225,15 +202,12 @@ def test_an_answer_on_a_refused_sample_is_served_again_from_the_cache(refusing, 
 
 
 class _BreachingBinder(GeminiBinder):
-    """Runs the house policies, then raises for a reply the bind schema refuses."""
-
     async def bind(self, request, *, llm):
         request.apply_policies(PolicyPool(measuring=(0,)))
         raise LLMOutputRefused("a binding that names no value")
 
 
 def test_a_refused_bind_that_breaks_the_policy_contract_refuses_for_the_breach(monkeypatch):
-    """The part warns of no refused reply."""
     monkeypatch.setattr(core, "configured_binder", lambda _text: _BreachingBinder())
     (part,) = _run(make_request(QUERY_A), llm=PinnedReader(), cache=None).parts
     assert part.no_data.reason == "variable_not_resolved"
@@ -241,18 +215,15 @@ def test_a_refused_bind_that_breaks_the_policy_contract_refuses_for_the_breach(m
 
 
 def test_differently_worded_single_variable_queries_keep_separate_results():
-    """The full query grounds graph values, so matching readings can answer differently."""
     llm = CountingLLM(AliasedLLM(alias_query=QUERY_B, canonical_query=QUERY_A))
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_B), llm=llm, cache=cache)
     assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
 
-    # Each response retains its request's wording.
     assert r2.query_echo.raw_query == QUERY_B
     assert r1.query_echo.raw_query == QUERY_A
 
-    # Diagnostics report this request's trace and LLM usage.
     assert r2.diagnostics.trace_id != r1.diagnostics.trace_id
     assert r2.diagnostics.llm_usage != r1.diagnostics.llm_usage
     assert r2.diagnostics.llm_usage is not None and r1.diagnostics.llm_usage is not None
@@ -261,9 +232,6 @@ def test_differently_worded_single_variable_queries_keep_separate_results():
 
 
 def test_buffered_include_observations_is_cached():
-    """A buffered request carries its observations in the response it stores, so two
-    identical requests cost one reading and one bind, and the hit equals
-    the fresh answer except for its timing."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     request = ResolveRequest(
@@ -290,9 +258,6 @@ def _lose_withheld_re_read(monkeypatch) -> ReadingLLM:
 
 
 def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch):
-    """A read the pipeline swallows with no warning, the withheld-registry re-read, marks
-    the part degraded, so neither layer stores the answer and the same request runs the
-    pipeline again. Without the lost read the second request is a hit."""
     llm = CountingLLM(_lose_withheld_re_read(monkeypatch))
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -304,8 +269,6 @@ def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch):
 
 
 def _cut_withheld_re_read(monkeypatch) -> list[str]:
-    """Run the withheld re-read as a read its own fail-open budget cuts. Returns the list it
-    notes each cut in."""
     from search.engine.region import pipeline
 
     fired: list[str] = []
@@ -320,13 +283,12 @@ def _cut_withheld_re_read(monkeypatch) -> list[str]:
     return fired
 
 
-# Whole answers compare equal only when each has its related measures, and a read past its
-# deadline is dropped with no flag. A loaded runner can spend over the default second on it.
+# Whole answers compare equal only with their related measures, and a loaded runner can spend over
+# the default second on that read.
 _RELATED_DEADLINE_S = 30.0
 
 
 def _buffered(cache: ResponseCache | None) -> tuple[dict, DoneEvent]:
-    """The buffered answer to `_QUERY_A`, less what describes one run, and its `done`."""
     graph = FakeGraph()
     events = offline_events(
         make_request(QUERY_A),
@@ -349,9 +311,6 @@ def _buffered(cache: ResponseCache | None) -> tuple[dict, DoneEvent]:
 def test_a_first_answer_whose_read_its_budget_cut_is_served_whole_and_not_stored(
     monkeypatch, search_settings
 ):
-    """A read cut by its own fail-open budget changes nothing the answer sends: the body, its
-    warnings and the `done` flags (`degraded_leg` sets the buffered route's header) equal a
-    run whose read answered. Neither layer stores it."""
     search_settings(related_measures_timeout_s=_RELATED_DEADLINE_S)
     clean, clean_done = _buffered(None)
     fired = _cut_withheld_re_read(monkeypatch)
@@ -371,8 +330,6 @@ def test_a_first_answer_whose_read_its_budget_cut_is_served_whole_and_not_stored
 
 
 class _FailingRelatedSubjects(FakeGraph):
-    """The related-measures read's reverse read of the group fails."""
-
     def node_subjects_many(self, *args, **kwargs):
         raise GraphInfraError("the reverse read failed")
 
@@ -385,8 +342,6 @@ class _FailingRelatedSubjects(FakeGraph):
 def test_a_first_answer_whose_related_read_failed_is_not_stored(
     graph_type, entries, search_settings
 ):
-    """A failed related-measures read leaves the answer without related measures and no
-    warning, so it marks the part degraded and the cache does not store it."""
     search_settings(related_measures_timeout_s=_RELATED_DEADLINE_S)
     cache = ResponseCache()
     response = _run(
@@ -401,16 +356,8 @@ def test_a_first_answer_whose_related_read_failed_is_not_stored(
 
 
 def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
-    """SEARCH_RESPONSE_CACHE_ENABLED=False behaves exactly as if the cache
-    did not exist, even with a real ResponseCache instance handed in: two
-    identical requests still cost four LLM calls."""
-    # Patched on the module object response_cache_flow.CacheScope actually
-    # reads from, rather than by dotted string path: this suite's full run
-    # has more than one "dfo_apis.search.runtime.config" module object in play (a
-    # pre-existing property of this monorepo/worktree's import setup, not
-    # something this test can fix), and a string-path monkeypatch resolves
-    # via its own fresh import, which is not guaranteed to land on the same
-    # object CacheScope's own `config` name is bound to.
+    # Patched on the module object `CacheScope` reads: this suite has more than one `runtime.config`
+    # module object in play, so a string-path monkeypatch may miss it.
     search_settings(response_cache_enabled=False)
     llm = CountingLLM(reader())
     cache = ResponseCache()
@@ -424,8 +371,6 @@ def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
 
 
 def test_identical_parsed_requests_hit_layer2():
-    """A parsed request keys layer 2 on its whole input: the second identical request
-    reads no model, keeps the parsed echo and equals the first."""
     cache = ResponseCache()
     llm = CountingLLM(reader())
     request = ResolveRequest(
@@ -450,7 +395,6 @@ def test_identical_parsed_requests_hit_layer2():
 
 
 def test_a_raw_text_request_stores_only_its_layer1_entry():
-    """Layer 1 serves the identical repeat with no model call."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -462,8 +406,6 @@ def test_a_raw_text_request_stores_only_its_layer1_entry():
 
 
 def _kinds_and_response(request: ResolveRequest, *, cache: ResponseCache):
-    """The kinds of event `request` yields, and the response event's response."""
-
     async def _drain():
         return [
             event
@@ -498,9 +440,6 @@ def _kinds_and_response(request: ResolveRequest, *, cache: ResponseCache):
     ids=["raw_text", "parsed"],
 )
 def test_a_hit_yields_the_answer_without_its_interpretation(request_input):
-    """A hit yields the stored response and `done`: the interpretation describes a resolution
-    that did not run. The response carries every part, with its sentence plan, as the fresh
-    run's does, which is what a client renders the answer from."""
     cache = ResponseCache()
     request = ResolveRequest(input=request_input)
 
@@ -515,7 +454,6 @@ def test_a_hit_yields_the_answer_without_its_interpretation(request_input):
 
 
 def test_parsed_requests_differing_in_one_field_miss_layer2():
-    """Two parsed requests that differ only in a part's unit text keep separate entries."""
     cache = ResponseCache()
 
     def _request(unit_text: str | None) -> ResolveRequest:
@@ -537,23 +475,11 @@ def test_parsed_requests_differing_in_one_field_miss_layer2():
     assert (stats.hits, stats.entries) == (0, 2)
 
 
-# ---------------------------------------------------------------------------
-# role_text.contradicts: a raw-text signal the reading alone does not carry
-# ---------------------------------------------------------------------------
-
 _ROLE_SV_DCID = "TESTFIXTURE/ResponseCacheE2E/Aid"
 _KEN = "country/KEN"
 
 
 class _FixedReadingLLM:
-    """Ignores the prompt for both LLM stages: the fallback's reading always names one
-    role-bearing entity (Kenya, the destination) on "aid", and the bind stage always elects
-    the sole candidate shape with no constraint bindings. The reading, and everything
-    derived from it, is byte-identical on every call. The only thing that can differ
-    between two calls is the door's own reading of the raw query text against it
-    (`parser_parts.read_parser_parts`), which this double never touches.
-    """
-
     reading: dict = {  # noqa: RUF012  # a class-level constant the subclasses replace
         "kind": "resolution",
         "parts": [{"measure": "aid"}],
@@ -591,7 +517,6 @@ def _role_bearing_graph() -> FakeGraph:
 
 
 def _role_bearing_member_graph() -> FakeMintGraphReader:
-    """The member walk the mint runs, over the one role-bearing StatVar."""
     return FakeMintGraphReader(
         arcs={
             _ROLE_SV_DCID: {
@@ -605,9 +530,6 @@ def _role_bearing_member_graph() -> FakeMintGraphReader:
     )
 
 
-# The coverage row the destination-bound confirmation reads for both tests
-# below: _ROLE_SV_DCID's own observationProperties, "creditor"/"debtor",
-# mapped onto this deployment's fixed origin/destination axis labels.
 _ROLE_NAMES = {_ROLE_SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
 _ROLE_COVERAGE_ROWS = [(_ROLE_SV_DCID, "f1", "country/FRA", _KEN, [2020])]
 
@@ -624,9 +546,9 @@ def _run_role_bearing(query: str, *, llm, cache: ResponseCache | None):
 
 
 def test_role_direction_contradiction_is_not_masked_by_a_shared_reading(monkeypatch):
-    """The same reading under opposing role words must not share a layer-2 result: each
-    wording runs its own bind, and answers as it does uncached. The door takes a reader's
-    stated role as read, so both wordings answer the reading's direction."""
+    """The door takes a reader's stated role as read, so both wordings answer the reading's
+    direction, each through its own bind.
+    """
     patch_coverage(monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES)
     queries = ("aid to Kenya", "aid from Kenya")
     cold = {q: _run_role_bearing(q, llm=_FixedReadingLLM(), cache=None) for q in queries}
@@ -642,7 +564,6 @@ def test_role_direction_contradiction_is_not_masked_by_a_shared_reading(monkeypa
 
 
 def test_role_direction_agreement_keeps_distinct_query_sources_separate(monkeypatch):
-    """A shared role verdict leaves each query's graph-value grounding independent."""
     patch_coverage(monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES)
     llm = CountingLLM(_FixedReadingLLM())
     cache = ResponseCache()
@@ -655,10 +576,6 @@ def test_role_direction_agreement_keeps_distinct_query_sources_separate(monkeypa
 
 
 class _CuedRecipientLLM(_FixedReadingLLM):
-    """`_FixedReadingLLM` reading two measures, aid with Kenya as its destination and GDP
-    with Uganda. "aid to Kenya" states Kenya's direction; "Kenya aid" does not, so its
-    role is read off the measure (`role_text.states_direction`)."""
-
     reading = {  # noqa: RUF012
         "kind": "resolution",
         "parts": [
@@ -677,8 +594,6 @@ _PLAIN_ARCS = {
 
 
 def _subject_graph() -> FakeGraph:
-    """Two subject-only series, aid holding Kenya and GDP Uganda, so a stated direction is
-    discarded."""
     facet = [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 6}]
     return FakeGraph(
         nodes={
@@ -704,10 +619,6 @@ def _subject_graph() -> FakeGraph:
     ],
 )
 def test_a_stated_direction_keeps_its_own_layer2_entry(queries):
-    """One reading whose direction one wording states and the other does not shares no
-    layer-2 entry: the sentence discloses only the stated direction as discarded, so each
-    warm answer reads as its cold one, in either order."""
-
     def run(query: str, cache: ResponseCache | None) -> str:
         response = _run(
             make_request(query), llm=_CuedRecipientLLM(), cache=cache, graph=_subject_graph()
@@ -722,9 +633,6 @@ def test_a_stated_direction_keeps_its_own_layer2_entry(queries):
 
 
 class _ReadingLLM(_FixedReadingLLM):
-    """Reads each query as the reading `readings` holds for it; the bind stage elects
-    the sole candidate."""
-
     def __init__(self, readings: dict[str, dict]) -> None:
         self._readings = readings
 
@@ -734,8 +642,6 @@ class _ReadingLLM(_FixedReadingLLM):
 
 
 class _RecentDateLLM(_FixedReadingLLM):
-    """`_FixedReadingLLM`, adding a recent date to a query holding the word "lately"."""
-
     def target(self, prompt: str) -> Target:
         reading = dict(self.reading)
         if "lately" in prompt:
@@ -755,8 +661,6 @@ def _warning_codes(response) -> list[str]:
     ids=["dateless-first", "dated-first"],
 )
 def test_a_reading_with_a_date_keeps_its_own_layer2_entry(monkeypatch, first, second):
-    """Two wordings whose readings differ only in a recent date run their own binds, and
-    each warm answer, its warnings included, reads as its cold one, in either order."""
     patch_coverage(monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES)
 
     def seen(response) -> tuple[str, str | None, list[str]]:
@@ -774,13 +678,7 @@ def test_a_reading_with_a_date_keeps_its_own_layer2_entry(monkeypatch, first, se
     assert all(status == "definite" for status, _, _ in warm.values()), warm
 
 
-# ---------------------------------------------------------------------------
-# graph generation: a `GenerationProvider`'s stamp keys and ages both layers
-# ---------------------------------------------------------------------------
-
-
 def test_same_query_under_the_same_token_still_hits():
-    """Identical requests under one generation token reuse both cache layers."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     generation = FakeGeneration(token="gen-a")
@@ -791,7 +689,6 @@ def test_same_query_under_the_same_token_still_hits():
 
 
 def test_advancing_the_token_between_requests_misses():
-    """Advancing the generation token changes the key and reruns the pipeline."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     generation = FakeGeneration(token="gen-a")
@@ -801,28 +698,20 @@ def test_advancing_the_token_between_requests_misses():
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
 
     assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
-    # Per-run timing differs; compare stable spec IDs.
     assert [p.spec.spec_id for p in r1.parts] == [p.spec.spec_id for p in r2.parts]
-    # The requests retain separate entries.
     assert cache.stats().entries == 2
 
 
 def test_unknown_and_known_stamps_never_share_an_entry():
-    """Unknown and known generation stamps produce separate cache entries."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)  # generation defaults to unknown
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=FakeGeneration(token="gen-a"))
     assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
-    # Per-run timing differs; compare stable spec IDs.
     assert [p.spec.spec_id for p in r1.parts] == [p.spec.spec_id for p in r2.parts]
 
 
 def test_written_entry_lifetime_matches_the_known_generations_max_age():
-    """A write made under a known token's stamp lives for
-    `GRAPH_CACHE_MAX_AGE_SECONDS`, not the store's own constructor `ttl_s`
-    default (unknown-generation, much shorter): `CacheScope.store` always
-    passes `max_age_s=stamp.max_age_s`."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     generation = FakeGeneration(token="gen-a")
@@ -839,15 +728,11 @@ def test_written_entry_lifetime_matches_the_known_generations_max_age():
 
 @pytest.fixture
 def jev_routed(search_settings, monkeypatch):
-    """Every request routes to Jev (`binder="jev"`), with a fresh circuit breaker. Jev has
-    no key, so each Jev call falls back to Gemini."""
     search_settings(binder="jev")
     monkeypatch.setattr(jev_client, "BREAKER", jev_client.CircuitBreaker())
 
 
 def test_a_request_whose_jev_calls_fell_back_is_not_cached(jev_routed):
-    """With no TypeSafe key every Jev call falls back to Gemini, so the answer is not the
-    Jev binder's its key names: the repeat runs the whole pipeline again."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -859,9 +744,7 @@ def test_a_request_whose_jev_calls_fell_back_is_not_cached(jev_routed):
 def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     search_settings, monkeypatch
 ):
-    """A Jev answer is stored under the Jev binder's key: its repeat is a layer-1 hit that
-    asks Jev nothing, and an answer the Gemini binder stored for the same query is not
-    served for it."""
+    """A Jev answer must never be served for a Gemini entry, or the reverse."""
     monkeypatch.setattr(jev_client, "BREAKER", jev_client.CircuitBreaker())
     ask = FakeAsk()
     monkeypatch.setattr(binder_choice, "JevBinder", lambda: JevBinder(ask=ask))
@@ -876,7 +759,6 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     second = _run(make_request(QUERY_A), llm=llm, cache=cache)
 
     assert llm.calls[gemini_calls:] == ["Target"]
-    # The bind: a reading's part makes no quantity read.
     assert jev_requests == 1
     assert len(ask.requests) == jev_requests
     assert set(second.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}

@@ -1,9 +1,4 @@
-"""Render a stored version's frame in memory, for a verification that writes nothing.
-
-`linked_rendering` answers the rendering a version already links. `plan_unstored` decides from
-records what rendering any other takes, and `render_unstored` makes it from the version's stored
-frame. Neither stores an artefact, a link or a derived version.
-"""
+"""Render a stored version's frame in memory, for a verification that writes nothing."""
 
 from __future__ import annotations
 
@@ -85,17 +80,12 @@ def rendered_from_frame(
     plan: StoredRenderPlan,
     artifact_store: ArtifactStore,
 ) -> RenderedDefinition:
-    """The rendering `options` names, rendered from the stored frame `frame` of the version
-    `manifest` and written to `artifact_store`, its sources named as the stored citation names
-    them. `render_and_store` describes the render."""
-    # The callers read no frame of a version its frame does not serve.
+    """Render `options` from the stored frame and write it to `artifact_store`."""
     assert plan.frame_mode is not None
     table = frame.frame
-    # A collapse's kept code axes render as the decoded codes its mint wrote them as.
     entity_columns = entity_roles(frame_entity_columns(table.columns))
     facets = cast("list[dict[str, object]]", manifest.trace.get("facets", []))
     provenance_refs = provenance_refs_of(facets)
-    # `plan_stored_render` refused a trace without `resolved_stat_vars`.
     resolved_stat_vars = cast("list[dict[str, object]]", manifest.trace["resolved_stat_vars"])
     resolved_stat_var_refs = refs_from_resolved_stat_vars(resolved_stat_vars)
     spec_dict: dict[str, object] = {
@@ -121,12 +111,10 @@ def rendered_from_frame(
         groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
         code_index=deps.code_index,
         resolved_stat_var_refs=resolved_stat_var_refs,
-        # A pivot reads the stored pivot facts. They check its caps before the scan and let a
-        # non-unique refusal name the varying columns.
+        # The stored pivot facts check the caps before the scan and let a non-unique refusal name
+        # the varying columns.
         output_profile=plan.output_profile,
         deadline=deps.deadline,
-        # Only a groupby of a frame it has not collapsed yields a collapse frame to compare
-        # with the stored one.
         base_frame_sha256=(
             functools.partial(stored_frame_sha256, lambda: table, recorded=plan.frame_sha256)
             if render_folds(options, plan)
@@ -137,7 +125,6 @@ def rendered_from_frame(
         facts_sum_priced=plan.sums_facts,
         stated_five_tuples=stated_five_tuples(resolved_stat_vars),
         version_roles=coverage_roles(manifest.coverage),
-        # No link keeps an in-memory rendering's facts.
         move_facts=False,
         member_coverage=member_coverage(
             lambda: coverage_index,
@@ -149,8 +136,6 @@ def rendered_from_frame(
 
 
 class _MemorySink(io.BytesIO):
-    """An `ArtifactSink` that keeps its bytes (`_HeldInMemory`)."""
-
     def __init__(self) -> None:
         super().__init__()
         self.stored: StoredArtifact | None = None
@@ -162,9 +147,7 @@ class _MemorySink(io.BytesIO):
 
 
 class _HeldInMemory:
-    """The write half of an `ArtifactStore` that keeps each object in `objects` by digest, so
-    a render written through it stores nothing (`render_unstored`). `render.render_and_store`
-    and `render.render_and_store_canonical_frame` write through `open_put` alone."""
+    """The write half of an `ArtifactStore` kept in memory. Renders write through `open_put` alone."""
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
@@ -188,8 +171,6 @@ class _HeldInMemory:
 
 @dataclass(frozen=True)
 class UnstoredFile:
-    """A stored frame `render_unstored` made in memory: its media type, digest and bytes."""
-
     media_type: str
     digest: str
     data: bytes
@@ -197,13 +178,9 @@ class UnstoredFile:
 
 @dataclass(frozen=True)
 class UnstoredRendering:
-    """A rendering `render_unstored` made in memory. `content_version` is the version it
-    answers: the derived one (`render.DerivedVersion`) when a groupby collapse or a
-    party-totals cut changes the frame, else the version read. `artifact` is the rendering's
-    entry and `data` its bytes. `rows` counts the rows of the version it answers. `frame` is
-    the derived version's canonical frame, `None` when the rendering answers the version
-    read. `warnings` are the warnings its render raised, as a stored rendering's manifest
-    adds them (`reshape_warning_models`)."""
+    """A rendering made in memory. `content_version` differs from the version read when the render
+    changes the frame, and `frame` is then the derived canonical frame.
+    """
 
     content_version: str
     artifact: ArtifactEntryModel
@@ -215,9 +192,7 @@ class UnstoredRendering:
 
 @dataclass(frozen=True)
 class UnstoredPlan:
-    """What `plan_unstored` decided from records: the options with a default enrichment
-    resolved, the stored frame the render reads, the render plan, and the ledger bytes the
-    render has (`located_frame_charge`), which the verification that makes it reserves."""
+    """What `plan_unstored` decided from records. `charge` is what the caller reserves."""
 
     options: MintOptions
     location: StoredArtifactLocation
@@ -233,16 +208,8 @@ def plan_unstored(
     manifest: Manifest,
     deps: DefinitionDeps,
 ) -> UnstoredPlan | None:
-    """The records half of an in-memory rendering (`render_unstored`): the version's servable
-    stored frame, the render plan of `options` over it and the render's ledger charge, which
-    has no move facts' summed read (`StoredRenderPlan.facts_fold` off), with every refusal
-    they decide made, before any reservation or frame read. `None` where no
-    rendering can be made from records: no servable stored frame, or the version's frame
-    does not serve the rendering.
-
-    Raises:
-        As `plan_stored_render`, `refuse_located_frame_past_decode_bound` and
-        `located_frame_charge`.
+    """The plan and ledger charge of an in-memory rendering, with every refusal made before any
+    reservation or frame read. `None` where none can be made from records.
     """
     options = resolve_enrichment(options, coverage=manifest.coverage)
     locations = deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
@@ -263,8 +230,6 @@ def plan_unstored(
     if plan.frame_mode is None:
         return None
     refuse_located_frame_past_decode_bound(location, deps=deps)
-    # An in-memory rendering is stored nowhere, so no record states its move facts: its price
-    # has no summed read, and a verification's total has no facts' fold.
     charge, plan = located_frame_charge(
         location,
         options=options,
@@ -284,21 +249,13 @@ def render_unstored(
     deps: DefinitionDeps,
     coverage_snapshot: CoverageSnapshot,
 ) -> UnstoredRendering | None:
-    """The rendering `planned` names of the stored version `manifest`, rendered in memory from
-    the stored frame it located as `render_stored_rendering` renders it. `planned` is what
-    `plan_unstored` decided from records, taken before the caller's reservation, so this reads
-    no record. It stores and records nothing: no artefact, link or derived version. Its reads
-    move no object between tiers (`ArtifactStore.get`). The rendering's bytes outlive this
-    call, so the caller reserves `planned.charge` until it has read them (`analysis.verify_analysis`), and with a
-    ledger and no reservation in the current context it raises `RuntimeError` before it reads
-    anything.
+    """Render `planned` in memory, storing and recording nothing.
 
-    Returns `None` when the stored frame's bytes are gone or corrupt, or a derived version's
-    frame renders another version (`_render_frame` falls back to the base frame then).
+    The caller must already hold a reservation of `planned.charge`, and keep it until it has read
+    the bytes. Returns `None` when the stored frame is gone or corrupt.
 
     Raises:
         RuntimeError: `deps` has a ledger and the context has no reservation of it.
-        As `render_stored_rendering`.
     """
     if deps.materialise_ledger is not None and not holding():
         raise RuntimeError("an in-memory rendering was asked outside a ledger reservation")
@@ -313,7 +270,6 @@ def render_unstored(
             return None
 
     held = _HeldInMemory()
-    # The render writes through `open_put` alone, which `_HeldInMemory` keeps in memory.
     memory = cast("ArtifactStore", held)
     stored_frame = read_located_frame(location, read=read)
     if stored_frame is None:
@@ -359,14 +315,11 @@ def render_unstored(
 def linked_rendering(
     *, subject_id: str, content_version: str, deps: DefinitionDeps, options: MintOptions
 ) -> Manifest | None:
-    """The stored version, narrowed to the rendering `options` names, or `None` when the version
-    does not link that rendering. It renders nothing. Options asking for the default enrichment
-    resolve against the version this one read returns. A `groupby` sum of a stored `latest` frame
-    whose window spans several years refuses before it is served.
+    """The stored version narrowed to the rendering `options` names, `None` when it does not link
+    it. Nothing is rendered.
 
     Raises:
-        RollupNotSummableError: `options` sums the statistical variables of such a frame
-            (`groupby.refuse_stored_mixed_latest_sum`).
+        RollupNotSummableError: a `groupby` sum of a stored `latest` frame spanning years.
     """
     manifest = load_stored(
         subject_id=subject_id,
@@ -378,7 +331,6 @@ def linked_rendering(
         ),
     )
     refuse_stored_mixed_latest_sum(options.groupby, manifest.coverage.window)
-    # The loader lists the statistics even when the version links no such rendering.
     if all(is_statistics_rendering(a.rendering) for a in manifest.artifacts):
         return None
     return manifest

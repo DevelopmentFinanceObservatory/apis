@@ -1,6 +1,3 @@
-"""The eval's Cloud Run ID token source: which requests carry a token, minting per origin,
-refresh before expiry, the env override, and refusals that stop the run."""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,8 +36,6 @@ class _Clock:
 
 
 class _Fetcher:
-    """Mints `<audience>#<n>` tokens valid for an hour, counting mints per audience."""
-
     def __init__(self, clock: _Clock, *, delay_s: float = 0.0) -> None:
         self.mints: dict[str, int] = {}
         self._clock = clock
@@ -59,7 +54,6 @@ def _auth(fetch_token, clock: _Clock | None = None) -> ApisAuth:
 
 
 def _token_id(sent: str | None) -> str | None:
-    """The `id` claim of a sent bearer token, or the sent value when it is not a JWT."""
     if sent is None:
         return None
     token = sent.removeprefix("Bearer ")
@@ -72,7 +66,6 @@ def _token_id(sent: str | None) -> str | None:
 def _echo(status: int = 200):
     def handler(request: httpx.Request) -> httpx.Response:
         sent = request.headers.get(TOKEN_HEADER)
-        # The service names the caller by the token Cloud Run admitted it with.
         named = request.headers.get(SERVICE_TOKEN_HEADER)
         assert named is None or sent in (None, f"Bearer {named}")
         return httpx.Response(status, json={"token": sent, "named": named})
@@ -116,7 +109,6 @@ def test_plain_http_gets_no_token_and_mints_none(url):
 def test_the_service_is_shown_an_account_only_where_a_request_proves_one(
     path, asked, named, origin, audience, to_cloud_run
 ):
-    """An account without a grant is refused on a public route that shows it a token."""
     auth = ApisAuth(
         minter=IdTokenMinter(fetch_token=_Fetcher(_Clock()), clock=_Clock()),
         local_audience="https://apis.example",
@@ -206,8 +198,9 @@ def test_a_refused_caller_raises_with_or_without_a_token(url, status):
 
 @pytest.mark.parametrize("flow", ["sync", "async"])
 def test_a_failed_mint_stops_the_run_with_the_routes_to_a_token(flow):
-    """A mint failure is an `httpx.RequestError` for the data clients. The eval must stop on
-    it, so it surfaces as `ApisAuthError`, which no eval path scores as infrastructure."""
+    """A mint failure is an `httpx.RequestError` to the data clients, so it must surface as
+    `ApisAuthError`, which nothing scores as infrastructure.
+    """
 
     def refuse(audience: str) -> str:
         raise CloudRunAuthError(f"cannot mint an ID token for {audience}")

@@ -1,7 +1,3 @@
-"""Checks codes, classifications, and refusal bodies for every composed surface.
-The app is built without entering its lifespan, so these checks need no live clients.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -38,7 +34,6 @@ _SURFACES = all_surfaces()
 _REGISTRY = merge_catalogues(PLATFORM_CODE_CATALOGUE, *(s.codes for s in _SURFACES))
 _SURFACE_IDS = [s.name for s in _SURFACES]
 
-# Codes each surface declares that it emits from the shared platform catalogue.
 _DECLARED_SHARED_PLATFORM_CODES: dict[str, frozenset[str]] = {
     "search": _SEARCH_SHARED_PLATFORM_CODES,
     "datasets": _DATASETS_SHARED_PLATFORM_CODES,
@@ -47,7 +42,6 @@ _DECLARED_SHARED_PLATFORM_CODES: dict[str, frozenset[str]] = {
 
 
 def _registered_codes_for(surface: Surface) -> frozenset[str]:
-    """Return the surface catalogue plus its declared shared platform codes."""
     declared_shared = _DECLARED_SHARED_PLATFORM_CODES.get(surface.name)
     if declared_shared is None:
         return frozenset(_REGISTRY)
@@ -70,7 +64,7 @@ def client(app: FastAPI) -> TestClient:
 
 @pytest.fixture(scope="module")
 def app_with_probes() -> FastAPI:
-    """Add prefixed refusal probes before surface routes to avoid fallback shadowing."""
+    """Probes are added before surface routes so that no fallback route shadows them."""
     surfaces = all_surfaces()
     built = create_app(surfaces)
 
@@ -137,10 +131,7 @@ def test_unhandled_refusal_conforms_for_its_own_surface(probe_client: TestClient
 
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_routing_404_conforms_for_its_own_surface(client: TestClient, surface: Surface):
-    """A two-segment unmatched path exercises the routing 404 under each prefix.
-
-    One segment can match Skills' `/{skill_id}` route and return 503 without a lifespan.
-    """
+    """A one-segment path can match Skills' `/{skill_id}` route and answer 503 without a lifespan."""
     resp = client.get(f"{surface.prefix}/_conformance_probe_nonexistent/route")
     assert resp.status_code == 404
     _assert_conforming_problem_body(resp, surface=surface)
@@ -148,7 +139,6 @@ def test_routing_404_conforms_for_its_own_surface(client: TestClient, surface: S
 
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_routing_405_conforms_for_its_own_surface(probe_client: TestClient, surface: Surface):
-    """The 405 `Allow` header matches the selected route's methods."""
     resp = probe_client.delete(_probe_path(surface, "validation"))
     assert resp.status_code == 405
     assert resp.headers["allow"] == "GET"
@@ -157,7 +147,6 @@ def test_routing_405_conforms_for_its_own_surface(probe_client: TestClient, surf
 
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_every_exemplar_type_is_declared_in_exception_types(surface: Surface):
-    """Each classified exemplar type appears in the surface's registered exception types."""
     declared = set(surface.exception_types)
     for exemplar in surface.exception_exemplars:
         exemplar_type = type(exemplar)
@@ -170,10 +159,8 @@ def test_every_exemplar_type_is_declared_in_exception_types(surface: Surface):
 def _reachable_exception_types(
     func: Callable[[BaseException], object], *, _seen: set[object] | None = None
 ) -> set[type[BaseException]]:
-    """Find exception types recognized by `isinstance` checks without running the function.
-
-    Follows plain module-level calls recursively.
-    Method, attribute, and dispatch-table indirection is outside this static scan.
+    """A static scan of plain module-level calls: method, attribute and dispatch-table indirection
+    is not seen.
     """
     seen = _seen if _seen is not None else set()
     if func in seen:
@@ -205,10 +192,7 @@ def _reachable_exception_types(
 
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_classify_recognizes_no_type_absent_from_exception_types(surface: Surface):
-    """Every statically recognized exception type has a registered base class.
-
-    Unlike exemplar checks, this also catches types absent from both exemplar tuples.
-    """
+    """Unlike the exemplar checks, this also catches a type absent from both exemplar tuples."""
     found = _reachable_exception_types(surface.classify)
     declared = set(surface.exception_types)
     missing = {
@@ -224,19 +208,14 @@ def test_classify_recognizes_no_type_absent_from_exception_types(surface: Surfac
 
 
 class _NeverDeclaredError(Exception):
-    """An exception type no real surface declares in its own `exception_types`
-    -- exercises `classify`'s own `None` branch, the case none of a
-    surface's `exception_exemplars` can cover by construction.
-    """
+    """A type no surface declares."""
 
 
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_classify_conforms_to_the_registered_catalogue_for_every_exemplar(
     surface: Surface, caplog: pytest.LogCaptureFixture
 ):
-    """Exemplars classify to `None` or to codes declared by their surface, and classifying
-    logs nothing: a refusal names its line (`ProblemSpec.log`) for the request path to log, so
-    a startup sweep of the exemplars stays silent."""
+    """Classifying logs nothing, since the request path logs and a startup sweep must stay silent."""
     registry = _registered_codes_for(surface)
     with caplog.at_level(logging.DEBUG):
         for exemplar in (*surface.exception_exemplars, _NeverDeclaredError("never declared")):
@@ -248,8 +227,6 @@ def test_classify_conforms_to_the_registered_catalogue_for_every_exemplar(
 
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_a_classify_that_raises_still_yields_a_conforming_platform_default(surface: Surface):
-    """A raising classifier falls back to the platform refusal for its surface."""
-
     def _raising_classify(_exc: BaseException) -> ProblemSpec | None:
         raise RuntimeError("classify blew up")
 
@@ -259,7 +236,6 @@ def test_a_classify_that_raises_still_yields_a_conforming_platform_default(surfa
     async def _raise_unhandled():
         raise RuntimeError("conformance probe unhandled error")
 
-    # Keep fallback routes from shadowing the probe.
     probe_router = APIRouter()
     probe_router.add_api_route(
         _probe_path(raising_surface, "raising_classify"), _raise_unhandled, methods=["GET"]

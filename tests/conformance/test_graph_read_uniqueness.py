@@ -1,7 +1,4 @@
-"""Check that graph readers and test doubles deduplicate repeated values in first-occurrence order.
-Cases cover arc reads, subjects, resolve results, child lists, and names, including cross-arc duplicates.
-Distinct values must remain in the result.
-"""
+"""Graph readers and test doubles must deduplicate repeated values in first-occurrence order."""
 
 from __future__ import annotations
 
@@ -29,7 +26,6 @@ from tests.data_tools.indexes.statvar_members.conftest import (
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph
 
-# The cases exercise each Protocol's implementations structurally.
 _PROTOCOLS = (GraphReader, MemberArcReader, GraphLookup, EngineGraphClient, GraphNodeReader)
 
 _DUPLICATE_INPUT = ("a", "a", "b")
@@ -37,11 +33,6 @@ _DUPLICATE_EXPECTED = ("a", "b")
 _DISTINCT_INPUT = ("a", "b", "c")
 
 Case = tuple[str, Callable[[Sequence[str]], tuple[str, ...]]]
-
-
-# ---------------------------------------------------------------------------
-# Wire and transport helpers, shared by every real-implementation case
-# ---------------------------------------------------------------------------
 
 
 def _replay(body: dict) -> httpx.MockTransport:
@@ -60,14 +51,12 @@ def _reader(body: dict) -> graph_client.GraphClient:
 
 
 def _client(body: dict) -> LiveGraphClient:
-    """Return a client whose wrapped `post` returns `body` without changing other clients."""
     client = LiveGraphClient(base="http://fake")
     client._client._ours._transport.post = lambda path, payload, *, deadline=None: body
     return client
 
 
 def _client_with_queue(bodies: Sequence[dict]) -> LiveGraphClient:
-    """Return a client that feeds queued responses to multi-POST methods such as `enum_members`."""
     queue = list(bodies)
     client = LiveGraphClient(base="http://fake")
     client._client._ours._transport.post = lambda path, payload, *, deadline=None: queue.pop(0)
@@ -75,7 +64,6 @@ def _client_with_queue(bodies: Sequence[dict]) -> LiveGraphClient:
 
 
 def _node_arcs_body(dcid: str, prop: str, values: Sequence[str]) -> dict:
-    """Build a `/v2/node` response with `values` on `dcid`'s `prop` out-arc."""
     return {"data": {dcid: {"arcs": {prop: {"nodes": [{"dcid": v} for v in values]}}}}}
 
 
@@ -84,13 +72,10 @@ def _resolve_body(name: str, values: Sequence[str]) -> dict:
 
 
 def _wire_arcs(arcs: dict | None, prop: str) -> tuple[str, ...]:
-    """Extract `prop`'s resolved dcids from a raw `/v2/node` arc response."""
     if arcs is None:
         return ()
     return tuple(n["dcid"] for n in arcs.get(prop, {}).get("nodes", []) if "dcid" in n)
 
-
-# Arc readers and doubles, normalised to a tuple of values.
 
 _ARC_VALUE_CASES: list[Case] = [
     (
@@ -348,8 +333,6 @@ def test_resolve_by_arc_dedups_a_candidate_declared_by_two_provenances(impl_id, 
 def test_resolve_by_arc_keeps_genuinely_distinct_candidates(impl_id, run):
     assert run(_DISTINCT_INPUT) == _DISTINCT_INPUT, impl_id
 
-
-# `child_places_batch` cases.
 
 _CHILD_PLACES_CASES: list[Case] = [
     (

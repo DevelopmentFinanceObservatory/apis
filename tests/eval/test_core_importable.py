@@ -1,13 +1,10 @@
-"""Importing the Search core does not import `search.eval`, even with the eval extra installed.
-
-The `search` and `dfo_apis.search.models` packages re-export nothing, so importing them loads nothing.
-The child imports, one by one, the modules those two packages imported when they re-exported.
+"""Importing the Search core must not import `search.eval`. Both packages re-export nothing, so the
+child imports their modules one by one.
 """
 
 import subprocess
 import sys
 
-# The modules the `search` and `dfo_apis.search.models` packages imported when they re-exported.
 _CORE_MODULES = (
     "dfo_apis.search.models",
     "dfo_apis.search.render.parts.no_data",

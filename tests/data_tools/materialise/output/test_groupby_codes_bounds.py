@@ -1,6 +1,4 @@
-"""The integer-code collapse (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`) reads a 200,000-row
-frame without rebuilding its rows: the row engine sees only the rows of the groups a refusal
-names, and cells are decoded for those rows and the output's alone."""
+"""`collapse_codes` reads a 200,000-row frame without rebuilding its rows."""
 
 from __future__ import annotations
 
@@ -24,7 +22,6 @@ from dfo_data_tools.materialise.output.reshape import (
 _ROWS = 200_000
 _PURPOSES, _RECIPIENTS, _PROVIDERS, _YEARS = 40, 150, 30, 20
 _ROLES = ("financingProvider", "financingRecipient")
-# Each StatVar reads a purpose, which the collapse sums, and a flow, which it keeps.
 _LOOKUP = {
     f"dcid:SV_{purpose}": {
         "crsPurpose": f"dcid:CRSPurposeCode{100 + purpose}",
@@ -41,8 +38,7 @@ class _Slice:
 
 
 def _frame() -> list[_Slice]:
-    """200,000 cells drawn at random from a grid of 40 purposes, 150 recipients, 30 providers
-    and 20 years, as 8,192-row slices: most recipient-provider-year cells lack some purpose."""
+    """Most recipient-provider-year cells lack some purpose."""
     rng = random.Random(11)
     grid = _PURPOSES * _RECIPIENTS * _PROVIDERS * _YEARS
     cells = []
@@ -85,7 +81,6 @@ def _collapse(slices: list[_Slice], *, absent_zero: bool) -> groupby_codes.Codes
 
 
 def _spy(monkeypatch: pytest.MonkeyPatch, name: str, length: Callable[..., int]) -> list[int]:
-    """Record `length` of each call to `groupby_codes.<name>`."""
     seen: list[int] = []
     function = getattr(groupby_codes, name)
 
@@ -98,9 +93,6 @@ def _spy(monkeypatch: pytest.MonkeyPatch, name: str, length: Callable[..., int])
 
 
 def _spies(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[int]]:
-    """The rows each decode and each row-engine call reads: `groupby_sum` its table's rows,
-    `canonical_frame_rows` its table's, `_decoded_cells` its StatVar codes and `lookup_cell` a
-    call each."""
     return {
         "row_engine": _spy(monkeypatch, "groupby_sum", lambda table, **_: len(table.rows)),
         "frame_rows": _spy(monkeypatch, "canonical_frame_rows", lambda table: table.num_rows),
@@ -142,10 +134,9 @@ def test_an_answer_decodes_its_output_rows_alone(
     output = collapse.table()
 
     assert 0 < output.num_rows < _ROWS
-    # The row engine reads no row: each stage asks it only for the refusals that need none.
+    # The row engine is asked only for refusals that need no row.
     assert set(seen["row_engine"]) == {0}
     assert seen["frame_rows"] == []
-    # The kept flow column, decoded for the output's rows.
     assert seen["decoded_cells"] == [output.num_rows]
     assert set(output.column("stat_var_crsTypeOfFlow").to_pylist()) == {
         "dcid:CRSTypeOfFlowCode10",

@@ -1,19 +1,8 @@
-"""Record the graph `description` of every World Bank WDI and IDS StatVar.
+"""Record the graph `description` of every World Bank WDI and IDS StatVar for the
+`world_bank_definition` test.
 
-`dfo_data_tools.description.words.world_bank.world_bank_definition` cuts the series code the WDI import appends to
-each World Development Indicators description, and gives International Debt Statistics
-StatVars, whose descriptions are series titles, no definition. The test in
-`tests/data_tools/description/words/test_world_bank.py` checks it against every description this script
-records, in `tests/data_tools/description/fixtures/world_bank_descriptions.json.gz`:
-
-- `wdi`: every StatVar in the `worldBank/` namespace, which holds no provenance of its own;
-- `ids`: every StatVar of `provenance/WorldBankInternationalDebtStatistics`.
-
-Each maps a dcid to its `description` values in the order the graph gives them. The script
-pages every `StatisticalVariable` once (about 330,000 nodes, some 600 pages, about 10 minutes),
-then reads the descriptions in one batched read.
-
-Requires `SEARCH_GRAPH_BASE`. `SEARCH_GRAPH_TOKEN` is forwarded when set.
+It pages every `StatisticalVariable`, about 10 minutes. Needs `SEARCH_GRAPH_BASE`, and takes
+`SEARCH_GRAPH_TOKEN`.
 
 Usage:
     uv run --env-file .env python scripts/record_world_bank_descriptions.py
@@ -48,7 +37,6 @@ _MAX_PAGES = 5_000
 
 
 def _stat_vars(client: GraphClient) -> tuple[list[str], list[str]]:
-    """The WDI and IDS StatVar dcids, each sorted, from every `StatisticalVariable` paged."""
     wdi: set[str] = set()
     ids: set[str] = set()
     token: str | None = None

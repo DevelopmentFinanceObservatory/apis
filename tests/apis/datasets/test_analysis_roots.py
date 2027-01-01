@@ -1,7 +1,3 @@
-"""How the live root source names and reads a root: its default enrichment, its mint options,
-its frame pair, a frame-layout file decoded, a root read summed by a groupby, and a stored
-recipe root it cannot read, and a root under `latest` read in the rendering it records."""
-
 from __future__ import annotations
 
 import hashlib
@@ -142,13 +138,11 @@ def test_mint_options_name_the_root_s_columns_cut_and_sorted_groupby() -> None:
 
 
 def _root(columns: tuple[str, ...] = ()) -> DatasetRoot:
-    """A root at the stored version `_CV`."""
     return DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=RootRendering(columns=columns))
 
 
 def _reads_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Return a root as a test's `RootPlanner.read_of` returns it, the resolved root itself.
-    The version is stored: what a test's deps read of it is its record alone."""
+    """Returns a root as a test's `RootPlanner.read_of` returns it, the resolved root itself."""
     monkeypatch.setattr(
         LiveRootSource, "_planned", lambda self, root, **kw: self._planner.resolution(root, **kw)
     )
@@ -156,7 +150,6 @@ def _reads_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _recorded_deps() -> Any:
-    """Deps whose record store holds a version no minting made from another."""
     version = SimpleNamespace(base_content_version=None, frame_summed=None, facts=None)
     return SimpleNamespace(
         snapshot_reader=SimpleNamespace(
@@ -167,8 +160,6 @@ def _recorded_deps() -> Any:
 
 
 def test_a_verification_refuses_to_read_the_newest_version() -> None:
-    """A stored recipe names a version for every root, so asking for the newest one is a fault
-    of the caller, met before any store is read."""
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError):
@@ -176,8 +167,6 @@ def test_a_verification_refuses_to_read_the_newest_version() -> None:
 
 
 def _profile(stat_vars: int | None, *, within: bool | None) -> OutputProfile:
-    """An output profile counting `stat_vars` distinct StatVars, none when `None`, and saying
-    `within` of whether each is among its trace's."""
     columns = () if stat_vars is None else (ColumnProfile("stat_var", "grain", False, stat_vars),)
     return OutputProfile(
         schema_version=1,
@@ -211,12 +200,10 @@ _TRACED = [{"ref": "dcid:A"}, {"ref": "dcid:B"}]
 def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_no_other(
     profile: OutputProfile | None, resolved: list | None, groups: int | None, per_row: int
 ) -> None:
-    """A version of 200 recipients and 200 donors whose trace resolved two StatVars bounds a
-    root at 80,000 groups, a reducer's low-cardinality figure, only where its build recorded
-    every StatVar of the frame among the trace's. A frame holding a third outside it holds
-    120,000 groups, so without that word the root counts the frame's StatVars, as it does
-    where the trace names no StatVars, and with no count it bounds none
-    (`groupby.recorded_stat_var_bound`)."""
+    """Only a build that recorded every `StatVar` of the frame among the trace's lets the root take
+    the trace's count: 200 recipients and 200 donors over two `StatVars` bound it at 80,000
+    groups, a third gives 120,000 (`groupby.recorded_stat_var_bound`).
+    """
     manifest = SimpleNamespace(
         trace={} if resolved is None else {"resolved_stat_vars": resolved},
         coverage=SimpleNamespace(
@@ -238,8 +225,6 @@ def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_
 def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`resolve` leaves a root read from its stored frame unlocated, so a reader that skips
-    `analysis.locate_roots` refuses before it reads a store."""
     monkeypatch.setattr(
         roots_planning,
         "load_stored",
@@ -253,7 +238,6 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
             warnings=[],
         ),
     )
-    # The version's stored profile is a record read, which this test leaves out.
     monkeypatch.setattr(LiveRootSource, "_stored_profile", lambda *_: None)
     roots = LiveRootSource(deps=_recorded_deps(), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
     resolved = roots.resolve(_root(columns=()), latest=False)
@@ -266,9 +250,9 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
 def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A root of 1,500,000 rows resolves and then has no servable stored frame, so nothing of
-    it is read: a later root's in-memory rendering of 1,000,000 rows stays within the bound of
-    2,000,000 and is rendered."""
+    """A root of 1,500,000 rows that expires is not read, so a later rendering of 1,000,000 rows
+    stays within the bound of 2,000,000.
+    """
     expired_cv, rendered_cv = "cv_" + "1" * 32, "cv_" + "2" * 32
     rows = {expired_cv: 1_500_000, rendered_cv: 1_000_000}
     renders: list[str] = []
@@ -321,14 +305,12 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
             DatasetRoot(spec_id=_SPEC, content_version=rendered_cv, rendering=summed),
             latest=False,
         )
-    # The fake renders nothing, so the root is refused as expired once it has been rendered.
     with pytest.raises(RootExpired):
         needed.value.read()
     assert renders == [rendered_cv]
 
 
 def _planned(**_: object) -> current.UnstoredPlan:
-    """An in-memory rendering's plan whose stored frame and render plan no fake reads."""
     return current.UnstoredPlan(
         options=MintOptions(),
         location=Unwired("location"),  # ty: ignore[invalid-argument-type]
@@ -338,7 +320,6 @@ def _planned(**_: object) -> current.UnstoredPlan:
 
 
 def _rendered(roots: LiveRootSource, root: DatasetRoot) -> ResolvedRoot:
-    """`root` as a verification resolves it once it makes the rendering `resolve` asks for."""
     with pytest.raises(RenderNeeded) as needed:
         roots.resolve(root, latest=False)
     resolved = needed.value.read()
@@ -347,8 +328,7 @@ def _rendered(roots: LiveRootSource, root: DatasetRoot) -> ResolvedRoot:
 
 
 def test_an_in_memory_rendering_asked_outside_a_reservation_reads_nothing() -> None:
-    """`render_unstored` takes no reservation of its own, since its bytes outlive it: with a
-    ledger and none held in context it refuses before it reads a byte."""
+    """`render_unstored` takes no reservation itself, since its bytes outlive it."""
     deps = SimpleNamespace(
         materialise_ledger=ledger.ByteLedger.single(1),
         snapshot_reader=Unwired("snapshot_reader"),
@@ -398,15 +378,12 @@ _TWO_COUNTED = {
 def test_a_groupby_counts_the_stat_vars_it_summed_unless_its_record_says_none(
     version: object, rendered: int | None, count: int
 ) -> None:
-    """The renderer's count wins over the StatVars the trace counts (2 here)."""
     assert summed_count(version, rendered=rendered, contributors=2) == count  # ty: ignore[invalid-argument-type]
 
 
 def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A verification renders a root's groupby in memory (`render` false), and the root names
-    the StatVars it summed as a stored rendering does."""
     derived_cv = "cv_" + "2" * 32
     monkeypatch.setattr(
         roots_planning,
@@ -470,10 +447,9 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
 def test_a_root_rendered_in_memory_keeps_its_version_s_stored_reporters_summed(
     monkeypatch: pytest.MonkeyPatch, rendering: RootRendering, answers: str, warns: bool
 ) -> None:
-    """A summed groupby version whose rendering aged out is rendered in memory, which raises
-    no warning of its own. Where the rendering answers the version read, the root carries the
-    version's stored `reporters_summed`, as a root read from its servable file does; a
-    rendering making another version carries only what its own render raised."""
+    """A rendering made in memory raises no warning itself, so one answering the version read takes
+    the stored `reporters_summed`.
+    """
     summed = WarningModel(
         code="reporters_summed", severity="warn", message=reporters_summed_message()
     )
@@ -585,9 +561,6 @@ def test_a_frame_of_columns_is_named_by_them_and_by_its_kinds_stamp() -> None:
 def test_a_frame_of_columns_rendered_under_another_format_is_another_frame(
     monkeypatch: pytest.MonkeyPatch, columns: tuple[str, ...]
 ) -> None:
-    """A frame read from a frame-layout file is named by the render format its cells were
-    written under, so an analysis over it after a format change is a new output pair. A
-    stored frame, read with no columns, keeps its pair."""
     named = {"spec_id": _SPEC, "content_version": _CV, "enrichment_stamp": "s"}
     old, old_plain = frame_ref_for(columns=columns, **named), frame_ref_for(columns=(), **named)
     monkeypatch.setattr(frame_refs, "RENDER_FORMAT", "another_format")
@@ -600,9 +573,6 @@ def test_a_frame_of_columns_rendered_under_another_format_is_another_frame(
 def test_a_frame_summed_under_another_sum_rule_is_another_frame(
     monkeypatch: pytest.MonkeyPatch, columns: tuple[str, ...]
 ) -> None:
-    """A summed frame is named by the rule its sums were added by, so an analysis over it after
-    a sum rule change is a new output pair, as its file's link key moves. A frame that sums
-    nothing keeps its pair."""
     named = {"spec_id": _SPEC, "content_version": _CV, "enrichment_stamp": None}
     groupby = {"by": ["time_period"], "op": "sum"}
     old_summed = frame_ref_for(columns=columns, groupby=groupby, **named)
@@ -641,10 +611,6 @@ def test_a_frame_cut_of_party_totals_is_named_by_the_cut_and_its_groupby_in_any_
 
 
 def test_a_code_selection_names_its_own_frame_and_leaves_an_unselected_one_s_name_alone() -> None:
-    """A rendering without `groupby.codes` leaves it out of the dump, so it names its frame and
-    record as a groupby that never states it does. One with codes names another frame, the
-    same for any order of them."""
-
     def pair(codes: dict[str, list[str]] | None) -> FrameRef:
         rendering = RootRendering(
             columns=("party_kind",),
@@ -698,16 +664,13 @@ def test_a_frame_layout_file_decodes_as_data_mcp_reads_it() -> None:
 
 
 _LEDGER_ROLES = ("financingProvider", "financingRecipient")
-# A list naming every column a frame-layout selection cannot drop, and no `reporting_organisation`.
+# Every column a frame-layout selection cannot drop, and no `reporting_organisation`.
 _SELECTING = ("stat_var", *_LEDGER_ROLES, "time_period", "value", "unit", "provenance")
 
 
 def _ledger_frame_layout(
     columns: Sequence[str], *, reporters: Sequence[str | None] | None
 ) -> bytes:
-    """The frame-layout file of Kenya's 2022 receipts from one provider per reporting
-    organisation in `reporters`, rendered with `columns` by the renderer a root is served by.
-    `None` renders two rows of a frame without a `reporting_organisation` column."""
     count = 2 if reporters is None else len(reporters)
     cells: dict[str, Any] = {
         "stat_var": ["dcid:Amount"] * count,
@@ -759,8 +722,9 @@ def _ledger_frame_layout(
 def test_a_root_s_frame_layout_file_reads_back_with_its_reporting_organisation(
     columns: tuple[str, ...], reporters: tuple[str | None, ...]
 ) -> None:
-    """The engine counts the reporting organisations a step adds from the column, so the file
-    keeps it whatever `columns` names (`render._reshape_select_pivot_enrich`)."""
+    """The engine counts the reporting organisations a step adds from the column, so the file keeps
+    it whatever `columns` names.
+    """
     frame = frame_from_frame_layout(_ledger_frame_layout(columns, reporters=reporters))
 
     assert frame.table.column(REPORTING_ORGANISATION_COLUMN).to_pylist() == list(reporters)
@@ -776,8 +740,6 @@ def test_a_frame_without_reporting_organisation_renders_a_selecting_list_as_name
 def test_a_root_that_selects_columns_is_one_read_of_the_posted_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The root reads the code index for nothing, so a list that leaves out
-    `reporting_organisation` is read once and recorded as the posted list, sorted."""
     stored = SimpleNamespace(
         content_version=_CV, coverage=_coverage(*_LEDGER_ROLES), artifacts=[], trace={}
     )
@@ -805,9 +767,6 @@ def test_a_root_that_selects_columns_is_one_read_of_the_posted_list(
     assert resolved.record["options"]["columns"] == sorted(_SELECTING)
 
 
-# `get_data`'s `stat_vars="sum"` and a `breakdown` of `testAxis` at level 0.
-
-
 def _refusing_source(**deps: Any) -> LiveRootSource:
     class Lister:
         def record_frame_stat_vars(self, *_: object, **__: object) -> None:
@@ -831,8 +790,7 @@ def _refusing_source(**deps: Any) -> LiveRootSource:
 def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The StatVars read from the frame are recorded as a cache: a store that fails its insert
-    leaves the root with the StatVars it counted."""
+    """The `StatVars` read from the frame are recorded as a cache."""
     source = _refusing_source(
         settings=SimpleNamespace(groupby_fold_max_rows=10, materialise_wait_seconds=0.0),
         artifact_store=None,
@@ -849,9 +807,7 @@ def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
 def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_repeat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With renders deferred, a version whose trace counts no observations and which has no
-    servable frame names the StatVars its trace resolved, on each keying, since nothing
-    records any."""
+    """Nothing records the names, since there is no frame."""
     trace = {"resolved_stat_vars": [{"ref": "dcid:A"}, {"ref": "dcid:B"}]}
     source = _refusing_source()
     monkeypatch.setattr(source._version_facts, "stat_vars_frame", lambda *_: None)
@@ -869,9 +825,6 @@ def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_
 def test_request_roots_needing_one_version_s_stat_vars_count_once_per_rendering(
     second: dict[str, Any], refused: bool
 ) -> None:
-    """Two request roots of one version whose options wait on its StatVars (`StatVarsNeeded`)
-    count their rows once when they ask for one rendering, and each when they ask for two,
-    since the run reads two frames."""
     staged = [
         (
             PlannedRoot(root=DatasetRoot(spec_id=_SPEC, content_version=_CV)),
@@ -889,9 +842,6 @@ def test_request_roots_needing_one_version_s_stat_vars_count_once_per_rendering(
 
 
 def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
-    """A root that a rendering made in memory resolved and that still needs another render
-    when located is a fault of its source, so the verification stops, naming the root."""
-
     class Rendering:
         code_index = None
 

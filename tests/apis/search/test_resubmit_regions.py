@@ -1,5 +1,3 @@
-"""Pins what one resubmitted identity resolves to, and which of those regions a cache may keep."""
-
 from __future__ import annotations
 
 import pytest
@@ -79,8 +77,6 @@ def _payload(
 
 
 def test_a_resubmit_passes_the_preview_years_its_options_name_to_the_promote(monkeypatch):
-    """`EngineOptions.preview_years` reaches the promote, whose preview reads rows in those
-    years (`fetch._build_observations`)."""
     bound: list[frozenset[int] | None] = []
 
     def recording(*_args: object, preview_years: frozenset[int] | None, **_kwargs: object):
@@ -114,10 +110,7 @@ class _GroupReadFails(FakeGraph):
 def _edited_debt_resubmit(
     member_graph, *, group_read_fails: bool = False
 ) -> tuple[DefinitionPayload, RegionResult]:
-    """Edit a recipient-only debt total to the public guarantee, so the mint's walk elects
-    the members. With `group_read_fails` the identity also names a destination group the
-    membership policy does not hold, whose members read fails, which drops the group and
-    answers with no warning."""
+    """A failed group read drops the destination group and answers with no warning."""
     base = _first_answer([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0]
     document = base.definition.identity.model_dump(mode="json", exclude_none=True)
     edited = BaseIdentity.model_validate(
@@ -169,13 +162,11 @@ def test_a_region_that_swallowed_a_failed_read_is_not_storable(group_read_fails)
     ("walk", "error"), [("timeout", TimeoutError), ("graph_failure", GraphInfraError)]
 )
 def test_a_walk_that_fails_raises(walk, error):
-    """A resubmit refuses a walk past its deadline (504) or a failed walk read (503)."""
     with pytest.raises(error):
         _edited_debt_resubmit(UNSETTLED_WALKS[walk]())
 
 
 def _without_timing(response: ResolveResponse) -> dict:
-    """The response's wire form less what describes one run: its trace, timing and usage."""
     document = response.model_dump(mode="json")
     for key in ("trace_id", "timing_ms", "llm_usage"):
         document["diagnostics"].pop(key, None)
@@ -186,8 +177,6 @@ def _without_timing(response: ResolveResponse) -> dict:
 
 @pytest.mark.parametrize("grouped_first", [True, False], ids=["group_then_none", "none_then_group"])
 def test_one_identity_posted_with_and_without_a_group_gets_an_answer_for_each(grouped_first):
-    """The same identity posted with a graph-confirmed group and with none: the grouped one serves the group on
-    `resolved.entity_groups` and the other serves none."""
     spec_id, identity = _triangle_identity(TRIANGLE)
     graph = FakeGraph(nodes=nodes(TRIANGLE), obs=_TRIANGLE_OBS)
     posted = {"observationAbout": EntityGroup(ref=NODE, label="posted")}
@@ -216,8 +205,6 @@ def _fertility_request(options: ResolveOptions) -> ResolveRequest:
 
 
 class _WalkAndReadGraph:
-    """The mint's member walk over `walk` and every other read over `reads`."""
-
     def __init__(self, walk: FakeMintGraphReader, reads: object) -> None:
         self._walk, self._reads = walk, reads
 
@@ -232,16 +219,12 @@ class _WalkAndReadGraph:
 
 
 def _fertility_materialise():
-    """A materialise graph that walks the fixture graph's members and serves the fertility
-    series at Kenya, and its SDMX double."""
     key = f"{_FERTILITY_SV}|country/KEN"
     reads, sdmx = materialise_double_from_obs({key: _load_json("graph_obs.json")[key]})
     return _WalkAndReadGraph(member_walk_reader(), reads), sdmx
 
 
 def test_a_part_whose_read_its_budget_cut_is_served_whole(monkeypatch):
-    """A read the promote's own fail-open budget cut leaves the region unmarked and its
-    answer equal to one whose read answered."""
     materialise_graph, materialise_sdmx = _fertility_materialise()
     request = _fertility_request(ResolveOptions(include_observations=True))
 
@@ -272,14 +255,11 @@ def test_a_part_whose_read_its_budget_cut_is_served_whole(monkeypatch):
 
 
 class _NoCallBinder(GeminiBinder):
-    """A binder that fails the test when called."""
-
     async def bind(self, request, *, llm):
         raise AssertionError("a describe bound through the binder")
 
 
 def test_a_describe_makes_no_binder_call(monkeypatch):
-    """A describe resolved under a binder that fails on any call still answers."""
     monkeypatch.setattr(core, "configured_binder", lambda query: _NoCallBinder())
     graph = gender_fold_graph()
     request = describe_request(gender_identity("Female", window=None))

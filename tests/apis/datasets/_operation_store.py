@@ -1,8 +1,5 @@
-"""Run the operation maintenance SQL (`serving.operations.store`) against a shared in-memory SQLite database.
-
-One store lock serialises transactions. Foreign keys are not enforced. The lease-end expression
-`claimed_at + make_interval(secs => lease_seconds)` runs as a registered `lease_end`
-function, since SQLite has no interval arithmetic.
+"""Runs the operation maintenance SQL against in-memory SQLite. One lock serialises transactions,
+foreign keys are not enforced, and `lease_end` stands in for interval arithmetic.
 """
 
 from __future__ import annotations
@@ -80,7 +77,7 @@ CREATE TABLE datasets.version_sum_refusal (
 
 _LEASE_END_SQL = "claimed_at + make_interval(secs => lease_seconds)"
 
-# `operation_store._now_minus` writes its seconds in fixed point, so this is every form it emits.
+# `now_minus` writes fixed point, so this is every form it emits.
 _NOW_MINUS = re.compile(r"\(clock\.t - make_interval\(secs => (-?[0-9]+\.[0-9]+)\)\)")
 
 _QUOTED_LITERAL_OR_PERCENT = re.compile(r"('(?:[^']|'')*')|%(.)")
@@ -99,12 +96,10 @@ def _to_sqlite_paramstyle(sql: str) -> str:
         raise ValueError("Only %s and %% are supported in the query.")
 
     sql = sql.replace(_LEASE_END_SQL, "lease_end(claimed_at, lease_seconds)")
-    # The store's clock: SQLite has no casts to timestamptz and no interval arithmetic.
     sql = sql.replace("%s::timestamptz", "%s")
     sql = _NOW_MINUS.sub(r"seconds_before(clock.t, \1)", sql)
-    # The store lock serialises transactions, so SQLite needs no row lock and passes over none.
     sql = sql.replace(" FOR SHARE", "").replace(" FOR UPDATE OF operation SKIP LOCKED", "")
-    # SQLite has no arrays: `_sqlite_param` passes a list as a JSON array.
+    # SQLite has no arrays: `_sqlite_param` passes a list as JSON.
     sql = sql.replace("= ANY(%s)", "IN (SELECT value FROM json_each(%s))")
     return _QUOTED_LITERAL_OR_PERCENT.sub(_sub, sql)
 
@@ -153,7 +148,7 @@ def _decode_row(row: sqlite3.Row) -> dict[str, object]:
         elif isinstance(value, str) and key in _TIMESTAMP_COLUMNS:
             value = datetime.fromisoformat(value)
         elif isinstance(value, int) and key in _BOOL_COLUMNS:
-            # SQLite stores booleans as 1/0. Keep NULL where the column is unset.
+            # SQLite stores booleans as 1/0; NULL stays NULL.
             value = bool(value)
         decoded[key] = value
     return decoded
@@ -190,19 +185,18 @@ def database_clock(
     clock: Callable[[], datetime],
     row_clock: Callable[[], datetime] | None = None,
 ) -> None:
-    """Give `conn` the `statement_timestamp()` a statement with no clock of its own
-    reads, answering `clock`, the `clock_timestamp()` it reads once a row lock is held,
-    answering `row_clock` (`clock` by default), and the arithmetic its statements do on them."""
+    """`clock` answers `statement_timestamp()`, and `row_clock` the `clock_timestamp()` read once a
+    row lock is held.
+    """
     conn.create_function("statement_timestamp", 0, lambda: clock().isoformat())
     conn.create_function("clock_timestamp", 0, lambda: (row_clock or clock)().isoformat())
     conn.create_function("seconds_before", 2, _seconds_before, deterministic=True)
 
 
 class FakeOperationDatasetStore:
-    """Share one SQLite connection across transactions so committed writes remain visible.
-    `clock` is the database's clock, which a statement given no `now` reads, and
-    `row_lock_wait` how far `clock_timestamp()` runs ahead of it, as a statement that waited
-    that long for a row lock reads it."""
+    """One connection, so committed writes remain visible. `row_lock_wait` is how far
+    `clock_timestamp()` runs ahead.
+    """
 
     def __init__(self, *, clock: Callable[[], datetime] = utc_now) -> None:
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)

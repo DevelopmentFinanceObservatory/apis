@@ -1,5 +1,3 @@
-"""The Gemini binder: the engine's choose-and-bind call and stated-words read."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -27,39 +25,22 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
-# The rated pool's bounds (`rated_pool`): a shape joins with a rating above
-# `RATED_POOL_FLOOR` and at least (1 - `RATED_POOL_FRACTION`) times the best rating.
+# A shape joins the rated pool above the floor and within `RATED_POOL_FRACTION` of the best.
 RATED_POOL_FLOOR = 0.1
 RATED_POOL_FRACTION = 0.1
 
-# A reply that rates its pick below `DECLINE_FLOOR` (`pick_rating`) declines
-# (`declined`). The part asks, as a reply that asked does, and no policy runs.
+# A pick rated below this makes the part ask.
 DECLINE_FLOOR = 0.6
 
-# The slack `near_best` gives the bound, wider than a float product's rounding and far
-# narrower than the two decimals a reply writes a rating to.
+# Wider than float rounding, far narrower than the two decimals a rating has.
 _BOUND_SLACK = 1e-9
 
 
 class GeminiBinder:
-    """Elects and binds with `bind.bind_universal`, and rates the words the coverage rule leaves unread with
-    `stated_words_read.read_stated_words`, on the injected LLM client. A reply that elects a
-    shape goes through the house policies over its pool, and a moved election takes the
-    reply's drafts onto the shape the policies elect (`reelect`), and the result is
-    assembled as every binder's election is (`assembly.elected_result`).
+    """Elects and binds with `bind.bind_universal`, then runs the house policies over a rated pool.
 
-    The reply rates each shape that measures the phrase, and the pool is the shapes it rates
-    near the best and the pick's twins (`rated_pool`), over which all six policies run with
-    the ratings. Each pool shape has the pick's constraints when it has each value the
-    reply drafted as named and every value of each slot the reply asks for in full
-    (`holds_mentioned_values`), which the pool reads as it admits each shape, once the
-    reply's ``requested_all`` claims are validated (`with_valid_requested_all`). A
-    nomination in `also_plausible` stands only when the reply rates it near its best
-    rating, whatever its denominator (`nominated_near_best`).
-
-    A reply that rates neither its pick nor a twin of it in `measuring`, an empty one
-    included, or rates it below `DECLINE_FLOOR` (`pick_rating`), says the pick measures
-    something else, so it declines (`declined`) and no policy runs."""
+    A pick rated below `DECLINE_FLOOR`, or not rated, declines and no policy runs.
+    """
 
     @property
     def name(self) -> str:
@@ -76,9 +57,7 @@ class GeminiBinder:
     async def rate_words_stated(
         self, request: StatedWordsRequest, *, llm: SupportsLLM
     ) -> tuple[Mapping[str, float], dict | None]:
-        """The rating of each word from one call (`read_stated_words`), whose
-        fixed schema leaves the bind schema as it is. Raises `LLMInfraError` for a read
-        that failed."""
+        """Raises `LLMInfraError` for a failed read."""
         return await read_stated_words(
             request.variable,
             request.shape,
@@ -130,13 +109,11 @@ class GeminiBinder:
         return result, usage
 
 
-# The `ask` a reply declined on its rating includes (`declined`).
 _UNRATED_PICK_ASK = "the reply rates its chosen shape as measuring something else"
 
 
 def declined(output: _UniversalBindOutput) -> _UniversalBindOutput:
-    """`output` as a decline: `ask` set, with no bindings, alternates or stand-in, so the
-    part refuses as a reply that asked does. The reply's `measuring` stays as it wrote it."""
+    """`output` as a decline, so the part refuses as a reply that asked does."""
     return output.model_copy(
         update={
             "ask": _UNRATED_PICK_ASK,
@@ -151,11 +128,11 @@ def declined(output: _UniversalBindOutput) -> _UniversalBindOutput:
 def with_valid_requested_all(
     output: _UniversalBindOutput, pick: ShapeDraft, dropped_qualifier_phrases: Sequence[str]
 ) -> _UniversalBindOutput:
-    """`output` with its ``requested_all`` claims validated on its `pick`
-    (`bind.validate_requested_all_bindings`), before the pool and `reelect` read them, so
-    a "total" that names no slot does not keep any shape out. The drafts as the reply wrote them
-    (`_UniversalBindOutput.drafted`) are validated alike, since `reelect` grounds a moved
-    election from them. A claim demoted on the bindings alone would come back there."""
+    """Validate `requested_all` claims on the pick, before the pool and `reelect` read them.
+
+    The drafts as written are validated too, else a demoted claim would return when `reelect`
+    grounds from them.
+    """
     update: dict[str, object] = {}
     update["bindings"], _applied = validate_requested_all_bindings(
         output.bindings, dropped_qualifier_phrases, slot_keys=pick.slot_keys
@@ -168,12 +145,9 @@ def with_valid_requested_all(
 
 
 def shape_ratings(output: _UniversalBindOutput, size: int) -> dict[int, float]:
-    """The reply's rating of each menu shape of a menu of `size` shapes, by index, read
-    from `output.measuring`.
-
-    An entry whose index names no menu shape is left out, a rating outside 0 to 1 reads 0,
-    and a repeated index keeps its last rating. A shape with no entry has no rating, which
-    the pool and the house policies read as 0."""
+    """The reply's rating by menu index. Bad indices are skipped, out-of-range ratings read 0, the
+    last duplicate wins, and readers treat a missing shape as 0.
+    """
     return {
         entry.index: entry.rating if 0.0 <= entry.rating <= 1.0 else 0.0
         for entry in output.measuring
@@ -184,9 +158,7 @@ def shape_ratings(output: _UniversalBindOutput, size: int) -> dict[int, float]:
 def pick_rating(
     shapes: Sequence[ShapeDraft], output: _UniversalBindOutput, ratings: Mapping[int, float]
 ) -> float:
-    """The reply's rating of the shape `output` elects. A pick the reply leaves unrated takes
-    the best rating of a shape the menu states as its reading (`bind.states_same_reading`),
-    since the menu prints the two alike. A pick with neither reads 0."""
+    """An unrated pick takes the best rating of a shape the menu states as its reading, else 0."""
     chosen = output.chosen_shape_index
     if chosen in ratings:
         return ratings[chosen]
@@ -204,17 +176,12 @@ def pick_rating(
 def rated_pool(
     shapes: Sequence[ShapeDraft], output: _UniversalBindOutput, ratings: Mapping[int, float]
 ) -> tuple[PolicyPool, dict[int, bool]]:
-    """The rated pool of the shape `output` elects, and whether each pool shape has the
-    chosen shape's constraints (`holds_mentioned_values`). The pool is that shape first,
-    then in menu order every menu shape rated above `RATED_POOL_FLOOR` and near the best
-    rating of the menu (`near_best` with `RATED_POOL_FRACTION`), that states the chosen
-    shape's denominator (`bind.stated_reading`). The chosen shape stays whatever its rating, and so does each
-    shape the menu states as its reading (`bind.states_same_reading`), so the menu-rank
-    tie-break (`bind.rank_elected`) can choose between the two.
+    """The rated pool of the elected shape, and whether each has its mentioned values.
 
-    A rated shape joins only when it has every value the phrase names as the chosen shape
-    does, so the phrase's words stand before any policy runs, and so contains them. A twin
-    joins whether or not it contains them, and the house policies read which."""
+    The pick stays whatever its rating, as do shapes the menu states as its reading, so the rank
+    tie-break can choose. Any other shape must share its denominator and have every named value, so
+    the phrase's words stand before any policy runs.
+    """
     chosen = output.chosen_shape_index
     pick = shapes[chosen]
     denominator = stated_reading(pick).denominator
@@ -240,11 +207,9 @@ def rated_pool(
 def nominated_near_best(
     output: _UniversalBindOutput, ratings: Mapping[int, float]
 ) -> _UniversalBindOutput:
-    """`output` nominating in `also_plausible` only the shapes `ratings` rates near the best
-    rating of the menu (`near_best` with `RATED_POOL_FRACTION`), the bar a pool shape
-    clears, without the pool's denominator test, so a reading of another denominator the
-    reply rates as highly stays a rival. A shape the reply rates lower is a weaker reading
-    it copied from its ratings, and an unrated one reads 0."""
+    """Keep only nominations rated near the best. No denominator test, so a highly rated reading of
+    another denominator stays a rival.
+    """
     if not output.also_plausible:
         return output
     best = max(ratings.values(), default=0.0)
@@ -259,6 +224,5 @@ def nominated_near_best(
 
 
 def near_best(rating: float, best: float, fraction: float) -> bool:
-    """Whether `rating` is at least (1 - `fraction`) times `best`, a rating exactly at that
-    bound included whatever the float product rounds to."""
+    """A rating exactly at the bound counts, whatever the float product rounds to."""
     return rating >= (1.0 - fraction) * best - _BOUND_SLACK

@@ -1,8 +1,3 @@
-"""Tests bounded, generation-keyed sync and async behavior in `SingleFlightCache`.
-
-Concurrency cases use `threading.Event` and asyncio tasks.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,13 +21,7 @@ _FLIGHT_TIMEOUT_S = 5.0
 
 
 def _cache(**kwargs: Any) -> SingleFlightCache[Any, Any]:
-    """A cache whose sync flights run on the test pool under a 5 s flight deadline."""
     return SingleFlightCache(executor=_FLIGHTS, flight_timeout_s=_FLIGHT_TIMEOUT_S, **kwargs)
-
-
-# ---------------------------------------------------------------------------
-# Sync entry point: get_or_fetch (single key)
-# ---------------------------------------------------------------------------
 
 
 def test_sync_concurrent_misses_for_the_same_key_fetch_once():
@@ -108,7 +97,6 @@ def test_sync_failing_leader_wakes_followers_with_the_error_and_caches_nothing()
     assert len(errors) == 2
     assert all(isinstance(exc, RuntimeError) for exc in errors)
 
-    # A failed fetch leaves the cache empty.
     calls_before = len(calls)
     result = cache.get_or_fetch("k", lambda _deadline: "recovered")
     assert result == "recovered"
@@ -145,7 +133,6 @@ def test_sync_follower_deadline_expires_while_the_leader_keeps_running():
 
 
 def test_sync_follower_deadline_is_measured_on_the_real_clock_not_the_injected_ttl_clock():
-    """Follower deadlines use `time.monotonic()`, independent of the injected TTL clock."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=10, clock=lambda: time.monotonic() + 10_000)
     started = threading.Event()
     release = threading.Event()
@@ -186,7 +173,6 @@ def test_sync_follower_deadline_is_measured_on_the_real_clock_not_the_injected_t
 
 
 def test_a_cached_none_is_served_as_a_hit_not_re_fetched():
-    """A cached `None` is a hit and must not trigger another fetch."""
     cache: SingleFlightCache[str, None] = _cache(maxsize=10)
     calls: list[str] = []
 
@@ -203,7 +189,6 @@ def test_a_cached_none_is_served_as_a_hit_not_re_fetched():
 
 
 def test_sync_concurrent_followers_get_a_leaders_none_result():
-    """A parked follower receives the leader's cached `None` result."""
     cache: SingleFlightCache[str, None] = _cache(maxsize=10)
     started = threading.Event()
     release = threading.Event()
@@ -237,7 +222,7 @@ def test_sync_concurrent_followers_get_a_leaders_none_result():
 
 
 def test_sync_owner_pops_its_slot_only_if_still_owned_after_a_clear():
-    """An old owner must leave a new in-flight slot intact after `clear()` races its fetch."""
+    """An old owner must leave a new in-flight slot intact when `clear()` races its fetch."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=10)
     old_owner_started = threading.Event()
     old_owner_release = threading.Event()
@@ -285,7 +270,7 @@ def test_sync_owner_pops_its_slot_only_if_still_owned_after_a_clear():
     assert not old_thread.is_alive(), "old owner hung after being released"
     assert len(old_owner_error) == 1
 
-    # A third caller joins the new owner's slot; one fetch proves old-owner cleanup preserved it.
+    # One fetch proves the old owner's cleanup preserved the new slot.
     third_caller_result: list[str] = []
 
     def third_caller() -> None:
@@ -305,11 +290,6 @@ def test_sync_owner_pops_its_slot_only_if_still_owned_after_a_clear():
         f"the third caller must have joined the new owner's fetch, not issued its own; "
         f"got {len(new_owner_calls)} call(s)"
     )
-
-
-# ---------------------------------------------------------------------------
-# Sync entry point: get_or_fetch_many (batch)
-# ---------------------------------------------------------------------------
 
 
 def _echo(keys: list[str], _deadline: float = 0.0) -> dict[str, str]:
@@ -353,8 +333,7 @@ def test_get_or_fetch_many_is_cacheable_false_answers_but_stores_only_the_accept
 
 @pytest.mark.parametrize("awaited", [False, True], ids=["sync", "async"])
 def test_get_or_fetch_many_flight_per_key_fails_a_key_alone(awaited: bool):
-    """Each miss reads in its own flight, and a failed flight resolves its key through
-    `on_error` while the other keys resolve and store."""
+    """A failed flight resolves its key through `on_error` while the others store."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=10)
     calls: list[list[str]] = []
 
@@ -396,7 +375,7 @@ def test_get_or_fetch_many_copy_result_isolates_stored_values():
 
 
 def test_get_or_fetch_many_concurrent_leader_survives_a_clear_mid_fetch():
-    """A leader publishes to its local slot and wakes followers after `clear()` empties the map."""
+    """A leader publishes to its local slot after `clear()` empties the map."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=10)
     started = threading.Event()
     release = threading.Event()
@@ -439,8 +418,7 @@ def test_get_or_fetch_many_concurrent_leader_survives_a_clear_mid_fetch():
 
 
 def test_an_async_many_caller_joins_a_sync_flight_and_its_wait_holds_no_thread():
-    """The async caller joins a sync caller's flight and starts one for its other key; while it
-    waits, the loop's one default-executor thread stays free."""
+    """The async caller's wait must not occupy the loop's one default-executor thread."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=10)
     started = threading.Event()
     release = threading.Event()
@@ -496,11 +474,6 @@ def test_an_async_many_wait_past_its_deadline_raises_while_the_flight_publishes(
         assert time.monotonic() < wait_deadline, "the flight never published"
         time.sleep(0.01)
     assert cache.cached_many(["a"]) == {"a": "value-a"}
-
-
-# ---------------------------------------------------------------------------
-# Async entry point: aget_or_fetch
-# ---------------------------------------------------------------------------
 
 
 def test_async_concurrent_misses_for_the_same_key_fetch_once():
@@ -605,7 +578,6 @@ def test_async_follower_deadline_expires_while_the_leader_keeps_running():
 
 
 def test_async_follower_deadline_is_measured_on_the_real_clock_not_the_injected_ttl_clock():
-    """Follower deadlines use `time.monotonic()`, independent of the injected TTL clock."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=10, clock=lambda: time.monotonic() + 10_000)
 
     async def scenario():
@@ -694,12 +666,6 @@ def test_async_is_cacheable_false_never_stores_but_still_answers_every_racer():
     assert len(calls) == 2, "a rejected result must never be served from the store"
 
 
-# ---------------------------------------------------------------------------
-# Generation keying, bound, and TTL: entry-point-agnostic store behaviour,
-# exercised once through the sync single-key entry point.
-# ---------------------------------------------------------------------------
-
-
 def test_a_stale_generation_is_a_miss_for_an_identical_key():
     generation = FakeGeneration(token="gen-a")
     cache: SingleFlightCache[str, str] = _cache(maxsize=10, generation=generation)
@@ -757,8 +723,6 @@ def test_the_bound_evicts_the_least_recently_used_entry():
 
 
 def test_a_weight_budget_evicts_the_least_recently_used_and_refuses_a_value_past_it():
-    """Entries leave oldest first until the stored weight fits, whatever the entry bound, and a
-    value heavier than the whole budget answers its callers without being stored."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=100, weigh=len, max_weight=10)
 
     for key, value in (("a", "aaaa"), ("b", "bbbb"), ("c", "cccc")):
@@ -852,7 +816,6 @@ def test_value_ttl_shortens_the_lifetime_of_the_values_it_names():
     read()
     clock[0] = 11.0
     read()
-    # A lifetime past the TTL stores for the TTL, the lesser of the two.
     clock[0] = 101.0
     read()
 
@@ -860,8 +823,6 @@ def test_value_ttl_shortens_the_lifetime_of_the_values_it_names():
 
 
 def test_a_caller_joining_a_live_flight_has_its_value_ttl_ignored():
-    """The caller that starts the flight decides its values' lifetime: a joiner naming a
-    shorter one leaves the value stored for the TTL."""
     clock = [0.0]
     cache: SingleFlightCache[str, str] = _cache(
         maxsize=10, clock=lambda: clock[0], ttl_for_stamp=lambda stamp: 100.0
@@ -926,18 +887,11 @@ def test_disabled_cache_bypasses_storage_on_every_entry_point():
     assert len(calls) == 3
 
 
-# ---------------------------------------------------------------------------
-# Flights: detached from the caller that starts them
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("entry", ["single", "many"])
 @pytest.mark.parametrize("bound", ["ambient", "explicit"])
 def test_a_starter_near_its_deadline_waits_like_any_caller_and_never_cuts_the_flight(
     entry: str, bound: str
 ):
-    """The caller that starts a flight stops at its own deadline, ambient or explicit, while
-    the flight runs under its own deadline, publishes, and serves a later caller in full."""
     cache: SingleFlightCache[str, str] = _cache(maxsize=10)
     release = threading.Event()
     seen: list[tuple[float, float | None]] = []
@@ -996,7 +950,6 @@ def test_an_async_flight_runs_under_its_own_deadline_not_the_starters():
 
 
 def _blocked_pool() -> tuple[ThreadPoolExecutor, threading.Event]:
-    """A one-thread pool whose thread waits on the returned event."""
     pool = ThreadPoolExecutor(max_workers=1)
     unblock = threading.Event()
     pool.submit(unblock.wait, 5)
@@ -1045,7 +998,6 @@ def test_a_flight_the_executor_refuses_fails_and_leaves_the_key_free():
     )
     with pytest.raises(RuntimeError):
         cache.get_or_fetch("k", lambda _deadline: "value")
-    # A fresh flight refused again, where a dead slot would time out the wait.
     with pytest.raises(RuntimeError):
         cache.get_or_fetch("k", lambda _deadline: "value", deadline=time.monotonic() + 1)
 
@@ -1080,7 +1032,6 @@ def test_a_flight_that_never_gets_a_worker_ends_at_its_deadline_and_never_fetche
             await cache.aget_or_fetch("k", fetch, deadline=time.monotonic() + 5)
         finally:
             elapsed.append(time.monotonic() - started)
-            # A free pool for the next flight; joining the expired one would raise instead.
             loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
         return "unreachable"
 
@@ -1092,8 +1043,6 @@ def test_a_flight_that_never_gets_a_worker_ends_at_its_deadline_and_never_fetche
         assert not thread.is_alive(), "a flight with no worker must answer by its deadline"
         assert [type(exc) for exc in errors] == [TimeoutError]
         assert 0.04 <= elapsed[0] < 0.5
-        # The key is free: a new caller starts a new flight, which waits for its own
-        # deadline, where joining the old one would raise at once.
         if entry == "sync":
             restarted = time.monotonic()
             with pytest.raises(TimeoutError):
@@ -1126,7 +1075,6 @@ def test_a_caller_arriving_after_a_flights_deadline_starts_a_new_flight():
         restarted = time.monotonic()
         with pytest.raises(TimeoutError) as raised:
             cache.get_or_fetch("k", lambda _deadline: "value")
-        # Joining the expired flight would raise at once; a new one waits for its own deadline.
         assert time.monotonic() - restarted >= 0.04
         assert not isinstance(raised.value, WaitTimeout)
     finally:
@@ -1161,7 +1109,7 @@ def test_a_fetch_that_ends_after_its_flight_deadline_publishes_nothing(entry: st
         return cache.get_or_fetch("k", fast_fetch)
 
     async def async_scenario() -> str:
-        # One loop throughout, so the expired flight's task could still publish if it ran on.
+        # One loop throughout, so the expired task could still publish if it ran on.
         try:
             with pytest.raises(TimeoutError):
                 await cache.aget_or_fetch("k", slow_fetch, deadline=time.monotonic() + 1)

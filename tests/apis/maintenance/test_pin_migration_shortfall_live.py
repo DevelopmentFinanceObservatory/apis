@@ -1,8 +1,3 @@
-"""`admin migrate-pins` over a migrated Postgres clone exits 1 while a pin is left with no v2
-home: a pin of a derived rendering, even with its outcome accepted when no pin migrated, and
-every pin of a store whose id map has no `spec_v1` row.
-Pins are made as `test_pin_migration_live` makes them."""
-
 from __future__ import annotations
 
 import os

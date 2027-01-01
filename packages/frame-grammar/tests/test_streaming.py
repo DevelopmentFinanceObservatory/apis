@@ -1,15 +1,5 @@
-"""`stream_canonical_frame_bytes` and `stream_frame_sha256` -- the streaming
-forms of the canonical frame document over an iterable of validated `Frame`
-chunks (see `dfo_frame_grammar.frame` for the byte-level argument for why
-this works: a JCS document's `rows` array serialises each element
-independently, and this grammar's sorted top-level keys put `rows`
-last). `canonical_frame_bytes` and `frame_sha256` are the streaming forms
-over one chunk.
-
-Every equivalence claim here is checked against `_whole_table_canonical_bytes`,
-which serialises the whole table as one JCS document the way
-`canonical_frame_bytes` did before it streamed, never against the streaming
-code's output.
+"""Every equivalence claim about the streaming forms is checked against
+`_whole_table_canonical_bytes`, never against the streaming code's output.
 """
 
 from __future__ import annotations
@@ -41,9 +31,6 @@ _ROLE_KEYS = ("provider", "recipient")
 
 
 def _whole_table_canonical_bytes(frame: Frame) -> bytes:
-    """The oracle: the whole table read row by row with `to_pylist`, each
-    `unit` struct through the grammar's reader and JSON form, and serialised
-    as one JCS document."""
     rows = [
         [
             grammar.unit_cell_to_json(_canonical_unit_from_mapping(row[column]))
@@ -75,11 +62,6 @@ def _row(**overrides: object) -> dict[str, object]:
 
 
 def _load_positive_frame_vectors() -> list[dict]:
-    """Every "frame"-kind, positive-classification vector this package
-    ships -- the same package-data suite `test_vectors.py` runs, reloaded
-    here rather than imported from that module so this file's vector
-    selection stays independent of that module's private helpers.
-    """
     root = importlib.resources.files("dfo_frame_grammar") / "vectors" / "frame"
     vectors: list[dict] = []
     for entry in sorted(root.iterdir(), key=lambda e: e.name):
@@ -96,26 +78,13 @@ _POSITIVE_FRAME_VECTORS = _load_positive_frame_vectors()
 
 
 def _chunk_frame(frame: Frame, boundaries: list[int]) -> list[Frame]:
-    """Split `frame`'s canonical table into contiguous slices at each
-    row offset in `boundaries`, one `Frame` per slice, including any
-    zero-length slice a repeated or edge boundary produces.
-
-    Slicing the already-built, already-sorted table -- rather than
-    re-running each slice's rows back through `Frame.build` -- is what
-    keeps a chunk's `unit` cells in their post-normalisation form: a
-    `grammar.UnitRequest` cell `Frame.build` produced is valid inside a
-    `Frame.table`, but is not itself a valid `Frame.build` row input (that
-    function's `unit` domain is a bare string, a plain mapping, or
-    `None`). This is also exactly how a real caller assembles chunks from
-    one already-built frame, never by re-validating raw rows a second
-    time.
+    """Slices the built table: a `UnitRequest` cell is valid in a `Frame.table` but is no
+    `Frame.build` input.
     """
     total = frame.table.num_rows
     offsets = sorted({0, *boundaries, total})
     if len(offsets) == 1:
-        # `total == 0` and no boundary distinct from it: still one chunk,
-        # a zero-length slice, so a zero-row frame always streams as at
-        # least one (empty) chunk rather than none.
+        # A zero-row frame still streams as one empty chunk.
         offsets = [offsets[0], offsets[0]]
     return [
         Frame(columns=frame.columns, table=frame.table.slice(start, end - start))
@@ -135,11 +104,6 @@ def _assert_streams_match(frame: Frame, chunks: list[Frame]) -> None:
 
 
 class TestGoldenVectorEquivalence:
-    """Every existing positive frame vector, streamed back at three
-    granularities: as one whole chunk, split down the middle, and split
-    into one chunk per row (the finest granularity a real caller could
-    choose)."""
-
     def test_suite_is_non_empty(self) -> None:
         assert len(_POSITIVE_FRAME_VECTORS) > 0
 
@@ -174,13 +138,7 @@ class TestGoldenVectorEquivalence:
 
 
 class TestEdgeCaseCellsAcrossChunkBoundaries:
-    """A multi-row frame combining the cell shapes the streaming form's
-    per-row JSON conversion and row-sort-key computation both have to
-    handle: a unit-request object, a bare-string unit, 0 and -0.0
-    (converging on the same cell), an integral float, and a non-ASCII role
-    value -- streamed at several chunk boundaries, including a
-    zero-length chunk at the start, in the middle, and at the end.
-    """
+    """Cell shapes the per-row JSON conversion and sort key must handle, with zero-length chunks."""
 
     def _frame(self) -> Frame:
         rows = [
@@ -212,16 +170,12 @@ class TestEdgeCaseCellsAcrossChunkBoundaries:
     def test_leading_middle_and_trailing_empty_chunks_are_transparent(self) -> None:
         frame = self._frame()
         total = frame.table.num_rows
-        # Boundaries at 0 and at `total` each produce a zero-length slice
-        # (at the start and at the end respectively). 2 repeated produces
-        # one in the middle too.
+        # 0, `total` and a repeated 2 give zero-length slices at the start, end and middle.
         _assert_streams_match(frame, _chunk_frame(frame, [0, 2, 2, total]))
 
 
 class TestChunksInBothUnitLayouts:
-    """Chunks wrapped one row each by `Frame.from_table`, which gives a
-    chunk the recipe layout only when one of its cells contains a recipe, so
-    the stream alternates between the two layouts."""
+    """Only a chunk with a recipe cell takes the recipe layout, so the stream alternates."""
 
     def test_streams_as_the_whole_frame(self) -> None:
         recipe = {"currency": "EUR", "prices": "current", "recipe": "recipe/eur"}
@@ -282,8 +236,8 @@ class TestColumnMismatchRefusal:
         assert excinfo.value.category == "column_mismatch"
 
     def test_a_disorder_before_the_mismatched_chunk_refuses_first(self) -> None:
-        # The descending pair sits in rows still buffered when the
-        # mismatched chunk arrives, so they must stream before it refuses.
+        # The descending pair is still buffered when the mismatched chunk arrives, so it streams
+        # first.
         ordered = Frame.build(
             role_keys=_ROLE_KEYS,
             rows=[_row(time_period="2015"), _row(time_period="2016")],
@@ -299,9 +253,7 @@ class TestColumnMismatchRefusal:
     def test_a_lone_empty_chunk_with_different_columns_still_sets_the_columns(
         self,
     ) -> None:
-        # An empty chunk still contains real columns. A later chunk
-        # disagreeing with *that* chunk's columns refuses even though the
-        # first chunk contributed no rows.
+        # An empty chunk still has columns a later one can disagree with.
         empty = Frame.build(role_keys=("provider",), rows=[])
         full = Frame.build(role_keys=_ROLE_KEYS, rows=[_row()])
         with pytest.raises(FrameError) as excinfo:
@@ -310,8 +262,7 @@ class TestColumnMismatchRefusal:
 
 
 class TestRowKeyOrderingRefusal:
-    # A one-row slice flushes the buffer at every chunk, so the refusal
-    # compares keys across a flush. The default slice contains both chunks.
+    # A one-row slice compares keys across a flush.
     @pytest.mark.parametrize("slice_rows", [1, frame_module.CANONICAL_SLICE_ROWS])
     def test_descending_key_across_a_chunk_boundary_refuses(
         self, monkeypatch: pytest.MonkeyPatch, slice_rows: int
@@ -335,11 +286,7 @@ class TestRowKeyOrderingRefusal:
         assert excinfo.value.category == "row_key_not_increasing"
 
     def test_descending_key_within_a_single_chunk_refuses(self) -> None:
-        # `Frame.build` itself never produces an out-of-order table. This
-        # simulates a `Frame` assembled by some other means (a
-        # hand-constructed `Frame(columns=..., table=...)`, as this
-        # package's `Frame` dataclass permits) whose table rows are
-        # not sorted.
+        # `Frame.build` never gives an out-of-order table, but the `Frame` constructor allows one.
         ordered = Frame.build(
             role_keys=_ROLE_KEYS,
             rows=[_row(time_period="2015"), _row(time_period="2016")],
@@ -352,10 +299,7 @@ class TestRowKeyOrderingRefusal:
 
     def test_equal_key_within_a_single_chunk_refuses(self) -> None:
         single = Frame.build(role_keys=_ROLE_KEYS, rows=[_row(value=1.0)])
-        # Two rows sharing a grain, both surviving into one table only
-        # because they were assembled by hand rather than through
-        # `Frame.build` (which refuses this at construction, per
-        # `TestDuplicateRowKeyRefusal` in test_frame.py).
+        # Only a hand-assembled frame can have a duplicate grain.
         duplicated_table = pa.concat_tables([single.table, single.table])
         with_duplicate = Frame(columns=single.columns, table=duplicated_table)
         with pytest.raises(FrameError) as excinfo:
@@ -364,9 +308,6 @@ class TestRowKeyOrderingRefusal:
 
 
 class TestSingleFrameOrderingRefusal:
-    """`canonical_frame_bytes` and `frame_sha256` stream one chunk, so a
-    table wrapped out of canonical order refuses there too."""
-
     def _reversed(self) -> Frame:
         ordered = Frame.build(
             role_keys=_ROLE_KEYS,
@@ -418,14 +359,8 @@ class TestStreamingNeverAccessesTheCompatibilityRowsView:
 
 
 class TestStreamSliceSizeIsTransparent:
-    """`stream_canonical_frame_bytes` reads one chunk's table in bounded
-    `frame.CANONICAL_SLICE_ROWS`-row slices rather than all at once (see the
-    constant's docstring). The slice size is a memory bound, not part of the
-    emitted bytes: it must produce byte-identical output regardless of its
-    value, including sizes that split a chunk's 11 rows unevenly (1, 3) and
-    the shipped default, which never splits this small a chunk at all.
-    Slices span chunk boundaries, so the rows also arrive as one chunk and
-    as chunks of two, which a three-row slice straddles.
+    """The slice size is a memory bound and must not change the bytes, even where slices span chunk
+    boundaries.
     """
 
     def _frame(self) -> Frame:
@@ -448,16 +383,14 @@ class TestStreamSliceSizeIsTransparent:
     def test_no_piece_holds_more_than_one_slice(
         self, monkeypatch: pytest.MonkeyPatch, slice_rows: int, boundaries: list[int]
     ) -> None:
-        # One 11-row chunk, and a 10-row one, are several slices long; the
-        # rows still arrive at most one slice per piece.
+        # Rows arrive at most one slice per piece.
         built_frame = self._frame()
         monkeypatch.setattr(frame_module, "CANONICAL_SLICE_ROWS", slice_rows)
         pieces = list(
             stream_canonical_frame_bytes(_chunk_frame(built_frame, boundaries))
         )
         assert b"".join(pieces) == _whole_table_canonical_bytes(built_frame)
-        # The first piece is the prefix and the last `]}`. Every row in
-        # between opens with `[` and its `stat_var` string.
+        # The first and last pieces are the prefix and `]}`.
         rows_per_piece = [piece.count(b'["dcid:') for piece in pieces[1:-1]]
         assert sum(rows_per_piece) == built_frame.num_rows
         assert max(rows_per_piece) == slice_rows
@@ -553,12 +486,6 @@ def _random_rows(rng: random.Random, role_keys: list[str]) -> list[dict[str, obj
 
 
 class TestCanonicalBytesMatchTheWholeTableOracle:
-    """Seeded random frames, with unit refs, requests and composed units,
-    sparse facets, decomposed and astral characters, and signed zeros,
-    serialised through the streaming path at several slice sizes and
-    compared with the oracle.
-    """
-
     @pytest.mark.parametrize("slice_rows", [1, 7, frame_module.CANONICAL_SLICE_ROWS])
     @pytest.mark.parametrize("seed", range(40))
     def test_streamed_bytes_equal_the_oracle(

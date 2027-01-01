@@ -1,6 +1,3 @@
-"""`index_provenance` reads whichever index `get_index` serves, and a swapped index leaves
-the fixture index's answer intact."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace

@@ -1,5 +1,3 @@
-"""Tests facet-binding availability checks for standard and role-indexed candidates."""
-
 from __future__ import annotations
 
 import pytest
@@ -110,7 +108,6 @@ def test_no_relevant_binding_returns_none():
 
 
 def test_unmatched_provenance_value_binding_refuses_facet_not_available():
-    """A provenance binding matches the facet's source dcid."""
     graph = _graph(
         [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "provenanceId": "src/A"}]
     )
@@ -124,7 +121,6 @@ def test_unmatched_provenance_value_binding_refuses_facet_not_available():
 
 
 def test_provenance_set_binding_names_the_absent_member():
-    """A set provenance binding refuses and names each missing source."""
     graph = _graph(
         [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "provenanceId": "src/A"}]
     )
@@ -143,7 +139,6 @@ def test_provenance_set_binding_names_the_absent_member():
 
 
 def test_mixed_missing_members_across_provenance_and_unit_named_together():
-    """One refusal reports missing members across provenance and unit axes."""
     graph = _graph(
         [
             {
@@ -243,12 +238,10 @@ def test_all_or_nothing_set_binding_names_every_missing_member():
     assert result.code == "facet_not_available"
     assert "Commitment" in str(result)
     assert "GrantEquivalent" in str(result)
-    # The one present member is never named as missing.
     assert "GrossDisbursement" not in str(result).split("missing")[-1]
 
 
 def test_all_or_nothing_excludes_the_members_own_axis_from_the_other_check():
-    """Other bindings filter candidate facets. A binding leaves its own axis unfiltered."""
     graph = _graph(
         [
             {
@@ -267,7 +260,6 @@ def test_all_or_nothing_excludes_the_members_own_axis_from_the_other_check():
             },
         ]
     )
-    # The unit is USD, so the Commitment facet fails the other-axis filter.
     result = facet_refusal(
         graph,
         [_SV],
@@ -285,7 +277,7 @@ def test_all_or_nothing_excludes_the_members_own_axis_from_the_other_check():
 
 
 def test_member_with_only_out_of_window_observations_is_not_missing():
-    """Membership uses unwindowed `obsCount`, even when facet date ranges differ."""
+    """Membership uses unwindowed `obsCount`."""
     graph = _graph(
         [
             {
@@ -335,7 +327,6 @@ def test_zero_obs_count_facet_does_not_count_as_present():
 
 
 def test_inexpressible_unit_request_refuses_facet_binding_unsupported_before_any_data_lookup():
-    """A currency outside ISO 4217 returns 501 before any graph data lookup."""
     graph = FakeGraph(raise_on_call=True)
     request = IdentityUnitRequest(currency="XYZ", prices="current")
     result = facet_refusal(
@@ -356,10 +347,7 @@ def test_inexpressible_unit_request_refuses_facet_binding_unsupported_before_any
     ],
 )
 def test_a_national_currency_unit_needs_a_facet_in_a_currency(unit: str, refused: bool):
-    """A national-currency unit is available where a facet's unit holds nominal amounts in
-    a currency, the units the answer serves a place in its own currency; a constant-price
-    unit is not one. Which currency is each place's own is the answer's per-place
-    narrowing."""
+    """A constant-price unit is not a national currency."""
     graph = _graph(
         [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "unit": unit}],
         currency_units={"CurrencyKES": "KES"},
@@ -386,7 +374,6 @@ def test_matched_unit_request_form_returns_none():
 
 
 def test_foreign_currency_unit_request_form_refuses_without_a_map():
-    """Without `elected_units`, an EUR facet does not satisfy a USD request."""
     graph = _graph(
         [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "unit": "CurrencyEUR"}],
         currency_units={"CurrencyEUR": "EUR", "CurrencyUSD": "USD"},
@@ -401,7 +388,6 @@ def test_foreign_currency_unit_request_form_refuses_without_a_map():
 
 
 def test_unit_ref_form_mismatch_still_refuses_facet_not_available():
-    """A unit ref binding must match its literal unit ref."""
     graph = _graph(
         [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "unit": "CurrencyEUR"}]
     )
@@ -415,7 +401,6 @@ def test_unit_ref_form_mismatch_still_refuses_facet_not_available():
 
 
 def test_elected_units_admits_a_facet_the_literal_request_would_refuse():
-    """A unit in `elected_units` satisfies the request when it matches the minted facet."""
     graph = _graph(
         [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3, "unit": "CurrencyUSD"}],
         currency_units={"CurrencyUSD": "USD", "CurrencyEUR": "EUR"},
@@ -442,9 +427,7 @@ def test_elected_units_admits_a_facet_the_literal_request_would_refuse():
 def test_elected_units_judge_only_the_stat_vars_the_decision_serves(
     elected_units: dict[str, frozenset[str]], refuses: bool
 ):
-    """A StatVar absent from `elected_units` is one the unit decision's group leaves out:
-    it is unserved, not refused, as a mint names it. The request refuses only when the
-    decision serves no StatVar."""
+    """A StatVar absent from `elected_units` is unserved, not refused, as a mint names it."""
     graph = FakeGraph(
         obs={
             f"{_SV_A}|{_ENTITY}": [
@@ -473,7 +456,6 @@ def test_elected_units_judge_only_the_stat_vars_the_decision_serves(
 
 
 def test_provenance_set_member_absent_still_refuses_with_elected_units_unit_admitted():
-    """An admitted unit facet does not hide a missing provenance member."""
     graph = _graph(
         [
             {
@@ -506,7 +488,6 @@ def test_provenance_set_member_absent_still_refuses_with_elected_units_unit_admi
 
 
 def test_facet_satisfies_bindings_with_elected_units_counts_only_the_elected_unit():
-    """Coverage counts only the elected USD facet, excluding the EUR facet's 5 observations."""
     usd_facet = Facet(earliest_date="2015", latest_date="2020", obs_count=100, unit="CurrencyUSD")
     eur_facet = Facet(earliest_date="2015", latest_date="2020", obs_count=5, unit="CurrencyEUR")
     request = IdentityUnitRequest(currency="USD", prices="current")
@@ -532,8 +513,7 @@ def test_facet_satisfies_bindings_with_elected_units_counts_only_the_elected_uni
     ],
 )
 def test_facet_satisfies_a_national_currency_binding_only_in_nominal_money(unit, counted):
-    """A facet counts toward a national-currency pin's coverage only in a unit the answer
-    can serve a place in its own currency: nominal money."""
+    """Only nominal money can serve a place in its currency."""
     facet = Facet(earliest_date="2015", latest_date="2020", obs_count=5, unit=unit)
     national = IdentityFacetValueNationalCurrency(
         national_currency=IdentityCurrencyRole(role="observationAbout")
@@ -545,7 +525,7 @@ def test_facet_satisfies_a_national_currency_binding_only_in_nominal_money(unit,
 
 
 def test_no_candidate_facets_at_all_returns_none():
-    """The caller handles an empty facet set as `no_observations`."""
+    """The caller handles this as `no_observations`."""
     graph = _graph([])
     result = facet_refusal(
         graph,
@@ -558,7 +538,7 @@ def test_no_candidate_facets_at_all_returns_none():
 
 
 def test_candidate_refusal_defaults_provenance_alternatives_to_its_candidate_view():
-    """The optional lifetime view must not empty legacy source alternatives."""
+    """The optional lifetime view must not empty the alternatives."""
     result = candidate_facet_refusal(
         FakeGraph(),
         {
@@ -587,7 +567,7 @@ def test_candidate_refusal_defaults_provenance_alternatives_to_its_candidate_vie
     ],
 )
 def test_candidate_refusal_uses_lifetime_source_and_windowed_other_axis(axis, value):
-    """A source pin remains valid outside the window, but its joint method/unit pin does not."""
+    """A source pin stays valid outside the window, but its joint method or unit pin does not."""
     lifetime = {
         _SV: [
             Facet(
@@ -633,7 +613,7 @@ def test_empty_sv_or_entities_returns_none():
 
 
 class TestMultiStatVarPerSvSatisfaction:
-    """Each StatVar needs its own facet for a binding, or its series may be omitted downstream."""
+    """Each StatVar needs a facet, or its series may be omitted downstream."""
 
     def _graph_multi(
         self, facets_a: list[dict], facets_b: list[dict], currency_units: dict | None = None
@@ -648,7 +628,6 @@ class TestMultiStatVarPerSvSatisfaction:
         )
 
     def test_binding_satisfied_by_only_one_stat_var_refuses_facet_not_available(self):
-        """Refuses when only SV_A carries the bound measurement method."""
         graph = self._graph_multi(
             facets_a=[
                 {
@@ -680,7 +659,6 @@ class TestMultiStatVarPerSvSatisfaction:
         assert "GrossDisbursement" in str(result)
 
     def test_binding_satisfied_by_every_stat_var_returns_none(self):
-        """Both StatVars carry the bound method, so no refusal is returned."""
         graph = self._graph_multi(
             facets_a=[
                 {
@@ -709,9 +687,7 @@ class TestMultiStatVarPerSvSatisfaction:
         assert result is None
 
     def test_unit_request_satisfied_by_only_one_stat_var_refuses(self):
-        """The request-form counterpart: SV_B has no USD-satisfying facet at
-        all, so the per-stat_var check must refuse even though SV_A alone
-        would pass."""
+        """The request-form counterpart."""
         graph = self._graph_multi(
             facets_a=[
                 {
@@ -775,7 +751,7 @@ def test_alternatives_lists_values_that_exist_for_the_pointed_axis():
 
 
 class TestRoleIndexElectedUnits:
-    """Role-index refusal helpers apply the same `elected_units` rules as `facet_refusal`."""
+    """The same `elected_units` rules as `facet_refusal`."""
 
     def _role_index(self, unit: str) -> dict[str, list[RoleFacetCandidate]]:
         return {
@@ -791,7 +767,6 @@ class TestRoleIndexElectedUnits:
         }
 
     def test_role_index_facets_without_elected_units_follows_literal_rule(self):
-        """Without an elected unit, EUR does not satisfy a USD request."""
         graph = FakeGraph(currency_units={"CurrencyEUR": "EUR", "CurrencyUSD": "USD"})
         request = IdentityUnitRequest(currency="USD", prices="current")
         result = candidate_facet_refusal(
@@ -805,7 +780,6 @@ class TestRoleIndexElectedUnits:
         assert result.pointer == "/input/facets/unit"
 
     def test_role_index_facets_with_elected_units_admit_the_elected_facet(self):
-        """The elected USD facet satisfies the request."""
         graph = FakeGraph(currency_units={"CurrencyUSD": "USD", "CurrencyEUR": "EUR"})
         request = IdentityUnitRequest(currency="EUR", prices="current")
         result = candidate_facet_refusal(
@@ -818,7 +792,6 @@ class TestRoleIndexElectedUnits:
         assert result is None
 
     def test_role_index_facets_with_elected_units_refuse_a_facet_outside_the_set(self):
-        """A literal EUR match fails when only USD is elected for the StatVar."""
         graph = FakeGraph(currency_units={"CurrencyEUR": "EUR", "CurrencyUSD": "USD"})
         request = IdentityUnitRequest(currency="EUR", prices="current")
         result = candidate_facet_refusal(
@@ -834,10 +807,7 @@ class TestRoleIndexElectedUnits:
 
 
 class TestRoleIndexProvenancePinElectedUnits:
-    """A provenance member counts only on a facet that also satisfies the unit binding.
-
-    The joint failure points at the provenance pin, the axis the shared check orders first.
-    """
+    """The joint failure points at the provenance pin, which the shared check orders first."""
 
     def _role_index(self, unit: str) -> dict[str, list[RoleFacetCandidate]]:
         return {
@@ -859,7 +829,6 @@ class TestRoleIndexProvenancePinElectedUnits:
         }
 
     def test_provenance_pin_refusal_without_elected_units_follows_literal_rule(self):
-        """Without an elected unit, EUR fails the USD request and the provenance check."""
         graph = FakeGraph(currency_units={"CurrencyEUR": "EUR", "CurrencyUSD": "USD"})
         request = IdentityUnitRequest(currency="USD", prices="current")
         result = candidate_facet_refusal(
@@ -886,7 +855,6 @@ class TestRoleIndexProvenancePinElectedUnits:
         assert result is None
 
     def test_provenance_pin_refusal_with_elected_units_refuses_a_facet_outside_the_set(self):
-        """A unit outside the elected set fails the provenance pin's joint check."""
         graph = FakeGraph(currency_units={"CurrencyEUR": "EUR", "CurrencyUSD": "USD"})
         request = IdentityUnitRequest(currency="EUR", prices="current")
         result = candidate_facet_refusal(
@@ -952,8 +920,7 @@ def test_null_method_ref_refuses_when_every_facet_declares_a_method():
     ids=["null-ref", "ref", "set-member"],
 )
 def test_member_presence_follows_binding_admits_value(monkeypatch, axis, binding):
-    """The per-StatVar member check matches through `binding_admits_value` and no other
-    equality: the index carries every bound value, so the refusal comes from the rule."""
+    """The member check must match through `binding_admits_value` alone."""
     index = _method_role_index(None, "Estimated")
     assert (
         candidate_facet_refusal(

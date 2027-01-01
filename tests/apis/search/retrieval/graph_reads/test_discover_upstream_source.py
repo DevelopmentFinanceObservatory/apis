@@ -1,5 +1,3 @@
-"""Tests the single upstream source a set of variables comes through."""
-
 from __future__ import annotations
 
 import dataclasses

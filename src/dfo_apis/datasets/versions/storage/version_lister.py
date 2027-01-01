@@ -1,9 +1,4 @@
-"""The Postgres reader of stored version 1 dataset versions.
-
-`list_head_versions` reads the versions one raw head made or is the recorded base of, each with
-every link and the heads it records, servable or not. `read_frame_stat_vars` reads the statistical
-variables a version 1 analysis found in a version's stored frame (`datasets.version_stat_vars`).
-"""
+"""The Postgres reader of stored version 1 dataset versions."""
 
 from __future__ import annotations
 
@@ -26,10 +21,9 @@ class LiveVersionLister:
     def list_head_versions(
         self, subject_id: str, *, head_content_version: str
     ) -> list[HeadVersion]:
-        """The subject's versions that link a file made from `head_content_version` or are
-        recorded as derived from it, newest first, each with every file linked under it, the
-        heads that link records, read in one transaction. Links are read without their locations,
-        since an expired file still says which heads made the version."""
+        """Links are read without their locations, since an expired file still says which heads made
+        it.
+        """
         failure: str | None = None
         sqlstate: str | None = None
         rows: list[Mapping[str, object]] = []
@@ -48,7 +42,7 @@ class LiveVersionLister:
                     (subject_id, head_content_version, subject_id, head_content_version),
                 )
                 if rows:
-                    # Placeholders the in-memory test store binds as well as Postgres does.
+                    # Placeholders that the in-memory test store binds as well as Postgres does.
                     listed = (subject_id, *(row["content_version"] for row in rows))
                     in_listed = ", ".join("%s" for _ in rows)
                     links = tx.fetch_all(
@@ -101,7 +95,6 @@ class LiveVersionLister:
         ]
 
     def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
-        """The version's `datasets.version_stat_vars` row's statistical variables, else `None`."""
         row = self._root_read_statement(
             "reading the StatVars",
             subject_id,
@@ -121,11 +114,8 @@ class LiveVersionLister:
         content_version: str,
         statement: Callable[[Transaction], T],
     ) -> T:
-        """Run `statement` in one transaction, a store error raised as
-        `DatasetsStoreUnavailable` naming `action` once the transaction exits.
-
-        Raises:
-            DatasetsStoreUnavailable: The statement failed.
+        """Raises:
+        DatasetsStoreUnavailable: The statement failed.
         """
         failure: str | None = None
         sqlstate: str | None = None

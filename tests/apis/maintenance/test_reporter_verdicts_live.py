@@ -1,6 +1,3 @@
-"""The selection and write of `reporter_verdicts` against a real Postgres. Skipped unless
-DFO_DATASET_STORE_LIVE_DSN is set, as `test_live.py` is."""
-
 from __future__ import annotations
 
 import json
@@ -55,9 +52,6 @@ def _insert_reporter_row(
     base: str | None = None,
     frame_summed: bool | None = None,
 ) -> None:
-    """A dataset version row holding an output profile with no reporter column, `warnings` in
-    its body and column (a NULL column and no body member when `None`), derived from `base`
-    when given and recorded as a collapse or not by `frame_summed`, with no policy stamp."""
     body: dict = {"prepared_at": "2026-10-20T00:00:00Z"}
     if warnings is not None:
         body["warnings"] = warnings
@@ -81,9 +75,6 @@ def _insert_reporter_row(
 
 
 def test_the_reporters_combined_selection_passes_over_rows_no_count_can_judge(live_store):
-    """The backfill's selection takes a raw row, one whose `warnings` column is NULL, a cut and
-    a derived row recorded without `frame_summed`, and never a collapse or a row holding
-    `reporters_summed`, so a later run reads neither again."""
     suffix = uuid4().hex
     names = ("plain", "null", "summed", "collapse", "cut", "unrecorded")
     plain, null, summed, collapse, cut, unrecorded = (f"spec_{n}_{suffix}" for n in names)
@@ -115,8 +106,6 @@ def test_the_reporters_combined_selection_passes_over_rows_no_count_can_judge(li
 
 
 def test_the_reporters_combined_backfill_stamps_a_row_whose_warnings_column_is_null(live_store):
-    """A NULL `warnings` column reads as no warning, and the write is held to it, so the row
-    takes its stamp, and a second selection passes over it."""
     subject = f"spec_null_{uuid4().hex}"
     _insert_reporter_row(live_store, subject, warnings=None)
     overlapping = frozenset({"dc/north", "dc/south"})

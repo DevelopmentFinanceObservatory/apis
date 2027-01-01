@@ -1,53 +1,12 @@
-"""The status rule: which readings of a part code offers beside the elected one, and which
-answers when the elected one has no data.
+"""Which readings are offered beside the elected one, P, and which answers when P has no data where
+asked.
 
-Let P be the elected reading, the alternatives the rest of the admissible menu after the
-measure-family collapse, and D(x) whether x has data where the question asks
-(`region.availability.has_data_where_asked`). An axis is closed when the frame names a value
-for it, or when P has the axis's stated default: `measuredValue` for the stat type, no
-denominator for the form, the declared default reading for the price basis. Otherwise it is
-open (`OpenAxes`).
-
-1. When D(P) is false, an equivalent reading of P with data answers: a registry twin
-   (`region.equivalent_series`, `StatusPlan.twins`) or another reading of P's five-tuple,
-   such as the by-creditor twin of an IDS total (`StatusPlan.equivalents`). Else a
-   sibling with data that differs from P only on the measurement qualifier, with no
-   role-bearing difference (`StatusPlan.stand_ins`, `shares_role_class`), answers when it
-   is the only one, and several are offered as candidates without P. Otherwise the part
-   answers no data, and a nominated reading with data rides on the refusal as its
-   alternate match (`StatusPlan.riders`).
-2. Otherwise the rivals R (`StatusPlan.rivals`) are the alternatives x with D(x) that
-   meet (a) or (b), after two exclusions. An alternative equivalent to P never enters R:
-   a registry twin is listed on P as an equivalent reading, and another reading of P's
-   five-tuple, its denominator read by meaning (`quantity.denominator_meaning`), stands
-   in for P only under rule 1. An alternative that differs from P only on
-   closed axes never enters R, even when the model nominates it, except that a nominated
-   x differing on the denominator meets (b) when the question states a base the quantity
-   read matched to no listed denominator, since the question then picked no reading's
-   base (`base_unmatched`). (a) x shares P's population type and measured property, and
-   differs from it only on the stat type, the measurement qualifier or the denominator,
-   at least one of them open (`structural`). (b) the model nominated x (`nominated`). A
-   binder nominates only readings it scores near its best (`gemini.nominated_near_best`).
-3. R empty gives `definite`; else `candidates`, P first and R in menu order.
-4. A pinned part never produces candidates. A reading that fails the form the question
-   asks for or a code it names is inadmissible before bind, so it is never on the menu. A
-   reading on another denominator than the one bind reads in the question stays on the
-   menu, since the denominator is judged on the bind output, and the alternate guard drops
-   it from the menu before this rule reads it (`phase_place_materialise._plan_status`). The
-   guard reads the same open axes as this rule (`alternate_guard.QueryPins.open_axes`): it
-   refuses a reading for a difference on an axis only when that axis is closed.
-5. Scores do not set any status. A retrieval score orders the menu and reaches confidence only
-   (`grounding._grade_confidence`).
-
-D(x) unknown is no evidence either way: such a reading is planned as though it had data,
-and the read of it that materialise makes decides. Only a confirmed absence removes a
-reading.
-
-The rule reads one pass's menu, so every reading it weighs comes from the pool that pass
-elects over (`ShapeDraft.pool`): our candidates, or the UN System Data Commons' on the pass
-that runs when ours ends no data (`pipeline._fill_gap`).
-
-Pure module: the caller reads D and the nominations and passes them in.
+If P has no data, a twin or five-tuple equivalent with data answers, else a lone sibling differing
+only on measurement qualifier; several are offered without P. Otherwise rivals are other readings
+with data that the model nominated or that read P's measure and differ on an open axis. Twins and
+equivalents never are, nor are readings differing only on closed axes (bar an unmatched stated
+base). Scores never set status, a pinned part has no candidates, and unknown data counts as present.
+The caller passes data and nominations in, so this module is pure.
 """
 
 from __future__ import annotations
@@ -66,8 +25,7 @@ _DEFAULT_STAT_TYPE = "measuredValue"
 
 @dataclass(frozen=True, slots=True)
 class OpenAxes:
-    """Which of the three axes two readings of one measure can differ on the question
-    leaves open for P: neither named by the frame nor included by P at its stated default."""
+    """An axis is open when neither the frame names a value nor P is at its stated default."""
 
     stat_type: bool
     denominator: bool
@@ -79,10 +37,6 @@ CLOSED_AXES = OpenAxes(stat_type=False, denominator=False, price_basis=False)
 
 @dataclass(frozen=True, slots=True)
 class MenuReading:
-    """One admissible reading beside P, as the status rule reads it: its menu index, its
-    shape, D (`None` when no read settled it), whether the bind model nominated it, and
-    whether the equivalent-indicator registry pairs it with P."""
-
     index: int
     shape: ShapeDraft
     has_data: bool | None
@@ -100,31 +54,19 @@ class Alternative:
 
 @dataclass(frozen=True, slots=True)
 class StatusPlan:
-    """What the status rule makes of P's menu, before P's read settles D(P).
-
-    `rivals` is R under rule 2, which the part offers when P has data. The rest serve rule
-    1 and retain readings without a confirmed absence: `twins`, the registry twins of P, which
-    the equivalent-indicator diversion serves or lists on P whether or not P has data;
-    `equivalents`, the other readings of P's five-tuple; `stand_ins`, the siblings that
-    differ from P only on the measurement qualifier and may share its role class once
-    walked (`_may_stand_in`); and `riders`, the nominated readings that ride on a refusal
-    as its alternate match. Each is in menu order. `sole` applies when every other admissible
-    reading has a confirmed absence, so P, given data, is the only admissible reading with
-    data where the question asks.
-    """
+    """What the rule makes of P's menu, before P's read settles whether P has data."""
 
     rivals: tuple[Alternative, ...] = ()
     twins: tuple[int, ...] = ()
     equivalents: tuple[int, ...] = ()
     stand_ins: tuple[int, ...] = ()
+    # Nominated readings a refusal can carry as its alternate match.
     riders: tuple[int, ...] = ()
+    # Every other admissible reading has a confirmed absence.
     sole: bool = False
 
 
 def holds_default_price_basis(shape: ShapeDraft) -> bool:
-    """Whether `shape` reads at the declared default price basis: it states no
-    measurement qualifier, or one spelling the first reading the measure index declares
-    for the axis (`MeasureIndex.reading_order`)."""
     qualifier = shape.meas_qual_dcid
     if qualifier is None:
         return True
@@ -136,8 +78,6 @@ def holds_default_price_basis(shape: ShapeDraft) -> bool:
 def open_axes(
     elected: ShapeDraft, *, stat_type_named: bool, form_named: bool, price_basis_named: bool
 ) -> OpenAxes:
-    """The axes left open for `elected`: an axis is closed when the question names a value
-    for it (`*_named`) or when `elected` has its stated default."""
     return OpenAxes(
         stat_type=not stat_type_named and elected.stat_type_dcid != _DEFAULT_STAT_TYPE,
         denominator=not form_named
@@ -147,10 +87,7 @@ def open_axes(
 
 
 def _differing_axes(elected: ShapeDraft, other: ShapeDraft) -> frozenset[str]:
-    """The axes among stat type, price basis and denominator on which the two differ. Two
-    denominators differ when they mean another base (`quantity.denominator_meaning`), so a
-    indicator dividing by `Count_Person` and one dividing by the ProvisionalNode `PerCapita`
-    have one five-tuple."""
+    """Denominators differ when they mean another base, so `Count_Person` and `PerCapita` match."""
     differing = set()
     if elected.stat_type_dcid != other.stat_type_dcid:
         differing.add("stat_type")
@@ -162,7 +99,6 @@ def _differing_axes(elected: ShapeDraft, other: ShapeDraft) -> frozenset[str]:
 
 
 def _one_measure(elected: ShapeDraft, other: ShapeDraft) -> bool:
-    """Whether the two share population type and measured property, and come from one pool."""
     return (
         elected.pop_type_dcid == other.pop_type_dcid
         and elected.meas_prop_dcid == other.meas_prop_dcid
@@ -171,25 +107,18 @@ def _one_measure(elected: ShapeDraft, other: ShapeDraft) -> bool:
 
 
 def _one_family(elected: ShapeDraft, other: ShapeDraft) -> bool:
-    """Whether the two have one five-tuple, so they read one measure, whatever their role
-    class or dataset."""
     return _one_measure(elected, other) and not _differing_axes(elected, other)
 
 
 def shares_role_class(elected: ShapeDraft, other: ShapeDraft) -> bool:
-    """Whether the two declare the same roles, in any arc order, so neither reads a flow the
-    other does not."""
+    """Same declared roles in any arc order."""
     return role_class(elected) == role_class(other)
 
 
 def _may_stand_in(elected: ShapeDraft, other: ShapeDraft) -> bool:
-    """Whether `other` may stand in for `elected` under rule 1: it differs from it only on
-    the measurement qualifier, stat type and denominator equal, and shares its role class
-    (`shares_role_class`) or is a role-bearing shape beside a subject-only `elected`. The
-    role-class walk replaces a recalled role-bearing shape with the subject-only family of
-    its five-tuple where the question binds none of its roles, so the walked shape decides:
-    rule 1 takes a stand-in only when the shape its walk elects shares the elected shape's
-    role class."""
+    """A role-bearing shape may stand in for a subject-only `elected`, since the role-class walk can
+    replace it. The walked shape must then share the elected role class.
+    """
     return (
         _one_measure(elected, other)
         and _differing_axes(elected, other) == {"price_basis"}
@@ -207,7 +136,6 @@ def _rival_basis(
     axes: OpenAxes,
     base_unmatched: bool,
 ) -> CandidateBasis | None:
-    """Why `reading` enters R beside `elected`, or `None` when it does not (rule 2)."""
     other = reading.shape
     if reading.registry_twin or _one_family(elected, other):
         return None
@@ -237,12 +165,7 @@ def plan_status(
     axes: OpenAxes,
     base_unmatched: bool = False,
 ) -> StatusPlan:
-    """The status rule over `elected`'s admissible alternatives `menu`, in menu order.
-
-    A reading with a confirmed absence (`MenuReading.has_data` false) does not take any part. R
-    has every rival. The candidate budget applies to what the part offers
-    (`phase_place_materialise._plan_admission`). `base_unmatched` applies when the question
-    states a base the quantity read matched to no listed denominator (rule 2)."""
+    """The candidate budget is applied later, to what the part offers."""
     present = [reading for reading in menu if reading.has_data is not False]
     rivals: list[Alternative] = []
     for reading in present:

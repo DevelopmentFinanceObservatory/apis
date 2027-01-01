@@ -1,5 +1,3 @@
-"""Pin release loading, strict and tolerant schemas, and the baked registry."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -20,7 +18,6 @@ _GRAMMAR_MEMBERS = _MEMBERS
 
 
 def test_load_release_is_not_run_at_import_time():
-    """Importing the package does not load catalogue files."""
     import dfo_data_tools.assembler.catalogue  # noqa: F401 -- import alone must not raise or read files
 
 
@@ -208,7 +205,6 @@ def test_baked_release_registry_pinned_matches_load_release(catalogue_dir):
 
 
 def test_default_catalogue_dir_resolves_the_installed_package():
-    """Without a directory override, `load_release()` reads the installed package."""
     pytest.importorskip("dfo_spec_kit_components")
     release = load_release()
     assert release.catalog_version

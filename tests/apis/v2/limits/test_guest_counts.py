@@ -1,5 +1,3 @@
-"""The keys and limits that count a caller, and what the visitors at one address share."""
-
 import pytest
 
 from dfo_apis.stores.database.component_counts import keyed_count_key
@@ -26,7 +24,6 @@ _MCP = V2Caller(Tier.ANONYMOUS, ADDRESS, credential=Credential.MCP_ADDRESS)
 
 
 def _use(buckets: MinuteBuckets, caller: V2Caller, metered_class: str = ANSWER_CLASS) -> Window:
-    """Take tokens until `caller` is refused, and return the refusing window."""
     for _ in range(1_000):
         try:
             buckets.take(caller, metered_class)

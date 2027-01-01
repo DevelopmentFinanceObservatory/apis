@@ -1,34 +1,6 @@
 # dfo-spec-kit-provenance-docs (Python)
 
-This package decodes the Markdown documents a Provenance node carries in the graph and parses each against its template. The templates and rules below are the normative contract. The packaged vector suite pins them, and where this README and the vectors disagree, the vectors win and the disagreement is a bug. See the [repo README](../../README.md) for how this package fits with the rest of `dfo-spec-kit`.
-
-The import name is `dfo_provenance_docs`. It depends on `markdown-it-py` only.
-
-## Installation
-
-This package uses [uv](https://docs.astral.sh/uv/) for dependency management.
-
-```bash
-uv sync
-```
-
-## Development
-
-```bash
-# Run tests
-uv run pytest
-
-# Lint
-uv run ruff check .
-
-# Format
-uv run ruff format .
-
-# Type check
-uv run ty check src/dfo_provenance_docs
-```
-
-## Usage
+This package decodes the Markdown documents a Provenance node has in the graph and parses each against its template. It is imported as `dfo_provenance_docs`. **The templates and rules below are normative.** The packaged vectors pin them, and where the two disagree the vectors win. The [contract README](../../contract/README.md) says how to install it.
 
 ```python
 from dfo_provenance_docs import DocumentError, decode_mcf_text, parse_transformations
@@ -39,23 +11,20 @@ except DocumentError as error:
     print(error.reason, error.line, error.detail)
 ```
 
-| Function                          | Returns                                                                                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `decode_mcf_text(value)`          | The Markdown document a stored value encodes                                                      |
-| `parse_transformations(markdown)` | `tuple[TransformationStep(title, description), ...]`                                              |
-| `parse_changelog(markdown)`       | `tuple[ChangelogRelease(date, title, changes), ...]`, each change a `ChangelogChange(kind, note)` |
-| `parse_prose(markdown)`           | The methodology document as one string                                                            |
-| `parse_notes(markdown)`           | `tuple[str, ...]`, one string per note                                                            |
+The other parsers are `parse_changelog`, `parse_prose` and `parse_notes`. A document parses whole or raises `DocumentError`.
 
-Every function is pure. The results are frozen dataclasses. `MAX_DOCUMENT_BYTES` (65,536) and `MAX_CONTAINER_DEPTH` (8) hold the two limits in the rules below. `ChangelogRelease.date` is a `datetime.date` and `ChangelogChange.kind` is a `ChangeKind`, whose values are the six group names in lower case (`added`, `changed`, `deprecated`, `removed`, `fixed`, `security`).
+`line` is the 1-based line, in the decoded document, of the construct that breaks the rule:
 
-Every function raises `DocumentError` when its input breaks the grammar. The error carries `reason`, a `DocumentErrorReason`; `line`, the 1-based line in the decoded document of the construct that breaks the rule, or `None` for an undecodable value, an oversized document or an empty document; and `detail`, a sentence for logs. For inline HTML and hard breaks the line is the one that holds the HTML or ends in the break, including a continuation line of a paragraph, list item or block quote, and a line inside an image's alt text. For a document nested too deep it is the first line of the block quote or list item that breaks the limit. For every other rule it is the first line of the offending block, heading or list item. A document either parses whole or raises, so no function returns part of a document.
+- For inline HTML and hard breaks, the line that contains the HTML or ends in the break, continuation lines and image alt text included.
+- For nesting, the first line of the block quote or list item that breaks the limit.
+- For every other rule, the first line of the offending block, heading or list item.
+- `None` for an undecodable value, a document that is too large, or an empty document.
 
 ## Encoding
 
 The import pipeline writes each document as a JSON string literal with every `\"` spelled `\u0022`, because MCF ends a value at any quote. The graph stores the characters between the outer quotes. `decode_mcf_text` reads that value as the body of a JSON string. A raw quote, a raw control character, an escape JSON does not define, or an escape that decodes to a lone surrogate is `undecodable`.
 
-The encoding applies to four properties, `dataTransformationDescription`, `dataTransformationChangelog`, `sourceMethodologyDescription` and `dataNotes`, and to AgentSkill `text`. Plain text properties such as `description`, `dataGranularity` and `licenseAttribution` are stored as written and are not decoded.
+The encoding applies to `dataTransformationDescription`, `dataTransformationChangelog`, `sourceMethodologyDescription`, `dataNotes` and AgentSkill `text`. Every other property, such as `description`, is stored as written.
 
 ## Templates
 
@@ -78,7 +47,7 @@ A step body holds one or more paragraphs, bullet or ordered lists, fenced or ind
 
 ### `changelog.md` → `dataTransformationChangelog`
 
-One `##` section per release, newest first. The heading is the date in `YYYY-MM-DD` form, one space, and a short title. Under it are one or more Keep a Changelog groups (`### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed`, `### Security`), each holding one bullet list. Each bullet is one change, labelled with its group.
+One `##` section per release, newest first. The heading is the date in `YYYY-MM-DD` form, one space, and a short title. Under it are one or more Keep a Changelog groups (`### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed`, `### Security`), each with one bullet list. Each bullet is one change, labelled with its group.
 
 ```markdown
 ## 2026-09-22 Exclude donor core contributions
@@ -164,14 +133,6 @@ A parser checks the size ceiling first and link reference definitions second, th
 
 Reasons are permanent once published. A changed meaning gets a new reason.
 
-## Vector suite
+## Vectors
 
-`src/dfo_provenance_docs/vectors/` ships with the package as the grammar's language-neutral conformance suite. Its README defines the record format.
-
-```bash
-# Validate the vectors against their schema, without importing this package
-uv run ../../tools/validate_provenance_docs_vectors.py
-
-# Drive the implementation against every vector
-uv run pytest tests/test_vectors.py
-```
+The [vectors](src/dfo_provenance_docs/vectors/README.md) ship with the package. Raise the `markdown-it-py` floor in `pyproject.toml` to the first release with [executablebooks/markdown-it-py#423](https://github.com/executablebooks/markdown-it-py/pull/423). Until then the size limit is what bounds its quadratic time on long runs of `&`.

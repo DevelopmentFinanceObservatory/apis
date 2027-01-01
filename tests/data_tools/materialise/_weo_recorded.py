@@ -1,10 +1,6 @@
-"""IMF World Economic Outlook nominal GDP as the dev graph holds it, served by fakes.
-
-`fixtures/weo_gdp_2016_2030.json` records the variable's facets and observations at France,
-Kenya, Zimbabwe and Ecuador, and each place's `nationalCurrencyOf` arcs, read from the dev
-graph on 2026-10-11. Each place holds four facets under one provenance: reported values with
-no stated method and `Estimated` values, each in US dollars and in the place's own currency.
-Ecuador's own currency is the US dollar, so it holds two.
+"""IMF WEO nominal GDP at France, Kenya, Zimbabwe and Ecuador, recorded from the dev graph. Each
+place has reported and `Estimated` facets in US dollars and in its currency; Ecuador's is the US
+dollar.
 """
 
 from __future__ import annotations
@@ -49,19 +45,11 @@ PLACES = (FRANCE, KENYA, ZIMBABWE, ECUADOR)
 ESTIMATED = "Estimated"
 
 type Values = dict[tuple[str, str], dict[str, float]]
-"""Observations by `(place, facet id)`, then year."""
-
 _IMF_RECIPE = "ConversionRecipeIMF"
-"""The conversion recipe WEO's provenance names, which converts its nominal GDP."""
-
 type Rates = Mapping[str, Mapping[int, float]]
-"""Exchange rates by currency dcid, then year, in units of the currency per US dollar."""
-
 _NONE = "NotApplicable"
 
 _BASE_URL = "https://ours.example.org"
-"""The SDMX data route's cell for a dimension a facet declares no value on."""
-
 _SDMX_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,measurementMethod,"
     "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
@@ -70,12 +58,10 @@ _SDMX_HEADER = (
 
 @cache
 def _recorded() -> Any:
-    """The fixture as JSON. Its shape is fixed, so readers index it directly."""
     return json.loads((FIXTURES_DIR / "weo_gdp_2016_2030.json").read_text())
 
 
 def recorded_facets() -> dict[str, list[Facet]]:
-    """Each place's facets, with the whole series' span and count."""
     recorded = _recorded()
     by_place: dict[str, list[Facet]] = {}
     for series in recorded["series"]:
@@ -95,7 +81,6 @@ def recorded_facets() -> dict[str, list[Facet]]:
 
 
 def recorded_values() -> Values:
-    """Each recorded series' observations from 2016 to 2030."""
     return {
         (series["place"], series["facet"]): {
             year: float(value) for year, value in series["observations"].items()
@@ -105,12 +90,10 @@ def recorded_values() -> Values:
 
 
 def recorded_currencies() -> dict[str, tuple[str, ...]]:
-    """The currencies whose `nationalCurrencyOf` names each place."""
     return {place: tuple(units) for place, units in _recorded()["national_currency_of"].items()}
 
 
 def facet(place: str, *, unit: str, method: str | None) -> Facet:
-    """The recorded facet at `place` in `unit` with `method`."""
     (found,) = [
         candidate
         for candidate in recorded_facets()[place]
@@ -120,7 +103,6 @@ def facet(place: str, *, unit: str, method: str | None) -> Facet:
 
 
 def facet_id(place: str, *, unit: str, method: str | None) -> str:
-    """The id of the recorded facet at `place` in `unit` with `method`."""
     found = facet(place, unit=unit, method=method).facet_id
     assert found is not None
     return found
@@ -134,11 +116,7 @@ def graph(
     rates: Rates | None = None,
     nominal: Sequence[str] | None = None,
 ) -> FakeGraphReader:
-    """A graph holding the facets under each of `variables`, each currency typed
-    `CurrencyUnit`, and each currency's `nationalCurrencyOf` arcs from `currencies` (the
-    recorded ones by default). Given `rates`, WEO names the IMF recipe and each of `nominal`
-    (`variables` by default) is a nominal GDP it converts, so a requested currency among
-    `rates` converts."""
+    """Given `rates`, WEO names the IMF recipe, so a requested currency among them converts."""
     named: dict[str, list[str]] = {}
     for place, units in (recorded_currencies() if currencies is None else currencies).items():
         for unit in units:
@@ -179,11 +157,9 @@ def sdmx(
     rates: Rates | None = None,
     honour_periods: bool = False,
 ) -> SdmxClient:
-    """Serves every recorded observation of the facets, variables and places a read names,
-    each of `variables` holding the same observations, and the default place scope's
-    availability from the same pairs. Given `rates`, it serves the IMF recipe's exchange
-    rate table from them. With `honour_periods` it serves only the periods a read's
-    `c[TIME_PERIOD]` asks for, `LATEST` as each series' newest, as the SDMX route does."""
+    """With `honour_periods`, serves only the periods `c[TIME_PERIOD]` asks for, `LATEST` as each
+    series' newest, as the SDMX route does.
+    """
     availability = graph(facets_by_place, currencies={}, variables=variables).scope_availability()
     by_id = {
         candidate.facet_id: candidate for facets in facets_by_place.values() for candidate in facets
@@ -251,8 +227,6 @@ def preview(
     values: Values | None = None,
     currencies: Mapping[str, Sequence[str]] | None = None,
 ) -> PreviewResult:
-    """A Datasets preview of WEO GDP at `places`, over the recorded data by default. It
-    reports each axis's selection."""
     facets_by_place = recorded_facets() if facets_by_place is None else facets_by_place
     return materialise_preview(
         request(places, window=window, facet_bindings=facet_bindings),
@@ -273,9 +247,6 @@ def mint(
     ceiling: int = DEFAULT_SYNC_CEILING_ROWS,
     rates: Rates | None = None,
 ) -> MaterialisationResult:
-    """A Datasets mint of WEO GDP at `places`, over the recorded data by default. It
-    carries the trace and the series figures a description is built from. Given `rates`,
-    a requested currency converts under the IMF recipe at those rates."""
     facets_by_place = recorded_facets() if facets_by_place is None else facets_by_place
     reader = graph(facets_by_place, currencies=currencies, rates=rates)
     return materialise_spec(
@@ -302,10 +273,7 @@ def mint_group(
     ceiling: int = DEFAULT_SYNC_CEILING_ROWS,
     rates: Rates | None = None,
 ) -> MaterialisationResult:
-    """A Datasets group mint of `variables` at `places`, fetched in one read. Each of
-    `holding` holds GDP's recorded facets and observations, over the recorded data by
-    default; the other variables hold nothing. Given `rates`, a requested currency converts
-    under the IMF recipe at those rates."""
+    """Only the variables in `holding` have GDP's facets and observations."""
     facets_by_place = recorded_facets() if facets_by_place is None else facets_by_place
     reader = graph(facets_by_place, variables=holding, rates=rates, nominal=variables)
     return materialise_group(
@@ -330,6 +298,5 @@ def mint_group(
 
 
 def rows(result: PreviewResult | MaterialisationResult) -> list[dict[str, Any]]:
-    """The read's rows as mappings from column to cell."""
     frame = result.frame if isinstance(result, PreviewResult) else only_chunk(result)
     return [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]

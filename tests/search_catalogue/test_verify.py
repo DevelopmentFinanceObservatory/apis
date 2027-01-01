@@ -1,7 +1,3 @@
-"""Pins `python -m search.catalogue.verify`: the exit status and outcome for a published build,
-a pointer or build that does not load, a build of another graph release than the one served, no
-release, a format root with nothing published, and no URI."""
-
 from __future__ import annotations
 
 import json
@@ -20,8 +16,7 @@ from tests.search_catalogue.support import publish_catalogue, sample_catalogue
 
 @pytest.fixture(autouse=True)
 def served_release(tmp_path, monkeypatch) -> Callable[[str], None]:
-    """Points `GRAPH_RELEASE_URI` at a release root whose pointer names the sample build's
-    release, and returns a function that points it at another release id."""
+    """The returned function points the release root at another release id."""
     root = (tmp_path / "releases").as_uri()
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
 
@@ -87,8 +82,7 @@ def test_a_build_that_does_not_load_is_refused(
 def test_a_build_of_another_release_than_the_served_one_is_refused(
     tmp_path, monkeypatch, capsys, served_release
 ):
-    """A build that loads but was built against an older release, as the format root holds when
-    the deploy's own run failed after a release publish, does not pass."""
+    """As the root is left when the deploy's run failed after a release publish."""
     monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
     published = publish_catalogue(tmp_path.as_uri())
     served_release("release-newer")

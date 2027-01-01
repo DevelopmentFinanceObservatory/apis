@@ -1,8 +1,3 @@
-"""Tests model settings and stage-specific thinking levels.
-
-A fake Gemini client keeps the suite offline; one test checks `offline_resolve` wiring.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -33,8 +28,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 class TestGemini3AndEarly31:
-    """Bare gemini-3 and 3.1: pinned temperature=0.0, MINIMAL thinking."""
-
     def test_bare_gemini_3_temperature(self):
         assert temperature_for_model("gemini-3") == 0.0
 
@@ -51,8 +44,6 @@ class TestGemini3AndEarly31:
 
 
 class TestGemini35Plus:
-    """Gemini 3.5+ (3.5, 3.6, ...): temperature omitted, LOW thinking."""
-
     def test_gemini_3_5_flash_lite_temperature(self):
         assert temperature_for_model("gemini-3.5-flash-lite") is None
 
@@ -75,8 +66,6 @@ class TestGemini35Plus:
 
 
 class TestLatestAliases:
-    """The -latest aliases resolve into the 3.5+ generation despite lacking '3'."""
-
     def test_gemini_flash_latest_temperature(self):
         assert temperature_for_model("gemini-flash-latest") is None
 
@@ -93,8 +82,6 @@ class TestLatestAliases:
 
 
 class TestGemini25Era:
-    """Pre-3.x models keep the thinking_budget=0 branch and pinned temperature."""
-
     def test_gemini_2_5_temperature(self):
         assert temperature_for_model("gemini-2.5-flash") == 0.0
 
@@ -104,10 +91,7 @@ class TestGemini25Era:
 
 
 class TestUnknownModels:
-    """Unrecognized names: gemma falls to None, other gemini-* falls to MINIMAL."""
-
     def test_gemma_style_name_temperature(self):
-        # No gemini-3.x match, so the pinned-temperature default applies.
         assert temperature_for_model("gemma-7b") == 0.0
 
     def test_gemma_style_name_thinking_is_none(self):
@@ -122,11 +106,6 @@ class TestUnknownModels:
 
 
 class TestThinkingLevelOverride:
-    """level_override replaces the chosen level only where a ThinkingLevel-style
-    config is the branch's return shape; gemma (None) and gemini-2.5
-    (thinking_budget) are untouched by it.
-    """
-
     def test_gemini_3_5_plus_override_applied(self):
         config = thinking_config_for_model("gemini-3.5-flash-lite", "medium")
         assert config == ThinkingConfig(thinking_level=ThinkingLevel.MEDIUM)
@@ -144,11 +123,9 @@ class TestThinkingLevelOverride:
         assert config == ThinkingConfig(thinking_level=ThinkingLevel.MINIMAL)
 
     def test_gemma_override_not_applied(self):
-        # Helper returns None for gemma regardless of level_override.
         assert thinking_config_for_model("gemma-7b", "high") is None
 
     def test_gemini_2_5_override_not_applied(self):
-        # thinking_budget branch keeps its shape regardless of level_override.
         config = thinking_config_for_model("gemini-2.5-flash", "high")
         assert config == ThinkingConfig(thinking_budget=0, include_thoughts=False)
 
@@ -158,10 +135,6 @@ class TestThinkingLevelOverride:
 
 
 class TestLLMSeedConfigVsKwarg:
-    """LLM.__init__'s seed/thinking_level: config supplies the process default,
-    a non-None kwarg always overrides it.
-    """
-
     def test_kwarg_seed_overrides_config_default(self, search_settings):
         search_settings(llm_seed=7)
         assert LLM(seed=42)._seed == 42
@@ -179,8 +152,6 @@ class TestLLMSeedConfigVsKwarg:
         assert LLM()._thinking_level == "low"
 
     def test_generate_structured_uses_effective_thinking_level(self, monkeypatch):
-        # LLM.generate_structured forwards self._thinking_level, the already-resolved
-        # instance value, into thinking_config_for_model.
         llm = LLM(model="gemini-3.5-flash-lite", thinking_level="high")
         assert thinking_config_for_model(llm._model, llm._thinking_level) == ThinkingConfig(
             thinking_level=ThinkingLevel.HIGH
@@ -188,8 +159,6 @@ class TestLLMSeedConfigVsKwarg:
 
 
 class TestForStageIdentity:
-    """`for_stage` returns an input that is not an `LLM` unchanged."""
-
     @pytest.mark.parametrize("stage", STAGE_OUTPUT_TOKENS)
     def test_fake_llm_returned_unchanged(self, stage):
         fake = FakeLLM()
@@ -197,8 +166,6 @@ class TestForStageIdentity:
 
 
 class TestForStageClone:
-    """A configured stage level produces a clone with the pinned level and unchanged parent."""
-
     def test_clone_pins_level_without_mutating_original(self, monkeypatch):
         monkeypatch.setitem(STAGE_THINKING_LEVELS, "bind", "minimal")
         llm = LLM(model="gemini-2.5-flash", seed=99)
@@ -212,8 +179,6 @@ class TestForStageClone:
         assert clone._seed == 99
 
     def test_explicit_thinking_level_still_outranks_patched_stage(self, monkeypatch):
-        # The escape hatch: an LLM built with its own thinking_level kwarg
-        # outranks a stage override even when the stage has one configured.
         monkeypatch.setitem(STAGE_THINKING_LEVELS, "bind", "minimal")
         llm = LLM(thinking_level="high")
 
@@ -222,18 +187,10 @@ class TestForStageClone:
 
 
 class TestForStageWiring:
-    """The fallback reading and bind calls receive the thinking levels and output caps of their
-    stages."""
-
     def test_reading_and_bind_calls_see_configured_thinking_levels(self, search_settings):
-        # Force the instance's own thinking_level to None regardless of ambient
-        # env, so the assertion below is deterministic.
         search_settings(llm_thinking_level=None)
 
         class _RecordingLLM(LLM):
-            """Records (schema_name, thinking_level, output_tokens) per call, delegating to a
-            ReadingLLM."""
-
             def __init__(self) -> None:
                 super().__init__()
                 self._fake = ReadingLLM(target(measures=["total population"], entities=["India"]))
@@ -254,9 +211,9 @@ class TestForStageWiring:
 
 
 class TestConfigSeedAndThinkingLevelEnvBinding:
-    """Tests environment parsing directly with `SearchSettings`.
-
-    Reloading `dfo_apis.search.runtime.config` leaves a second module that fixture patches cannot see."""
+    """Parses `SearchSettings` directly: reloading `runtime.config` leaves a second module that
+    fixture patches cannot see.
+    """
 
     def test_seed_unset_is_one(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("SEARCH_LLM_SEED", raising=False)
@@ -267,9 +224,6 @@ class TestConfigSeedAndThinkingLevelEnvBinding:
         assert config.SearchSettings().llm_seed == 42
 
     def test_seed_explicit_empty_string_is_none(self, monkeypatch: pytest.MonkeyPatch):
-        """The opt-out: an explicit empty value restores unseeded sampling,
-        distinct from an unset variable, which keeps the process default seed.
-        """
         monkeypatch.setenv("SEARCH_LLM_SEED", "")
         assert config.SearchSettings().llm_seed is None
 
@@ -289,7 +243,7 @@ class TestConfigSeedAndThinkingLevelEnvBinding:
 
 
 class TestEngineModelDefaultIsPinned:
-    """The default is a concrete model id, so a `-latest` alias cannot move an eval baseline."""
+    """A concrete model id, so a `-latest` alias cannot move an eval baseline."""
 
     def test_default_is_not_a_latest_alias(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("SEARCH_ENGINE_MODEL", raising=False)

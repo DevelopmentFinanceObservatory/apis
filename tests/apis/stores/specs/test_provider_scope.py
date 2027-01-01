@@ -1,5 +1,3 @@
-"""What the figures of a definition count of a provider's aid."""
-
 from __future__ import annotations
 
 from typing import Any

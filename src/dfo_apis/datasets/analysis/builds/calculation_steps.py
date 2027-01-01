@@ -1,12 +1,6 @@
-"""The steps of a calculation and of every calculation under it, from their stored definitions.
-
-`Calculation` puts them in one list, down to the base datasets, each once. A `CalculationStep` has
-the `Step` that the names are made of (`variable_names`) and the members that its definition states.
-From these, `described` makes the step of a description, with the parameters that a sentence reads,
-by the names the engine records them under.
-
-The two steps differ where a definition states what no name rests on. The `limit` of a rank and the
-years of a total are in the sentence of the step alone.
+"""The steps of a calculation and of every calculation under it, from their stored definitions. A
+`CalculationStep` has the `Step` the names are made of and the members its definition states,
+from which `described` makes the step a sentence reads.
 """
 
 from __future__ import annotations
@@ -39,8 +33,7 @@ from dfo_data_tools.description.text.steps_text import Lead, lead_of
 
 @dataclass(frozen=True)
 class Written:
-    """A variable that a step writes: the step in `Calculation.steps` that names it, and its
-    id in the rows, `None` where the version records none."""
+    """`id` is `None` where the version records none."""
 
     step: str
     ref: str | None
@@ -48,13 +41,10 @@ class Written:
 
 @dataclass(frozen=True)
 class Output:
-    """What a step or a version gives: the step it is named by, the variables that a step wrote
-    and its rows can be under, the datasets whose own variables its rows can be under, each with
-    what the steps over it make of its values (`lead_of`), the base datasets
-    under it, and the one member that each column has in all of them, where a filter leaves one.
-    `split` are the code columns, each with the level its codes are rolled up to, or `None` where
-    each code is apart. `years` are the first and last year that its rows can have, `None` where
-    they are not known or a step made one value of several."""
+    """What a step or a version gives. `split` are the code columns, each with the level its codes
+    are rolled up to, or `None` where each code is apart. `years` is `None` where not known or a
+    step made one value of several.
+    """
 
     step: str
     variables: tuple[Written, ...] = ()
@@ -67,18 +57,16 @@ class Output:
 
 @dataclass(frozen=True)
 class CalculationStep:
-    """A step of a definition, or the read of a base dataset: `step` as the names are made of it,
-    and the members `stated` beside its inputs. For an `aggregate` that makes one value of several
-    years, `years` are those it reads, where they are known."""
+    """A step of a definition, or the read of a base dataset."""
 
     step: Step
     stated: Mapping[str, Any] = MappingProxyType({})
     years: tuple[int, int] | None = None
 
     def described(self, *, in_words: bool = False) -> Step | None:
-        """The step with the parameters its sentence reads, by the names the engine records them
-        under. A step can state a year that only a build knows: with `in_words` it has that as
-        a sentence says it, "the latest year". Without, a `growth` with such a year gives no step."""
+        """The step as its sentence reads it. A `growth` with a year only a build knows gives no
+        step unless `in_words`.
+        """
         step, stated = self.step, self.stated
         if step.op == "filter":
             where = stated["where"]
@@ -127,10 +115,7 @@ class CalculationStep:
 
 @dataclass
 class Calculation:
-    """The steps of a version and of every calculation under it, in one list. `versions` and
-    `definitions` are the rows of them all (`variable_names.ReadLineage`). Without `led`, no name
-    says that its values are ranks, and none says its prices. None says that the values are changes
-    unless a later step of two sides reads them."""
+    """The steps of a version and of every calculation under it, in one list."""
 
     versions: Mapping[str, Naming]
     definitions: Mapping[str, Mapping[str, Any]]
@@ -139,11 +124,9 @@ class Calculation:
     written: list[Written] = field(default_factory=list)
     outputs: dict[str, Output] = field(default_factory=dict)
     made: dict[str, dict[str, str]] = field(default_factory=dict)
-    """The step in `steps` that each step of a version's definition is, by version."""
 
     @property
     def named(self) -> list[Step]:
-        """The steps as the names are made of them."""
         return [each.step for each in self.steps]
 
     def output(self, version_id: str) -> Output:
@@ -264,15 +247,11 @@ class Calculation:
 
 
 _MOST_HAVE = "the first year that at least half of its lines have"
-"""The start of a `growth` that states none (`growth_starts`)."""
-
 _NOT_STATED = ("as", "op", "input", "of")
-"""The members of a step that say what it is and what it reads."""
 
 
 def left_out(step: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The members that an `aggregate` leaves out, by the columns the engine records them under. A
-    slot is named as itself, by which its words are found."""
+    """A slot is named as itself, by which its words are found."""
     return [
         {"column": engine_column(entry["column"]), "values": list(entry["values"])}
         for entry in step["leave_out"]
@@ -283,7 +262,6 @@ _COMPARISONS = {">": "gt", ">=": "ge", "<": "lt", "<=": "le", "=": "eq", "!=": "
 
 
 def _predicate(where: Mapping[str, Any]) -> dict[str, Any]:
-    """The one predicate of a filter that keeps `where`, in the stored form."""
     if "in" in where:
         return {"column": where["column"], "kind": "category_match", "values": list(where["in"])}
     if "comparison" in where:
@@ -304,7 +282,6 @@ def _members(step: Mapping[str, Any], read: Output) -> Mapping[str, str]:
 
 
 def _both(one: tuple[int, int] | None, other: tuple[int, int] | None) -> tuple[int, int] | None:
-    """The years in both of two spans, `None` where one is not known or they share none."""
     if one is None or other is None:
         return None
     first, last = max(one[0], other[0]), min(one[1], other[1])
@@ -312,8 +289,6 @@ def _both(one: tuple[int, int] | None, other: tuple[int, int] | None) -> tuple[i
 
 
 def _years(step: Mapping[str, Any], read: tuple[int, int] | None) -> tuple[int, int] | None:
-    """The years that the rows of `step`, which reads rows of the years `read`, can have
-    (`Output.years`)."""
     if step["op"] == "growth" or years_operation(step) is not None or read is None:
         return None
     if step["op"] == "rank":
@@ -345,7 +320,6 @@ def _years(step: Mapping[str, Any], read: tuple[int, int] | None) -> tuple[int, 
 
 
 def _sets_of_codes(definition: Mapping[str, Any]) -> dict[str, int | None]:
-    """The code columns that the base `definition` binds to several codes, each code apart."""
     if definition.get("identity_version") == SPEC1:
         definition = public_definition(dict(definition))
     return {slot: None for slot, codes in bound_codes(definition).items() if len(codes) > 1}
@@ -361,9 +335,7 @@ def _split(step: Mapping[str, Any], read: Output) -> Mapping[str, int | None]:
 def steps_under(
     last: str, steps: Sequence[CalculationStep], *, in_words: bool = False
 ) -> list[Step] | None:
-    """The step `last` of `steps` and those it reads, directly or through others, in their order,
-    each as its sentence reads it (`CalculationStep.described`). `None` where the sentence of a
-    `growth` would lack its periods, which are never lacking `in_words`."""
+    """`None` where the sentence of a `growth` would lack its periods."""
     by_id = {each.step.id: each.step for each in steps}
     under: set[str] = set()
     unread = [last]

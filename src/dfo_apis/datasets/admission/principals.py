@@ -1,24 +1,8 @@
 """Admit first-party callers by the Google service account their ID token proves.
 
-A calling service sends a Google ID token in `x-dfo-service-token`, and nothing else on a request
-names a first-party caller. `DATASETS_SERVICE_TOKEN_AUDIENCE` is the audience the token has to be
-for, and `DATASETS_PRINCIPAL_ACCOUNTS` lists the accounts that hold each grant:
-
-- `publish` opens the planner's scope reader, `POST /internal/search/stated-scope`, and the
-  first-party answer options of `POST /v2/search/resolve`, such as `skip_cache`. `ai` holds it.
-- `pin` opens no route of its own. Like every grant but `records`, it makes its holder a
-  first-party caller.
-- `refresh` opens the first-party operations under `/internal/presentation`, `/internal/graph` and
-  `/internal/search`, save the scope reader. The website and `ai` both hold it.
-- `verify` opens the check of a stored calculation, `POST
-  /internal/datasets/records/{id}/versions/{cv}/verify`, and the component sample. The replay
-  probe holds it.
-- `records` opens the record readers alone (`Principals.resolve` with `record_reads`).
-- `component_accounts` opens the website's account operations.
-
-`Principals.parse` reads one request into a `Principal`. A token that is missing, repeated,
-malformed, for another audience or of an unlisted account has no grant, and without an audience
-no token has one. `check_first_party_callers` says whether a service has any caller to admit.
+Only the token in `x-dfo-service-token` names a first-party caller. A token that is missing,
+repeated, malformed, for another audience or of an unlisted account has no grant, and without
+`DATASETS_SERVICE_TOKEN_AUDIENCE` no token has one.
 """
 
 from __future__ import annotations
@@ -51,26 +35,21 @@ _PLATFORM_ENVELOPE = Envelope(PLATFORM_CODE_CATALOGUE, PLATFORM_CAPABILITY_VERSI
 
 @dataclass(frozen=True)
 class Principal:
-    """The caller one request proves. `service_account` is the account its service token was
-    verified for, and `None` when it proves none."""
+    """`service_account` is `None` when the request proves none."""
 
     grants: frozenset[Grant]
     service_account: str | None = None
 
     @property
     def label(self) -> str | None:
-        """The account's name for logs and stored rows."""
         return f"account:{self.service_account}" if self.service_account else None
 
 
 def check_first_party_callers(
     settings: PrincipalSettings, *, needed_by: str, record_reads: bool = False
 ) -> None:
-    """Refuse settings that admit no first-party caller. An account that holds `records` alone
-    counts only with `record_reads`, as in `Principals.resolve`.
-
-    Raises:
-        RuntimeError: naming `needed_by` and the setting at fault.
+    """Raises:
+    RuntimeError: The settings admit no first-party caller.
     """
     if not settings.service_token_audience.strip():
         raise RuntimeError(f"{needed_by} needs DATASETS_SERVICE_TOKEN_AUDIENCE")
@@ -83,7 +62,7 @@ def check_first_party_callers(
 
 
 def _granting_accounts(settings: PrincipalSettings) -> dict[Grant, frozenset[str]]:
-    """The accounts of each grant that opens something, which `share_import` does not."""
+    """`share_import` opens nothing, so it is left out."""
     return {
         grant: accounts
         for grant, accounts in settings.principal_accounts.items()
@@ -93,26 +72,23 @@ def _granting_accounts(settings: PrincipalSettings) -> dict[Grant, frozenset[str
 
 @dataclass(frozen=True)
 class Principals:
-    """Resolve first-party grants from the service account a request proves."""
-
     accounts: Mapping[Grant, frozenset[str]] = field(default_factory=dict)
     audience: str = ""
     verifier: LiveOidcVerifier = field(default=_VERIFIER, repr=False)
 
     @classmethod
     def resolve(cls, *, settings: PrincipalSettings, record_reads: bool = False) -> Self:
-        """The accounts and audience of `settings`. General routes can take any grant as proof of
-        a first-party caller, so the `records` accounts count only with `record_reads`."""
+        """Any grant proves a first-party caller on general routes, so `records` accounts count only
+        with `record_reads`.
+        """
         accounts = _granting_accounts(settings)
         if not record_reads:
             accounts.pop(Grant.records, None)
         return cls(accounts=accounts, audience=settings.service_token_audience)
 
     def parse(self, request: Request) -> Principal:
-        """The grants of the service account `request` proves.
-
-        Raises:
-            OidcUnavailable: Google's certificates could not be read to check its token.
+        """Raises:
+        OidcUnavailable: Google's certificates could not be read to check the token.
         """
         identity = self._service_account(request)
         principal = Principal(
@@ -178,7 +154,6 @@ class _ServiceAccount:
 
 
 def service_account_unavailable_response(detail: str) -> Response:
-    """The platform refusal when a service credential cannot be checked."""
     return _PLATFORM_ENVELOPE.response(
         status=503,
         code="service_unavailable",
@@ -189,8 +164,6 @@ def service_account_unavailable_response(detail: str) -> Response:
 
 
 class ObserveServiceAccount:
-    """Verify service credentials off the event loop before a route reads its grants."""
-
     def __init__(
         self,
         app: ASGIApp,
@@ -223,10 +196,9 @@ class ObserveServiceAccount:
 
 
 def granted_route_class(check: Callable[[Request], Principal]) -> type[CheckedBodyRoute]:
-    """A route class that runs `check` before FastAPI validates the path or reads a body, and
-    leaves the admitted caller in `request.state.principal`. Build a door's `APIRouter` with it
-    so every route on the router is gated. A body with text the store cannot hold is refused
-    (`CheckedBodyRoute`)."""
+    """A route class that runs `check` before FastAPI validates the path or reads a body. Build a
+    door's `APIRouter` with it so that every route is gated.
+    """
 
     class _GrantedRoute(CheckedBodyRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:

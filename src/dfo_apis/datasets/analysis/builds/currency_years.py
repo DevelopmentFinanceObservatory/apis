@@ -1,9 +1,5 @@
-"""What a derived build says where it takes together euro amounts from before a place used the euro.
-
-The International Monetary Fund serves the euro amounts of every year. Those of the years before a
-place took the euro are its older currency at one fixed rate, so they do not compare places. A step
-that takes them together is computed, and its version has one caution, which names every such place of
-its own steps and of the calculations it reads.
+"""The caution for a build that takes together euro amounts from before a place used the euro. The
+IMF serves those years as the older currency at one fixed rate, so they do not compare places.
 """
 
 from __future__ import annotations
@@ -23,12 +19,9 @@ def last_years_before(
     inputs: Iterable[tuple[Version, frozenset[int]]],
     held: Mapping[int, frozenset[int]],
 ) -> dict[str, int]:
-    """The last year before the euro of each place whose earlier amounts `evaluation` takes together
-    with another's in a year that reaches its result (`years_read`), or a calculation among its
-    `inputs` does. Each input has the years read of it, every year for one whose rows do not tell the
-    years they come from. It names places without the years of each, so a place is stated too where
-    those read include one before its euro in which it has no amount. `held` are the years that the
-    rows of each root name (`years_read`)."""
+    """Places are named without years, so one is stated too where the years read include one before
+    its euro in which it has no amount.
+    """
     stated = {
         each["id"]: each["until"]
         for version, years in inputs

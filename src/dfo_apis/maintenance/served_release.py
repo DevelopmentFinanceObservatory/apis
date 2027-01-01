@@ -1,8 +1,7 @@
-"""The graph release a maintenance command runs under.
+"""Bind the served graph release before a maintenance command opens a store.
 
-A command starts in a process with no release bound, and a figure of a version reads the code
-index of the bound release (`dfo_data_tools.indexes.binding.release`). A command that computes
-one binds the served release once, before it opens a store, so its whole run reads one release.
+A command starts with no release bound, and a version's figure reads the bound release's code index,
+so the whole run must read one release.
 """
 
 from __future__ import annotations
@@ -18,15 +17,12 @@ from dfo_data_tools.release.serving.service import get_release_service
 logger = logging.getLogger(__name__)
 
 RELEASE_UNAVAILABLE = "graph_release_unavailable"
-"""The `reason` of the line a command writes when it can open no graph release."""
 
 
 def bind_served_release(stack: ExitStack, *, task: str) -> bool:
-    """Bind the release the process serves until `stack` closes, and return whether it could.
-
-    When `GRAPH_RELEASE_URI` is unset, names no published release or names one that does not
-    open, write one `datasets_maintenance_failed` `ERROR` line for `task` with `reason`
-    `RELEASE_UNAVAILABLE` and return False. The caller exits 1 with nothing written."""
+    """Returns False, having logged why, when no release opens; the caller exits 1 with nothing
+    written.
+    """
     try:
         stack.enter_context(bound_served_release(get_release_service()))
     except Exception as exc:

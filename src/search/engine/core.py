@@ -1,8 +1,5 @@
-"""Async Search pipeline orchestration.
-
-``resolve_events`` yields typed events. ``resolve_async`` reads the one response from
-them. Per-variable work from recall through assembly is in
-``region.resolve_variable``.
+"""Async Search pipeline orchestration. `resolve_events` yields typed events and `resolve_async`
+reads the one response from them.
 """
 
 from __future__ import annotations
@@ -127,51 +124,24 @@ logger = logging.getLogger(__name__)
 
 
 class SkillsIndexSource(Protocol):
-    """Anything exposing the current skills index, such as ``SharedSkillsIndex``.
-
-    ``index`` is ``None`` while no build has succeeded.
-    """
+    """`index` is None while no build has succeeded."""
 
     @property
     def index(self) -> SkillsIndex | None: ...
 
 
-# ---------------------------------------------------------------------------
-# Main pipeline
-# ---------------------------------------------------------------------------
+# Main pipeline.
 
 
 _measured: ContextVar[bool] = ContextVar("resolve_measured", default=False)
-"""Whether the current context's work is inside a `ResolveRecord.measuring` block."""
 
 
 @dataclass
 class ResolveRecord:
     """What one resolve's log line reports, filled in as its events pass.
 
-    `cache` is the response cache outcome: `inactive`, `miss`, `hit layer1` or `hit layer2`.
-    `not_stored` is why the response cache did not store a miss's answer
-    (`CacheScope.not_stored`), None when it did or had none to store.
-    `response` and `done` are what
-    the pipeline produced, None when it ended before them. `error_code` is how a request that
-    did not run to its end ended (`resolve_line`), None for one that did. `spend_refused_by` is
-    the limit on model spend that refused it: `caller`, its own, or `share`, everyone's.
-    `pre_ms` is the time from the platform middleware receiving the
-    request to the route body having passed its input checks, and `refresh_ms` is the part of
-    it spent in the generation refresh. Both stay None when the route does not set them.
-    `studio_route` records a routed request's decision
-    (`studio_routing.RouteRecord`), None for a request that is not routed. `graph_reads`
-    tallies the graph requests the pipeline sent, by the leg phase that sent them
-    (`dfo_data_tools.datacommons.graph.read_tally`), and `sdmx_reads` its SDMX requests
-    (`dfo_data_tools.datacommons.sdmx.request_tally`). `process_use` measures the process while
-    the pipeline runs (`process_use.ProcessUse`), and `corrections` names the corrections that
-    changed the question's reading (`correction_tally`). All four are None until `measuring`
-    binds them.
-    `stages` lists every stage a route marks after the pipeline (`mark`), in order, with the
-    milliseconds from `started`, the record's creation. `metrics_noted` says the request's
-    metrics already have the line's fields (`note_metrics`).
-    `reader` is a raw_text request's reader and the reason the fallback read it
-    (`parser_read.ReaderNote`), None for every other input kind.
+    `cache` is `inactive`, `miss`, `hit layer1` or `hit layer2`. `pre_ms` and `refresh_ms` stay None
+    when the route does not set them.
     """
 
     cache: str = "inactive"
@@ -193,12 +163,10 @@ class ResolveRecord:
     metrics_noted: bool = False
 
     def mark(self, stage: str) -> None:
-        """Record that `stage` ended now."""
         self.stages.append((stage, round((time.monotonic() - self.started) * 1000)))
 
     def reading_fields(self) -> dict[str, object]:
-        """Who read the question, why the fallback did, and the corrections of the reading, as
-        the `resolve` and `v2_request` lines have them. No field contains a word of the question."""
+        """No field contains a word of the question."""
         note = self.reader
         return {
             "reader": note.reader if note is not None else None,
@@ -208,13 +176,11 @@ class ResolveRecord:
 
     @contextmanager
     def measuring(self) -> Generator[None]:
-        """Count on this record the graph and SDMX requests the block sends, measure the
-        process while it runs, and note the corrections of the question's reading.
+        """Count the block's graph and SDMX requests, process use and corrections on this record.
 
-        The outermost block measures. A pipeline run inside one adds to it, whatever record
-        that run has, so a route that runs the pipeline several times for one answer
-        (`dfo_apis.v2.answer.route`) reports them all by opening the block around them, and they
-        count as one search."""
+        The outermost block measures and inner pipeline runs add to it, so a route that runs the
+        pipeline several times for one answer counts one search.
+        """
         if _measured.get():
             yield
             return
@@ -242,24 +208,10 @@ async def resolve_line(
 ) -> AsyncGenerator[None]:
     """Write `request`'s `resolve` log line when the block ends.
 
-    A route has the block outside the hard cap. A failure reaching it reads the code
-    `served_code` names, the one the route serves for it, and any other ending is a
-    cancellation, since `asyncio.timeout` has turned the cap's into a `TimeoutError`. A
-    logging failure neither replaces the response nor reaches the route.
-
-    A route ends the block once the response is built, before it is sent, so its line
-    cannot tell whether the client received the answer.
-
-    The trace ids and the delivery identity are read on entry, and the trace ids bound for the
-    line, which `JsonFormatter` stamps at format time, because a block abandoned at a
-    `yield` closes later in a separate task, outside the request's context, where the
-    identity reads `UNRESOLVED_IDENTITY`.
-
-    Before the line, the block queues the resolve's Langfuse trace (`queue_resolve_trace`) and
-    waits up to `resolve_trace.EXPORT_WAIT_S` for export and records the outcome
-    in `trace`. A block ended by cancellation or a closed body, or run in a task
-    being cancelled, queues the trace without waiting, and a cancellation during the wait still
-    writes the line before it propagates.
+    A route keeps the block outside the hard cap, and a logging failure never reaches it. The trace
+    ids and delivery identity are read on entry, because a block abandoned at a `yield` closes later
+    in a task outside the request's context. A cancelled block queues its trace without waiting, and
+    the line is still written.
     """
     trace_id = get_trace_id()
     cloud_trace_id = get_cloud_trace_id()
@@ -303,8 +255,7 @@ async def resolve_line(
 
 
 def _close_each(closers: Iterable[Callable[[], object]]) -> None:
-    """Run every closer, logging a failure, so one cannot skip the rest or replace the
-    request's outcome."""
+    """One failing closer must not skip the rest or replace the request's outcome."""
     for close in closers:
         try:
             close()
@@ -313,8 +264,6 @@ def _close_each(closers: Iterable[Callable[[], object]]) -> None:
 
 
 def _query_hmac(inp: ResolveInput) -> str | None:
-    """The keyed digest of a raw_text query's cache text with case folded, None for other input
-    kinds and when `SEARCH_QUERY_HMAC_KEY` is unset."""
     key = config.settings().query_hmac_key.get_secret_value()
     if not key or not isinstance(inp, RawTextInput):
         return None
@@ -331,101 +280,14 @@ def _log_resolve(
     identity: DeliveryIdentity,
     trace: TraceOutcome,
 ) -> None:
-    """Log one INFO line for a resolve a route ran (`resolve_line`), `resolve ` followed by a
-    JSON object. A refusal at the route ahead of the pipeline logs none, and neither does a
-    direct caller of `resolve_events`, `resolve_async` or `resolve`.
+    """Log one INFO line, `resolve ` then a JSON object, for a resolve a route ran.
 
-    The object includes the request's `trace_id`, the input kind, the caller's User-Agent, the
-    posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport, the response cache outcome and why a miss was not stored
-    (`CacheScope.not_stored`), the envelope's
-    `timing_ms` total and `by_step`, and each part's `by_step`.
-
-    The request counts and the process fields cover every pipeline run the answer took
-    (`ResolveRecord.measuring`): route 4 of `/v2` runs it again for each reading of an
-    ambiguous name. Every other field read from the engine is the
-    first run's: the cache fields, the timing, `outcome`, the part lists,
-    `llm_usage` and `degraded_leg`.
-
-    `graph_requests` counts the graph requests the pipeline sent, retries included, and
-    `graph_request_ms` sums each one's milliseconds from sending to its response headers.
-    `graph_by_phase` splits both by the leg phase that sent the request
-    (`leg_phase.enter_phase`), `{phase: {"requests": n, "request_ms": ms}}`, with
-    `unphased` for reads outside a leg's phases. Request time is
-    summed across concurrent reads, so a phase's `request_ms` can exceed its wall time.
-
-    `sdmx_requests` counts the SDMX requests the pipeline sent, retries and hedge duplicates
-    included, and `sdmx_request_ms` sums each one's milliseconds from sending to its response
-    headers, so concurrent requests each add their time. The sum leaves out the wait for a
-    request slot, reading and parsing the body, and a request that failed in transport or was
-    still unanswered when the line was written. A read another search's request answered, or a
-    cache, counts nothing here (`dfo_data_tools.datacommons.sdmx.request_tally`).
-
-    `process_cpu_ms` is the processor time the whole process used while the pipeline ran, and
-    `other_searches` how many other searches ran in the process during any part of that. The
-    first includes every other request's work, background jobs and garbage collection, since
-    searches share the event loop and its thread pools, and leaves out a thread of this search
-    that goes on after a cut or a disconnect. At 0 `other_searches`, no other search is in it,
-    though other work may be. Both leave out the route's work before and after the engine's
-    (`process_use.ProcessUse`).
-
-    The graph, SDMX and process fields are null when the pipeline never started, except on route 4 of
-    `/v2`, whose measurement opens before the engine's set-up: a failure there logs the counts
-    as 0.
-
-    `instance_id` names the server process, a random id drawn when it starts, the same as on
-    its `request_metrics` lines (`request_metrics.INSTANCE_ID`).
-
-    `studio_route` is null on every request but a raw_text one routed to Studio
-    (`studio_routing.routes`), which logs its decision, the reading's kind, and whether a
-    fresh reading or a layer-1 hit served the route (`studio_routing.RouteRecord.log_fields`).
-    A raw_text request that set `studio_routing` while the router is off logs `decision`
-    ``none`` and `served` ``off``.
-
-    `reader` names the reader of a raw_text query (`parser:<model>` or
-    `fallback:<model>@<prompt digest>`, `entry.parser_read`), the one its layer-1 key names
-    on a layer-1 hit, and `fallback_reason` why the fallback read it (a parser failure kind,
-    `no_url` or `refused`), both null on other input kinds and before the read. `corrections`
-    names each correction that changed the reading the search is answered from
-    (`correction_tally`), so that the log gives how often real questions need
-    each. It is null when the pipeline never started.
-
-    `outcome` is the response's `status` for a resolution and its `kind` otherwise.
-    `part_statuses` lists each part's status in order, `no_data_reasons` each no_data part's
-    `reason` and `unsupported_codes` each unsupported part's `code`. `llm_usage` is
-    `diagnostics.llm_usage`, so it leaves out tokens spent by cut or aborted legs.
-
-    `error_code` says how a request that did not run to its end ended (`resolve_line`): the
-    problem code the route served, or `cancelled`. `timeout` covers the hard cap and any
-    `TimeoutError` that fails the request, such as a soft deadline the query's read
-    crossed. `timed_out` is true for a `timeout`, else the
-    `done` event's flag, null before `done`. `degraded_leg` is the `done` event's flag, null
-    before `done`. A leg cut at the soft deadline is backfilled as `no_data`/`timed_out`. A leg
-    whose error was swallowed is backfilled the same way, so only `degraded_leg` tells it from a cut one.
-
-    `stages` lists `{stage, ms}` for every stage the route marked after the pipeline
-    (`ResolveRecord.mark`), in order, empty when it marks none.
-
-    `query_hmac` is the HMAC-SHA-256 hex of `normalise_query(query).casefold()` for a raw_text
-    query, the text the response cache keys on with case folded, under `SEARCH_QUERY_HMAC_KEY`.
-    It is null for other input kinds and when the key is unset. It counts
-    repeats within a deployment: digests do not compare across deployments, guessing a query
-    offline needs the key, and rotating the key breaks repeat counts across the rotation. The
-    line has no query text.
-
-    Every response-derived field is null, and every list empty, when the request ended before
-    its response event.
-
-    `surface`, `caller_key`, `mcp_client` and `turn_id` come from the request's delivery
-    identity (`dfo_data_tools.platform.wire.caller.delivery_identity`), read on entry to `resolve_line`.
-    `surface` is `website`, `api` or `mcp` as a vouched upstream names it in `x-dfo-surface`,
-    `studio` for a vouched `conversation:` caller, `direct` with no vouching principal and
-    `unknown` for a vouched request naming none. `caller_key` is the identity's caller, an
-    `ip:`, `user:` or `conversation:` key followed by 32 hex digits of a keyed digest,
-    never an address, null when none resolves. `mcp_client` is the end client's MCP `initialize` name on an
-    `mcp` request, `turn_id` the Studio turn on a `conversation:` caller's request, each null
-    otherwise. `parts` lists one `{status, spec_ids}` per part in order, `spec_ids` the specs
-    the part answers with in rank order, at most ten (`resolve_trace.part_specs`). `trace` is
-    what became of the request's Langfuse trace (`resolve_trace.TraceOutcome`).
+    The line must contain no query text and no address: `query_hmac` is a keyed digest and
+    `caller_key` a keyed digest of the caller. Request counts and process fields cover every
+    pipeline run the answer took, and every other engine field is the first run's. `process_cpu_ms`
+    is the whole process's, other requests included. `llm_usage` leaves out tokens of cut or aborted
+    legs. A leg with a swallowed error is backfilled like a cut one, so only `degraded_leg` tells
+    them apart.
     """
     options = request.response_options
     posted = options.model_dump(exclude_none=True) if options is not None else {}
@@ -528,19 +390,16 @@ def _log_resolve(
 
 
 def _timed_out(record: ResolveRecord) -> bool | None:
-    """True for a request the hard cap or another timeout failed, else the `done` event's
-    flag, None before `done`."""
     if record.error_code == refusal.TIMEOUT_DEFAULT.code:
         return True
     return record.done.timed_out if record.done is not None else None
 
 
 def note_metrics(request: ResolveRequest, record: ResolveRecord) -> None:
-    """Put the resolve's fields on the request's metrics (`current_metrics`) once.
+    """Put the resolve's fields on the request's metrics once.
 
-    `resolve_line` notes them when it writes the line. A route whose line follows the
-    response, which the metrics middleware logs when it ends, notes them before the response
-    leaves.
+    A route whose line follows the response notes them before the response leaves, since the metrics
+    middleware logs when it ends.
     """
     metrics = current_metrics.get()
     if metrics is None or record.metrics_noted:
@@ -561,15 +420,10 @@ def note_metrics(request: ResolveRequest, record: ResolveRecord) -> None:
 
 @dataclass(frozen=True, slots=True)
 class RequestBudget:
-    """One resolve request's deadlines, measured from one clock origin.
+    """One resolve request's deadlines, as `time.monotonic()` values.
 
-    ``soft`` is the pipeline's deadline: the fan-out stops waiting for unfinished variables
-    and answers with what it has. ``hard`` caps the whole request and
-    bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
-    partial answer has ``finalise_grace_s`` to land before it. Both are absolute
-    ``time.monotonic()`` values. ``day`` is the UTC day the request reads as today, read
-    once when the request starts, so every stage of a request that crosses midnight reads
-    the same day.
+    At `soft` the fan-out answers with what it has. `hard` caps the request and bounds its graph and
+    SDMX reads. `day` is read once, so a request that crosses midnight reads one day.
     """
 
     start_ms: int
@@ -579,11 +433,8 @@ class RequestBudget:
 
 
 def request_budget(*, kind: str) -> RequestBudget:
-    """The budget of a resolve request of input ``kind`` that starts now.
-
-    A described dataset (``dataset_resubmit``) whose member walk runs its full read reads
-    until ``resubmit_full_read_timeout_s`` from the start
-    (``described_dataset.full_read_deadline_for``), so its grace runs from then.
+    """A `dataset_resubmit` member walk may run past the soft deadline, so its grace starts at the
+    full read's deadline.
     """
     start_ms = now_ms()
     settings = config.settings()
@@ -601,11 +452,8 @@ def request_budget(*, kind: str) -> RequestBudget:
 
 
 def _build_live_graph_client() -> LiveGraphClient:
-    """Build a LiveGraphClient from the process's SearchSettings.
-
-    Used only when resolve_events/resolve_async is called with no injected
-    graph client (a script or test running outside search_surface()'s
-    lifespan, which builds and injects its shared instance instead).
+    """Only for a script or test outside `search_surface()`'s lifespan, which injects a shared
+    client.
     """
     return LiveGraphClient.from_search_settings(config.settings())
 
@@ -629,43 +477,12 @@ async def resolve_events(
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
 ) -> AsyncGenerator[Event]:
-    """Yield typed events for one resolve request.
+    """Yield typed events for one resolve request, ending with one `ResponseEvent` and a
+    `DoneEvent`. Failures propagate to the route.
 
-    Success ends with exactly one ``ResponseEvent`` followed by a ``DoneEvent``.
-    Failures propagate to route-level sanitisation. ``resolve_async`` drains the
-    events and returns the same response.
-
-    Missing graph, LLM, or SDMX clients are built here and closed on exit.
-    Default resolvers and admissions are request-scoped. Production injects
-    shared instances from the app lifespan. A default resolver acquires and
-    releases shared resolvekit. A default admission owns its per-instance cache.
-    One concurrency scope spans the pipeline, sharing the concurrency limit.
-
-    The app lifespan supplies ``materialise_graph``, ``materialise_sdmx``,
-    ``rate_cache`` and ``shared_skills_index``. Missing materialise clients reach the
-    preview's fail-open guard. A missing rate cache uses handler defaults. A missing skills snapshot emits ``skills_index_unavailable``
-    when requested.
-
-    ``response_cache=None`` disables caching. Raw-text and parsed requests use its
-    per-request ``CacheScope``, built after ``max_candidates`` and PAC are resolved. ``generation`` supplies
-    each scope's one graph stamp. The default stamp has key ``unknown`` and a short
-    lifetime.
-
-    The facets the request's reads return are kept until it ends
-    (``keeping_request_facets``), so its steps share them without a second request.
-
-    The request reads rate tables through one ``RateTableCache.for_request``
-    view, so every spec it converts cites one version of each table.
-
-    ``record`` collects what the request's ``resolve`` log line reports. The route writes the
-    line (``resolve_line``), since only it sees how the request ended. A direct caller logs
-    none.
-
-    ``budget`` is the route's ``request_budget``, so the pipeline's soft deadline and the
-    route's hard cap share one start. Without one the request starts here.
-
-    ``binder`` reads the quantity and binds every part. ``None`` takes the one the request
-    routes to (``binder_choice.configured_binder``). The cache key reads it.
+    Missing graph, LLM or SDMX clients are built here and closed on exit. The response still states
+    the figures of withdrawn datasets. `response_cache=None` disables caching. Without `budget` the
+    request starts here, and the route, not a direct caller, writes the log line.
     """
     validate_identity_version(identity_version)
     if budget is None:
@@ -693,11 +510,9 @@ async def resolve_events(
             admission if admission is not None else Admission(graph=_graph, generation=generation)
         )
 
-        # The request binds one artefact set: the catalogue bound at entry, this coverage
-        # snapshot, the process's code index and each cache scope's one generation stamp.
-        # Separate coverage reads could straddle an artefact swap and mismatch its index and
-        # stamp. Both reads sit inside the `try`, so the clients are released whatever raises.
-        # The snapshot's time is a once-per-request step on the envelope's timing.
+        # The request binds one artefact set: catalogue, coverage snapshot, code index and one
+        # generation stamp per cache scope. Separate coverage reads could straddle a swap. Both
+        # reads sit inside the `try`, so the clients are released whatever raises.
         coverage_t0 = now_ms()
         coverage = get_coverage_service().snapshot()
         coverage_ms = now_ms() - coverage_t0
@@ -765,9 +580,7 @@ async def resolve_events(
 
 
 def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
-    """A response event whose envelope `timing_ms.by_step` starts with `step` at `ms`, for a
-    step that runs once per request before the pipeline. It runs after the response cache, so
-    a cached answer reports this request's time. Any other event passes through unchanged."""
+    """Runs after the response cache, so a cached answer reports this request's time."""
     if not isinstance(event, ResponseEvent):
         return event
     diagnostics = event.response.diagnostics
@@ -783,9 +596,7 @@ def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
 
 
 def _routing_text(inp: ResolveInput | DescribeInput) -> str:
-    """The text a request is routed to its binder on, which is what resolution reads: a
-    raw-text request's query, a described dataset's id, else the canonical JSON of a parsed
-    request's input less `raw_query`, which is for echo only."""
+    """The text a request is routed to its binder on, without `raw_query`, which is for echo only."""
     if isinstance(inp, RawTextInput):
         return inp.query
     if isinstance(inp, DescribeInput):
@@ -799,19 +610,16 @@ def _routing_text(inp: ResolveInput | DescribeInput) -> str:
 
 
 def _with_response_warning(event: ResponseEvent, warning: Warning | None) -> ResponseEvent:
-    """`event` with `warning` appended to its response's diagnostics, or `event` itself
-    when `warning` is `None`."""
     if warning is None:
         return event
     return ResponseEvent(response=with_warning(event.response, warning))
 
 
 def _with_index_drift_warning(event: Event, *, warn: bool) -> Event:
-    """A response event including `catalogue_index_drift` when the bound catalogue's arcs
-    and the code index disagree on a `StatVar` it serves (`index_drift_warning`). It runs
-    before the response cache stores the answer: the cache key has the catalogue build
-    and the build commit that packages the code index, so the warning applies to every answer under that key. A cached answer's Specs state no members, so it is
-    checked once, when computed."""
+    """Runs before the response cache stores the answer, since a cached answer's Specs state no
+    members to check. The cache key pins the catalogue build and code index, so the warning stays
+    true.
+    """
     if not isinstance(event, ResponseEvent):
         return event
     return _with_response_warning(
@@ -823,9 +631,7 @@ def _with_index_drift_warning(event: Event, *, warn: bool) -> Event:
 
 
 def _with_stale_catalogue_warning(event: Event) -> Event:
-    """A response event including `origin_catalogue_stale` in its diagnostics when the bound
-    catalogue is stale. Any other event passes through unchanged. It runs after the response
-    cache, so a cached answer reports the catalogue's age when it is served."""
+    """Runs after the response cache, so a cached answer reports the catalogue's age when served."""
     if not isinstance(event, ResponseEvent):
         return event
     catalogue = current_catalogue()
@@ -870,66 +676,36 @@ async def _resolve_pipeline_events(
 ) -> AsyncGenerator[Event]:
     """Compute shared request settings, then dispatch by input kind.
 
-    SDMX, materialise clients, and the rate cache reach entry handlers and
-    variable fan-out. Resolvers and admissions handle named entities.
-    A ``DescribeRequest``'s stored dataset reads its definition's dcids and bypasses recall
-    (``entry.described_dataset``).
-
-    The response ``CacheScope`` is built after ``max_candidates`` and PAC are
-    resolved. The raw-text and parsed branches use it. Its outcome is request-local, while
-    ``stats()`` reports cumulative cache counters. It reads one generation stamp at
-    construction and keys on the UTC day.
-
-    Read ``shared_skills_index`` once. Every stage uses that request snapshot.
-
-    ``deadline``, the request's soft deadline, governs every pipeline stage and thread hop.
-    ``day`` is the request's UTC day (``RequestBudget.day``), which the scope keys on.
-    ``coverage_snapshot`` is the request's one coverage snapshot, shared by the cache key and every
-    reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
-
-    The request takes one binder here: ``binder`` when the caller injects one, else the one
-    it routes to on what resolution reads of it (`_routing_text`, `binder_choice.configured_binder`).
-    Every door's parts read their quantity and bind through it. The response cache keys on
-    it, and ``fallbacks`` records each call it served from its fallback, which keeps the
-    response out of the cache. ``request_reads`` is the request's record of the reads it lost
-    or cut (`degraded_reads`), which every record not detached passes its notes to. A cut
-    read in it keeps the response out of every cache.
+    `shared_skills_index` is read once so every stage uses one snapshot. The response cache keys on
+    the binder. A call served from its fallback binder, or any cut read in `request_reads`, keeps
+    the response out of the cache.
     """
     inp = request.input
 
-    # Per-option coverage probes and entity-option labels are opt-in, for example,
-    # "Kenya, 205 obs". Facet options are built either way.
     include_option_coverage = bool(
         request.response_options and request.response_options.include_option_coverage
     )
 
-    # Previews are opt-in.
     include_observations = bool(
         request.response_options and request.response_options.include_observations
     )
 
-    # Skills matching is opt-in.
-    # Read one index snapshot for the whole request.
-    # It is None when disabled, uninjected, or unbuilt.
+    # Read one index snapshot for the whole request. None when disabled, uninjected or unbuilt.
     include_skills = bool(request.response_options and request.response_options.include_skills)
     skills_index: SkillsIndex | None = (
         shared_skills_index.index if shared_skills_index is not None else None
     )
 
-    # Every door shares the server's candidate cap. A candidates part has at least two.
+    # A candidates part has at least two.
     _max_cand = max(2, config.settings().max_candidates)
 
-    # Parsed and raw-text doors use the same server-side PAC setting.
     pac: bool = config.settings().seam_default
 
     today = day.isoformat()
 
-    # The request's binder: the caller's when it injects one, else the one the request
-    # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
     binder = binder if binder is not None else configured_binder(_routing_text(inp))
 
-    # A raw_text request that asked for Studio routing, while the router is on. Its routing
-    # joins the cache key, so routed and unrouted answers never serve each other.
+    # Routing joins the cache key, so routed and unrouted answers never serve each other.
     studio_routing = not isinstance(inp, DescribeInput) and routes(inp)
     if studio_routing:
         record.studio_route = RouteRecord()
@@ -970,9 +746,7 @@ async def _resolve_pipeline_events(
             request_day.reset(day_token)
         return
 
-    # A describe request is answered above, so this is a resolve one.
     assert isinstance(request, ResolveRequest)
-    # The cache key includes the resolved candidate cap and PAC setting.
     scope = CacheScope(
         response_cache,
         identity_version=identity_version,
@@ -1009,14 +783,13 @@ async def _resolve_pipeline_events(
             yield ev
         return
 
-    # CacheScope.observe stores the answer and decides whether it is storable.
-    # finally releases any unpublished lease if the request raises.
+    # `finally` releases any unpublished lease if the request raises.
     lookup_ms: int | None = None
     day_token = request_day.set(day)
     try:
         if isinstance(inp, RawTextInput):
-            # Key the first lookup by raw query string and the reader expected to read it. A
-            # hit skips the read and binding.
+            # Key the first lookup by raw query and expected reader. A hit skips the read and
+            # binding.
             reader, fallback_reason = expected_reader()
             record.reader = ReaderNote()
             lookup_t0 = now_ms()
@@ -1046,7 +819,6 @@ async def _resolve_pipeline_events(
                 reader_note=record.reader,
             )
         else:
-            # A parsed request looks up layer 2 by its input (`parsed_key`) before any work.
             assert isinstance(inp, ParsedInput)
             events = parsed.handle(
                 inp,
@@ -1098,20 +870,11 @@ async def resolve_async(
     binder: Binder | None = None,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None] | None = None,
 ) -> ResolveResponse:
-    """The response of ``resolve_events``.
+    """The response of `resolve_events`.
 
-    Copy ``DoneEvent.timed_out`` into diagnostics so callers can detect a partial result.
-    Client injection and lifetimes match ``resolve_events``.
-    ``budget``, ``record`` and ``binder`` reach ``resolve_events``.
-    The response still states the figures of withdrawn datasets. A caller that shows it
-    withholds them (``withheld_figures.withhold``).
-    ``on_interpretation`` is called once with the run's interpretation, sent before the
-    fan-out, and the Studio offer (``RouteEvent``) that precedes it on a raw-text request, or
-    ``None``. A caller can act on both while the run goes on. A run with no
-    interpretation to send, a layer-1 cache hit's included, skips it.
-
-    Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
-    variable.
+    It still states the figures of withdrawn datasets, so a caller that shows it must withhold them
+    (`withheld_figures.withhold`). `on_interpretation` is not called where the run has no
+    interpretation to send, such as a layer-1 cache hit.
     """
     response: ResolveResponse | None = None
     timed_out: bool = False
@@ -1160,7 +923,6 @@ def _quick_no_data(
     include_skills: bool = False,
     skills_index: SkillsIndex | None = None,
 ) -> Resolution:
-    """Build a no_data response without any LLM or graph calls."""
     total_ms = now_ms() - start_ms
     echo = QueryEcho(
         entry_path="raw_text",

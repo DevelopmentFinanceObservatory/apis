@@ -9,9 +9,7 @@ from typing import Any
 
 @dataclass(frozen=True, slots=True)
 class UnitWords:
-    """The words that rows have for their unit: its `label` and, where it is a quotient whose label
-    names both, those of its numerator and denominator (`sides`). `ratio` says that the two sides
-    are in one unit, which the label does not name."""
+    """A unit's words: its `label`, its `sides` for a quotient, and whether they share one unit."""
 
     label: str
     sides: tuple[str, str] | None = None
@@ -20,16 +18,12 @@ class UnitWords:
 
 @dataclass(frozen=True, slots=True)
 class CardFacts:
-    """What the description of a card of `/v2` states beside the record of its version.
+    """What a `/v2` card's description states beside its version's record.
 
-    `units` are the words that the drawn rows have for their units, `None` for a unit with none.
-    `warnings` has the caveat, a `kind`, a `text` and a `severity`, that states each warning of the
-    version, by its code: a caveat of the record of that kind, or with that code, is stated by it.
-    `caveat_codes` has the code of the warning that states the same as each caveat of the record under
-    another name than its kind, in the record's order, `None` for one with no such warning, and
-    nothing where none is known. `unit_faults` are those that say that the figures are not in the
-    unit stated for them. `severity` is how grave any other kind of caveat is. `zero_years` are the
-    ids of the record's steps that count a year without a figure as zero."""
+    A record caveat of a warning's kind or code is stated by that warning. `caveat_codes` follows
+    the record's caveat order. `unit_faults` are warnings that the figures are not in the stated
+    unit.
+    """
 
     severity: Callable[[str], str]
     units: Collection[UnitWords | None] = ()

@@ -1,18 +1,8 @@
-"""Resolve text through `dfo_data_tools.indexes.entity_resolution` and map its results to the Graph API.
+"""Resolve text through the shared entity resolver and map its results to the Graph API.
 
-The shared resolver handles matching, the listed-name gate, the `kinds` filter, codes, group
-membership and graph confirmation. A group comes from the membership registry, which confirms
-the group and its members without a graph read. Its count and inline members are the
-resolver's answer under the `countries` projection. A continent or subregion, and a group
-resolved as a single node beside other candidates, takes its count, link and inline members
-from the membership policy the surface publishes (`NODE_MEMBERSHIP_SLOT`), never from graph
-containment. It takes the policy's canonical name, as the node route labels it, and its inline
-members take theirs (`Membership.member_labels`), as the members route labels them.
-
-All four statuses return HTTP 200. The resolver's confirmation read queues on the shared
-DCP-read executor. One absolute monotonic deadline covers every DCP hop and the resolvekit job. When `GRAPH_RESOLVE_TIMEOUT_SECONDS` passes, `wait_for` cancels the request
-and returns 504. A read still queued is cancelled before it runs, and a running read keeps its
-worker until it returns.
+Group and region counts and members come from the published membership policy, never from graph
+containment. One absolute deadline covers every DCP hop and the resolvekit job, and a running read
+keeps its worker past it.
 """
 
 from __future__ import annotations
@@ -49,7 +39,6 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     Resolved,
 )
 
-# The relation in the link for a known group or region, by the kind the policy gives it.
 _RELATION_BY_KIND: dict[str, LinkRelation] = {
     "group": "members",
     "continent": "countries",
@@ -67,8 +56,7 @@ def _matched(resolution: Resolved | Group) -> Matched | None:
 
 
 def _near_matches(resolution: NotFound) -> list[EntityRef]:
-    """The candidates a `kinds` filter removed, then the gate's rejected hints, one per ref. A
-    removed candidate keeps its graph-confirmed kind over a hint for the same ref."""
+    """A removed candidate keeps its graph-confirmed kind over a hint for the same ref."""
     unique: dict[str, Entity] = {}
     for entity in (*resolution.removed, *resolution.near_matches):
         unique.setdefault(entity.dcid, entity)
@@ -76,16 +64,12 @@ def _near_matches(resolution: NotFound) -> list[EntityRef]:
 
 
 def _held_relation(entity: Entity, policy: MembershipPolicy | None) -> LinkRelation | None:
-    """The relation of the group or region `entity` names when the policy has it, else
-    `None`."""
     if policy is None or entity.dcid not in policy:
         return None
     return _RELATION_BY_KIND.get(entity.kind)
 
 
 def _policy_members(membership: Membership) -> list[NodeRef]:
-    """A group's or region's first `MAX_INLINE_MEMBERS` members under the default projection,
-    each with the policy's canonical name."""
     members = membership.members(DEFAULT_PROJECTION)
     recorded = () if isinstance(members, NotRecorded) else members
     return [
@@ -172,13 +156,8 @@ async def run_resolve(
     deadline: float | None = None,
     near_matches: bool = True,
 ) -> ResolveResponse:
-    """Refresh the generation before setting the deadline, so `resolver.resolve` sees a fresh
-    stamp after an idle gap.
-
-    The resolver's reads share one absolute monotonic deadline, set before their first
-    submission so executor queue time counts against it: `deadline` when given, else
-    `GRAPH_RESOLVE_TIMEOUT_SECONDS` after the refresh. `near_matches` asks the resolver for
-    near matches, which a caller that drops them can skip.
+    """The generation is refreshed before the deadline is set, so `resolver.resolve` sees a fresh
+    stamp after an idle gap. `deadline` is absolute, monotonic and includes executor queue time.
     """
     await deps.generation.refresh_if_stale()
 

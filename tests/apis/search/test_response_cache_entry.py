@@ -1,5 +1,3 @@
-"""Pins cached response serialization, restoration, and storability."""
-
 from __future__ import annotations
 
 import json
@@ -54,7 +52,6 @@ def _base_response():
 
 
 def _scoped_answer(kind: str, *, warnings: list[Warning] | None = None):
-    """A catalogue or declined answer for Kenya, built the way the engine builds an envelope."""
     query = "what data do you have on Kenya?"
     fields = {
         "query_echo": make_query_echo(query, extract_skipped=False),
@@ -64,11 +61,6 @@ def _scoped_answer(kind: str, *, warnings: list[Warning] | None = None):
     if kind == "catalogue":
         return CatalogueAnswer(**fields)
     return DeclinedAnswer(reason="out_of_scope", **fields)
-
-
-# ---------------------------------------------------------------------------
-# to_entry / from_entry round trip
-# ---------------------------------------------------------------------------
 
 
 def test_round_trip_preserves_parts_sentence_and_warnings():
@@ -89,8 +81,6 @@ def test_round_trip_preserves_parts_sentence_and_warnings():
 
 
 def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning() -> None:
-    """An answer without its preview names them from its plan, so a hit warns as the answer it
-    stored did, in a process whose `/v2` routes read it."""
     with answering(AnswerProfile(unshown_left_out=True)):
         base = _base_response()
     (part,) = cast(Any, base).parts
@@ -121,7 +111,6 @@ def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning() ->
 
 
 def _restored(answer: Any) -> Any:
-    """`answer` encoded as an entry and restored."""
     return from_entry(
         to_entry(answer)[0],
         query=None,
@@ -132,13 +121,10 @@ def _restored(answer: Any) -> Any:
 
 
 def test_a_stored_answer_keeps_the_variables_every_spec_serves() -> None:
-    """Each place an answer holds a Spec restores that Spec's own variables, and a Spec that
-    states none stays unknown."""
     base = cast(Any, _base_response())
     (part,) = base.parts
 
     def spec(place: str, *, twins: list[Spec] | None = None) -> Spec:
-        # A composite's variables are of several tables.
         served = None if place == "unknown" else frozenset({f"sv/{place}/B", f"sv/{place}/A"})
         resolved = part.spec.resolved.model_copy(update={"equivalent_readings": twins})
         return part.spec.model_copy(update={"resolved": resolved.stating_served_variables(served)})
@@ -348,9 +334,6 @@ def test_round_trip_restores_a_resolution_as_a_resolution():
 
 
 def test_to_entry_reported_size_is_the_real_retained_length():
-    """`entry` is the exact bytes `ResponseCache` retains under a key (see
-    `to_entry`'s own docstring), so `size` must equal `len(entry)` and not
-    some other estimate of it."""
     base = _base_response()
     entry, size = to_entry(base)
 
@@ -364,10 +347,6 @@ def test_an_entrys_first_line_is_the_response():
 
     assert json.loads(entry.split(b"\n")[0]) == base.model_dump(mode="json")
 
-
-# ---------------------------------------------------------------------------
-# is_storable
-# ---------------------------------------------------------------------------
 
 _UNRESOLVED_PLACEHOLDER = NoDataPart(
     status="no_data", no_data=NoData(reason="variable_not_resolved")
@@ -440,9 +419,9 @@ def test_is_storable_false_on_skills_index_unavailable_warning():
 
 
 def test_is_storable_false_for_any_answer_read_from_an_index_that_may_omit_skills():
-    """An answer that matched no skill carries no `skills_index_incomplete` warning, yet a
-    skill the cold-start index left out might have matched it. The cache key names no index
-    build, so the index's state, and not the warning, keeps such an answer out."""
+    """The cache key names no index build, so the index's state, not the warning, keeps such an
+    answer out.
+    """
     base = _base_response()
     assert not any(w.code == "skills_index_incomplete" for w in base.diagnostics.warnings)
 
@@ -473,8 +452,9 @@ def test_is_storable_false_for_any_answer_read_from_an_index_that_may_omit_skill
     ],
 )
 def test_is_storable_false_on_a_failed_or_timed_out_read_warning_on_a_part(code):
-    """A buffered request's coverage and observation reads report their failures in the
-    part, so the write-time check alone keeps an incomplete answer out of the cache."""
+    """A buffered request's read failures are reported in the part, so only the write-time check
+    keeps the answer out.
+    """
     base = _base_response()
     tainted_part = base.parts[0].model_copy(
         update={"warnings": [Warning(code=code, severity="warn", message="failed")]}
@@ -510,9 +490,6 @@ def test_is_storable_false_when_an_unresolved_placeholder_sits_alongside_a_resol
 
 
 def test_is_storable_true_for_a_genuine_single_variable_no_data_answer():
-    """A query with nothing to return resolves to one no_data/variable_not_resolved
-    part and nothing else. That is a real answer, not a placeholder, and the
-    narrower predicate (see `is_storable`'s own docstring) must not refuse it."""
     base = _base_response()
     only_placeholder = base.model_copy(update={"parts": [_UNRESOLVED_PLACEHOLDER]})
 

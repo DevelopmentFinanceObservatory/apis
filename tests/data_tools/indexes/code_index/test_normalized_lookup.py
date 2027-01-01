@@ -1,6 +1,3 @@
-"""Test token-sequence code lookup: case, separators, and real cross-row and same-row
-collisions."""
-
 from __future__ import annotations
 
 import pytest
@@ -31,7 +28,7 @@ def test_matches_regardless_of_case(code_index: CodeIndex):
         ("ODA", ["CRSTypeOfFlow10"]),
         ("oda", ["CRSTypeOfFlow10"]),
         ("  Basic   Health Care ", ["CRSPurposeCode12220"]),
-        # The label and a synonym of 600 fold alike, and the row appears once.
+        # The label and a synonym of 600 fold alike.
         ("ACTION RELATING TO DEBT", ["CRSPurposeCode600", "CRSPurposeCode60010"]),
         # Whole-text lookup reads no separator away.
         ("basic health, care", []),
@@ -61,13 +58,13 @@ def test_real_cross_row_case_collision_upper_secondary_education(code_index: Cod
 
 
 def test_real_cross_row_case_collision_food_assistance(code_index: CodeIndex):
-    # The fixture has this text as a label on 520 and a synonym on 52010.
+    # A label on 520 and a synonym on 52010.
     matches = lookup(code_index, "Food Assistance")
     assert {row.dcid for row in matches} == {"CRSPurposeCode520", "CRSPurposeCode52010"}
 
 
 def test_real_same_row_case_collision_does_not_duplicate_the_row(code_index: CodeIndex):
-    # Deduplicate 600's label and synonym while retaining the distinct 60010 row.
+    # 600's label and synonym are one row.
     row_600 = code_index.code_by_dcid("CRSPurposeCode600")
     assert row_600 is not None
     assert row_600.label == "action relating to debt"
@@ -86,23 +83,22 @@ def test_unmatched_text_returns_no_rows(code_index: CodeIndex):
 @pytest.mark.parametrize(
     ("text", "dcids"),
     [
-        # The label word for word, its commas included.
         ("population policy, programme, and reproductive health", {"CRSPurposeCode130"}),
-        # "&" is the word "and", in the text and in the label.
+        # "&" reads as "and" on both sides.
         ("population policy, programme, & reproductive health", {"CRSPurposeCode130"}),
         ("Transport & Storage", {"CRSPurposeCode210"}),
         ("WROS and M", {"CRSPurposeCode15170"}),
-        # A query gap with no separator reads a label gap holding one.
+        # A query gap with no separator reads a label gap with one.
         ("population policy programme and reproductive health", {"CRSPurposeCode130"}),
         ("Population policies/programmes and reproductive health", {"CRSPurposeCode130"}),
         ("population policies programmes and reproductive health", {"CRSPurposeCode130"}),
         ("waste management disposal", {"CRSPurposeCode14050"}),
-        # A query separator reads only the same separator in the label.
+        # A query separator reads only the same separator.
         ("population policy; programme, and reproductive health", set()),
         ("waste management, disposal", set()),
-        # A query separator matches no label gap that holds none.
+        # A query separator matches no label gap without one.
         ("upper secondary, education", set()),
-        # Separators before the first word and after the last are ignored.
+        # Outer separators are ignored.
         ("(Fuelwood/Charcoal)", {"CRSPurposeCode31261"}),
     ],
 )
@@ -127,13 +123,12 @@ def test_committed_index_reads_reproductive_health_as_sector_130(text: str, dcid
     [
         ("HIV/AIDS", [("HIV", "word", 0), ("/", "sep", 3), ("AIDS", "word", 4)]),
         ("policy,  programme", [("policy", "word", 0), (",", "sep", 6), ("programme", "word", 9)]),
-        # Inner hyphens and apostrophes stay in the word, and letters can be non-ASCII.
+        # Inner hyphens and apostrophes stay in the word.
         ("non-concessional", [("non-concessional", "word", 0)]),
         ("Côte d'Ivoire", [("Côte", "word", 0), ("d'Ivoire", "word", 5)]),
-        # A typographic apostrophe joins as a straight one does, and the word writes it so.
+        # A typographic apostrophe joins as a straight one does.
         ("Côte d\u2019Ivoire", [("Côte", "word", 0), ("d'Ivoire", "word", 5)]),
-        # A decimal point between two digits stays in the number, and a currency sign is
-        # a separator.
+        # A decimal point stays in the number; a currency sign is a separator.
         ("$2.15", [("$", "sep", 0), ("2.15", "word", 1)]),
         ("in 2015.", [("in", "word", 0), ("2015", "word", 3), (".", "sep", 7)]),
         (

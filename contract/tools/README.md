@@ -1,86 +1,29 @@
 # Contract tools
 
-Run these commands from the apis root. Edit client data in `packages/client-contract/src/dfo_client_contract/`. The identity, unit and version id vectors are in `contract/vectors`, and the frame, rolling, description and provenance document vectors are in the packages that distribute them. Each file has one copy.
-
-```bash
-python contract/tools/validate_client_contract.py
-python contract/tools/mirror.py
-```
-
-The last command stages a temporary release and runs the validator there. An explicit target must be a disposable checkout. Staging replaces the six package directories, managed contract files and the entire mirror tools directory. Run the other validators and their tests in apis.
-
-Only release commits on apis main qualify. Before the first release, replace the spec-kit CI calls to the retired validators and tools/tests with the staged client validator and standalone package tests. Staging refuses workflows that reference retired tools.
-
-Publication stays off until spec-kit dev is frozen at `contract/SOURCE`, main includes that revision and has branch protection, and the release workflow has a mirror token and `DFO_CONTRACT_MIRROR=true`. If dev advances, import its changes before publishing. The publisher must be allowed to update main directly under every active pull request rule. The workflow checks the actual publisher before staging and runs the standalone package suites against the staged tree. A published API release then updates main and its tag atomically. If a release lacks its tag, compare APIS_REVISION with the release commit, inspect the failed run and rerun that release after correcting the cause. Never move a published tag or replay an older release over a newer one.
+Run every command from the apis root. `just contract-test` runs all of these checks as CI does.
 
 ## Validators
 
-Validators for the registries and the conformance vector suites. Each script checks committed JSON against its schema and against the rules the schema cannot express. None of them generates files or imports the package whose vectors it checks. Their tests are in `contract/tools/tests`.
-
-`validate_registry.py` validates `registries/codes.json` against `schemas/registry/code-registry.schema.json` and checks what the schema cannot express: code uniqueness, sort order, one mapping for each endpoint and channel, one HTTP status per code, byte-identity with the packaged mirror, and that the `v2` mappings are those of the packaged `/v2` document (`--write-v2` writes them). It then compares the registry with a baseline and fails when a code's meaning changed. The baseline is `--baseline <ref>`, or else the latest `v*` tag reachable from HEAD; with neither the script refuses to run, and CI passes the PR base or the previous push tip. A baseline of another format version is not compared. It is a PEP 723 script. Run it with:
+Each `validate_*.py` checks committed JSON against its schema and against the rules the schema cannot express, which its docstring lists. A validator of a vector suite does not import the package whose vectors it checks, so it cannot accept a vector because the implementation drifted the same way. The package's tests run the implementation.
 
 ```bash
 uv run contract/tools/validate_registry.py --baseline origin/main
-```
-
-`validate_limit_registry.py` validates `registries/limit-names.json` against `schemas/registry/limit-name-registry.schema.json` and checks what the schema cannot express: entries sorted by `name` with each `name` once, and byte-identity with the packaged mirror. It does not import `dfo_spec_kit`. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_limit_registry.py
-```
-
-`validate_flow_role_axes.py` validates `registries/flow-role-axes.json` against `schemas/registry/flow-role-axis-registry.schema.json` and checks what the schema cannot express: entries sorted by `role` with each `role` once, and byte-identity with the packaged mirror. It does not import `dfo_spec_kit`. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_flow_role_axes.py
-```
-
-`validate_warning_reasons.py` validates `registries/warning-reasons.json` against `schemas/registry/warning-reason-registry.schema.json` and checks what the schema cannot express: entries sorted by `code` then `reason` with each pair once, every `code` a warning in `registries/codes.json`, and byte-identity with the packaged mirror. It does not import `dfo_spec_kit`. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_warning_reasons.py
-```
-
-`validate_unit_registry.py` validates `registries/units.json` against `schemas/registry/unit-registry.schema.json` (closed rows per kind, member types and the `format_version` pin) and checks what the schema cannot express: rows sorted by `ref` with each `ref` once, `currency_codes` sorted, `currency_nouns` sorted by code and naming only listed codes, no row that also matches a currency prefix rule, and byte-identity with the packaged mirror. It does not import `dfo_spec_kit`. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_unit_registry.py
-```
-
-`validate_vectors.py` validates every file under `vectors/identity/` against `schemas/vectors/identity-vector.schema.json` (which enforces field shapes, the positive/negative structural split, and the closed `failure_category` vocabulary documented in `schemas/vectors/README.md`) and checks what a JSON Schema cannot express on its own: that each file's name matches its own `name` field, that every `name` is unique across the suite (`spec_id` is deliberately **not** required unique, the `facets-explicit-empty-object-converges`/`facets-omitted-member-converges` pair legitimately shares one, proving two spellings converge on one id), and, for every positive vector, that `canonical_bytes` is genuinely `JCS(expected_projection)` and `spec_id` is genuinely `"spec_"` plus the first 32 lowercase hex characters of `SHA-256(canonical_bytes)`. It does not re-implement the identity algorithm's normalisation steps, so it does not check `expected_projection` against `input`/`input_bytes`. That is the reference implementation's job, not this fixture-format validator's. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_vectors.py
-```
-
-`validate_frame_vectors.py` validates every file under `packages/frame-grammar/src/dfo_frame_grammar/vectors/frame/` against `frame-vector.schema.json` beside them, and checks what the schema cannot express: file names match names, names are unique, the suite meets its floor, both classifications are non-empty, vectors over one frame digest share one token and vectors over different digests mint different tokens, and every positive vector's stored bytes, digests and `content_version` are self-consistent. It never imports `dfo_frame_grammar`. `packages/frame-grammar/tests/test_vectors.py` drives the real implementation. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_frame_vectors.py
-```
-
-`validate_provenance_docs_vectors.py` validates every vector under `packages/provenance-docs/src/dfo_provenance_docs/vectors/` against `provenance-docs-vector.schema.json` beside them, and checks what the schema cannot express: file names match ids, ids are unique, the suite meets its floor, every reason in the schema's vocabulary has a rejection vector, and every function has an accepting vector. It does not import `dfo_provenance_docs`. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_provenance_docs_vectors.py
-```
-
-`validate_descriptions_vectors.py` validates the step, description and operation schemas under `packages/descriptions/src/dfo_descriptions/schemas/`, checks `operations.json` against its schema and for what the schema cannot express (each op once, the nine analysis operations, each reason once per op, roles exactly when an op takes them), and checks every vector under `packages/descriptions/src/dfo_descriptions/vectors/` against `descriptions-vector.schema.json` and its input against the schema it names, with the verdict the vector states. It also checks file names, id uniqueness, the suite's floor, a rejection vector per structure reason, and an accepting and a rejecting vector per schema. It does not import `dfo_descriptions`, so the structure rules are checked by that package's `tests/test_vectors.py`. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_descriptions_vectors.py
-```
-
-`validate_client_contract.py` validates the client contract under `packages/client-contract/src/dfo_client_contract/` against its schemas, then checks what they cannot express: `actions.json` holds one row, in code order, for each refusal code in `registries/codes.json` with a `problem_details` or `answer_refusal` mapping; `client-codes.json` lists each code a client raises itself once, in code order, a code shared with the registry only where it means the same there (the same status where the row has one, the same retryable value, and an action raising the row's class), each with a class `client-codes.schema.json` lists and a retryable flag; `proxy-codes.json` and `warning-codes.json` list their codes once, in code order, apart from every other table except that a proxy code may share a registry code that means the same there, and the warning codes are those the client rules issue; `route-tombstones.json` holds route patterns that do not overlap; each `DatasetRef`, saved-file and provenance example gets the verdict it states and each reading-order vector orders its columns and rows as the rule does. Each saved file's `dfo.format_version` is `3` when a `dfo.steps` item holds `per` (which only a derived member's recipe has, and which names no role the item's `by` names), `2` or `3` for any other derived file, which readers accept and writers write as `2`, and `1` for a file with no derived member. In an API checkout it also checks each website tombstone recovery path and method against the packaged v2 OpenAPI document. It does not import `dfo_client_contract`, whose `tests/test_rules.py` replays the rule vectors. Also a PEP 723 script:
-
-```bash
-uv run contract/tools/validate_client_contract.py
-```
-
-`validate_unit_vectors.py` validates every file under `vectors/units/` against `schemas/vectors/unit-vector.schema.json`, and checks what the schema cannot express: file names match names, names are unique, the suite meets its floor, and every classification, compare outcome and typed-unit kind has a vector. It does not import `dfo_spec_kit`. Also a PEP 723 script:
-
-```bash
 uv run contract/tools/validate_unit_vectors.py
 ```
 
-The `test-extras` job in `.github/workflows/ci.yml` runs every `validate_*.py` through `validate_all.sh`, then `check_preview.sh` and `pytest contract/tools/tests`. It runs on every pull request and on every push to `dev` or `v2`, unless the tree already passed. A draft pull request runs no jobs until it is marked ready for review.
+`validate_all.sh` runs them all against one baseline. Three compare with a git revision and need `--baseline`: `validate_registry.py`, `validate_invariant_register.py` and `validate_identity_rules.py`. The last one imports the taxonomy model, so run it in the project environment: `uv run python contract/tools/validate_identity_rules.py --baseline <ref>`. The other scripts bring their dependencies with `uv run`.
+
+`validate_registry.py --write-v2` writes the `v2` mappings of `registries/codes.json` from the packaged `/v2` document.
+
+## Mirror
+
+`python contract/tools/mirror.py` stages a temporary copy of the public spec-kit repository and validates it. With a path it stages into that checkout, which must be disposable: it replaces the six package directories, the contract directories and all of `tools/`. Only the client contract's validator is mirrored. Run the others here.
+
+`.github/workflows/contract-mirror.yml` publishes the mirror when an apis release on `main` is published. It is off until all of this is done:
+
+1. In spec-kit, replace the CI calls to the validators and `tools/tests` that the mirror leaves out with the client contract's validator and the standalone package tests. Staging refuses a workflow that references a tool that is gone.
+1. Freeze spec-kit `dev` at the commit in `contract/SOURCE`. If `dev` has advanced, import its changes first.
+1. Bring that commit into spec-kit `main` and protect the branch. Let the publisher update `main` directly under every active pull request rule.
+1. Set the secret `SPEC_KIT_MIRROR_TOKEN` and the variable `DFO_CONTRACT_MIRROR=true`.
+
+If a release has no tag in the mirror, compare `APIS_REVISION` there with the release commit, read the failed run, correct the cause and rerun that release. **Never move a published tag, and never replay an older release over a newer one.**

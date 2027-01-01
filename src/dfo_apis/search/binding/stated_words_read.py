@@ -1,14 +1,6 @@
-"""Rate, in one small LLM call per pass, whether the selected reading covers each measure word
-the coverage readers leave unread.
+"""Rate in one small LLM call whether the selected reading states each unread measure word.
 
-The call sees the variable phrase, the elected shape's reading as the bind menu states it
-(`bind.stated_reading`) with the values the final bindings restrict it to and the values
-its measure's definition fixes, and the numbered words. It answers, per word number,
-whether the reading covers what the word names (`StatedWordsOutput`): the total population
-does not state "refugee", total revenue does not state "tax", and a completion rate bound to
-Sex=Female states "girls". Its schema is fixed whatever the menu and the word count, so a
-recorded answer is keyed by the prompt text alone, and bind's schema never includes the
-rating. `GeminiBinder.rate_words_stated` makes the call.
+The schema is fixed, so a recorded answer is keyed by the prompt text alone.
 """
 
 from __future__ import annotations
@@ -50,8 +42,7 @@ class StatedWordsOutput(BaseModel):
     words: list[StatedWord] = Field(description="One entry for each word of the WORDS list.")
 
 
-# The question and its reading of "states". A calibration run swaps this text to choose the
-# wording on labelled pairs.
+# A calibration run swaps this text to choose the wording.
 STATED_WORDS_SYSTEM_PROMPT: str = """\
 A user asked for the quantity the variable phrase names, and the series below was chosen to
 answer it. Each numbered word is a word of the variable phrase. For each word, say whether
@@ -73,7 +64,6 @@ Answer each word once, by its number in the WORDS list.
 
 WORDS_HEADER = "WORDS (words of the variable phrase):"
 
-# Limit the prompt to the first names of a reading with several results.
 # A family without a total can serve thousands of members.
 SERVED_SERIES_SHOWN = 10
 
@@ -86,10 +76,6 @@ def build_stated_words_prompt(
     bindings: Sequence[SlotBindingDraft],
     served: Sequence[str] = (),
 ) -> str:
-    """The user prompt: the variable phrase, the shape's reading as named by the bind menu (`bind.stated_reading`), the values `bindings` restrict it to
-    (`_restricted_values`), those its measure's definition fixes (`implied_values`), and
-    the `served` names when they differ from the shape's label
-    (`serves_beyond_label`, `served_series`), then the numbered WORDS list."""
     stated = stated_reading(shape)
     lines = [
         f"Variable phrase: {variable}",
@@ -108,16 +94,14 @@ def build_stated_words_prompt(
             f"    measurementQualifier={stated.qualifier or '(none)'}, "
             f"measurementDenominator={stated.denominator or '(none)'}"
         )
-    # A bare "restricted to" can make the model mistake explicit breakdowns for the
-    # whole definition and treat a word naming the defined population as narrower.
+    # A bare "restricted to" can read as the whole definition, making a word naming the defined
+    # population look narrower.
     if restricted := _restricted_values(shape, bindings):
         lines.append(f"  restricted to, on its breakdowns: {restricted}")
-    # The headline omits values the definition fixes. Include them so the model can
-    # tell that a word naming one of those values applies to the reading.
+    # The headline omits values the definition fixes, and a word may name one.
     if implied := implied_values(shape, bindings):
         lines.append(f"  fixed by the measure's definition: {implied}")
-    # The bind label describes the selected reading. When the answer serves several
-    # readings, a word only describes the full answer if it applies to all of them.
+    # With several readings served, a word describes the answer only if it applies to all.
     if serves_beyond_label(shape, served):
         lines.append(f"  the answer serves {served_series(served)}")
     lines.extend(["", WORDS_HEADER])
@@ -127,19 +111,12 @@ def build_stated_words_prompt(
 
 
 def serves_beyond_label(shape: ShapeDraft, served: Sequence[str]) -> bool:
-    """Whether the `served` names differ from the
-    label the bind menu states `shape` by (`bind.stated_reading`): several names, or one
-    name other than the label. The bind rated each word on the label alone, so Gemini's
-    prompt and Jev's questions include the served names (`served_series`) when they
-    differ. Jev also rerates the words from the first pass in that case (`JevBinder.restated`)."""
+    """Whether the served names differ from the shape's label, which is all the bind rated."""
     return bool(served) and tuple(served) != (stated_reading(shape).label,)
 
 
 def served_series(served: Sequence[str]) -> str:
-    """Format the names of the served readings for the prompt: `"the series 'Total population'"`
-    for one, else `"each of these series: "` and the names, each quoted, joined by "; ", the
-    first `SERVED_SERIES_SHOWN` with a count of the rest. Jev's stated-word questions quote
-    the same words (`jev_menu.describe`)."""
+    """Jev's stated-word questions quote the same words."""
     if len(served) == 1:
         return f"the series '{served[0]}'"
     shown = "; ".join(f"'{name}'" for name in served[:SERVED_SERIES_SHOWN])
@@ -149,19 +126,13 @@ def served_series(served: Sequence[str]) -> str:
 
 
 def _restricted_values(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> str:
-    """Each slot `bindings` restrict to values (`restricting`), as ``Property=Value``, a
-    set's values joined by "or": `"Sex=Female; Age=15 to 24 years"`. A value reads by
-    `bound_value_label`, and a slot by its slot key's label. Empty when no binding
-    restricts a slot."""
     return _property_values(shape, restricting(bindings).items())
 
 
 def implied_values(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> str:
-    """Format the values that the index says `shape`'s measure implies
-    (`CodeIndex.implied_values_of`), as in `_restricted_values`. Skip properties
-    `bindings` restrict to a value or open with `requested_all`, as when
-    "GDP by economic sector" serves each sector. Empty for a measure that declares none. Jev's stated-word questions quote the same values
-    (`jev_menu.describe`)."""
+    """The values the measure implies, less properties `bindings` restrict or open with
+    `requested_all`.
+    """
     implied = get_index().implied_values_of(shape.pop_type_dcid, shape.meas_prop_dcid)
     overridden = restricting(bindings).keys() | {
         binding.property_dcid for binding in bindings if binding.evidence == "requested_all"
@@ -172,9 +143,6 @@ def implied_values(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> s
 
 
 def _property_values(shape: ShapeDraft, values: Iterable[tuple[str, Sequence[str]]]) -> str:
-    """Each property of `values` with its values, as ``Property=Value``, a property's values
-    joined by "or". A value reads by `bound_value_label`, and a property by its slot key's
-    label on `shape`."""
     slot_labels = {key.property_dcid: key.label for key in shape.slot_keys}
     return "; ".join(
         f"{humanize_ref(prop, slot_labels.get(prop))}=" + bound_values_label(shape, prop, dcids)
@@ -183,9 +151,7 @@ def _property_values(shape: ShapeDraft, values: Iterable[tuple[str, Sequence[str
 
 
 def restricting(bindings: Sequence[SlotBindingDraft]) -> dict[str, tuple[str, ...]]:
-    """The values each value or set binding of `bindings` restricts its slot to, by property
-    dcid. Source bindings only choose the data source. Skip bindings without a
-    property or value."""
+    """Source bindings only choose the data source, so they restrict nothing."""
     return {
         prop: tuple(binding.value_dcids)
         for binding in bindings
@@ -197,19 +163,13 @@ def restricting(bindings: Sequence[SlotBindingDraft]) -> dict[str, tuple[str, ..
 
 
 def bound_values_label(shape: ShapeDraft, prop: str, dcids: Sequence[str]) -> str:
-    """Values `dcids` of `shape`'s slot `prop` as a prompt names them: the label of the
-    declared grouping they are (`scope_conventions.grouping_of`, "health incl. population
-    and reproductive health (CRS 120 + 130)"), since the grouping is what the part asked
-    for, else each value's label (`bound_value_label`) joined by "or"."""
+    """A declared grouping's label, since that is what the part asked for, else the values' labels."""
     if len(dcids) > 1 and (grouping := grouping_of(prop, dcids)) is not None:
         return grouping.label
     return " or ".join(bound_value_label(shape, prop, dcid) for dcid in dcids)
 
 
 def bound_value_label(shape: ShapeDraft, prop: str, dcid: str) -> str:
-    """Value `dcid` of `shape`'s slot `prop` as a prompt names it: its code row's label,
-    else its graph label (`ShapeDraft.value_labels`) less the trailing name of its property
-    (`without_property_suffix`), else its dcid split into words."""
     if (row := get_index().code_by_dcid(dcid)) is not None:
         return row.label
     labels = shape.value_labels or {}
@@ -217,9 +177,7 @@ def bound_value_label(shape: ShapeDraft, prop: str, dcid: str) -> str:
 
 
 def word_ratings(output: StatedWordsOutput, words: Sequence[str]) -> dict[str, float]:
-    """The rating of each of `words` `output` answers: 1.0 for stated, 0.0 for not. An
-    answer whose index names no word is left out, and so is a word answered both ways, so
-    a word with no clear answer stays unrated."""
+    """A word answered both ways, or not at all, stays unrated."""
     answered: dict[int, float | None] = {}
     for answer in output.words:
         if 0 <= answer.index < len(words):
@@ -239,12 +197,7 @@ async def read_stated_words(
     served: Sequence[str] = (),
     llm: SupportsLLM,
 ) -> tuple[dict[str, float], dict | None]:
-    """Return ratings for how well the reading covers each word and the call's usage.
-    The reading uses `shape`, restricted by `bindings`, and includes the `served` names
-    when they differ from the shape's label (`serves_beyond_label`). The call runs with minimal
-    thinking. A call that fails or whose output fails validation raises `LLMInfraError`,
-    which the caller reads as no rating. The prompt has only the variable phrase, the
-    shape's graph-sourced reading and the phrase's words."""
+    """Ratings per word and usage. Raises `LLMInfraError`, which the caller reads as no rating."""
     sampled = await generate_structured_async(
         for_stage(llm, "stated_words"),
         prompt=build_stated_words_prompt(variable, shape, words, bindings=bindings, served=served),

@@ -1,6 +1,3 @@
-"""`jobs.wait_for_job`: one monotonic deadline bounds the polls, which read the job's row and
-recover it once when it falls due with a full enqueue timeout left before the deadline."""
-
 from __future__ import annotations
 
 import asyncio
@@ -59,8 +56,6 @@ assert DatasetsRuntime.build_rule == V2_BUILD_RULE == 'dset_1ed4c1a5f8b06d74'
 
 
 def _job(status: str, *, read_at: datetime = _AT, **changes: object) -> Job:
-    """A build job of `status`, read at `read_at` and last updated then, with a recorded
-    dispatch and no lease, so not due a recovery unless `changes` make it so."""
     job = Job(
         id="job_" + "0" * 26,
         kind="build",
@@ -97,8 +92,6 @@ def _job(status: str, *, read_at: datetime = _AT, **changes: object) -> Job:
 def _reads(
     monkeypatch: pytest.MonkeyPatch, *, status: str, seconds: float = 0
 ) -> tuple[list[float], list[str]]:
-    """Make every row read take `seconds` and answer a job of `status`, and record any
-    recovery; return the reads' starts and the ids of the jobs a recovery was asked for."""
     started: list[float] = []
     recovered: list[str] = []
 
@@ -160,8 +153,6 @@ def test_no_read_starts_past_the_deadline(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_a_hand_off_goes_back_to_the_poll(monkeypatch: pytest.MonkeyPatch):
-    """The build has ended with its job still queued for the worker: one read at once, then one
-    a poll."""
     started, _ = _reads(monkeypatch, status="queued")
 
     async def wait():
@@ -181,8 +172,7 @@ def test_a_hand_off_goes_back_to_the_poll(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_a_sleep_to_the_deadline_that_ends_early_starts_no_read(monkeypatch: pytest.MonkeyPatch):
-    """An event loop can end a sleep a fraction of a millisecond before its time. Here each does,
-    so the last one ends with the deadline still ahead."""
+    """An event loop can end a sleep just before its time; here each does."""
     clock = _Clock(early=0.0004)
 
     _, store, _, _ = _wait(monkeypatch, _job("queued"), seconds=0.6, clock=clock)
@@ -211,7 +201,6 @@ def test_a_read_still_running_at_the_deadline_leaves_the_job_as_last_read(
 
 
 def test_the_inline_build_check_counts_a_build_still_running(bound_classes):
-    """The live rigs' teardown check (`inline_builds_left`) counts a build seat that is taken."""
     seat = bound_classes.take(WorkClass.build)
     try:
         assert inline_builds_left(timeout=0.1) == 1
@@ -222,9 +211,6 @@ def test_the_inline_build_check_counts_a_build_still_running(bound_classes):
 
 
 class _Clock:
-    """A `time.monotonic` the test moves: a poll's sleep advances it, and the job store reads
-    the wall time it stands for. Each sleep ends `early` seconds before its time."""
-
     def __init__(self, *, early: float = 0) -> None:
         self.early = early
         self.seconds = 1000.0
@@ -245,8 +231,6 @@ class _Clock:
 
 
 class _JobStore:
-    """Holds one job, read at the clock's time, and records each write a recovery makes."""
-
     def __init__(self, job: Job, clock: _Clock) -> None:
         self.job = job
         self.clock = clock
@@ -288,9 +272,6 @@ class _JobStore:
 def _wait(
     monkeypatch: pytest.MonkeyPatch, job: Job, *, seconds: float, clock: _Clock | None = None
 ) -> tuple[Job, _JobStore, FakeTaskClient, float]:
-    """Wait `seconds` on `job` under the test's clock, with the real recovery against a job
-    store holding `job` and a fake queue; return the job, the store, the queue and the seconds
-    the wait took."""
     clock = clock or _Clock()
     store = _JobStore(job, clock)
     tasks = FakeTaskClient()
@@ -366,10 +347,9 @@ def test_a_healthy_poll_writes_nothing(monkeypatch: pytest.MonkeyPatch):
 
 
 class _StallingJobStore(_JobStore):
-    """A job store whose `mark_dispatched` stalls, as a statement that queues for a connection
-    does: it sets `stalled`, blocks until the test sets `release`, then moves the clock on by
-    `stall` seconds. The block gives up after `_GIVE_UP` real seconds, so a wait that blocks on
-    the recovery fails the test instead of hanging it."""
+    """`mark_dispatched` blocks until `release`, then moves the clock by `stall`. It gives up after
+    `_GIVE_UP` real seconds, so a wait blocking on the recovery fails the test.
+    """
 
     _GIVE_UP = 5.0
 
@@ -389,15 +369,9 @@ class _StallingJobStore(_JobStore):
 def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A lease lapses 47 s into a 60 s wait, with an enqueue timeout and the margin left, and
-    the record of the re-dispatch stalls for 20 s. The wait stops waiting for the recovery
-    once the time left less the margin has passed, and answers by its deadline with the row
-    as last read.
-
-    Time is the test's clock throughout. The fake `wait_for` returns an awaitable's result
-    once it finishes, and counts as a timeout only an awaitable whose store call has stalled,
-    advancing the clock by the timeout given; the stalled call is released after the wait
-    answers. No outcome depends on how fast a thread runs."""
+    """Time is the test's clock throughout: the fake `wait_for` counts as a timeout only an
+    awaitable whose store call stalled.
+    """
     clock = _Clock()
     leased = _job("running", dispatched_at=_AT, claimed_at=_AT, lease_seconds=47)
     store = _StallingJobStore(leased, clock, stall=20)
@@ -454,7 +428,6 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
 def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
     monkeypatch: pytest.MonkeyPatch, status: str, done: bool, set_aside: bool
 ):
-    """The version it is about is the one it published or, before that, the one it rebuilds."""
     version_id = "cv_" + "c" * 32
     job = _job(
         status,

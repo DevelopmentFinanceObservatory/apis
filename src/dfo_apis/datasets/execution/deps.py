@@ -1,16 +1,7 @@
-"""The Datasets surface's process-level dependencies.
+"""The Datasets surface's process-level dependencies. Doors build no client and no store.
 
-`open_deps` builds one `Deps` for the surface's lifespan, and every door reads it through the
-surface's `DepsCell`. Doors build no client and no store. The bundle has one graph client, one
-SDMX client, one artefact store, the stores over one `dataset_store` pool borrow, the task client,
-the limit ledger, the coverage service and rate cache, the source of the code index each request reads, the
-whole-variable breadth reader, and one byte ledger. The doors run their work on the process's
-class executors (`dfo_apis.datasets.admission.classes`), which the bundle does not own.
-
-A dependency the caller supplies in `DepsOverrides` is used as given and never closed here.
-Every other one is built live from `DatasetsSettings` and closed when the lifespan ends. The
-class executors drain first (`classes.ClassAdmission`), so no client or store closes under a
-running call.
+A dependency the caller supplies is used as given and never closed here. The class executors drain
+before anything is closed, so no client or store closes under a running call.
 """
 
 from __future__ import annotations
@@ -82,16 +73,12 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.release.serving.service import Release, ReleaseService
 
-# Raw-fetch floor for mint and definition materialisation. `raw_fetch_guard` scales it to each
-# request's coverage estimate. Requests lacking a coverage row still need a bound. The floor
-# reuses the `publish_models.MAX_ROWS` backstop.
+# Bounds raw fetches for requests that lack a coverage estimate.
 MATERIALISE_RAW_FETCH_GUARD_ROWS = MAX_ROWS
 
 
 @dataclass(frozen=True, kw_only=True)
 class Deps:
-    """Everything a Datasets door calls, built once per surface lifespan."""
-
     settings: DatasetsBuildSettings
     registry: SpecRegistry
     spec_reader: SpecReader
@@ -99,7 +86,6 @@ class Deps:
     version_lister: VersionLister
     recipe_store: RecipeReader
     reference_writer: ArtifactReferenceWriter
-    # The daily limits of callers without a grant (`dfo_apis.datasets.admission.allowance`).
     allowances: SharedAllowanceLedger
     graph: GraphReader
     sdmx: SdmxClient
@@ -107,36 +93,26 @@ class Deps:
     task_client: TaskClient
     coverage: ServedCoverage
     rate_cache: RateTableCache
-    # The code index a request reads (`dfo_data_tools.indexes.code_index`): the caller's when it supplied one, else
-    # `get_index()`, which can change between requests.
     code_index_source: Callable[[], CodeIndex]
-    # Wraps `graph` and caches country-code and label lookups for the lifespan.
     enrichment: EnrichmentLookup
     materialiser_build: str
     now: Clock
-    # Read by every serve that elects a facet, so a request binding one place breaks a facet tie
-    # on each facet's places across the whole variable (`dfo_apis.datasets.runtime.profile_breadth`). None
-    # with an injected graph, which leaves the tie to the unit's name.
+    # Breaks a facet tie for a single place on coverage across the whole variable. `None` with an
+    # injected graph, which leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None
-    # Bounds the bytes of the frames alive at once across builds, reads and publishes. Each reserves its charge for as
-    # long as its frame's work runs (`admission.bounded_materialise_slot`), and a release swap
-    # has the whole ledger. An error's traceback can keep a frame until the door has answered
-    # the error.
+    # Bounds the bytes of frames alive at once. A release swap takes the whole ledger. An error's
+    # traceback can keep a frame alive until the error is answered.
     materialise_ledger: ByteLedger
-    # What a v2 version is kept with (`dfo_apis.datasets.serving.builds.keeping`). None when
-    # the store or artefact store is not live.
     keeping: KeepingDeps | None = None
 
     @property
     def code_index(self) -> CodeIndex:
-        """The code index this request reads. A request's dependency views take it once."""
+        """A request's dependency views take it once, since it can change between requests."""
         return self.code_index_source()
 
     def serving(self) -> Deps:
-        """This bundle as the request it is read in serves it: its `snapshot_reader` reads the
-        move facts rows of the request's facts stamp alone (`move_facts.facts_stamp`,
-        `dfo_apis.stores.dataset_records.snapshot.stamped_reader`), the stamp of the request's code index and
-        bound release. The view is built once per request context and release.
+        """This bundle with its `snapshot_reader` limited to the move facts of the request's facts
+        stamp.
 
         Raises:
             dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
@@ -159,43 +135,35 @@ class Deps:
 _SERVING: ContextVar[tuple[Deps, Release, CodeIndex, Deps] | None] = ContextVar(
     "datasets_serving_deps", default=None
 )
-"""The `Deps.serving` view the running request built, with what it was built of."""
 
 
 class DepsNotStarted(Exception):
-    """The Datasets surface's `Deps` are read before its lifespan has set them."""
+    """The `Deps` are read before the lifespan has set them."""
 
 
 class DepsCell:
-    """The surface's `Deps`, set when its lifespan starts.
-
-    Doors are built before the lifespan opens their dependencies, so each route reads the bundle
-    from the cell when it serves a request, as that request serves it (`get`, `Deps.serving`):
-    no route reaches a snapshot reader that reads every move facts row. Surface middleware runs
-    before the request scope binds a release and reads the bundle as it stands (`bundle`).
+    """Routes read the bundle per request through `get`, so none reaches a snapshot reader that
+    reads every move facts row.
     """
 
     def __init__(self, deps: Deps | None = None) -> None:
         self._deps = deps
 
     def bundle(self) -> Deps:
-        """The bundle as the lifespan built it, unserved, for surface middleware, which runs
-        before the request scope binds a release. Its `snapshot_reader` reads every move facts
-        row, so read through `get` where a release is bound.
+        """The unserved bundle, for surface middleware, which runs before a release is bound. Its
+        `snapshot_reader` reads every move facts row, so use `get` where a release is bound.
 
         Raises:
-            DepsNotStarted: The surface's lifespan has not started.
+            DepsNotStarted: The lifespan has not started.
         """
         if self._deps is None:
             raise DepsNotStarted("the Datasets surface's dependencies are read before its lifespan")
         return self._deps
 
     def get(self) -> Deps:
-        """The bundle as the request serves it (`Deps.serving`).
-
-        Raises:
-            DepsNotStarted: The surface's lifespan has not started.
-            dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
+        """Raises:
+        DepsNotStarted: The lifespan has not started.
+        dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
         """
         return self.bundle().serving()
 
@@ -205,12 +173,7 @@ class DepsCell:
 
 @dataclass(frozen=True, kw_only=True)
 class DepsOverrides:
-    """Dependencies the caller supplies in place of live ones. `None` builds the live one.
-
-    `coverage` and `rate_cache` are process-wide services the surface resolves when it is
-    built. A given `dfo_data_tools.indexes.code_index` serves every request, and `None` reads `get_index()` per
-    request. `release` is the process's graph release service.
-    """
+    """Dependencies the caller supplies in place of live ones. `None` builds the live one."""
 
     coverage: ServedCoverage
     rate_cache: RateTableCache
@@ -231,7 +194,6 @@ class DepsOverrides:
     now: Clock = utc_now
 
     def needs_store(self) -> bool:
-        """Whether any omitted dependency reads or writes the dataset store."""
         return any(
             value is None
             for value in (
@@ -252,17 +214,12 @@ def _given_or[T](given: T | None, build: Callable[[], T]) -> T:
 
 
 def index_source(given: CodeIndex | None) -> Callable[[], CodeIndex]:
-    """The code index a request reads: `given` for every request, else `get_index()` per
-    request."""
     return get_index if given is None else lambda: given
 
 
 def build_ledger(settings: DatasetsBuildSettings) -> ByteLedger:
-    """The process's byte ledger, sized by the `materialise_*_bytes` settings.
-
-    Raises:
-        DatasetsConfigError: The dataset store pool cannot serve every holder the ledger
-            admits (`config.check_pool_covers_holders`).
+    """Raises:
+    DatasetsConfigError: The dataset store pool cannot serve every holder the ledger admits.
     """
     ledger = ByteLedger(
         budget_bytes=settings.materialise_budget_bytes,
@@ -282,14 +239,8 @@ async def open_deps(
     overrides: DepsOverrides,
     catalogue: CatalogueService | None,
 ) -> AsyncGenerator[Deps]:
-    """Build the surface's `Deps` and close what was built here when the context exits.
-
-    `DatasetsSettings` is validated once a live graph, SDMX client, or artefact store is built.
-    An omitted graph is a live origin client keyed on the process-wide graph generation,
-    acquired against `catalogue`, with the default-scope memo registered on it, and with it the
-    process's shared facet profile cache, whose reader is `variable_breadth`. Shutdown
-    closes the clients and the pool borrow. A failure while building closes whatever was
-    already built.
+    """Build the surface's `Deps` and close what was built here on exit, also when building fails
+    part way.
     """
     live = functools.cache(DatasetsSettings.from_env)
     async with AsyncExitStack() as stack:
@@ -369,14 +320,8 @@ async def open_deps(
             )
 
         materialise_ledger = build_ledger(settings)
-        # A release swap has the whole ledger, so it loads the new release's views beside no
-        # frame a reservation covers. A request that has a reservation confirmed at admission
-        # that the service still serves its bound release (`admission.bounded_materialise_slot`),
-        # so it builds its frame beside the one release the service serves. A request waiting
-        # for bytes refuses within one wait slice of the swap
-        # (`admission.STALE_CHECK_SECONDS`). Before it waits, a request can have a replaced
-        # release for as long as its head checks, its graph reads, member resolution, the
-        # estimate and the budget decision take, beside the frames other requests build.
+        # A release swap takes the whole ledger, so new views never load beside a reserved frame. A
+        # request confirms its bound release once it has its bytes.
         stack.callback(overrides.release.register_swap_guard(materialise_ledger.exclusive))
 
         code_index_source = index_source(overrides.code_index)

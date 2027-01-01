@@ -1,9 +1,3 @@
-"""A recorded call of a version 1 verb and the route 5 body that computes the same figures. Each
-row gives the verb and arguments a client sent, the derive steps that stand for them, and both
-are computed by the engine over the same frames, whose providers are the recorded `donor`
-column under the name a dataset gives it: the call as one node over its inputs, the steps
-as route 5 stores them and the derived build compiles them."""
-
 from __future__ import annotations
 
 import json
@@ -25,7 +19,6 @@ _VERSIONS = {
     name: InputVersion(dataset_id=f"spec_{letter * 32}", version_id=f"cv_{letter * 32}")
     for name, letter in (("a", "a"), ("b", "b"))
 }
-# The word a derive names each recorded role column by.
 _WORDS = {
     "financingProvider": "provider",
     "financingRecipient": "recipient",
@@ -42,8 +35,6 @@ _MEMBERS = {
 
 
 def _frame(roles: tuple[str, ...], *, seed: int) -> object:
-    """A row a year from 2013 to 2022 for each combination of the members of `roles`, no two
-    alike."""
     lines: list[tuple[str, ...]] = [()]
     for role in roles:
         lines = [(*line, member) for line in lines for member in _MEMBERS[role]]
@@ -67,8 +58,6 @@ def _frame(roles: tuple[str, ...], *, seed: int) -> object:
 
 
 def _only(name: str, source: str, column: str, code: str, by: str = "period") -> list[dict]:
-    """The steps that give `source`'s rows of the one member `code` of `column`, by `by`, as the
-    step `name`: what a version 1 entity binding does inside its verb."""
     kept = {"column": column, "in": [code]}
     return [
         {"as": f"{name}_rows", "op": "filter", "input": source, "where": kept},
@@ -85,7 +74,6 @@ def _rank(source: str, **step: object) -> dict:
 
 
 def _renamed(verb: str, arguments: dict, left: str, right: str, name: str, **step: str) -> object:
-    """A call whose inputs name the matched column `left` and `right`, and its one step."""
     by = {_WORDS[left]: _WORDS[right]}
     return pytest.param(
         {"a": (left,), "b": (right,)},
@@ -96,7 +84,6 @@ def _renamed(verb: str, arguments: dict, left: str, right: str, name: str, **ste
     )
 
 
-# The role columns of each input, the verb, its recorded arguments, and the steps.
 _CALLS = [
     pytest.param(
         {"a": ("financingProvider", "financingRecipient")},
@@ -470,7 +457,6 @@ _CALLS = [
 
 
 def _figures(computed: Computed) -> list[tuple]:
-    """Each row's period, amounts and members, whatever its columns are named."""
     rows = computed.evaluation.frame.table.to_pylist()
     figures = []
     for row in rows:

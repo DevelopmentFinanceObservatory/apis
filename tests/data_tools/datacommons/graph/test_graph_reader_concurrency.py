@@ -1,6 +1,4 @@
-"""Prove per-call and instance-wide chunk limits with barriers and in-flight counts.
-`node_arc_many_total_concurrency` is separate from the pool for batch reads.
-"""
+"""`node_arc_many_total_concurrency` is separate from the pool for batch reads."""
 
 from __future__ import annotations
 
@@ -34,7 +32,6 @@ def _reader(
 
 
 def _fake_arcs_body(dcids: list[str]) -> dict:
-    """Return one arc per dcid, avoiding the empty-map group retry."""
     return {
         "data": {
             d: {"arcs": {"typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]}}} for d in dcids
@@ -53,8 +50,7 @@ def _fake_arcs_body(dcids: list[str]) -> dict:
 def test_a_read_of_types_alone_names_more_dcids_a_request(
     properties: tuple[str, ...], max_bytes: int | None, sizes: list[int]
 ) -> None:
-    """Every dcid is answered whichever chunk it falls in. A byte cap judges each response, so
-    a capped read keeps the smaller chunk."""
+    """A byte cap judges each response, so a capped read keeps the smaller chunk."""
     dcids = [f"place/{i}" for i in range(sum(sizes))]
     sent: list[list[str]] = []
 
@@ -103,7 +99,6 @@ def test_a_large_types_read_that_cannot_be_paged_is_halved() -> None:
 
 
 def test_call_concurrency_bounded_and_saturated(monkeypatch) -> None:
-    """The per-call cap stays at 3 and reaches 3 concurrent chunks across 5 chunks."""
     cap = 3
     dcids = [f"dcid/{i}" for i in range(10)]
     barrier = threading.Barrier(cap, timeout=5.0)
@@ -136,10 +131,7 @@ def test_call_concurrency_bounded_and_saturated(monkeypatch) -> None:
 
 
 def test_total_concurrency_is_instance_wide_bounded(monkeypatch) -> None:
-    """The instance cap of 4 bounds POSTs across three calls and 15 chunks.
-
-    Each call's cap is 8, so only the shared semaphore limits in-flight POSTs.
-    """
+    """Each call's cap is 8, so only the shared cap of 4 binds."""
     total_cap = 4
     lock = threading.Lock()
     in_flight = 0
@@ -157,8 +149,7 @@ def test_total_concurrency_is_instance_wide_bounded(monkeypatch) -> None:
         return body
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
-    # The constructor requires total_concurrency >= call_concurrency, so set
-    # the tighter test cap on the instance semaphore after construction.
+    # The constructor requires total >= per-call, so the tighter cap is set afterwards.
     reader = _reader(chunk_size=2, call_concurrency=8, total_concurrency=8)
     reader._nodes._node_arc_many_semaphore = threading.BoundedSemaphore(total_cap)
 
@@ -183,7 +174,6 @@ def test_total_concurrency_is_instance_wide_bounded(monkeypatch) -> None:
 
 
 def test_no_deadlock_when_callers_outnumber_the_total(monkeypatch) -> None:
-    """Six calls queued behind a cap of 2 all finish without deadlock."""
     total_cap = 2
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -214,13 +204,11 @@ def test_no_deadlock_when_callers_outnumber_the_total(monkeypatch) -> None:
 
 
 def test_merged_result_identical_regardless_of_chunk_completion_order(monkeypatch) -> None:
-    """The same 12-dcid result holds when four chunks finish out of order."""
     dcids = [f"dcid/{i}" for i in range(12)]
 
     def fake_post(self, path, payload, *, deadline=None):
         chunk_dcids = list(payload["nodes"])
-        # Sleep longer for a chunk whose dcids sort earlier, so later
-        # chunks finish first under real concurrency.
+        # Later chunks finish first.
         time.sleep(0.01 * (12 - int(chunk_dcids[0].split("/")[1])))
         return _fake_arcs_body(chunk_dcids)
 
@@ -237,7 +225,6 @@ def test_merged_result_identical_regardless_of_chunk_completion_order(monkeypatc
 
 
 def test_one_chunk_calls_serialize_at_total_concurrency_one(monkeypatch) -> None:
-    """The instance cap of 1 serialises two concurrent one-chunk reads."""
     lock = threading.Lock()
     in_flight = 0
     max_in_flight = 0
@@ -276,7 +263,6 @@ def test_one_chunk_calls_serialize_at_total_concurrency_one(monkeypatch) -> None
 
 
 def test_group_retry_also_holds_a_node_arc_slot(monkeypatch) -> None:
-    """Initial reads and empty-map retries share the instance cap of 1."""
     lock = threading.Lock()
     in_flight = 0
     max_in_flight = 0
@@ -292,7 +278,6 @@ def test_group_retry_also_holds_a_node_arc_slot(monkeypatch) -> None:
         with lock:
             in_flight -= 1
         if len(nodes) == 1 and nodes[0] in seen_once:
-            # The group retry, scoped to just the suspect dcid.
             return _fake_arcs_body(nodes)
         with lock:
             seen_once.update(nodes)
@@ -330,8 +315,6 @@ def test_group_retry_also_holds_a_node_arc_slot(monkeypatch) -> None:
 
 
 def test_deadline_exceeded_while_waiting_for_a_node_arc_slot(monkeypatch) -> None:
-    """A spent deadline raises while waiting for the sole slot, before POST."""
-
     def _unreachable_post(self, path, payload, *, deadline=None):
         raise AssertionError("must not be called: no slot was ever free")
 

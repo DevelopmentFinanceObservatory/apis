@@ -1,5 +1,3 @@
-"""Tests attachment classification, skill id and dcid validation, and reference path validation."""
-
 from __future__ import annotations
 
 import pytest
@@ -78,8 +76,7 @@ def test_two_tuple_properties_incoming_is_rejected_as_ambiguous():
     "properties",
     [
         pytest.param({"domainIncludes", "rangeIncludes", "typeOf"}, id="schema-arcs"),
-        # The skill publisher's own arcs: `Provenance <-rangeIncludes` names
-        # skillAppliesToProvenance on the dev graph.
+        # On the dev graph, `Provenance <-rangeIncludes` names skillAppliesToProvenance.
         pytest.param({"skillAppliesToProvenance", "isPartOf"}, id="provenance-skill-arc"),
         pytest.param({"skillAppliesTo"}, id="ontology-skill-arc"),
         pytest.param({"agentSkillReferences"}, id="reference-arc"),

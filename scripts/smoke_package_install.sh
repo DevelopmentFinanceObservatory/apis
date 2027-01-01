@@ -1,19 +1,12 @@
 #!/usr/bin/env bash
-# Install the dfo-data-tools workspace member on its own, the way external consumers
-# (`ai`) do: as a commit-pinned git dependency with a subdirectory, into fresh virtual
-# environments that share nothing with the project's .venv. Then check what the bare
-# install carries and leaves out, and that the sdmx extra imports on its own.
+# Install the dfo-data-tools workspace member at HEAD as external consumers (`ai`) do, as a
+# commit-pinned git dependency in fresh virtual environments, and check what the install carries.
 #
-# Usage: scripts/smoke_package_install.sh, also run as `just smoke` and by ci.yml's
-# package-install job.
+# Usage: scripts/smoke_package_install.sh
 #
-# It installs the commit at HEAD, so uncommitted changes are outside the check, and the
-# script warns when the tree has any. The commit is named explicitly because a CI
-# checkout is a detached HEAD, which has no default branch for a bare git+file:// URL to
-# fall back to. The environments live in a temporary directory, removed on exit. The
-# script calls each environment's interpreter directly, since `uv run` at the workspace
-# root would sync the root project's lockfile into the environment and undo the
-# standalone install.
+# The commit is named because a CI checkout is a detached HEAD, which has no default branch for a
+# git+file:// URL. Each environment's interpreter is called directly, since `uv run` at the
+# workspace root would sync the root project's lockfile into it.
 set -euo pipefail
 
 root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -65,11 +58,8 @@ if [ -n "$offenders" ]; then
 fi
 echo "ok: the bare install carries none of $checked disallowed packages"
 
-# `dfo_data_tools.assembler` (jsonschema plus the frame grammar, both core dependencies) is the one
-# module presentation_api and presentation_store need from this package that a bare
-# install carries. The platform's contract modules (problem bodies, codes, validation,
-# roles, trace ids) load without FastAPI. materialise and datacommons.sdmx need the sdmx
-# extra (httpx, pyarrow).
+# What a bare install must import: the assembler, which the presentation packages need, and the
+# platform's contract modules, which load without FastAPI.
 pure_modules=(
     dfo_data_tools.assembler.catalogue
     dfo_data_tools.platform.wire.codes
@@ -99,8 +89,6 @@ absent_without dfo_data_tools.materialise.run.pipeline sdmx
 absent_without dfo_data_tools.datacommons.sdmx.client sdmx
 absent_without dfo_data_tools.materialise.output.formats formats
 
-# The sdmx extra alone is what sdmx-live.yml installs, so it gets a positive import
-# check in an environment of its own.
 sdmx="$scratch/sdmx"
 uv venv --quiet "$sdmx"
 uv pip install --quiet --python "$sdmx/bin/python" "dfo-data-tools[sdmx] @ $source_url" "${contract_sources[@]}"

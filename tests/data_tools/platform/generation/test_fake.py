@@ -1,8 +1,3 @@
-"""`FakeGeneration`: directly constructible with no fixture, `advance()`'s
-clear-on-change rule mirroring `GraphGeneration`'s own, and `set_unknown()`/
-`refresh_if_stale()` as no-ops.
-"""
-
 from __future__ import annotations
 
 import asyncio

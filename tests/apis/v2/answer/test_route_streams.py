@@ -1,6 +1,3 @@
-"""Route 4's open-stream slots and its definition store: a stream gives its slot back however
-it ends, and an app with no store for the definition rows refuses before any work."""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,9 +33,6 @@ from tests.class_admission import class_admission
 
 
 async def _call_gone(app, body: object) -> list[dict[str, Any]]:
-    """POST `body` for a stream from a client that has gone by the time the response starts:
-    the server's send fails as an ASGI 2.4 server's does, so no frame is ever iterated. The
-    messages the app tried to send are returned."""
     raw = json.dumps(body).encode()
     scope = {
         "type": "http",
@@ -149,8 +143,6 @@ def one_answer_seat(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def test_a_buffered_answer_holds_the_instances_one_work_permit(one_answer_seat):
-    """A buffered answer takes the instance's work permit, so a second answer, on either
-    transport, is refused `capacity_exhausted` while the first runs."""
     services = _services(Definitions(), Ledger())
     gate = asyncio.Event()
 
@@ -174,8 +166,6 @@ def test_a_buffered_answer_holds_the_instances_one_work_permit(one_answer_seat):
 
 
 def test_a_run_left_by_its_client_keeps_its_permit_until_it_ends(one_answer_seat):
-    """A stream whose client leaves after `accepted` gives its socket slot back at once, and
-    its run keeps the work permit until it has finished."""
     services = _services(Definitions(), Ledger())
     gate = asyncio.Event()
 

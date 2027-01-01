@@ -1,6 +1,5 @@
-"""Pins origin-role placement and resubmission for directional shapes.
-
-Fictional flow IDs isolate role handling; the standard-shape case uses the recorded GDP StatVar.
+"""Origin-role placement and resubmission for directional shapes. Fictional flow IDs isolate role
+handling.
 """
 
 from __future__ import annotations
@@ -60,9 +59,8 @@ _RECIPIENT_ONLY_SV_DCID = "TESTFIXTURE/ResubmitDonorRoleE2E/RecipientOnlyFlow"
 FRA = "country/FRA"
 KEN = "country/KEN"
 _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
-# The bilateral flow shape declares creditor/debtor observationProperties
-# (_bilateral_arcs), placing creditor on the origin axis and debtor on the
-# destination axis (dfo_data_tools.platform.vocabulary.declared_roles._ROLE_AXES).
+# The flow shape declares creditor/debtor observationProperties, placing creditor on the origin axis
+# (`declared_roles._ROLE_AXES`).
 FLOW_ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
 
 
@@ -78,9 +76,6 @@ def facet(*, facet_id: str = "f1") -> Facet:
 
 
 def bilateral_arcs() -> dict:
-    """A creditor/debtor flow shape -- a donor lands on the creditor
-    (origin) role, discovery runs on the debtor (destination) role when no
-    recipient is posted."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -90,8 +85,6 @@ def bilateral_arcs() -> dict:
 
 
 def _debt_service_arcs() -> dict:
-    """`_bilateral_arcs` as World Bank IDS debt service, a `FinancialFlow` whose
-    `financialFlowType` is `ServicingPayment` (`dfo_data_tools.indexes.code_index.views.flow_family`)."""
     return {
         **bilateral_arcs(),
         "populationType": {"nodes": [{"dcid": "FinancialFlow"}]},
@@ -101,8 +94,6 @@ def _debt_service_arcs() -> dict:
 
 
 def _recipient_only_arcs() -> dict:
-    """A debtor-only flow shape: no origin-facing role name exists on this
-    shape at all, so a posted origin list has nowhere to bind."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -117,7 +108,6 @@ _UNBOUND_DONOR = "TESTFIXTURE/ResubmitDonorRoleE2E/UnboundDonor"
 def coverage_rows_for(
     members: list[str], svs: list[str], *, origin_dcids: list[str] | None = None
 ) -> list[tuple[str, str, str, str, list[int]]]:
-    """Builds destination rows for each member and origin; an open origin uses a placeholder."""
     origins = origin_dcids or [_UNBOUND_DONOR]
     return [
         (sv, f"f-{origin.rsplit('/', 1)[-1]}-{member.rsplit('/', 1)[-1]}", origin, member, [2020])
@@ -128,8 +118,6 @@ def coverage_rows_for(
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -151,7 +139,6 @@ def fresh_discover(
     sdmx: FakeSdmxClient,
     coverage: CoverageSnapshot | None = None,
 ):
-    """Creates a place-less spec so a posted origin is a new resubmit constraint."""
     graph = FakeGraph(
         nodes=nodes(resolve=resolve, label_dcids=["source/A"], sv_dcid=sv_dcid, sv_arcs=sv_arcs),
         detect={"aid disbursed": {"svs": [sv_dcid], "cosine_scores": [0.9]}},
@@ -217,11 +204,6 @@ def _resubmit(
     )
 
 
-# ---------------------------------------------------------------------------
-# (a) one origin: lands on the origin role, discovers the recipient axis
-# ---------------------------------------------------------------------------
-
-
 def test_one_origin_lands_on_origin_role_and_discovers_recipient_scope(monkeypatch):
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {
@@ -230,7 +212,6 @@ def test_one_origin_lands_on_origin_role_and_discovers_recipient_scope(monkeypat
             (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
-    # One donor-recipient row serves both open- and bound-origin lookups.
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         coverage_rows_for([KEN], [SV_DCID], origin_dcids=[FRA]),
@@ -265,12 +246,10 @@ def test_one_origin_lands_on_origin_role_and_discovers_recipient_scope(monkeypat
     assert spec.resolved.scope is not None
     assert spec.resolved.scope.axis == "destination"
     assert [m.ref for m in spec.resolved.scope.members] == [KEN]
-    # Destination discovery reads coverage, not SDMX availability.
     assert resubmit_sdmx.availability_calls == []
 
 
 def test_resubmit_promote_discovered_scope_populates_entity_options(monkeypatch):
-    """Standard-promote fills open-axis facts and entity options on resubmit."""
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {
         SV_DCID: {
@@ -319,11 +298,6 @@ def test_resubmit_promote_discovered_scope_populates_entity_options(monkeypatch)
     assert "options" in region.timing_by_step
 
 
-# ---------------------------------------------------------------------------
-# (b) origin_dcids + a posted recipient: both bound, no discovery
-# ---------------------------------------------------------------------------
-
-
 def test_origin_dcids_and_posted_recipient_both_bind_with_no_discovery(monkeypatch):
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {
@@ -366,13 +340,7 @@ def test_origin_dcids_and_posted_recipient_both_bind_with_no_discovery(monkeypat
     assert roles_by_dcid == {FRA: "origin", KEN: "destination"}
     assert spec.definition.identity.entities.get("origin") == [FRA]
     assert spec.definition.identity.entities.get("destination") == [KEN]
-    # Both bound axes use the named-pair coverage lookup.
     assert resubmit_sdmx.availability_calls == []
-
-
-# ---------------------------------------------------------------------------
-# (c) a recipient-only shape: origin_dcids has no origin role to bind under
-# ---------------------------------------------------------------------------
 
 
 def test_origin_dcids_against_a_recipient_only_shape_is_role_incompatible(monkeypatch):
@@ -405,18 +373,11 @@ def test_origin_dcids_against_a_recipient_only_shape_is_role_incompatible(monkey
 
     assert region.status == "no_data"
     assert region.no_data_reason == "role_incompatible"
-    # The refusal comes after the bind phase, ahead of materialisation.
     assert "bind" in region.timing_by_step
     assert "materialise" not in region.timing_by_step
 
 
-# ---------------------------------------------------------------------------
-# (d) a standard shape: origin_dcids refuses role_incompatible (422)
-# ---------------------------------------------------------------------------
-
-
 def _standard_shape_with_origin_inp() -> DefinitionPayload:
-    """A GDP resubmit posting an origin ref, which a standard shape has no role for."""
     entities = [subject_entity("country/IND")]
     activity_source_slot = value_slot(
         "how",
@@ -451,9 +412,7 @@ def test_origin_dcids_against_a_standard_shape_raises_role_incompatible():
 
 
 def test_a_reversed_requested_window_refuses_before_the_role_check():
-    """A reversed requested window answers `request_invalid` at identity
-    validation, ahead of the origin ref's `role_incompatible`. `IdentityWindowRange`
-    rejects a reversed range, so the test builds one without validation."""
+    """`IdentityWindowRange` rejects a reversed range, so the test builds one without validation."""
     inp = _standard_shape_with_origin_inp()
     reversed_window = IdentityWindowRange.model_construct(start_year=2018, end_year=2015)
     inp = dataclasses.replace(
@@ -470,11 +429,6 @@ def test_a_reversed_requested_window_refuses_before_the_role_check():
         )
     assert exc_info.value.code == "request_invalid"
     assert exc_info.value.pointer == "/input/identity"
-
-
-# ---------------------------------------------------------------------------
-# (e) resubmitting a donor-bound discovered answer yields the same spec id
-# ---------------------------------------------------------------------------
 
 
 def test_resubmit_with_the_same_origin_dcids_yields_the_same_spec_id(monkeypatch):
@@ -525,13 +479,6 @@ def test_resubmit_with_the_same_origin_dcids_yields_the_same_spec_id(monkeypatch
     assert region_e.specs[0].spec_id == region_a.specs[0].spec_id
 
 
-# ---------------------------------------------------------------------------
-# (f) resubmitting a spec with both a bound donor and a bound recipient stays
-#     definite: the where-slot's own entity re-sends the base's "recipient"
-#     role, never "observationAbout"
-# ---------------------------------------------------------------------------
-
-
 def test_resubmit_of_a_bound_donor_and_recipient_spec_stays_definite(monkeypatch):
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {
@@ -569,8 +516,6 @@ def test_resubmit_of_a_bound_donor_and_recipient_spec_stays_definite(monkeypatch
     roles_by_dcid = {e.ref: e.role for e in region_a.specs[0].resolved.entities}
     assert roles_by_dcid == {FRA: "origin", KEN: "destination"}
 
-    # Repost the emitted definition verbatim. The base's bound recipient
-    # must be re-accounted through its where slot, not treated as absent.
     region_b = _resubmit(
         fresh_spec=region_a.specs[0],
         resolve=resolve,
@@ -587,7 +532,6 @@ def test_resubmit_of_a_bound_donor_and_recipient_spec_stays_definite(monkeypatch
 
 
 def test_resubmit_preserves_every_posted_destination_ref_on_an_untouched_echo(monkeypatch):
-    """A role-bearing where BindingSet is the complete destination contract."""
     resolve = {"France": FRA, "Kenya": KEN, "United States": "country/USA"}
     usa = resolve["United States"]
     observations = {
@@ -644,7 +588,6 @@ def test_resubmit_preserves_every_posted_destination_ref_on_an_untouched_echo(mo
 
 
 def test_self_flow_keeps_both_role_identities_and_round_trips(monkeypatch):
-    """One DCID can bind both ends of a directional flow."""
     resolve = {"France": FRA}
     observations = {SV_DCID: {(("creditor", FRA), ("debtor", FRA)): [facet()]}}
     _auto_coverage_index_1 = patch_coverage(
@@ -699,7 +642,6 @@ def test_self_flow_keeps_both_role_identities_and_round_trips(monkeypatch):
 def test_plural_donors_round_trip_with_every_destination(
     monkeypatch, recipient_dcids: list[str], expected_recipients: set[str]
 ):
-    """An emitted role-bearing spec preserves every provider and recipient."""
     usa = "country/USA"
     senegal = "country/SEN"
     resolve = {"France": FRA, "United States": usa, "Kenya": KEN, "Senegal": senegal}
@@ -764,7 +706,6 @@ def test_plural_donors_round_trip_with_every_destination(
 
 
 def test_missing_origin_refs_refuse_at_the_role_confirmation_boundary(monkeypatch):
-    """Origin input identifies its invalid wire field."""
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {SV_DCID: {(("creditor", FRA), ("debtor", KEN)): [facet()]}}
     _auto_coverage_index_1 = patch_coverage(
@@ -827,10 +768,6 @@ def test_missing_origin_refs_refuse_at_the_role_confirmation_boundary(monkeypatc
 def test_an_origin_of_a_kind_the_role_does_not_take_refuses_naming_its_kind(
     monkeypatch, dcid: str, node: dict, kind: str, sv_arcs: dict, noun: str
 ):
-    """A graph node bound as the origin refuses when its kind is none the code index's
-    providers take (`dfo_apis.search.models.terms.role_kinds`), naming the node's kind and the role in the
-    series' flow-family wording: a creditor for debt service, the generic provider for a
-    series in no family."""
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {SV_DCID: {(("creditor", FRA), ("debtor", KEN)): [facet()]}}
     coverage_index = patch_coverage(
@@ -894,10 +831,6 @@ def test_origin_role_is_carried_by_the_nested_identity_entities_map():
     ],
 )
 def test_place_bound_counts_distinct_refs_per_role_before_graph_work(counts, pointer, named):
-    """An identity binding more places than a Spec holds is rejected before graph access,
-    at the role's path when one role exceeds alone, at the entity map when only the sum
-    does. The message names the count and the bound."""
-
     class _NoGraph:
         def __getattr__(self, name):
             raise AssertionError(f"graph must not be read for the place bound: {name}")
@@ -931,8 +864,6 @@ def test_place_bound_counts_distinct_refs_per_role_before_graph_work(counts, poi
 
 
 def test_place_bound_counts_a_repeated_ref_once():
-    """Direct validation preserves duplicate refs from an incoming payload, and the bound
-    counts each once."""
     duplicate_heavy = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {
@@ -954,20 +885,9 @@ def test_origin_role_is_nested_in_the_identity_schema():
     assert entities_schema["additionalProperties"]["items"]["type"] == "string"
 
 
-# ---------------------------------------------------------------------------
-# (f) a bound origin and recipient with no observation: the resubmit promote
-# path returns an editable flagged_match
-# ---------------------------------------------------------------------------
-
-
 def test_zero_observation_bilateral_resubmit_carries_a_flagged_match(monkeypatch):
-    """A confirmed bilateral identity with no pair observations returns a flagged match.
-
-    The fresh request has data; resubmit uses an empty role-keyed observation store.
-    """
     resolve = {"France": FRA, "Kenya": KEN}
     role_tuple = (("creditor", FRA), ("debtor", KEN))
-    # Coverage supports discovery; the resubmit confirms the bound pair against an empty store.
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         coverage_rows_for([KEN], [SV_DCID]),
@@ -1003,7 +923,6 @@ def test_zero_observation_bilateral_resubmit_carries_a_flagged_match(monkeypatch
 
 
 def test_bound_recipient_open_donor_resubmit_warns_about_the_open_origin_axis(monkeypatch):
-    """An open donor axis emits a warning; posting both ends suppresses it."""
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {SV_DCID: {(("creditor", FRA), ("debtor", KEN)): [facet()]}}
     _auto_coverage_index_1 = patch_coverage(
@@ -1061,8 +980,6 @@ def test_bound_recipient_open_donor_resubmit_warns_about_the_open_origin_axis(mo
 
 
 def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
-    """Resolve France to Kenya over facet `f1` (Recorded, US dollars), then resubmit that
-    definition with `binding` on `axis`."""
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {
         SV_DCID: {
@@ -1148,8 +1065,6 @@ def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
 def test_a_named_role_resubmit_pinning_a_value_no_series_carries_refuses(
     monkeypatch, axis: str, binding: IdentityFacetBinding
 ):
-    """France to Kenya serves only `f1`, Recorded, in US dollars. A pin no series carries is
-    refused before any read, by the same check a facet option is judged by."""
     with pytest.raises(EngineInputError) as excinfo:
         _pinned_resubmit(monkeypatch, axis, binding)
     assert excinfo.value.code == "facet_not_available"
@@ -1164,8 +1079,6 @@ def test_a_named_role_resubmit_pinning_the_carried_value_stays_definite(monkeypa
 
 @pytest.mark.parametrize("recipient", [KEN, None], ids=["named", "discovered"])
 def test_a_role_resubmit_whose_years_hold_no_point_names_the_span(monkeypatch, recipient) -> None:
-    """France funds Kenya from 2015 to 2020. A resubmit asking for 2023 to 2025, with Kenya
-    named or discovered, answers for the window and names the span the series runs."""
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {
         SV_DCID: {

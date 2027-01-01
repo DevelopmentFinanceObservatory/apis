@@ -1,7 +1,5 @@
-"""A pass cancels the member walks and the listing of Earth's countries it queued, however
-it ends (`pipeline._cancel_queued_reads`). Each test drives `_run_phases` over fake phases
-on a one-worker pool that a blocker holds, so what the pass queued is still queued when it
-ends. The blocker is released only once the test has checked the futures.
+"""A pass cancels its queued reads however it ends. A blocker holds a one-worker pool, so what the
+pass queued is still queued when it ends.
 """
 
 from __future__ import annotations
@@ -45,8 +43,6 @@ class _Boom(Exception):
 
 
 class _RecordingExecutor(ThreadPoolExecutor):
-    """A thread pool that keeps every future submitted to it."""
-
     def __init__(self) -> None:
         super().__init__(max_workers=1, thread_name_prefix="test-walks")
         self.submitted: list[Future[Any]] = []
@@ -59,9 +55,6 @@ class _RecordingExecutor(ThreadPoolExecutor):
 
 
 class _Pool:
-    """A one-worker pool held by a blocker, and the record of what was queued behind the
-    blocker and what ran on it."""
-
     def __init__(self) -> None:
         self.executor = _RecordingExecutor()
         self.release = threading.Event()
@@ -77,7 +70,6 @@ class _Pool:
         return cast(DefaultPresence, None)
 
     def drain(self) -> list[str]:
-        """Release the blocker, let every queued item run, and return what ran."""
         self.release.set()
         self.executor.shutdown(wait=True)
         return self.ran
@@ -94,7 +86,6 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Pool]:
 
 
 def _state() -> ResolveState:
-    """Build a pass's state. The fake phases read none of its fields."""
     return ResolveState(
         identity_version="spec1",
         variable="aid",
@@ -123,9 +114,6 @@ def _state() -> ResolveState:
 
 
 def _start_walk(pool: _Pool) -> _Phase:
-    """A phase that queues a walk on `_WALK_POOL` into `state.alternate_walks`, as
-    `_start_alternate_walks` does, and leaves it unawaited."""
-
     async def phase(state: ResolveState) -> None:
         state.alternate_walks[("walk",)] = submit_with_context(
             phase_place_materialise._WALK_POOL, pool.walk
@@ -150,8 +138,6 @@ async def _raises(state: ResolveState) -> None:
 
 
 def _waits(reached: asyncio.Event) -> _Phase:
-    """A phase that signals `reached`, then waits on an event nothing sets."""
-
     async def phase(state: ResolveState) -> None:
         reached.set()
         await asyncio.Event().wait()
@@ -227,7 +213,6 @@ def test_cancelling_the_pass_cancels_the_queued_walk(
 def test_a_timeout_around_the_pass_cancels_the_queued_walk(
     pool: _Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A deadline that cancels `_run_phases` inside `asyncio.timeout`."""
     state = _state()
     monkeypatch.setattr(
         pipeline, "_PHASES", (_start_walk(pool), _waits(asyncio.Event()), _terminal)
@@ -247,9 +232,7 @@ def test_a_timeout_around_the_pass_cancels_the_queued_walk(
 def test_the_pass_end_cancels_an_untaken_countries_listing(
     pool: _Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The listing runs on an executor (`_start_countries_listing` uses the default one),
-    here the held pool, so it is still queued when the pass ends. Only the listing goes to
-    the held pool: the pass's own executor work, the scope build, keeps the default."""
+    """Only the countries listing goes to the held pool: the scope build keeps the default executor."""
     state = _state()
 
     async def start_listing(state: ResolveState) -> None:
@@ -263,7 +246,7 @@ def test_the_pass_end_cancels_an_untaken_countries_listing(
         await pipeline._run_phases(state)
         listing = state.countries_listing
         assert listing is not None
-        # Five seconds only bounds a regression, which would otherwise hang on the blocker.
+        # The timeout only bounds a regression, which would otherwise hang on the blocker.
         await asyncio.wait({listing}, timeout=5)
         # Read before `asyncio.run` cancels every task left at its exit.
         return listing.cancelled() and pool.executor.submitted[0].cancelled()

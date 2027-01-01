@@ -1,14 +1,5 @@
-"""The description of a dataset version that stores none, made when it is read from the version's
-manifest, the figures of its rows and today's code index (`backfill_record`).
-
-The record names its basis `backfill` and the code index it derived dimensions through. A
-dimension is partial when a variable with data has left the index, and the population admitted at
-mint is kept whole. A manifest stored without observation counts reads `with_data` as unknown,
-and one without a family member count takes its resolved variables as the population. Stored
-documentation gives a source's download date and pipeline steps. The figures of the rows are
-unknown where the rows are not read. Stored warning codes become the steps and caveats
-`WARNING_DESTINATIONS` routes them to, and one naming nothing readable, or a code the trace has no
-step for, is left out and listed.
+"""The description of a version that stores none, made when read from its manifest, the figures of
+its rows and today's code index (`backfill_record`).
 """
 
 from __future__ import annotations
@@ -69,7 +60,6 @@ def _family_body(
     family_member_count: int | None = 5,
     documentation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A stored body of the family fixture's definition, as a mint of `prepared_at` held it."""
     body = copy.deepcopy(golden_cases()["definition"]["body"])
     _spec_id, sidecar = family_fixture_fixtures._spec_id_and_sidecar()
     body["definition"] = {"identity": sidecar["identity"], "schema_version": 1, "spec_id": _SPEC_ID}
@@ -107,7 +97,6 @@ def _read(body: dict[str, Any], *, frame: Frame | None = None) -> BackfilledReco
 
 
 def _backfilled(body: dict[str, Any], *, frame: Frame | None = None) -> DescriptionRecord:
-    """The record `body`'s version is given, with the figures of `frame` where it is read."""
     return _read(body, frame=frame).record
 
 
@@ -124,8 +113,7 @@ def test_a_backfilled_record_names_its_basis_and_todays_index() -> None:
 
 
 def test_a_dimension_is_partial_when_a_variable_with_data_left_the_index() -> None:
-    """Of three resolved variables, `FamilyMemberB` holds no data and `FamilyMemberGone`, which
-    holds data, is gone from today's index. The population is the family's five members."""
+    """`FamilyMemberB` has no data; `FamilyMemberGone`, which has data, is gone from today's index."""
     record = _backfilled(_family_body())
 
     assert record.variables is not None
@@ -206,7 +194,6 @@ _FACET = {"measurementMethod": "Estimated", "provenance": "dc/base/Fixture", "un
 
 
 def _two_series() -> Frame:
-    """Two estimated series of `FamilyMemberA`, 2019 to 2020."""
     return build_frame(
         role_keys=("recipient",),
         rows=[
@@ -253,9 +240,6 @@ def test_series_facts_come_from_the_rows_where_they_are_read(held: str) -> None:
 def test_an_open_role_is_a_dimension_known_where_the_rows_are_read(
     held: str,
 ) -> None:
-    """The definition leaves the recipient open. Each of its two places is held by
-    `FamilyMemberA` alone. Where the rows are not read, the recipient is still a dimension, its
-    values unknown."""
     body = _family_body()
     body["definition"]["identity"] = {**body["definition"]["identity"], "entities": {}}
 
@@ -292,9 +276,6 @@ _NAMED_PLACES = (
 def test_stored_warning_codes_become_the_steps_and_caveats_they_route_to(
     places: tuple[str, ...], count: int | None
 ) -> None:
-    """A registry withholding and an unanswered UN read are coverage gaps naming the series
-    and places their fields carry, a sum is a step, and a code routed to the manifest adds
-    nothing. A field counting more than five places carries five and counts the rest."""
     blocked = UnBlockedPlaces()
     blocked.add(places)
     withheld = withheld_by_registry_warning(
@@ -347,8 +328,6 @@ _REPORTERS = {"code": "reporters_summed", "severity": "warn", "message": "stored
 def test_a_stored_reporters_summed_states_its_caveat_on_the_sum_step(
     warnings: list[dict[str, Any]],
 ) -> None:
-    """A stored `reporters_summed` beside `stat_vars_summed` flags the sum step that code adds
-    and points a `reporters_summed` caveat at it, whichever order the warnings are stored in."""
     body = _family_body()
     body["warnings"] = warnings
 
@@ -370,10 +349,9 @@ def test_a_stored_reporters_summed_states_its_caveat_on_the_sum_step(
 def test_a_stored_reporters_combined_is_stated_on_read_not_stored(
     stored: int | None, caveats: list[CaveatFact]
 ) -> None:
-    """A backfilled record stores no `reporters_combined` caveat. A read states one from the
-    stored warning (`served_record`), naming nothing and counting the reporting organisations
-    the warning counts. One stored without a count states no number to give, so it gives
-    none."""
+    """A backfilled record stores no `reporters_combined` caveat; a read states one from a stored
+    warning that has a count (`served_record`).
+    """
     body = _family_body()
     warning: dict[str, Any] = {"code": "reporters_combined", "severity": "warn", "message": "x"}
     if stored is not None:
@@ -390,8 +368,6 @@ def test_a_stored_reporters_combined_is_stated_on_read_not_stored(
 
 
 def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_from_it() -> None:
-    """A version whose trace records the places (`trace.origin_gaps`) states each gap from the
-    trace, naming every place, and its stored warnings add no second caveat."""
     blocked = UnBlockedPlaces()
     blocked.add(_NAMED_PLACES)
     withheld = withheld_by_registry_warning(
@@ -422,7 +398,6 @@ def test_a_withholding_and_an_unanswered_read_the_trace_records_are_stated_once_
     ]
 
 
-# A conversion whose projected rates make its values estimated, as a trace records it.
 _PROJECTED_CONVERSION = {"members": [{"native_unit": "dcid:EUR"}], "projected": {"count": 3}}
 
 
@@ -450,10 +425,9 @@ def test_a_stored_warning_the_trace_contradicts_is_left_out_and_listed(
     conversion: dict[str, Any] | None,
     steps: list | None,
 ) -> None:
-    """The trace records no choice of source and no conversion, so a stored choice, conversion
-    gap or projection has no step to point at. The version still has a record: a code
-    routed to a step leaves the steps unknown, taking with them the caveats that point at a
-    step, a code routed to a caveat adds none, and the code is listed."""
+    """The trace records no choice of source and no conversion, so a stored one has no step to point
+    at, and is listed instead.
+    """
     body = _family_body()
     body["warnings"] = [{"code": code, "severity": "info", "message": "stored"}]
     if conversion is not None:
@@ -466,8 +440,7 @@ def test_a_stored_warning_the_trace_contradicts_is_left_out_and_listed(
 
 
 def test_a_stored_message_without_counted_fields_leaves_its_caveat_out() -> None:
-    """A `withheld_by_registry` or `un_system_unavailable` warning that names its places in the
-    message alone adds no caveat. The record does not parse the message."""
+    """The record does not parse the message."""
     body = _family_body()
     body["warnings"] = [
         {

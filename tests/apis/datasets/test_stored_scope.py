@@ -1,5 +1,3 @@
-"""A stored identity keeps its selected options across independent compilations."""
-
 import pytest
 
 from dfo_apis.search.models.spec.scope import PartScope

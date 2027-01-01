@@ -1,11 +1,5 @@
-"""Apply the stretches a query leaves out (`exclusion_admission.LeftOut`), read from a
-parsed request's negated qualifiers and excluded entities (`parsed_fields.parsed_exclusions`).
-
-`judged_exclusions` gives each part the stretches it discloses and the requirements its
-answers are judged on for them. `organisation_exclusions` gives the stretches that leave out
-an organisation by its bare name, which warn where a reading still counts it as a party. A
-part whose answer does not leave a stretch out warns with `exclusion_warning` and departs
-with `exclusion_fact`.
+"""Apply the stretches a query leaves out. A part whose answer does not leave a stretch out warns
+and departs with `measure_not_applied`.
 """
 
 from __future__ import annotations
@@ -40,16 +34,11 @@ from search.engine.region.state import (
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class OrganisationExclusion:
-    """A blanked stretch that leaves out organisations by their bare name, which may name
-    them as parties to the flow, whatever else it leaves out: "excluding the World Bank"
-    and "excluding debt relief and the World Bank", where "excluding data from the World
-    Bank" names the publisher alone (`ExcludedSource.organisation`,
-    `ExcludedSource.publisher`). `organisations` has each such source the entity pack
-    stores parties for (`ExcludedSource.parties`): IDA and IBRD for the World Bank. Search
-    excludes no party, so a reading that counts or may count one of them on a flow
-    axis (`source_choice.parties_counted`, `source_choice.parties_eligible`) still includes
-    the organisation in that role. `targets` are the positions of the measures the stretch
-    qualifies."""
+    """A blanked stretch that leaves organisations out by their bare name.
+
+    Search excludes no party, so a reading that counts or may count one still includes it in that
+    role.
+    """
 
     stretch: LeftOut
     organisations: tuple[ExcludedSource, ...]
@@ -58,20 +47,16 @@ class OrganisationExclusion:
     def left_out(
         self, specs: Sequence[Spec], *, scope: SourceScope | None
     ) -> tuple[ExcludedSource, ...]:
-        """Each of `organisations` the part's source scope left out as a source
-        (`left_out_by`), and each that `specs` count though no data comes from it
-        (`counted_idle`). The exclusion of any other removed nothing, and the part warns so
-        (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the part's cap
-        dropped)."""
+        """The organisations whose exclusion removed data or that `specs` count without data from
+        them. The exclusion of any other removed nothing, and the part warns so.
+        """
         counted = self.counted_idle(specs, scope=scope)
         return tuple(s for s in self.organisations if s in counted or left_out_by(scope, s))
 
     def counted_idle(
         self, specs: Sequence[Spec], *, scope: SourceScope | None
     ) -> tuple[ExcludedSource, ...]:
-        """Each of `organisations` whose exclusion removed no data (`SourceScope.idle`) though
-        one of `specs` counts or may count it as a party: the World Bank in the total of the
-        official donors, which the OECD publishes."""
+        """Such as the World Bank in the total of official donors, which the OECD publishes."""
         idle = set(map(normalise_source_text, idle_exclusion_words(scope)))
         return tuple(
             source
@@ -84,9 +69,6 @@ class OrganisationExclusion:
         )
 
     def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
-        """One `query_qualifier_dropped` warning for each of `specs` that counts or may count
-        one of the organisations `scope` left out (`left_out`), quoting the stretch up to
-        `config.max_dropped_qualifier_length` characters and naming every such organisation (`source_choice.organisation_exclusion_warning`)."""
         left_out = [(source.text, source.parties) for source in self.left_out(specs, scope=scope)]
         idle = {
             normalise_source_text(source.text) for source in self.counted_idle(specs, scope=scope)
@@ -107,9 +89,6 @@ class OrganisationExclusion:
 
 
 def shown_specs(region: RegionResult, *, max_candidates: int) -> tuple[Spec, ...]:
-    """The readings the part of `region` shows: a definite part's one, the first
-    `max_candidates` of a candidates part's (`assemble.build_candidates_part`), the alternate
-    of a no_data part (`assemble.build_no_data_part`), and none for any other refusal."""
     if region.status == "definite":
         return region.specs[:1]
     if region.status == "candidates":
@@ -118,8 +97,6 @@ def shown_specs(region: RegionResult, *, max_candidates: int) -> tuple[Spec, ...
 
 
 def left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
-    """Whether `scope` leaves `source` out: it has an excluding mention of `source`'s words
-    that resolved and that candidacy did not mark idle (`SourceScope.idle`)."""
     if scope is None:
         return False
     words = normalise_source_text(source.text)
@@ -137,8 +114,6 @@ def left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
 def organisation_exclusions(
     left_out: Sequence[LeftOut], targets: Sequence[tuple[int, ...]]
 ) -> tuple[OrganisationExclusion, ...]:
-    """Each blanked stretch of `left_out`, parallel to its `targets`, that leaves out an
-    organisation the entity pack knows by its bare name (`OrganisationExclusion`)."""
     found: list[OrganisationExclusion] = []
     for stretch, qualified in zip(left_out, targets, strict=True):
         if not stretch.at:
@@ -155,9 +130,7 @@ def organisation_exclusions(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class JudgedExclusions:
-    """The stretches a request discloses (`stretches`), each with the positions of the
-    measures it qualifies (`targets`), and per measure the stretches qualifying it with
-    the requirements its answers are judged on for them (`per_part`)."""
+    """The stretches a request discloses, with `targets` and `per_part` parallel to the measures."""
 
     stretches: tuple[LeftOut, ...]
     targets: tuple[tuple[int, ...], ...]
@@ -167,13 +140,8 @@ class JudgedExclusions:
 def judged_exclusions(
     left_out: Sequence[LeftOut], scan: SourceScan, *, variables: Sequence[str]
 ) -> JudgedExclusions:
-    """The stretches of `left_out` a request over `variables` discloses, read with `scan`,
-    the source scan of its text with those stretches blanked (`source_scan.scan_sources`):
-    each stretch but those leaving out sources alone, which their mentions apply
-    (`SourceScan.source_stretches`), then each source a full measure dropped from such a
-    stretch (`SourceScan.dropped_sources`). Each qualifies the measures of the clause its
-    blank lies in (`SourceScan.stretch_targets`), and the requirements judging each part's
-    answers on its stretches are read once for the request (`state.exclusion_requirements`).
+    """`scan` must be of the text with the stretches blanked. Stretches that leave out sources alone
+    are skipped, since their mentions apply them.
     """
     disclosed = [
         *(
@@ -202,9 +170,6 @@ def judged_exclusions(
 
 
 def exclusion_fact(stretch: LeftOut, specs: Sequence[Spec] = ()) -> DepartureFact:
-    """The `measure_not_applied` departure of a stretch an answer of `specs` does not leave out,
-    with the organisations it names that they count or may count as parties, whether its reader
-    took them for a place, a source or a qualifier."""
     kept: list[str] = []
     counted = True
     for thing in stretch.things:
@@ -220,5 +185,4 @@ def exclusion_fact(stretch: LeftOut, specs: Sequence[Spec] = ()) -> DepartureFac
 
 
 def exclusion_warning(phrase: str) -> Warning:
-    """Quote an explicit exclusion in a `query_qualifier_dropped` warning."""
     return qualifier_dropped_warning(phrase[: settings().max_dropped_qualifier_length])

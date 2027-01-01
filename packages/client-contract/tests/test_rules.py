@@ -1,8 +1,5 @@
-"""Replay every rule vector through a reference implementation of its rule.
-
-The rules are stated in `dfo_client_contract/rules/README.md`. Each function
-here is the shortest faithful reading of one of them, so a vector that
-disagrees with its rule fails here before a client replays it.
+"""Replay every rule vector through the shortest faithful reading of its rule in
+`dfo_client_contract/rules/README.md`.
 """
 
 from __future__ import annotations
@@ -29,7 +26,7 @@ _ENTRY = re.compile(r'([A-Za-z0-9_-]+)[ \t]*=[ \t]*"([^"\\\x00-\x1f\x7f]*)"')
 _MAJOR_MINOR = re.compile(r"([0-9]+)\.([0-9]+)")
 _SECONDS = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 _COUNT = re.compile(r"[0-9]+")
-# Default timeout in seconds for a call without a source override. None means unlimited.
+# Seconds; None means unlimited.
 _CALL_TIMEOUTS: dict[str, float | None] = {"search": 60, "fetch": None}
 _DEFAULT_RETRIES = 2
 
@@ -193,7 +190,7 @@ def _is_retries(value: object) -> bool:
 
 
 def _from_env(text: str, *, timeout: bool) -> object:
-    """The variable's value, or NaN, which neither setting accepts."""
+    """NaN stands for a value neither setting accepts."""
     if timeout:
         return float(text) if _SECONDS.fullmatch(text) else math.nan
     return int(text) if _COUNT.fullmatch(text) else math.nan
@@ -203,8 +200,6 @@ def resolve_limit(vector: dict[str, Any]) -> tuple[str, float | None]:
     variable = vector["variable"]
     timeout = variable == "DFO_TIMEOUT"
     valid = _is_timeout if timeout else _is_retries
-    # The client resolves its value when it is built, checking only the
-    # source it chose.
     if "argument" in vector:
         source, value = "argument", vector["argument"]
     elif (text := _set(vector["env"], variable)) is not None:
@@ -225,8 +220,7 @@ def resolve_limit(vector: dict[str, Any]) -> tuple[str, float | None]:
 
 
 def same_value(left: Any, right: Any) -> bool:
-    """Numbers by value, booleans apart from numbers, NaN as NaN, lists item
-    by item in order, structs field by field in any order."""
+    """Numbers by value, booleans apart from numbers, NaN equal to NaN."""
     if isinstance(left, bool) or isinstance(right, bool):
         return type(left) is type(right) and left == right
     if isinstance(left, float) and isinstance(right, float):
@@ -247,8 +241,6 @@ def varies(column: str, rows: list[dict[str, Any]]) -> bool:
 def reading_order(
     members: list[dict[str, Any]], reading: list[list[str]]
 ) -> tuple[list[str], list[list[Any]]]:
-    """Stacks the members, a row containing null in a column its member lacks,
-    then orders the columns and each member's rows."""
     stacked = [
         {**dict(zip(member["columns"], row, strict=True)), "part": member.get("part")}
         for member in members
@@ -337,8 +329,7 @@ def posted_entities(
     return posted
 
 
-# The cells `same_value` judges, the same cases as the validator's tests;
-# JSON cannot represent NaN, so vectors omit that case.
+# The same cases as the validator's tests. Vectors omit NaN, which JSON cannot represent.
 SAME_VALUE_CASES = [
     (1, 1.0, True),
     (True, 1, False),

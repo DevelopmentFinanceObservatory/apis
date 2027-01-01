@@ -1,7 +1,4 @@
-"""EntityResolver tests use resolvekit's composed pack and a fresh FakeGraphLookup per test.
-
-Graph names differ from pack names to check that resolved names come from resolvekit.
-"""
+"""Graph names differ from pack names to check that resolved names come from resolvekit."""
 
 from __future__ import annotations
 
@@ -60,7 +57,6 @@ _UNUSED_GRAPH_NAME = ("graph-name-should-not-be-used",)
 
 
 def _labels(result: NotFound) -> tuple[str, ...]:
-    """A `NotFound`'s near matches by name, as a person reads them."""
     return tuple(entity.name for entity in result.near_matches)
 
 
@@ -78,10 +74,8 @@ def _run(coro):
         ("Kenia", "country/KEN", "Kenya"),
         ("UK", "country/GBR", "United Kingdom"),
         ("DRC", "country/COD", "Democratic Republic of the Congo"),
-        # Both names include the article in resolvekit's country pack.
         ("the Gambia", "country/GMB", "Gambia"),
         ("the Netherlands", "country/NLD", "Netherlands"),
-        # AU is Australia's ISO 3166 alpha-2 code in the country pack.
         ("AU", "country/AUS", "Australia"),
     ],
 )
@@ -127,9 +121,8 @@ def test_sub_saharan_africa_resolves_subregion_via_region_map(shared_resolver):
 
 
 def test_central_africa_resolves_subregion_via_query_alias(shared_resolver):
-    """The alias maps Central Africa to Middle Africa, whose resolvekit score is 0.868.
-
-    The country alias scores 0.935.
+    """The alias maps Central Africa to Middle Africa, which resolvekit scores 0.868, below the
+    country alias at 0.935.
     """
     dcid = identity_to_dcid("m49/017")
     graph = FakeGraphLookup(nodes={dcid: {"typeOf": ("UNGeoRegion",), "name": _UNUSED_GRAPH_NAME}})
@@ -178,7 +171,6 @@ def test_central_african_republic_still_resolves_country(shared_resolver):
 def test_other_region_style_queries_resolve_without_a_table_entry(
     shared_resolver, text: str, dcid: str, kind: str
 ):
-    """Each form resolves to its intended region without a query_aliases.json entry."""
     assert _normalize_key(text) not in QUERY_ALIASES, text
     graph_type = "Continent" if kind == "continent" else "UNGeoRegion"
     graph = FakeGraphLookup(nodes={dcid: {"typeOf": (graph_type,), "name": _UNUSED_GRAPH_NAME}})
@@ -200,12 +192,10 @@ def test_other_region_style_queries_resolve_without_a_table_entry(
         ("Sub-Saharan African countries", "SubSaharanAfrica", "subregion"),
         ("Latin American countries", "LatinAmericaAndCaribbean", "subregion"),
         ("African nations", "africa", "continent"),
-        # So does one opened by words that ask for each member, or by their number.
         ("every country in Africa", "africa", "continent"),
         ("each of the 54 countries in Africa", "africa", "continent"),
         ("54 countries in Africa", "africa", "continent"),
         ("all 54 African countries", "africa", "continent"),
-        # An answer's own words for the region.
         ("the 60 countries and territories in Africa", "africa", "continent"),
         ("African countries and territories", "africa", "continent"),
         ("every country and territory in Africa", "africa", "continent"),
@@ -215,7 +205,6 @@ def test_other_region_style_queries_resolve_without_a_table_entry(
 def test_a_region_wording_resolves_to_the_regions_members(
     shared_resolver, text: str, dcid: str, kind: str
 ):
-    """A continent or subregion's generated wording reads as its members."""
     graph_type = "Continent" if kind == "continent" else "UNGeoRegion"
     graph = FakeGraphLookup(nodes={dcid: {"typeOf": (graph_type,), "name": _UNUSED_GRAPH_NAME}})
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
@@ -238,7 +227,6 @@ def test_a_region_wording_resolves_to_the_regions_members(
     ],
 )
 def test_counting_words_name_no_members_of_another_set(shared_resolver, text: str):
-    """Another number, a narrower set, a set that reads as itself, and no set at all."""
     resolver = EntityResolver(graph=FakeGraphLookup(nodes={}), shared=shared_resolver)
 
     (result,) = _run(resolver.resolve([text]))
@@ -259,7 +247,6 @@ def _members_of_on_shared_thread(resolver, group):
 
 
 def test_query_aliases_keys_are_normalized_and_values_resolve_in_the_pack(shared_resolver):
-    """Alias keys are normalized, and each row names a canonical pack name. Calls use the resolver thread."""
     raw_aliases = json.loads(pack.query_aliases_path().read_text(encoding="utf-8"))
     assert raw_aliases
     for key in raw_aliases:
@@ -331,7 +318,7 @@ def test_organisation_listed_alias_resolves(shared_resolver, text: str, dcid: st
 @pytest.mark.parametrize(
     ("text", "dcid", "graph_type", "name"),
     [
-        # The stored alias keeps its comma; the org normalizer strips punctuation.
+        # The stored alias keeps its comma; the org normaliser strips punctuation.
         (
             "Africa, regional",
             "DACAfricaUnallocated",
@@ -393,8 +380,6 @@ def test_official_donors_resolve_as_a_graph_confirmed_aggregate(shared_resolver)
 
 
 class _IndexWithoutParties:
-    """The fixture index under another content hash, declaring no party kinds."""
-
     def __init__(self) -> None:
         self._index = get_index()
         self.stamp = dataclasses.replace(self._index.stamp, content_hash="another-index")
@@ -413,9 +398,7 @@ class _IndexWithoutParties:
 
 
 def test_a_resolution_is_cached_under_the_code_index_it_was_classed_by(shared_resolver):
-    """The index the resolver reads can change between calls, as a graph release swap
-    replaces it. A text resolved under one index is resolved again under another, and the
-    first index's entry still serves it."""
+    """A graph release swap can replace the code index between calls."""
     graph = FakeGraphLookup(
         nodes={"DACOfficialDonors": {"typeOf": ("DACGroup",), "name": _UNUSED_GRAPH_NAME}}
     )
@@ -436,9 +419,9 @@ def test_a_resolution_is_cached_under_the_code_index_it_was_classed_by(shared_re
 
 
 def test_a_resolution_is_cached_under_the_entity_records_of_the_bound_release(shared_resolver):
-    """Two releases can share the code index and the generation stamp and still hold other
-    entity records. A text cached as unknown under the release without a record resolves
-    under the release that adds it."""
+    """Two releases can share the code index and the generation stamp and still hold other entity
+    records.
+    """
     release = current_release()
     without = dataclasses.replace(
         release,
@@ -466,9 +449,6 @@ def test_a_resolution_is_cached_under_the_entity_records_of_the_bound_release(sh
 
 
 class _PackBuildWaitsForTheLoop:
-    """`shared` whose `pack` waits, as a build does, until another coroutine on the caller's
-    loop has run."""
-
     def __init__(self, shared: SharedResolver, loop_ran: threading.Event) -> None:
         self._shared = shared
         self._loop_ran = loop_ran
@@ -528,7 +508,7 @@ def test_official_donors_requires_its_graph_node(shared_resolver):
             "aggregate",
             "official donors (DAC)",
         ),
-        # A total that holds a group lists only its codes, so it takes its graph name.
+        # A total that contains a group lists only its codes, so it takes its graph name.
         ("20001", "DACCountriesTotal", "DACGroup", "DAC countries", "aggregate", "DAC countries"),
         (
             "20006",
@@ -640,10 +620,9 @@ def test_curated_acronym_resolves_to_the_pinned_parent(
 def test_a_developing_countries_neighbour_keeps_its_own_reading(
     shared_resolver, text: str, kind: type, dcid: str | None
 ):
-    """The developing countries' total takes only its own names. "ODA recipients" could be
-    either recipient total and "low and middle income countries" is the World Bank's list,
-    so both stay unresolved; the DAC's unallocated line and the UN's country groups keep
-    their own reading."""
+    """ "ODA recipients" could be either recipient total and "low and middle income countries" is the
+    World Bank's list, so both stay unresolved.
+    """
     graph = FakeGraphLookup(
         nodes={
             node: {"typeOf": ("DACGroup",), "name": _UNUSED_GRAPH_NAME}
@@ -662,11 +641,6 @@ def test_a_developing_countries_neighbour_keeps_its_own_reading(
 
 
 def test_gate_invariant_no_listed_survivor_falls_to_fallback_ladder(shared_resolver):
-    """A node that lists the input as a name or alternate name wins the fallback ladder.
-
-    Lagos resolves by alternate name. Nigria remains NotFound. A folded spelling of a listed
-    name can also win the ladder when no node lists the input.
-    """
     graph = FakeGraphLookup(
         nodes={
             "geoId/lagos": {
@@ -691,9 +665,8 @@ def test_gate_invariant_no_listed_survivor_falls_to_fallback_ladder(shared_resol
 
 
 def test_trailing_period_typo_recovers_via_the_article_and_punctuation_retry(shared_resolver):
-    """The retry strips the period and finds country/KEN. The graph fixture lacks that node.
-
-    NotHeld, not Resolved, shows the retry found the candidate and the fallback ladder did not.
+    """The graph fixture lacks country/KEN, so NotHeld rather than Resolved shows that the retry
+    found the candidate and the fallback ladder did not.
     """
     graph = FakeGraphLookup()
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
@@ -717,7 +690,6 @@ def test_trailing_period_typo_recovers_via_the_article_and_punctuation_retry(sha
 def test_gate_invariant_near_match_reported_but_never_wins(
     shared_resolver, text: str, near_matches: tuple[str, ...], alike: bool
 ):
-    """A rejected candidate is reported as a near match, not returned as the result."""
     graph = FakeGraphLookup()
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
 
@@ -729,8 +701,6 @@ def test_gate_invariant_near_match_reported_but_never_wins(
 
 
 def test_every_stored_name_keeps_its_owner_past_the_gate(shared_resolver):
-    """Each name and alias in the bound release's records and the curated map yields its own row
-    as a survivor."""
     curated = pack.curated_aliases()
     pairs = [
         (name, f"{pack.NAMESPACE_PREFIX}{record.dcid}")
@@ -769,8 +739,6 @@ def test_alias_shared_by_a_country_code_and_an_organisation_is_ambiguous(shared_
 
 
 def test_european_union_falls_back_to_the_organisation_storing_the_alias(shared_resolver):
-    """Without a graph node for the union, the group takes the organisation that stores
-    `European Union` as an alias for its entity."""
     member_ids = shared_resolver.run(
         _members_of_on_shared_thread, shared_resolver.resolver, "European Union"
     ).result()
@@ -788,11 +756,7 @@ def test_european_union_falls_back_to_the_organisation_storing_the_alias(shared_
 
 @pytest.mark.parametrize("text", ["OECD", "G7"])
 def test_geo_organization_grouping_resolves_group(shared_resolver, text: str):
-    """The geo pack returns a group id, and the registry confirms the group and its members:
-    a graph holding none of them still yields the Group, and no graph read names a member.
-
-    Member ids come from resolvekit's offline members_of lookup.
-    """
+    """A graph holding none of the members still yields the Group, and no graph read names a member."""
     member_ids = shared_resolver.run(
         _members_of_on_shared_thread, shared_resolver.resolver, text
     ).result()
@@ -838,9 +802,9 @@ def test_the_dac_regions_here_are_the_ones_the_code_index_pairs():
 def test_a_dac_region_resolves_to_the_group_its_total_is_paired_with(
     shared_resolver, text: str, dcid: str
 ):
-    """Each DAC region resolves to its resolvekit group, whose id is the key the code index
-    pairs the region's total with, and not to the DAC donor committee. It has no node of its
-    own, and its members are the graph-held countries resolvekit lists."""
+    """A DAC region has no node; its group id is the key the code index pairs the region's total
+    with.
+    """
     member_ids = shared_resolver.groups.get(dcid).places()
     assert member_ids
     graph = FakeGraphLookup(
@@ -865,8 +829,7 @@ def test_a_dac_region_resolves_to_the_group_its_total_is_paired_with(
     ],
 )
 def test_a_dac_region_answered_by_a_place_has_the_places_of_it(shared_resolver, text, region):
-    """The DAC lists fewer territories than the region whose id its group takes, and every
-    reader of the id counts the region's."""
+    """The DAC lists fewer territories than the region whose id its group takes."""
     resolver = EntityResolver(graph=FakeGraphLookup(nodes={}), shared=shared_resolver)
 
     (result,) = _run(resolver.resolve([text]))
@@ -875,7 +838,6 @@ def test_a_dac_region_answered_by_a_place_has_the_places_of_it(shared_resolver, 
     assert result.dcid == region
     places = shared_resolver.policy.places(region)
     assert tuple(e.dcid for e in result.members) == places
-    # A resubmit confirms the posted group against the registry.
     assert shared_resolver.groups.get(region).places() == places
     assert result.label == text
 
@@ -927,14 +889,9 @@ def test_a_dac_region_answered_by_a_place_has_the_places_of_it(shared_resolver, 
 def test_group_phrase_recovers_the_bare_groups_membership(
     shared_resolver, text: str, group_name: str, reading: str
 ):
-    """Long group phrases recover the bare group's membership.
-
-    A group's listed name resolves whole ("European Union (EU)"). A wording generated from a
-    group's own names ("G7 countries", "members of the G7") takes the reading of the group's
-    curated rows ("<name> countries", "members" or "member states") where they agree ("G20
-    members" reads as the G20's members, as "G20 countries" does, whichever of its names the
-    text uses), and otherwise reads as the group itself, as its bare name does. A curated
-    alias row states its own reading.
+    """A listed name resolves whole. A generated wording takes the reading of the group's curated
+    rows where they agree, and otherwise reads as the group itself. A curated alias states its
+    reading.
     """
     member_ids = shared_resolver.run(
         _members_of_on_shared_thread, shared_resolver.resolver, group_name
@@ -966,8 +923,7 @@ def test_group_phrase_recovers_the_bare_groups_membership(
 def test_a_phrase_wider_than_its_group_span_does_not_resolve_to_the_group(
     shared_resolver, text: str
 ):
-    """A group's name inside a longer phrase does not resolve the phrase. The phrase names a
-    different set (a part of the group, or two groups' overlap), and no alias holds it."""
+    """Such a phrase names a different set, such as a part of the group, and no alias covers it."""
     resolver = EntityResolver(graph=FakeGraphLookup(nodes={}), shared=shared_resolver)
 
     (result,) = _run(resolver.resolve([text]))
@@ -976,8 +932,6 @@ def test_a_phrase_wider_than_its_group_span_does_not_resolve_to_the_group(
 
 
 def test_an_alias_that_declares_no_members_resolves_as_the_whole(shared_resolver):
-    """ "Central Africa" resolves through an alias row with no `members`, so the result
-    reads as the entity."""
     graph = FakeGraphLookup(
         nodes={"MiddleAfrica": {"typeOf": ("UNGeoRegion",), "name": _UNUSED_GRAPH_NAME}}
     )
@@ -991,8 +945,6 @@ def test_an_alias_that_declares_no_members_resolves_as_the_whole(shared_resolver
 
 
 def test_group_node_dcids_are_the_nodes_a_group_resolves_to(shared_resolver):
-    """The reverse lookup holds the dcid a group resolves to as its own node, and no
-    member, country or continent."""
     member_ids = shared_resolver.run(
         _members_of_on_shared_thread, shared_resolver.resolver, "European Union"
     ).result()
@@ -1013,7 +965,7 @@ def test_group_node_dcids_are_the_nodes_a_group_resolves_to(shared_resolver):
     (again,) = _run(resolver.resolve([names[union.entity.dcid]]))
     assert isinstance(again, Group) and again.entity == union.entity
     assert not group_nodes & {*(member.dcid for member in union.members), "africa"}
-    # The one graph read is the resolve's confirmation: the lookup reads the packs alone.
+    # The one graph read is the resolve's confirmation.
     assert len(graph.node_arcs_many_calls) == 1
 
 
@@ -1021,8 +973,6 @@ _GROUP_G = "dfo_graph/GroupG"
 
 
 class _GroupGRegistry:
-    """A registry holding the one group `GroupG`, with no members."""
-
     def by_entity_id(self, entity_id: str) -> SimpleNamespace:
         if entity_id != _GROUP_G:
             raise UnknownMembership(entity_id)
@@ -1042,10 +992,9 @@ class _GroupGRegistry:
 def test_a_group_node_takes_only_a_name_that_resolves_to_the_group_alone(
     monkeypatch, known_groups, expected
 ):
-    """ "Shared name" tops on a group the registry does not hold, beside `GroupG` as an
-    organisation, so `resolve` reads it as an ordinary hit, ambiguous between the two.
-    "Group G" tops on the registry's group, which `resolve` answers alone. `GroupG` stays a
-    group node either way, so a pin on it still cannot ask for its members."""
+    """ "Shared name" tops on a group the registry does not hold, so it is ambiguous; "Group G" tops
+    on the registry's group. `GroupG` stays a group node either way.
+    """
     import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
 
     groups_x = CandidateSummary(entity_id="groups/X", entity_type="geo.organization")
@@ -1081,7 +1030,7 @@ def test_a_group_node_takes_only_a_name_that_resolves_to_the_group_alone(
 def test_article_prefixed_or_punctuated_eu_phrasing_recovers_the_groups_membership(
     shared_resolver, text: str
 ):
-    """Parsing drops union spans. Retrying stripped phrases resolves the EU group."""
+    """Parsing drops union spans, so the stripped phrase is retried."""
     member_ids = shared_resolver.run(
         _members_of_on_shared_thread, shared_resolver.resolver, "European Union"
     ).result()
@@ -1113,12 +1062,10 @@ def test_article_prefixed_or_punctuated_eu_phrasing_recovers_the_groups_membersh
     ],
 )
 def test_without_article_and_punctuation(text: str, expected: str):
-    """Retry-after-miss preserves Gambia. Theodore has no article boundary."""
     assert without_article_and_punctuation(text) == expected
 
 
 def test_the_sudan_region_does_not_resolve_to_the_country_it_names(shared_resolver):
-    """The unlisted phrase "the Sudan region" does not resolve to Sudan."""
     graph = FakeGraphLookup(
         nodes={"country/SDN": {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME}}
     )
@@ -1130,10 +1077,7 @@ def test_the_sudan_region_does_not_resolve_to_the_country_it_names(shared_resolv
 
 
 def test_world_bank_top_raw_candidate_is_a_group_the_gate_must_drop(shared_resolver):
-    """Resolvekit ranks a low-income group first, but its names omit "World Bank".
-
-    The listed-name gate drops it, leaving IBRD and IDA as ambiguous organisations.
-    """
+    """Resolvekit ranks a low-income group first, but its names omit "World Bank"."""
     raw = shared_resolver.run(
         _resolve_each_on_shared_thread, shared_resolver.resolver, ["World Bank"]
     ).result()["World Bank"]
@@ -1172,9 +1116,8 @@ def test_congo_ambiguous_with_no_fallback_call(shared_resolver):
 
 
 def test_ambiguous_candidates_ordered_by_dcid_not_entity_id(shared_resolver, monkeypatch):
-    """Candidates sort by confidence then dcid, which can differ from entity-id order.
-
-    The stub supplies a tied pair whose namespace stripping reverses that order.
+    """Confidence then dcid order can differ from entity-id order: the stub's tied pair reverses
+    under namespace stripping.
     """
     import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
 
@@ -1207,8 +1150,6 @@ def test_ambiguous_candidates_ordered_by_dcid_not_entity_id(shared_resolver, mon
 def test_batch_of_five_hits_makes_one_shared_name_read_and_one_confirmation_call(
     shared_resolver,
 ):
-    """Asked for near matches, five hits whose names nothing else lists cost one last-rung
-    read for all five, no name read, and one confirmation read; unasked, no last-rung read."""
     graph = FakeGraphLookup(
         nodes={
             "country/KEN": {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME},
@@ -1258,11 +1199,7 @@ def test_batch_with_two_misses_makes_at_most_four_fallback_calls(shared_resolver
 def test_a_hit_carries_the_other_nodes_listing_its_name_as_near_matches(
     shared_resolver, kinds, near
 ):
-    """Resolvekit's packs hold no US state, so "Georgia" resolves to the country and the last
-    rung's other confirmed nodes listing the name follow as near matches, in the graph's order,
-    by the requested kinds, at most three. A node whose names do not list the text is left
-    out. The batch
-    costs one last-rung read and one name read beside the one confirmation read."""
+    """Resolvekit's packs hold no US state, so "Georgia" resolves to the country."""
     graph = FakeGraphLookup(
         nodes={
             "country/GEO": {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME},
@@ -1317,11 +1254,6 @@ def test_a_hit_carries_the_other_nodes_listing_its_name_as_near_matches(
 def test_a_kinds_filter_that_removes_the_hit_answers_with_the_nodes_sharing_its_name(
     shared_resolver, last_rung, asked, expected
 ):
-    """Asked for near matches, "Georgia" under `kinds=["place_other"]` answers with the
-    confirmed place_other nodes listing the name: one resolves, several are ambiguous with
-    every one as a candidate, and either keeps the removed country as a near match. The call costs the same one last-rung
-    read, one name read and one confirmation read. Unasked, it stays `NotFound` with no
-    last-rung read."""
     graph = FakeGraphLookup(
         nodes={
             "country/GEO": {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME},
@@ -1358,7 +1290,6 @@ def test_a_kinds_filter_that_removes_the_hit_answers_with_the_nodes_sharing_its_
 
 
 def test_fallback_ambiguous_when_the_answering_arc_names_two_held_dcids(shared_resolver):
-    """Two held dcids list Twin Peaks, so the fallback result is ambiguous."""
     graph = FakeGraphLookup(
         nodes={
             "dcid/first": {"typeOf": ("Country",), "name": ("Twin Peaks",)},
@@ -1375,7 +1306,6 @@ def test_fallback_ambiguous_when_the_answering_arc_names_two_held_dcids(shared_r
 
 
 def test_fallback_resolves_to_the_one_candidate_the_graph_still_holds(shared_resolver):
-    """Only one named dcid confirms, so the dangling candidate is dropped."""
     graph = FakeGraphLookup(
         nodes={"dcid/first": {"typeOf": ("Country",), "name": ("Twin Peaks",)}},
         arcs={("<-description->dcid", "Twin Peaks"): ["dcid/first", "dcid/second"]},
@@ -1401,7 +1331,6 @@ def test_fallback_not_found_when_neither_named_dcid_confirms(shared_resolver):
 
 
 def test_fallback_drops_a_description_match_and_keeps_the_listed_spelling(shared_resolver):
-    """The arc answers both spellings, but only listed name "Nigeria" resolves."""
     graph = FakeGraphLookup(
         nodes={"country/NGA": {"typeOf": ("Country",), "name": ("Nigeria",)}},
         arcs={
@@ -1420,7 +1349,6 @@ def test_fallback_drops_a_description_match_and_keeps_the_listed_spelling(shared
 
 
 def test_fallback_resolves_a_text_the_answering_node_lists_as_an_alternate_name(shared_resolver):
-    """Lagos resolves as a listed alternate. Lagoss stays NotFound."""
     graph = FakeGraphLookup(
         nodes={
             "geoId/lagos": {
@@ -1445,7 +1373,6 @@ def test_fallback_resolves_a_text_the_answering_node_lists_as_an_alternate_name(
 
 
 def test_fallback_resolves_a_healthy_text_alongside_an_unnormalisable_one(shared_resolver):
-    """The geo normaliser rejects ">" without interrupting Lagos's resolution in the batch."""
     graph = FakeGraphLookup(
         nodes={
             "geoId/lagos": {
@@ -1469,8 +1396,6 @@ def test_fallback_resolves_a_healthy_text_alongside_an_unnormalisable_one(shared
 
 
 def test_fallback_resolves_a_spaced_spelling_of_a_hyphenated_listed_name(shared_resolver):
-    """No node lists "Guinea Bissau" exactly, so the folded comparison admits Guinea-Bissau and
-    labels the match as its name."""
     graph = FakeGraphLookup(
         nodes={"country/GNB": {"typeOf": ("Country",), "name": ("Guinea-Bissau",)}},
         arcs={
@@ -1514,8 +1439,6 @@ def test_lru_avoids_a_second_resolvekit_job_for_a_cached_text(shared_resolver, m
 
 
 class _RaisesOnceThenDelegates(FakeGraphLookup):
-    """Raise on the first node_arcs_many call, then delegate."""
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._raise_next = True
@@ -1559,10 +1482,7 @@ def test_empty_and_whitespace_text_yields_not_found_without_any_graph_call(share
 
 
 def test_resolve_passes_the_callers_deadline_to_every_graph_read(shared_resolver):
-    """The same deadline reaches resolve_by_arc, node_names_many, and node_arcs_many.
-
-    Qqqlandia reaches the fallback ladder and triggers all three reads.
-    """
+    """Qqqlandia reaches the fallback ladder and so triggers all three reads."""
     graph = FakeGraphLookup(
         nodes={"dcid/one": {"typeOf": ("Country",), "name": ("Qqqlandia",)}},
         arcs={("<-description{typeOf:Country}->dcid", "Qqqlandia"): ["dcid/one"]},
@@ -1585,7 +1505,6 @@ def test_resolve_passes_the_callers_deadline_to_every_graph_read(shared_resolver
 
 
 def test_resolve_without_a_deadline_passes_none_to_every_graph_read(shared_resolver):
-    """Calls without a deadline pass None to each graph read."""
     graph = FakeGraphLookup(nodes={"country/KEN": {"typeOf": ("Country",)}})
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
 
@@ -1596,10 +1515,6 @@ def test_resolve_without_a_deadline_passes_none_to_every_graph_read(shared_resol
 
 
 def test_stale_write_race_lands_under_the_stamp_its_own_call_captured(shared_resolver):
-    """A blocked gen-a read writes under its captured key after gen-b advances.
-
-    Restoring gen-a serves Kenya without another graph read.
-    """
     release_confirmation = threading.Event()
     confirmation_started = threading.Event()
 
@@ -1646,7 +1561,6 @@ def test_stale_write_race_lands_under_the_stamp_its_own_call_captured(shared_res
 
 
 def _counting_resolve_batch_job(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """Record each `resolve_batch_job` call for cache-hit assertions."""
     import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
 
     calls: list[list[str]] = []
@@ -1736,8 +1650,6 @@ def test_ttu_uses_the_unknown_lifetime_for_the_unknown_key():
 
 
 class _LockAssertingCache(TLRUCache):
-    """A TLRUCache that asserts EntityResolver holds `_cache_lock` on every cache operation."""
-
     def __init__(self, *, owner: EntityResolver, maxsize: int, ttu: Callable[..., float]) -> None:
         super().__init__(maxsize=maxsize, ttu=ttu)
         self._owner = owner
@@ -1771,7 +1683,6 @@ class _LockAssertingCache(TLRUCache):
 
 
 def test_every_cache_access_holds_the_lock(shared_resolver):
-    """Miss, hit, stats, and clear exercise every cache access with the lock assertion active."""
     graph = FakeGraphLookup(
         nodes={"country/KEN": {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME}}
     )

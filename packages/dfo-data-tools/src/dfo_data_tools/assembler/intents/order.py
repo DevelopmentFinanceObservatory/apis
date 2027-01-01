@@ -1,18 +1,8 @@
-"""Draws a chart's observation group in the order an intent's `order` member asks for.
+"""Draws a chart's series in the order an intent's `order` asks for. The select stays a set.
 
-`order` is `{"by": "value", "direction": "descending" | "ascending", "period"?: <label>}`.
-The select stays a set; this module only reorders the observation group a draw has already resolved,
-bound and trimmed (`_leave_out`), so every consumer of the observation group reads one order.
-
-an observation group is ranked by its value at one period: the stated `period` when a drawn observation group has
-a value there, otherwise `ranking_period`. Observation group with no value at that period follow every
-valued observation group in either direction, and ties keep their incoming order, which is the order the
-select resolves to.
-
-`order` moves whole observation group: a table's rows keep their period order within an observation group. A table
-whose drawn observation groups are in more than one unit has no common scale to rank on, so a write
-refuses its `order` and a render draws it unranked, in select order. `dfo_data_tools.assembler.intents.reply` reads
-the same rules over the payload to report what the draw did."""
+Series with no value at the ranking period follow in either direction. A table with more than one
+unit has no common scale, so a write refuses its `order` and a render draws it unranked.
+"""
 
 from __future__ import annotations
 
@@ -34,9 +24,7 @@ _PERIOD_POINTER = "/order/period"
 
 
 def ranking_period(*, points_by_series: Sequence[Sequence[Mapping[str, object]]]) -> str | None:
-    """The latest period at which the most observation groups have a value, a tie in count going to the
-    later period. `None` when no observation group has a value. Each entry of `points_by_series` is
-    one observation group's `{period, value?}` points, as a payload or a bound observation group has them."""
+    """The latest period at which the most series have a value."""
     counts: dict[str, int] = {}
     for points in points_by_series:
         for period in _valued_periods(points):
@@ -49,8 +37,7 @@ def ranking_period(*, points_by_series: Sequence[Sequence[Mapping[str, object]]]
 def order_period(
     *, stated: str | None, points_by_series: Sequence[Sequence[Mapping[str, object]]]
 ) -> str | None:
-    """The period observation groups are ranked at: `stated` when an observation group has a value there,
-    otherwise `ranking_period`. `dfo_data_tools.assembler.intents.reply` reports the same rule over the payload."""
+    """`stated` when a series has a value there, otherwise `ranking_period`."""
     if stated is not None and any(stated in _valued_periods(points) for points in points_by_series):
         return stated
     return ranking_period(points_by_series=points_by_series)
@@ -65,16 +52,11 @@ def order_series(
     refuses: bool,
     relative_period: bool,
 ) -> tuple[tuple[ResolvedSeries, ...], tuple[BoundSeries, ...]]:
-    """`series` and `bound_series`, reordered together by `intent["order"]`, or unchanged
-    when the intent has none. `refuses` is set for a write. A render never refuses on order.
-    It ranks at `ranking_period` when no drawn observation group has its stated period, and leaves a
-    table whose observation groups are in more than one unit in its incoming order.
-    `relative_period` says the intent states a relative period.
+    """Reorder both by `intent["order"]`. A write (`refuses`) raises where a render falls back.
 
     Raises:
-        BindingInvalid: a write whose table draws observation group of more than one unit
-            (`/order`), or whose stated `period` no drawn observation group has or that sits beside
-            a relative period (`/order/period`).
+        BindingInvalid: a write whose table has more than one unit, or whose stated `period`
+            no series has or sits beside a relative period.
     """
     order = cast("Mapping[str, object] | None", intent.get("order"))
     if order is None:
@@ -118,9 +100,7 @@ def order_series(
 
 
 def value_order(*, values: Sequence[float | None], descending: bool) -> list[int]:
-    """Indexes of `values` in value order, largest first when `descending`. A `None` follows
-    every number in either direction, and ties keep their incoming order. This is the one
-    definition of value order: `order_series` and the unbound entity-mode bar chart use it."""
+    """The one definition of value order. `None` follows every number in either direction."""
     sign = -1.0 if descending else 1.0
     keys = [(value is None, sign * (value or 0.0)) for value in values]
     return sorted(range(len(values)), key=keys.__getitem__)
@@ -129,10 +109,9 @@ def value_order(*, values: Sequence[float | None], descending: bool) -> list[int
 def units_differ(
     *, entries: Iterable[tuple[object, object]], frame_unit_keys: Mapping[str, object] | None
 ) -> bool:
-    """Whether `entries`, a `(series_id, payload_unit)` pair per observation group or table row, contain
-    more than one unit, compared by `unit_identity`: by each observation group's frame `unit` coordinate
-    where `frame_unit_keys` has its id, so two units whose labels read alike are two units.
-    A draw and `dfo_data_tools.assembler.intents.reply` both read this rule."""
+    """Whether the entries have more than one unit. Units compare by frame key, since two can have
+    the same label.
+    """
     return len(units_by_identity(entries=entries, frame_unit_keys=frame_unit_keys)) > 1
 
 
@@ -148,7 +127,6 @@ def _value_at(one: BoundSeries, period: str) -> float | None:
 
 
 def _mixed_units(*, series: Sequence[ResolvedSeries], bound_series: Sequence[BoundSeries]) -> bool:
-    """`units_differ` over the drawn observation group and their frame `unit` coordinates."""
     frame_unit_keys = {
         resolved.id: dict(resolved.coordinates).get(UNIT_COLUMN)
         for resolved in series

@@ -1,30 +1,7 @@
-"""Daily limits per caller, kept in `datasets.caller_allowance`.
+"""Daily limits per caller, and budgets all callers share, in `datasets.caller_allowance`.
 
-A caller (`dfo_data_tools.platform.wire.caller.Caller`) has one limit of each caller kind per UTC day:
-`share` (`DATASETS_SHARE_DAILY_ALLOWANCE`, default 250) for share writes, and
-`pin` (`DATASETS_PIN_DAILY_ALLOWANCE`, default 100) for the pins of callers without the pin
-grant. Two budgets every caller shares are kept the same way, under `BUDGET_KEY`: `pin_budget`
-(`DATASETS_PIN_DAILY_MAX`, default 2,500), the new pinned copies the share operations and
-components make (`dfo_apis.datasets.admission.retention_admission`), and `open_pin_budget` (`DATASETS_PIN_OPEN_DAILY_MAX`,
-default 2,000), those they make for callers without the pin grant. `AllowanceLedger.spend`
-takes one unit, or refuses `AllowanceExhausted` (429 `allowance_exhausted`) with `Retry-After`
-counting the seconds to the next UTC midnight, when every limit and budget resets.
-`AllowanceLedger.refund` gives one unit back, and `spending` spends one around a write and
-refunds it when the write fails, so a failed write costs its caller nothing. A new pinned copy's
-units are spent together in one transaction, all or none, refusing naming the first spent out
-(`retention_admission`).
-
-A limit-reached spend reads inside its transaction, whose skipped upsert keeps the day's row
-locked, so no refund can land between the failed spend and the verdict. A unit charged that day
-to a live `hold` row on a version with no `kept_at` may come back: the keep has not finished, and
-its `hold` refunds its charge when it ends unkept. The spend then raises
-`AllowanceExhausted` with `held_for` set to `UNFINISHED_KEEP_RETRY_SECONDS`. Spends and refunds
-lock rows in one order (`_in_lock_order`).
-
-`LiveAllowanceLedger` spends each unit with one upsert that adds one to the day's row only while
-it is below the limit, so spends racing on one row cannot pass it. A refund locks the day's row,
-then takes one from it or deletes the row it would leave at zero, so a spend racing the refund
-waits for its commit.
+Each resets at UTC midnight. A failed write is refunded. Spends and refunds lock rows in one order,
+and a multi-unit spend is all or none.
 """
 
 from __future__ import annotations
@@ -65,20 +42,16 @@ class AllowanceKind(StrEnum):
 
 
 BUDGET_KEY = "all"
-"""The key a budget every caller shares is kept under, beside the `ip:`, `user:` and
-`conversation:` keys of callers."""
+"""The key of a shared budget."""
 
 
 @dataclass(frozen=True)
 class Spend:
-    """One unit of the `kind` limit or budget kept under `key`."""
-
     key: str
     kind: AllowanceKind
 
 
 def seconds_to_reset(now: datetime) -> int:
-    """Whole seconds from `now` to the next UTC midnight, at least 1."""
     midnight = datetime.combine(now.astimezone(UTC).date() + timedelta(days=1), time(), UTC)
     return max(1, math.ceil((midnight - now).total_seconds()))
 
@@ -107,7 +80,6 @@ class AllowanceExhausted(Refusal):
 
 
 def allowance_limits(settings: DatasetsBuildSettings) -> Mapping[AllowanceKind, int]:
-    """Each kind's daily limit from `settings`."""
     return {
         AllowanceKind.share: settings.share_daily_allowance,
         AllowanceKind.pin: settings.pin_daily_allowance,
@@ -118,21 +90,14 @@ def allowance_limits(settings: DatasetsBuildSettings) -> Mapping[AllowanceKind, 
 
 class AllowanceLedger(Protocol):
     def spend(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
-        """Spend one unit of `caller`'s `kind` limit for the UTC day of `now`.
-
-        Raises:
-            AllowanceExhausted: The day's limit is spent.
-            DatasetsStoreUnavailable: The ledger could not be read or written.
+        """Raises:
+        AllowanceExhausted: The day's limit is spent.
+        DatasetsStoreUnavailable: The ledger could not be read or written.
         """
         ...
 
     def refund(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
-        """Give back one unit of `caller`'s `kind` limit spent for the UTC day of `now`. A
-        day with nothing spent stays at nothing.
-
-        Raises:
-            DatasetsStoreUnavailable: The ledger could not be written.
-        """
+        """A day with nothing spent stays at nothing."""
         ...
 
 
@@ -140,9 +105,8 @@ class AllowanceLedger(Protocol):
 def spending(
     ledger: AllowanceLedger, caller: Caller, kind: AllowanceKind, now: datetime
 ) -> Generator[None]:
-    """Spend one unit of `caller`'s `kind` limit for the block, and give it back when the
-    block raises, so a retry of a failed write spends one unit in all. A refund that fails is
-    logged, and the block's error propagates.
+    """Spend one unit for the block, and refund it when the block raises. A refund that fails is
+    logged and the block's error propagates.
 
     Raises:
         AllowanceExhausted: The day's limit is spent. The block does not run.
@@ -161,8 +125,8 @@ def spending(
 
 class SharedAllowanceLedger(AllowanceLedger, Protocol):
     def spend_units(self, spends: Sequence[Spend], *, clock: Clock) -> datetime:
-        """Spend one unit of each of `spends`, all or none, for the UTC day of a read of `clock`,
-        and return that read, which `refund_units` takes.
+        """Spend one unit of each of `spends`, all or none, and return the clock read that
+        `refund_units` takes.
 
         Raises:
             AllowanceExhausted: The first of `spends` whose day's limit is reached.
@@ -170,30 +134,19 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
         """
         ...
 
-    def refund_units(self, spends: Sequence[Spend], *, spent_at: datetime) -> None:
-        """Give back one unit of each of `spends`, spent for the UTC day of `spent_at`.
-
-        Raises:
-            DatasetsStoreUnavailable: The ledger could not be written.
-        """
-        ...
+    def refund_units(self, spends: Sequence[Spend], *, spent_at: datetime) -> None: ...
 
     def spend_units_in(self, tx: Transaction, spends: Sequence[Spend], *, clock: Clock) -> datetime:
-        """`spend_units` in `tx`, a transaction of the ledger's database. The units commit or roll
-        back with `tx`. A keep of a v2 version spends this way, in the transaction that writes its
-        `hold` row, which records the units and the instant returned as its charge
-        (`retention_admission.spend_keep_units`).
+        """`spend_units` inside `tx`, so the units commit or roll back with the caller's write.
 
         Raises:
-            AllowanceExhausted: The first of `spends` whose day's limit is reached. Raised out
-                of `tx`, it rolls the units back with it.
+            AllowanceExhausted: Raised out of `tx`, it rolls the units back with it.
         """
         ...
 
 
 class _LimitReached(Exception):
-    """Rolls back a transaction's spends when one finds its row at the limit. `held_for` is
-    `AllowanceExhausted`'s."""
+    """Rolls back a transaction's spends when a row is at its limit."""
 
     def __init__(self, spend: Spend, *, now: datetime, held_for: int | None) -> None:
         self.spend = spend
@@ -205,7 +158,7 @@ _LOCK_ORDER = {AllowanceKind(kind): rank for rank, kind in enumerate(LOCK_ORDER)
 
 
 def _in_lock_order(spends: Iterable[Spend]) -> list[Spend]:
-    """`spends` in the one order every spend and refund takes their rows' locks."""
+    """Every spend and refund locks rows in this order, which avoids deadlocks."""
     return sorted(spends, key=lambda spend: (_LOCK_ORDER[spend.kind], spend.key))
 
 
@@ -214,13 +167,9 @@ def utc_day(now: datetime) -> date:
 
 
 UNFINISHED_KEEP_RETRY_SECONDS = 10
-"""The wait on a keep that has not finished. One takes a few seconds, so a typical one finishes
-before the retry."""
 
 
 class LiveAllowanceLedger:
-    """`AllowanceLedger` over `datasets.caller_allowance`."""
-
     def __init__(self, *, store: DatasetStore, limits: Mapping[AllowanceKind, int]) -> None:
         self._store = store
         self._limits = dict(limits)
@@ -231,9 +180,10 @@ class LiveAllowanceLedger:
 
     @contextmanager
     def _transaction(self, doing: str) -> Generator[Transaction]:
-        """A transaction whose store failure raises `DatasetsStoreUnavailable` after the handler
-        exits, so the wrapped error has no `__context__`. It is not cut by the request deadline: a
-        spend is settled, refunded or freed after the request that made it has timed out."""
+        """The store error is raised after the handler exits, so it has no `__context__`. The
+        transaction is not cut by the request deadline: a spend is settled or refunded after the
+        request timed out.
+        """
         failure: str | None = None
         sqlstate: str | None = None
         broken = False
@@ -253,8 +203,8 @@ class LiveAllowanceLedger:
         for spend in _in_lock_order(spends):
             if self._limits[spend.kind] <= 0:
                 raise _LimitReached(spend, now=now, held_for=None)
-            # A day's first spend inserts 1. Later ones add one while the count is below the
-            # limit, and At the limit the update is skipped and the row stays locked. It does not return a row.
+            # At the limit the update is skipped but the row stays locked, so no refund can land
+            # between the failed spend and the verdict.
             row = tx.fetch_one(
                 "INSERT INTO datasets.caller_allowance (caller_key, kind, day, count) "
                 "VALUES (%s, %s, %s, 1) "
@@ -268,8 +218,6 @@ class LiveAllowanceLedger:
                 raise _LimitReached(spend, now=now, held_for=self._held_for(tx, spend, now))
 
     def _held_for(self, tx: Transaction, spend: Spend, now: datetime) -> int | None:
-        """The wait on a live `hold` row of an unfinished keep with a unit of `spend` for `now`'s
-        UTC day, or `None` when none has one."""
         midnight = datetime.combine(utc_day(now), time(), UTC)
         unkept = tx.fetch_one(
             "SELECT 1 FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
@@ -281,11 +229,9 @@ class LiveAllowanceLedger:
 
     @contextmanager
     def _spending(self, doing: str) -> Generator[Transaction]:
-        """A transaction whose block spends units with `_spend_in`, all or none.
-
-        Raises:
-            AllowanceExhausted: The first unit whose day's limit is reached.
-            DatasetsStoreUnavailable: The units could not be written.
+        """Raises:
+        AllowanceExhausted: The first unit whose day's limit is reached.
+        DatasetsStoreUnavailable: The units could not be written.
         """
         try:
             with self._transaction(doing) as tx:

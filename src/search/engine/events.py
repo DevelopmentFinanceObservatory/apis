@@ -1,9 +1,4 @@
-"""The events one resolve yields (`core.resolve_events`): what it read of the question before
-its parts run, then its response and its health.
-
-The module is under `search.engine` because `ExtractedDate` is engine-specific and the
-engine package requires the `engine` extra.
-"""
+"""The events one resolve yields."""
 
 from __future__ import annotations
 
@@ -70,7 +65,7 @@ class RouteEvent(BaseModel):
 
     @classmethod
     def of(cls, route: StudioRoute, *, trace_id: str) -> RouteEvent:
-        """The event announcing the offer `route` of the request traced as `trace_id`.
+        """The event announcing the offer `route`.
 
         Raises:
             ValueError: `route` is not an offer.

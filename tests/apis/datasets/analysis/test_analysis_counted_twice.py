@@ -1,5 +1,4 @@
-"""What the values of an Analysis run count twice (`Evaluation.counted_twice`): two places or
-donors that it adds or averages and that include the same amounts."""
+"""What the values of an Analysis run count twice (`Evaluation.counted_twice`)."""
 
 from __future__ import annotations
 
@@ -56,15 +55,13 @@ _CANADA = "country/CAN"
 _LOW_INCOME, _NIGERIA = "WorldBankLowIncome", "country/NGA"
 _HIGH_INCOME = "WorldBankHighIncome"
 _NAMES = {_KENYA: "Kenya", _UGANDA: "Uganda", _WORLD: "World", _NIGERIA: "Nigeria"}
-# A region no list declares.
 _NO_LIST = "undata-geo/G00152000"
 
 
 def _places(
     *rows: tuple[Any, ...], stat_var: str = "dcid:Count_Person", typed: bool = False
 ) -> Frame:
-    """The values of places, each row `(place, value)` in 2021 or `(place, value, period)`, with no
-    place-type column, as `columns: []` reads them, unless `typed`."""
+    """No place-type column, as `columns: []` reads them, unless `typed`."""
     return build_frame(
         role_keys=[
             "observationAbout",
@@ -96,8 +93,6 @@ def _flows(
     reporter: str | None = None,
     period: str = "2021",
 ) -> Frame:
-    """The aid of donors to recipients in `period`, each row `(donor, recipient, value)`, as `reporter`
-    states it where one is named."""
     return build_frame(
         role_keys=["financingProvider", "financingRecipient"],
         rows=[
@@ -117,8 +112,6 @@ def _flows(
 
 
 class _DownGraph(FakeMintGraphReader):
-    """A graph whose reads fail with `error`."""
-
     error: Exception = GraphReadError("the graph is down")
     asked = 0
 
@@ -140,8 +133,6 @@ def _run(
     enrichment: EnrichmentLookup | None = None,
     variables: tuple[str, ...] = (),
 ) -> Computed[Any]:
-    """Compute `tree` over the frames, each of whose cells is a sum of `variables` where given,
-    checking what its values count twice."""
     frames = {(_ONE, _V1): one} | ({} if other is None else {(_OTHER, _V1): other})
     roots = source(
         Stores(),
@@ -159,8 +150,6 @@ def _run(
 
 
 def _named(result: Computed[Any]) -> set[str] | None:
-    """The places or parties that the values of `result` count twice: `None` where they count
-    nothing twice, and empty where that could not be checked."""
     checked = result.evaluation.counted_twice
     if checked == Checked():
         return None
@@ -171,7 +160,6 @@ def _named(result: Computed[Any]) -> set[str] | None:
 
 
 def _unsure(result: Computed[Any]) -> bool:
-    """Whether the check could not be made, or names two that it cannot tell apart."""
     checked = result.evaluation.counted_twice
     return checked != Checked() and (checked.found is None or checked.found.member is None)
 
@@ -268,7 +256,6 @@ def test_a_difference_counts_what_it_does_not_take_away(added, warned, aggregati
 def test_a_largest_or_smallest_value_counts_the_place_it_is_taken_from(
     uganda, nigeria, named, aggregation, verb
 ):
-    """Aid to Uganda, plus the largest or smallest of three countries' aid."""
     sign = 1 if aggregation == "max" else -1
     three = _places((_KENYA, sign * 20.0), (_UGANDA, sign * uganda), (_NIGERIA, sign * nigeria))
     by = ["stat_var_gender"]
@@ -343,7 +330,6 @@ def test_places_of_different_years_count_nothing_twice(rows, period, aggregation
 )
 @pytest.mark.parametrize("verb", ["aggregate", "rank"])
 def test_figures_over_some_years_are_compared_by_year(rows, warned, verb):
-    """Each place is first summed over its years, and the figures of the places then are."""
     by = ["observationAbout", "stat_var_gender"]
     each = (
         step("aggregate", _root(), aggregation="sum", group_by=by)
@@ -358,7 +344,6 @@ def test_figures_over_some_years_are_compared_by_year(rows, warned, verb):
 @pytest.mark.parametrize("aggregation", ["mean", "max"])
 @pytest.mark.parametrize("reporter", [None, _GERMANY])
 def test_a_figure_that_is_no_plain_sum_beside_one_that_is_names_both(aggregation, reporter):
-    """The two sides differ in columns too: the second alone names a reporter."""
     result = _run(
         _both(_total(_root(), aggregation), _total(_root(_OTHER))),
         _flows((_GERMANY, _KENYA, 5.0)),
@@ -411,7 +396,6 @@ def test_a_rank_that_adds_a_place_and_one_that_includes_it_is_told(
     ("one", "other", "warned"), [(_GERMANY, _DAC, True), (_GERMANY, _GERMANY, False)]
 )
 def test_two_datasets_that_summed_a_variable_in_common_are_of_one_measure(one, other, warned):
-    """A dataset read summed names its sum by its own ref."""
     result = _run(
         _both(_root(), _root(_OTHER)),
         _flows((one, _KENYA, 5.0), stat_var=f"dcid:{_ONE}"),
@@ -458,8 +442,6 @@ def test_many_places_the_graph_does_not_answer_for_are_never_listed_in_pairs(kno
 def _added_up(
     frame: Any, *, by: list[str], memberships: Memberships, counted: Any = None
 ) -> CountedTwice | None:
-    """What the sums of the rows of `frame` by the columns `by`, each row with its amounts
-    `counted`, count twice."""
     sums = frame.table.group_by(by).aggregate([]) if by else pa.table({"all": ["1"]})
     rows = frame.table.append_column("all", pa.repeat("1", frame.num_rows))
     feed = Feed(frame=frame, amounts=counted, rows=rows, on={key: key for key in by or ["all"]})
@@ -470,7 +452,6 @@ def _added_up(
 
 @pytest.mark.parametrize("summed_first", [False, True])
 def test_places_of_another_purpose_count_nothing_twice(summed_first):
-    """Aid to Kenya for health, and to the World for education."""
     frame = build_frame(
         role_keys=["observationAbout", "stat_var_purpose"],
         rows=[
@@ -501,7 +482,6 @@ def test_a_sum_of_countries_reads_no_graph():
 
 
 def test_a_check_whose_read_failed_says_so_and_asks_no_more():
-    """The places are two states, which overlap in nothing once the graph says what they are."""
     graph = _DownGraph()
     data, tree = _places(("geoId/06", 1.0), ("geoId/48", 2.0)), _total(_root())
     state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": ("country/USA",)}
@@ -530,7 +510,8 @@ def test_two_places_the_lists_relate_are_told_though_the_graph_is_down():
 @pytest.mark.parametrize("divided", [False, True])
 def test_the_time_of_a_check_covers_its_comparisons_and_its_divisors(divided, monkeypatch):
     """Each look at the clock takes a tenth of a second. No year can show an amount counted twice,
-    since the World is taken away, so the search has every pair to compare."""
+    since the World is taken away, so the search has every pair to compare.
+    """
     clock = [0.0]
 
     def ticking() -> float:
@@ -551,7 +532,6 @@ def test_the_time_of_a_check_covers_its_comparisons_and_its_divisors(divided, mo
 
 
 def test_two_places_are_compared_once_for_all_the_years_of_a_sum(monkeypatch):
-    """Two regions and their countries less the World, over 2 years and over 30."""
     asked: list[Any] = []
     left_twice = shared_amounts._Pairs.left_twice
 
@@ -582,8 +562,6 @@ def _frame_of(table: pa.Table) -> Any:
 
 
 def _summed_twice(rows: int) -> Frame:
-    """The figures of 100 countries in as many years and purposes as give `rows`, none of which
-    overlap."""
     countries = sorted(place_members().countries - {"country/ANT"})[:100]
     table = pa.table(
         {
@@ -597,7 +575,6 @@ def _summed_twice(rows: int) -> Frame:
 
 
 def _checked(frame: Any, memberships: Memberships) -> CountedTwice | None:
-    """What the second of two sums counts twice, the first over the purposes of `frame`."""
     by = ["observationAbout", "time_period"]
     result = frame.table.group_by(by).aggregate([])
     counted = fed(
@@ -618,13 +595,13 @@ _KNOWN = Memberships(
 )
 
 
-# Arrow's threads can free a buffer after the call that made it returns, and freeing one whose
-# pool is gone crashes the process. The module keeps the pool.
+# Arrow's threads can free a buffer after the call that made it returns, and freeing one whose pool
+# is gone crashes the process. The module keeps the pool.
 _MEASURED = pa.proxy_memory_pool(pa.default_memory_pool())
 
 
 def test_the_check_of_a_large_frame_takes_less_memory_than_a_reducer_reserves(monkeypatch):
-    """The cheapest reservation covers the step's own work as well, so the check has half."""
+    """The cheapest reservation covers the step's work as well, so the check has half."""
     monkeypatch.setattr(amounts, "entity_roles", lambda _: ("observationAbout", "stat_var_purpose"))
     rows = 100_000
     frame = _summed_twice(rows)
@@ -656,7 +633,6 @@ def test_a_place_that_was_in_a_group_in_some_years_only_may_be_counted_twice(sum
 
 
 def _only(*places: str, spec_id: str = _ONE) -> dict[str, Any]:
-    """The total of `places` in 2021."""
     predicate = {"kind": "category_match", "column": "observationAbout", "values": list(places)}
     return _total(step("filter", _root(spec_id), predicates=[predicate]))
 
@@ -722,7 +698,6 @@ def test_the_places_of_a_level_inside_countries_are_told_apart_with_no_read():
 
 
 def test_a_certain_overlap_is_told_where_another_could_not_be_checked():
-    """The lists say that the World has every place, and the graph would tell the states apart."""
     tree = _total(_root())
     data = _places((_WORLD, 9.0), ("geoId/06", 1.0), ("geoId/48", 2.0))
     state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": ("country/USA",)}
@@ -824,8 +799,6 @@ def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree
     [((_GERMANY,), False), ((_GERMANY, _GERMANY), True), (("country/NLD",), True)],
 )
 def test_a_total_taken_away_takes_its_donors_with_it(added, warned):
-    """DAC countries less the G7, plus Germany, counts Germany once, and plus Germany again twice."""
-
     def only(donor: str) -> dict[str, Any]:
         predicate = {"kind": "category_match", "column": "financingProvider", "values": [donor]}
         return step("filter", _root(), predicates=[predicate])
@@ -897,7 +870,6 @@ def test_only_what_the_values_of_the_last_step_count_is_checked(tree, warned):
     ids=["countries", "one-in-what-was-taken", "not-in-what-was-taken"],
 )
 def test_two_countries_are_told_apart_though_the_graph_is_down(tree, warned):
-    """Each finding is one the lists alone give."""
     places = (_W, _A, _K, _N, "country/FRA", "geoId/06")
     data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
     result = _run(tree, data, enrichment=_reads(_DownGraph()))
@@ -922,8 +894,6 @@ def test_a_run_whose_amounts_could_not_be_read_says_so(monkeypatch):
 
 
 class _CountingGraph(FakeMintGraphReader):
-    """A graph that keeps the places each read of containers asks for."""
-
     def __init__(self) -> None:
         super().__init__(arcs={})
         self.asked: list[list[str]] = []
@@ -934,8 +904,7 @@ class _CountingGraph(FakeMintGraphReader):
 
 
 def test_the_members_two_groups_share_are_read_in_one_batch():
-    """Sub-Saharan Africa, the low and middle income countries, Niger, and Sudan, less Africa and
-    the low income countries. The first two share some forty countries, each counted at most once."""
+    """The two groups share some forty countries, each counted at most once."""
     graph = _CountingGraph()
     added = ("SubSaharanAfrica", "WorldBankLowAndMiddleIncome", "country/NER", "country/SDN")
     data = _places(*((ref, 1.0) for ref in (*added, _A, _LOW_INCOME)))
@@ -949,8 +918,6 @@ def test_the_members_two_groups_share_are_read_in_one_batch():
 
 
 class _FailingGraph(_CountingGraph):
-    """A graph that answers the first `most` reads alone."""
-
     def __init__(self, most: int) -> None:
         super().__init__()
         self.most = most
@@ -962,7 +929,6 @@ class _FailingGraph(_CountingGraph):
 
 
 def test_no_read_that_fails_leaves_a_double_untold():
-    """The World and Africa, less Western Africa."""
     tree = _less(_both(_only(_W), _only(_A)), _only("WesternAfrica"))
     data = _places((_W, 9.0), (_A, 4.0), ("WesternAfrica", 1.0))
     whole = _CountingGraph()
@@ -1109,7 +1075,6 @@ def test_a_party_is_in_a_total_from_the_year_it_joined(member, year, sure):
         # A country that left Eastern Africa may be on no list.
         ("DACEasternAfrica", "DACSouthOfSahara", "country/BDI"),
         ("DACCaribbean", "DACCaribbeanAndCentralAmerica", "country/ABW"),
-        # Russia has been in the G7's list and in no list of donors.
         (_DAC, _G7, _CANADA),
     ],
     ids=[
@@ -1247,8 +1212,6 @@ _OFFICIAL, _AFRICA, _DEVELOPING = "DACOfficialDonors", "DACAfrica", "DACDevelopi
 _EVERY_DONOR = (_US, _UK, _FRANCE, _GERMANY, _SAUDI, _GATES)
 
 type _Side = tuple[tuple[str, ...], tuple[str, ...], str | tuple[str, ...] | None]
-"""The series, the donors and the recipient, or each of several, that one side of a share adds. A side with no recipient
-is of a table that names none."""
 
 
 @pytest.fixture(scope="module")
@@ -1350,9 +1313,9 @@ _NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY
     ],
 )
 def test_a_share_that_people_ask_for_is_not_refused(part, whole, fault, every_series):
-    """Aid as the shares people ask for take it, and three that divide by something else. A
-    private donor is in no total of official ones, and aid to one country is of a table that DAC1's
-    total does not name."""
+    """A private donor is in no total of official ones, and aid to one country is of a table that
+    DAC1's total does not name.
+    """
     found = _fault_of(part, whole, index=every_series, role="financingProvider")
 
     assert found == fault
@@ -1376,8 +1339,6 @@ def test_a_share_of_the_world_is_sound(place, whole, fault, series, every_series
 
 
 type _Given = tuple[str, str, str, str]
-"""A series, a donor, a recipient and a year."""
-
 _FROM, _TO = "2024", "2025"
 _DONORS = (
     _US,
@@ -1394,7 +1355,6 @@ _RECIPIENTS = (
 
 @pytest.fixture(scope="module")
 def sectors(every_series: CodeIndex) -> list[str]:
-    """Aid by purpose and type of finance, many of whose series may share amounts."""
     names = sorted(
         row.dcid
         for row in every_series.statvars
@@ -1416,8 +1376,6 @@ def _cells(
 
 
 def _share_of(part: list[_Given], whole: list[_Given], *, of_changes: bool) -> Amounts:
-    """The share of the first in the second, in the last year or in the change to it."""
-
     def counted(cells: list[_Given]) -> tuple[CountedRows, ...]:
         names = ("stat_var", "financingProvider", "financingRecipient", "time_period")
         columns = zip(*((f"dcid:{series}", *rest) for series, *rest in cells), strict=True)
@@ -1587,7 +1545,6 @@ _CRS_DATA = "provenance/OECDCreditorReportingSystem"
 
 @pytest.fixture
 def with_agencies(every_series, monkeypatch) -> CodeIndex:
-    """The index with two ministries under the United Kingdom, and an agency under one of them."""
     office = every_series.parties[_FCDO]
     parents = {_FCDO: _UK, _DEFRA: _UK, _UNDER_FCDO: _FCDO}
     under = {

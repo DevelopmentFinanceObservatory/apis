@@ -1,5 +1,3 @@
-"""Warm deployments can recover without relying on a synchronous cache hit."""
-
 import time
 from unittest.mock import AsyncMock
 

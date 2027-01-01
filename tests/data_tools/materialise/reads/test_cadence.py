@@ -1,5 +1,3 @@
-"""Tests for `dfo_data_tools.materialise.reads.cadence.cadence_label` and `known_cadence_label`."""
-
 from __future__ import annotations
 
 import pytest

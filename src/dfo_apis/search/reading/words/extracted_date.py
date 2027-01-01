@@ -1,6 +1,5 @@
-"""The date reference the extraction emits and `time_bind.parse_time_text` builds.
-
-It is in a leaf module so `extract` and `time_bind` can each import it.
+"""The date reference that extraction emits and `time_bind.parse_time_text` builds, in a leaf module
+to avoid an import cycle.
 """
 
 from __future__ import annotations
@@ -38,8 +37,7 @@ class ExtractedDate(BaseModel):
         description='ISO year string (e.g. "2020"); null when the end bound is open '
         'or kind is "latest".',
     )
-    # `extract` replaces every date including it with the years it spans, so a dump of a
-    # resolved date omits the field.
+    # `extract` replaces it with the years it spans.
     relative: str | None = Field(
         default=None,
         exclude_if=_is_none,
@@ -49,8 +47,7 @@ class ExtractedDate(BaseModel):
             "'last year', 'this year', 'los últimos 10 años'); leave start and end null."
         ),
     )
-    # Set by `time_bind.parse_time_text` after the model's reading, so the response schema
-    # omits it. A dump states it only when set, so a trailing span and the same years named
+    # Not in the response schema. Dumped only when set, so a trailing span and the same years named
     # outright key apart.
     trailing_years: SkipJsonSchema[int | None] = Field(
         default=None,
@@ -63,7 +60,5 @@ class ExtractedDate(BaseModel):
     )
 
     def restated(self) -> ExtractedDate:
-        """This date as the interpretation event states it: the calendar years its words
-        cover, without the count of newest years a span counted back from now asks for,
-        which the event's wire shape does not include."""
+        """Without the trailing count, which the event's wire shape does not include."""
         return self.model_copy(update={"trailing_years": None})

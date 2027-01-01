@@ -1,5 +1,3 @@
-"""Checks the deployed recipe bodies and `recipe_body_digest`."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -32,7 +30,7 @@ def test_recipe_classes_publish_the_sorted_recipe_members():
 
 @pytest.mark.parametrize("recipe_id", sorted(RECIPE_BODIES))
 def test_every_recipe_converts_some_population_type_through_some_role(recipe_id: str):
-    """An empty set would refuse every StatVar, so a body may not ship with one."""
+    """An empty set would refuse every `StatVar`."""
     recipe = RECIPE_BODIES[recipe_id]
     assert recipe.flow_population_types
     assert recipe.deflator_entity_roles
@@ -60,14 +58,13 @@ def test_recipe_body_digest_is_stable_across_calls():
 def test_recipe_body_digest_hashes_the_deflator_roles_without_their_bases(
     recipe_id: str, digest: str
 ):
-    """The deployed digests, which every converted frame's content version carries. The
-    basis each deflator role maps to stays out, so these hold whatever bases the roles name."""
+    """These digests are deployed in converted frames' content versions. The deflator bases are left
+    out of them.
+    """
     assert recipe_body_digest(RECIPE_BODIES[recipe_id]) == digest
 
 
 def test_recipe_body_digest_differs_between_the_imf_and_ids_bodies():
-    """The IDS recipe reads the IMF tables, so only its role and population
-    sets tell the two digests apart."""
     assert recipe_body_digest(RECIPE_BODIES["ConversionRecipeIMF"]) != recipe_body_digest(
         RECIPE_BODIES["ConversionRecipeIDS"]
     )

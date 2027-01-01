@@ -1,8 +1,4 @@
-"""Offline tests for code_index/export.py. Drives a small in-memory
-fake reader (`_FakeGraph`) implementing only the `ExportReader` surface the
-export actually calls (`node_subjects`, `node_arcs_many` and `node_arcs_batch`).
-Nothing here opens a socket.
-"""
+"""Offline tests of `code_index/export.py` over `_FakeGraph`."""
 
 from __future__ import annotations
 
@@ -120,13 +116,10 @@ from tests.data_tools.indexes.code_index.support import (
 
 @dataclass
 class _FakeGraph:
-    """Hold graph nodes as dcid-keyed out-arcs and implement filtered reverse reads.
-
-    `page_size` returns a sorted truncated sample like the live graph. `truncate` forces that
-    result at any size; `not_advancing` raises on oversized reads, and `read_error` always raises.
-    `unreadable` nodes appear in reverse reads but their forward read returns no node.
-    `calls` records each reverse read and its filters. `wire_arcs` holds the full forward reads
-    `node_arcs_batch` returns, in the graph's wire shape, whose values carry their provenance.
+    """`page_size` returns a sorted truncated sample, as the live graph does. `truncate` forces it,
+    `not_advancing` raises on oversized reads and `read_error` always raises. `unreadable` nodes
+    show in reverse reads only. `wire_arcs` has values with their provenance, as the graph sends
+    them.
     """
 
     forward_arcs: dict[str, dict[str, tuple[str, ...]]]
@@ -173,7 +166,7 @@ class _FakeGraph:
         individual_probe_budget=None,
         deadline: float | None = None,
     ):
-        # Collapse duplicate arcs in first-seen order, as the live graph read boundary does.
+        # The live read boundary collapses duplicate arcs in first-seen order.
         result = {}
         for dcid in dcids:
             arcs = None if dcid in self.unreadable else self.forward_arcs.get(dcid)
@@ -215,7 +208,6 @@ _TEST_DATASETS = (
 
 
 def _covered(graph: _FakeGraph, provenance: str = _TEST_PROVENANCE) -> CoverageJoin:
-    """A coverage build that holds series under `provenance` for every node of `graph`."""
     return CoverageJoin(provenances=dict.fromkeys(graph.forward_arcs, (provenance,)), parties={})
 
 
@@ -242,10 +234,8 @@ _FLAT = CodeSystemConfig(
 
 
 def _two_system_graph() -> _FakeGraph:
-    """Build one hierarchical and one flat code system plus four StatVars.
-
-    Two disbursement rows and two commitment rows exercise shape fields. One disbursement carries
-    `nettingBasis`. Constraint values are typed nodes. Each StatVar has `typeOf: StatisticalVariable`.
+    """One hierarchical and one flat code system and four StatVars: two disbursements, one with
+    `nettingBasis`, and two commitments.
     """
     return _FakeGraph(
         forward_arcs={
@@ -328,9 +318,6 @@ def _two_system_graph() -> _FakeGraph:
             },
         },
     )
-
-
-# --- Happy path, round-trips through the loader ---
 
 
 def test_export_index_round_trips_through_load_index(tmp_path: Path):
@@ -444,9 +431,9 @@ _OBJECTIVE = CodeSystemConfig(
 
 
 def test_a_system_without_codes_round_trips_beside_coded_systems_on_one_five_tuple():
-    """The objective rows share the disbursement five-tuple with the coded systems' rows and
-    carry no code, as the climate policy objectives do. The index orders them by dcid, finds
-    none by code, and reads the total alone for a binding of it."""
+    """The objective rows share the disbursement five-tuple and carry no code, as climate policy
+    objectives do.
+    """
     graph = _two_system_graph()
     objective_shape = {
         **graph.forward_arcs["SV_Disbursement_Gross"],
@@ -507,9 +494,6 @@ def test_a_system_without_codes_round_trips_beside_coded_systems_on_one_five_tup
     }
 
 
-# --- The flat system's false case ---
-
-
 def test_flat_system_derives_hierarchical_false_and_every_code_has_no_parent():
     graph = _two_system_graph()
     declaration, rows = export_code_system(graph, _FLAT)
@@ -520,8 +504,7 @@ def test_flat_system_derives_hierarchical_false_and_every_code_has_no_parent():
 
 def test_hierarchical_declared_disagreement_raises_naming_both_values():
     graph = _two_system_graph()
-    # sysFlat's own codes carry no specializationOf, so declaring it
-    # hierarchical=True disagrees with what the data derives.
+    # sysFlat has no `specializationOf`, so `hierarchical=True` disagrees with the data.
     wrong = CodeSystemConfig(
         code_system="sysFlat",
         enum_dcid="SysFlatEnum",
@@ -548,8 +531,6 @@ def test_the_export_refuses_a_nesting_of_codes_the_system_lacks(pairs, message):
         export_code_system(_two_system_graph(), dataclasses.replace(_FLAT, nested_within=pairs))
 
 
-# --- A parent DFO declares where the graph holds none ---
-
 _FLAT_WITH_PARENT = dataclasses.replace(
     _FLAT,
     expected_hierarchical=True,
@@ -561,15 +542,13 @@ _FLAT_WITH_PARENT = dataclasses.replace(
             definition="Alpha and beta together.",
         ),
     ),
-    # A declared parent has no publisher code, so a graph node of it carries none.
+    # A declared parent has no publisher code.
     uncoded=frozenset({"SysFlatBoth"}),
 )
 
 
 def test_a_declared_parent_exports_uncoded_and_its_children_read_under_it():
-    """The parent exports as a code row with no code, its children name it as their parent
-    as a graph `specializationOf` arc would, and the system derives hierarchical, so a
-    binding of the parent reads both children."""
+    """The parent exports as a code row with no code, and the system derives hierarchical."""
     graph = _two_system_graph()
 
     declaration, rows = export_code_system(graph, _FLAT_WITH_PARENT)
@@ -628,7 +607,6 @@ def test_a_declared_parent_exports_uncoded_and_its_children_read_under_it():
     ],
 )
 def test_the_export_refuses_a_declared_parent_once_the_graph_holds_one(node, arcs, rows):
-    """A parent the graph holds replaces DFO's, so the declaration cannot outlive it."""
     graph = _two_system_graph()
     graph.forward_arcs[node] = arcs
     if node == "SysFlatRoot":
@@ -641,8 +619,7 @@ def test_the_export_refuses_a_declared_parent_once_the_graph_holds_one(node, arc
 
 
 def _graph_holding_declared_parent(*children: str) -> _FakeGraph:
-    """The two-system graph with a `SysFlatBoth` node, the declared parent's dcid, that the
-    named `children` specialise."""
+    """`SysFlatBoth` is the declared parent's dcid."""
     graph = _two_system_graph()
     graph.forward_arcs["SysFlatBoth"] = {"typeOf": ("SysFlatEnum",), "name": ("both flats",)}
     for child in children:
@@ -651,8 +628,6 @@ def _graph_holding_declared_parent(*children: str) -> _FakeGraph:
 
 
 def test_the_export_takes_a_graph_parent_with_the_declared_id_and_children():
-    """Once the graph holds the declared parent with the declared children, its node is the
-    parent: the export lists it once and the declaration stays valid beside it."""
     graph = _graph_holding_declared_parent("SysFlatA", "SysFlatB")
 
     _, rows = export_code_system(graph, _FLAT_WITH_PARENT)
@@ -666,8 +641,7 @@ def test_the_export_takes_a_graph_parent_with_the_declared_id_and_children():
 
 
 def test_the_export_refuses_a_graph_parent_with_the_declared_id_and_other_children():
-    """A graph node of the declared dcid that covers only one of the declared children
-    contradicts the declaration, so the export refuses."""
+    """A graph parent covering only one declared child contradicts the declaration."""
     graph = _graph_holding_declared_parent("SysFlatA")
 
     with pytest.raises(ExportRefused) as refused:
@@ -680,8 +654,7 @@ def test_the_export_refuses_a_graph_parent_with_the_declared_id_and_other_childr
 
 
 def test_the_export_refuses_two_declared_parents_of_one_child_as_a_declaration_error():
-    """Two declared parents naming one child contradict each other, which the graph cannot
-    settle, so the refusal names the declaration and no graph parent."""
+    """The graph cannot settle it, so the refusal names the declaration."""
     graph = _two_system_graph()
     second = DeclaredParent(
         dcid="SysFlatAlpha", name="alpha (CRS Flat)", children=("SysFlatA",), definition="A."
@@ -697,7 +670,6 @@ def test_the_export_refuses_two_declared_parents_of_one_child_as_a_declaration_e
 
 
 def test_the_export_refuses_an_open_slot_default_listed_before_a_named_one():
-    """Defaults are tried in order, so one firing on every open slot comes last."""
     named = DeclaredDefault(code="SysHierChild", when_bound_under=(), when_named=("aid",))
     opened = DeclaredDefault(code="SysHierRoot", when_bound_under=(), when_open=True, note="n")
     code_rows_by_system = {"sysHier": [{"dcid": "SysHierRoot"}, {"dcid": "SysHierChild"}]}
@@ -711,14 +683,7 @@ def test_the_export_refuses_an_open_slot_default_listed_before_a_named_one():
         )
 
 
-# --- A parent outside the exported code system ---
-
-
 def _cross_system_parent_graph() -> _FakeGraph:
-    """Point `SysHierChild` at a node in the flat system.
-
-    `SysFlatRoot` has no parent of its own.
-    """
     graph = _two_system_graph()
     graph.forward_arcs["SysFlatRoot"] = {
         "typeOf": ("SysFlatEnum",),
@@ -739,7 +704,6 @@ def test_exporter_refuses_a_parent_outside_the_exported_code_system():
 
 
 def test_exporter_accepts_a_parent_the_exporting_enumeration_returned():
-    # A parent in the exported system passes.
     graph = _cross_system_parent_graph()
     graph.forward_arcs["SysHierChild"]["specializationOf"] = ("SysHierRoot",)
 
@@ -749,17 +713,11 @@ def test_exporter_accepts_a_parent_the_exporting_enumeration_returned():
     assert by_dcid["SysHierChild"]["parent"] == "SysHierRoot"
 
 
-# --- Truncation refusals (export_code_system's own typeOf read) ---
-
-
 def test_truncated_typeof_page_raises_export_refused():
     graph = _two_system_graph()
     graph.truncate = frozenset({("SysHierEnum", "typeOf")})
     with pytest.raises(ExportRefused, match="truncated"):
         export_code_system(graph, _HIERARCHICAL, max_results=1)
-
-
-# --- Recursive partition: never paging a truncated StatVar read ---
 
 
 def _purpose_config() -> CodeSystemConfig:
@@ -812,14 +770,11 @@ def test_partition_fits_one_response_reads_exactly_once():
 
 
 def test_partition_splits_once_returns_exact_union():
-    # Seven P1 subjects exceed page size 5; F1 and F2 partitions contain 4 and 3.
     forward_arcs = {f"SV_F1_{i}": _statvar(finance="F1") for i in range(4)}
     forward_arcs |= {f"SV_F2_{i}": _statvar(finance="F2") for i in range(3)}
     graph = _FakeGraph(forward_arcs=forward_arcs, page_size=5)
     purpose, finance = _purpose_config(), _finance_config()
-    # sysPurpose carries three codes (only P1 has StatVars; P2/P3 pad the
-    # count) so it is strictly the larger, chosen system even though
-    # sysFinance also carries more than one code.
+    # sysPurpose has more codes than sysFinance, so it is the spine.
     code_rows_by_system = {
         "sysPurpose": [{"dcid": "P1"}, {"dcid": "P2"}, {"dcid": "P3"}],
         "sysFinance": [{"dcid": "F1"}, {"dcid": "F2"}],
@@ -835,8 +790,6 @@ def test_partition_splits_once_returns_exact_union():
 
 
 def test_partition_splits_twice_returns_exact_union():
-    # P1's 9 subjects split into F1 (6) and F2 (3) at page size 3. F1's first sample includes
-    # both populationType values for the second split.
     f1_arcs = {
         "SV_F1_A": _statvar(finance="F1", population_type="PT1"),
         "SV_F1_B": _statvar(finance="F1", population_type="PT2"),
@@ -848,9 +801,7 @@ def test_partition_splits_twice_returns_exact_union():
     f2_arcs = {f"SV_F2_{i}": _statvar(finance="F2") for i in range(3)}
     graph = _FakeGraph(forward_arcs=f1_arcs | f2_arcs, page_size=3)
     purpose, finance = _purpose_config(), _finance_config()
-    # sysPurpose carries three codes (only P1 has StatVars; P2/P3 pad the
-    # count) so it is strictly the larger, chosen system even though
-    # sysFinance also carries more than one code.
+    # sysPurpose has more codes than sysFinance, so it is the spine.
     code_rows_by_system = {
         "sysPurpose": [{"dcid": "P1"}, {"dcid": "P2"}, {"dcid": "P3"}],
         "sysFinance": [{"dcid": "F1"}, {"dcid": "F2"}],
@@ -874,7 +825,6 @@ def test_partition_splits_twice_returns_exact_union():
 
 
 def test_partition_axes_exhausted_still_truncated_raises_naming_filter_path():
-    # Both F1 rows have PT1, leaving a truncated leaf at page size 1 with no axis to split.
     graph = _FakeGraph(
         forward_arcs={
             "SV_F1_A": _statvar(finance="F1", population_type="PT1"),
@@ -892,7 +842,6 @@ def test_partition_axes_exhausted_still_truncated_raises_naming_filter_path():
 
 
 def test_partition_depth_bound_exceeded_raises():
-    # A depth limit of 1 blocks the second, populationType split.
     f1_arcs = {
         "SV_F1_A": _statvar(finance="F1", population_type="PT1"),
         "SV_F1_B": _statvar(finance="F1", population_type="PT2"),
@@ -904,9 +853,7 @@ def test_partition_depth_bound_exceeded_raises():
     f2_arcs = {f"SV_F2_{i}": _statvar(finance="F2") for i in range(3)}
     graph = _FakeGraph(forward_arcs=f1_arcs | f2_arcs, page_size=3)
     purpose, finance = _purpose_config(), _finance_config()
-    # sysPurpose carries three codes (only P1 has StatVars; P2/P3 pad the
-    # count) so it is strictly the larger, chosen system even though
-    # sysFinance also carries more than one code.
+    # sysPurpose has more codes than sysFinance, so it is the spine.
     code_rows_by_system = {
         "sysPurpose": [{"dcid": "P1"}, {"dcid": "P2"}, {"dcid": "P3"}],
         "sysFinance": [{"dcid": "F1"}, {"dcid": "F2"}],
@@ -945,8 +892,7 @@ def test_spine_chosen_by_code_count_not_table_order():
         "sysBig": [{"dcid": "B1"}, {"dcid": "B2"}, {"dcid": "B3"}],
     }
 
-    # sysSmall is listed first in the table but has fewer codes -- sysBig
-    # must be the chosen spine, so its codes are read before sysSmall's.
+    # sysSmall is listed first but has fewer codes, so sysBig must be the spine.
     enumerate_statvar_dcids(graph, code_rows_by_system, (small, big), _TEST_DATASETS)
 
     assert graph.calls[:3] == [
@@ -961,8 +907,6 @@ def test_spine_coverage_verification_fires_naming_outside_subject():
     graph = _FakeGraph(
         forward_arcs={
             "SV_1": _statvar(purpose="P1", finance="F1"),
-            # Carries sysFinance=F1 but not sysPurpose=P1, so it falls
-            # outside the spine-enumerated set.
             "SV_OUTSIDE": {"sysFinance": ("F1",)},
         }
     )
@@ -976,7 +920,7 @@ def test_spine_coverage_verification_fires_naming_outside_subject():
 
 
 def test_spine_coverage_skips_non_spine_code_too_large_to_read(capsys):
-    # P1's 2 subjects fit page size 3; F1 covers 4, so its verification read is skipped.
+    # F1 covers 4, over page size 3, so its verification read is skipped.
     graph = _FakeGraph(
         forward_arcs={
             "SV_1": _statvar(purpose="P1", finance="F1"),
@@ -998,7 +942,7 @@ def test_spine_coverage_skips_non_spine_code_too_large_to_read(capsys):
 
 
 def test_spine_coverage_skips_non_spine_code_whose_read_is_not_advancing(capsys):
-    # F1's oversized verification read raises `GraphNotAdvancingError`, which counts as a skip.
+    # An oversized verification read raising `GraphNotAdvancingError` counts as a skip.
     graph = _FakeGraph(
         forward_arcs={"SV_1": _statvar(purpose="P1", finance="F1")},
         truncate=frozenset({("F1", "sysFinance")}),
@@ -1016,13 +960,11 @@ def test_spine_coverage_skips_non_spine_code_whose_read_is_not_advancing(capsys)
 
 
 def test_spine_coverage_continues_past_a_skipped_code_to_a_later_one():
-    # F1's read is skipped, but F2 must still find `SV_OUTSIDE`.
-    # The equal code counts keep sysPurpose as the spine (first in the tuple).
+    # F1's read is skipped but F2 must still find `SV_OUTSIDE`. Equal code counts keep the first
+    # system as the spine.
     graph = _FakeGraph(
         forward_arcs={
             "SV_1": _statvar(purpose="P1", finance="F1"),
-            # Carries sysFinance=F2 but no sysPurpose arc, so it falls
-            # outside the spine-enumerated set.
             "SV_OUTSIDE": {"sysFinance": ("F2",)},
         },
         truncate=frozenset({("F1", "sysFinance")}),
@@ -1038,12 +980,10 @@ def test_spine_coverage_continues_past_a_skipped_code_to_a_later_one():
         enumerate_statvar_dcids(graph, code_rows_by_system, (purpose, finance), _TEST_DATASETS)
     assert "SV_OUTSIDE" in str(exc_info.value)
     assert "F2" in str(exc_info.value)
-    # F1's skipped read happened and was not silently omitted.
     assert ("F1", "sysFinance", None) in graph.calls
 
 
 def test_spine_coverage_plain_graph_read_error_propagates_uncaught():
-    # Transport `GraphReadError` propagates. `GraphNotAdvancingError` alone is skipped.
     graph = _FakeGraph(
         forward_arcs={"SV_1": _statvar(purpose="P1", finance="F1")},
         read_error=frozenset({("F1", "sysFinance")}),
@@ -1053,13 +993,12 @@ def test_spine_coverage_plain_graph_read_error_propagates_uncaught():
 
     with pytest.raises(GraphReadError) as exc_info:
         enumerate_statvar_dcids(graph, code_rows_by_system, (purpose, finance), _TEST_DATASETS)
-    # Neither caught nor skipped -- the plain base type, not the
-    # GraphNotAdvancingError subclass the coverage check does catch.
+    # The base type, not the subclass the coverage check catches.
     assert type(exc_info.value) is GraphReadError
 
 
 def test_non_universal_code_system_excluded_from_spine_and_partition_axis():
-    # An empty `declared_by_every_statvar_of` excludes sysModality despite its larger count and first position.
+    # An empty `declared_by_every_statvar_of` excludes sysModality despite its larger count.
     modality = CodeSystemConfig(
         code_system="sysModality",
         enum_dcid="SysModalityEnum",
@@ -1093,12 +1032,8 @@ def test_non_universal_code_system_excluded_from_spine_and_partition_axis():
     assert all("sysModality" not in dict(filters or ()) for _, _, filters in graph.calls)
 
 
-# --- GraphNotAdvancingError: the same signal as truncated, never GraphReadError ---
-
-
 def test_not_advancing_leaf_partitions_same_as_truncated_leaf():
-    # `GraphNotAdvancingError` on the oversized P1 read triggers the same F1/F2 split as a
-    # truncated page.
+    # Splits as a truncated page does.
     forward_arcs = {f"SV_F1_{i}": _statvar(finance="F1") for i in range(4)}
     forward_arcs |= {f"SV_F2_{i}": _statvar(finance="F2") for i in range(3)}
     graph = _FakeGraph(
@@ -1129,13 +1064,12 @@ def test_plain_graph_read_error_propagates_uncaught():
 
     with pytest.raises(GraphReadError) as exc_info:
         enumerate_statvar_dcids(graph, code_rows_by_system, (purpose,), _TEST_DATASETS)
-    # Neither caught nor partitioned -- the plain base type, not the
-    # GraphNotAdvancingError subclass the recursion does catch.
+    # The base type, not the subclass the recursion catches.
     assert type(exc_info.value) is GraphReadError
 
 
 def test_not_advancing_leaf_with_no_prior_observation_raises_naming_axis():
-    # The only spine read fails, so no earlier leaf or sample can seed populationType.
+    # No earlier leaf can seed populationType.
     graph = _FakeGraph(
         forward_arcs={"SV_1": _statvar(population_type="PT1")},
         truncate=frozenset({("P1", "sysPurpose")}),
@@ -1148,12 +1082,7 @@ def test_not_advancing_leaf_with_no_prior_observation_raises_naming_axis():
         enumerate_statvar_dcids(graph, code_rows_by_system, (purpose,), _TEST_DATASETS)
 
 
-# --- Observed-axis pooling and the post-hoc coverage check ---
-
-
 def test_pooled_observation_from_an_earlier_leaf_is_used_by_a_later_one():
-    # P1's 2 rows seed PT1 and PT2. P2's 4-row read truncates at 3, all PT1, so pooled PT2
-    # is needed to split and recover `SV_P2_4`.
     forward_arcs = {
         "SV_P1_1": _statvar(purpose="P1", population_type="PT1"),
         "SV_P1_2": _statvar(purpose="P1", population_type="PT2"),
@@ -1194,13 +1123,9 @@ def test_verify_axis_coverage_passes_silently_when_every_value_was_used():
 
 
 def test_verify_axis_coverage_skips_an_axis_never_used_to_partition():
-    # No leaf used this axis, so it could not exclude a row.
     statvars = [{"dcid": "SV_X", "population_type": "PT_ANYTHING"}]
 
     assert verify_axis_coverage(statvars, {}) is None
-
-
-# --- Undeclared constraint properties are absent, never a placeholder ---
 
 
 def test_undeclared_constraint_property_is_absent_not_a_placeholder():
@@ -1221,19 +1146,13 @@ def test_undeclared_constraint_property_is_absent_not_a_placeholder():
 
 
 def test_declared_but_unreadable_constraint_property_raises_export_refused():
-    # `nettingBasis` is declared, but its forward read has no value.
     graph = _two_system_graph()
     del graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"]
     with pytest.raises(ExportRefused, match=r"SV_Disbursement_Gross.*'nettingBasis'.*no value"):
         export_statvars(graph, ("SV_Disbursement_Gross",))
 
 
-# --- a constraint value the export refuses rather than writing as a
-# plain dcid indistinguishable from a real one ---
-
-
 def test_unresolved_constraint_value_raises_export_refused():
-    # The arc exists but resolves to `UNRESOLVED_NODE`, so export cannot write a valid dcid.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"] = (UNRESOLVED_NODE,)
     with pytest.raises(
@@ -1243,7 +1162,6 @@ def test_unresolved_constraint_value_raises_export_refused():
 
 
 def test_provisional_node_typed_constraint_value_raises_export_refused():
-    # `DanglingStub` resolves as a node whose only type is `ProvisionalNode`.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"] = ("DanglingStub",)
     graph.forward_arcs["DanglingStub"] = {"typeOf": ("ProvisionalNode",)}
@@ -1255,7 +1173,6 @@ def test_provisional_node_typed_constraint_value_raises_export_refused():
 
 
 def test_dual_typed_provisional_node_constraint_value_is_not_refused():
-    # A real type alongside `ProvisionalNode` keeps the node valid.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"] = ("NowRealCode",)
     graph.forward_arcs["NowRealCode"] = {"typeOf": ("ProvisionalNode", "SomeRealType")}
@@ -1266,7 +1183,6 @@ def test_dual_typed_provisional_node_constraint_value_is_not_refused():
 
 
 def test_provisional_node_check_runs_once_batched_across_every_row():
-    # The only dangling value is on the second row.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_NoNetting"]["nettingBasis"] = ("DanglingStub",)
     graph.forward_arcs["SV_Disbursement_NoNetting"]["constraintProperties"] = (
@@ -1291,8 +1207,7 @@ def test_provisional_node_check_runs_once_batched_across_every_row():
     ],
 )
 def test_an_unresolved_type_target_counts_as_no_type(types, refusal):
-    # The batched read marks an unresolvable `typeOf` target `UNRESOLVED_NODE`; the rule
-    # judges the resolved types alone, as `dfo_apis.graph.schema.schema_check` does.
+    # Only resolved types are judged, as `dfo_apis.graph.schema.schema_check` does.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"] = ("MarkedStub",)
     graph.forward_arcs["MarkedStub"] = {"typeOf": types}
@@ -1301,7 +1216,6 @@ def test_an_unresolved_type_target_counts_as_no_type(types, refusal):
 
 
 def test_constraint_value_absent_from_graph_raises_export_refused():
-    # The value dcid is absent from the graph, unlike a held `ProvisionalNode` stub.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"] = ("TrulyAbsentDcid",)
     with pytest.raises(
@@ -1312,7 +1226,6 @@ def test_constraint_value_absent_from_graph_raises_export_refused():
 
 
 def test_constraint_value_with_no_typeof_arc_raises_export_refused():
-    # The graph holds `UntypedStub`, but its node has no `typeOf` arc.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"] = ("UntypedStub",)
     graph.forward_arcs["UntypedStub"] = {"classificationCode": ("999",)}
@@ -1321,9 +1234,6 @@ def test_constraint_value_with_no_typeof_arc_raises_export_refused():
         match=r"SV_Disbursement_Gross.*'nettingBasis'.*'UntypedStub'.*no typeOf arc",
     ):
         export_statvars(graph, ("SV_Disbursement_Gross",))
-
-
-# StatVar rows must carry their own `StatisticalVariable` type.
 
 
 def test_statvar_missing_statistical_variable_type_raises_export_refused():
@@ -1338,7 +1248,6 @@ def test_statvar_missing_statistical_variable_type_raises_export_refused():
 
 
 def test_statvar_with_no_typeof_arc_at_all_raises_export_refused():
-    # The fake returns an empty type set for a node without `typeOf`.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["typeOf"] = ()
     with pytest.raises(ExportRefused, match=r"SV_Disbursement_Gross.*typeOf arc.*\(\)"):
@@ -1346,7 +1255,6 @@ def test_statvar_with_no_typeof_arc_at_all_raises_export_refused():
 
 
 def test_statvar_typed_provisional_alongside_statistical_variable_is_not_refused():
-    # The real type keeps the StatVar valid alongside `ProvisionalNode`.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["typeOf"] = (
         "StatisticalVariable",
@@ -1356,10 +1264,6 @@ def test_statvar_typed_provisional_alongside_statistical_variable_is_not_refused
     rows = export_statvars(graph, ("SV_Disbursement_Gross",))
 
     assert rows[0]["dcid"] == "SV_Disbursement_Gross"
-
-
-# Shape fields and declared constraints allow one distinct value. The read boundary collapses
-# repeated identical arcs before `export_statvars` checks them.
 
 
 @pytest.mark.parametrize(
@@ -1377,7 +1281,6 @@ def test_multi_valued_shape_field_raises_export_refused(shape_property: str):
 
 
 def test_multi_valued_measurement_denominator_raises_export_refused():
-    # The base fixture has no `measurementDenominator` value.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["measurementDenominator"] = ("DenomA", "DenomB")
     with pytest.raises(
@@ -1388,7 +1291,6 @@ def test_multi_valued_measurement_denominator_raises_export_refused():
 
 
 def test_duplicate_identical_shape_value_is_not_refused():
-    # Identical duplicate arcs collapse to one value at the read boundary.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["populationType"] = (
         "FinancialFlow",
@@ -1412,16 +1314,12 @@ def test_multi_valued_declared_constraint_property_raises_export_refused():
 
 
 def test_duplicate_identical_declared_constraint_value_is_not_refused():
-    # Duplicate-arc control for a declared constraint value.
     graph = _two_system_graph()
     graph.forward_arcs["SV_Disbursement_Gross"]["nettingBasis"] = ("Gross", "Gross")
 
     rows = export_statvars(graph, ("SV_Disbursement_Gross",))
 
     assert rows[0]["constraint_properties"]["nettingBasis"] == "Gross"
-
-
-# --- Label parenthetical stripping ---
 
 
 @pytest.mark.parametrize(
@@ -1533,9 +1431,6 @@ def test_code_row_definition_is_the_graph_description(
     assert rows[0]["definition"] == expected
 
 
-# --- content_hash stability ---
-
-
 def test_content_hash_identical_across_runs_and_differs_on_a_row_change():
     graph = _two_system_graph()
     first = export_index(
@@ -1587,12 +1482,8 @@ def test_content_hash_identical_across_runs_and_differs_on_a_row_change():
     assert changed["stamp"]["content_hash"] != first["stamp"]["content_hash"]
 
 
-# --- A dcid enumerated but unfetchable ---
-
-
 def test_dcid_enumerated_via_reverse_arc_but_missing_from_forward_read_raises():
     graph = _two_system_graph()
-    # The reverse read finds `DanglingGhostDcid`, but the forward graph has no node for it.
     with pytest.raises(ExportRefused, match="holds no node for DanglingGhostDcid"):
         export_statvars(graph, ("SV_Disbursement_Gross", "DanglingGhostDcid"))
 
@@ -1623,8 +1514,6 @@ _MEASURE_AXES_FOR_TEST = (
     MeasureAxis(axis="nettingBasis", kind="constraint", role="free", prefer=("Gross", "Net")),
 )
 
-# The commitments label covers both rows, which differ only by qualifier. The disbursement label
-# covers the row without `nettingBasis`; the gross label covers the other.
 _MEASURE_PARTITION_LABELS_FOR_TEST = (
     MeasurePartitionLabel(
         axis_values=(
@@ -1667,10 +1556,7 @@ _GROSS_DEFINITION = "An amount counted in full, with nothing offset."
 
 
 def _measure_label_nodes(*, include_net: bool = True) -> dict[str, dict[str, tuple[str, ...]]]:
-    """Add labels to observed measure values; these values have no code-system arcs.
-
-    `include_net=False` omits `Net`, which no fixture StatVar observes.
-    """
+    """These values have no code-system arcs. No fixture StatVar observes `Net`."""
     nodes: dict[str, dict[str, tuple[str, ...]]] = {
         "FinancialFlow": {"name": ("financial flow",)},
         "FinancialObligation": {"name": ("financial obligation",)},
@@ -1689,8 +1575,6 @@ def _measure_label_nodes(*, include_net: bool = True) -> dict[str, dict[str, tup
 
 
 def _two_system_graph_with_measure_labels(*, include_net: bool = True) -> _FakeGraph:
-    """Add labels per node while preserving constraint values' `typeOf` arcs. SysFlatA, the
-    value the gross label names, reads "alpha", a word of that label."""
     graph = _two_system_graph()
     for dcid, arcs in _measure_label_nodes(include_net=include_net).items():
         graph.forward_arcs[dcid] = graph.forward_arcs.get(dcid, {}) | arcs
@@ -1719,7 +1603,6 @@ def test_export_measure_values_reads_only_the_values_statvars_observe():
         "measurementQualifier": {"Nominal", "RealValue"},
         "financialFlowType": {"Disbursement"},
         "financialObligationType": {"Commitment"},
-        # No StatVar observes `nettingBasis: Net`.
         "nettingBasis": {"Gross"},
     }
 
@@ -1748,14 +1631,12 @@ def test_export_measure_values_stamps_matchable_from_the_authored_table():
     rows = export_measure_values(graph, statvars, _MEASURE_AXES_FOR_TEST)
     by_dcid = {row["dcid"]: row for row in rows}
 
-    # `MEASURE_VALUE_TEXT` marks `amount` unmatchable; other observed values are matchable.
     assert by_dcid["amount"]["matchable"] is False
     assert by_dcid["Gross"]["matchable"] is True
     assert by_dcid["Nominal"]["matchable"] is True
 
 
 def test_export_measure_values_never_reads_a_value_no_statvar_carries():
-    # The graph has no `Net` node, and no StatVar observes that value.
     graph = _two_system_graph_with_measure_labels(include_net=False)
     statvar_dcids = (
         "SV_Disbursement_Gross",
@@ -1771,8 +1652,6 @@ def test_export_measure_values_never_reads_a_value_no_statvar_carries():
 
 
 def test_export_measure_values_exports_declared_price_bases_no_statvar_carries():
-    # No fixture StatVar carries PPP or InflationAdjusted. The declared values are exported
-    # anyway, with InflationAdjusted filed under RealValue's reading.
     graph = _two_system_graph_with_measure_labels()
     statvars = export_statvars(graph, ("SV_Disbursement_Gross",))
 
@@ -1824,8 +1703,7 @@ def test_export_measure_values_raises_on_a_value_with_no_name_arc():
 
 
 def test_export_measure_values_raises_on_a_dcid_the_graph_holds_no_node_for():
-    # `amount` is a measuredProperty value, not a constraint value.
-    # Removing its node reaches this check before constraint-type validation.
+    # `amount` is a measuredProperty value; removing its node reaches this check first.
     graph = _two_system_graph_with_measure_labels()
     del graph.forward_arcs["amount"]
     statvars = export_statvars(graph, ("SV_Disbursement_Gross",))
@@ -1835,7 +1713,6 @@ def test_export_measure_values_raises_on_a_dcid_the_graph_holds_no_node_for():
 
 
 def test_export_index_empty_measure_axes_exports_no_measure_values():
-    # Empty `measure_axes` skips measure reads, even when the graph has no measure-value nodes.
     graph = _two_system_graph()
     document = export_index(
         graph,
@@ -1970,7 +1847,6 @@ def test_export_index_wires_measure_axes_into_the_document(tmp_path):
             "also_called": ["gross domestic product"],
         }
     ]
-    # The loader reads both blocks back into the authored values.
     path = tmp_path / "index.json"
     path.write_text(json.dumps(document))
     measure_index = load_measure_axes(path)
@@ -1982,12 +1858,9 @@ def test_export_index_wires_measure_axes_into_the_document(tmp_path):
 
 
 def test_export_strips_the_measure_words_a_code_synonym_would_take():
-    """The matcher reads a code text whole before a measure word inside it, so "Gross alpha"
-    on a code would leave "gross" unread as the netting basis. The synonym keeps its other
-    words. Every SysFlatA series is a disbursement, so "disbursements" stays on it, and every
-    SysFlatB series a commitment, so "gross disbursement" has no words left there. `Net` is
-    no exported value here, so "net alpha" stays. A query reads "alpha: gross" whatever its
-    separators, so it loses "gross", and its remainder "alpha" is already there."""
+    """The matcher reads a code text whole before a measure word inside it, so "Gross alpha" would
+    leave "gross" unread as the netting basis.
+    """
     graph = _two_system_graph_with_measure_labels()
     graph.forward_arcs["SysFlatA"]["alternateName"] = (
         "Gross alpha",
@@ -2021,7 +1894,6 @@ def test_export_strips_the_measure_words_a_code_synonym_would_take():
 
 
 def test_content_hash_moves_when_only_measure_axes_change():
-    # Changing only `measure_axes` changes the content hash.
     graph = _two_system_graph_with_measure_labels()
     with_axes = export_index(
         graph,
@@ -2055,8 +1927,6 @@ def test_content_hash_moves_when_only_measure_axes_change():
     )
     assert with_axes["stamp"]["content_hash"] != without_axes["stamp"]["content_hash"]
 
-
-# --- The measure-partition-label guard ---
 
 _GUARD_AXES = (
     MeasureAxis(
@@ -2119,9 +1989,7 @@ def test_guard_passes_when_every_exhibited_partition_has_exactly_one_label():
 
 
 def test_guard_drops_a_none_valued_axis_before_matching_rather_than_refusing_on_it_alone():
-    # nettingBasis is one of _GUARD_AXES but this row declares no value for
-    # it at all -- the guard must not refuse just because that axis pair is
-    # absent, only because the pairs the row does carry go unlabelled.
+    # An axis the row states no value for must not trip the guard.
     rows = [_guard_row(financial_flow_type="Disbursement")]
     labels = (
         MeasurePartitionLabel(
@@ -2203,7 +2071,6 @@ def test_committed_fixture_index_passes_the_measure_partition_label_guard():
 
 
 def test_a_statvar_row_matching_a_measure_noun_aborts_the_export():
-    """A row under a partition label that a noun also names would read two nouns."""
     row = {
         "dcid": "sv_gdp",
         "population_type": "EconomicProduction",
@@ -2225,8 +2092,6 @@ def test_a_statvar_row_matching_a_measure_noun_aborts_the_export():
     ],
 )
 def test_a_measure_label_named_value_no_partition_row_carries_aborts_the_export(named_value):
-    """A named value must be an exported code that a row under the label's partition
-    carries; a typo would silence nothing."""
     row = {
         "dcid": "sv_gross",
         "population_type": "FinancialFlow",
@@ -2260,8 +2125,6 @@ def test_a_measure_label_named_value_no_partition_row_carries_aborts_the_export(
 
 
 def test_a_row_reading_a_label_that_names_none_of_its_codes_aborts_until_a_code_keyed_label_covers_it():
-    """A row whose partition label names a code it does not hold would read that code in its
-    heading. A label keyed on a code the row holds, at the code or below it, names it."""
     row = {
         "dcid": "sv_objective_part",
         "population_type": "FinancialFlow",
@@ -2330,10 +2193,6 @@ def test_a_row_reading_a_label_that_names_none_of_its_codes_aborts_until_a_code_
     ],
 )
 def test_a_measure_label_named_value_no_query_text_reads_aborts_the_export(synonyms):
-    """A heading drops a named value as the measure label's noun, so a query using that noun
-    must read the value: one of the value's texts must lie inside the label. The climate
-    total's graph name, "climate change policy objective", lies inside none of the climate
-    labels."""
     row = {
         "dcid": "sv_gross",
         "population_type": "FinancialFlow",
@@ -2361,11 +2220,7 @@ def test_a_measure_label_named_value_no_query_text_reads_aborts_the_export(synon
         )
 
 
-# --- plain_name and enum_dcid flow from the code-system table into the declaration row ---
-
-
 def test_export_index_stamps_plain_name_and_enum_dcid_from_the_code_system_table():
-    # The configured names are `hier` and `flat`.
     graph = _two_system_graph()
     document = export_index(
         graph,
@@ -2390,8 +2245,6 @@ def test_export_index_stamps_plain_name_and_enum_dcid_from_the_code_system_table
         for code_system, declaration in parse_index(document).declarations.items()
     } == {"sysHier": "SysHierEnum", "sysFlat": "SysFlatEnum"}
 
-
-# --- CodeSystemDeclaration.defaults ---
 
 _HIERARCHICAL_WITH_DEFAULT = CodeSystemConfig(
     code_system="sysHier",
@@ -2432,7 +2285,6 @@ def test_export_index_stamps_a_declared_default_and_it_round_trips(tmp_path: Pat
             "note": None,
         }
     ]
-    # A system with no configured default stamps an empty list, not a missing key.
     assert by_system["sysFlat"]["defaults"] == []
 
     out = tmp_path / "with_default.json"
@@ -2554,7 +2406,6 @@ def test_export_index_refuses_a_declared_default_when_named_entry_that_is_empty(
 
 
 def test_export_index_refuses_a_declared_default_when_named_entry_that_is_null():
-    # The validator returns an index so a null entry remains distinguishable from no error.
     graph = _two_system_graph()
     wrong = CodeSystemConfig(
         code_system="sysHier",
@@ -2602,7 +2453,6 @@ def test_export_index_refuses_a_declared_default_code_outside_its_own_system():
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
-        # `SysFlatA` belongs to `sysFlat`.
         defaults=(DeclaredDefault(code="SysFlatA", when_bound_under=("SysFlatA",)),),
     )
 
@@ -2665,7 +2515,6 @@ def test_export_index_refuses_a_declared_default_scoped_under_its_own_code_syste
         absent_reading="not_declared",
         declared_by_every_statvar_of=(_TEST_PROVENANCE,),
         plain_name="hier",
-        # `SysHierRoot` belongs to the default's own system.
         defaults=(DeclaredDefault(code="SysHierChild", when_bound_under=("SysHierRoot",)),),
     )
 
@@ -2904,9 +2753,9 @@ def test_export_index_writes_the_declared_slot_defaults_and_broad_readings_and_t
 def test_a_broad_reading_is_refused_where_a_row_of_its_value_lacks_the_value_it_holds_with(
     value: str, unless_bound: str, held_with: str, refused: bool
 ):
-    """Naming a value on `unless_bound` names the narrow value only where every row holding
-    it holds `held_with`. A disbursement row states no netting basis, and both state flat
-    alpha, so a reading of the disbursement flow type unless either is named is refused."""
+    """Naming a value on `unless_bound` names the narrow value only where every row that has it has
+    `held_with`.
+    """
     reading = BroadReading(
         property_dcid="financialFlowType" if value == "Disbursement" else "financialObligationType",
         value_dcid=value,
@@ -2926,12 +2775,12 @@ def test_a_broad_reading_is_refused_where_a_row_of_its_value_lacks_the_value_it_
 
 
 def test_dac1_alone_declares_that_its_places_give():
-    """It publishes GNI and population about each provider."""
+    """DAC1 publishes GNI and population about each provider."""
     assert [d.label for d in DATASETS if d.subject_axis is not None] == ["OECD DAC1"]
 
 
 def test_the_aid_tables_declare_whose_base_a_ratio_divides_by():
-    """DAC1 states ODA as a share of the donor's GNI and DAC2a as a share of the recipient's."""
+    """DAC1 states ODA against the donor's GNI and DAC2a against the recipient's."""
     crs, imputed, dac1, dac2a, dac2b, *climate = (dataset.id for dataset in DATASETS)
 
     assert {dataset.id: dataset.ratio_base_axis for dataset in DATASETS} == {
@@ -3030,7 +2879,6 @@ def test_export_graph_blocks_emits_the_partly_stated_values_it_is_given():
 
 
 def test_an_export_declaring_a_partly_stated_value_no_row_bears_out_does_not_load():
-    """A declaration the rows contradict leaves a document `parse_index` refuses."""
     document = _export_two_system_graph(
         _covered(_two_system_graph()), partly_stated_values=_NEVER_STATED
     )
@@ -3063,8 +2911,7 @@ _AT_BIRTH = ImpliedValue(
     ],
 )
 def test_an_implied_value_no_statvar_of_its_measure_states_is_unstated(arcs, refused):
-    """The index holds no row of a catalogue family, so the live check reads the graph: some
-    StatVar of the measure must state the value on the property."""
+    """The index has no row of a catalogue family, so the live check reads the graph."""
     graph = _FakeGraph(forward_arcs={"LifeExpectancy_Person_0Years": {**arcs, "age": ("Years0",)}})
 
     assert unstated_implied_values(graph, [_AT_BIRTH]) == ([_AT_BIRTH] if refused else [])
@@ -3084,8 +2931,7 @@ _LISTED_PROVENANCE = "provenance/ListedDataset"
 
 
 def _code_arcs(*values: tuple[str, str]) -> dict:
-    """A full forward read holding the `sourceIndicatorCode` values `values`, each a
-    `(provenance, code)` pair, as the graph sends it."""
+    """`(provenance, code)` pairs, as the graph sends them."""
     return {
         "sourceIndicatorCode": {
             "nodes": [{"provenanceId": provenance, "value": code} for provenance, code in values]
@@ -3094,9 +2940,6 @@ def _code_arcs(*values: tuple[str, str]) -> dict:
 
 
 def _graph_with_listed(*extra: str) -> _FakeGraph:
-    """The two-system graph plus StatVars on a CRS-like row's five-tuple that declare no code
-    system, as IDS series do: `SV_Listed_Disbursement` and each of `extra`, each carrying the
-    series code `LST.DISB` under the listed dataset."""
     graph = _two_system_graph()
     for dcid in ("SV_Listed_Disbursement", *extra):
         graph.wire_arcs[dcid] = _code_arcs((_LISTED_PROVENANCE, "LST.DISB"))
@@ -3135,9 +2978,7 @@ def _export_with_listed(graph: _FakeGraph, provenances: dict[str, tuple[str, ...
 
 
 def test_export_index_lists_the_statvars_of_a_dataset_no_code_system_enumerates(monkeypatch):
-    """No code read reaches a StatVar that declares no code system, so the coverage build
-    lists it, as a listed row apart from the index rows. Its series codes pass the one-unit
-    check (`verify_one_unit_per_dataset_code`)."""
+    """No code read reaches them, so the coverage build lists them apart from the index rows."""
     checked: list[list[dict]] = []
     monkeypatch.setattr(
         "dfo_data_tools.indexes.code_index.exchange.export.verify_one_unit_per_dataset_code",
@@ -3157,8 +2998,6 @@ def test_export_index_lists_the_statvars_of_a_dataset_no_code_system_enumerates(
 
 
 def test_export_index_refuses_a_statvar_of_a_listed_five_tuple_it_neither_exports_nor_lists():
-    """Members elected from the index stand for every StatVar of a listed row's five-tuple,
-    so a StatVar there the coverage build does not list refuses the export, named."""
     with pytest.raises(ExportRefused, match=r"1 StatVar.*SV_Unlisted_Disbursement"):
         _export_with_listed(
             _graph_with_listed("SV_Unlisted_Disbursement"),
@@ -3208,8 +3047,7 @@ def test_an_export_with_a_code_whose_arc_provenance_the_coverage_does_not_give_d
 
 
 def test_export_source_codes_keys_a_recorded_ids_read_on_its_arc_provenance():
-    """`source_code_arcs.json` holds the `sourceIndicatorCode` arc of the two dev-graph IDS
-    StatVars of `DT.TDS.DEGG.CD`, cut from their full forward reads."""
+    """`source_code_arcs.json` is cut from the full reads of two dev-graph IDS StatVars."""
     recorded = json.loads(
         (Path(__file__).parents[1] / "fixtures" / "source_code_arcs.json").read_text()
     )
@@ -3229,7 +3067,7 @@ _NATIONAL = NationalCurrency(role="observationAbout")
 
 
 def _weo_graph() -> _FakeGraph:
-    """A WEO GDP StatVar with two codes and an IDS pair with two unpinned codes."""
+    """WEO GDP with two codes and an IDS pair with two unpinned codes."""
     ids = "provenance/WorldBankInternationalDebtStatistics"
     return _FakeGraph(
         forward_arcs={},
@@ -3243,8 +3081,7 @@ def _weo_graph() -> _FakeGraph:
 
 _WEO_UNITS = {"Weo_Gdp": {_WEO: {"CurrencyUSD", "CurrencyKES"}}, "Weo_GdpPc": {_WEO: {"Percent"}}}
 _WEO_PINS = {(_WEO, "NGDP"): _NATIONAL, (_WEO, "NGDPD"): "CurrencyUSD"}
-# Shaped like the dev release: Kenya publishes in its own currency, Liberia publishes US
-# dollars against its Liberian dollar.
+# Shaped like the dev release: Liberia publishes US dollars against its Liberian dollar.
 _WEO_PLACE_UNITS = {
     "Weo_Gdp": {
         _WEO: {
@@ -3255,7 +3092,7 @@ _WEO_PLACE_UNITS = {
     }
 }
 _NATIONAL_CURRENCIES = {"country/KEN": ["KES"], "country/LBR": ["LRD"]}
-# The observation properties each StatVar declares: WEO's GDP is subject-only.
+# WEO's GDP is subject-only.
 _WEO_ROLES = {"Weo_Gdp": (), "Weo_GdpPc": (), "Ids_Net": ("creditor", "debtor")}
 
 
@@ -3360,7 +3197,7 @@ def test_export_source_codes_refuses_a_pin_the_graph_contradicts(pins, units, ro
             {"Weo_Gdp": {"provenance/Other": {("country/KEN", "CurrencyKES")}}},
             _NATIONAL_CURRENCIES,
         ),
-        # A place naming several currencies has no own currency, as Search and a mint read it.
+        # A place naming several currencies has none of its own.
         (
             {"Weo_Gdp": {_WEO: {("country/ZWE", "CurrencyUSD")}}},
             {"country/ZWE": ["USD", "ZWL"]},
@@ -3481,8 +3318,8 @@ def _aid_type_config(*, declared_by_every_statvar_of: tuple[str, ...]) -> CodeSy
 
 
 def test_each_dataset_is_enumerated_through_its_own_largest_complete_system():
-    # P1's read truncates. The first dataset splits it on sysFinance, which the second
-    # dataset's rows do not declare, and the second dataset splits it on sysAidType.
+    # The first dataset splits on sysFinance, which the second's rows do not declare; the second
+    # splits on sysAidType.
     plain = {f"SV_Plain_{i}": _statvar(finance="F1" if i % 2 else "F2") for i in range(4)}
     opt_in = {f"SV_OptIn_{i}": {"sysPurpose": ("P1",), "sysAidType": ("A1",)} for i in range(2)}
     graph = _FakeGraph(forward_arcs=plain | opt_in, page_size=3)
@@ -3507,7 +3344,7 @@ def test_each_dataset_is_enumerated_through_its_own_largest_complete_system():
         for _, base, filters in graph.calls
     )
 
-    # Enumerating the first dataset alone drops them, and the coverage check says so.
+    # Enumerating the first dataset alone drops them.
     with pytest.raises(ExportRefused, match=r"sysAidType='A1' carries .*SV_OptIn_0"):
         enumerate_statvar_dcids(
             graph, code_rows_by_system, (purpose, finance, aid_type), _TEST_DATASETS
@@ -3567,8 +3404,6 @@ def test_the_fixture_configuration_lists_each_system_under_the_datasets_that_alw
     }
 
 
-# --- A StatVar the index would decide must be an exported row ---
-
 _ORPHAN_SHAPE = {
     "typeOf": ("StatisticalVariable",),
     "populationType": ("FinancialFlow",),
@@ -3580,11 +3415,7 @@ _ORPHAN_SHAPE = {
 
 
 def _graph_with_unexported(arcs: dict[str, tuple[str, ...]], **knobs) -> _FakeGraph:
-    """Add `SV_Unexported` on the disbursement five-tuple, which the `sysHier` spine misses.
-
-    Its `sysHier` value is no enum code, and the `SysFlatA` spine-coverage read truncates, so the
-    enumeration neither reaches nor flags it.
-    """
+    """`SV_Unexported` is on the disbursement five-tuple but no enumeration reaches or flags it."""
     graph = _two_system_graph()
     graph.forward_arcs["SV_Unexported"] = {**_ORPHAN_SHAPE, **arcs}
     return dataclasses.replace(
@@ -3599,8 +3430,7 @@ def _export_blocks(graph: _FakeGraph) -> dict:
 
 
 def test_export_refuses_a_statvar_the_index_would_decide_naming_it():
-    """Issue #1090: a StatVar outside the spine enumeration whose constraint properties cover
-    an exported row of its five-tuple refuses the export."""
+    """#1090."""
     graph = _graph_with_unexported(
         {
             "constraintProperties": ("sysHier", "sysFlat", "financialFlowType"),
@@ -3695,9 +3525,7 @@ _FIXTURE_CODES = [
     ids=lambda group: "+".join(d for _s, d in group),
 )
 def test_every_code_of_a_concept_group_reads_the_same_texts(group):
-    """Codes of different tables that name one concept exactly carry one set of texts in the
-    fixture index, so a query phrase reads on all of them or none: DAC2a's humanitarian aid
-    (216) reads as the CRS's humanitarian aid (700), the parent of its three purposes."""
+    """So a query phrase reads on all codes of one exact concept or none."""
     index = load_index(INDEX_FIXTURE)
     rows = [index.code_by_dcid(dcid) for _system, dcid in group]
     assert all(row is not None for row in rows)
@@ -3711,7 +3539,7 @@ def test_every_code_of_a_concept_group_reads_the_same_texts(group):
 
 
 def _concept(concept_id: str, *members: tuple[str, ...], absent: tuple[str, ...] = ()) -> Concept:
-    """A concept of single-system members, each `(code_system, *codes)`."""
+    """Members are `(code_system, *codes)`."""
     return Concept(
         id=concept_id,
         members=tuple(
@@ -3723,7 +3551,6 @@ def _concept(concept_id: str, *members: tuple[str, ...], absent: tuple[str, ...]
 
 
 def _tied_concept(pair: tuple[str, tuple[str, ...]]) -> Concept:
-    """A concept of one member binding sysA's A1 with `pair` in its `dataset_codes`."""
     entry = MemberCodes(code_system="sysA", codes=("A1",), dataset_codes=(pair,))
     return Concept(id="x", members=(ConceptMember(codes=(entry,)),))
 
@@ -3784,9 +3611,9 @@ def test_a_malformed_concept_refuses(concepts, message):
 def test_a_multi_code_member_reads_as_the_parent_of_every_child_and_inexact_takes_none(
     siblings: tuple[str, ...], synonyms: list[list[str]]
 ):
-    """`exact` members share labels and synonyms: a single-code member as its code, and a
-    multi-code member as the parent whose every child it binds. A member binding some
-    children of a parent, and a narrower member, take no other code's texts."""
+    """A member binding only some children of a parent, or a narrower one, takes no other code's
+    texts.
+    """
     rows = [
         {"dcid": "A0", "code_system": "sysA", "label": "a0", "synonyms": [], "parent": None},
         *(
@@ -3850,9 +3677,6 @@ def test_a_malformed_quantity_refuses(quantities, message):
         check_quantities(quantities, CONCEPTS)
 
 
-# --- Party kinds and the groups totals hold ---
-
-
 def _export_parties(
     types_by_party: dict[str, tuple[str, ...]],
     *,
@@ -3870,10 +3694,7 @@ def _export_parties(
     published_in: frozenset[str] = frozenset({_TEST_PROVENANCE}),
     published_years: tuple[int, int] = (1960, 2024),
 ) -> dict:
-    """Export the two-system graph with `types_by_party` as graph nodes, named by `names` and
-    carrying the `dac_codes` and the `parentEntity` arcs `parents`, and `parties` (all of them by default) as the coverage build's
-    parties, published on `axes` (just `axis` by default) by the datasets `published_in` in
-    `published_years`."""
+    """`parties` defaults to all, published on `axis` unless `axes` says otherwise."""
     graph = _two_system_graph()
     names = names or {}
     dac_codes = dac_codes or {}
@@ -4060,9 +3881,7 @@ _AGENCY_TYPES = {
 def test_export_records_each_partys_nearest_published_parent_and_the_index_walks_it(
     tmp_path: Path,
 ):
-    """A party's `parent` is its nearest `parentEntity` ancestor some dataset publishes: the
-    chain through the unpublished UK ministry reaches `country/GBR`, and a chain ending at an
-    unpublished node gives none. The index walks the parents up and down."""
+    """The chain through the unpublished UK ministry reaches `country/GBR`."""
     document = _export_parties(
         _AGENCY_TYPES,
         parties=frozenset(_AGENCY_TYPES) - {"UKMinistry", "UnpublishedParent"},
@@ -4167,8 +3986,7 @@ def test_export_refuses_a_parent_chain_with_two_parents_or_a_cycle(parents, code
 
 
 def test_export_leaves_two_parents_and_a_cycle_that_change_no_parent_alone():
-    """Two parents and a cycle above every published party give each party the parent it
-    has without them, none, so the export writes the parties and refuses nothing."""
+    """Neither gives any party a parent, so nothing is refused."""
     types = {
         "Sida": ("Organization",),
         "Orphan": ("Organization",),
@@ -4308,8 +4126,7 @@ def test_a_kind_override_scoped_to_a_dataset_holds_there_and_nowhere_else(tmp_pa
 def test_export_index_refuses_a_kind_override_scoped_to_datasets_it_cannot_name(
     datasets: frozenset[str], reviewed: frozenset[str], match: str
 ):
-    """The last row is a dataset that started publishing the party after the override was
-    reviewed: the export names the party and the dataset until a review adds it."""
+    """The last row is a dataset that started publishing the party after the override's review."""
     with pytest.raises(ExportRefused, match=match):
         _export_parties(
             {"TrustFund": ("Organization",)},
@@ -4328,9 +4145,7 @@ def test_export_index_refuses_a_kind_override_naming_a_party_no_dataset_publishe
         )
 
 
-# Each organisation group a donor sum would count beside its members, with the members whose
-# gross and net disbursements add to the group's in every year it reports (see the comment on
-# `PARTY_KIND_OVERRIDES`).
+# Each group with the members whose disbursements add to it in every year it reports.
 _REVIEWED_KIND_OVERRIDES = {
     "AfricanDevelopmentBankGroup": ("AfricanDevelopmentBank", "AfricanDevelopmentFund"),
     "InterAmericanDevelopmentBankGroup": ("InterAmericanDevelopmentBank", "IDBInvest"),
@@ -4349,15 +4164,13 @@ _REVIEWED_KIND_OVERRIDES = {
 }
 
 
-# Each IMF trust fund that equals the IMF in a dataset publishing both, with that dataset. The
-# CRS publishes the trust funds and never the IMF, so there they stay parties.
+# Each IMF trust fund that equals the IMF in a dataset publishing both. The CRS never publishes the
+# IMF, so there they stay parties.
 _REVIEWED_DATASET_KIND_OVERRIDES = {
     "IMFConcessionalTrustFunds": ("InternationalMonetaryFund", "provenance/OECDDAC2A"),
     "IMFResilienceAndSustainabilityTrust": ("InternationalMonetaryFund", "provenance/OECDDAC2B"),
 }
-# The datasets each trust fund's override was reviewed against. The recorded fixture index
-# predates the climate finance tables, which publish the Resilience and Sustainability Trust
-# and never the IMF.
+# The fixture index predates the climate finance tables.
 _REVIEWED_AGAINST = {
     "IMFConcessionalTrustFunds": {
         "provenance/OECDCreditorReportingSystem",
@@ -4373,8 +4186,7 @@ _REVIEWED_AGAINST = {
 
 
 def test_party_kind_overrides_holds_only_reviewed_total_rows():
-    # A row joins PARTY_KIND_OVERRIDES only after the sum check its comment describes, and is
-    # added here with the members it was checked against.
+    # A row joins `PARTY_KIND_OVERRIDES` only after its sum check, and is added here.
     assert {
         party: (row.kind, row.datasets) for party, row in PARTY_KIND_OVERRIDES.items()
     } == dict.fromkeys(_REVIEWED_KIND_OVERRIDES, ("total", None)) | {
@@ -4415,14 +4227,12 @@ def test_the_fixture_index_reads_each_imf_trust_fund_a_total_only_beside_the_imf
 def test_the_fixture_index_reads_a_trust_funds_kind_within_the_readers_datasets(
     datasets: tuple[str, ...], kind: str | None
 ):
-    """A DAC2a frame's rows carry the composite's provenance, which reads as DAC2A. Over every
-    dataset that publishes the fund there are two kinds."""
+    """A DAC2a frame's rows have the composite's provenance, which reads as DAC2A."""
     assert get_index().parties["IMFConcessionalTrustFunds"].kind_over("origin", datasets) == kind
 
 
 def test_a_party_takes_no_kind_over_datasets_that_do_not_publish_it_on_the_readers_axis():
-    """A hypothetical fund is a donor only in the CRS and a total recipient only in DAC2A. A
-    donor read over DAC2A finds no donor there and borrows no kind from the CRS."""
+    """A donor read borrows no kind from a dataset where the fund is not a donor."""
     row = PartyRow(
         dcid="TrustFund",
         kind="party",
@@ -4466,7 +4276,7 @@ def test_export_index_refuses_a_party_whose_kind_a_composites_tables_disagree_on
 def test_the_fixture_index_carries_each_reviewed_kind_override(group: str, members: tuple[str]):
     index = get_index()
     assert (index.parties[group].kind, index.parties[group].totals) == ("total", None)
-    # The five national lotteries are private providers; every other member is official.
+    # The five national lotteries are private providers.
     assert {
         member: (index.parties[member].kind, index.parties[member].party_class)
         for member in members
@@ -4566,7 +4376,7 @@ _REVIEWED_TOTAL_GROUPS = {
 
 
 def test_total_groups_holds_only_reviewed_rows():
-    # A row joins TOTAL_GROUPS only after the sum check its comment describes, and is added here.
+    # A row joins `TOTAL_GROUPS` only after its sum check, and is added here.
     assert dict(TOTAL_GROUPS) == _REVIEWED_TOTAL_GROUPS
 
 
@@ -4595,8 +4405,7 @@ def test_the_fixture_index_carries_each_reviewed_total_group(party: str, total: 
     ],
 )
 def test_the_fixture_index_declares_the_ids_parties(party: str, kind: str, axis: str):
-    """IDS is a listed dataset, outside `DATASETS`, and its debtors and creditors still need
-    a kind for a sum across them."""
+    """IDS is a listed dataset outside `DATASETS`, and a sum across its parties needs kinds."""
     row = get_index().parties[party]
     assert (row.kind, row.published) == (
         kind,
@@ -4608,9 +4417,6 @@ def test_the_fixture_index_declares_the_exporters_party_types():
     index = get_index()
     assert index.party_types == PARTY_TYPE_KINDS
     assert index.parties
-
-
-# --- Private providers ---
 
 
 def test_a_listed_private_provider_takes_the_class_private(tmp_path: Path):
@@ -4714,8 +4520,7 @@ def test_export_index_refuses_a_private_provider_table_the_graph_contradicts(
 def test_export_index_lists_a_party_of_any_class_on_both_axes(
     types_by_party, dac_codes, private_providers, kind, party_class
 ):
-    """Each row lists the `(dataset, axis)` pairs that publish it, which readers ask
-    (`PartyRow.publishes`), so a party of any class may stand on both axes."""
+    """Readers ask `PartyRow.publishes`, so any class may stand on both axes."""
     document = _export_parties(
         types_by_party,
         dac_codes=dac_codes,
@@ -4744,10 +4549,9 @@ def test_a_private_code_on_a_recipient_is_no_donor_to_list():
 
 
 def test_a_total_takes_the_class_its_kind_override_declares():
-    """A total of private lotteries takes the `private` class its override declares; a total
-    whose override declares none keeps no class, and a party whose override makes it a total
-    in some datasets only keeps the class of the kind its types give, as the loader reads it
-    (`loader._declared_class`)."""
+    """A party made a total in some datasets only keeps the class its types give
+    (`loader._declared_class`).
+    """
     document = _export_parties(
         {
             "LotteryGroup": ("Organization",),
@@ -4775,9 +4579,8 @@ def test_a_total_takes_the_class_its_kind_override_declares():
     }
 
 
-# The OECD donor codes 1601 to 1650 marked `Private donor` in the donor code list, with the party
-# each names in the graph. Two codes name no published party: 1645 (no node) and 1649
-# (`NovoNordiskFoundation`, a node no dataset publishes).
+# OECD donor codes 1601 to 1650 marked `Private donor`. 1645 has no node and 1649 is published by no
+# dataset.
 _REVIEWED_PRIVATE_PROVIDERS = {
     1601: "GatesFoundation",
     1602: "DutchPostcodeLottery",
@@ -4829,8 +4632,8 @@ _REVIEWED_PRIVATE_PROVIDERS = {
 
 
 def test_private_providers_holds_only_reviewed_rows():
-    # A code joins PRIVATE_PROVIDERS only after its OECD `Private donor` row is read against the
-    # party the graph gives that code, and is added here.
+    # A code joins `PRIVATE_PROVIDERS` only after its OECD row is checked against the graph's party,
+    # and is added here.
     assert dict(PRIVATE_PROVIDERS) == _REVIEWED_PRIVATE_PROVIDERS
     assert set(PRIVATE_PROVIDERS) <= set(range(1601, 1651))
 
@@ -4853,8 +4656,6 @@ def test_the_fixture_index_makes_exactly_the_listed_providers_private():
         ("residual", "residual"),
     }
 
-
-# --- Whole-population totals ---
 
 _OFFICIAL_AND_PRIVATE = {
     "DACOfficialDonors": ("DACGroup",),
@@ -4930,7 +4731,7 @@ def test_a_whole_total_carries_one_marker_per_named_dataset_and_a_set_joins_two(
     assert index.whole_total_sets == (
         WholeTotalSet("all donors including private", "origin", tuple(_OFFICIAL_AND_PRIVATE)),
     )
-    # A row outside the table carries no key, and a marker without a window carries no `years`.
+    # A row outside the table has no key, and a marker without a window no `years`.
     rows = {row["dcid"]: row for row in document["parties"]}
     assert "whole" not in rows["DACMultilaterals"]
     assert rows["DACPrivateDonors"]["whole"] == [
@@ -5092,7 +4893,7 @@ def test_export_index_refuses_a_whole_total_row_it_cannot_stand_behind(
 def test_a_whole_total_document_the_loader_refuses(
     types_by_party, whole_totals, whole_total_sets, message
 ):
-    # The export writes these rows; the release gate refuses the part where it loads it.
+    # The release gate, not the export, refuses this part on load.
     document = _export_parties(
         types_by_party,
         whole_totals=whole_totals,
@@ -5106,9 +4907,7 @@ def test_a_whole_total_document_the_loader_refuses(
 
 _DAC2A = "provenance/OECDDAC2A"
 _DAC2B = "provenance/OECDDAC2B"
-# Each whole-population total with the markers its composition checks gave, as reviewed against
-# the comment on `WHOLE_POPULATION_TOTALS`: the axis, then each dataset's classes and window. The
-# fixture index ends DACAllRecipients' window in the last year its coverage build publishes it.
+# The axis, then each dataset's classes and window, as checked.
 _REVIEWED_WHOLE_TOTALS = {
     "DACAllRecipients": ("destination", {_DAC2A: (("official", "residual"), (1984, 2025))}),
     "DACOfficialDonors": (
@@ -5132,10 +4931,8 @@ _REVIEWED_WHOLE_TOTAL_SETS = (
 
 
 def test_whole_population_totals_holds_only_reviewed_rows():
-    # A row joins WHOLE_POPULATION_TOTALS only after the composition check its comment describes,
-    # and is added here. DACAllRecipients names DAC2A alone: DAC2B fails the check.
-    # The declaration states a window's first year, and the export ends it in the last year the
-    # dataset publishes the total.
+    # A row joins `WHOLE_POPULATION_TOTALS` only after its composition check, and is added here.
+    # DACAllRecipients names DAC2A alone, since DAC2B fails the check.
     assert {
         dcid: (row.axis, {d: (w.covers, w.first_year) for d, w in row.datasets.items()})
         for dcid, row in WHOLE_POPULATION_TOTALS.items()
@@ -5176,8 +4973,7 @@ def _closure_row(dcid: str, kind: PartyKind, parent: str | None = None) -> Party
 
 
 def test_a_party_closure_reads_no_total_and_no_total_or_residual_below_it():
-    """A total holds its members, so binding it reads it alone, and a total or residual
-    below a bound party would count members it already reads, so the closure leaves it out."""
+    """A total or residual below a bound party would count members it already reads."""
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fake.example",

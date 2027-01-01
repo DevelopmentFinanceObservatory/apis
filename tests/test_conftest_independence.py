@@ -1,7 +1,5 @@
-"""Checks that `tests/conftest.py` imports without resolvekit.
-
-migrations.yml and sdmx-live.yml install only the `datasets` or `sdmx` extra, which
-lack resolvekit, and still load this conftest.
+"""migrations.yml and sdmx-live.yml install extras without resolvekit and still load
+`tests/conftest.py`.
 """
 
 from __future__ import annotations
@@ -14,7 +12,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_conftest_imports_when_resolvekit_is_absent():
-    # A None entry in sys.modules makes `import resolvekit` raise ModuleNotFoundError.
+    # A None entry in sys.modules makes the import raise ModuleNotFoundError.
     script = "import sys\nsys.modules['resolvekit'] = None\nimport tests.conftest\n"
     result = subprocess.run(
         [sys.executable, "-c", script],

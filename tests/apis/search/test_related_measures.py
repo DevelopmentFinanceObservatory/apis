@@ -1,11 +1,8 @@
-"""Related measures: the other members of the smallest StatVarGroup a definite answer's one
-StatVar belongs to, with data at its places (`related`, `ResolvedSpec.related_measures`).
+"""Related measures of a definite answer's one `StatVar` (`related`,
+`ResolvedSpec.related_measures`).
 
-`related_measures_pakistan.json` holds dc/g/SDG_17.13.1 (Macroeconomic Dashboard), its 20
-members and their facets at Pakistan as the dfo-dev graph serves them, the group "inflation
-in Pakistan" elects from. Synthetic graphs pin the group rule, the member filters and the
-minted identities; offline resolves pin the wiring into a definite answer, its fallback to
-null and its serial depth.
+`related_measures_pakistan.json` is dc/g/SDG_17.13.1, its 20 members and their Pakistan facets as
+the dfo-dev graph serves them.
 """
 
 from __future__ import annotations
@@ -106,7 +103,6 @@ _FIXTURE = json.loads(
 _INFLATION = "sdg/FP_CPI_TOTL_ZG"
 _DASHBOARD = "dc/g/SDG_17.13.1"
 _PAK, _KEN, _GHA = "country/PAK", "country/KEN", "country/GHA"
-# Every reading of a 23-year Pakistan series overlaps inflation's 2000 to 2022 in full.
 _FIRST_FIVE = [
     "sdg/BN_CAB_XOKA_GD_ZS",
     "sdg/BN_KLT_PTXL_CD",
@@ -117,8 +113,7 @@ _FIRST_FIVE = [
 
 
 _TWINNED = "sdg/BN_KLT_PTXL_CD"
-# The deadline of the tests whose reads keep their threads and sleep up to 0.4 s: past every
-# sleep, with room for a worker's garbage collection pause, which runs to about 2 s.
+# The reads sleep up to 0.4 s; 5 s also covers a worker's garbage collection pause of about 2 s.
 _THREADED_DEADLINE_S = 5.0
 
 
@@ -128,9 +123,6 @@ def _pakistan_graph(*, twins: bool = False) -> FakeGraph:
 
 
 def _pakistan_nodes(*, twins: bool = False) -> tuple[dict, dict]:
-    """The dfo-dev graph's nodes and facets around inflation in Pakistan. `twins` adds to the
-    dashboard a copy of `_TWINNED` and one of inflation, each sharing its original's
-    five-tuple and constraints and so its identity, with its original's Pakistan facets."""
     nodes = {**_load_json("graph_nodes.json"), **_FIXTURE["nodes"]}
     obs = {**_load_json("graph_obs.json"), **_FIXTURE["obs"]}
     if twins:
@@ -177,8 +169,6 @@ def test_inflation_in_pakistan_offers_five_macroeconomic_dashboard_members():
 def test_members_order_by_shared_years_then_dcid_and_a_range_keeps_those_with_a_year_in_it(
     monkeypatch,
 ):
-    """Bank capital (2013 to 2022) shares 10 years with inflation, the two cash and tax
-    series (2000 only) 1; central government debt holds no Pakistan data."""
     monkeypatch.setattr(related, "RELATED_MEASURES_MAX", 20)
     graph = _pakistan_graph()
 
@@ -202,18 +192,15 @@ def test_a_stat_var_without_its_arcs_reads_its_groups():
     assert _read(graph) == _read(graph, arcs=_inflation_arcs())
 
 
-# ---------------------------------------------------------------------------
-# The group rule and the member filters, on synthetic graphs.
-# ---------------------------------------------------------------------------
-
 _SV = "Elected_Var"
 
 
 def _var(
     *groups: str, measured: str = "count", constraints: Mapping[str, Mapping] | None = None
 ) -> dict:
-    """A StatVar of Person in `groups`. Members sharing `measured` and `constraints` share
-    one identity, so each member of a synthetic group names its own `measured`."""
+    """Members sharing `measured` and `constraints` share one identity, so each member of a
+    synthetic group names its `measured`.
+    """
     arcs: dict = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "populationType": {"nodes": [{"dcid": "Person"}]},
@@ -228,8 +215,6 @@ def _var(
 
 
 def _group_graph(sizes: Mapping[str, int], *, elected_in: tuple[str, ...]) -> FakeGraph:
-    """`_SV` in `elected_in`, and each group of `sizes` holding that many members, `_SV`
-    among them where it belongs, every member with data at Kenya."""
     nodes = {_SV: _var(*elected_in)}
     for group, size in sizes.items():
         nodes[group] = _group(group)
@@ -282,8 +267,6 @@ def test_the_smallest_group_of_2_to_40_members_is_read(sizes, elected_in, chosen
 
 
 class _Logged(FakeGraph):
-    """Logs every graph method called by name."""
-
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.log: list[str] = []
@@ -354,8 +337,6 @@ def test_a_member_needs_data_at_every_place_and_resolved_constraints():
 def test_a_range_keeps_a_member_only_when_every_place_holds_a_year_in_it(
     window: TimeWindow | None, kept: bool
 ):
-    """Kenya holds the member in 1990 and Ghana in 2020, so their combined span covers 2000
-    though neither place holds it then; the card offers it at both places."""
     nodes = {_SV: _var("g/a"), "g/a": _group("g/a"), "Split": _var("g/a", measured="age")}
     obs = {
         f"{_SV}|{_KEN}": [_facet("1990", "2020")],
@@ -371,8 +352,6 @@ def test_a_range_keeps_a_member_only_when_every_place_holds_a_year_in_it(
 
 
 def test_a_group_with_no_other_member_kept_states_none():
-    """The group qualifies, but its other member holds no facet at Kenya, so no measure is
-    offered and no group is named."""
     nodes = {_SV: _var("g/a"), "g/a": _group("g/a"), "No_Data": _var("g/a", measured="age")}
     obs = {f"{_SV}|{_KEN}": [_facet("2010", "2020")]}
     graph = FakeGraph(nodes=nodes, obs=obs, detect={}, resolve={})
@@ -382,10 +361,9 @@ def test_a_group_with_no_other_member_kept_states_none():
 
 @pytest.mark.parametrize("pin", ["CurrencyUSD", "national_currency"], ids=["ngdpd", "ngdp"])
 def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
-    """A part naming WEO's GDP code (NGDPD, in US dollars, or NGDP, in each place's own
-    currency) reads under the code's unit hold (`pipeline._unit_hold`), and its related
-    measures under the same hold. The hold narrows the code's StatVar alone, so a member
-    reporting growth in percent keeps its facet at Kenya and is offered."""
+    """The code's unit hold (`pipeline._unit_hold`) narrows its `StatVar` alone, so a percent member
+    keeps its facet.
+    """
     from types import MappingProxyType
 
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
@@ -429,11 +407,6 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     assert [m.dcids for m in found.members] == [("Growth",)]
 
 
-# ---------------------------------------------------------------------------
-# Each member's identity.
-# ---------------------------------------------------------------------------
-
-
 def test_a_member_identity_is_its_own_shape_and_constraints_with_the_answer_places_and_years():
     nodes = {"Both_Places": _var("g/a", constraints={"gender": {"dcid": "Female"}})}
     arcs = nodes["Both_Places"]["arcs"]
@@ -461,8 +434,6 @@ def test_a_member_identity_is_its_own_shape_and_constraints_with_the_answer_plac
         },
     )
 
-    # A hand-built open role on the elected identity. The elected family's roles say nothing
-    # about the member's.
     elected = elected.model_copy(update={"open_roles": ["origin"]})
 
     [measure] = related_measures(
@@ -491,10 +462,9 @@ def test_a_member_identity_is_its_own_shape_and_constraints_with_the_answer_plac
 def test_every_inflation_in_pakistan_member_resubmits_to_a_definite_answer_electing_it(
     monkeypatch, twins: bool
 ):
-    """Each of the 18 Macroeconomic Dashboard measures with Pakistan data, posted back as its
-    identity, answers definitely from the StatVars it names. Members
-    sharing an identity make one measure naming them all, and one sharing inflation's makes
-    none, since a mint of an identity reads every member that holds it."""
+    """Members sharing an identity make one measure naming them all, and one sharing inflation's
+    makes none, since a mint reads every holder.
+    """
     monkeypatch.setattr(related, "RELATED_MEASURES_MAX", 20)
     nodes, obs = _pakistan_nodes(twins=twins)
     graph = FakeGraph(nodes=nodes, obs=obs, detect={}, resolve={})
@@ -516,7 +486,6 @@ def test_every_inflation_in_pakistan_member_resubmits_to_a_definite_answer_elect
         assert spec.spec_id == measure.definition.spec_id
         assert spec.resolved.stat_vars.member_count == len(member.dcids)
         assert {sv.ref.ref for sv in spec.resolved.members} <= set(member.dcids)
-        # A Datasets mint of the definition reads them.
         family = resolve_definition_members(
             MemberQuery(measure.definition.identity.model_dump(exclude_none=True)),
             spec_id=measure.definition.spec_id,
@@ -526,11 +495,9 @@ def test_every_inflation_in_pakistan_member_resubmits_to_a_definite_answer_elect
             bounds=mint_bounds(),
         ).family
         assert family == set(member.dcids), measure.stat_var
-        # An answer reading several StatVars offers no related measures (`related_read`).
         if len(member.dcids) > 1:
             assert spec.resolved.related_measures is None
             continue
-        # The answer lists its own siblings, never itself.
         assert spec.resolved.related_group == GraphRef(
             ref=_DASHBOARD, label="17.13.1: Macroeconomic Dashboard"
         )
@@ -580,11 +547,9 @@ def test_a_resubmit_waits_for_its_related_read_however_it_answers(
     outcome: str,
     reads: list[str],
 ):
-    """The resubmit door waits for the related-measures read it started before it answers,
-    so no read outlives the response. The read sleeps 0.2 s to outlast grounding, so only that
-    wait lets it finish before an answer that ends before finalisation returns. An answer
-    with no place starts no read (`related_read._qualifies`), so `no_matching_slice`, which
-    grounding answers only with no place bound, never has one to wait for."""
+    """The read sleeps 0.2 s to outlast grounding, so only the wait lets it finish before an early
+    answer returns.
+    """
     search_settings(related_measures_timeout_s=_THREADED_DEADLINE_S)
     finished: list[str] = []
 
@@ -621,9 +586,6 @@ def test_a_resubmit_waits_for_its_related_read_however_it_answers(
 
 
 def test_a_resubmit_logs_a_failed_related_read_it_answers_without(monkeypatch, caplog):
-    """A defect in the read of a resubmit that answers before finalisation, which never
-    takes it, is logged at error with its traceback, as one the answer takes is."""
-
     def _broken_read(**_kwargs: Any) -> Related:
         raise ValueError("a malformed page")
 
@@ -652,19 +614,15 @@ def test_a_resubmit_logs_a_failed_related_read_it_answers_without(monkeypatch, c
 
 
 def _pakistan_pairs(graph: FakeGraph | None = None) -> list[tuple[RelatedMember, RelatedMeasure]]:
-    """Every Macroeconomic Dashboard member with Pakistan data, up to
-    `RELATED_MEASURES_MAX`, with the measure related to inflation in Pakistan it makes."""
     found = _read(graph or _pakistan_graph(), arcs=_inflation_arcs())
     return list(zip(found.members, related_measures(found, _inflation_elected()), strict=True))
 
 
 def _pakistan_measures(graph: FakeGraph | None = None) -> list[RelatedMeasure]:
-    """The measures of `_pakistan_pairs`."""
     return [measure for _member, measure in _pakistan_pairs(graph)]
 
 
 def _inflation_elected() -> BaseIdentity:
-    """Inflation in Pakistan's identity."""
     _spec_id, elected = make_base(
         identity_shape_for(
             pop_type_dcid="SDG_FP_CPI_TOTL_ZG",
@@ -679,7 +637,6 @@ def _inflation_elected() -> BaseIdentity:
 
 
 def _mint_graph(nodes: Mapping[str, dict]) -> FakeMintGraphReader:
-    """`nodes` as the Datasets member walk reads them."""
     return FakeMintGraphReader(
         arcs={
             dcid: {
@@ -693,7 +650,6 @@ def _mint_graph(nodes: Mapping[str, dict]) -> FakeMintGraphReader:
 
 
 def _resubmit(measure: RelatedMeasure, graph: FakeGraph) -> RegionResult:
-    """`measure` posted back as its identity, as a client switching to it does."""
     definition = measure.definition
     return resolve_definition(
         identity_version="spec1",
@@ -707,13 +663,7 @@ def _resubmit(measure: RelatedMeasure, graph: FakeGraph) -> RegionResult:
     )
 
 
-# ---------------------------------------------------------------------------
-# Wiring into a definite answer.
-# ---------------------------------------------------------------------------
-
-
 def test_a_definite_answer_carries_its_related_group_and_measures():
-    """Kenya's population reads Count_Person, whose smallest fixture group is Demographics."""
     [part] = offline_resolve(make_request("population of Kenya")).parts
 
     resolved = part.spec.resolved
@@ -731,9 +681,6 @@ class _FailingSubjects(FakeGraph):
 
 
 class _HeldSubjects(FakeGraph):
-    """Holds its reverse read until `answered` is set, so the read outlasts the answer
-    however long the machine stalls."""
-
     def __init__(self, answered: threading.Event) -> None:
         super().__init__()
         self._answered = answered
@@ -754,9 +701,6 @@ class _BrokenSubjects(FakeGraph):
     ids=["read", "read-failed"],
 )
 def test_a_resubmit_whose_related_read_failed_is_degraded(graph_type, degraded: bool):
-    """The resubmit door joins its related read as it finalises (`joined_related`); a failed
-    read leaves the Spec without related measures and marks the region degraded, so no cache
-    stores it. The figures are whole, so the search is not unfinished."""
     nodes, obs = _pakistan_nodes()
     measure = next(m for m in _pakistan_measures() if m.stat_var.ref == _CAB)
 
@@ -785,14 +729,9 @@ def test_a_failed_or_late_read_leaves_the_answer_definite_with_null_related_meas
     search_settings,
     caplog,
 ):
-    """A graph failure or a timeout logs a warning; any other exception in the read is a
-    defect, logged at error with its traceback, and still leaves the answer standing.
-
-    Only the late read meets its deadline. It is held until the answer has returned, and
-    released inside `asyncio.run`, which waits for its thread. A failing read ends when the
-    graph raises, so its budget is one no stalled worker reaches: under a 0.05 s budget, a
-    thread started late on a loaded runner timed out before the graph raised, and logged the
-    timeout's warning."""
+    """The late read is held until the answer returns. The failing read's budget is long, since a
+    thread started late on a loaded runner would time out before the graph raised.
+    """
     search_settings(related_measures_timeout_s=timeout_s)
     answered = threading.Event()
 
@@ -840,10 +779,9 @@ def _stalled_resubmit() -> Spec:
 def test_an_offline_read_stalled_past_its_deadline_is_still_stated(
     answer, group: str, search_settings
 ):
-    """These tests run each related read on the thread that starts it
-    (`conftest._related_reads_inline`), so an answer states what the doubles serve however
-    long the machine stalls. On its own thread a read stalled past its deadline, as a garbage
-    collection pausing a loaded worker stalls it, leaves the answer without it."""
+    """These tests run related reads inline (`conftest._related_reads_inline`), so a stalled machine
+    cannot drop one.
+    """
     search_settings(related_measures_timeout_s=0.05)
 
     spec = answer()
@@ -863,8 +801,6 @@ def _first_answer(graph: FakeGraph | None = None) -> Coroutine[Any, Any, Resolve
 
 
 def _sibling_resubmit() -> Coroutine[Any, Any, object]:
-    """A resubmit of the current account balance, a Macroeconomic Dashboard member, in
-    Pakistan, run off the event loop as the resubmit door runs it."""
     measure = next(m for m in _pakistan_measures() if m.stat_var.ref == "sdg/BN_CAB_XOKA_GD_ZS")
     return asyncio.to_thread(_resubmit, measure, _pakistan_graph())
 
@@ -874,10 +810,9 @@ _ALT_SIBLING = "Test_UnitGate_AltSibling"
 
 
 def _alternate_survivor() -> Coroutine[Any, Any, object]:
-    """A bound USD unit drops the elected SET group, whose members hold only EUR and the rate
-    table no euro rate, so its conversion refuses, and the alternate answers alone over a
-    streamed preview. The alternate belongs to a two-member group whose other member has
-    data at Kenya."""
+    """The unit request refuses the elected group's EUR members for want of a euro rate, so the
+    alternate answers alone.
+    """
     usd = [obs_facet(unit="CurrencyUSD", value=20.0)]
     alternate = _UNIT_GATE_NODES[_UNIT_GATE_ALT]
     nodes = {
@@ -903,7 +838,6 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
     )
 
     async def scoped() -> object:
-        # A streamed answer launches its observations task into the request's scope.
         async with scoped_concurrency():
             return await resolution
 
@@ -917,12 +851,9 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
     ids=["first", "resubmit", "alternate_survivor"],
 )
 def test_the_related_reads_add_no_serial_step(monkeypatch, search_settings, door):
-    """An answer takes as many serial steps with its related reads as without them on the
-    first door, the resubmit door and this candidates answer whose survivor is an alternate.
-    The guarantee in general is weaker. The reads start once the elected StatVar is known and
-    run concurrently with the answer's other reads, so they delay it by at most their
-    deadline. On the alternate-survivor path they add no step only because the options and
-    preview take at least two serial reads."""
+    """The reads may delay an answer by at most their deadline. On the alternate-survivor path they
+    add no step only because the options and preview take at least two serial reads.
+    """
     search_settings(related_measures_timeout_s=_THREADED_DEADLINE_S)
 
     def depth() -> tuple[int, list[str]]:
@@ -951,8 +882,6 @@ _GDP_NOMINAL = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 
 def _population_and_gdp() -> Coroutine[Any, Any, object]:
-    """Brazil's population answers definitely and takes its read. Its GDP answers with
-    candidates, which take none of the read the elected `_GDP_NOMINAL` started."""
     return resolve_async(
         make_request("population and GDP in Brazil"),
         identity_version="spec1",
@@ -971,10 +900,9 @@ def _population_and_gdp() -> Coroutine[Any, Any, object]:
 def test_a_pass_waits_for_every_related_read_it_started(
     monkeypatch, search_settings, door, read_s: dict[str, float]
 ):
-    """However a pass answers, every related-measures read it started has ended when the
-    answer returns, including one no answer takes. The read named in `read_s` sleeps past
-    the rest of the answer, others 0.05 s, and the check runs before `asyncio.run` shuts
-    the loop's executor down, which would wait for them too."""
+    """The check runs before `asyncio.run` shuts down the loop's executor, which would wait for the
+    reads too.
+    """
     search_settings(related_measures_timeout_s=_THREADED_DEADLINE_S)
     started: list[str] = []
     finished: list[str] = []
@@ -999,15 +927,11 @@ def test_a_pass_waits_for_every_related_read_it_started(
 
 @pytest.mark.related_read_threads
 def test_a_read_that_finished_while_the_loop_was_held_is_stated(held_loop, search_settings):
-    """The loop is held past the read's timer, as other questions on a busy server hold it,
-    and the read finishes inside the hold. The answer states it, and no read is lost, so the
-    answer can be stored."""
     search_settings(related_measures_timeout_s=600.0)
 
     with recording_degraded_reads() as lost:
         [part] = offline_resolve(make_request("population of Kenya"), graph=FakeGraph()).parts
 
-    # The related read and the source listing, each held.
     assert len(held_loop.loops) == 2
     assert part.spec.resolved.related_group is not None
     assert (lost.reads, lost.cut) == ([], [])
@@ -1015,9 +939,6 @@ def test_a_read_that_finished_while_the_loop_was_held_is_stated(held_loop, searc
 
 @pytest.mark.related_read_threads
 def test_a_cancelled_pass_ends_without_waiting_for_its_related_read(monkeypatch, search_settings):
-    """A pass being cancelled, as on a client disconnect, cancels its related-measures reads
-    and ends at once, with the read still held. Waiting would hold the cancellation for the
-    read's remaining time, which the related budget here leaves far past the 20 s allowed."""
     search_settings(related_measures_timeout_s=600.0)
     started, release, returned = threading.Event(), threading.Event(), threading.Event()
 
@@ -1044,8 +965,6 @@ def test_a_cancelled_pass_ends_without_waiting_for_its_related_read(monkeypatch,
 
 
 class _HeldTask:
-    """A related read's task that records whether it was cancelled."""
-
     def __init__(self) -> None:
         self.cancelled = False
 
@@ -1066,10 +985,6 @@ class _HeldTask:
 def test_a_definite_answer_joins_its_related_read_only_for_its_own_stat_var_and_years(
     monkeypatch, asked: tuple[int, int], answered: str, partition: str | None, restarted: bool
 ):
-    """A definite answer joins the related read the pass started only where it reads the
-    answer's one StatVar, outside a measure family, over the answer's years. A request
-    narrowed after the read started, as a conversion's period narrows it, an answer serving
-    another StatVar, or one inside a measure family cancels that read and starts its own."""
     held = related_read.RelatedRead(
         stat_var=_INFLATION,
         window=TimeWindow(start_year=2015, end_year=2020),

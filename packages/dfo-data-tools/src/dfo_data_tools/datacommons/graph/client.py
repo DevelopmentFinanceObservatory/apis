@@ -1,17 +1,7 @@
 """Synchronous Data Commons client for `/v2/node`, `/v2/observation` and `/v2/resolve`.
 
-The client handles chunking, paging and false-empty retries. It implements the materialisation and
-Graph API reader protocols. Search adds an adapter for Search-specific result types.
-
-By default, reads get three attempts with 0.5 s and 2.0 s backoffs. 5xx responses and transport
-errors retry. 4xx responses and non-JSON 2xx bodies fail. Search configures one attempt.
-Sized caches are off by default, and entries are written only after successful reads. Each
-response logs one line with its path, status and milliseconds to headers, at DEBUG, or at WARNING
-past `_SLOW_RESPONSE_SECONDS` (`_log_response`).
-
-Callers can supply read, deadline and cap error subclasses with matching constructor signatures.
-The read and deadline classes must inherit their corresponding `GraphReadError` types. Cap errors
-must inherit `GraphCapExceededError`. The constructor raises `TypeError` for any other class.
+It handles chunking, paging and false-empty retries. 5xx and transport errors retry, 4xx and
+non-JSON bodies fail. Sized caches are off by default and store only successful reads.
 """
 
 from __future__ import annotations
@@ -67,60 +57,17 @@ DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE = 12
 _DEFAULT_ENTITIES_WITH_DATA_VARIABLE_CHUNK_SIZE = 200
 
 _DEFAULT_OBSERVATION_PROPERTIES_FLIGHT_TIMEOUT_S: Final[float] = 60.0
-"""`GraphClient`'s default deadline for a shared `node_observation_properties_batch` read, from
-when it starts. Search, the only reader of observation properties, passes its own value. The
-default bounds the read for every other constructor (graph_api, datasets_api, presentation_api,
-the jobs)."""
+"""Deadline for a shared observation-properties read, for callers that pass none."""
 
 
 class GraphClient:
-    """Synchronous reader for the mixer's three `/v2` endpoints. One `httpx.Client` serves all
-    methods and concurrent callers. Async callers should use `asyncio.to_thread`. `base_url` is the
-    API root, with endpoint paths appended directly.
+    """One `httpx.Client` serves all methods and concurrent callers; async callers use
+    `asyncio.to_thread`. `base_url` is the API root.
 
-    Two process-wide pools are independent. `node_arc_total_concurrency` bounds
-    `node_arcs_batch` and `node_observation_properties_batch`. `node_arc_many_total_concurrency`
-    bounds `node_arcs_many` and `node_names_many` across all concurrent calls. Within one
-    `node_arcs_many` call, `node_arc_chunk_size` limits dcids per POST and
-    `node_arc_call_concurrency` limits in-flight chunks. A read of `typeOf` alone with no byte
-    cap takes `type_arc_chunk_size` dcids per POST, since its reply holds a class or two a dcid.
-    Single-dcid confirmation probes run on one process-wide pool of `_PROBE_WORKERS` (16)
-    threads. `single_arc_batch_chunk_size` limits label and type batches, which run
-    `node_arc_call_concurrency` chunks at a time without a pool.
-    `node_arc_batch_chunk_size` limits arc and observation-property batches, which halve chunks on
-    continuation.
-
-    Sized caches default to 0 (off). `single_value_cache_enabled` gates the Earth-country and
-    currency-unit memos. A `GenerationProvider` keys entries by stamp and sets their maximum age.
-
-    `/v2/observation` reads go by POST unless `observation_get_url_budget_bytes` is set. Then they
-    go by GET, one request per group of variables and entities whose encoded query string fits
-    the budget, run in sequence and merged. The UN System Data Commons answers `/v2/observation`
-    by GET only, and its front door refuses a query string naming certain places with HTTP 403
-    and a fixed HTML page (`is_front_door_refusal`). A GET that meets that refusal halves its
-    entities until each refused entity stands alone, serves the rest, and leaves the refused
-    ones out of later reads under the same generation (`blocked_observation_entities`). The same
-    front door refuses some `/v2/node` POSTs naming several dcids that it serves one by one, so a
-    batched node read that meets the refusal halves its dcids
-    (`GraphTransport.read_refused_halves`). Any other failure raises, a 403 in another shape
-    included. Node and resolve reads always POST.
-
-    A dated facet read by POST naming more than 500 entities with no byte cap goes as up to four
-    requests side by side, merged into the reply one request gives
-    (`ObservationReads._read_dated_parts`). At most 16 such requests are in flight in the
-    process, and a read that finds too few free goes as one request. `observation_facets_batch_many`
-    is one request whatever it names.
-
-    Facet reads take `domains`, sent as `filter.domains`: the mixer then returns only facets whose
-    provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer
-    ignores the filter there.
-
-    A request to a `*.run.app` host includes a Cloud Run ID token (`dfo_data_tools.platform.cloud_run_auth`).
-
-    The client builds one `GraphTransport` and three read parts over it, which share its cache
-    lock: `NodeArcReads` for outgoing arcs, `ArcWalks` for paged walks and `ObservationReads`
-    for `/v2/observation`. Each public read delegates to one of them with the same signature;
-    `resolve_by_arc` and `enum_members` are its own.
+    The UN System Data Commons answers `/v2/observation` by GET only, so set
+    `observation_get_url_budget_bytes` for it. Its front door refuses some requests naming certain
+    places or several dcids (`is_front_door_refusal`), so reads halve them until the refused ones
+    stand alone. Presence reads select no facet, and the mixer ignores `filter.domains` there.
     """
 
     def __init__(
@@ -261,7 +208,6 @@ class GraphClient:
         )
 
     def close(self) -> None:
-        """See `GraphTransport.close`."""
         return self._transport.close()
 
     def __enter__(self) -> Self:
@@ -270,58 +216,45 @@ class GraphClient:
     def __exit__(self, *exc_info: object) -> None:
         self.close()
 
-    # Adapters use these methods for custom reads through the shared transport and retry logic.
-
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
-        """See `GraphTransport.post`."""
         return self._transport.post(path=path, payload=payload, deadline=deadline)
 
     def post_capped_bytes(
         self, path: str, payload: dict, *, max_bytes: int | None, deadline: float | None = None
     ) -> dict:
-        """See `GraphTransport.post_capped_bytes`."""
         return self._transport.post_capped_bytes(
             path=path, payload=payload, max_bytes=max_bytes, deadline=deadline
         )
 
     def node_label(self, dcid: str) -> str | None:
-        """See `NodeArcReads.node_label`."""
         return self._nodes.node_label(dcid=dcid)
 
     def node_type(self, dcid: str) -> str | None:
-        """See `NodeArcReads.node_type`."""
         return self._nodes.node_type(dcid=dcid)
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        """See `NodeArcReads.node_labels_batch`."""
         return self._nodes.node_labels_batch(dcids=dcids)
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """See `NodeArcReads.node_types_batch`."""
         return self._nodes.node_types_batch(dcids=dcids)
 
     def node_arcs(self, dcid: str) -> dict | None:
-        """See `NodeArcReads.node_arcs`."""
         return self._nodes.node_arcs(dcid=dcid)
 
     def node_arcs_batch(
         self, dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, dict | None]:
-        """See `NodeArcReads.node_arcs_batch`."""
         return self._nodes.node_arcs_batch(dcids=dcids, deadline=deadline)
 
     def exists(self, dcid: str) -> bool:
-        """See `NodeArcReads.exists`."""
         return self._nodes.exists(dcid=dcid)
 
     def exists_batch(self, dcids: list[str]) -> set[str]:
-        """See `NodeArcReads.exists_batch`."""
         return self._nodes.exists_batch(dcids=dcids)
 
     def node_arc_values(
         self, dcid: str, *, properties: Sequence[str]
     ) -> dict[str, tuple[str, ...]]:
-        """See `NodeArcReads.node_arc_values`."""
         return self._nodes.node_arc_values(dcid=dcid, properties=properties)
 
     def node_arcs_many(
@@ -332,7 +265,6 @@ class GraphClient:
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """See `NodeArcReads.node_arcs_many`."""
         return self._nodes.node_arcs_many(
             dcids=dcids,
             properties=properties,
@@ -350,7 +282,6 @@ class GraphClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """See `NodeArcReads.node_arc_targets_many`."""
         return self._nodes.node_arc_targets_many(
             dcids=dcids,
             properties=properties,
@@ -367,7 +298,6 @@ class GraphClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """See `NodeArcReads.node_all_arc_targets_many`."""
         return self._nodes.node_all_arc_targets_many(
             dcids=dcids, max_bytes=max_bytes, deadline=deadline
         )
@@ -375,15 +305,14 @@ class GraphClient:
     def node_names_many(
         self, dcids: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, tuple[str, ...]]:
-        """See `NodeArcReads.node_names_many`."""
         return self._nodes.node_names_many(dcids=dcids, deadline=deadline)
 
     def resolve_by_arc(
         self, names: Sequence[str], *, arc: str, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Resolve all names in one `/v2/resolve` request using the caller's property expression.
-        Return distinct candidate dcids in mixer order. Names with no candidates map to `[]`. A name
-        with no letter or digit is not sent, because the graph answers 500 to a bare `*`.
+        """Resolve all names in one request, returning distinct candidate dcids in mixer order.
+
+        A name with no letter or digit is not sent, because the graph answers 500 to a bare `*`.
         """
         by_name: dict[str, list[str]] = {name: [] for name in names}
         asked = [name for name in names if any(char.isalnum() for char in name)]
@@ -408,7 +337,6 @@ class GraphClient:
         *,
         deadline: float | None = None,
     ) -> dict[str, list[str]]:
-        """See `ArcWalks.child_places_batch`."""
         return self._walks.child_places_batch(
             parent_dcids=parent_dcids, child_type=child_type, deadline=deadline
         )
@@ -422,7 +350,6 @@ class GraphClient:
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        """See `ArcWalks.node_subjects`."""
         return self._walks.node_subjects(
             dcid=dcid,
             property=property,
@@ -440,7 +367,6 @@ class GraphClient:
         max_results: int,
         deadline: float | None = None,
     ) -> ArcSubjectPage:
-        """See `ArcWalks.node_arc_subjects`."""
         return self._walks.node_arc_subjects(
             dcid=dcid,
             property=property,
@@ -457,7 +383,6 @@ class GraphClient:
         max_results: int,
         deadline: float | None = None,
     ) -> dict[str, tuple[tuple[str, ...], SubjectsCoverageFlag]]:
-        """See `ArcWalks.node_subjects_many`."""
         return self._walks.node_subjects_many(
             dcids=dcids, property=property, max_results=max_results, deadline=deadline
         )
@@ -470,7 +395,6 @@ class GraphClient:
         max_results: int,
         deadline: float | None = None,
     ) -> dict[str, tuple[tuple[ArcSubject, ...], SubjectsCoverageFlag]]:
-        """See `ArcWalks.node_arc_subjects_many`."""
         return self._walks.node_arc_subjects_many(
             dcids=dcids, property=property, max_results=max_results, deadline=deadline
         )
@@ -485,7 +409,6 @@ class GraphClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, InArcs]:
-        """See `ArcWalks.node_in_arcs`."""
         return self._walks.node_in_arcs(
             dcids=dcids,
             properties=properties,
@@ -503,19 +426,16 @@ class GraphClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> tuple[ArcTarget, ...]:
-        """See `ArcWalks.node_closure`."""
         return self._walks.node_closure(
             dcid=dcid, property=property, max_bytes=max_bytes, deadline=deadline
         )
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """See `NodeArcReads.node_observation_properties_batch`."""
         return self._nodes.node_observation_properties_batch(dcids=dcids)
 
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
     ) -> list[Facet]:
-        """See `ObservationReads.observation_facets`."""
         return self._observations.observation_facets(
             stat_var=stat_var, entity=entity, needs_dates=needs_dates
         )
@@ -530,7 +450,6 @@ class GraphClient:
         domains: tuple[str, ...] | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """See `ObservationReads.observation_facets_batch`."""
         return self._observations.observation_facets_batch(
             stat_vars=stat_vars,
             entities=entities,
@@ -548,7 +467,6 @@ class GraphClient:
         *,
         domains: tuple[str, ...] | None = None,
     ) -> list[list[str]]:
-        """See `ObservationReads.observation_read_groups`."""
         return self._observations.observation_read_groups(
             stat_vars=stat_vars, entities=entities, needs_dates=needs_dates, domains=domains
         )
@@ -563,7 +481,6 @@ class GraphClient:
         max_bytes: int | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """See `ObservationReads.observation_facets_batch_many`."""
         return self._observations.observation_facets_batch_many(
             stat_vars=stat_vars,
             entities=entities,
@@ -574,11 +491,9 @@ class GraphClient:
         )
 
     def blocked_observation_entities(self) -> frozenset[str]:
-        """See `ObservationReads.blocked_observation_entities`."""
         return self._observations.blocked_observation_entities()
 
     def seed_blocked_observation_entities(self, entities: frozenset[str]) -> None:
-        """See `ObservationReads.seed_blocked_observation_entities`."""
         return self._observations.seed_blocked_observation_entities(entities=entities)
 
     def variable_facets_batch(
@@ -590,7 +505,6 @@ class GraphClient:
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, list[Facet]]:
-        """See `ObservationReads.variable_facets_batch`."""
         return self._observations.variable_facets_batch(
             stat_var=stat_var,
             entities=entities,
@@ -600,42 +514,31 @@ class GraphClient:
         )
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
-        """See `NodeArcReads.default_facet_policy`."""
         return self._nodes.default_facet_policy(stat_var=stat_var, axis=axis)
 
     def default_facet_policies(
         self, stat_vars: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
-        """See `NodeArcReads.default_facet_policies`."""
         return self._nodes.default_facet_policies(stat_vars=stat_vars, deadline=deadline)
 
     def un_observation_reader(self) -> None:
-        """Always `None`. UN System Data Commons rows are read through
-        `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`, which admits them."""
+        """Always `None`: UN rows are read through `OriginGraphClient`, which admits them."""
         return None
 
     def generation_stamp(self) -> GenerationStamp:
-        """The stamp this client's caches key on, read from its generation provider without
-        I/O."""
         return self._generation.stamp()
 
     def source_key(self) -> str:
-        """See `GraphTransport.source_key`."""
         return self._transport.source_key()
 
     def un_availability(self) -> None:
-        """Always `None`. The UN deployment's availability read sits on
-        `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`."""
+        """Always `None`: the UN availability read is on `OriginGraphClient`."""
         return None
 
     def child_dcids(self, parent_dcid: str) -> list[str]:
-        """See `ArcWalks.child_dcids`."""
         return self._walks.child_dcids(parent_dcid=parent_dcid)
 
     def enum_members(self, property_dcid: str) -> list[str]:
-        """Return enum instances from `->rangeIncludes` classes and their `<-typeOf` members. Return
-        `[]` when the property has no range classes or the graph confirms no members.
-        """
         arcs = self.node_arcs(property_dcid)
         if arcs is None:
             return []
@@ -655,7 +558,6 @@ class GraphClient:
         return members
 
     def currency_units(self, *, deadline: float | None = None) -> dict[str, str]:
-        """See `ArcWalks.currency_units`."""
         return self._walks.currency_units(deadline=deadline)
 
     def entities_with_data(
@@ -665,7 +567,6 @@ class GraphClient:
         *,
         max_bytes: int | None = None,
     ) -> list[str]:
-        """See `ObservationReads.entities_with_data`."""
         return self._observations.entities_with_data(
             variable_dcids=variable_dcids, entity_dcids=entity_dcids, max_bytes=max_bytes
         )
@@ -673,13 +574,11 @@ class GraphClient:
     def entities_with_data_by_variable(
         self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """See `ObservationReads.entities_with_data_by_variable`."""
         return self._observations.entities_with_data_by_variable(
             variable_dcids=variable_dcids, entity_dcids=entity_dcids, deadline=deadline
         )
 
     def stats(self) -> Mapping[str, int]:
-        """Return cumulative process-lifetime hits/misses and current cache entry counts."""
         flight = self._nodes.flight_stats()
         with self._cache_lock:
             return {
@@ -690,7 +589,6 @@ class GraphClient:
             }
 
     def clear(self) -> None:
-        """Clear all cached values and observation-properties in-flight bookkeeping."""
         self._nodes.clear_flight()
         with self._cache_lock:
             self._nodes.clear_caches()

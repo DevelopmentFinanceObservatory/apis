@@ -1,5 +1,3 @@
-"""Offline fixtures for the Presentation API, backed by assembler fakes and a pinned catalogue."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -29,13 +27,11 @@ from tests.spec_kit_bundle import require_catalogue_dir
 
 @pytest.fixture(scope="session")
 def catalogue_dir() -> Path:
-    """Resolve the catalogue bundle once per test session."""
     return require_catalogue_dir()
 
 
 @pytest.fixture(scope="session")
 def release(catalogue_dir: Path) -> CatalogueRelease:
-    """Load the immutable catalogue release shared by tests."""
     return load_release(catalogue_dir=catalogue_dir)
 
 
@@ -87,7 +83,6 @@ def multi_provenance_frame_ref() -> FrameRef:
 
 
 def build_multi_provenance_resolved_frame():
-    """Build a frame with two provenance values to trigger the unbound-facet refusal."""
     rows = tuple(malaria_ethiopia_rows())
     extra = dict(rows[0])
     extra["time_period"] = "2025"

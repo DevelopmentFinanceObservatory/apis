@@ -1,6 +1,3 @@
-"""Checks the committed catalogue builds: the sample in `tests/fixtures/origin_catalogue`
-and the dev build in `tests/fixtures/origin_catalogue_eval`."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -62,9 +59,7 @@ def test_committed_eval_build_loads_under_the_service_budget(tmp_path: Path) -> 
 
 
 def test_committed_eval_build_documents_every_listed_provenance(tmp_path: Path) -> None:
-    """`dfo_data_tools.materialise.reads.provenance_doc._catalogued_documentation` gives a listed provenance no
-    document when its entry's `source_documentation.provenances` omits it. Every non-UN row
-    belongs to an entry that lists it."""
+    """A listed provenance gets no document when its entry's documentation omits it."""
     tables = load_catalogue(stage_fixture(_EVAL_FIXTURE_DIR, tmp_path)).tables
     rows = list(tables.provenances.values())
     assert rows
@@ -78,8 +73,7 @@ def test_committed_eval_build_documents_every_listed_provenance(tmp_path: Path) 
 
 
 def test_a_build_listing_an_excluded_series_serves_it_nowhere(tmp_path: Path) -> None:
-    """The build lists every excluded World Bank series as a base variable, so its refusal
-    comes from the packaged registry alone."""
+    """The refusal comes from the packaged registry alone."""
     provenance = "dc/base/WorldBankDatasets"
     kept = "worldBank/NY_GDP_MKTP_CD"
     excluded = load_registry().excluded_series()

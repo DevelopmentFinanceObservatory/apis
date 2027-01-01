@@ -1,5 +1,3 @@
-"""Checks the platform timing fallback, preservation of custom headers, and stream/cache exclusions."""
-
 from __future__ import annotations
 
 from fastapi import APIRouter, Response
@@ -11,7 +9,7 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 class _RefusedError(Exception):
-    """A surface-classified exception type, dispatched via ExceptionMiddleware."""
+    """A surface-classified exception."""
 
 
 def _make_app(*, cors_origins: tuple[str, ...] = ()) -> object:

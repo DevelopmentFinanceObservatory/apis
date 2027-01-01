@@ -1,5 +1,3 @@
-"""Checks that graph-generation changes invalidate LiveGraphClient caches."""
-
 from __future__ import annotations
 
 import pytest

@@ -42,40 +42,29 @@ if TYPE_CHECKING:
 
 
 type PlanYears = CoverageYears
-"""The years a preview reads: a year range, `"latest"` for the read's one latest period
-(`materialise.window.latest_period`), or None for every date."""
+"""A year range, `"latest"`, or None for every date."""
 
 
 type YearBounds = tuple[int | None, int | None]
-"""A read's first and last years, None for an open bound."""
-
 
 type _WindowKey = tuple[YearBounds, frozenset[HeldKind], CutBasis]
-"""What the dates a group serves under a window depend on beside its facets (`_window_key`)."""
-
 
 type Admits = Callable[[str, Facet | RoleFacetCandidate], bool]
-"""A request's facet filter as one rule: whether it admits a candidate of a StatVar."""
-
 
 type Omission = tuple[str, str, str]
-"""`(stat_var, graph role, entity)`: the rows of a StatVar binding an entity on a role, which
-a conversion into each entity's own currency leaves out because no single currency names the
-entity (`region.convertibility.UnitCoverage.omitted`)."""
+"""`(stat_var, graph role, entity)` rows a currency conversion leaves out, as no single currency
+names the entity.
+"""
 
 
 type Omissions = frozenset[Omission]
 
 
 type DeclaredDefaults = Mapping[str, FacetDefaultPolicy]
-"""The default each facet axis of a plan's members declares in the graph, by axis. It is the
-policy every populated member declares on the axis (`plan_declared_defaults`), and every
-election of the plan serves it where the members hold it, as a mint of its Spec does
-(`materialise.group_facets.elect_group`)."""
+"""The default each facet axis declares in the graph for every populated member."""
 
 
 def omitted_by_role(omitted: Omissions, stat_var: str) -> dict[str, frozenset[str]]:
-    """The entities `omitted` leaves out of `stat_var`'s rows, by graph role."""
     by_role: dict[str, set[str]] = {}
     for sv, role, entity in omitted:
         if sv == stat_var:
@@ -84,8 +73,6 @@ def omitted_by_role(omitted: Omissions, stat_var: str) -> dict[str, frozenset[st
 
 
 def plan_window(years: PlanYears) -> RequestedWindow:
-    """`years` as the window materialise ranks and reads an observation group with, its opt-in
-    (`opt_in`) included."""
     if years is None:
         return RequestedWindow(kind="all")
     if years == "latest":
@@ -99,25 +86,22 @@ _NO_OPT_IN: frozenset[HeldKind] = frozenset()
 
 
 def opt_in(years: PlanYears) -> frozenset[HeldKind]:
-    """The excluded years a read of `years` serves (`TimeWindow.include`): empty for
-    `latest` or every date, which Search never opts in. Every empty set is the one shared
-    object, since each kept count holds it (`PlanSeries.point_dates`)."""
+    """The excluded years a read of `years` serves. Search never opts in for `latest` or every date.
+    The empty set is shared because each cached count stores it.
+    """
     return (years.opt_in if isinstance(years, TimeWindow) else None) or _NO_OPT_IN
 
 
 def _window_key(years: PlanYears) -> _WindowKey:
-    """The key a group keeps its dates under `years` by. `latest` and every date share one,
-    as `facet_dates` reads both alike, and no range does, since a `TimeWindow` states a bound."""
     bounds = (years.start_year, years.end_year) if isinstance(years, TimeWindow) else (None, None)
     return bounds, opt_in(years), cut_basis()
 
 
 @dataclass(frozen=True)
 class PlanRoles:
-    """A role-bearing read's bound roles in coverage terms (`bound`), and the graph role
-    each coverage role names on the wire (`role_names`), which the headline reads. `family`
-    has the variables the read confirmed its members from, those with no point in its years
-    included, which `coverage.neighbouring_parties` checks its counts of other years against."""
+    """A role-bearing read's bound roles. `family` includes the variables with no point in its
+    years.
+    """
 
     bound: BoundRoles
     role_names: Mapping[CoverageRole, str]
@@ -126,14 +110,10 @@ class PlanRoles:
 
 @dataclass(frozen=True)
 class PlanSeries:
-    """One preview observation group, keyed by `stat_var` and `role_tuple`. `candidates`
-    has the available facets. `group` has the facets to dispatch and is empty if none match.
+    """One preview observation group. `group` has the facets to dispatch, empty if none match.
 
-    `rows` gives the recipient and provider used to count headline coverage. It uses
-    `None` for each undeclared role, and is itself `None` for a standard read. A role-bearing
-    group binds every role on the shape, including open roles, as a bulk read does.
-    `_point_dates` has the dates `point_dates` counted and `_group_dates` those `group_dates`
-    read, each by its window and the catalogue they were cut under (`_window_key`).
+    `rows` are the recipient and provider pairs counted for headline coverage, None for a standard
+    read.
     """
 
     stat_var: str
@@ -150,7 +130,6 @@ class PlanSeries:
 
     @property
     def key(self) -> tuple[str, str]:
-        """`(stat_var, the role tuple's dcids joined by "|")`."""
         return self.stat_var, "|".join(dcid for _role, dcid in self.role_tuple)
 
     @property
@@ -159,10 +138,7 @@ class PlanSeries:
 
     @property
     def latest_period(self) -> str | None:
-        """The newest period selected by `dfo_data_tools.materialise.vocabulary.window.latest_period` after partial-mark
-        filtering (`kept_dates`). This is the period the group serves under `latest`, as
-        the mint omits rows after a source's partial mark and serves the preceding period
-        (`dfo_data_tools.materialise.run.generation`)."""
+        """The period the group serves under `latest`: a mint omits rows after a partial mark."""
         return latest_period(
             dates[1]
             for f in self.group
@@ -170,10 +146,9 @@ class PlanSeries:
         )
 
     def point_dates(self, read: TimeWindow | None) -> tuple[str, ...]:
-        """The distinct point dates this group serves within `read`, or across all dates when
-        it is None, after applying the partial-mark rules from `read` to each facet
-        (`kept_points`). They are counted once per window and catalogue (`cut_basis`), as an
-        answer's coverage, sources and download each read them."""
+        """The distinct dates this group serves within `read` after partial marks, cached by window
+        and cut catalogue.
+        """
         key = _window_key(read)
         include = opt_in(read)
         if (counted := self._point_dates.get(key)) is None:
@@ -192,32 +167,27 @@ class PlanSeries:
         return counted
 
     def group_dates(self, years: PlanYears) -> tuple[ServedDates | None, ...]:
-        """The first and last dates of each facet of `group` under `years` (`facet_dates`), in
-        its order. They are read once per window and catalogue (`_window_key`), and every plan
-        holding this group shares them."""
+        """Each group facet's first and last dates under `years`, cached by window and cut
+        catalogue.
+        """
         key = _window_key(years)
         if (dates := self._group_dates.get(key)) is None:
             dates = self._group_dates[key] = tuple(facet_dates(f, years) for f in self.group)
         return dates
 
     def has_points(self, years: PlanYears) -> bool:
-        """Whether `group` has a point under `years`, by the rule of the function `has_points`."""
         return any(dates is not None for dates in self.group_dates(years))
 
     @property
     def unservable(self) -> bool:
-        """Whether no read can dispatch this data: the candidates have no facet id, which
-        every read needs to dispatch. An observation group whose facets all lie outside its member's
-        group is dispatchable but not served (`PairPlan.uncovered`)."""
+        """Whether no candidate has a facet id, which every read needs to dispatch."""
         return any(f.obs_count > 0 for f in self.candidates) and not any(
             f.facet_id is not None for f in self.candidates
         )
 
 
 def has_points(facets: Sequence[Facet], years: PlanYears) -> bool:
-    """Whether any of `facets` has a point in `years` after applying the election's window
-    rule (`dfo_data_tools.materialise.facets.facets.overlaps_window`): use its dates when complete, otherwise its
-    span after partial-mark filtering (`kept_dates`)."""
+    """Whether any facet has a point in `years`, by the election's window rule."""
     return any(facet_dates(f, years) is not None for f in facets)
 
 
@@ -227,14 +197,12 @@ def kept_dates(
     *,
     include: frozenset[str] = frozenset(),
 ) -> ServedDates | None:
-    """Return the first and last dates from `dates` that remain among `facet`'s points after
-    applying the source's partial mark (`dfo_data_tools.indexes.source_facts.served_periods.served_until`), as the mint
-    filters rows (`dfo_data_tools.materialise.frames.columnar.held_back_mask`). `include` opts into periods marked as partial or projected. If a partial mark reaches the
-    last date and the read has not opted into it, the span ends at the preceding period at
-    that date's grain: a `2025-06` mark leaves a monthly span through `2025-05` and an
-    annual span through `2024`. Complete facet dates are filtered individually
-    (`kept_points`). Return None when no period remains, including a projection pair the read
-    has not opted into. Keep a last date the rule cannot read."""
+    """The part of `dates` left after the source's partial mark, unless `include` opts into it; None
+    when nothing is left.
+
+    A cut span ends at the preceding period at the date's grain. A date the rule cannot read is
+    kept.
+    """
     first, last = dates
     if last is None:
         return dates
@@ -257,12 +225,9 @@ def kept_dates(
 def kept_points(
     facet: Facet | RoleFacetCandidate, dates: Iterable[str], *, include: frozenset[str]
 ) -> list[str]:
-    """The dates among `dates` that remain among `facet`'s points after applying the
-    source's partial-mark rule (`dfo_data_tools.materialise.frames.columnar.held_back_mask`,
-    `dfo_data_tools.indexes.source_facts.served_periods.served_until`). `include`
-    opts into marked periods. The rule checks each date as the mint checks each row. It also
-    filters every date of a projection pair. Keep a date the rule cannot read. No dates need no
-    catalogue."""
+    """`dates` filtered by the source's partial mark as the mint filters rows. An unreadable date is
+    kept, and no dates need no catalogue.
+    """
     dates = tuple(dates)
     if not dates:
         return []
@@ -271,11 +236,9 @@ def kept_points(
 
 
 type ServedDates = tuple[str | None, str | None]
-"""The first and last dates of a set of points, None for a bound no facet states."""
 
 
 def served_dates_hull(spans: Iterable[ServedDates]) -> ServedDates | None:
-    """The earliest first and latest last date across `spans`, or None when none states one."""
     spans = list(spans)
     firsts = [first for first, _last in spans if first]
     lasts = [last for _first, last in spans if last]
@@ -285,11 +248,9 @@ def served_dates_hull(spans: Iterable[ServedDates]) -> ServedDates | None:
 
 
 def facet_dates(facet: Facet, years: PlanYears) -> ServedDates | None:
-    """The first and last dates of `facet` within `years` under the point rule (`has_points`),
-    or None if it has no point there. Within a range, use complete dates inside the range or
-    the facet's span clipped to it, which is the most its points can reach. An every-date or
-    `latest` read uses the whole span after `kept_dates` applies its opt-in rules (`opt_in`).
-    For a read of `years`, apply that rule to `facet`."""
+    """The dates of `facet` within `years`, or None with no point there. A range without complete
+    dates clips the facet's span to it.
+    """
     if facet.obs_count <= 0:
         return None
     if not isinstance(years, TimeWindow):
@@ -321,12 +282,9 @@ def _scope_group(
     years: PlanYears,
     declared_defaults: DeclaredDefaults,
 ) -> tuple[tuple[str, ...], frozenset[str]]:
-    """The facet ids a scope-defaulted read serves at every place, and the selection a mint
-    of the answer's Spec serves (`facet_election.scope_served`). The read serves the one
-    facet elected across every place under `declared_defaults`, led by the places with a point
-    under `years` (`facet_election.rank_scope_candidates`), then the facets
-    continuing the selection past each observation group's last year, which the mint dispatches too.
-    Empty when no place has a facet."""
+    """The facets a scope read serves at every place, and the selection a mint of the answer's Spec
+    serves.
+    """
     facets_by_entity: dict[str, list[Facet]] = {}
     for s in series:
         facets_by_entity.setdefault(s.role_tuple[0][1], []).extend(s.candidates)
@@ -347,11 +305,9 @@ def series_probes(
     places: Sequence[str] = (),
     deadline: float | None = None,
 ) -> dict[str, MemberProbe]:
-    """Build each member's probe by merging candidate facets by ID and counting groups with
-    points at each facet (`dfo_data_tools.materialise.facets.facets.subject_probe`). A standard plan probes every
-    named place, as a mint does. For a single place, read the variable's whole breadth
-    by `deadline` if needed to break a tie
-    (`dfo_data_tools.materialise.facets.candidates.read_variable_breadths`)."""
+    """Each member's election input, merged across every named place. A single place reads the
+    variable's whole breadth if a tie needs it.
+    """
     by_sv: dict[str, dict[str, tuple[Facet, ...]]] = {}
     for s in series:
         by_sv.setdefault(s.stat_var, {})[s.key[1]] = s.candidates
@@ -370,20 +326,11 @@ def _member_groups(
     declared_defaults: DeclaredDefaults,
     national_currency: NationalCurrency | None,
 ) -> tuple[dict[str, tuple[Facet, ...]], dict[str, frozenset[str]], tuple[str, ...]]:
-    """The facets of the shared election in dispatch order and each member's selection
-    (`PairPlan.selections`). Elect over every member's probe under `years`
-    (`dfo_data_tools.materialise.facets.group_facets.elect_probes`). Rank by the number of observation groups
-    with points at each facet, summed across members, and break ties using the
-    facets' places across the whole variables. The elected facets come first and the facets
-    continuing them past their last year after (`dfo_data_tools.materialise.facets.facets.continuation`), which a
-    mint of the answer's Spec dispatches too. A member the group does not serve has no
-    facet and no selection, and the populated ones among them are returned last, in member
-    order (`GroupElection.unserved`). `index_sourced` lets an index-resolved family's members agree on
-    provenance and unit alone, as its mint does (`MaterialisationRequest.index_sourced`), and
-    the group serves each default in `declared_defaults`. Each member's facets lead with the
-    election's ranked top among those it serves (`GroupElection.served`). Under
-    `national_currency` the group selects no one unit, as a mint of the binding does, since
-    each place's candidates have only its currency (`plan_standard`)."""
+    """The shared election's facets in dispatch order, each member's selection and the populated
+    members left out, elected as a mint of the Spec elects.
+
+    Under `national_currency` no one unit is selected, since each place has only its currency.
+    """
     group = elect_probes(
         probes,
         window=plan_window(years),
@@ -418,11 +365,9 @@ def elect_groups(
     declared_defaults: DeclaredDefaults,
     national_currency: NationalCurrency | None = None,
 ) -> tuple[tuple[PlanSeries, ...], str | None, dict[str, frozenset[str]], tuple[str, ...]]:
-    """Each observation group with the group its preview dispatches, a scope read's one facet, each
-    member's selection (`PairPlan.selections`), and the members the group leaves out
-    (`PairPlan.unserved`), none on a scope read. An observation group has its member's group where it
-    has those facets, and no group elsewhere. One member elects as a mint of one `StatVar`
-    does, with no `index_sourced` exemption for its method."""
+    """Each observation group with the facets to dispatch, the scope facet, the selections and the
+    unserved members.
+    """
     if scope:
         group, selection = _scope_group(
             series, members=members, years=years, declared_defaults=declared_defaults
@@ -453,8 +398,6 @@ def elect_groups(
 
 
 def _group_of(candidates: Sequence[Facet], group: Sequence[str]) -> tuple[Facet, ...]:
-    """The `candidates` in `group`, in its serving order, so an observation group's group leads with the
-    facet it was elected by (`series_facets`)."""
     position = {facet_id: index for index, facet_id in enumerate(group)}
     return tuple(
         sorted(
@@ -465,25 +408,23 @@ def _group_of(candidates: Sequence[Facet], group: Sequence[str]) -> tuple[Facet,
 
 
 def holds_year(series: PlanSeries, year: int) -> bool:
-    """Whether `series`' group has a point in `year` (`has_points`)."""
     return series.has_points(TimeWindow(start_year=year, end_year=year))
 
 
 @dataclass(frozen=True)
 class ServedYears:
-    """How `read_in_years` narrowed a plan: the years its reads serve (`years`), and
-    `elected_under`, the years it elected its facets under before narrowing, its window,
-    which every election of the narrowed plan keeps reading. A Datasets mint of a composite elects each
-    component's facets under the component's window and keeps the years the composite
-    serves afterwards (`dfo_data_tools.materialise.run.composite.compose_components`)."""
+    """How `read_in_years` narrowed a plan.
+
+    Elections keep reading `elected_under`, because a composite mint elects under the component's
+    window and cuts to the served years afterwards.
+    """
 
     years: frozenset[int]
     elected_under: PlanYears
 
     @property
     def span(self) -> TimeWindow:
-        """The closed span of `years`, the narrowed plan's years, keeping the opt-in of
-        the window it elected under (`opt_in`)."""
+        """The closed span of `years`, keeping the window's opt-in."""
         return TimeWindow(
             start_year=min(self.years),
             end_year=max(self.years),
@@ -492,8 +433,6 @@ class ServedYears:
 
 
 class RoleElection(NamedTuple):
-    """A bulk read's election (`role_election`), as the `BulkPlan` fields it sets."""
-
     facet_id: str | None
     selected: dict[str, tuple[str, ...]]
     unserved: tuple[str, ...]
@@ -509,17 +448,11 @@ def role_election(
     declared: DeclaredPolicies,
     include: frozenset[str] = frozenset(),
 ) -> RoleElection:
-    """The election a bulk read of `members` serves from `candidates` inside `read_years`
-    under the defaults every member `candidates` populates declares (`declared`,
-    `plan_declared_defaults`): the lead of the members' one group
-    (`facet_election.select_role_candidate`), each member's facet ids its selection serves
-    and the members it leaves out (`facet_election.role_group_selection`), and the facets
-    continuing the lead there (`facet_election.role_continuation`), or None and nothing
-    with no candidate. `index_sourced` lets several members agree on provenance and unit
-    alone. One member elects its method too, as a mint of one `StatVar` does
-    (`dfo_data_tools.materialise.run.served_rows.select_member_facets`), so every election and re-election of
-    a one-member read serves the facets that mint serves. Each reads the window opting in
-    to `include`, the read's excluded years (`opt_in`)."""
+    """The election a bulk read of `members` serves, under the defaults its populated members
+    declare.
+
+    One member elects its method too, as a mint of one `StatVar` does.
+    """
     declared_defaults = plan_declared_defaults(
         declared, bulk_populated(candidates, members=members)
     )
@@ -554,8 +487,6 @@ def role_election(
 def tuple_counts(
     candidates: Iterable[RoleFacetCandidate], first: int | None, last: int | None
 ) -> dict[RoleTuple, int]:
-    """Each role tuple `candidates` have an observation for in `first`..`last`, with the
-    observations they contain there."""
     counts: dict[RoleTuple, int] = {}
     for c in candidates:
         for role_tuple, n_obs in c.pairs.head(
@@ -568,11 +499,11 @@ def tuple_counts(
 def collapsed_counts(
     candidates: Iterable[RoleFacetCandidate], first: int | None, last: int | None
 ) -> dict[RoleTuple, int]:
-    """`tuple_counts` across facets a mint collapses (`dfo_data_tools.materialise.frames.facet_collapse`), which
-    keeps one row per date of facets sharing a unit, method and provenance; facets of
-    different methods add. Coverage records counts by year and no dates, so facets of one
-    identity count a tuple's year once, at the larger of their counts there, which is
-    exact, since every facet in the index is annual and dates a year once."""
+    """`tuple_counts` across facets a mint collapses to one row per date.
+
+    Counting the larger of two facets' counts per year is exact only because every indexed facet is
+    annual.
+    """
     tuples: dict[RoleTuple, int] = {}
     by_year: dict[tuple[RoleTuple, tuple[str | None, ...], int], int] = {}
     for c in candidates:
@@ -590,8 +521,6 @@ def collapsed_counts(
 def without(
     candidate: RoleFacetCandidate, by_role: Mapping[str, frozenset[str]]
 ) -> RoleFacetCandidate:
-    """`candidate` without the tuples binding one of `by_role`'s entities on its role: its
-    pairs, members, tuple count and latest year read only the remaining tuples."""
     dropped = {
         role: entities & candidate.members_by_role.get(role, frozenset())
         for role, entities in by_role.items()
@@ -616,11 +545,9 @@ def without(
 
 
 def series_dates(series: PlanSeries, years: PlanYears) -> ServedDates | None:
-    """The first and last dates of the points `series` serves under `years`, or None when
-    its group states none. Under `latest` that is its group's latest period alone
-    (`PlanSeries.latest_period`), which a served group shares with its `StatVar` unless the
-    `StatVar` elected its year (`PairPlan.series_dates`), and otherwise the dates its group's
-    facets cover under `years` (`facet_dates`)."""
+    """The dates of the points `series` serves under `years`; under `latest`, its latest period
+    alone.
+    """
     if years == "latest":
         latest = series.latest_period
         return (latest, latest) if latest is not None else None
@@ -630,7 +557,6 @@ def series_dates(series: PlanSeries, years: PlanYears) -> ServedDates | None:
 def bulk_populated(
     candidates: Mapping[str, RoleBulkCandidate], *, members: Sequence[str]
 ) -> frozenset[str]:
-    """The `members` a candidate of a bulk read has pairs for (`populated_members`)."""
     return frozenset(
         sv for sv in members if is_populated(c for c in candidates.values() if sv in c.by_sv)
     )
@@ -639,8 +565,6 @@ def bulk_populated(
 def pair_populated(
     series: Iterable[PlanSeries], probes: Mapping[str, MemberProbe]
 ) -> frozenset[str]:
-    """The members whose probe or observation group has a candidate with a facet ID
-    (`populated_members`)."""
     return frozenset(
         sv for sv, probe in probes.items() if is_populated(probe.candidates)
     ) | frozenset(s.stat_var for s in series if is_populated(s.candidates))
@@ -649,11 +573,11 @@ def pair_populated(
 def plan_declared_defaults(
     declared: DeclaredPolicies, members: Iterable[str]
 ) -> dict[str, FacetDefaultPolicy]:
-    """The default every one of `members` declares on each facet axis (`declared`), by axis.
-    An axis some member declares nothing on, or on which members declare different defaults,
-    is absent and the deployment ranking chooses it. A plan passes its populated members
-    (`populated_members`), as a mint's group agrees over its populated members
-    (`dfo_data_tools.materialise.facets.group_facets._group_declared_policies`)."""
+    """The default every one of `members` declares on each facet axis.
+
+    An axis with a missing or differing declaration is absent. Pass populated members only, as a
+    mint's group does.
+    """
     members = list(members)
     defaults: dict[str, FacetDefaultPolicy] = {}
     for axis in FACET_AXES:
@@ -664,14 +588,11 @@ def plan_declared_defaults(
 
 
 def _as_datasets(facets: tuple[Facet, ...]) -> tuple[Facet, ...]:
-    """`facets` as a mint reads them (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`): `facets` itself
-    when no facet is a declared dataset's member."""
     read = read_as_datasets(facets)
     return facets if all(a is b for a, b in zip(read, facets, strict=True)) else tuple(read)
 
 
 def series_as_datasets(series: PlanSeries) -> PlanSeries:
-    """`series` with its candidates and group read as a mint reads them (`_as_datasets`)."""
     candidates, group = _as_datasets(series.candidates), _as_datasets(series.group)
     if candidates is series.candidates and group is series.group:
         return series
@@ -679,6 +600,5 @@ def series_as_datasets(series: PlanSeries) -> PlanSeries:
 
 
 def probe_as_datasets(probe: MemberProbe) -> MemberProbe:
-    """`probe` with its candidates read as a mint reads them (`_as_datasets`)."""
     candidates = _as_datasets(probe.candidates)
     return probe if candidates is probe.candidates else replace(probe, candidates=candidates)

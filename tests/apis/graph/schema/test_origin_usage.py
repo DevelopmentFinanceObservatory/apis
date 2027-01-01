@@ -1,5 +1,3 @@
-"""`build_origin_usage` over a small origin catalogue, and the two routes that serve it."""
-
 from __future__ import annotations
 
 import logging
@@ -60,7 +58,6 @@ def _arcs(
     qualifier: UnArc | None = None,
     observation_properties: tuple[str, ...] = (),
 ) -> tuple[UnArc, ...]:
-    """A base variable's arcs. A constraint mapped to `None` is declared with no value arc."""
     constraints = constraints or {}
     rows = [
         *(UnArc(property="constraintProperties", dcid=prop, name=prop) for prop in constraints),
@@ -90,7 +87,6 @@ _BASE_ARCS = {
         ),
     ),
     "Count_Household": _arcs("Household", observation_properties=("observationAbout",)),
-    # The registry excludes the provenance holding it, so the catalogue withholds it.
     "Count_Withheld": _arcs("Person"),
     # Superseded by `undata/WHO/SV_A`.
     "Count_Superseded": _arcs("Person"),
@@ -143,8 +139,6 @@ def _entries(catalogue: CatalogueSnapshot, origin) -> dict[str, dict]:
 
 
 def test_the_base_document_counts_only_admitted_variables_under_each_provenance() -> None:
-    """The withheld and superseded variables have arcs but no entry in the base table, and a
-    variable two provenances hold counts under both."""
     entries = _entries(_catalogue(), "base")
 
     assert list(entries) == [_WHO, _WB]
@@ -171,8 +165,6 @@ def test_the_base_document_counts_only_admitted_variables_under_each_provenance(
 
 
 def test_an_unresolved_constraint_counts_in_its_pattern_and_adds_no_value() -> None:
-    """`Count_Person_Unresolved` declares `gender` with no value arc, and its qualifier is a
-    `ProvisionalNode`, which reads as none."""
     who = _entries(_catalogue(), "base")[_WHO]
 
     assert [
@@ -206,8 +198,6 @@ def test_a_source_scope_changes_nothing_in_the_document(origin) -> None:
 
 
 def test_the_un_document_counts_each_agency_variable() -> None:
-    """The ILO row holds no variable, so it has no entry, and a UN row's description comes
-    from its entry's card facts, as a base row's does."""
     entries = _entries(_catalogue(), "un_system")
 
     assert list(entries) == [_UN_WHO]
@@ -241,8 +231,6 @@ def _ratio(denominator: UnArc | None) -> tuple[UnArc, ...]:
 
 
 def _ratio_catalogue() -> CatalogueSnapshot:
-    """One provenance holding a variable with no denominator, one whose denominator arc names
-    no value and one whose denominator is a `ProvisionalNode`."""
     arcs = {
         "Ratio_None": _ratio(None),
         "Ratio_Valueless": _ratio(UnArc(property="measurementDenominator", name="Unnamed")),
@@ -256,7 +244,6 @@ def _ratio_catalogue() -> CatalogueSnapshot:
     return restrictive_catalogue(
         provenances=[provenance_row(_RATIOS, BASE, name="Ratios")],
         base_variables=dict.fromkeys(arcs, ((_RATIOS,), ())),
-        # The arc tables hold every denominator a variable names.
         arcs=ArcTables(dfo={}, base=arcs, schema=schema, labels=named_labels(arcs, schema)),
     )
 
@@ -275,9 +262,6 @@ def test_an_unresolved_denominator_keeps_its_pattern_apart_from_no_denominator()
 
 
 def test_the_terms_label_every_node_the_patterns_and_values_name() -> None:
-    """Each term reads its name and types from the variables' arcs, and a name equal to the
-    dcid is no label. The `StatisticalVariable` type and each variable's own name are named by
-    no pattern, so they are no terms."""
     body = build_origin_usage(_catalogue(), "un_system").model_dump(mode="json")
 
     assert body["terms"] == [
@@ -290,7 +274,6 @@ def test_the_terms_label_every_node_the_patterns_and_values_name() -> None:
 
 
 def test_the_base_terms_leave_out_a_provisional_qualifier() -> None:
-    """`Count_Person_Unresolved`'s qualifier reads as none, so no pattern names it."""
     body = build_origin_usage(_catalogue(), "base").model_dump(mode="json")
 
     assert [term["ref"] for term in body["terms"]] == [
@@ -309,9 +292,9 @@ _TERMS = "dc/base/Terms"
 
 
 def test_a_term_reads_the_label_its_node_card_gives() -> None:
-    """The node card labels a node by the display name of its own names. `Count_Person` is a
-    held denominator whose names differ from the one its arc carries, and `Years10To14` is an
-    arc target the tables label apart from its arc's name. `Person`'s only name is its dcid."""
+    """`Count_Person`, `Years10To14` and `Person` have names that differ between arc, table and
+    node, and `Person`'s only name is its dcid.
+    """
     arcs = {
         "Count_Person_10To14": (
             UnArc(property="age", dcid="Years10To14", name="Years 10 To 14"),
@@ -357,9 +340,7 @@ def _person_arcs(population: str) -> tuple[UnArc, ...]:
 
 
 def test_a_base_variable_whose_node_is_dfo_s_reads_the_bound_release() -> None:
-    """Both variables are DFO's nodes, held in the build's `dfo` arc table and listed in the
-    base variable table. The release holds `Count_Released` with another population, and does
-    not hold `Count_Unreleased`, whose node `/node/{dcid}` then reads from the graph."""
+    """The release lacks `Count_Unreleased`, so `/node/{dcid}` reads it from the graph."""
     build_arcs = {
         "Count_Released": _person_arcs("Person"),
         "Count_Unreleased": _person_arcs("Person"),
@@ -391,8 +372,6 @@ def test_a_base_variable_whose_node_is_dfo_s_reads_the_bound_release() -> None:
 
 
 class _CountedRows(dict):
-    """Provenance rows that count the scans of every row."""
-
     scans = 0
 
     def values(self):
@@ -401,7 +380,6 @@ class _CountedRows(dict):
 
 
 def test_the_un_document_scans_the_provenance_rows_once_per_agency() -> None:
-    """Both UN variables sit under the WHO segment, so one scan of the rows answers both."""
     catalogue = _catalogue()
     rows = _CountedRows(catalogue.tables.provenances)
     catalogue = replace(catalogue, tables=replace(catalogue.tables, provenances=rows))
@@ -410,9 +388,6 @@ def test_the_un_document_scans_the_provenance_rows_once_per_agency() -> None:
     build_origin_usage(catalogue, "un_system")
 
     assert rows.scans == 1
-
-
-# The routes
 
 
 @dataclass
@@ -434,8 +409,7 @@ class _Counted:
 def test_a_request_bound_to_another_catalogue_build_builds_the_body_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The service loads a second build mid-run, so the next request binds it and the cache's
-    generation stamp, the bound build, misses the first build's entry."""
+    """The next request binds the second build, so the cache's generation stamp misses."""
     builds = _Counted()
     builds.install(monkeypatch)
     loaded = [_catalogue(build_id="build-a")]
@@ -461,8 +435,6 @@ def test_a_request_bound_to_another_catalogue_build_builds_the_body_again(
 
 
 class SwappableReleases:
-    """A release service serving `release`, which a test swaps between requests."""
-
     def __init__(self, release: Release) -> None:
         self.release = release
 
@@ -500,9 +472,6 @@ def test_a_request_bound_to_another_release_builds_the_body_again(
     changed: tuple[str, ...],
     shared: bool,
 ) -> None:
-    """The body reads the release's arcs, so the cache keys on the views the release serves
-    under one catalogue build: a release serving other views builds it again, and one serving
-    the same views hits."""
     builds = _Counted()
     builds.install(monkeypatch)
     serve_catalogue(_catalogue(build_id="build-a"))
@@ -523,8 +492,7 @@ def test_an_origin_build_logs_no_dcp_queue_wait(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The build reads no DCP, so a wait for its worker is no DCP read's wait, even past a
-    threshold every wait passes."""
+    """The build reads no DCP, so a wait for its worker is no DCP read's wait."""
     monkeypatch.setattr(deps_module, "DCP_QUEUE_WAIT_WARN_SECONDS", -1.0)
     serve_catalogue(_catalogue())
 
@@ -568,8 +536,6 @@ class _FakeCoverage:
 def test_the_default_usage_body_is_build_usages_whatever_the_catalogue_holds(
     catalogue: Callable[[], Catalogue], serve_catalogue: Callable[[Catalogue], None]
 ) -> None:
-    """The graph holds no Provenance node, so `build_usage` reads no node facts. The body
-    carries no `terms` and no pattern's `measurement_denominator_unresolved`."""
     serve_catalogue(catalogue())
     expected = schema_door.freeze(
         build_usage(code_index=get_index(), coverage=_EmptyCoverageIndex(), nodes={})

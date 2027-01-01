@@ -1,7 +1,6 @@
-"""What a log line may state of a five-tuple a caller can post.
-
-A posted identity's five-tuple members are the caller's text, which logs do not hold. A member
-is named only where the bound release's code index states it."""
+"""A posted five-tuple is the caller's text, which logs must not contain, so a value is logged only
+where the code index states it.
+"""
 
 from __future__ import annotations
 
@@ -14,14 +13,12 @@ UNINDEXED: Final = "unindexed"
 
 
 def logged_five_tuple(five_tuple: FiveTuple) -> FiveTuple:
-    """`five_tuple` with each member no StatVar of the code index states there replaced by
-    `UNINDEXED`. An absent member stays absent.
+    """`five_tuple` with unindexed values replaced by `UNINDEXED`.
 
     Raises:
-        dfo_data_tools.indexes.binding.release.ReleaseNotBound: no graph release is bound.
+        ReleaseNotBound: no graph release is bound.
     """
-    # Imported here so `dfo_data_tools.indexes.statvar_members` imports without the release
-    # packages.
+    # Imported here so the package imports without the release packages.
     from dfo_data_tools.indexes.binding.release import current_views
 
     indexed = current_views().code_index.five_tuple_values

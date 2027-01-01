@@ -1,6 +1,3 @@
-"""The block that refuses a build of a content under any id of it (`dataset_ids.build_block`), over
-stored definitions held in memory."""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +20,6 @@ _BLOCKED, _LIFTED = "cv_" + "a" * 32, "cv_" + "b" * 32
 
 
 def _growth(source: str | None = None, *, unit: Mapping[str, object] | None = None) -> bytes:
-    """GDP growth, which several datasets publish and the code index elects none for."""
     query = import_search_query(
         {
             "identity_version": "spec1",
@@ -62,11 +58,6 @@ _DEFINITIONS = {
 
 
 class _Transaction:
-    """Answers the reads of `build_block` and `import_blocks`: the datasets `blocked`, the sources
-    each latest version `read` and each version taken down `withdrawn` did, one derived dataset,
-    and the names of the World Development Indicators that a `lifted` block of `plain` keeps. It
-    counts the statements."""
-
     def __init__(
         self,
         blocked: Collection[str],

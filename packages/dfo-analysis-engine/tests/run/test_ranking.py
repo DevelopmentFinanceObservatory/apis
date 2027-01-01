@@ -1,6 +1,3 @@
-"""A rank's `Ranking`: its `EntityRank`s built a batch at a time, its limit, and whether its
-values add up to a total."""
-
 from __future__ import annotations
 
 import random
@@ -59,8 +56,7 @@ def _ranked_rows(rng: random.Random, *, partitions: int, members: int, years: in
 def test_a_rank_is_summable_where_its_input_measure_is_and_its_reduction_keeps_it(
     aggregation: str | None, additive: bool | None, summable: bool | None
 ) -> None:
-    """The rank engine reads the input's `additive_across_entities` through the reduction:
-    a mean is no total whatever the measure, and an unknown measure states nothing."""
+    """A mean is no total whatever the measure."""
     call = _provider_rank([1.0, 2.0, 3.0], aggregation=aggregation, additive=additive)
 
     assert call.result.entities_summable is summable
@@ -74,8 +70,6 @@ def _provider_rank(
     years: Sequence[str] = ("2024",),
     **parameters: Any,
 ) -> calls.VerbCall:
-    """A rank of one party provider per value in each of `years`, its measure's
-    additivity `additive`, with the rank's other `parameters`."""
     rows: list[dict[str, object]] = [
         {
             "stat_var": _ODA,
@@ -150,8 +144,6 @@ def test_iterating_a_ranking_builds_its_entity_ranks_a_batch_at_a_time(
 def test_a_rank_call_builds_no_entity_rank(
     parameters: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ranking stays as columns through the call, the output frame and its step record
-    included. An `EntityRank` is built only when a caller reads one."""
     frame = _ranked_rows(random.Random(0), partitions=60, members=40, years=6)
     content_version = derive_frame_content_version(frame)
     op_spec = build_op_spec(

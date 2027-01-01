@@ -1,12 +1,7 @@
-"""Mint the plan and set the part's status over the evidence materialisation read
-(`_phase_outcome`).
+"""Mint the plan and set the part's status over the evidence materialisation read.
 
-Candidates come first, where the status rule offers readings beside the elected shape
-(`candidates.resolve_candidates`). Else the elected shape's read answers: no data or
-unsupported (`_no_data_answer`), or grounding (`_ground_elected_answer`) and the definite
-Spec (`_assemble_definite_answer`). A bound unit is checked before grounding. Assembly
-builds the Spec, applies no-data carve-outs, and attaches options
-and observations.
+Candidates come first where the status rule offers readings, else the elected shape's read answers.
+A bound unit is checked before grounding.
 """
 
 from __future__ import annotations
@@ -263,9 +258,6 @@ logger = logging.getLogger(__name__)
 def _answer_facet_probe(
     state: ResolveState, mat_result: Materialised, probe_role_entities: dict[str, list[str]]
 ) -> FacetProbe:
-    """What this answer's facet options are judged over. Its one possible pin is the bound
-    unit request the spec's identity includes, admitted per `StatVar` by the elected units, or
-    the unit pinned by its `series` code."""
     bindings: dict[str, IdentityFacetBinding] | None = (
         {"unit": IdentityFacetValueRequest(request=cast(IdentityUnitRequest, state.unit_request))}
         if state.bound_unit_outcome is not None
@@ -285,15 +277,9 @@ async def _decide_bound_unit_convertibility(
 ) -> RegionResult | None:
     """Check a request-form unit once per `StatVar` before grounding or observation fetch.
 
-    Map ``RecipeNotDeclaredError`` to ``recipe_not_declared``, ``RateCoverageGapError`` to
-    ``rate_coverage_gap``, ``NonCurrencyUnitError`` to ``facet_binding_unsupported``, and
-    missing-facet errors to ``facet_not_available``. A conversion refusal of the raw-text
-    door's typed unit phrase withdraws the request instead (`withdraw_typed_unit`), and the
-    leg answers unconverted. Missing clients raise
-    ``EngineInfraError``. Ref-form and unbound units are no-ops, and a unit
-    that the series is declared in is dropped (`asks_for_declared_unit`). One that would only
-    rename its figures is refused as a conversion is (`renamed_by_unit`). Success stores selections
-    on ``state``. Recipe errors retain their cause.
+    Conversion errors become refusals, except that a typed unit phrase's refusal withdraws the
+    request and answers unconverted. Missing clients raise `EngineInfraError`. Success stores the
+    selections on `state`.
     """
     if asks_for_declared_unit(state, state.shape_draft):
         drop_unit_request(state)
@@ -314,7 +300,7 @@ async def _decide_bound_unit_convertibility(
     _decision_role_bindings, _ = answer_observation_entities(
         state.shape_draft, mat_result, state.place
     )
-    # With no probe entity, the later bound-unit gate returns ``facet_not_available``.
+    # The later bound-unit gate returns `facet_not_available`.
     if not _decision_role_bindings:
         return None
     _declared_roles = survivor_declared_roles(mat_result)
@@ -331,7 +317,6 @@ async def _decide_bound_unit_convertibility(
             graph=graph,
             sdmx=sdmx,
             coverage=state.coverage.index,
-            # The decision ranks the candidates the answer's plan elects from.
             probes=plan_probes(mat_result.read_plan),
             datasets=elected_datasets(mat_result.member_facts),
             deadline=state.deadline,
@@ -342,15 +327,14 @@ async def _decide_bound_unit_convertibility(
         if (own := own_base_year(state, mat_result, _decided_selections)) is not None:
             bind_unit_request(state, own)
             _decided_selections = await decided(state.unit_request)
-        # Share this election with coverage narrowing and observation fetches. Repeating it
-        # would repeat the graph/SDMX read.
+        # Share this election with coverage and observations, so its graph and SDMX read is not
+        # repeated.
         state.unit_elected_selections = _decided_selections
     except UNIT_CONVERSION_REFUSALS as exc:
         if withdraw_typed_unit(state, exc):
             return None
         return unit_conversion_refusal(state, exc, unit_request=state.unit_request)
     except (FacetNotAvailableError, DefaultFacetUndefinedError):
-        # No eligible facet exists on at least one axis.
         return state.no_data("facet_not_available", llm_usage=state.var_usage)
     return None
 
@@ -363,19 +347,12 @@ def _over_conversion_period(
     *,
     settled: SettledTrailing | None,
 ) -> tuple[Materialised, FilteredAnswer]:
-    """The answer a unit request shows when its conversion tables cover only part of the
-    years `filtered` serves (`convertibility.unit_request_period`): the request reads the
-    period's window from here on, the plan is read over it and filtered again, and the
-    answer departs `year_unavailable` naming the table and the years asked, which for a
-    trailing request `settled` are the years its words cover. Otherwise both as they are,
-    emitting `settled.departure` if present. The conversion's departure
-    replaces the stale one, so the answer states its years once; a span a member passed
-    over in election shortened says so, over the years shown, where the period starts at
-    the year that member set (`trailing.passed_over_departure`). A part that answers as a
-    composite keeps the years on both sides of a missing deflator, as a posted one does
-    (`_composite_as_read`). Either way an answer
-    whose deflators leave out some entities' rows departs `year_unavailable` naming them
-    (`convertibility.deflator_omission_departure`)."""
+    """Narrow the answer to the years the unit's conversion tables cover, departing
+    `year_unavailable`.
+
+    The conversion's departure replaces a stale trailing one, so the answer states its years once. A
+    composite keeps the years on both sides of a missing deflator.
+    """
     stale = settled.departure if settled is not None else None
     if state.unit_request is None or state.unit_elected_selections is None:
         if stale is not None:
@@ -421,8 +398,6 @@ def _over_conversion_period(
 
 
 def _composite_as_read(state: ResolveState) -> CompositeMint | None:
-    """The composite the part answers as over the years it now requests
-    (`reading.composite_as_read`)."""
     return composite_as_read(
         state.reading,
         identity_version=state.identity_version,
@@ -433,9 +408,7 @@ def _composite_as_read(state: ResolveState) -> CompositeMint | None:
 
 
 def _depart_composite_omission(state: ResolveState, composite: CompositeMint) -> None:
-    """Depart the years the answer's deflators leave out over the rows of every component of
-    `composite`, the one it is minted as (`convertibility.composite_omission_departure`), in
-    place of those of the one table it read."""
+    """State the omitted years over every component of `composite`, not the one table read."""
     if state.unit_request is None or state.unit_elected_selections is None:
         return
     omission = composite_omission_departure(composite, catalogue=current_conversion_catalogue())
@@ -448,10 +421,7 @@ def _depart_composite_omission(state: ResolveState, composite: CompositeMint) ->
 def _over_trailing_years(
     state: ResolveState, mat_result: Materialised, filtered: FilteredAnswer
 ) -> tuple[Materialised, FilteredAnswer, SettledTrailing | None]:
-    """Settle the trailing window using the newest year in the admitted plan
-    (`trailing.settle_trailing`). The remaining request uses that window.
-    `_over_conversion_period` emits any stale departure. Without a trailing
-    settlement, return the original result and plan with None."""
+    """Settle a trailing window on the newest year in the admitted plan."""
     settled = settle_trailing(
         mat_result,
         filtered,
@@ -471,11 +441,7 @@ def _over_answer_years(
     filtered: FilteredAnswer,
     admission: FacetAdmission,
 ) -> tuple[Materialised, FilteredAnswer]:
-    """The answer over its final years: a trailing span's settled years
-    (`_over_trailing_years`), narrowed to a conversion's period (`_over_conversion_period`).
-    The related-measures read the answer joins reads those years: one started before them
-    stands where they did not change, else one starts here and runs beside the rest of the
-    answer (`related_read.start_answer_related_read`)."""
+    """The answer over its final years, starting a related-measures read if they changed."""
     mat_result, filtered, settled = _over_trailing_years(state, mat_result, filtered)
     mat_result, filtered = _over_conversion_period(
         state, mat_result, filtered, admission, settled=settled
@@ -492,9 +458,6 @@ def _narrowed_to_period(
     *,
     requested: TimeWindow | None,
 ) -> tuple[Materialised, FilteredAnswer, str]:
-    """The answer read over `period`'s window, departing `year_unavailable` naming the
-    table that leaves the other years out and `requested`, the years asked
-    (`_over_conversion_period`), with the years it shows."""
     state.date_request = narrowed_request(state.date_request, period)
     mat_result = over_conversion_period(mat_result, period, date_request=state.date_request)
     state.mat_result = mat_result
@@ -514,9 +477,9 @@ def _narrowed_to_period(
 def _answer_unit_filter(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, FacetAxisFilter] | None:
-    """The literal unit filter, else the answer's twin cluster currency
-    (`held_cluster_filter`) when the request binds no unit and its `series` code pins none.
-    A code's pin narrowed the reads instead (`pipeline._unit_hold`)."""
+    """The literal unit filter, else the twin cluster currency when no unit is bound or pinned by a
+    code.
+    """
     if (
         state.unit_facet_filter is not None
         or state.unit_request is not None
@@ -529,11 +492,7 @@ def _answer_unit_filter(
 def _install_filtered_answer(
     state: ResolveState, mat_result: Materialised, filtered: FilteredAnswer
 ) -> None:
-    """Record the answer's coverage, headline, read plan and the request it settled
-    (`facets.plan_answer`), whose window's opt-in the identity states, and restate the
-    discovered-scope warning to count the members that plan serves, as the scope list and
-    coverage do. A part whose read elected a composite (`ResolveState.reading`) counts the
-    composite's parties instead, once its Spec is minted (`_build_definite_spec`)."""
+    """Record the filtered answer and restate the scope warning to count the plan's members."""
     state.date_request = filtered.date_request
     state.elected_coverage = filtered.coverage
     state.elected_headline = filtered.headline
@@ -551,11 +510,9 @@ def _install_filtered_answer(
 
 
 def _gate_carve_out(state: ResolveState, mat_result: Materialised) -> bool:
-    """Whether a carve-out answers before the bound-unit gate is read: no member with data at
-    the place, no place and no data, or a requirement the answer leaves unmet
-    (`requirements.refusal_terms`, `_assemble_carve_outs`). The requirements are judged under
-    the unit request the answer's identity binds (`_answer_facet_bindings`), as the Spec's
-    carve-out judges them, so a part this refuses never reaches an answer."""
+    """Whether a carve-out answers before the bound-unit gate, judged as the Spec's carve-out judges
+    it.
+    """
     return (
         mat_result.available_at_place is False
         or (state.destination_dcid is None and not mat_result.has_data)
@@ -573,10 +530,7 @@ def _gate_carve_out(state: ResolveState, mat_result: Materialised) -> bool:
 def _runs_unit_conversion(
     state: ResolveState, mat_result: Materialised, plan: ReadPlan | None
 ) -> bool:
-    """Whether the bound-unit gate will read the answer's conversion: a bound unit, no
-    carve-out ahead of the gate (`_gate_carve_out`), a `StatVar` to convert, and a plan that
-    serves a `StatVar` the unit decision serves under its elected unit (`convertibility.unit_gate`). The plan the
-    gate read is recorded for the final gate (`ResolveState.unit_gate_plan`)."""
+    """Whether the bound-unit gate will read the answer's conversion."""
     if state.bound_unit_outcome is None or not mat_result.sv_dcids:
         return False
     if _gate_carve_out(state, mat_result):
@@ -597,14 +551,11 @@ def _runs_unit_conversion(
 def _scope_beside_grounding(
     state: ResolveState, mat_result: Materialised, roles: EntityRoles
 ) -> list[str]:
-    """The answer's scope members (`stated_scope_members`), when their labels and types can be
-    read beside grounding, else none, which leaves the read to `_build_definite_spec`.
+    """The scope members whose labels can be read beside grounding, else none.
 
-    The members come from the filtered plan, which is settled before grounding. They are read
-    early only for an answer sure to build a Spec: a bound unit can still refuse at the gate,
-    and a read within a composite's population can fail closed. A member that is also in
-    `roles` waits too, since grounding reads its label and type and the later read takes them
-    from the graph client's cache."""
+    Only for an answer sure to build a Spec, since a bound unit or a composite read can still
+    refuse. Members also in `roles` wait, so grounding's read is cached.
+    """
     if state.bound_unit_outcome is not None or (
         state.reading is not None and state.reading.table is not None
     ):
@@ -616,9 +567,10 @@ def _scope_beside_grounding(
 def _early_scope_names(
     members: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, str], dict[str, str]] | None:
-    """`fetch_scope_members`, or `None` when the graph fails it, since the Spec's build reads
-    them again and decides what a failure costs the answer. A read that ran out of time raises,
-    so that no answer waits for it twice."""
+    """`fetch_scope_members`, or None on graph failure, since the Spec's build reads them again.
+
+    A timed-out read raises, so no answer waits for it twice.
+    """
     try:
         return fetch_scope_members(members, graph=graph)
     except GraphDeadlineFailure:
@@ -629,32 +581,22 @@ def _early_scope_names(
 
 
 async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
-    """Check bound-unit convertibility, then ground facets, slots, refs, and entities.
-
-    Recompute slot status from resolved member facts. Assembly builds the Spec.
-    """
-    # The phase spine narrows this result to ``Materialised``. The attribute loses that
-    # narrowing here.
+    """Check bound-unit convertibility, then ground facets, slots, refs and entities."""
+    # The phase spine narrows this result, but the attribute loses the narrowing.
     mat_result = cast(Materialised, state.mat_result)
-    # A request whose years only a conversion's period can narrow reads its related
-    # measures beside the unit decision. A trailing request reads them once it has settled
-    # its years (`_over_answer_years`).
+    # A trailing request reads related measures once its years are settled.
     if state.date_request is None or state.date_request.trailing is None:
         start_answer_related_read(state, mat_result)
 
     early = await _decide_bound_unit_convertibility(state, mat_result)
     if early is not None:
-        # A refusal states no related measures, so the read started for them stops.
+        # A refusal states no related measures.
         _drop_related_read(state)
         return early
 
     t0 = now_ms()
 
-    # Coverage, the headline and the preview's read plan take the same filter once, before
-    # any election (`filter_answer`): per-`StatVar` unit elections for a unit request, else the
-    # literal unit filter, else the twin cluster's currency. A `series` code's pin has the
-    # reads to its unit (`pipeline._unit_hold`), and a national-currency pin refuses a plan
-    # it cannot serve place by place (`phase_shared.code_unit_unservable`).
+    # Coverage, headline and preview plan take one filter, applied once before any election.
     if state.unit_request is not None:
         _admission = FacetAdmission(
             elected_units=elected_unit_refs(state.unit_elected_selections or {})
@@ -676,13 +618,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     mat_result, _filtered = _over_answer_years(state, mat_result, _filtered, _admission)
     _install_filtered_answer(state, mat_result, _filtered)
 
-    # A member contains data at the place but no point in the years read: the answer is
-    # ``no_observations`` for the window, and `state.no_data` includes the `year_unavailable`
-    # fact the carrier's gap gives, naming the years asked and the span the indicator covers. The
-    # registry's gates name no window case, so the answer has no flagged match. The answer
-    # reads the selected member, so one that is not its family's total warns as an answer
-    # showing it does. An unbound qualifier ranks first, and its refusal flags the grounded
-    # Spec (`_assemble_carve_outs`).
+    # A member has data at the place but none in the years read, so answer `no_observations` for the
+    # window. An unbound qualifier ranks first.
     if mat_result.window_gap is not None and not refusal_terms(
         state, state.shape_draft, state.bindings
     ):
@@ -701,10 +638,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
             llm_usage=state.var_usage,
         )
 
-    # A bound unit's conversion runs over the filtered plan once, where the bound-unit gate
-    # will read it (`_runs_unit_conversion`), so coverage, the headline and the plan leave
-    # out the rows it omits before grounding reads them (`convertible_answer`). The gate
-    # reports its outcome. A carve-out answers from the plan as filtered.
+    # Convert before grounding reads coverage, headline and plan, so they leave out omitted rows. A
+    # carve-out answers from the plan as filtered.
     if await asyncio.to_thread(_runs_unit_conversion, state, mat_result, _filtered.plan):
         _converted, state.unit_coverage = await asyncio.to_thread(
             convertible_answer,
@@ -725,10 +660,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
             state.unit_gate_plan = _filtered.plan
             _install_filtered_answer(state, mat_result, _filtered)
 
-    # The preview converts by the unit request once units are elected per `StatVar`.
     _converted_by = state.unit_request if state.unit_elected_selections is not None else None
-    # The answer lists the totals its read bound on axes the part leaves out, as a resubmit
-    # of its composite lists them, and its identity leaves them out.
+    # The answer lists totals bound on axes the part leaves out, and its identity omits them.
     _roles = roles_read(state.place.roles.roles, state.reading)
     _ground = functools.partial(
         _ground_answer,
@@ -737,8 +670,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
         mat_result.sv_dcids,
         _roles,
         state.graph,
-        # The filtered plan names the sources: under a unit request, the facets it serves
-        # in the elected units. A conversion preview may read facets outside it.
+        # A conversion preview may read facets outside the filtered plan.
         _filtered.plan,
         state.entity_label_text_by_dcid,
         unit_request=_converted_by,
@@ -786,9 +718,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     state.slot_options = slot_options
     state.warnings.extend(_ground_warnings)
 
-    # Resolved member facts describe the materialised population. Index-sourced shapes can
-    # include members absent from ``shape_draft.sv_arc_facts``. Empty ``sv_dcids`` yields no
-    # inapplicable slots. Add dropped measure axes after member-derived slots.
+    # Index-sourced shapes can include members absent from `sv_arc_facts`, so use the resolved
+    # facts.
     inapplicable_slots = (
         inapplicable_slots_from_member_facts(
             slots=slots,
@@ -814,10 +745,8 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     )
     state.unresolved_slots = unresolved_slots
 
-    # Shape counts use admitted members until `build_spec` restates them as the family's
-    # where it states the mint's family digest. Elected `StatVar` refs are representatives. A
-    # missing population occurs only for hand-built ``Materialised`` results and uses the
-    # fallback.
+    # Shape counts use admitted members until `build_spec` restates them as the family's. A
+    # population is missing only on hand-built results.
     shape_model = build_shape_model(
         state.shape_draft,
         slot_key_models,
@@ -829,12 +758,10 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     )
     state.shape_model = shape_model
 
-    # Build from resolved member facts, which can include index-sourced statistical variables.
     stat_vars = build_stat_vars(
         sv_refs,
         state.shape_draft.shape_id,
         slots,
-        # The filtered plan dates each `StatVar`, as it names the sources.
         plan=_filtered.plan,
         destination_confirmed=mat_result.destination_confirmed,
         member_facts=mat_result.member_facts or {},
@@ -846,8 +773,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
         for role_draft, entity_ref, entity_type_ref in entity_objects_data
     ]
     state.entity_objects = entity_objects
-    # Hash the same role-dispatched entities presented in the response, but the totals the
-    # read bound, which the request did not name.
+    # Hash the entities presented, except totals the read bound that the request did not name.
     identity_entities = build_identity_entities(
         named_entity_data(entity_objects_data, state.reading), role_refs
     )
@@ -858,45 +784,33 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
 
 @dataclasses.dataclass(frozen=True)
 class _DefiniteSetup:
-    """Read-only setup shared by one definite assembly."""
-
     available_at_place: bool | None
     confidence: Confidence | None
     obs_entities: dict[str, list[str]]
     probe_role_entities: dict[str, list[str]]
     flat_probe_entities: list[str]
     role_axis_facts: list[RoleAxisFactInput]
-    # What the answer's preview reads (`dispatch.PreviewRead`).
     preview: PreviewRead
     entity_task: asyncio.Task[tuple[list[EntityOptions], Warning | None]]
     facet_probe: FacetProbe
     t0: int
-    # The facets the answer's identity binds (`_answer_facet_bindings`), None when it binds
-    # none.
     facet_bindings: dict[str, IdentityFacetBinding] | None
-    # The answer's served test for counting options in memory. None for a subject-place
-    # family (`option_coverage.role_served_filter`).
+    # None for a subject-place family.
     served_filter: RoleServedFilter | None = None
-    # What the counted menus were counted from (`option_coverage.option_axis_facts`).
     option_axis_facts: tuple[OptionServedFact, ...] = ()
 
     @property
     def facets_pinned(self) -> bool:
-        """Whether the answer's identity binds a facet, which makes every option count the
-        coverage probe states an upper bound."""
+        """The coverage probe's counts are then upper bounds."""
         return self.facet_bindings is not None
 
     @property
     def counts_pinned(self) -> bool:
-        """Whether the identity binds a facet value the in-memory counts do not apply
-        (`unit.conversion.pins_facets`), which makes each an upper bound."""
+        """The in-memory counts do not apply a pinned facet value, so they are then upper bounds."""
         return pins_facets(self.facet_bindings)
 
 
 def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _DefiniteSetup:
-    """Build shared assembly inputs and launch entity options before other coverage probes."""
-    # No-place results keep ``available_at_place=None``. A no-data match has no confidence.
-    # Otherwise confidence uses the representative score.
     available_at_place, confidence = _place_confidence(
         destination_dcid=state.destination_dcid,
         available_at_place=mat_result.available_at_place,
@@ -906,17 +820,16 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
         sole_reading=state.status_plan.sole,
     )
 
-    # Probe the region members confirmed during materialisation.
     destination_dcids = state.place.probe_places
     roles = state.place.roles
-    # Build observation entities before coverage tasks so their fetch can overlap.
+    # Built before the coverage tasks so the fetches can overlap.
     obs_entities, obs_entities_warn = answer_observation_entities(
         state.shape_draft, mat_result, state.place
     )
     if obs_entities_warn is not None:
         state.warnings.append(obs_entities_warn)
-    # Option probes use a narrower entity set than observations and exclude discovered-scope
-    # members. This keeps candidate and single-shape probes aligned.
+    # Option probes exclude discovered-scope members, which keeps candidate and single-shape probes
+    # aligned.
     probe_role_entities = coverage_probe_role_entities(
         state.shape_draft,
         mat_result,
@@ -924,10 +837,7 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
         destination_dcid=roles.obs_destination_dcid,
         origin_dcids=roles.origin_dcids,
     )
-    # Bulk reads apply only to a plural, defaulted country scope. Single-place scopes use
-    # the per-pair path.
     bulk_scope = bulk_scope_for(state.place, mat_result, sdmx=state.sdmx)
-    # Entity options have no bound-unit gate, so launch them immediately. Shared role-axis facts keep options and Spec aligned.
     t0 = now_ms()
     role_axis_facts = role_axis_facts_for_materialised(
         mat_result, shape=state.shape_draft, plan=state.elected_plan
@@ -948,8 +858,8 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
         )
     )
 
-    # Request-form elections filter observations through the elected selections. A flat
-    # literal-unit predicate would reject converted observations, whose facets report native units.
+    # A flat literal-unit predicate would reject converted observations, whose facets report native
+    # units.
     preview = PreviewRead(
         sv_dcids=tuple(mat_result.sv_dcids),
         obs_entities=obs_entities,
@@ -995,8 +905,7 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
 
 
 def component_reads(state: ResolveState) -> ComponentReads:
-    """The request clients a composite answer's component reads run on, with the request's
-    catalogue as the part found it, before its source scope narrowed it."""
+    """The catalogue is the request's before the part's source scope narrowed it."""
     return ComponentReads(
         identity_version=state.identity_version,
         graph=state.graph,
@@ -1011,28 +920,23 @@ def component_reads(state: ResolveState) -> ComponentReads:
 
 
 def _preview_reader(state: ResolveState, read: PreviewRead) -> PreviewReader:
-    """`read` bound to the request's clients."""
     return bind_preview_reader(state, read)
 
 
 async def _fetch_definite_observations(
     setup: _DefiniteSetup, state: ResolveState
 ) -> tuple[SpecObservations, Warning | None]:
-    """Read the answer's preview in a worker thread."""
     return await asyncio.to_thread(_preview_reader(state, setup.preview).observations)
 
 
 def _decide_answer_scope(
     state: ResolveState, mat_result: Materialised, slots: list[Slot], setup: _DefiniteSetup
 ) -> ReadScope:
-    """The scope the answer `_build_definite_spec` builds from `slots` states, built over
-    the identity `build_spec` mints from the same arguments (`spec_build.answer_identity`)
-    before the options are counted, so a composite answer launches no preview of the one
-    table it read. `build_spec` takes that identity as given, since every argument it reads
-    (`state`, `slots`, `mat_result.open_axes` and `setup.facet_bindings`) remains unchanged
-    from here to there. The scope applies the provider choice the read elected
-    (`ResolveState.reading`) and mints the Spec as the composite it compiles, where it
-    compiles one (`reading.decide_read_scope`)."""
+    """The scope of the answer, decided before options are counted so a composite launches no table
+    preview.
+
+    `build_spec` takes the decided identity as given, since its arguments do not change after this.
+    """
     answer = answer_identity(
         state.shape_model,
         slots,
@@ -1064,9 +968,7 @@ def _decide_answer_scope(
 async def _preview_unless_composite(
     scope: asyncio.Task[ReadScope], setup: _DefiniteSetup, state: ResolveState
 ) -> tuple[SpecObservations, Warning | None] | None:
-    """The answer's preview (`_fetch_definite_observations`), read once its scope is
-    decided. It is None for an answer whose scope compiles a composite, whose preview reads
-    each component (`pipeline._with_composite_preview`)."""
+    """The preview once the scope is decided, or None for a composite, which reads per component."""
     decided = await scope
     decision = decided.decision
     if decision is None or decision.composite:
@@ -1075,9 +977,7 @@ async def _preview_unless_composite(
 
 
 def _minted_setup(setup: _DefiniteSetup, answer: AnswerIdentity) -> _DefiniteSetup:
-    """`setup` with its preview and its served test cut as a build of the definition the
-    answer is minted as cuts its frame (`party_totals.minted_party_totals`). So the preview, the
-    counted menus and the dataset the answer names agree."""
+    """Cut `setup` as the minted definition would, so preview, menus and dataset agree."""
     party_totals = minted_party_totals(answer.identity)
     preview = dataclasses.replace(setup.preview, party_totals=party_totals)
     served_filter = (
@@ -1094,11 +994,10 @@ async def _count_minted_options(
     setup: _DefiniteSetup,
     scope: asyncio.Task[ReadScope],
 ) -> CountedSlotOptions:
-    """The answer's counted menus (`counted_slot_options`). Where the request's answers leave
-    party totals out (`AnswerProfile.party_totals_left_out`), the count waits for the scope and takes the
-    cut of the definition the answer is minted as (`_minted_setup`). Any other count runs
-    beside the scope decision, as does one of an answer that leaves the unshown out, which
-    counts nothing (`counted_slot_options`)."""
+    """The answer's counted menus.
+
+    When answers leave party totals out, the count waits for the scope to take the minted cut.
+    """
     if (
         answer_profile.current().party_totals_left_out
         and not answer_profile.current().unshown_left_out
@@ -1122,16 +1021,11 @@ async def _count_minted_options(
 
 @dataclasses.dataclass(frozen=True)
 class _DefiniteCoverage:
-    """Coverage results shared by Spec construction and finalisation."""
-
-    # The answer's counted menus and what they were counted from (`counted_slot_options`).
     counted: CountedSlotOptions
-    # The identity the answer's scope was decided over, which `build_spec` mints the Spec from.
+    # `build_spec` mints the Spec from it.
     answer: AnswerIdentity
-    # The scope decided over `answer` before the preview launched (`_decide_answer_scope`),
-    # which the finished answer is checked against (`finished_scope`).
+    # Checked against the finished answer (`finished_scope`).
     decision: ScopeDecision
-    # The composite the Spec is minted as, where its scope compiles one.
     minted: MintedComposite | None
     slot_options: list[SlotOptions]
     facet_options: list[FacetOptions]
@@ -1142,10 +1036,7 @@ class _DefiniteCoverage:
 def _bound_unit_refusal(
     state: ResolveState, mat_result: Materialised, setup: _DefiniteSetup
 ) -> RegionResult | None:
-    """The answer a bound unit request refuses with at the gate, or None when the elected
-    plan serves a `StatVar` the unit decision serves under its unit and every served row converts, as grounding
-    found it (`ResolveState.unit_coverage`). A pass whose conversion omits the rows of
-    entities no currency names adds `currency_unmapped_omitted` to the answer's warnings."""
+    """The refusal of a bound unit request at the gate, or None when the plan converts."""
     gate_plan = state.unit_gate_plan if state.unit_gate_plan is not None else state.elected_plan
     reason = bound_unit_gate_reason(
         gate_plan,
@@ -1154,7 +1045,6 @@ def _bound_unit_refusal(
     )
     if reason is not None:
         return state.no_data(reason, llm_usage=state.var_usage)
-    # Grounding ran the conversion on every path that reaches here (`_runs_unit_conversion`).
     coverage = state.unit_coverage
     if coverage.refusal is None:
         if (
@@ -1162,7 +1052,6 @@ def _bound_unit_refusal(
         ) is not None:
             state.warnings.append(omitted)
         return None
-    # A bound outcome guarantees the unit request.
     return unit_conversion_refusal(
         state, coverage.refusal[1], unit_request=cast(IdentityUnitRequest, state.unit_request)
     )
@@ -1176,29 +1065,15 @@ async def _gather_definite_coverage(
     decision_task: asyncio.Task[ReadScope],
     mark: AnswerMark,
 ) -> RegionResult | _DefiniteCoverage:
-    """Check bound-unit availability, run eligible coverage probes, and await their tasks.
+    """Check bound-unit availability, run eligible coverage probes and await their tasks.
 
-    `count_task` counts the answer's menus (`counted_slot_options`) beside the entity,
-    facet and observation reads. The slot probe starts from its counted menus once it
-    ends. `decision_task` decides the answer's scope (`_decide_answer_scope`), which the
-    preview read waits on. An answer whose scope compiles a composite reads no preview
-    here, nor does one whose preview waits for its Spec's count of
-    series (`unshown_reads.reads_preview_early`), and the decision and the composite it
-    mints are kept for the finished answer's check (`finished_scope`,
-    `_DefiniteCoverage.decision` and `.minted`). A decision that mints no composite for rows
-    read within one answers `failed_closed` back to `mark`. Unit refusals return a terminal
-    result before slot and facet probes launch. Record option probe timing and return the
-    coverage bundle otherwise.
+    Unit refusals return before the slot and facet probes launch.
     """
-    # A known carve-out guarantees no definite result, so the part reads no preview and
-    # runs no option probe.
+    # A known carve-out means no definite result, so no preview or option probe runs.
     refuses = _gate_carve_out(state, mat_result)
     skip_coverage_probe = refuses or not state.stat_vars
 
-    # The bound unit is decided from the answer's read plan before any fetch, so a request
-    # without a preview reads none: the plan must serve a `StatVar` the unit decision serves, under its elected unit
-    # (`bound_unit_gate`), and every row it serves must convert (`unit_coverage`). A
-    # known carve-out decides first.
+    # The bound unit is decided from the read plan before any fetch.
     if state.bound_unit_outcome is not None and not skip_coverage_probe:
         refusal = _bound_unit_refusal(state, mat_result, setup)
         if refusal is not None:
@@ -1208,8 +1083,7 @@ async def _gather_definite_coverage(
             await asyncio.gather(*tasks, return_exceptions=True)
             return refusal
 
-    # Launch slot/facet probes with the observations fetch to overlap network waits.
-    # Facet options are built for every answer.
+    # Overlap the slot and facet probes with the observations fetch.
     slot_task: asyncio.Task[tuple[list[SlotOptions], Warning | None]] | None = None
     facet_task: asyncio.Task[tuple[list[FacetOptions], Warning | None]] | None = None
     if state.include_option_coverage and not skip_coverage_probe:
@@ -1232,7 +1106,6 @@ async def _gather_definite_coverage(
     try:
         answer_scope = await decision_task
         if answer_scope.decision is None:
-            # Read within a composite's population, with no scope minting the composite.
             return failed_closed(state, mark)
         decision = answer_scope.decision
         found = await asyncio.to_thread(
@@ -1252,7 +1125,6 @@ async def _gather_definite_coverage(
             decision,
         )
         counted = await count_task
-        # Keep the counted options unless a coverage probe ran.
         slot_options = counted.options
         entity_options, entity_coverage_warn = await setup.entity_task
         if entity_coverage_warn is not None:
@@ -1267,7 +1139,7 @@ async def _gather_definite_coverage(
             if facet_coverage_warn is not None:
                 state.warnings.append(facet_coverage_warn)
     finally:
-        # Cancel and await pending worker tasks so cancellation cannot detach them.
+        # Cancel and await pending tasks so cancellation cannot detach them.
         pending = [
             t
             for t in (
@@ -1301,8 +1173,6 @@ async def _gather_definite_coverage(
 async def _probe_counted_slot_options(
     state: ResolveState, setup: _DefiniteSetup, count_task: asyncio.Task[CountedSlotOptions]
 ) -> tuple[list[SlotOptions], Warning | None]:
-    """Probe the menus `count_task` leaves uncounted (`_maybe_enrich_slot_options`) once it
-    has counted them."""
     counted = await count_task
     return await asyncio.to_thread(
         _maybe_enrich_slot_options,
@@ -1315,7 +1185,6 @@ async def _probe_counted_slot_options(
         date_request=state.date_request,
         graph=state.graph,
         materialise_graph=state.materialise_graph,
-        # Option probes use filtered entities. Observation fetches use the resolved scope.
         place_dcids=setup.flat_probe_entities,
         include_option_coverage=True,
         facets_pinned=setup.facets_pinned,
@@ -1325,14 +1194,13 @@ async def _probe_counted_slot_options(
 def _answer_facet_bindings(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, IdentityFacetBinding] | None:
-    """The facets the answer's identity binds: its bound unit request, else the unit its
-    `series` code pins (`ResolveState.code_unit`), else its twin cluster's currency
-    (`_cluster_currency_bindings`). None when it binds none."""
+    """The facets the identity binds: the bound unit request, else a code's unit, else the cluster
+    currency.
+    """
     if state.code_unit is not None:
         return {"unit": state.code_unit}
     if state.bound_unit_outcome is not None:
-        # A bound outcome guarantees a unit request. The type checker cannot include that
-        # attribute invariant through this access.
+        # The type checker cannot see that a bound outcome guarantees a unit request.
         return {
             "unit": IdentityFacetValueRequest(request=cast(IdentityUnitRequest, state.unit_request))
         }
@@ -1342,9 +1210,7 @@ def _answer_facet_bindings(
 def _cluster_currency_bindings(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, IdentityFacetBinding] | None:
-    """The identity's unit binding for an answer narrowed to its twin cluster's currency,
-    at its read (`ResolveState.cluster_currency`) or after it (`held_cluster_filter`)
-    (`cluster_currency_binding`), so a mint of the Spec serves the same facets; else None."""
+    """Binding the cluster currency makes a mint of the Spec serve the same facets."""
     if state.unit_facet_filter is not None or state.unit_request is not None:
         return None
     facet_filter = held_cluster_filter(mat_result, state.cluster_currency)
@@ -1356,9 +1222,6 @@ def _cluster_currency_bindings(
 
 @dataclasses.dataclass(frozen=True)
 class _DefiniteSpec:
-    """The assembled Spec and its measure-partition/open-axis facts,
-    `_finalize_definite_result`'s remaining inputs from `_build_definite_spec`."""
-
     spec: Spec
     measure_partition: MeasurePartition | None
     measure_siblings: tuple[MeasurePartition, ...]
@@ -1372,9 +1235,6 @@ def _build_definite_spec(
     setup: _DefiniteSetup,
     coverage: _DefiniteCoverage,
 ) -> _DefiniteSpec:
-    """Build the scope and Spec from materialised data, coverage, and resolve state."""
-    # A defaulted or discovered scope lists the members the filtered plan serves, the ones
-    # coverage counts.
     scope = None
     scope_member_dcids = stated_scope_members(mat_result, state.elected_plan)
     if scope_member_dcids is not None:
@@ -1391,12 +1251,9 @@ def _build_definite_spec(
             unsettled=scope_unsettled(mat_result),
         )
 
-    # Assemble the Spec from the expanded slots (`_assemble_definite_answer`).
-    # Grounding reads the family before assembly starts.
     measure_partition, measure_siblings = cast(MeasureFamily, state.measure_family)
     served_member_facts = mat_result.member_facts or {}
     served_members = [served_member_facts[dcid] for dcid in mat_result.sv_dcids]
-    # Record served values for every open constraint axis.
     open_axis_facts = served_open_axes(
         state.bindings,
         mat_result.sv_dcids,
@@ -1422,8 +1279,7 @@ def _build_definite_spec(
         stated_form=state.stated_form,
         resolved_sources=state.source_refs,
         facets=state.answer_facets,
-        # The confirmed count is exact unless measured over a capped recall sample. A
-        # missing population occurs only on hand-built materialised results.
+        # The confirmed count is exact unless measured over a capped recall sample.
         stat_vars_member_count=(
             mat_result.population.confirmed if mat_result.population is not None else None
         ),
@@ -1441,11 +1297,9 @@ def _build_definite_spec(
         open_roles=mat_result.open_axes,
         inapplicable_slots=state.inapplicable_slots,
         unresolved_slots=state.unresolved_slots,
-        # Use qualifier bindings after election vetting and repair.
         text_recognized_properties=state.text_recognized_properties,
         grouped_properties=state.grouped_properties,
-        # The trace is judged under the unit request the answer is served under, as its
-        # carve-outs judge it (`settle_answer`).
+        # The trace is judged under the unit request the answer is served under.
         query_qualifiers=answer_terms(
             state,
             state.shape_draft,
@@ -1453,7 +1307,6 @@ def _build_definite_spec(
             served=bound_prices(setup.facet_bindings),
         ),
         facet_bindings=setup.facet_bindings,
-        # Record properties forced by measure election.
         measure_elected_properties=state.measure_elected_properties,
         defaulted_properties=state.defaulted_properties,
         measure_partition=measure_partition,
@@ -1471,14 +1324,10 @@ def _build_definite_spec(
         plans=(state.elected_plan,) if state.elected_plan is not None else (),
     )
 
-    # The request, warnings, and basis are already on the Spec. State only the lexicon
-    # version.
     if state.bound_unit_outcome is not None:
         spec = with_unit_lexicon_version(spec, state.bound_unit_outcome)
     spec = apply_declaration_version(spec, state.bindings)
     if minted is not None:
-        # A Spec minted as a composite counts its defaulted scope over the composite's
-        # parties (`CompositeMint.role_scope_warnings`).
         state.warnings[:] = minted.mint.role_scope_warnings(state.warnings, spec)
         _depart_composite_omission(state, minted.mint)
     family_total_absent = mat_result.family_total_absent or lone_breakdown_absent(
@@ -1506,18 +1355,12 @@ async def _assemble_carve_outs(
     decision: ScopeDecision | None,
     minted: MintedComposite | None = None,
 ) -> RegionResult | None:
-    """Apply the remaining no-data gates after Spec construction. ``None`` means definite.
+    """Apply the remaining no-data gates after Spec construction. None means definite.
 
-    Qualifier refusal precedes missing-slice and observation checks. Bound-unit availability
-    is already verified by ``bound_unit_gate_reason``. `spec`, the flagged match each gate
-    names, is minted as `minted` where it is a composite, and includes the warning of
-    `decision`, the scope decided for it (`_show_decision`).
+    Qualifier refusal precedes the slice and observation checks.
     """
     matched = () if minted is None else (minted,)
-    # Judge the final answer on every requirement (`requirements.settle_answer`). One it
-    # leaves unmet refuses before any broader answer can pass as definite, naming the terms
-    # its trace records. The candidates path judges its answers the same way. The answer is
-    # judged under the unit request its Spec is served under, which meets a price basis.
+    # An unmet requirement refuses before any broader answer can pass as definite.
     unbound_qualifiers = settle_answer(
         state, state.shape_draft, state.bindings, served=served_prices(spec)
     )
@@ -1532,9 +1375,8 @@ async def _assemble_carve_outs(
             unbound_qualifiers=unbound_qualifiers,
         )
 
-    # Keep the matched Spec as ``flagged_match`` when no group member has data at the
-    # place. Read the materialised value directly. Confidence masks it when no place is
-    # named. A defaulted country scope can establish ``False``.
+    # Read the materialised value directly, since confidence masks it when no place is named. A
+    # defaulted country scope can still establish False.
     if mat_result.available_at_place is False:
         _show_decision(state, decision)
         return state.no_data(
@@ -1546,8 +1388,7 @@ async def _assemble_carve_outs(
             llm_usage=state.var_usage,
         )
 
-    # Without a named place, ``has_data=False`` means no member asserted every bound
-    # property. Report the matched Spec as ``flagged_match``.
+    # Without a named place, no data means no member asserted every bound property.
     if state.destination_dcid is None and not mat_result.has_data:
         _show_decision(state, decision)
         return state.no_data(
@@ -1558,25 +1399,19 @@ async def _assemble_carve_outs(
             llm_usage=state.var_usage,
         )
 
-    # A data-bearing result must have at least one `StatVar`.
     if not state.stat_vars:
         return state.no_data("no_observations", llm_usage=state.var_usage)
     return None
 
 
 def _show_decision(state: ResolveState, decision: ScopeDecision | None) -> None:
-    """Add the warnings of `decision`, the scope decided for the answer a carve-out refusal
-    shows as its flagged match, to the part's once each (`ScopeDecision.warnings`): a reading the
-    bilateral default cannot reach says it reads total ODA, as a candidate a refusal shows
-    does (`candidate_collapse._shown`)."""
+    """Add the decided scope's warnings to a carve-out refusal's flagged match, once each."""
     for warning in () if decision is None else decision.warnings:
         if warning not in state.warnings:
             state.warnings.append(warning)
 
 
 def _drop_related_read(state: ResolveState) -> None:
-    """Cancel the related-measures read started for the answer (`ResolveState.related_read`),
-    whose result nothing will state."""
     if state.related_read is not None:
         cancel_related_reads((state.related_read,))
         state.related_read = None
@@ -1589,15 +1424,11 @@ def failed_closed(
     candidate: _Candidate | None = None,
     refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None,
 ) -> RegionResult:
-    """The refusal of an answer that cannot stand, describing `candidate` where the
-    candidates door answers (`ResolveState.no_data(candidate=)`). It is the answer to
-    `refusal` where its national-currency filtering refused
-    (`phase_shared.national_currency_refusal`), else no_data `facet_not_available` for a
-    definite answer read as a composite that no scope states. The refused answer contributes nothing: the part's warnings, departure
-    facts, re-election warning and judgement are restored to `mark`, taken where its
-    producer's answer became specific, before the elected answer is grounded or the
-    candidates are (`ResolveState.mark_answer`), and the related-measures read started for
-    it is cancelled."""
+    """The `no_data` refusal of an answer that cannot stand.
+
+    The part's warnings, departures and judgement are restored to `mark`, so the refused answer
+    contributes nothing.
+    """
     state.restore(mark)
     _drop_related_read(state)
     if refusal is not None:
@@ -1613,21 +1444,13 @@ async def finished_scope(
     minted: MintedComposite | None,
     reading: ReadingDecision | None,
 ) -> ScopeDecision | None:
-    """The scope the finished definite answer `spec` states. It is `decision`, decided
-    before the preview launched, where that decision states `spec`
-    (`scope_decision.states_answer`), judged by `reading`, the reading the answer's rows
-    were read under, and `minted`, the composite its Spec was minted as. Any other is a
-    decision made for another answer, so `spec` is decided again
-    (`scope_decision.decide_after_read`), which chooses nothing and fails closed. That
-    decision reads coverage and scans families, so it alone runs off the event loop. It
-    returns None where `spec` is minted as a composite or its rows were read within a
-    composite's population, and the caller answers `failed_closed` in its place. Only a
-    returned decision keeps `minted` on the state (`ResolveState.minted`).
+    """The scope the finished definite answer `spec` states, decided again if the early one does
+    not.
 
-    Each producer of a definite answer, `_assemble_definite_answer` and
-    `candidate_collapse._assemble_definite`, calls it once, before its related read is
-    awaited, and includes the decision it returns on the
-    result (`RegionResult.scope_decision`)."""
+    The re-decision fails closed and runs off the event loop. None means the caller answers
+    `failed_closed`. Each producer of a definite answer calls this once, before awaiting its related
+    read.
+    """
     minted_as_spec = minted is not None and minted.mint.spec_id == spec.spec_id
     read_within = reading is not None and reading.table is not None
     if decision is None or not states_answer(
@@ -1662,30 +1485,22 @@ async def _finalize_definite_result(
     definite_spec: _DefiniteSpec,
     decision: ScopeDecision,
 ) -> RegionResult:
-    """Attach the preview and related measures, and return the definite result, which includes `decision`, the scope the finished answer states
-    (`finished_scope`, `RegionResult.scope_decision`). The preview follows it.
+    """Attach the preview and related measures and return the definite result.
 
-    A Spec minted as a composite (`MintedComposite`) attaches no preview of its table. It
-    includes the read of the composite's preview per component
-    (`composite_answer.CompositePreview`), which `pipeline._with_composite_preview`
-    makes. Its `whole_total_available` warnings are read over the identity its rows were
-    read for and the populations its roles were read within
-    (`state.whole_totals_as_read`)."""
+    A composite attaches no table preview, as `pipeline._with_composite_preview` reads each
+    component.
+    """
     spec = await with_related(definite_spec.spec, state.related_read)
     minted = state.minted if decision.composite else None
     if not decision.composite and state.include_observations:
-        # A bound-unit check fetches observations whether or not a preview is asked for.
-        # Without one the answer states nothing from that fetch, as its resubmit, which
-        # fetches only for a preview, states nothing. A preview the early decision skipped
-        # as a composite's is read here, as is one that waited for the Spec's count of series,
-        # where the answer shows it.
+        # Read here a preview the early decision skipped as a composite's, or one that waited for
+        # the Spec's count of series.
         observations = coverage.obs_result
         if observations is None and shows_preview(setup.preview, spec):
             observations = await _fetch_definite_observations(setup, state)
         if observations is not None:
             spec = _attach_observations(spec, observations, state.warnings)
     family = state.family_total_absent_departures((spec,))
-    # A composite's preview reads each component (`pipeline._with_composite_preview`).
     pending_preview = (
         CompositePreview(spec=spec, reads=component_reads(state), served=minted.mint.served)
         if minted is not None
@@ -1725,28 +1540,21 @@ async def _finalize_definite_result(
 
 
 async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> RegionResult:
-    """Build the Spec, apply no-data gates, and return the terminal result. `mark` is what
-    the part had raised and judged before the elected answer was grounded
-    (`_phase_outcome`), so an answer that fails closed restores the part to it
-    (`failed_closed`)."""
+    """Build the Spec, apply no-data gates and return the terminal result."""
     mat_result = cast(Materialised, state.mat_result)
 
-    # Bind the when-slot to the extracted window before assembling the Spec
     slots = apply_slot_expansions(
         bind_when_slot(state.slots, window=state.elected_coverage.window),
         slot_expansions(state.bindings),
     )
 
     setup = _start_assemble_definite(state, mat_result)
-    # The scope is decided from the answer's identity beside the coverage reads, so the
-    # preview read can wait on it (`_gather_definite_coverage`), and so can the count
-    # (`_count_minted_options`).
+    # Decided beside the coverage reads so the preview read and count can wait on it.
     decision_task = asyncio.create_task(
         asyncio.to_thread(_decide_answer_scope, state, mat_result, slots, setup)
     )
-    # Every menu the answer and its coverage probe offer is counted first, so
-    # an option that would serve nothing is dropped everywhere. The count runs beside
-    # the coverage reads, which wait on the network.
+    # Count every menu before the probe, so an option that would serve nothing is dropped
+    # everywhere.
     count_task = asyncio.create_task(_count_minted_options(state, mat_result, setup, decision_task))
     gathered = await _gather_definite_coverage(
         state, mat_result, setup, count_task, decision_task, mark
@@ -1760,8 +1568,7 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
         option_axis_facts=coverage.counted.facts,
     )
 
-    # The scope's label and type reads, where grounding did not make them, run off the event
-    # loop so the request deadline can fire.
+    # Label and type reads run off the event loop so the request deadline can fire.
     definite_spec = await asyncio.to_thread(
         _build_definite_spec, state, mat_result, slots, setup, coverage
     )
@@ -1772,7 +1579,7 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
     )
     if early is not None:
         return early
-    # The scope the answer states is checked once, before its related read is awaited.
+    # Check the scope once, before the related read is awaited.
     decision = await finished_scope(
         state,
         definite_spec.spec,
@@ -1781,7 +1588,6 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
         reading=state.reading,
     )
     if decision is None:
-        # Read as a composite, with no scope stating the composite it is.
         return failed_closed(state, mark)
     note_denominator_unverified(state, state.shape_draft, spec_id=definite_spec.spec.spec_id)
 
@@ -1791,21 +1597,13 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
 
 
 async def _phase_outcome(state: ResolveState) -> RegionResult:
-    """The part's terminal result over the evidence materialisation read.
-
-    The status rule offers candidates when ambiguity yields data
-    (`candidates.resolve_candidates`). Otherwise the elected shape answers alone: its
-    no-data or unsupported read refuses (`_no_data_answer`), a bound unit it cannot convert
-    to or a window containing no point refuses at grounding (`_ground_elected_answer`), and
-    else the definite Spec is minted (`_assemble_definite_answer`).
-    """
+    """The part's terminal result over the evidence materialisation read."""
     result = await resolve_candidates(state, rate_cache=state.rate_cache)
     if result is None:
         result = await _no_data_answer(state)
     if result is not None:
         return result
-    # Mark the elected answer before grounding so a refusal can discard its warnings
-    # and judgements (`ResolveState.mark_answer`, `failed_closed`).
+    # Mark before grounding so a refusal can discard its warnings and judgements.
     mark = state.mark_answer()
     result = await _ground_elected_answer(state)
     if result is None:
@@ -1814,20 +1612,15 @@ async def _phase_outcome(state: ResolveState) -> RegionResult:
 
 
 async def _no_data_answer(state: ResolveState) -> RegionResult | None:
-    """The elected shape's no-data or unsupported result, ``None`` when materialisation
-    found data.
+    """The elected shape's no-data or unsupported result, or None when data was found.
 
-    Attach nearest-real suggestions for ``no_observations``. An elected shape the quantity
-    gate found does not serve the leg's quantity answers nothing alone, so the refusal the
-    gate deferred to the fan-out stands when the fan-out left the elected shape's path
-    (`refuse_unserved_quantity`).
+    A shape the quantity gate rejected answers nothing alone, so the deferred refusal stands.
     """
     if (refused := await refuse_unserved_quantity(state)) is not None:
         return refused
     mat_result = state.mat_result
 
     if isinstance(mat_result, NoDataDraft):
-        # Relax constraint bindings to suggest nearby data when observations are missing.
         nearest_real: tuple[NearestRealSpec, ...] | None = None
         if mat_result.reason == "no_observations":
             nearest_real = await _nearest_real_for(state)
@@ -1863,7 +1656,6 @@ async def _no_data_answer(state: ResolveState) -> RegionResult | None:
             facets=mat_result.facets,
         )
 
-    # Treat unexpected resolver outcomes as ``no_observations``.
     if not isinstance(mat_result, Materialised):
         return state.no_data("no_observations", llm_usage=state.var_usage)
 

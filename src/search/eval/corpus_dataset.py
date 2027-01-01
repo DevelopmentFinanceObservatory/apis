@@ -1,12 +1,5 @@
-"""The eligible corpus as one Pydantic Evals dataset.
-
-Each eligible case becomes one ``pydantic_evals.Case`` named by its case id. Its inputs are
-the request as the case file authors it (``CaseInputs``), which a task turns into the HTTP
-request it posts. The inputs include the case id because two cases in different files may
-author the same request, and a Pydantic Evals task receives only its inputs. The metadata
-(``CorpusCase``) includes the validated case, its file and its ``expectation_hash``, which
-evaluators and run records read. Eligibility and ``expectation_hash`` are ``search.eval.cases``'s,
-unchanged.
+"""The eligible corpus as one Pydantic Evals dataset. Inputs include the case id, as two files may
+author one request.
 """
 
 from __future__ import annotations
@@ -52,11 +45,8 @@ class CorpusCase(BaseModel):
 
     @property
     def source(self) -> str:
-        """The case file's path in the repository's corpus, such as ``corpus/dac.yaml``.
-
-        It names the file as the repository's ``corpus/`` contains it, whatever directory the
-        cases were loaded from, since run records tag results with it across runs. It is a
-        property, so a dump of the model includes ``file`` and not ``source``.
+        """Named relative to the repository's `corpus/`, since run records tag results with it
+        across runs.
         """
         return f"corpus/{self.file}.yaml"
 
@@ -65,7 +55,6 @@ type CorpusDataset = Dataset[CaseInputs, Any, CorpusCase]
 
 
 def case_inputs(case: Case) -> CaseInputs:
-    """Return a case's authored request."""
     return CaseInputs(
         case_id=case.id,
         query=case.query,
@@ -79,19 +68,8 @@ def case_inputs(case: Case) -> CaseInputs:
 def corpus_dataset(
     by_file: Mapping[str, Sequence[Case]], *, implemented_checks: Collection[str]
 ) -> CorpusDataset:
-    """Build one dataset of every eligible case, in file then list order.
-
-    Args:
-        by_file: Cases keyed by case file stem, as ``load_case_files`` returns them.
-        implemented_checks: Names of the checks with an evaluator, which decide eligibility
-            (``ineligibility``). Callers pass ``search.eval.checks.base.CHECKS``.
-
-    Returns:
-        The dataset, named ``apis-search``, with no evaluators. Each case's expected output
-        is its ``expect`` block.
-
-    Raises:
-        ValueError: A case id appears twice (``Dataset`` refuses duplicate names).
+    """Raises:
+    ValueError: a case id appears twice.
     """
     cases: list[EvalCase[CaseInputs, Any, CorpusCase]] = []
     for stem, file_cases in by_file.items():
@@ -112,17 +90,10 @@ def corpus_dataset(
 
 
 def corpus_digest(dataset: CorpusDataset) -> str:
-    """Digest the dataset's cases for a run's manifest: each case's id, file,
-    ``expectation_hash`` and known-failure checks.
-
-    Two runs share a digest exactly when they ran the same cases, filed the same way, with the
-    same requests and expectations, and scored ``answer`` by the same rule. A run's results
-    are grouped by case file, so a case moving between files changes the digest. ``answer``
-    leaves a case's known-failure checks out, so they join the digest; the gate's
-    ``expectation_hash`` leaves them out on purpose and stays as it is.
+    """Known-failure checks are included because `answer` leaves them out.
 
     Raises:
-        ValueError: A case has no metadata.
+        ValueError: a case has no metadata.
     """
     rows = []
     for eval_case in dataset.cases:

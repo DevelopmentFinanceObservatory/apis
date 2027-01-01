@@ -1,79 +1,10 @@
-"""The plan a derived definition's build computes: each step as one engine verb
-over its inputs' lines (`lines`).
+"""The plan a derived definition's build computes: each step as one engine verb over its inputs'
+lines.
 
-`calculation_plan` expands the steps from the last one down, so a step two later steps read is a
-node under each, and every input is a dataset root at the version the build recorded for it,
-its `groupby` stated by the build. A base input whose lines keep slot properties is read
-summed over every other statistical variable axis, keeping those slots as `stat_var_<slot>`
-columns. An `aggregate` by a role at a level reads its input rolled up to that level
-(`{"by", "levels", "op": "sum"}`), and one by a code column its base input leaves out
-(`Lines.codes`), or that leaves codes of one out, reads it summed by that column too. Any other input states no `groupby`, and the
-build sums one with several statistical variables to one amount for each party and period under
-every step but a `filter` (`one_variable_inputs`, `compared_inputs`).
-
-The steps become these verbs, every column named in the engine's words (`engine_column`):
-
-- `rank`: `rank` by the input's role columns outside `partition_by`, `ascending` for
-  `order: "asc"`, with `limit`, and with none for `"all"`. `latest` and `{"latest": -k}` read
-  one period, a year that year, `{"last": n}` the n periods to the latest, `{"from", "to"}`
-  the periods of that span, and `"all"` every period, with no window. The values of several
-  periods become one per line by `operation`, or rank apart with `per_period`, whose values
-  are positions where there is no limit. Over a span (`Lines.kind`), whose lines each have
-  one row, it reads every row with no window, so each line ranks by its span's value. Every
-  member tied at the limit stays.
-- `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`, and
-  by the `by` columns alone for `period: "all"`. A role at a level groups by the
-  `stat_var_<role>` column its rolled-up root keeps.
-  Its `leave_out` has the names alone, and the run fills what each covers (`runner.covering`).
-- `allow_sparse` on either is `allow_sparse_breakdowns`, which in a derived build takes the whole
-  coverage floor from an `aggregate`. A `rank` has none there, and no step counts a code column
-  as coverage (`dfo_analysis_engine.run.policy.Policy`).
-- `share`: `share_of`, or `quotient_of` for `operation: "quotient"`, keyed on `by` per the
-  step's `match`: `keyed` pairs each column on both sides, `pooled` divides by the total of `of`.
-- `growth`: `growth` per member of the input's role columns, `change` `absolute` for
-  `difference`, from `from` to `to`. A `growth` that states no `from` starts at the period
-  `growth_from` gives it.
-- `compare`: `compare` (`input` less `of`), or `sum_of` for `operation: "sum"`, on the columns
-  of `by`, else the key columns both sides share (`lines.compare_pairs`).
-- `join`: `join` on `by`.
-- `filter`: `category_match` for `in`, `place_level` on the type column of a party or place for
-  `place_level`, `ordered_threshold` for a comparison, a whole number compared with `period` sent
-  as the year it names, and a value counted from the latest period as a relative period.
-
-A relative period counts from one latest period over every input a step with a relative period
-reads, directly or through the steps under it (`CalculationPlan.anchors`), as a `RelativeYear` the runner
-fills, unless `period` gives the latest period a version recorded, which a rebuild reads under,
-when each is that period moved by its offset. Those inputs are the roots the engine counts a
-rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). Where a step matches
-two of them by columns, the engine counts each pair once, with the periods both sides have
-(`dfo_analysis_engine.spec.rolling.anchor_populations`). An input read
-beside such a step, such as a span joined to a `growth` of an annual input, has no period the
-anchor counts and stays out of it. An input that a step matches, year by year, with a side counted
-from the latest period does count (`latest_asked`), so the period is one the pairs have. Where no
-period is, it counts from the side with the relative period alone. Places and parties a reader names
-(`Lines.named`) are counted in the newest period every one of them has, where one is. Each is counted without the code columns an `aggregate` over it
-names (`codes`), and without those a derived input was broken down by (`Lines.broken_down`), so a
-definition and the same steps stored apart count one year where the stored steps keep every line
-beside those codes. A stored `filter`, `rank` or sum over a party counts its latest year over the
-rows it has, which can be another year than over the rows of its input. A code with no row in a year is one with
-no amount, so the lines of a breakdown do not decide the latest year, and its total does.
-
-The compiler refuses a step whose every build the engine would refuse, whatever the data, by
-raising `StepRefused` with an engine refusal. Each verb's arguments must parse as the engine's
-op-spec request (`dfo_analysis_engine.spec.op_spec.OpSpecRequest`), so a period offset past
-`MIN_ROLLING_OFFSET` or a threshold string past the engine's length refuses `op_spec_invalid`.
-A `filter` comparison reads an ordered column, since the engine orders no role column's codes:
-a role column, or `value` against text, refuses `filter_predicate_type_mismatch`, and so does a
-`place_level` of a column that is no party or place. `period` is
-compared with a period string or a number, which names the year of its whole part, so `2018.5`
-compares as 2018, which the engine computes, so route 5 stores it.
-
-`check_steps` runs the compiler over a definition with no version read, so route 5 stores only
-a definition its build compiles. It also refuses a `join` of a step or input with itself
-(`op_spec_invalid`), which every build refuses. A `join` whose sides are keyed by a column
-beyond `by` compiles: the engine's `join` refuses it (`role_ambiguous`) only where that column
-holds two members with data in one period, which repeats a `by` member, so it is a refusal of
-the build that meets such data.
+A step two later steps read is a node under each. Relative periods count from one latest period over
+the inputs that steps with a relative period read, so a definition and the same steps stored apart
+count one year. The compiler raises `StepRefused` only for a step every build would refuse, whatever
+the data, so `check_steps` lets route 5 store only a definition its build compiles.
 """
 
 from __future__ import annotations
@@ -104,10 +35,8 @@ from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.stores.specs.definition import ROLES
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
-# The frame pair each slot of an op-spec names while its arguments are checked, as a run names
-# a computed input.
+# A run names a computed input this way.
 _SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
-# The step member each op-spec parameter comes from, which a refusal of it points at.
 _MEMBERS = {
     "window_start": "period",
     "window_end": "period",
@@ -126,15 +55,14 @@ _MEMBERS = {
     "numerator_by": "by",
     "denominator_by": "by",
 }
-# The version and `growth` start `check_steps` compiles a definition under, which it never
-# reads: an input's recorded version and a start are known only once a build reads data.
+# Stand-ins the compiler never reads: a recorded version and a start are known only once a build
+# reads data.
 _UNREAD_VERSION = "cv_" + "0" * 32
 _UNREAD_START = "0000"
 
 
 class StepRefused(AnalysisRefused):
-    """The engine refusal (`refusal`) every build of the step named `step` meets, whatever its
-    inputs hold, about the step's `member`, `None` for the step as a whole."""
+    """The engine refusal every build of `step` meets. `member` is `None` for the step as a whole."""
 
     def __init__(self, refusal: Refusal, *, step: str, member: str | None) -> None:
         super().__init__(refusal)
@@ -161,9 +89,9 @@ def calculation_plan(
     period: str | None = None,
     counts_pairs: bool = False,
 ) -> CalculationPlan:
-    """The plan that computes the canonical derived `definition` over the input `versions`,
-    whose lines are `lines` by input name, as the module docstring describes. `counts_pairs` says
-    that its latest period reads the `partners` of `latest_asked` too, as a build does."""
+    """The plan over the input `versions`. `counts_pairs` says its latest period also reads the
+    `partners` of `latest_asked`, as a build does.
+    """
     builder = _Builder(
         definition=definition,
         versions=versions,
@@ -184,8 +112,6 @@ def calculation_plan(
 
 
 def latest_asked(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> LatestAsked:
-    """How the canonical derived `definition`, whose inputs' lines are `lines`, asks for its latest
-    period."""
     ids = {
         name: value if isinstance(value, str) else value["dataset"]
         for name, value in definition["inputs"].items()
@@ -200,9 +126,9 @@ def latest_asked(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -
 
 
 def _partners(definition: Mapping[str, Any], lines: Mapping[str, Lines]) -> set[str]:
-    """The inputs of `definition` that a step matches, year by year, with a side that counts a
-    period from the latest one, and that no such period is stated over. Every step between such an
-    input and that step keeps its years. `lines` are those of every input and step by name."""
+    """The inputs a step matches, year by year, with a side counted from the latest period, with
+    every step between keeping its years.
+    """
     steps = {step["as"]: step for step in definition["steps"]}
 
     def under(name: str) -> list[Mapping[str, Any]]:
@@ -240,12 +166,8 @@ def _partners(definition: Mapping[str, Any], lines: Mapping[str, Lines]) -> set[
 
 
 def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> None:
-    """Compile the canonical derived `definition`, whose inputs' lines are `lines`, as its
-    build does, reading no version: each fixed input at the version it names, each live one
-    and each `growth` start at a stand-in the compiler never reads.
-
-    Raises:
-        StepRefused: as the module docstring lists.
+    """Raises:
+    StepRefused: A step that every build would refuse.
     """
     versions = {
         name: InputVersion(
@@ -266,13 +188,11 @@ def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) ->
 
 
 def refuse_added_wholes(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> None:
-    """Refuse a step of the canonical derived `definition` that adds ratios of different wholes, where
-    `lines` are those of the versions it reads (`StoredInputs.lines`), which say so of the ratios that
-    a publisher states too. A step that uses ratios as none may be used, or adds their years, is left
-    to the run.
+    """A step that may not use ratios, or adds their years, is left to the run.
 
     Raises:
-        AnalysisRefused: `composed_unit_sum_unsupported`, at the first such step.
+        AnalysisRefused: `composed_unit_sum_unsupported`, at the first step adding ratios of
+            different wholes.
     """
     over = line_rules.tree_lines(definition["steps"], lines)
     for step in definition["steps"]:
@@ -293,7 +213,6 @@ def input_read(
     versions: Mapping[str, InputVersion],
     lines: Mapping[str, Lines],
 ) -> Read:
-    """The input `name` of `definition` as its build reads it."""
     builder = _Builder(
         definition=definition,
         versions=versions,
@@ -312,8 +231,7 @@ def subtree_plan(
     lines: Mapping[str, Lines],
     period: str | None = None,
 ) -> CalculationPlan | None:
-    """The plan computing the step `name` of `definition` alone, for a reading of its rows
-    before the whole tree is computed. `None` when `name` is an input, which is read as it is."""
+    """`None` when `name` is an input, which is read as it is."""
     if name in definition["inputs"]:
         return None
     steps = definition["steps"]
@@ -334,7 +252,6 @@ class _Builder:
     lines: Mapping[str, Lines]
     growth_from: Mapping[str, str]
     period: str | None
-    # The steps with a relative period, which the engine computes as rolling op-specs.
     rolling: set[str] = field(default_factory=set)
 
     @property
@@ -350,10 +267,9 @@ class _Builder:
         anchors: bool = False,
         one_variable: bool = False,
     ) -> Read:
-        """The input `name` as it is read, summed where it has a `groupby`. `codes` are the columns it
-        leaves out that the step over it names. A derived input is read as it was computed, its
-        code columns included, but for the root that `anchors` a latest period, which has none of
-        the columns that a step under it broke a base down by (`Lines.broken_down`)."""
+        """A derived input is read as computed, but for the root that `anchors` a latest period,
+        which drops the columns a step under it broke a base down by.
+        """
         version = self.versions[name]
         groupby: dict[str, Any] | None = None
         lines = self.lines[name]
@@ -434,23 +350,19 @@ class _Builder:
         return engine_column(word, slots=lines.slots)
 
     def _pairs(self, step: Mapping[str, Any], pairs: Mapping[str, str]) -> dict[str, str]:
-        """The engine's columns of `pairs`, columns of the step's `input` by those of its `of`."""
         source, of = self.lines[step["input"]], self.lines[step["of"]]
         return {self._column(key, source): self._column(pairs[key], of) for key in sorted(pairs)}
 
     def _members(self, lines: Lines) -> list[str]:
-        """The engine columns of every role column of `lines`, which name each member."""
         return sorted(self._column(word, lines) for word in lines.names)
 
     def upstream(self, name: str) -> set[str]:
-        """The inputs the step or input `name` reads, directly or through the steps under it."""
         if name in self.definition["inputs"]:
             return {name}
         step = self.steps[name]
         return set().union(*(self.upstream(step[side]) for side in ("input", "of") if side in step))
 
     def _bound(self, bound: object, *, step: str) -> object:
-        """A period or bound of the step `step` as the engine reads it."""
         offset = bound_offset(bound)
         if offset is None:
             return str(bound)
@@ -590,12 +502,10 @@ class _Builder:
 
 
 def _renames(pairs: Mapping[str, str]) -> bool:
-    """Whether one of `pairs` names two columns."""
     return any(left != right for left, right in pairs.items())
 
 
 def _check_join(step: Mapping[str, Any]) -> None:
-    """Refuse a `join` of a step or input with itself."""
     if step["of"] == step["input"]:
         raise StepRefused(
             Refusal.op_spec_invalid(detail="a join matches two different inputs or steps"),
@@ -605,8 +515,6 @@ def _check_join(step: Mapping[str, Any]) -> None:
 
 
 def _check_arguments(verb: str, arguments: Mapping[str, Any], *, step: str) -> None:
-    """Refuse `arguments` of the step `step` that the engine's op-spec request for `verb` does
-    not parse, each slot naming a stand-in pair."""
     slots = [slot for slot in SLOTS[verb] if slot is not None]
     try:
         OpSpecRequestAdapter.validate_python(
@@ -625,8 +533,7 @@ def _check_arguments(verb: str, arguments: Mapping[str, Any], *, step: str) -> N
 
 
 def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, Any] | None:
-    """The step of `definition` at `path`, the engine slots from its last step down
-    (`AnalysisRefused.path`), `None` where no step is there."""
+    """`path` is the engine slots from the last step down (`AnalysisRefused.path`)."""
     steps = {step["as"]: step for step in definition["steps"]}
     step = definition["steps"][-1]
     for slot in path:
@@ -636,13 +543,11 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
 
 
 def side_of(step: Mapping[str, Any], slot: str) -> str:
-    """The member of `step` that names what its verb reads in the engine's `slot`."""
     return "input" if slot == SLOTS[verb_of(step)][0] else "of"
 
 
 def step_names(definition: Mapping[str, Any], tree: Mapping[str, Any]) -> list[str]:
-    """The step of `definition` each derived node of the evaluated `tree` computes, by the node's
-    index (`run.evaluate.EvaluatedStep.node`). A step read twice is a node under each reader."""
+    """A step read twice is a node under each reader."""
 
     def walk(node: Mapping[str, Any], path: tuple[str, ...]) -> Iterator[str]:
         if "root" in node:
@@ -657,8 +562,6 @@ def step_names(definition: Mapping[str, Any], tree: Mapping[str, Any]) -> list[s
 
 
 def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
-    """The path of the step `name`, as `step_at` reads it, `None` where the last step does not
-    read it."""
     steps = {step["as"]: step for step in definition["steps"]}
 
     def below(step: Mapping[str, Any]) -> tuple[str, ...] | None:
@@ -674,8 +577,7 @@ def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
 
 
 def takes_from_a_difference(steps: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether one of `steps` takes a difference or a growth away, or takes from one, so that an
-    amount can be taken away twice or added back."""
+    """An amount can then be taken away twice or added back."""
     differs: set[str] = set()
     for step in steps:
         above = {step.get("input"), step.get("of")} & differs
@@ -691,10 +593,9 @@ def is_difference(step: Mapping[str, Any]) -> bool:
 
 
 def reads_two_roots(definition: Mapping[str, Any]) -> bool:
-    """Whether the steps of `definition` read two roots: two inputs, or one summed two ways, as an
-    `aggregate` by a role at a level, or by a code column its input leaves out, reads it beside a
-    step that reads it plain. The definition alone does not tell a column its input leaves out from
-    one it keeps, so an `aggregate` by a kept one counts too."""
+    """The definition does not tell a column its input leaves out from one it keeps, so an
+    `aggregate` by a kept one counts too.
+    """
     read = {
         (step[side], tuple(sorted(_levels(step).items())), _code_words(step))
         for step in definition["steps"]
@@ -705,23 +606,19 @@ def reads_two_roots(definition: Mapping[str, Any]) -> bool:
 
 
 def _levels(step: Mapping[str, Any]) -> dict[str, int]:
-    """The level of each role an `aggregate` sums up to one."""
     if step["op"] != "aggregate":
         return {}
     return {item["role"]: item["level"] for item in step["by"] if line_rules.is_level(item)}
 
 
 def one_variable_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
-    """The datasets of the inputs of `definition` that a step taking one statistical variable reads,
-    directly or through `filter` steps. A `filter` takes several and keeps the rows of each, and a
-    `compare` one for each member and period (`compared_inputs`)."""
+    """A `filter` keeps each variable's rows, and a `compare` takes one for each member and period."""
     others = {step["op"] for step in definition["steps"]} - {"filter", "compare"}
     return _datasets(definition, _read_through_filters(definition, others))
 
 
 def value_filtered_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
-    """The datasets of the inputs of `definition` that a `filter` on `value` reads, directly or
-    through other `filter` steps. The rows it keeps are not those of a sum over the variables."""
+    """The rows a `filter` on `value` keeps are not those of a sum over the variables."""
     return _datasets(definition, _read_by_value(definition))
 
 
@@ -735,16 +632,15 @@ def _read_by_value(definition: Mapping[str, Any]) -> set[str]:
 
 
 def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
-    """The datasets of the inputs of `definition` that a `compare` reads, directly or through `filter`
-    steps, and no step of `one_variable_inputs` does. An input a `filter` on `value` reads is left
-    out, since the rows of its variables are not those of their sum."""
+    """An input a `filter` on `value` reads is left out, since its variables' rows are not those of
+    their sum.
+    """
     chosen = _read_by_value(definition)
     read = _datasets(definition, _read_through_filters(definition, {"compare"}) - chosen)
     return read - one_variable_inputs(definition)
 
 
 def place_level_columns(definition: Mapping[str, Any]) -> frozenset[str]:
-    """The columns, `place` or a party, that a `filter` of `definition` keeps one level of."""
     return frozenset(
         step["where"]["column"]
         for step in definition["steps"]
@@ -755,10 +651,7 @@ def place_level_columns(definition: Mapping[str, Any]) -> frozenset[str]:
 def level_columns_read(
     definition: Mapping[str, Any], lines: Mapping[str, Lines] | None = None
 ) -> dict[str, frozenset[str]]:
-    """The columns of each dataset `definition` reads whose places a `filter` keeps one level of,
-    directly or through the steps under it. The members of a share or a comparison are those of its
-    `input`, so its `of` is not among them. `lines` are those of each input, where they are known,
-    and leave out a column the input lacks."""
+    """A share or comparison's members are those of its `input`, so its `of` is not followed."""
     return _columns_followed(
         definition,
         [
@@ -773,9 +666,6 @@ def level_columns_read(
 def attributes_read(
     definition: Mapping[str, Any], lines: Mapping[str, Lines] | None = None
 ) -> dict[str, frozenset[str]]:
-    """The class and type columns (`ATTRIBUTE_WORDS`) of each dataset `definition` reads that an
-    `aggregate` or a `filter` names, directly or through the steps under it. `lines` are as in
-    `level_columns_read`."""
     named = [
         (step["input"], word)
         for step in definition["steps"]
@@ -801,8 +691,6 @@ def _columns_followed(
     *,
     has: Callable[[str, str], bool],
 ) -> dict[str, frozenset[str]]:
-    """The columns of each dataset under the steps and inputs that `named` gives with a column, of
-    those that the input `has`."""
     steps = {step["as"]: step for step in definition["steps"]}
     found: dict[str, set[str]] = {}
 
@@ -824,12 +712,10 @@ def _columns_followed(
 def kept_by_filters(
     definition: Mapping[str, Any],
 ) -> dict[str, tuple[tuple[Mapping[str, Any], ...], ...]]:
-    """The rows that the `filter` steps of `definition` leave of the dataset of each input that every
-    step reads through one: the engine's predicates of each way to it, all of which a row passes to
-    be read that way. A dataset that a step reads whole is left out. The columns are in the engine's
-    words, and a `place_level` predicate names the column of the places (`absent_codes.of_members`).
-    A `filter` on `value`, on a code, or on a period counted from the latest leaves every
-    row, as it is not known before the rows are summed."""
+    """The predicates of each way a dataset is read through `filter`s. A dataset read whole is left
+    out. A filter on `value`, a code or a latest-relative period leaves every row, as it is
+    unknown before the rows are summed.
+    """
     ways: dict[str, list[tuple[Mapping[str, Any], ...]]] = {}
 
     def follow(name: str, dataset_id: str, passed: tuple[Mapping[str, Any], ...]) -> None:
@@ -856,7 +742,6 @@ def kept_by_filters(
 
 
 def _literal(where: Mapping[str, Any]) -> dict[str, Any]:
-    """The engine's predicate of a `filter` on a party or a stated period (`_Builder._predicate`)."""
     column = engine_column(where["column"])
     if "in" in where:
         return {"kind": "category_match", "column": column, "values": list(where["in"])}
@@ -874,7 +759,6 @@ def _literal(where: Mapping[str, Any]) -> dict[str, Any]:
 def _read_through_filters(
     definition: Mapping[str, Any], ops: Collection[str], *, of: Sequence[Mapping[str, Any]] = ()
 ) -> set[str]:
-    """The names the steps of `ops`, and those `of` lists, read, directly or through `filter`s."""
     read: set[str] = set()
     for step in reversed(definition["steps"]):
         if step["op"] in ops or step in of or (step["op"] == "filter" and step["as"] in read):
@@ -891,8 +775,6 @@ def _datasets(definition: Mapping[str, Any], names: Collection[str]) -> frozense
 
 
 def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
-    """The columns of codes an `aggregate` groups by or leaves members of out, none for any other
-    step."""
     if step["op"] != "aggregate":
         return frozenset()
     words = {*line_rules.by_words(step), *line_rules.left_out_words(step)}
@@ -900,12 +782,10 @@ def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
 
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
-    """The names of the steps of `definition` that become the engine's `verb`, in step order."""
     return [step["as"] for step in definition["steps"] if verb_of(step) == verb]
 
 
 def verb_of(step: Mapping[str, Any]) -> str:
-    """The engine's verb for `step`."""
     match step["op"]:
         case "share":
             return "quotient_of" if step["operation"] == "quotient" else "share_of"
@@ -916,7 +796,6 @@ def verb_of(step: Mapping[str, Any]) -> str:
 
 
 def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str, Any]]:
-    """Each `growth` that states no `from`, as `(step name, input name, its to)`, in step order."""
     return [
         (step["as"], step["input"], step["period"]["to"])
         for step in definition["steps"]

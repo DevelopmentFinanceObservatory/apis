@@ -1,11 +1,4 @@
-"""Request-scoped concurrency limits.
-
-``core.resolve_events`` binds one ``RequestScope`` for each request. A
-``ContextVar`` makes it available below the entry point without threading it
-through every call. Missing scopes raise ``MissingConcurrencyScope``.
-That keeps helpers within the request limit. Direct pipeline
-tests bind ``scoped_concurrency()`` when they reach these helpers.
-"""
+"""Request-scoped concurrency limits, bound through a `ContextVar`."""
 
 from __future__ import annotations
 
@@ -19,23 +12,15 @@ from dfo_apis.search.runtime.config import settings
 
 
 class MissingConcurrencyScope(RuntimeError):
-    """A concurrency helper ran outside ``core.resolve_events`` or
-    ``scoped_concurrency()``. This is a programming error. Callers must bind a scope.
-    """
+    """A helper ran with no request scope bound, which is a programming error."""
 
 
 class RequestScope:
     """One request's shared concurrency limit.
 
-    Variable fan-out and dataset resubmission share one semaphore, so their
-    combined work stays under the configured limit. ``claim_withheld_read`` grants the request's one
-    ``withheld_by_registry`` re-read. ``thread_permits`` bounds, at the same limit, the
-    reads the request's worker threads run at once where they cannot take a permit of the
-    semaphore, since the part leg that starts them has one. ``continuation_permits``
-    bounds, at the same limit, the resolves that settle a composite's continuation from its
-    components' plans (`composite_answer.with_composite_plans`) inside a part leg
-    that has a permit of the semaphore. Those resolves wait on no other permit, so a leg
-    waiting on one cannot wait on itself.
+    `thread_permits` and `continuation_permits` are separate semaphores at the same limit, for reads
+    made under a part leg that already has a permit. Their work waits on no other permit, so a leg
+    cannot deadlock on itself.
     """
 
     __slots__ = (
@@ -52,7 +37,7 @@ class RequestScope:
         self._withheld_read_claimed = False
 
     def claim_withheld_read(self) -> bool:
-        """True for the first caller in this request, False after. Call it on the event loop."""
+        """True for the first caller in this request only. Call it on the event loop."""
         if self._withheld_read_claimed:
             return False
         self._withheld_read_claimed = True
@@ -64,7 +49,6 @@ _scope: ContextVar[RequestScope | None] = ContextVar("_search_concurrency_scope"
 
 @asynccontextmanager
 async def scoped_concurrency() -> AsyncGenerator[RequestScope]:
-    """Bind a fresh request scope."""
     scope = RequestScope()
     token = _scope.set(scope)
     try:
@@ -74,7 +58,6 @@ async def scoped_concurrency() -> AsyncGenerator[RequestScope]:
 
 
 def current_scope() -> RequestScope:
-    """The active `RequestScope`, or raise `MissingConcurrencyScope`."""
     scope = _scope.get()
     if scope is None:
         raise MissingConcurrencyScope(
@@ -86,15 +69,13 @@ def current_scope() -> RequestScope:
 
 
 def bounded_semaphore() -> asyncio.Semaphore:
-    """Return the semaphore shared by the current request's bounded call sites."""
     return current_scope().semaphore
 
 
 def continuation_semaphore() -> asyncio.Semaphore:
-    """Return the current request's limit on the composite continuation resolves its part
-    legs run at once (`RequestScope.continuation_permits`). A part resolved outside any
-    request scope, as a direct pipeline call is, gets a separate semaphore with the same limit,
-    so its resolves stay bounded and the call never raises."""
+    """The limit on composite continuation resolves. Outside any request scope it returns a fresh
+    semaphore and never raises.
+    """
     scope = _scope.get()
     if scope is None:
         return asyncio.BoundedSemaphore(settings().max_variable_concurrency)

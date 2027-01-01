@@ -1,7 +1,3 @@
-"""Check which capability inputs change the token and which leave it unchanged.
-Fresh subprocesses verify stability across Python hash seeds.
-"""
-
 from __future__ import annotations
 
 import os
@@ -167,8 +163,8 @@ class TestNonPerturbationsDoNotMoveTheToken:
         assert token_a == token_b
 
     def test_decode_code_systems_change_does_not_move_the_token(self):
-        # Changing code-system names can change this derived list without changing response behavior.
-        # The capability token excludes index-derived fields.
+        # Code-system names can change this derived list without changing response behaviour, so the
+        # token excludes index-derived fields.
         document_a = build_capabilities(
             capability_version="dset_whatever",
             build=version.EXEMPLAR_BUILD,
@@ -205,7 +201,6 @@ class TestNonPerturbationsDoNotMoveTheToken:
     def test_summable_and_level_axes_changes_do_not_move_the_token(
         self, level_axis: bool, changed_fields: tuple[str, ...]
     ):
-        # A fresh declaration can change these derived lists without changing response behavior.
         document_a = build_capabilities(
             capability_version="dset_whatever",
             build=version.EXEMPLAR_BUILD,
@@ -240,7 +235,6 @@ class TestNonPerturbationsDoNotMoveTheToken:
         assert token_a == token_b
 
     def test_code_index_change_does_not_move_the_token(self):
-        # New index metadata leaves behavior unchanged, so it does not move the capability token.
         document_a = build_capabilities(
             capability_version="dset_whatever",
             build=version.EXEMPLAR_BUILD,
@@ -274,7 +268,6 @@ def test_datasets_capability_version_is_dset_prefixed_and_deterministic():
 
 
 def test_datasets_capability_version_is_stable_across_process_runs():
-    """The token stays stable across fresh processes with different Python hash seeds."""
     code = "from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION as v\nprint(v)\n"
     first = subprocess.run(
         [sys.executable, "-c", code],
@@ -296,8 +289,7 @@ def test_datasets_capability_version_is_stable_across_process_runs():
 def test_datasets_capability_version_imports_without_the_public_site_url(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The capability document does not carry the website origin, so importing the token
-    must not require `DFO_PUBLIC_SITE_URL`."""
+    """The capability document does not state the website origin."""
     monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
     result = subprocess.run(
         [sys.executable, "-c", "import dfo_apis.datasets.wire.version"],

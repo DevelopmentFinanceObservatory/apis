@@ -1,5 +1,3 @@
-"""Pin `data()` row and byte caps on streamed and pre-buffered responses."""
-
 from __future__ import annotations
 
 import httpx
@@ -70,7 +68,6 @@ def test_row_cap_exceeded_raises_and_aborts_early(streaming_transport):
     assert err.cap_kind == "rows"
     assert err.cap == 3
     assert err.observed == 4
-    # The stream aborted well before every chunk of a 20-row body was pulled.
     assert transport.chunks_yielded < transport.total_chunks
 
 
@@ -92,7 +89,6 @@ def test_byte_cap_exceeded_raises_and_aborts_early(streaming_transport):
 
 
 def test_byte_cap_trips_on_header_only_response(streaming_transport):
-    # The byte cap includes the header, even when the response has no rows.
     transport = streaming_transport(_body(0), chunk_size=8)
     small_cap = len(_HEADER) // 2
     with pytest.raises(SdmxCapExceededError) as excinfo:
@@ -109,7 +105,7 @@ def test_byte_cap_trips_on_header_only_response(streaming_transport):
 
 
 def test_byte_cap_trips_on_pre_buffered_response(recording_transport):
-    # Buffered `httpx.Response` objects leave `num_bytes_downloaded` at zero.
+    # Buffered responses leave `num_bytes_downloaded` at zero.
     body = _body(20)
     response = httpx.Response(
         200,
@@ -146,7 +142,6 @@ def test_byte_cap_trips_mid_oversized_record(streaming_transport):
 
 @pytest.mark.parametrize("status_code", [400, 500])
 def test_byte_cap_aborts_oversized_non_success_body(streaming_transport, status_code):
-    """The eager row API must cap a typed error body before mapping it."""
     body = b'{"message":"upstream failure ' + b"x" * 2000 + b'"}'
     transport = streaming_transport(
         body,
@@ -169,7 +164,7 @@ def test_byte_cap_aborts_oversized_non_success_body(streaming_transport, status_
 
 
 def test_streamed_quoted_embedded_newline_matches_eager_parse(streaming_transport):
-    # Five-byte chunks split the quoted field containing the newline.
+    # Five-byte chunks split the quoted field with the newline.
     body = _HEADER + _row_with_embedded_newline()
     transport = streaming_transport(body, chunk_size=5)
     streamed = _client(transport).data(

@@ -1,5 +1,3 @@
-"""What the v2 contract's schemas accept and refuse."""
-
 import json
 from pathlib import Path
 from typing import Any
@@ -20,7 +18,6 @@ DATASET = "spec_" + "1" * 32
 
 
 def schema_errors(instance: object, name: str) -> list[str]:
-    """The errors of `instance` against the contract's schema `name`, empty when it is valid."""
     validator = jsonschema.Draft202012Validator(
         {"$ref": f"urn:dfo#/components/schemas/{name}"}, registry=SCHEMAS
     )
@@ -66,7 +63,6 @@ def _steps(*step: dict[str, Any]) -> dict[str, Any]:
     ids=json.dumps,
 )
 def test_the_edits_of_a_dataset_that_route_5_takes(edit: dict[str, Any], valid: bool) -> None:
-    """The schemas leave a role's name open. Route 5 checks it against the dataset."""
     assert (not schema_errors({"base": DATASET, **edit}, "DatasetCreateRequest")) is valid
 
 

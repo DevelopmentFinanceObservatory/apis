@@ -1,5 +1,3 @@
-"""Pin how the safe-default settings tier reads the environment."""
-
 from __future__ import annotations
 
 import pytest
@@ -10,7 +8,6 @@ from dfo_apis.presentation.config import PresentationDefaults, PresentationSetti
 def test_a_leftover_presentation_session_header_variable_is_ignored(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A deployment that sets `PRESENTATION_SESSION_HEADER` starts normally."""
     monkeypatch.setenv("PRESENTATION_SESSION_HEADER", "x-dfo-session")
 
     defaults = PresentationDefaults()

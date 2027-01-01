@@ -1,6 +1,3 @@
-"""A same-shape merge rebuilds its read plan without a graph read
-(`merged_plan.merged_read_plan`), and only where its members' plans decide it."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -49,10 +46,9 @@ def _facet(facet_id: str, obs_count: int) -> Facet:
 
 @pytest.mark.parametrize(("counts", "ties"), [((5, 5), True), ((5, 3), False)])
 def test_a_standard_merge_at_one_place_reads_no_breadth_to_break_a_tie(counts, ties):
-    """Two variables at one place, each held by one facet of its own source. Merged, they
-    elect one group across both. Where the two facets hold the same points, only the variables' whole
-    breadth breaks the tie, which a graph read settles, so the merge rebuilds no plan and
-    the request's breadth reader is never called. Where they differ, the plan is rebuilt."""
+    """Equal points leave only whole-variable breadth to break the tie, which needs a graph read, so
+    no plan is rebuilt.
+    """
     reads: list[Sequence[str]] = []
 
     def reader(stat_vars: Sequence[str], *, deadline: float | None) -> dict:
@@ -83,9 +79,9 @@ def test_a_standard_merge_at_one_place_reads_no_breadth_to_break_a_tie(counts, t
 
 @pytest.mark.parametrize("omitted", [False, True])
 def test_a_standard_merge_with_rows_a_conversion_left_out_rebuilds_no_plan(omitted):
-    """A conversion leaves a member's row out after its group was elected over it
-    (`PairPlan.omitting`), so the member's plan no longer holds what the merged election
-    would read. The merge rebuilds no plan then, and does otherwise."""
+    """`PairPlan.omitting` drops a row after election, so the member's plan no longer has what the
+    merged election would read.
+    """
     plans = [
         plan_standard(
             {(sv, _KEN): [_facet(f"f_{sv}", count)]},
@@ -120,9 +116,6 @@ def _member(name: str, plan: PairPlan, *, units_elected: bool) -> RegionResult:
 
 @pytest.mark.parametrize("units_elected", [False, True])
 def test_a_merge_of_answers_narrowed_to_their_own_elected_units_rebuilds_no_plan(units_elected):
-    """A unit request elects each answer's units over its own group, which a resolve of the
-    merged identity elects over the merged group, so the merge rebuilds no plan for members
-    narrowed by them, and does for members that were not."""
     group = [
         _member(
             sv,

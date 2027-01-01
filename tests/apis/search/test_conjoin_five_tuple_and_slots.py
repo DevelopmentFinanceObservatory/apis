@@ -1,4 +1,4 @@
-"""Tests five-tuple grouping and single-slot merge behaviour, including option unions and caps."""
+"""Five-tuple grouping and single-slot merges, including option unions and caps."""
 
 from __future__ import annotations
 
@@ -51,7 +51,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _slot_options(prop: str, *dcids: str, truncated: bool = True) -> SlotOptions:
-    """Build options for one constraint slot."""
     return SlotOptions(
         key=SlotKey(axis="what", property=_gr(prop), label=prop),
         options=[SlotOption(value=SlotValue(ref=_gr(d), value_kind="enum_value")) for d in dcids],
@@ -61,7 +60,7 @@ def _slot_options(prop: str, *dcids: str, truncated: bool = True) -> SlotOptions
 
 
 def _spec_with_extra_slots(shape, constraint_val: str, *extra_slots, sv_dcid: str = "test_sv"):
-    """Build a spec with extra slots to test unbound-slot roster merging (#590)."""
+    """For merging unbound-slot rosters (#590)."""
     return build_spec(
         identity_version="spec1",
         composite=None,
@@ -77,11 +76,6 @@ def _spec_with_extra_slots(shape, constraint_val: str, *extra_slots, sv_dcid: st
         entities=[],
         coverage=CoverageBare(has_data=True),
     )
-
-
-# ---------------------------------------------------------------------------
-# five_tuple_key
-# ---------------------------------------------------------------------------
 
 
 def test_five_tuple_key_basic():
@@ -103,10 +97,9 @@ def test_five_tuple_key_distinct_shapes():
 
 
 def test_five_tuple_key_denominator_unresolved_reads_dcid_and_flag_together():
-    """A denominator arc naming a dangling ProvisionalNode target still
-    carries that target's dcid (see Shape.measurement_denominator's own
-    docstring). The key carries it as a separate element alongside
-    measurement_denominator_unresolved."""
+    """A dangling `ProvisionalNode` target still has a dcid, so the key needs the unresolved flag
+    too.
+    """
     shape = _shape("EconomicActivity", "amount", denom="PerCapita", denom_unresolved=True)
     spec = _spec(shape, "any")
     assert five_tuple_key(spec) == (
@@ -120,9 +113,6 @@ def test_five_tuple_key_denominator_unresolved_reads_dcid_and_flag_together():
 
 
 def test_five_tuple_key_distinguishes_absent_from_unresolved_denominator():
-    """A denominator-absent shape and one whose denominator names a dangling
-    reference must not collapse to the same key just because both surface a
-    None-ish denominator to a caller that only reads the dcid."""
     absent = _spec(_shape("EconomicActivity", "amount"), "any")
     unresolved = _spec(
         _shape("EconomicActivity", "amount", denom="PerCapita", denom_unresolved=True), "any"
@@ -131,21 +121,15 @@ def test_five_tuple_key_distinguishes_absent_from_unresolved_denominator():
 
 
 def test_five_tuple_key_distinguishes_absent_from_dcid_less_unresolved_denominator():
-    """A denominator arc that is present but whose dangling target carries no
-    dcid of its own reads measurement_denominator.dcid as None, the same as
-    an absent denominator arc -- the two are indistinguishable by dcid alone
-    on either side of the comparison. Only measurement_denominator_unresolved
-    tells them apart."""
+    """A dcid-less dangling target reads the same dcid as an absent arc; only the flag tells them
+    apart.
+    """
     absent = _spec(_shape("EconomicActivity", "amount"), "any")
     dcid_less_unresolved = _spec(_shape("EconomicActivity", "amount", denom_unresolved=True), "any")
     assert five_tuple_key(absent) != five_tuple_key(dcid_less_unresolved)
 
 
 def test_five_tuple_key_distinguishes_unresolved_from_resolved_same_dcid():
-    """Two shapes whose measurement_denominator names the same dcid must
-    still produce different keys when one is a resolved StatVar and the
-    other is a dangling ProvisionalNode target. The dcid alone cannot tell
-    them apart. Only the flag can."""
     resolved = _spec(_shape("EconomicActivity", "amount", denom="PerCapita"), "any")
     unresolved = _spec(
         _shape("EconomicActivity", "amount", denom="PerCapita", denom_unresolved=True), "any"
@@ -154,11 +138,6 @@ def test_five_tuple_key_distinguishes_unresolved_from_resolved_same_dcid():
 
 
 def test_collapse_same_shape_does_not_merge_across_denominator_resolution_states():
-    """collapse_same_shape groups by five_tuple_key. Two regions that would
-    otherwise merge (one differing "what"-axis slot) stay unmerged when they
-    disagree on measurement_denominator_unresolved, because they land in
-    different five_tuple_key groups and each group of size 1 passes through
-    unchanged."""
     shape_resolved = _shape("EconomicActivity", "amount", denom="PerCapita")
     shape_unresolved = _shape(
         "EconomicActivity", "amount", denom="PerCapita", denom_unresolved=True
@@ -174,13 +153,7 @@ def test_collapse_same_shape_does_not_merge_across_denominator_resolution_states
     assert residual == []
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape — single-slot merge
-# ---------------------------------------------------------------------------
-
-
 def test_collapse_same_shape_single_slot_merges():
-    """Two definite regions with same five-tuple and one differing value slot → merged."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -199,7 +172,6 @@ def test_collapse_same_shape_single_slot_merges():
 
 
 def test_collapse_same_shape_unions_slot_options():
-    """The merged options list must include bound values from both branches."""
     spec_a = _spec(
         PERSON_SHAPE,
         "ValA",
@@ -224,16 +196,11 @@ def test_collapse_same_shape_unions_slot_options():
 
     assert len(merged.spec.resolved.slot_options) == 1
     option_dcids = {ref_dcid(o.value.ref) for o in merged.spec.resolved.slot_options[0].options}
-    # Every bound value must appear in its own slot's options.
     assert bound_dcids <= option_dcids
     assert option_dcids == {"ValA", "ValB"}
 
 
 def test_collapse_same_shape_preserves_entity_options():
-    """Donor entity_options is invariant across a same-shape merge group (the
-    merge only ever differs on one slot, e.g. the recipient/where axis for
-    dev-finance), so it must carry over from the group unchanged rather than
-    being reset to [] by build_spec's own entity_options-omitted default."""
     donor_options = [
         EntityOptions(
             entity_ref="country/JPN",
@@ -263,9 +230,6 @@ def test_collapse_same_shape_preserves_entity_options():
 
 
 def test_collapse_same_shape_unions_equivalent_readings():
-    """A member's equivalent_readings names a twin for that member's own resolved
-    StatVar; the merge must carry every member's entry forward, not just
-    group[0]'s, since the merged spec's stat_vars span every member's."""
     twin_a = _spec(PERSON_SHAPE, "TwinA", sv_dcid="twin_a_sv")
     twin_b = _spec(PERSON_SHAPE, "TwinB", sv_dcid="twin_b_sv")
     spec_a = _spec(PERSON_SHAPE, "ValA", equivalent_readings=[twin_a])
@@ -281,8 +245,6 @@ def test_collapse_same_shape_unions_equivalent_readings():
 
 
 def test_collapse_same_shape_equivalent_readings_dedupes_by_spec_id():
-    """The same twin named by both branches (e.g. both members answer with the
-    StatVar the registry pairs with one common twin) contributes once."""
     twin = _spec(PERSON_SHAPE, "Twin", sv_dcid="twin_sv")
     spec_a = _spec(PERSON_SHAPE, "ValA", equivalent_readings=[twin])
     spec_b = _spec(PERSON_SHAPE, "ValB", equivalent_readings=[twin])
@@ -308,8 +270,6 @@ def test_collapse_same_shape_equivalent_readings_none_when_absent():
 
 
 def test_collapse_same_shape_slot_options_dedupe_and_truncated_is_disjunctive():
-    """A dcid appearing in both branches' options is not duplicated; truncated is
-    true when any contributing branch reported truncated."""
     spec_a = _spec(
         PERSON_SHAPE,
         "ValA",
@@ -332,7 +292,6 @@ def test_collapse_same_shape_slot_options_dedupe_and_truncated_is_disjunctive():
 
 
 def test_union_slot_options_recaps_when_merge_exceeds_search_max_options(search_settings):
-    """A merged options list over SEARCH_MAX_OPTIONS is capped and marked truncated."""
     search_settings(max_options=3)
     spec_a = _spec(
         PERSON_SHAPE,
@@ -357,7 +316,6 @@ def test_union_slot_options_recaps_when_merge_exceeds_search_max_options(search_
 
 
 def test_union_slot_options_under_cap_truncated_is_member_or(search_settings):
-    """Below the cap, `truncated` reflects the member flags."""
     search_settings(max_options=10)
     spec_a = _spec(
         PERSON_SHAPE,
@@ -383,9 +341,6 @@ def test_union_slot_options_under_cap_truncated_is_member_or(search_settings):
     "asked", [("Alpha", "Beta"), ("Beta", "Alpha")], ids=["identity-order", "reversed"]
 )
 def test_collapse_same_shape_states_its_set_in_identity_order(asked: tuple[str, str]):
-    """The merged BindingSet holds its values in the order the merged identity holds its
-    refs, whatever order the parts asked them in, since a resubmit rebuilds the set from
-    those refs and must state it alike."""
     first, second = asked
     r_a = region_result(_spec(PERSON_SHAPE, first), "var A", earliest_index=0)
     r_b = region_result(_spec(PERSON_SHAPE, second), "var B", earliest_index=1)
@@ -411,8 +366,6 @@ _HEALTH_GROUP = (_HEALTH, _POPULATION)
 def _purpose_region(
     code: str | tuple[str, ...], index: int, *qualifiers: ResolvedQualifier
 ) -> RegionResult:
-    """A definite region naming one CRS purpose code, or binding a tuple of codes as a
-    sector concept's declared grouping, with its qualifier records."""
     slot = (
         _cv_slot("crsPurpose", code)
         if isinstance(code, str)
@@ -456,19 +409,19 @@ def _record(text: str, code: str, *, union: tuple[str, ...] = ()) -> ResolvedQua
 @pytest.mark.parametrize(
     ("codes", "union", "expected"),
     [
-        # 130 holds 13040, and the question asks for both.
+        # 130 has 13040, and the question asks for both.
         ((_POPULATION, _HIV), (_HIV, _POPULATION), None),
         ((_POPULATION, _HIV), (), None),
         ((_HIV, _POPULATION), (), None),
         # Codes that do not nest stay a set whatever union was recorded.
         ((_HEALTH, _HIV), (_HEALTH, _HIV), [_HIV, _HEALTH]),
         ((_HEALTH, _HIV), (), [_HIV, _HEALTH]),
-        # A set binds its codes as a value binds its one ("health and education aid").
+        # A set binds its codes as a value binds its one.
         ((_HEALTH_GROUP, _EDUCATION), (), [_EDUCATION, _HEALTH, _POPULATION]),
         ((_EDUCATION, _HEALTH_GROUP), (), [_EDUCATION, _HEALTH, _POPULATION]),
         (((_EDUCATION, _WATER), _HEALTH_GROUP), (), [_EDUCATION, _HEALTH, _POPULATION, _WATER]),
         ((_HEALTH_GROUP, _HIV), (), None),
-        # Parts sharing a code would count it in both, so they stay apart.
+        # Parts sharing a code would count it in both.
         (((_HEALTH, _WATER), _HEALTH_GROUP), (), None),
         ((_HEALTH_GROUP, _HEALTH), (), None),
     ],
@@ -491,9 +444,6 @@ def test_collapse_same_shape_keeps_a_value_nested_under_another_apart(
     union: tuple[str, ...],
     expected: list[str] | None,
 ):
-    """The fold binds its members' codes as one set, a value as a set of one. Parts that
-    share a code, or one of whose codes descends from the other's, keep the first and
-    residualise the second."""
     first, second = codes
     r_a = _purpose_region(first, 0, _record("first", _first_code(first), union=union))
     r_b = _purpose_region(second, 1, _record("second", _first_code(second)))
@@ -518,8 +468,6 @@ def _first_code(code: str | tuple[str, ...]) -> str:
 
 
 def test_collapse_same_shape_keeps_every_union_record_of_one_text():
-    """Two members' records of one text survive the fold when one recorded a union and the
-    other did not, whichever member comes first."""
     plain = _record("HIV/AIDS", _HIV)
     joined = _record("HIV/AIDS", _HIV, union=(_HIV, _HEALTH))
     r_a = _purpose_region(_HIV, 0, plain)
@@ -532,13 +480,12 @@ def test_collapse_same_shape_keeps_every_union_record_of_one_text():
 
 
 def test_collapse_same_shape_dedupe_same_value():
-    """Identical slot value across regions: < 2 distinct refs, so the multislot rule applies."""
     spec_a = _spec(PERSON_SHAPE, "SameVal")
     spec_b = _spec(PERSON_SHAPE, "SameVal")
     r_a = region_result(spec_a, "var A", earliest_index=0)
     r_b = region_result(spec_b, "var B", earliest_index=1)
 
-    # < 2 distinct refs → SAME_SHAPE_MULTISLOT rule kicks in
+    # Fewer than 2 distinct refs, so the multislot rule applies.
     effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
     assert len(effective) == 1
@@ -546,15 +493,9 @@ def test_collapse_same_shape_dedupe_same_value():
 
 
 def test_collapse_same_shape_folds_absent_vs_unbound_slot_roster():
-    """ "population and total population in Kenya" (#590): two regions share
-    every bound slot, and differ only in which unbound slots each identity's
-    own roster enumerates -- one names incomeStatus and maritalStatus as
-    explicitly unbound, the other's roster never mentions them at all. An
-    absent slot key and an explicit BindingUnbound one both mean "no
-    constraint on this axis", so this must fold into one definite region
-    rather than surface as two identical answers, and the fold must carry
-    the union roster forward so the wider identity's own editing affordance
-    (incomeStatus, maritalStatus) is not dropped."""
+    """An absent slot key and an explicit `BindingUnbound` both mean no constraint, so the parts
+    fold and keep the union roster (#590).
+    """
     spec_a = _spec(PERSON_SHAPE, "SameVal")
     spec_b = _spec_with_extra_slots(
         PERSON_SHAPE,
@@ -570,7 +511,6 @@ def test_collapse_same_shape_folds_absent_vs_unbound_slot_roster():
     assert len(effective) == 1
     assert residual == []
     merged_slots = effective[0].spec.resolved.slots
-    # No slot became a BindingSet -- nothing actually differed.
     assert all(not isinstance(sl.binding, BindingSet) for sl in merged_slots)
     merged_keys = {(sl.key.axis, sl.key.property.ref) for sl in merged_slots}
     assert ("what", "incomeStatus") in merged_keys
@@ -578,12 +518,6 @@ def test_collapse_same_shape_folds_absent_vs_unbound_slot_roster():
 
 
 def test_collapse_same_shape_does_not_fold_unbound_against_a_real_bound_value():
-    """The direction #590 warns against: one region leaves a slot explicitly
-    unbound (open to the whole taxonomy) while the other binds that same
-    slot to one specific value. These are not the same "no constraint"
-    state -- a bound value narrows the answer -- so they must NOT fold, even
-    though both look like a harmless roster difference at a glance. Folding
-    here would silently drop the narrower part's own constraint."""
     spec_a = _spec_with_extra_slots(
         PERSON_SHAPE,
         "SameVal",
@@ -599,17 +533,11 @@ def test_collapse_same_shape_does_not_fold_unbound_against_a_real_bound_value():
 
     effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
-    # Refused merge: group[0] stands alone in `effective` and "var B" is
-    # named in residual -- conjoin.py's _group_definite_regions reads this
-    # residual to keep both members as their own separate parts.
     assert len(effective) == 1
     assert residual == [("var B", 1)]
 
 
 def test_collapse_same_shape_unions_unresolved_slots():
-    """One member's own unresolved_slots (an axis its resolved StatVar
-    asserted but the graph could not read) survives into the merged spec
-    even though the other member reports none."""
     spec_a = _spec(PERSON_SHAPE, "ValA", unresolved_slots=["otherProp"])
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -621,7 +549,6 @@ def test_collapse_same_shape_unions_unresolved_slots():
 
 
 def test_collapse_same_shape_unresolved_slots_empty_when_none_present():
-    """No group member reports an unresolved axis: the merged spec reports none."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -633,8 +560,6 @@ def test_collapse_same_shape_unresolved_slots_empty_when_none_present():
 
 
 def test_collapse_same_shape_unresolved_slots_excludes_axis_bound_on_merged_spec():
-    """A property landing in unresolved_slots is excluded once the merge
-    itself binds that same axis, even if a member's own spec named it."""
     spec_a = _spec(PERSON_SHAPE, "ValA", unresolved_slots=["constraintProp"])
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -648,7 +573,6 @@ def test_collapse_same_shape_unresolved_slots_excludes_axis_bound_on_merged_spec
 
 
 def test_collapse_same_shape_spec_id_recomputed():
-    """Merged spec has a new spec_id distinct from either input spec."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -667,7 +591,6 @@ _RECIPIENT = "DevelopmentFinanceRecipient"
 
 
 def _named_member_region(slot: Slot, sv_dcid: str, name: str, index: int, *places: str):
-    """A definite region of one member named `name`, on a shape labelled `_FAMILY_LABEL`."""
     slot_key = SlotKey(axis=slot.key.axis, property=slot.key.property, label=slot.key.label)
     shape = PERSON_SHAPE.model_copy(update={"label": _FAMILY_LABEL, "slot_keys": [slot_key]})
     spec = build_spec(
@@ -733,9 +656,7 @@ def _recipient_slot(place: str) -> Slot:
     ],
 )
 def test_a_merged_reading_is_labelled_for_the_members_it_serves(regions, members, label):
-    """Each part serves one named series, so each part's label is that series' name. Two
-    series merged read as the shape was labelled before either part named its own series,
-    and one series merged over two places keeps its name."""
+    """Two series merged read as the shape's label; one series over two places keeps its name."""
     effective, residual = collapse_same_shape(regions, identity_version="spec1")
 
     assert residual == []
@@ -745,10 +666,8 @@ def test_a_merged_reading_is_labelled_for_the_members_it_serves(regions, members
 
 
 def test_collapse_same_shape_earliest_index_is_min():
-    """Merged region's earliest_index is the minimum of the group."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
-    # r_b has earliest_index=0, r_a has earliest_index=2
     r_a = region_result(spec_a, "var A", earliest_index=2)
     r_b = region_result(spec_b, "var B", earliest_index=0)
 
@@ -758,7 +677,6 @@ def test_collapse_same_shape_earliest_index_is_min():
 
 
 def test_collapse_same_shape_passthrough_single_region():
-    """A single definite region passes through unchanged (no merge)."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     r_a = region_result(spec_a, "var A")
 

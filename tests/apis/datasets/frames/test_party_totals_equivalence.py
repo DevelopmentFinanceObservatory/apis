@@ -1,10 +1,3 @@
-"""The party-totals cut's kernel (`cut_party_totals`) gives what its frozen reference copy
-(`_reference_party_totals`) gives on seeded random frames: one or two open roles, groups
-holding only totals, whole totals, two datasets, three units (two references and one unit
-request), two measurement methods, years with gaps, monthly periods beside annual ones, null
-parties and null periods. Some seeds have months alone, past one mask word. Each seed runs with row ids read as mixed-radix numbers and again as
-row ranks (`_row_ids`)."""
-
 from __future__ import annotations
 
 import random
@@ -43,7 +36,6 @@ _UNITS: dict[str, object] = {
     "Euro": "Euro",
     "USD-2021": {"currency": "USD", "prices": "constant", "base_year": 2021},
 }
-"""`unit` cells by a hashable key: two unit references and one unit request."""
 _NULL = "null"
 _NULL_PERIOD = "1900"
 """The party and period cells `_random_frame` writes as null, which `Frame.build` refuses."""

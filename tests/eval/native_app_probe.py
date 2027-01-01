@@ -1,10 +1,8 @@
-"""Build the bank's `/v2` app (`search.eval.native_replay.native_app` over a
-`SearchDepsCell` that keeps no response cache), over the offline fakes and no bank, post one recorded route 4
-question, and print what it answered as JSON: `status`, and `checks`, the graph each edit
-checks the app built read, `engine` where it is the graph the engine's deps hold.
+"""Builds the bank's `/v2` app over offline fakes, posts one route 4 question and prints what
+answered as JSON.
 
-Run as `python -m tests.eval.native_app_probe` in a fresh process, so no pytest
-fixture binds anything the bank does not bind itself (`test_native_app_process.py`).
+Runs in a fresh process (`python -m tests.eval.native_app_probe`), so no pytest fixture binds
+anything the bank does not.
 """
 
 from __future__ import annotations
@@ -27,12 +25,9 @@ PROBE_REQUEST = {
     "input": {"kind": "raw_text", "query": "GDP India"},
     "response_options": {"include_skills": True},
 }
-"""The recorded question the probe posts to route 4."""
 
 
 def offline_app(*, llm: Any, generation: Any, rate_cache: Any, deps_cell: Any = None) -> Any:
-    """Search's app over `FakeGraph`, its resolver and `FakeSdmxClient`, with no lifespan;
-    `deps_cell`, when given, holds its deps."""
     from unittest.mock import AsyncMock
 
     from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex

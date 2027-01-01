@@ -1,9 +1,3 @@
-"""The v2 answer projection over recorded and offline engine answers.
-
-Every projected answer is validated against the packaged contract's `Answer` schema, so a
-drift between the projection and the contract fails here.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -99,7 +93,6 @@ _FLOW_BASE: dict[str, Any] = {
 
 
 def _use_fixture_rules(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The contract's fixture taxonomy as the packaged rules an offered edit is checked by."""
     taxonomy = runtime.Taxonomy.model_validate_json(_TAXONOMY.read_bytes())
     rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
@@ -111,7 +104,6 @@ def fixture_rules(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _unstated(node: object) -> set[str]:
-    """The code of every warning anywhere in `node` that has no sentence for a reader."""
     if isinstance(node, list):
         return set().union(*map(_unstated, node))
     if not isinstance(node, dict):
@@ -168,8 +160,6 @@ _ROUTE_REFUSAL_CODES = _route_refusal_codes()
 
 
 def test_every_code_the_engine_can_refuse_with_is_a_route_refusal_code() -> None:
-    """Each declined reason, each no-data reason and each gate the projection can make a
-    refusal code is listed on the answer route and registered."""
     codes = {
         *get_args(DeclinedReason),
         *(refusal_code({"reason": reason}) for reason in get_args(NoDataReason)),
@@ -180,8 +170,6 @@ def test_every_code_the_engine_can_refuse_with_is_a_route_refusal_code() -> None
 
 
 def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
-    """A row that does not hash to its id never promotes, so a route answers 404 for an id
-    an answer gave the client."""
     checked = 0
     for _, response in PANEL:
         projected = project_named(response, context=CONTEXT)
@@ -266,7 +254,6 @@ def test_an_offline_answer_projects_onto_the_contract(case_id: str) -> None:
 
 
 def _keys(node: object) -> set[str]:
-    """Every member name anywhere in `node`."""
     if isinstance(node, dict):
         return set(node).union(*(_keys(v) for v in node.values()))
     if isinstance(node, list):
@@ -299,7 +286,6 @@ def test_an_out_of_scope_question_is_declined_with_stop() -> None:
 
 
 def test_a_recorded_declined_answer_carries_its_detail_and_the_engine_route_mode() -> None:
-    """A route the first parse sets, with no probability, keeps the engine's mode."""
     (response,) = _scenario("answer-declined")
     routed = response.model_copy(update={"route": StudioRoute(mode="auto", probability=None)})
     answer = project(routed, context=CONTEXT)
@@ -335,7 +321,6 @@ def test_a_no_data_refusal_is_coded_by_the_gate_its_reading_failed() -> None:
 
 
 def test_a_gate_beside_another_reason_leaves_the_reason_the_code() -> None:
-    """A gate is the code only where it refines `no_observations`."""
     response = _offline("agricultural-land-kenya")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json")
@@ -357,8 +342,6 @@ def test_a_gate_beside_another_reason_leaves_the_reason_the_code() -> None:
 def test_a_no_data_refusal_carries_the_registry_action_of_its_code(
     reason: str, gate: str | None
 ) -> None:
-    """A refusal never names an action of its own: with or without alternatives, the action
-    is the one the contract's code registry prescribes for the code."""
     response = _offline("agricultural-land-kenya")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
@@ -385,8 +368,6 @@ def test_a_declined_answer_carries_the_registry_action_of_its_reason(reason: str
 
 
 def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() -> None:
-    """The alternate reading sits on the part; the refusal keeps the edits, is fixed by
-    choosing the reading, and names its dataset in `next`."""
     response = _offline("agricultural-land-kenya")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
@@ -433,7 +414,6 @@ def test_a_flagged_no_data_part_warns_that_its_reading_sums_components(sums_one:
 def test_a_part_that_elected_no_reading_names_each_name_it_parsed(
     case_id: str, named: list[tuple[str, str]]
 ) -> None:
-    """The resolved names beside the one DFO could not resolve."""
     response = _offline(case_id)
     assert isinstance(response, Resolution)
     answer = project(response, context=CONTEXT)
@@ -469,7 +449,6 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     refusal = answer["parts"][0]["refusal"]
     asks = [a["label"] for a in refusal["alternatives"] if "ask" in a]
     assert asks == [o["label"] for o in options[1:]]
-    # The refusal names the choice it has no request for, and claims nothing of other data.
     assert options[0]["label"] in refusal["detail"]
     assert "No other dataset serves this." not in refusal["detail"]
 
@@ -478,7 +457,6 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     ("terms", "said"), [(["donors"], False), (["all creditors"], False), (["Kenya"], True)]
 )
 def test_a_set_named_by_a_role_word_claims_nothing_of_other_data(terms, said) -> None:
-    """Its refusal says which places to name, so another question may be answered."""
     response = _offline(CONGO_CASE)
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
@@ -516,7 +494,6 @@ def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
     for ask in asks:
         (part,) = ask["ask"]["parts"]
         assert (part["text"], part["qualifiers"]) == ("ODA grants", ["total"])
-        # The search reads the qualifier as the part's member and in its query.
         request = request_map.to_resolve_request(ask["ask"])
         assert isinstance(request.input, ParsedInput)
         assert request.input.parts[0].qualifiers == ["total"]
@@ -524,8 +501,6 @@ def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
 
 
 def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None:
-    """dq-crs-040 asks for aid "in local currency": the refusal is about those words, so the
-    part states them as the unit asked, the words its options and its form hold."""
     wire = json.loads((RECORDED_DIR / "dq-crs-040.json").read_text())
     response = RESOLVE_RESPONSE_ADAPTER.validate_python(engine_answer(wire))
     answer = project(response, context=CONTEXT)
@@ -541,9 +516,6 @@ def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None
 
 
 def test_a_candidates_part_beside_another_part_names_its_asked_measure() -> None:
-    """The answer's sentence heads the candidates part with its measure ("Mortality has 2
-    readings."), and the part's own sentence starts at its readings, so the measure is a
-    name of the part and its tokens start at the readings."""
     response = _scenario("choose-candidate-two-parts")[0]
     answer = project(response, context=CONTEXT)
     assert schema_errors(answer) == []
@@ -586,7 +558,6 @@ def test_the_total_counts_the_currencies_the_cap_left_out(
 
 
 def _fell_back(spec: Any) -> Any:
-    """`spec` over a default place scope whose check did not settle."""
     scope = ResolvedScope(axis="observationAbout", members=[], unsettled=True)
     return spec.model_copy(update={"resolved": spec.resolved.model_copy(update={"scope": scope})})
 
@@ -640,8 +611,6 @@ _DONORS = {"entity_groups": {"origin": {"total": "OfficialDonors"}}}
 def test_a_part_states_the_places_of_its_rows_only_where_a_build_counts_the_same(
     res: dict[str, Any], places: int | None
 ) -> None:
-    """The headline counts one year's parties, 36 providers beside Kenya, and a version counts
-    the places of its rows, Kenya alone."""
     counts = {"financingProvider": 36, "financingRecipient": 1}
     coverage = projection._coverage(res | {"headline": {"role_counts": counts}}) or {}
     assert coverage.get("places") == places
@@ -685,7 +654,6 @@ def test_a_part_whose_place_check_did_not_settle_counts_no_places_and_no_rows_of
 def test_a_part_whose_place_check_did_not_settle_states_no_years_of_its_members(
     stated: dict[str, Any], years: tuple[int | None, int | None]
 ) -> None:
-    """The members' dates are the countries' alone. A stated window is still given."""
     res = {
         "scope": {"axis": "observationAbout", "members": [], "unsettled": True},
         "stat_vars": {"data_date_range": {"start": "2020", "end": "2021"}},
@@ -733,7 +701,6 @@ def test_a_part_with_no_download_facts_counts_no_rows_where_its_place_check_did_
 def test_a_candidates_part_is_partial_when_a_reading_it_shows_did_not_settle(
     monkeypatch: pytest.MonkeyPatch, cap: int, partial: bool
 ) -> None:
-    """The second reading fell back, and the cap decides whether the part shows it."""
     response = _scenario("choose-candidate-two-parts")[0]
     assert isinstance(response, Resolution)
     part = response.parts[0]
@@ -775,8 +742,6 @@ def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> 
 
 
 def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
-    """The part's sentence and tokens are the elected reading's; the refusal says why it
-    serves nothing."""
     response = _offline("nd-06")
     assert isinstance(response, Resolution)
     (part_v1,) = response.parts
@@ -811,9 +776,6 @@ _RANGE = {"kind": "range", "from": 2015, "to": 2020}
 def test_a_flagged_no_data_part_marks_what_its_question_did_not_name_as_assumed(
     provenance: str, window: dict[str, Any], warned: bool, origin: str
 ) -> None:
-    """ "Aid for schools to Kenya" reads social infrastructure from every provider in every
-    year. A refused part lists no assumptions, so its tokens and names alone say which of
-    these the question named. A composite's when slot has the years it serves, asked or not."""
     response = _offline("nd-06")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
@@ -888,8 +850,6 @@ def test_a_unit_the_question_did_not_ask_for_is_assumed(facet: dict, origin: str
 
 
 def test_a_part_that_elected_nothing_states_its_refusal() -> None:
-    """A reading flagged as the nearest one, with none elected, is not the part's: the
-    sentence is the refusal's and the part names no dataset."""
     response = _offline("nd-06")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
@@ -900,10 +860,6 @@ def test_a_part_that_elected_nothing_states_its_refusal() -> None:
 
 
 def test_a_flagged_no_data_part_names_the_measure_its_reading_stands_in_for() -> None:
-    """The answer's heading names the asked measure before the elected reading ("No series
-    for aid per person is in the form it asks for. The closest series is ..."), as a
-    quotient question's denominator refusal does. The part's tokens state the reading, so
-    the asked words are a measure name with no node, and the heading's slot has its home."""
     response = _offline("nd-06")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
@@ -1004,9 +960,6 @@ def test_candidates_apart_by_a_breakdown_alone_state_it() -> None:
     ]
 
 
-# ---------------------------------------------------------------- distinct sentences
-
-
 def _reading(dataset: str, sentence: str, *marks: Mark) -> Reading:
     return Reading(candidate={"dataset": {"id": dataset}, "sentence": sentence}, marks=marks)
 
@@ -1062,9 +1015,6 @@ def test_readings_no_words_tell_apart_state_their_dataset() -> None:
     assert [c["sentence"] for c in distinct_sentences(twins)] == ["GDP (spec_a).", "GDP (spec_b)."]
 
 
-# ---------------------------------------------------------------- caps, warnings, preview
-
-
 def _definite_wire() -> tuple[str, Resolution]:
     for case, response in PANEL:
         if [p.status for p in response.parts] == ["definite"]:
@@ -1079,7 +1029,6 @@ def _with_resolved(response: Resolution, **resolved: Any) -> Resolution:
 
 
 def _other_definition(spec_id: str) -> dict[str, Any]:
-    """The definition of a one-part definite panel answer other than `spec_id`'s."""
     for _, response in PANEL:
         (part, *more) = response.parts
         if not more and part.status == "definite" and part.spec.spec_id != spec_id:
@@ -1089,7 +1038,6 @@ def _other_definition(spec_id: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("relation", ["measure", "related"])
 def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
-    """Each alternative names its own dataset, whose row holds the identity it hashes from."""
     _, response = _definite_wire()
     spec = response.parts[0].spec
     definition = _other_definition(spec.spec_id)
@@ -1162,11 +1110,6 @@ _COMMITMENTS = {
 def test_the_measure_is_asked_only_when_named_values_set_it_apart_from_every_other_count(
     ours: dict[str, str], named: set[str], others: list[dict[str, str]], role: str
 ) -> None:
-    """ "climate finance commitments" names FinancialObligation and Commitment, which set it
-    apart from gross disbursements; "adaptation disbursements" names Disbursement, which
-    sets it apart from commitments but not from net disbursements. A measure whose every
-    value the engine elected is a value DFO chose, on its token and its name, and one with
-    no other count is asked. A count with no axis values is set apart by no word."""
     _, response = _definite_wire()
     definition = _other_definition(response.parts[0].spec.spec_id)
 
@@ -1216,8 +1159,6 @@ def test_loose_match_follows_the_weak_score_grade(
 
 
 def test_a_warning_about_a_dataset_names_it() -> None:
-    """v1's spec_id on a warning is the v2 warning's dataset; a warning about no dataset
-    names none."""
     _, response = _definite_wire()
     wire = response.model_dump(mode="json", exclude_none=True)
     spec_id = wire["parts"][0]["spec"]["spec_id"]
@@ -1233,8 +1174,6 @@ def test_a_warning_about_a_dataset_names_it() -> None:
 
 
 def test_an_answer_serves_only_the_warning_codes_the_contract_declares(caplog) -> None:
-    """An engine warning the contract does not declare is left out: one `DROPPED` names
-    quietly, any other with one log line naming its code."""
     _, response = _definite_wire()
     wire = response.model_dump(mode="json", exclude_none=True)
     warnings = [
@@ -1271,7 +1210,6 @@ def test_a_warning_about_dfos_own_indexes_keeps_their_ids_in_the_log(code: str, 
 
 
 def test_a_warning_has_only_the_params_the_contract_declares(caplog) -> None:
-    """The others are left out with one log line naming them, and no empty params are sent."""
     _, response = _definite_wire()
     wire = response.model_dump(mode="json", exclude_none=True)
     wire["parts"][0]["warnings"] = [
@@ -1293,7 +1231,6 @@ def test_a_warning_has_only_the_params_the_contract_declares(caplog) -> None:
 
 
 def _embedded(stat_var: str = "sv", **roles: str) -> dict[str, Any]:
-    """An embedded series of `stat_var` for the entity each role names."""
     return {
         "stat_var": {"ref": stat_var, "label": stat_var},
         "entities": [{"role": role, "ref": ref, "label": ref} for role, ref in roles.items()],
@@ -1339,8 +1276,9 @@ _TWO_VARIABLES = [_embedded(sv, observationAbout="country/POL") for sv in ("sv_a
 def test_a_part_previews_the_latest_reading_of_its_one_series(
     series: list[dict[str, Any]], served: int | str | None, order: str | None, shown: bool
 ) -> None:
-    """`stat_vars.served_count` is 1 throughout, as it is for one variable at two places, so a
-    preview read from it would name one place's value as the part's."""
+    """`stat_vars.served_count` is 1 for one variable at two places, so a preview read from it would
+    name one place's value as the part's.
+    """
     _, response = _definite_wire()
     observations = {"series": series, "total_obs": 2 * len(series), "truncated": True}
     counted = {"rows": 4, "rows_exact": True, "series": served}
@@ -1359,7 +1297,6 @@ def test_a_part_previews_the_latest_reading_of_its_one_series(
 
 
 def _scenario(name: str) -> list[ResolveResponse]:
-    """The resolve responses the recording `name` holds, in exchange order."""
     document = json.loads((RECORDED_DIR / f"{name}.json").read_text())
     out = []
     for exchange in document["exchanges"]:
@@ -1395,8 +1332,6 @@ def test_a_dropped_scope_entry_is_a_departure_asked_and_not_served() -> None:
 
 
 def _range_parts() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
-    """Every definite part of the panel and the offline cases whose request states a
-    range of years: its case, its requested window and its v2 part."""
     responses = [*PANEL, *((c, _offline(c)) for c in OFFLINE_CASES)]
     out = []
     for case, response in responses:
@@ -1414,8 +1349,6 @@ def _range_parts() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
 
 
 def test_a_window_departure_exists_exactly_where_the_served_years_differ() -> None:
-    """A part states `year_unavailable` exactly when a year its request's range states is
-    not a year it serves; an open bound states nothing."""
     parts = _range_parts()
     assert len(parts) >= 30
     for case, window, part in parts:
@@ -1583,9 +1516,6 @@ def test_the_route_states_the_engines_mode_and_any_probability() -> None:
         assert schema_errors(answer) == []
 
 
-# ---------------------------------------------------------------- named dataset and edits
-
-
 @pytest.mark.parametrize(("case", "response"), PANEL[:40], ids=[c for c, _ in PANEL[:40]])
 def test_the_named_identity_hashes_to_the_named_id(case: str, response: Resolution) -> None:
     for part in response.parts:
@@ -1599,8 +1529,6 @@ def test_the_named_identity_hashes_to_the_named_id(case: str, response: Resoluti
 def test_an_open_role_assumption_clears_the_open_role_it_lists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An open role read member by member clears with `open_roles.<role>`. An open role
-    read as the total over its members states no role, so no edit clears it."""
     listed = total = 0
     for _, response in PANEL:
         answer = project(response, context=CONTEXT)
@@ -1658,9 +1586,6 @@ _OTHER_FAMILY = {
 def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
     monkeypatch: pytest.MonkeyPatch, identity: dict[str, Any], expected: dict[str, Any]
 ) -> None:
-    """An offered source row whose identity keeps the part's family and measure is its
-    edit, or unavailable with route 5's reason where route 5 refuses the edit; only a row of
-    another family or measure carries the dataset its identity mints."""
     monkeypatch.setattr(
         projection, "_source_dataset", lambda _identity: {"dataset": {"id": "minted"}}
     )
@@ -1684,8 +1609,6 @@ def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
 
 
 def _crs_commitments(*extra: str) -> dict[str, Any]:
-    """The spec1 identity of CRS commitments to Kenya a recorded v1 part states, with each
-    of `extra` as one more unbound slot, as a v1 source row adds its dataset's properties."""
     unbound = ["crsCooperationModality", "crsPurpose", "crsTypeOfFinance", "crsTypeOfFlow"]
     slots: list[dict[str, Any]] = [
         {"binding": {"state": "unbound"}, "property": prop} for prop in [*unbound, *extra]
@@ -1715,10 +1638,6 @@ def _crs_commitments(*extra: str) -> dict[str, Any]:
 def test_a_source_row_whose_slots_name_another_family_reads_its_own_dataset(
     extra: tuple[str, ...], listed: bool
 ) -> None:
-    """A v1 IATI source row beside a CRS part states IATI's transaction type, unbound, which
-    only the IATI family's schema holds: under the packaged rules it imports to that family,
-    so the row is available with the dataset it mints. The same row with no such slot reads
-    the part's own definition and folds into the active row."""
     base = edits.public_of(_crs_commitments())
     assert base is not None
     iati = "dataset/InternationalAidTransparencyInitiative"
@@ -1793,8 +1712,6 @@ def test_a_source_without_a_year_asked_states_its_years(
 def test_a_refused_switch_states_the_code_and_cause_route_5_refuses_it_with(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An option route 5 refuses is unavailable with `edits.edit_to`'s code and cause: an
-    edit that drops the unit, which no `clear` removes, answers `request_invalid`."""
     monkeypatch.setattr(edits, "public_base", lambda document, *, rules: dict(document))
     base = _FLOW_BASE | {"unit": {"currency": "EUR", "prices": "current"}}
     refused = edits.edit_to("spec_x", base, _FLOW_BASE)
@@ -1807,9 +1724,6 @@ def test_a_refused_switch_states_the_code_and_cause_route_5_refuses_it_with(
 
 
 def test_a_switch_of_a_base_route_5_cannot_import_states_route_5_s_refusal_of_that_base() -> None:
-    """A part whose own definition the importer holds offers no edit: each switch is
-    unavailable with the refusal route 5 answers any edit of that base with
-    (`scope_edit.public_v2`), whatever the switch's target."""
     (response,) = _scenario("answer-definite-fetch")
     spec = response.model_dump(mode="json", exclude_none=True)["parts"][0]["spec"]
     euros, held = (a["definition"]["identity"] for a in _unit_alternatives(spec))
@@ -1862,8 +1776,6 @@ def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None
 def test_an_entity_axis_counts_only_the_members_its_scope_lists(
     scope: dict[str, Any], members: int | None
 ) -> None:
-    """A role whose defaulted scope lists no members has an unknown count, null; a listed
-    empty member list counts 0."""
     assert projection._entity_axes({"scope": scope}) == [{"role": "place", "members": members}]
 
 
@@ -1878,10 +1790,6 @@ def test_a_part_whose_served_variables_are_unsettled_leaves_out_only_their_count
 
 
 def test_a_definite_part_states_its_served_variables_summable_axes_and_open_roles() -> None:
-    """`members.served` is the stat_vars served count; each open axis is summable as the
-    slot on its property is; each role named by no entity states its member count, a flow
-    side's from its role axis fact and the place's from the defaulted scope, and a bound
-    role is left out."""
     (response,) = _scenario("answer-definite-fetch")
     wire = response.model_dump(mode="json", exclude_none=True)
     resolved = wire["parts"][0]["spec"]["resolved"]
@@ -1941,12 +1849,6 @@ def test_a_partial_scope_option_states_the_years_it_covers() -> None:
 def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     described: bool,
 ) -> None:
-    """Every option of a scope rule's axis is listed past the per-axis cap, under its option
-    id. The active option states what settled it and the concept of a carried entry, and
-    an option that cannot serve states its reason's parameters. An
-    available option no set or clear states is switched on by its id where route 5 compiles
-    and stores it, and one route 5 refuses, here an option id no rule declares, is
-    unavailable with the compile's reason and has no edit."""
     (response,) = _scenario("answer-definite-fetch")
     wire = response.model_dump(mode="json", exclude_none=True)
     spec = wire["parts"][0]["spec"]
@@ -2007,8 +1909,6 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
 
 
 def test_the_narrower_region_option_edits_the_residuals_out() -> None:
-    """With the wider region option active, the members option's edit states the member
-    recipients alone."""
     (response,) = _scenario("answer-definite-fetch")
     wire = response.model_dump(mode="json", exclude_none=True)
     spec = wire["parts"][0]["spec"]
@@ -2044,10 +1944,6 @@ def test_the_narrower_region_option_edits_the_residuals_out() -> None:
 
 
 def test_every_recorded_scope_option_has_its_edit_or_its_reason() -> None:
-    """Over every recorded answer projected now: an unavailable scope alternative states its
-    reason, and an available rule option that is not active has its edit, so an option route
-    5 refuses over the release in hand is unavailable. Source rows are left out of the edit
-    check: the recorded answers carry no row identity, which a source edit comes from."""
     edited = unavailable = 0
     missing = []
     for case, response in _recorded_responses():
@@ -2069,11 +1965,6 @@ def test_every_recorded_scope_option_has_its_edit_or_its_reason() -> None:
 
 
 def test_a_source_row_edits_its_own_part_and_names_a_differing_measure() -> None:
-    """A later part's source edit comes from that row's minted identity
-    (`PartSource.identity`); a source whose measure differs names the measure in
-    `about`. The recorded part reads the composite `ONEDAC2aBilateral`, which the cutover
-    import places in the family of its anchor table, DAC2a, so its row's identity gives the
-    edit."""
     response = _scenario("choose-beside-followed-source")[0]
     wire = response.model_dump(mode="json", exclude_none=True)
     part = wire["parts"][1]
@@ -2100,8 +1991,6 @@ def test_a_source_row_edits_its_own_part_and_names_a_differing_measure() -> None
 
 
 def test_what_the_sentence_leaves_out_is_a_name() -> None:
-    """With no words naming them, the part's entities, facets and measure are each a name,
-    so every node the part resolved has a home."""
     (response,) = _scenario("answer-definite-fetch")
     wire = response.model_dump(mode="json", exclude_none=True)
     text = {"kind": "text", "text": "A sentence.", "segment": "heading"}
@@ -2125,9 +2014,6 @@ def test_what_the_sentence_leaves_out_is_a_name() -> None:
     ("case", "group"), [("mls-011", "GroupOfSeven"), ("crs-005", "groups/OECD.DAC")]
 )
 def test_words_naming_a_groups_members_name_the_group(case: str, group: str) -> None:
-    """Words naming "the 7 Group of Seven members" are a token for the group, its graph node
-    or, where the graph has none, its registry id ("the 32 DAC members"), and each member is a
-    name of its own."""
     response = dict(PANEL)[case]
     (token,) = [t for t in response.sentence_plan or [] if len(t.entity_refs) > 1]
     (part,) = project(response, context=CONTEXT)["parts"]
@@ -2138,9 +2024,6 @@ def test_words_naming_a_groups_members_name_the_group(case: str, group: str) -> 
 
 
 def test_each_member_of_a_set_the_words_name_is_labelled_by_its_entity() -> None:
-    """A token naming a set ("Kenya and Nigeria") holds its first member, and that member's
-    name is labelled by the entity, as the later member's is, so no member is labelled by
-    the set's words."""
     wire, resolved = _recorded_wire("answer-definite-fetch")
     kenya = {"ref": "country/KEN", "label": "Kenya", "entity_type": "Country"}
     resolved["entities"].append(kenya | {"role": "destination", "party_kind": "party"})
@@ -2158,9 +2041,6 @@ def test_each_member_of_a_set_the_words_name_is_labelled_by_its_entity() -> None
 
 @pytest.mark.parametrize("named", [False, True], ids=["defaulted", "named"])
 def test_a_total_of_a_side_the_question_named_nothing_on_is_assumed(named: bool) -> None:
-    """The total DFO reads on a side the question named nothing on ("No donor was named,
-    so this shows official donors (DAC)") is an assumed token and name, and an asked one
-    where the question named the side."""
     wire, _ = _recorded_wire("choose-beside-followed-source")
     asked = next(p for p in wire["parts"] if p["status"] == "definite")["asked"]
     assert asked["whole_sides"] == [{"axis": "origin", "entities": ["DACOfficialDonors"]}]
@@ -2204,9 +2084,6 @@ _CRS = "provenance/OECDCreditorReportingSystem"
 def test_each_source_the_question_names_is_a_name_beside_the_served_one(
     exchange: int, mention: dict[str, str] | None, name: dict[str, str]
 ) -> None:
-    """Each source the parse names is a name holding the node its words name, `asked` or
-    `excluded` by its polarity; the served provenance is a name of its own beside it, even
-    where both are one node, and no token of the sentence carries either role."""
     wire = _scenario("search-sources-offered")[exchange].model_dump(mode="json", exclude_none=True)
     first = wire["parts"][0]
     if mention is not None:
@@ -2229,10 +2106,6 @@ def test_each_source_the_question_names_is_a_name_beside_the_served_one(
 
 
 def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
-    """Every recorded answer: each response of the recorded client exchanges that
-    validates as an engine answer, and the sentence panel. A recording states the range of
-    base years, so each currency accepts every year of it
-    (`restore_base_years`)."""
     out: list[tuple[str, ResolveResponse]] = []
     for path in sorted(RECORDED_DIR.glob("*.json")):
         for number, body in exchange_answers(path):
@@ -2248,9 +2121,6 @@ def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
 
 
 def _unit_alternatives(spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Two unit alternative measures of the dumped Spec `spec`: its definition counted in
-    euros, and its gross disbursements counted as grant equivalents, a definition the
-    importer cannot place."""
     out = []
     for label, change in [
         (
@@ -2277,10 +2147,6 @@ def _unit_alternatives(spec: dict[str, Any]) -> list[dict[str, Any]]:
 def test_every_available_unit_alternative_of_a_recorded_part_carries_an_edit_route_5_stores() -> (
     None
 ):
-    """Each recorded definite part offered a unit alternative in euros and one of another
-    measure: the euro alternative is available with its edit, which route 5 stores over the
-    part's public definition (`v2.edits.edited_definition`), and the other measure is
-    unavailable with the importer's reason and no edit."""
     from dfo_apis.v2.edits import edited_definition
 
     offered = 0
@@ -2331,13 +2197,6 @@ def test_every_available_unit_alternative_of_a_recorded_part_carries_an_edit_rou
 
 
 def test_a_recorded_part_offers_each_price_basis_it_serves_as_a_unit_row_route_5_stores() -> None:
-    """Each recorded part whose Spec lists price bases offers them on the unit axis: its
-    served unit is the one active row, listed first, and each basis a unit request reaches
-    in the served currency is an available row whose edit sets that basis and route 5
-    stores over the part's public definition (`v2.edits.edited_definition`), as is every
-    other available unit row. Every row states its unit as `params.unit`, whose noun and
-    unit member build its label, the active row's in the served currency and every other
-    row's the unit its edit sets. A part whose Spec states no conversion lists no unit row."""
     from dfo_apis.v2.edits import edited_definition
 
     checked = 0
@@ -2417,10 +2276,6 @@ _WINDOW = {"start_year": 2000, "end_year": 2024}
 def test_a_constant_price_row_is_the_basis_the_conversion_serves(
     usd: dict[str, Any], edit_base: Any, expected: dict[str, Any] | None
 ) -> None:
-    """A part served in current US dollars offers constant prices at the conversion's
-    default base year held to the currency's base years, available with the edit route 5
-    stores, unavailable with the code route 5 refuses every edit of its base with, and
-    absent where the conversion serves no constant year."""
     res = {
         "facets": {"unit": {"ref": "CurrencyUSD", "label": "US Dollar", "currency": "USD"}},
         "price_bases": [
@@ -2511,8 +2366,6 @@ def test_a_price_row_without_every_rate_offers_only_an_edit_a_build_accepts(kind
 def test_a_refused_conversion_says_what_it_lacks_and_which_base_years_work(
     cause: str, entities: list[str], years: list[int] | None, said: str
 ) -> None:
-    """The same rows serve in another unit, so the refusal does not say that no dataset
-    does. Its part, tokens and answer state one sentence."""
     general = "No data is available for this query."
     token = {"kind": "text", "text": general, "segment": "heading", "entity_refs": []}
     refused = {
@@ -2572,7 +2425,6 @@ def test_a_refused_conversion_says_what_it_lacks_and_which_base_years_work(
 def test_a_long_gap_is_stated_whole_with_the_years_that_convert(
     gap: dict[str, Any], said: str
 ) -> None:
-    """The cause names ten years at most, and the tables say the rest."""
     cause = {
         "code": "rate_missing",
         "entities": [f"CurrencyKES@{year}" for year in range(1960, 1970)],
@@ -2619,9 +2471,6 @@ _KES = {"code": "KES", "noun": "Kenyan shillings", "base_years": [*range(2000, 2
 def test_the_active_unit_row_is_the_unit_in_force(
     unit: dict[str, Any] | None, facet: str | None, expected: list[tuple[str, bool]]
 ) -> None:
-    """A definition that states its unit in a role's currency serves the currency the
-    conversion gives that role, whatever currency the unit facet carries, and offers that
-    currency's other price basis; one that states no unit serves the unit facet's currency."""
     base = _FLOW_BASE | ({"unit": unit} if unit else {})
     res = {
         "facets": {"unit": {"ref": f"Currency{facet}", "currency": facet}} if facet else {},
@@ -2659,9 +2508,6 @@ def test_the_active_unit_row_is_the_unit_in_force(
 def test_the_active_unit_row_is_asked_where_the_question_fixed_the_price_basis(
     phrase: str | None, asked: bool, described: bool
 ) -> None:
-    """The served unit row states `settled_by: asked` where the question's unit words bound
-    the price basis, and otherwise the default a rule axis states, `held` on a described
-    dataset; a currency alone leaves the price basis open. Only the active row states it."""
     facet: dict[str, Any] = {"ref": "CurrencyUSD", "label": "US Dollar", "currency": "USD"}
     if phrase is not None:
         outcome = bind_unit_text(
@@ -2696,10 +2542,6 @@ def _clause_texts(part: dict[str, Any], segment: str) -> str:
 
 
 def test_every_recorded_parts_tokens_are_its_sentence_and_its_names_hold_their_nodes() -> None:
-    """Over every recorded answer projected now: a part's token texts concatenate to its
-    sentence, every node a token holds is a node of its names, a definite part's sentence
-    closes with its own departures and assumptions, and a lone definite part's sentence is
-    the v1 answer's sentence."""
     recorded = _recorded_responses()
     tokened = lone = 0
     broken = []
@@ -2779,9 +2621,6 @@ def test_each_of_several_parts_states_its_own_clauses_and_not_its_siblings() -> 
 
 
 def test_a_part_whose_spec_states_no_plan_has_no_tokens_and_its_specs_sentence() -> None:
-    """Two definite parts whose answer plan joins them ("Germany's X and Y to Kenya") and
-    whose Specs state no plan: each part's sentence is its Spec's, never a stretch of the
-    joined plan with its connectors lost."""
     (response,) = _scenario("search-sources-offered")[3:4]
     wire = response.model_dump(mode="json", exclude_none=True)
     assert wire["sentence_plan"]
@@ -2806,7 +2645,6 @@ def test_a_code_name_carries_whether_the_code_is_exact(exact: bool) -> None:
 
 
 def _recorded_wire(name: str, exchange: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A recorded answer as its wire form and its first definite part's resolved Spec."""
     response = _scenario(name)[exchange]
     wire = response.model_dump(mode="json", exclude_none=True)
     part = next(p for p in wire["parts"] if p["status"] == "definite")
@@ -2830,8 +2668,6 @@ def test_a_parts_guides_are_the_guides_its_spec_names(skills: list[str] | None) 
 
 
 def test_each_held_back_run_is_stated_by_its_years_kind_and_source() -> None:
-    """Each v1 held-back run is one structured run beside its phrase; the phrase for the
-    series a latest answer's year leaves out is no run."""
     wire, resolved = _recorded_wire("answer-timed-out")
     (run,) = resolved["coverage"]["held_back"]
     resolved["coverage"]["held_back"].append(run | {"kind": "partial", "served": True})
@@ -2927,7 +2763,6 @@ def test_a_part_open_on_both_sides_counts_both_beside_its_year() -> None:
 
 
 def test_a_recorded_answer_states_no_recent_years() -> None:
-    """The v1 wire leaves `recent_parties` out, and its `role_counts` count the totals."""
     counts = [{"year": 2025, "role_counts": {"financingProvider": 69}}]
     part = _projected(
         {
@@ -2946,8 +2781,6 @@ def test_a_part_that_names_every_side_counts_none_beside_its_year() -> None:
 
 
 def _registry_group(group: dict[str, Any], registry: bool) -> str:
-    """The node that names `group`: its graph node, or with `registry` the membership
-    registry id it holds in place of one."""
     if registry:
         del group["ref"]
         group["group_id"] = "groups/OECD.DAC"
@@ -2958,8 +2791,6 @@ def _registry_group(group: dict[str, Any], registry: bool) -> str:
 def test_a_member_of_an_expanded_group_names_the_group_and_a_named_set_does_not(
     registry: bool,
 ) -> None:
-    """A group the graph has no node for is named by its registry id, on its own name and
-    on each member's `member_of`."""
     wire, resolved = _recorded_wire("choose-candidate-two-parts")
     ((role, group),) = resolved["entity_groups"].items()
     node = _registry_group(group, registry)
@@ -2982,11 +2813,6 @@ def test_a_member_of_an_expanded_group_names_the_group_and_a_named_set_does_not(
     ids=["total-node", "group-node", "registry-id"],
 )
 def test_the_total_a_role_binds_names_its_group_as_total_of(own_node: bool, registry: bool) -> None:
-    """A role that binds the total its dataset publishes for a group names the total with
-    the group as `total_of`, so a reader counting the parties the part serves can leave the
-    total out. A total published under the group's own node (the Group of Seven) is one
-    name with that node as `total_of`. A group the graph has no node for is named by its
-    registry id."""
     wire, resolved = _recorded_wire("choose-candidate-two-parts")
     ((role, group),) = resolved["entity_groups"].items()
     node = _registry_group(group, registry)
@@ -3003,8 +2829,9 @@ def test_the_total_a_role_binds_names_its_group_as_total_of(own_node: bool, regi
 
 
 def test_a_whole_populations_total_names_its_own_node_as_total_of() -> None:
-    """A resolved entity that is a total no group names ("Official Donors, Total") is named
-    with its own node as `total_of`, so a reader counting the parties leaves it out."""
+    """A resolved entity that is a total no group names is its own `total_of`, so a reader counting
+    parties leaves it out.
+    """
     wire, resolved = _recorded_wire("choose-candidate-two-parts")
     ((role, _),) = resolved["entity_groups"].items()
     del resolved["entity_groups"]
@@ -3053,8 +2880,6 @@ def _projected(resolved: dict[str, Any]) -> dict[str, Any]:
 def test_coverage_counts_series_from_the_download_alone(
     other_counts: dict[str, Any], download: dict[str, Any] | None, counts: dict[str, Any]
 ) -> None:
-    """One variable for two places is two series, which a count of variables or of one
-    year's series does not say, so a part with no download facts states no count."""
     resolved: dict[str, Any] = {"coverage": _EXACT_COVERAGE, **other_counts}
     if download is not None:
         resolved["download"] = download
@@ -3081,7 +2906,6 @@ def test_a_unit_per_series_warning_names_twenty_variables_and_counts_more(
 def test_a_preview_names_each_variable_once_and_counts_them_only_when_it_is_whole(
     series: int, total: dict[str, int]
 ) -> None:
-    """A composite's preview of 22 variables at two places, of `series` series."""
     shown = [{"stat_var": {"ref": f"dc/{i}"}} for i in range(22) for _ in range(2)]
     resolved = {
         "facets": {"unit": {"selection": "per_series"}},

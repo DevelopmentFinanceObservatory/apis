@@ -1,8 +1,5 @@
-"""A same-shape merge reads the graph once for its facet options: it judges them over the
-merged probe, after the legs.
-
-The labels, currency and price basis of its facets come from its parts, and a read of one no
-part holds that is lost marks the answer degraded.
+"""A same-shape merge reads the graph once for facet options, over the merged probe. A lost read of
+a label no part has marks the answer degraded.
 """
 
 from __future__ import annotations
@@ -66,13 +63,10 @@ def test_the_merge_reads_facet_options_once(monkeypatch):
 
 
 _UNIT = "dc/u/GraphOnlyCurrency"
-"""A unit only the graph's currency units type as money."""
 
 
 @pytest.mark.parametrize("held", [True, False], ids=["parts-hold-them", "no-part-holds-them"])
 def test_a_merge_reads_only_the_facet_labels_no_part_holds(monkeypatch, held):
-    """The graph fails from the merge on. The parts' labels, currency and price basis stand
-    where they hold them. Where none does, the answer is degraded and no cache stores it."""
     graph = FakeGraph(currency_units={_UNIT: "EUR"})
     for key, facets in graph._obs.items():
         if key.startswith("FertilityRate"):

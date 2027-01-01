@@ -1,9 +1,8 @@
-"""Applicability is recomputed from confirmed StatVar arcs because the wire's
-unbound binding cannot distinguish a widened slot from an inapplicable one.
-Tests cover direct arc classification, both resubmit branches, and hash stability.
+"""Applicability is recomputed from confirmed `StatVar` arcs: an unbound binding cannot tell a
+widened slot from an inapplicable one.
 
-Only TestMechanismDirect produces a non-empty `inapplicable_slots`. The resubmit fixtures
-never declare an axis their members lack, so they prove the wiring and an empty result.
+Only `TestMechanismDirect` yields a non-empty `inapplicable_slots`. The resubmit fixtures declare no
+axis their members lack, so they prove the wiring and an empty result.
 """
 
 from __future__ import annotations
@@ -51,17 +50,11 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# TestMechanismDirect: inapplicable_slots_from_arcs against real fixture arcs
-# ---------------------------------------------------------------------------
-
-
 class TestMechanismDirect:
-    """Classifies unbound what/how slots against confirmed StatVar arcs."""
-
     def test_three_genuinely_undeclared_properties_are_reported(self):
-        """Count_Person has no constraintProperties. Its three unbound slots
-        are inapplicable; the bound place and when/source axes are excluded."""
+        """`Count_Person` has no `constraintProperties`, and the bound place and when/source axes
+        are excluded.
+        """
         graph = FakeGraph()
         count_person_arcs = graph.node_arcs("Count_Person")
         assert count_person_arcs is not None
@@ -89,8 +82,6 @@ class TestMechanismDirect:
         assert len(result) == 3
 
     def test_property_asserted_by_any_resolved_sv_is_not_reported(self):
-        """Count_Person_Female asserts gender, so the property is applicable
-        even though Count_Person does not."""
         graph = FakeGraph()
         arcs_by_sv = {
             "Count_Person": graph.node_arcs("Count_Person"),
@@ -103,8 +94,6 @@ class TestMechanismDirect:
         assert result == []
 
     def test_bound_slot_never_reported_even_if_arcs_lack_it(self):
-        """Bound slots stay out of inapplicable_slots, even when the member
-        has no constraint arcs for them."""
         slots = [_value_slot("how", "gender", "gender", "Female")]
         result = inapplicable_slots_from_arcs(
             slots=slots,
@@ -114,8 +103,6 @@ class TestMechanismDirect:
         assert result == []
 
     def test_where_when_source_axes_never_candidates(self):
-        """Only what/how slots are ever candidates -- mirrors
-        spec_build.inapplicable_property_dcid's own scope."""
         slots = [
             _value_slot("where", "someProp", "place", "country/IND"),
             Slot(
@@ -133,8 +120,6 @@ class TestMechanismDirect:
         assert result == []
 
     def test_sv_missing_from_arcs_map_contributes_nothing(self):
-        """A missing arc-map entry or absent-node sentinel does not assert the
-        property."""
         slots = [_unbound_slot("how", "gender", "gender")]
         result = inapplicable_slots_from_arcs(
             slots=slots, sv_dcids=["SomeUnconfirmedSV"], arcs_by_sv={"SomeUnconfirmedSV": None}
@@ -143,7 +128,6 @@ class TestMechanismDirect:
 
 
 def _assert_never_bound_and_inapplicable(spec) -> None:
-    """Assert that no inapplicable property has a bound slot."""
     bound_props = {
         s.key.property.ref
         for s in spec.resolved.slots
@@ -152,15 +136,8 @@ def _assert_never_bound_and_inapplicable(spec) -> None:
     assert not (set(spec.resolved.inapplicable_slots) & bound_props)
 
 
-# ---------------------------------------------------------------------------
-# TestEndToEndResubmit: both resubmit call sites, through resolve_definition
-# ---------------------------------------------------------------------------
-
-
 class TestEndToEndResubmit:
     def test_standard_promote_unchanged_count_person_stays_coherent(self):
-        """An unchanged Count_Person resubmit stays definite. Its base declares
-        no extra axes, so no inapplicable slot is reported."""
         entities = [subject_entity("country/IND")]
         base_identity = make_identity(PERSON_COUNT_SHAPE, entities=entities)
         inp = DefinitionPayload(
@@ -180,8 +157,6 @@ class TestEndToEndResubmit:
         _assert_never_bound_and_inapplicable(spec)
 
     def test_standard_promote_widen_is_not_reported_inapplicable(self):
-        """Widened activitySource remains unbound but is not inapplicable
-        because the GDP member still asserts it."""
         entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = DefinitionPayload(
             identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
@@ -206,14 +181,8 @@ class TestEndToEndResubmit:
         _assert_never_bound_and_inapplicable(spec)
 
 
-# ---------------------------------------------------------------------------
-# TestHashNeutrality
-# ---------------------------------------------------------------------------
-
-
 class TestHashNeutrality:
     def test_unchanged_standard_resubmit_spec_id_is_stable(self):
-        """Repeated inapplicable-slot recomputation leaves spec_id unchanged."""
         entities = [subject_entity("country/IND")]
         base_identity = make_identity(PERSON_COUNT_SHAPE, entities=entities)
         inp = DefinitionPayload(
@@ -239,14 +208,9 @@ class TestHashNeutrality:
         assert region_a.specs[0].spec_id == "spec_f28a3b0c6d46c2ab8bb99edb1c14799f"
 
     def test_widened_resubmit_spec_id_unaffected_by_inapplicable_recompute(self):
-        """The widening repro from TestEndToEndResubmit above: inapplicable_slots
-        comes back empty (a pure widen, not an inapplicable property -- see
-        that test), and the spec_id matches
-        TestWideningDropsBaseConstraint.test_unbound_over_bound_base_widens_not_carries_forward's
-        own spec (same input) in test_resubmit_standard_widen.py --
-        the inapplicable-slots recomputation cannot perturb identity for this
-        widen scenario, since inapplicable_slots is excluded from the
-        identity projection."""
+        """`inapplicable_slots` is outside the identity projection, so recomputing it cannot move
+        the `spec_id`.
+        """
         entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = DefinitionPayload(
             identity=make_base(GDP_SHAPE, slots=[ACTIVITY_SOURCE_UNBOUND], entities=entities)[1],
@@ -260,10 +224,7 @@ class TestHashNeutrality:
             options=walk_options(FakeGraph()),
         )
         spec = region.specs[0]
-        # activitySource ends up unbound (the widen); shape declares no other
-        # what/how slot for the GDP five-tuple, so the ONLY hashed slot is
-        # activitySource=unbound -- identical to what a plain unbound slot
-        # (no inapplicable concept involved at all) would hash to.
+        # `activitySource` is the only hashed slot, as unbound.
         reference_slots = [
             Slot(
                 key=SlotKey(

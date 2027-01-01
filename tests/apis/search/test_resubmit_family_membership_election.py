@@ -1,8 +1,3 @@
-"""A named family's membership comes from the fixture index election. Real
-CRS health-purpose members pin equal counts with no seed or a truncated
-200-member seed, and tolerate an elected member missing from the graph.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -34,8 +29,6 @@ pytestmark = pytest.mark.usefixtures(
 def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_count_as_no_seed(
     monkeypatch,
 ):
-    """A 200-member seed must not truncate the family returned by the fixture index's
-    election. With or without that seed, the response retains the full count."""
     _base_spec_id, base_identity = health_base(purpose=PURPOSE_ROLLUP)
     member_dcids = elected_members(PURPOSE_ROLLUP)
     member_rows = member_rows_of(member_dcids)
@@ -80,8 +73,6 @@ def test_family_noop_resubmit_with_a_truncated_seed_resolves_the_same_member_cou
 
 
 def test_an_elected_member_absent_from_the_live_graph_is_dropped_not_fatal(monkeypatch):
-    """An elected member absent from the graph is dropped, leaving the other
-    real family members available for resolution."""
     _base_spec_id, base_identity = health_base(purpose=PURPOSE_ROLLUP)
     member_dcids = elected_members(PURPOSE_ROLLUP)
     present_dcids = list(member_dcids)[:-1]
@@ -91,9 +82,7 @@ def test_an_elected_member_absent_from_the_live_graph_is_dropped_not_fatal(monke
     member_rows = member_rows_of(present_dcids)
     graph = health_graph(member_rows, places=["country/KEN"])
     sdmx = sdmx_for(present_dcids, "country/KEN")
-    # The graph reader's own "family" scan never learns about absent_dcid
-    # either -- it was never a fixture node -- matching a real absent index
-    # row, which the live graph simply has nothing for.
+    # `absent_dcid` is no fixture node, like an index row the live graph has nothing for.
     materialise_graph = axis_confirming_reader(*present_dcids, graph=graph)
 
     inp = DefinitionPayload(identity=base_identity)

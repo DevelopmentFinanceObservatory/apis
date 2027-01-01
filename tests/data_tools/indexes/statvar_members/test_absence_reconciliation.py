@@ -1,5 +1,3 @@
-"""Pins absence reconciliation for dropped constraint and unresolved-denominator arcs."""
-
 from __future__ import annotations
 
 import pytest
@@ -83,8 +81,7 @@ def test_non_filter_covered_dropped_arc_is_reconciled_and_the_candidate_is_admit
 
 
 def test_dropped_denominator_arc_on_a_concrete_ask_is_reconciled_and_the_candidate_is_admitted():
-    """A concrete denominator is filter-covered, so its dropped arc is re-probed and restored.
-    The sibling forces a multi-dcid batch; its unrelated constraint is excluded."""
+    """The sibling forces a multi-dcid batch."""
     arcs = {
         "Amount_WithDenom": _arcs(measurementDenominator=("Count_Person",)),
         "Amount_WithDenom_Scheme": _arcs(
@@ -108,10 +105,7 @@ def test_dropped_denominator_arc_on_a_concrete_ask_is_reconciled_and_the_candida
 
 
 def test_a_role_rejection_on_an_empty_role_arc_is_re_read_not_trusted():
-    """A role-bound identity rejects a candidate whose `observationProperties` read empty,
-    but a batch read can drop that arc, so the rejection is re-probed. The re-read restores
-    the recipient role and admits the candidate. A subject-only sibling that declares no
-    role reads empty again and stays an ordinary non-match, never an inconsistent one."""
+    """A batch read can drop the role arc, so the rejection is re-probed."""
     arcs = {
         "Amount_ToRecipient": _arcs(observationProperties=("financingRecipient",)),
         "Amount_SubjectOnly": _arcs(),
@@ -133,7 +127,6 @@ def test_a_role_rejection_on_an_empty_role_arc_is_re_read_not_trusted():
 
 
 def test_a_candidate_genuinely_lacking_the_bound_constraint_is_still_rejected():
-    """The server-side filter excludes a candidate with no `scheme` arc before any forward read."""
     arcs = {"Amount_NoScheme": _arcs()}
     reader = FakeMemberArcReader(arcs=arcs)
 
@@ -146,14 +139,11 @@ def test_a_candidate_genuinely_lacking_the_bound_constraint_is_still_rejected():
     assert group.candidates_considered == 0
     assert group.members == ()
     assert group.inconsistent_candidates == ()
-    # One call, over an empty candidate list: the filter excludes
-    # `Amount_NoScheme` before any forward-arc fetch, so no absence
-    # reconciliation round ever runs.
+    # The filter excludes `Amount_NoScheme` before any forward read, so no re-read round runs.
     assert reader.calls["node_arcs_many"] == 1
 
 
 def test_determinism_regardless_of_which_candidate_the_drop_lands_on():
-    """Dropping the same arc from either candidate preserves the reference member set."""
     arcs = {
         "Amount_Gendered": _arcs(constraintProperties=("gender",), gender=("Male",)),
         "Amount_Gendered_Two": _arcs(constraintProperties=("gender",), gender=("Female",)),
@@ -178,8 +168,7 @@ def test_determinism_regardless_of_which_candidate_the_drop_lands_on():
 
 
 def test_reprobe_budget_is_respected():
-    """Eight more candidates than the re-probe budget. The first `REPROBE_BUDGET` recover;
-    the remaining 8 are inconsistent, resting on their batch reads."""
+    """Eight more candidates than the re-probe budget."""
     count = REPROBE_BUDGET + 8
     bucket_refs = tuple(f"Bucket{i:03d}" for i in range(count))
     arcs = {
@@ -210,9 +199,7 @@ def test_reprobe_budget_is_respected():
 def test_a_lone_candidate_past_the_reprobe_budget_stays_rereadable(
     monkeypatch: pytest.MonkeyPatch, budget: int, undismissed: tuple[str, ...]
 ):
-    """The walk's one candidate is read alone, and every read drops its constraint arc.
-    The re-probe settles its absence. Past the re-probe budget it is never re-read, so a
-    later walk, whose budget may reach it, can settle it."""
+    """Past the budget it is not re-read, so a later walk can settle it."""
     monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget)
     reader = FlakyMemberArcReader(
         arcs={"Amount_Scheme": _arcs(constraintProperties=("scheme",), scheme=("ODAGrants",))},
@@ -229,8 +216,9 @@ def test_a_lone_candidate_past_the_reprobe_budget_stays_rereadable(
 
 
 def test_concrete_denominator_ask_with_more_than_reprobe_budget_denominator_less_siblings():
-    """The server-side filter excludes 40 denominator-less siblings before they
-    count against the 32-candidate re-probe budget."""
+    """The server-side filter excludes the 40 siblings before they count against the 32-candidate
+    budget.
+    """
     arcs = {
         "Amount_WithDenom": _arcs(measurementDenominator=("Count_Person",)),
         **{f"Amount_NoDenom{i:02d}": _arcs() for i in range(40)},
@@ -249,8 +237,9 @@ def test_concrete_denominator_ask_with_more_than_reprobe_budget_denominator_less
 
 
 class _PartlyCompleteReader(FlakyMemberArcReader):
-    """Reads the dcids in `complete` in full, as the origin catalogue's tables answer them,
-    and the rest as a live graph whose batch reads drop arcs. Records every arcs read."""
+    """Reads `complete` dcids in full, as the origin catalogue's tables do, and the rest as a live
+    graph.
+    """
 
     def __init__(self, *, complete: frozenset[str], **kwargs) -> None:
         super().__init__(**kwargs)
@@ -283,10 +272,6 @@ def _age_arcs(age: str) -> dict[str, tuple[str, ...]]:
 def test_only_complete_reads_skip_the_absence_re_read(
     live_ages: int, nurse_live: bool, undismissed: int, rereadable: bool
 ):
-    """Siblings read in full lack the set-bound `occupation`, more than the re-read budget,
-    and are dismissed without a re-read. A live member whose first batch drops its
-    constraint is re-read and recovered. A live sibling past the budget stays undismissed on
-    its batch read, for a later walk to read."""
     complete_ages = {
         f"Amount_Age{i:03d}": _age_arcs(f"Age{i:03d}") for i in range(REPROBE_BUDGET + 8)
     }
@@ -325,9 +310,9 @@ def _gender_arcs(gender: str) -> dict[str, tuple[str, ...]]:
 
 
 class _StubReader(_PartlyCompleteReader):
-    """Answers forward reads of the dcids in `bodies` from those bodies, while the reverse
-    query still finds them by `arcs`, as our mixer's in-arcs and out-arcs disagree for the
-    `dc/base/Mongolia_Demographics` StatVars. A `None` body reads absent."""
+    """Copies our mixer's in-arcs and out-arcs disagreeing for `dc/base/Mongolia_Demographics`: the
+    reverse query finds a dcid whose `bodies` entry differs, and a `None` body reads absent.
+    """
 
     def __init__(self, *, bodies: dict[str, dict[str, tuple[str, ...]] | None], **kwargs) -> None:
         super().__init__(**kwargs)
@@ -438,13 +423,10 @@ def test_a_complete_stub_settles_only_under_a_confirmed_root(
     stubs: tuple[str, ...],
     undismissed: tuple[str, ...],
 ):
-    """The reverse query names `Amount_Stub` under the five-tuple, but its forward body is
-    one `memberOf` arc, as dev's `Count_Person_15OrMoreYears_Female_Unmarried` reads. Under a
-    confirmed root a complete or single-dcid read carrying no definition arc, or finding no
-    node, settles it out and the group names it. Without a confirmed root it could stand for
-    the root, and a body with a definition arc contradicts the reverse read, so each of those
-    still refuses. A complete read or a read alone settles each refusal, since a later walk
-    reads the same body."""
+    """`Amount_Stub` reads as one `memberOf` arc, as dev's
+    `Count_Person_15OrMoreYears_Female_Unmarried` does. Without a confirmed root it could stand
+    for the root, so the walk still refuses.
+    """
     arcs = {
         "Amount_Male": _gender_arcs("Male"),
         "Amount_Female": _gender_arcs("Female"),

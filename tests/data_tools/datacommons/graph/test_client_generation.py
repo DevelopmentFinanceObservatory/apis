@@ -1,6 +1,3 @@
-"""Pins generation-keyed cache hits, expiry, in-flight reads, stats, and clearing.
-The fake transport keeps every test offline."""
-
 from __future__ import annotations
 
 import threading
@@ -17,11 +14,6 @@ def _fake_post_arcs(dcids: list[str], *, arc: str, target: str) -> dict:
 
 def _fake_post_name(dcids: list[str], *, label: str) -> dict:
     return {"data": {d: {"arcs": {"name": {"nodes": [{"value": label}]}}} for d in dcids}}
-
-
-# ---------------------------------------------------------------------------
-# Hit under the same token, miss after advance(), one per cache family.
-# ---------------------------------------------------------------------------
 
 
 def test_label_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> None:
@@ -53,8 +45,7 @@ def test_label_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> Non
 
 
 def test_arc_targets_cache_holds_answered_nodes_under_the_token(monkeypatch) -> None:
-    """A node answered with arcs is served from the label-sized cache under the same token,
-    whatever the order of `properties`; an empty answer and a token change read again."""
+    """Whatever the order of `properties`; an empty answer and a token change read again."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -270,11 +261,6 @@ def test_currency_units_cache_hit_under_same_token_miss_after_advance(monkeypatc
     assert len(calls) == 4, "a token change must miss and re-run both hops"
 
 
-# ---------------------------------------------------------------------------
-# Unknown and known stamps never share an entry.
-# ---------------------------------------------------------------------------
-
-
 def test_unknown_and_known_stamps_never_share_an_arcs_cache_entry(monkeypatch) -> None:
     calls: list[list[str]] = []
 
@@ -298,33 +284,23 @@ def test_unknown_and_known_stamps_never_share_an_arcs_cache_entry(monkeypatch) -
     client.node_arcs_batch(["country/KEN"])
     assert len(calls) == 1
 
-    # FakeGeneration.advance() from an initial None token fires no clear()
-    # callback (a first-known-token transition, not a change between two
-    # known tokens). The cache key still differs (UNKNOWN_KEY vs "gen-a"),
-    # so the lookup misses on its own.
+    # `advance` from an unset token fires no `clear()`, so the miss comes from the different key.
     generation.advance("gen-a")
     client.node_arcs_batch(["country/KEN"])
     assert len(calls) == 2, "a known stamp must never read an unknown-keyed entry"
 
-    # Reverting to unknown, the original unknown-keyed entry, if not yet
-    # expired or evicted, would still be a hit. This proves the unknown
-    # entry was never overwritten by the known-token write above.
+    # A hit here shows the known-token write did not overwrite the unknown-keyed entry.
     generation.set_unknown()
     client.node_arcs_batch(["country/KEN"])
     assert len(calls) == 2, "the original unknown-keyed entry must still be live"
 
 
 def test_unknown_key_literal_never_collides_with_a_real_token_named_unknown(monkeypatch) -> None:
-    """The literal token `unknown` and `None` share a key but have different cache lifetimes."""
+    """The literal token `unknown` and `None` share a key but have different lifetimes."""
     known_as_literal_unknown = GenerationStamp(token=UNKNOWN_KEY)
     genuinely_unknown = GenerationStamp(token=None)
     assert known_as_literal_unknown.key == genuinely_unknown.key == UNKNOWN_KEY
     assert known_as_literal_unknown.max_age_s != genuinely_unknown.max_age_s
-
-
-# ---------------------------------------------------------------------------
-# Entries expire at the `max_age_s` of their captured stamp.
-# ---------------------------------------------------------------------------
 
 
 def test_arcs_cache_entry_expires_after_its_own_stamp_max_age_s(monkeypatch) -> None:
@@ -358,8 +334,6 @@ def test_arcs_cache_entry_expires_after_its_own_stamp_max_age_s(monkeypatch) -> 
 
 
 def test_arcs_cache_entry_survives_just_under_its_own_stamp_max_age_s(monkeypatch) -> None:
-    """Known-good control for the expiry test above. A read one second
-    before max_age_s elapses must still be a cache hit."""
     calls: list[list[str]] = []
     fake_now = [0.0]
 
@@ -390,8 +364,6 @@ def test_arcs_cache_entry_survives_just_under_its_own_stamp_max_age_s(monkeypatc
 
 
 def test_unknown_generation_entry_has_the_shorter_max_age(monkeypatch) -> None:
-    """An entry captured while the generation is unknown expires on the
-    shorter unknown-generation lifetime."""
     calls: list[list[str]] = []
     fake_now = [0.0]
 
@@ -424,13 +396,7 @@ def test_unknown_generation_entry_has_the_shorter_max_age(monkeypatch) -> None:
     assert len(calls) == 2
 
 
-# ---------------------------------------------------------------------------
-# Each generation uses its own in-flight fetch.
-# ---------------------------------------------------------------------------
-
-
 def test_a_post_flip_caller_never_joins_a_pre_flip_inflight_fetch(monkeypatch) -> None:
-    """In-flight reads are keyed by generation and dcid. A post-change caller starts its own POST."""
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -472,14 +438,9 @@ def test_a_post_flip_caller_never_joins_a_pre_flip_inflight_fetch(monkeypatch) -
     leader_thread.start()
     assert first_post_started.wait(timeout=5.0), "the pre-flip leader never started its POST"
 
-    # The token moves on WHILE the leader's fetch for "sv/A" is still in
-    # flight, registered under the OLD stamp's key.
     generation.advance("gen-b")
 
-    # A caller arriving now, under the new stamp, must become its own leader
-    # for (new_stamp.key, "sv/A"). The join is bounded by a timeout so a
-    # regression (incorrectly joining the pre-flip Future, which nothing
-    # here ever releases) fails this test rather than hanging the suite.
+    # The join has a timeout, so wrongly joining the never-released Future fails, not hangs.
     post_flip_result: dict[str, object] = {}
 
     def _post_flip_caller() -> None:
@@ -502,11 +463,6 @@ def test_a_post_flip_caller_never_joins_a_pre_flip_inflight_fetch(monkeypatch) -
     leader_thread.join(timeout=5.0)
     assert not leader_thread.is_alive(), "the pre-flip leader hung after being released"
     assert leader_result["result"] == {"sv/A": ("role/X",)}
-
-
-# ---------------------------------------------------------------------------
-# stats() / clear()
-# ---------------------------------------------------------------------------
 
 
 def test_stats_reports_hits_misses_and_entries(monkeypatch) -> None:

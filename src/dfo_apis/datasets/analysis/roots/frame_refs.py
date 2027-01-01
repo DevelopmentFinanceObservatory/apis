@@ -1,10 +1,4 @@
-"""How an analysis root's frame is named.
-
-The frame is named by the pair `frame_ref_for` derives from the columns, the groupby and the
-party-totals cut, and for a frame-layout file from the render format its cells were written
-under (`versions.RENDER_FORMAT`), and for a sum from the rule that added it
-(`versions.SUM_RULE`), so two renderings of one version are two frames.
-"""
+"""How an analysis root's frame is named."""
 
 from __future__ import annotations
 
@@ -27,7 +21,6 @@ __all__ = [
 
 
 def requests_kinds(columns: Sequence[str]) -> bool:
-    """Whether `columns` asks for a flow party's kind, class or whole cells."""
     return not set(KIND_COLUMNS).isdisjoint(columns)
 
 
@@ -40,33 +33,16 @@ def frame_ref_for(
     without_party_totals: bool = False,
     enrichment_stamp: str | None,
 ) -> FrameRef:
-    """The pair a frame of `columns`, `groupby` and the party-totals cut read from the version
-    `{spec_id, content_version}` is named by: the version's pair with none of them, else
-    `cv_` and 32 hex digits of the SHA-256 of the RFC 8785 form of `{"columns": sorted,
-    "content_version"}`, with `groupby` when set, its `by` sorted, `"without_party_totals":
-    true` when the cut is asked for, the `enrichment_stamp` of its file when the columns ask
-    for kinds, `"render_format": versions.RENDER_FORMAT` when `columns` is not empty, and
-    `"sum_rule": versions.SUM_RULE` when `groupby` is set (`versions.sums`).
+    """The pair that names a frame read from a dataset version in one rendering: the version's pair
+    when nothing is rendered, else a `cv_` hash.
 
-    data-mcp names a frame by another pair, from the columns, the content version, the
-    groupby, the cut, the enrichment stamp and the digest of the file it read, with no render
-    format or sum rule (dfo-ai `common.materialisation.frame_name.frame_ref_for`). The two
-    keys differ by design: data-mcp reads neither of this build's constants, and this build
-    has no file digest for a deferred root (`LiveRootSource._deferred`). A join across the
-    services keys on a root's identity (`dfo_analysis_engine.spec.recipe.root_identity`) and
-    options, never on a frame pair.
+    The render format and sum rule enter the hash because `content_version` does not record them for
+    cells decoded or summed at render. A requested party-totals cut is named even when it leaves
+    nothing out, since the two replay differently once the data has party totals.
 
-    The pair names what a recipe replays: a cut that leaves nothing out serves its base
-    version, and the frame read with it is still named apart from the frame read without it,
-    since the two replay differently once the data has party totals. A root with `columns`
-    reads its frame-layout file, whose decoded `stat_var_<code_system>` and party-kind cells
-    are the render format's, so a frame rendered under another format is another frame. The
-    other roots read a stored frame, which a format change gives a new `content_version`
-    (`render.DerivedVersion`) or leaves as it is. A summed frame's cells are added by the sum
-    rule, as its file's link key and its version's link stamp record it
-    (`version_store.rendering_key`, `versions.link_stamp`), and a frame-layout file or a cut
-    version's sums are added at render, where its `content_version` does not record them, so a
-    frame summed under another rule is another frame."""
+    data-mcp names frames by a different key, without render format or sum rule, by design. Join the
+    services on a root's identity and options, never on a frame pair.
+    """
     return frame_ref_under(
         spec_id=spec_id,
         content_version=content_version,
@@ -90,11 +66,9 @@ def frame_ref_under(
     render_format: str | None,
     sum_rule: str | None,
 ) -> FrameRef:
-    """The pair `frame_ref_for` names a frame by when frame-layout files are written in
-    `render_format` and sums are added by `sum_rule`. `None` for either names it as a root was
-    named before its name included one, with no `render_format` or `sum_rule` member, so a
-    stored recipe's root names the format and sum rule of the file it read
-    (`recipe_replay.StoredRootSource`)."""
+    """`frame_ref_for` under a given render format and sum rule. `None` leaves the member out, which
+    is how stored recipes named roots before names included them.
+    """
     if not columns and groupby is None and not without_party_totals:
         return FrameRef(spec_id=spec_id, content_version=content_version)
     preimage: dict[str, Any] = {"columns": sorted(columns), "content_version": content_version}
@@ -113,7 +87,4 @@ def frame_ref_under(
 
 
 def reads_file(options: Mapping[str, Any]) -> bool:
-    """Whether a root read with `options` reads its rendering's frame-layout file, which one
-    naming columns does, where one naming none reads its version's stored frame
-    (`LiveRootSource._resolved`)."""
     return bool(options.get("columns"))

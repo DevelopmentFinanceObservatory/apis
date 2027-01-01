@@ -1,15 +1,5 @@
-"""What stays of an answer shown without the figures of its dataset, field by field.
-
-`FIELDS` lists every field of an answer's parts and of the Specs in them, and says of each whether it stays, is emptied or is rebuilt without the data. A field
-stays when it holds what the reader asked, the definition that reading bound, a name, a source,
-a licence or a state, or a count that follows from the definition alone. `without_data` builds
-the shown copy from the table and raises on a field the table does not list, so a field added to
-a model is shown only once someone has ruled on it.
-
-A part that keeps its figures can still state one of another dataset, such as the years of an
-equivalent source. The table therefore says of every number whose it is (`Whose`), and
-`without_others` empties those of a withdrawn dataset wherever a model names it, and those of a
-dataset that can have a source row an operator named (`withheld_previews.can_have_one`).
+"""Say, field by field, what stays of an answer shown without its dataset's figures. An unlisted
+field raises, so a new one is shown only once someone has ruled on it.
 """
 
 from __future__ import annotations
@@ -46,8 +36,6 @@ from search.engine.withheld_previews import NO_ROWS, Rows, can_have_one
 logger = logging.getLogger(__name__)
 
 _WORLD: Final = "Earth"
-"""The one member of a worldwide total's scope."""
-
 DEPARTURES: Final[Mapping[DepartureCode, bool]] = {
     "closest_match": True,
     "measure_not_applied": True,
@@ -75,9 +63,9 @@ DEPARTURES: Final[Mapping[DepartureCode, bool]] = {
     "dataset_defaulted": False,
     "scope_limited": True,
 }
-"""Whether a part shown without figures keeps a departure of each code: one that says how the
-question was read stays, and one that states a count, a year, the kind of value or what a read of the
-data found goes."""
+"""Departures that say how the question was read stay. Those stating a count, a year, the kind of
+value or what a data read found go.
+"""
 
 WARNINGS: Final[Mapping[str, bool]] = {
     "alternates_unevaluated": True,
@@ -157,13 +145,11 @@ WARNINGS: Final[Mapping[str, bool]] = {
     # Says what a read of the data found.
     "withheld_by_registry": False,
 }
-"""Whether an answer shown without figures keeps a warning of each code, by the rule of
-`DEPARTURES`. A code the table does not list goes."""
+"""Whether a warning code is kept, by the rule of `DEPARTURES`. An unlisted code goes."""
 
 
 class UnruledField(LookupError):
-    """A model or field that `FIELDS` does not rule on. Its message holds their names alone, so
-    it can be logged."""
+    """Its message is names alone, so it can be logged."""
 
 
 class _Given(Enum):
@@ -171,8 +157,7 @@ class _Given(Enum):
 
 
 GIVEN: Final = _Given.GIVEN
-"""The value of a field that the caller of `without_data` supplies, because it depends on more
-than the model that holds it: which Specs are withheld, and why."""
+"""A field the caller of `without_data` supplies, because it depends on more than the model."""
 
 type Rebuild = Callable[[Any], object]
 
@@ -190,18 +175,7 @@ class Whose(Enum):
 
 @dataclass(frozen=True, slots=True)
 class Row:
-    """What becomes of each field of one model, its private attributes included.
-
-    `stays` keeps the value, and the models in it follow their own rows. `emptied` replaces it by
-    the neutral value named. `rebuilt` replaces it by what a function makes of the model, or by
-    what the caller gives (`GIVEN`), and the models in the function's result follow their rows.
-
-    `figures` says whose each number of the model is. `datasets` gives what the datasets
-    its `Whose.OTHER` fields were read from are looked up by, and nothing when the model does not
-    know them. `identity` gives the definition of that dataset, None when the model does not state
-    it. A row has none where `Picks` compares the dataset with the named source rows.
-    `of_the_answer` says whether the dataset is one the answer beside the model reads, which then
-    states every variable it serves (`ResolvedSpec.served_variables`)."""
+    """`identity` is None only where `Picks` compares with the named source rows instead."""
 
     stays: frozenset[str]
     emptied: Mapping[str, object] = field(default_factory=dict)
@@ -252,15 +226,13 @@ def _row(
 def _names_stated(
     identity: Callable[[Any], BaseIdentity | None], model: BaseModel
 ) -> Collection[str]:
-    """What the dataset whose definition `identity` finds in `model` is looked up by, and nothing,
-    so that its figures leave, when the model does not state it."""
+    """Empty when the model does not state the dataset, so that its figures leave."""
     stated = identity(model)
     return [] if stated is None else _named_by(stated)
 
 
 def _named_by(identity: BaseIdentity) -> Collection[str]:
-    """What the dataset of `identity` is looked up by among the withdrawn ones, and nothing when
-    that cannot be told."""
+    """Empty when it cannot be told."""
     try:
         return lookup_names(identity)
     except Exception as exc:
@@ -269,28 +241,23 @@ def _named_by(identity: BaseIdentity) -> Collection[str]:
 
 
 def states_data(code: str) -> bool:
-    """Whether a warning of `code` states a count, a year or the outcome of a read of the data."""
     return not WARNINGS.get(code, False)
 
 
 def kept_departures(departures: Sequence[departure.Departure]) -> list[departure.Departure]:
-    """The departures a part shown without figures states (`DEPARTURES`)."""
     return [item for item in departures if DEPARTURES.get(item.code, False)]
 
 
 def _label(option: scope.Option) -> str:
-    """The label without the years it states."""
     return option.undated or option.label
 
 
 def _worldwide(resolved: spec.ResolvedSpec) -> resolved_facts.ResolvedScope | None:
-    """A worldwide total says so. Every other scope lists the members holding data."""
     held = resolved.scope
     return held if held and [member.ref for member in held.members] == [_WORLD] else None
 
 
 def _licence(resolved: spec.ResolvedSpec) -> resolved_facts.DownloadFacts | None:
-    """The licence is the source's, whatever the data holds."""
     download = resolved.download
     return download if download is not None and download.licence is not None else None
 
@@ -302,29 +269,26 @@ def _agreed(resolved: spec.ResolvedSpec) -> list[resolved_facts.OpenConstraintAx
 
 
 def _own_codes(stat_vars: statvar.ResolvedStatVars) -> list[statvar.SourceCode]:
-    """The source's code of the one series the definition names. A code left of several series
-    says which of them held data."""
+    """A code left of several series would say which of them held data."""
     return stat_vars.source_codes if stat_vars.served_count == 1 else []
 
 
 def _undated(
     offered: options.SlotOptions | options.EntityOptions | options.FacetOptions,
 ) -> list[options.SlotOption]:
-    """The options less every span of years, which the data gives."""
     return [option for option in offered.options if option.value.time_window is None]
 
 
 def _elected(refusal: outcomes.NoData) -> int | None:
-    """That a reading was elected, without how many series: a refusal that follows a read of the
-    data counts the members that had a value. 0 states no count, and None that no reading was
-    elected."""
+    """A refusal after a data read counts members with values, so 0 states only that a reading was
+    elected.
+    """
     return None if refusal.elected_count is None else 0
 
 
 def _bare(
     stated: coverage.CoverageExact | coverage.CoverageBreadth | coverage.CoverageBare,
 ) -> coverage.CoverageBare:
-    """Whether there is data, without its counts and years."""
     return coverage.CoverageBare(has_data=stated.has_data)
 
 
@@ -343,7 +307,6 @@ _OFFERED: Final[Mapping[str, Rebuild | _Given]] = {"options": _undated}
 _ANSWER_ROW: Final = "schema_version query_echo route kind"
 
 FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
-    # The answer and its parts.
     response.Resolution: _row(
         f"{_ANSWER_ROW} skills", rebuilt={"diagnostics": GIVEN, "parts": GIVEN, **_SENTENCE}
     ),
@@ -363,7 +326,6 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     envelope.Warning: _row("code severity message spec_id params _lost_menu", own="params"),
     response.DefinitePart: _row(
         f"{_PART} asked sources excluded_sources search_unfinished",
-        # The Spec holds a definite part's sentence.
         emptied={"rendered_sentence": None, "sentence_plan": None},
         rebuilt={"spec": GIVEN, **_WORDED},
     ),
@@ -402,7 +364,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
             "elected_count": _elected,
         },
         own="elected_count",
-        # The years are the conversion tables', which no dataset's figures say.
+        # The years are the conversion tables', which are no dataset's figures.
         none="rate_gap",
     ),
     outcomes.AmbiguousEntityGroup: _row("text candidates"),
@@ -417,7 +379,6 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     ),
     departure.SideTotal: _row("role refs year", pick="year"),
     assumption.Assumption: _row("kind binding_ref text refs asked"),
-    # What the reader asked, and the requests that ask it again.
     request.ParsedInput: _row(
         "kind target_kind analysis entities parts raw_query user_message carried_entries"
     ),
@@ -434,12 +395,9 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     asked.PartAsked: _row("measure window excluded_datasets whole_sides"),
     asked.AskedMeasure: _row("axis value kind"),
     asked.AskedSide: _row("axis entities"),
-    # The definition, whose hash is the dataset's id. A composite answering "latest" can hold the
-    # year it elected here, which cannot go without changing the id.
+    # The definition's hash is the dataset's id, so a "latest" year elected here cannot be removed
+    # without changing the id.
     definition.SpecDefinition: _row("schema_version spec_id identity"),
-    # `family` and `party_totals` are fields at identity version 2 alone. They name the
-    # family of variables the definition reads, and say whether it keeps the group totals of its
-    # open party roles.
     identity.BaseIdentity: _row(
         "identity_version family party_totals shape slots entities requested_window facets"
         " open_roles"
@@ -455,7 +413,6 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     identity.IdentityBindingValue: _row("state ref"),
     identity.IdentityBindingSet: _row("state refs"),
     identity.IdentityBindingUnbound: _row("state"),
-    # At identity version 2 alone.
     identity.IdentityBindingAbsent: _row("state"),
     identity.IdentityBindingExact: _row("state ref"),
     identity.IdentityWindowAll: _row("include kind"),
@@ -476,7 +433,6 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     entity.ResolvedEntity: _row(
         "ref label entity_type role party_kind party_class multilateral confidence"
     ),
-    # The resolved Spec.
     spec.Spec: _row("spec_id definition", rebuilt={"resolved": GIVEN}),
     spec.NearestRealSpec: _row("spec_id definition relaxation", rebuilt={"resolved": GIVEN}),
     spec.Relaxation: _row("axis property_dcid dropped_value_dcids"),
@@ -542,9 +498,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         none="entity_choice part_index",
     ),
     statvar.ResolvedStatVars: _row(
-        # `served_count` follows from the definition. `member_count` counts the members with
-        # data, and the wire requires it: a floor of 0 states none. `per_series_members` names
-        # the series that hold data.
+        # `served_count` follows from the definition. `member_count` counts members with data and
+        # the wire requires it, so 0 states none. `per_series_members` names series with data.
         "served_count sums_components splices_components sums_one_component",
         emptied={
             "member_count": 0,
@@ -568,8 +523,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     resolved_facts.ResolvedScope: _row("axis members unsettled"),
     resolved_facts.ResolvedFacet: _row(
         "basis ref label currency source data_commons documentation account selection refs prices"
-        # Whether the engine narrowed the unit itself, and whether the request asks for the
-        # declared unit: how the question was read, with no figure.
+        # How the question was read, with no figure.
         " stated_prices request_basis chosen_by_engine asked_as_declared"
     ),
     resolved_facts.SpecAlternativeMeasure: _row(
@@ -592,7 +546,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         own="member_count residual_count",
     ),
     resolved_facts.UnitConversion: _row(
-        # `default_base_year` is the service's setting. Each currency states the served years it
+        # `default_base_year` is a service setting. Each currency states the served years it
         # converts.
         "default_base_year role_currencies deflation_basis default_year_lacks",
         emptied={"currencies": []},
@@ -667,15 +621,12 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     scope.DerivedSide: _row("spec_id option_id provider populations"),
     problem.Cause: _row("code entities truncated"),
 }
-"""What becomes of each field of each model an answer can hold. A model whose row
-is a function is replaced whole by what it returns."""
+"""A model whose row is a function is replaced whole by what it returns."""
 
 
 def row_of(model: type[BaseModel]) -> Row | Callable[[Any], BaseModel]:
-    """The row of `model`, a generic model's by its unparametrised class.
-
-    Raises:
-        UnruledField: the table does not list `model`.
+    """Raises:
+    UnruledField: the table does not list `model`.
     """
     origin = model.__pydantic_generic_metadata__["origin"] or model
     row = FIELDS.get(origin)
@@ -685,7 +636,6 @@ def row_of(model: type[BaseModel]) -> Row | Callable[[Any], BaseModel]:
 
 
 def _shown(value: object) -> object:
-    """`value` with every model in it as its row shows it, or `value` itself when none changes."""
     if isinstance(value, BaseModel):
         return without_data(value)
     if isinstance(value, Mapping):
@@ -700,13 +650,8 @@ def _shown(value: object) -> object:
 
 
 def without_data[M: BaseModel](model: M, **given: object) -> M:
-    """`model` with every field as its row in `FIELDS` says, and `model` itself when nothing
-    changes. `given` holds the fields the row leaves to the caller (`GIVEN`), as they are to be
-    shown.
-
-    Raises:
-        UnruledField: the table does not list `model`, one of its fields or a model in it, or
-            `given` does not hold the fields the row leaves to the caller.
+    """Raises:
+    UnruledField: a model or field is not listed, or `given` lacks a `GIVEN` field.
     """
     row = row_of(type(model))
     if not isinstance(row, Row):
@@ -745,7 +690,6 @@ def without_data[M: BaseModel](model: M, **given: object) -> M:
 
 
 def models_in(annotation: object) -> Iterator[type[BaseModel]]:
-    """Every model a field annotated `annotation` can hold itself, less those inside them."""
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         yield annotation
     if isinstance(annotation, TypeAliasType):
@@ -756,7 +700,6 @@ def models_in(annotation: object) -> Iterator[type[BaseModel]]:
 
 @cache
 def _speaks_of_others(model: type[BaseModel]) -> bool:
-    """Whether `model`, or a model inside it, has a figure of a dataset it names."""
     unread, seen = [model], set()
     while unread:
         held = unread.pop()
@@ -773,7 +716,6 @@ def _speaks_of_others(model: type[BaseModel]) -> bool:
 
 @cache
 def _ways_to_others(model: type[BaseModel]) -> tuple[str, ...]:
-    """The fields of `model` that can hold a figure of a dataset named inside them."""
     return tuple(
         name
         for name, info in model.model_fields.items()
@@ -788,9 +730,7 @@ def _withdrawn(
     rows: Rows,
     served: Collection[str] | None,
 ) -> bool:
-    """Whether the dataset that `value`, a model of `row`, names is one of `withdrawn` or can have
-    a source row of `rows`, or cannot be told. `served` are the variables of the answer that
-    `value` stands beside."""
+    """True too when the dataset cannot be told."""
     if withdrawn is None:
         return True
     if rows and row.identity is not None:
@@ -805,9 +745,6 @@ def _withdrawn(
 
 
 class Offers(Protocol):
-    """What the options of an answer state of the datasets a pick of them reads
-    (`withheld_options.Picks`)."""
-
     def shown[S: spec.Spec](
         self, held: S, withdrawn: frozenset[str] | None, rows: Rows, /
     ) -> S: ...
@@ -821,12 +758,9 @@ def without_others[T](
     *,
     served: Collection[str] | None = None,
 ) -> T:
-    """`value` with no figure of a dataset that a model in it names and that is one of `withdrawn`
-    or can have a source row of `rows`, or of any dataset it names when `withdrawn` is None, and
-    `value` itself when nothing changes. The model keeps its names. One that does not know its
-    dataset loses the figures too, unless nothing is withdrawn. `picks` does the same for the
-    options of each Spec in it. `served` are the variables of the answer that `value` stands
-    beside, None where they are not known."""
+    """Names stay. A model that does not know its dataset loses its figures too, unless nothing is
+    withdrawn.
+    """
     if withdrawn == frozenset() and not rows:
         return value
     if isinstance(value, Mapping):
@@ -867,9 +801,9 @@ def without_others[T](
 
 
 def log_failure(exc: Exception, shown: str, *, options: int | None = None) -> None:
-    """Log where `exc` was raised and its class, as the event an alert counts, with how many
-    `options` it left without figures. Its message can quote the answer, so only the field
-    table's own is logged (`UnruledField`)."""
+    """Only `UnruledField`'s message is logged, since another can quote the answer. The event feeds
+    an alert.
+    """
     at = traceback.extract_tb(exc.__traceback__)[-1]
     log_event(
         logger,

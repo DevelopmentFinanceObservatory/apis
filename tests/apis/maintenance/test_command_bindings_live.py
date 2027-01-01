@@ -1,18 +1,10 @@
-"""Every `datasets-maintenance` command starts with no graph release and no origin catalogue
-bound, as the maintenance job starts it, and binds what it reads in the run given here.
+"""Every `datasets-maintenance` command runs with no graph release or catalogue bound, as the job
+starts it, and binds what it reads. The suite otherwise binds a release, which hides a command
+that binds none.
 
-The suite's other tests run under a bound release (`tests/conftest.py`), which hides a command
-that binds none. Here each command of `COMMANDS` runs in an empty context, over migrated
-Postgres databases holding one live pin and one version that no pin holds and a conversation
-cites, with `ai`'s copy of each frame. The release and the catalogue are the process services,
-reading published builds. The storage and Cloud Tasks clients are doubles, and the graph and SDMX
-addresses refuse connections.
-
-The test proves less than its table's length suggests. A command marked `idle` finds no row, so a
-read it makes for each row is never tried. And only a read that raises `ReleaseNotBound` or
-`CatalogueNotBound` is seen: `bound_release_or_none`, `current_build_id` and
-`current_source_scope` answer a fallback when nothing is bound and raise nothing, so a command
-that uses one of them unbound passes.
+This proves less than it seems: a read made per row is not tried for an `idle` command, and a read
+that falls back when nothing is bound (`bound_release_or_none`, `current_build_id`,
+`current_source_scope`) passes.
 """
 
 from __future__ import annotations
@@ -56,7 +48,6 @@ from tests.apis.stores.database.live_database import (
 from tests.apis.v2.test_versions_live import _rig
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
-# The old id a conversation alone cites, and one that names no dataset.
 _UNPINNED = "spec_" + "3" * 32
 _COMMIT = "a" * 40
 _OPS = "ops_" + "1" * 32
@@ -66,9 +57,9 @@ _REHEARSED = "--bucket working --snapshot snapshot.json --snapshot-sha256 {snaps
 
 
 class Run(NamedTuple):
-    """One run of a command: its flags, filled from the seeded store's names, and its exit
-    status, with the reason for one that is not 0. `idle` says which row the command looks for
-    and the store lacks: such a run shows only what the command reads before its first row."""
+    """`idle` names the row the command looks for and the store lacks, so the run shows only what
+    the command reads before its first row.
+    """
 
     flags: str = ""
     exits: int = 0
@@ -76,9 +67,8 @@ class Run(NamedTuple):
     idle: str = ""
 
 
-# Every command of `cli.build_parser`, in the order the test runs them: the two that keep
-# cited frames come first, so the rest read a store holding kept versions. A command a
-# throwaway store cannot run takes a string in place of its `Run`, the reason in one line.
+# Every command of `cli.build_parser`, the two that keep cited frames first, so the rest read kept
+# versions. A string in place of a `Run` is why a throwaway store cannot run it.
 COMMANDS: dict[str, Run | str] = {
     "admin migrate-pins": Run(),
     "admin backfill-cited-frames": Run(_CITED),
@@ -138,7 +128,6 @@ COMMANDS: dict[str, Run | str] = {
 
 
 def _commands(parser: argparse.ArgumentParser, prefix: str = "") -> Iterator[str]:
-    """The name of each command `parser` takes, a nested one as `admin NAME`."""
     nested = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
     if not nested:
         yield prefix.strip()
@@ -152,8 +141,6 @@ def test_every_command_is_in_the_table():
 
 
 def _rehearsal() -> tuple[bytes, bytes]:
-    """A snapshot of one `ops_` reference under the identity rules the image serves, and the
-    report that maps it."""
     rules = identity_runtime.runtime_rules()
     snapshot = json.dumps(
         {
@@ -176,8 +163,6 @@ def _rehearsal() -> tuple[bytes, bytes]:
 
 
 def _seed(tmp_path: Path) -> tuple[FakeGCSClient, dict[str, str]]:
-    """Write the pin, the unpinned version and every command's input objects, and return the storage
-    client holding the buckets with the names `COMMANDS` fills its flags from."""
     pool = ConnectionPool(connect=connect_live, size=6)
     store = LiveDatasetStore(connections=pool)
     try:
@@ -250,8 +235,6 @@ def seeded(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[dict[str, str]]:
-    """The job's environment over the seeded store, and the names `COMMANDS` fills its flags
-    from."""
     client, names = _seed(tmp_path)
     monkeypatch.setattr(storage, "Client", lambda *args, **kwargs: client)
     monkeypatch.setattr(tasks_v2, "CloudTasksClient", MagicMock)
@@ -260,7 +243,6 @@ def seeded(
         row = tx.fetch_one("SELECT current_database() AS name")
     assert row is not None
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME")
-    # `job_env` leaves this one, and with it the pool dials Cloud SQL.
     monkeypatch.delenv("PRESENTATION_STORE_INSTANCE_CONNECTION_NAME", raising=False)
     for prefix, database in (
         ("DATASET_STORE", datasets["DATASET_STORE_DATABASE"]),
@@ -276,7 +258,6 @@ def seeded(
             monkeypatch.setenv(f"{prefix}_{name}", value)
     refused = "http://127.0.0.1:9"
     for name, value in {
-        # The buckets the seeded location rows name.
         "DATASETS_ARTIFACT_BUCKET_WORKING": "working",
         "DATASETS_ARTIFACT_BUCKET_PINNED": "pinned",
         "DFO_TAKEDOWN_COMPONENTS": "true",
@@ -304,8 +285,7 @@ def seeded(
     reason="set both live store DSNs",
 )
 def test_each_command_binds_what_it_reads(seeded, monkeypatch: pytest.MonkeyPatch):
-    """Each command exits as the table says and reads no release or catalogue it has not
-    bound, a read whose error it catches and counts among them."""
+    """A read whose error the command catches counts as unbound too."""
     unbound: list[str] = []
     for error in (ReleaseNotBound, CatalogueNotBound):
         monkeypatch.setattr(
@@ -319,7 +299,6 @@ def test_each_command_binds_what_it_reads(seeded, monkeypatch: pytest.MonkeyPatc
         unbound.clear()
         argv = [*command.split(), *run.flags.format(**seeded).split()]
         try:
-            # An empty context binds nothing, whatever the suite's fixtures bind.
             status: object = contextvars.Context().run(cli.main, argv)
         except Exception as exc:
             status = type(exc).__name__

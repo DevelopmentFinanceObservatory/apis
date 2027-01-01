@@ -1,5 +1,3 @@
-"""Stated-scope interpretation and the protected native read."""
-
 import inspect
 
 import pytest

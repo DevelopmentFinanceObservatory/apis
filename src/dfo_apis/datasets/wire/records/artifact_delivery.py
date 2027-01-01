@@ -1,15 +1,4 @@
-"""Derive download links, filenames and `Content-Disposition` from artefact media types.
-
-A manifest identifies each artefact by its stable download link (`artifact_download_path`), which
-the files door resolves at the click to a short-lived signed URL.
-
-A Datasets artefact is named from its sources, the date its version was first prepared and a
-short version tag, through `dfo_data_tools.materialise.download.bundle_naming`. `artifact_file_name` names every media
-type a version links, the stored frame1 included, since the files door serves a link to any of
-them. `LISTABLE_MEDIA_TYPES` is the subset a snapshot manifest lists, every type but frame1.
-`STATISTICS_FILE_KIND` and `FRAME_FILE_KIND` name the two Parquet files every version has
-apart from a requested Parquet file.
-"""
+"""Derive download links, filenames and `Content-Disposition` from artefact media types."""
 
 from __future__ import annotations
 
@@ -35,16 +24,10 @@ _LISTABLE_EXTENSIONS: Mapping[str, str] = {
 _EXTENSION_BY_MEDIA_TYPE: Mapping[str, str] = {**_LISTABLE_EXTENSIONS, FRAME1_MEDIA_TYPE: "json"}
 
 LISTABLE_MEDIA_TYPES: frozenset[str] = frozenset(_LISTABLE_EXTENSIONS)
-"""The media types a snapshot manifest lists: every type `artifact_file_name` names but the
-stored frame1."""
-
 _ZIP_MEDIA_TYPE = "application/zip"
 
 STATISTICS_FILE_KIND = "series-statistics"
-"""The file-name kind of a version's `series-statistics/1` file."""
-
 FRAME_FILE_KIND = "frame"
-"""The file-name kind of a version's canonical frame."""
 
 
 def file_extension(media_type: str) -> str:
@@ -56,9 +39,8 @@ def file_extension(media_type: str) -> str:
 
 
 def artifact_download_path(*, subject_id: str, content_version: str, artifact_digest: str) -> str:
-    """The path that names one artefact of a version in its manifest, by id, version and digest.
-
-    No route serves it. `GET /v2/datasets/{id}/versions/{cv}/data` serves a version's files.
+    """No route serves this path. A version's files are served by `GET
+    /v2/datasets/{id}/versions/{cv}/data`.
     """
     return f"/api/datasets/{subject_id}/{content_version}/files/{artifact_digest}"
 
@@ -73,17 +55,7 @@ def artifact_file_name(
     kind: str | None,
     shape: str | None = None,
 ) -> str:
-    """The download name of one artefact of a Datasets version.
-
-    A bundle zip is `dfo_<sources-slug>_<YYYY-MM-DD>_<format>_<cv6>.zip`, its format read from
-    `rendering["format"]`. A bare file is `dfo_<sources-slug>_<YYYY-MM-DD>_<cv6>.<ext>`, and a
-    file that is not the requested data puts its `kind` (`STATISTICS_FILE_KIND`,
-    `FRAME_FILE_KIND`) before the tag. A rendering that reshapes the default table puts its
-    `shape` token before the tag, after the format of a zip. The slug
-    is `dataset` when no source name yields one. The date is `prepared_at`'s UTC date.
-
-    Raises `ValueError` for an unknown media type.
-    """
+    """Raises `ValueError` for an unknown media type."""
     extension = file_extension(media_type)
     slug = sources_slug(source_names)
     prepared = prepared_at.astimezone(UTC).date()

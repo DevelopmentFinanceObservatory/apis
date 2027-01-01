@@ -1,7 +1,7 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""What a lift frees after a takedown (`stores.database.takedown_causes`), what ends the withdrawal
-of a freed id, and what a later takedown does, against a migrated Postgres clone. A build is not
-run here: `takedown_causes.end` stands for the one that issues an id again."""
+"""What a lift frees after a takedown, what ends the withdrawal of a freed id, and what a later
+takedown does. `takedown_causes.end` stands for the build that issues an id again.
+"""
 
 from __future__ import annotations
 
@@ -62,10 +62,6 @@ _SAME, _OTHER = "cv_" + "5" * 32, "cv_" + "6" * 32
 
 @dataclass(frozen=True)
 class _Family:
-    """One question: its `dataset`, the `posted` id an alias binds to it, and the `derived` dataset.
-    `root` is the version with the rows, which v2 and version 1 both have, and `_OLD_CUT` a cut of
-    it. The search finds the rest of `matches` by the rows."""
-
     dataset: str
     posted: str
     derived: str
@@ -84,7 +80,6 @@ class _Family:
 
     @property
     def same_rows(self) -> set[str]:
-        """Every id that only its name frees."""
         return {f"{self.dataset}@{_OLD}", f"{self.posted}@{_OLD}", _SAME}
 
     @property
@@ -130,8 +125,6 @@ def family(store, jobs, buckets) -> _Family:
 
 @pytest.fixture
 def close(family, command, buckets, monkeypatch, store):
-    """`command` with a search that finds the versions of the family that are not closed yet."""
-
     def find(store, artifacts, rows, *, without, **_):
         with store.transaction() as tx:
             closed = takedown_causes.closed(
@@ -166,7 +159,6 @@ def _standing(store, *ids: str) -> dict[str, set[tuple[str, str]]]:
 
 
 def _end(store, *ids: str, read_at: datetime | None = None) -> set[str]:
-    """Those of `ids` whose closing a build that began reading at `read_at` could end."""
     now = read_at or datetime.now(UTC) + timedelta(seconds=1)
     with store.transaction() as tx:
         v2_versions.lock_retention(tx)
@@ -188,8 +180,6 @@ def _blocked(store, dataset: str) -> bool:
 def test_a_lift_alone_frees_no_id_that_has_the_rows_of_the_version(
     store, close, lift, family, path, ended_by
 ):
-    """What was made from the version, and a match with other rows beside the withdrawn one, are free
-    as soon as every block of the version is lifted, and only for a build that began after that."""
     if path == "api":
         _leave_only_api_versions()
     named = family.named(path)
@@ -219,8 +209,9 @@ def test_a_lift_alone_frees_no_id_that_has_the_rows_of_the_version(
 
 
 def test_a_plain_build_may_issue_a_freed_match_again(store, close, lift, family):
-    """A build that reads its source alone does not know what its rows were made from. Its rows are
-    compared with the withdrawn ones, so the cause that names them is enough."""
+    """A build that reads its source alone does not know what its rows were made from, so the cause
+    that names them is enough.
+    """
     close(family.root, matches=3)
     plain = takedown_causes.Build(datetime.now(UTC) + timedelta(seconds=60), knows_source=False)
     for may in (False, True):
@@ -233,8 +224,9 @@ def test_a_plain_build_may_issue_a_freed_match_again(store, close, lift, family)
 
 
 def test_a_match_closed_before_the_rows_were_kept_is_freed_only_by_name(store, close, lift, family):
-    """An earlier release gave a version with the same rows a `rows` cause and the withdrawal of the
-    operator, or that of a derived version."""
+    """An earlier release gave such a version a `rows` cause and the operator's withdrawal, or a
+    derived version's.
+    """
     close(family.root, matches=3)
     _sql(
         "UPDATE datasets.withdrawal SET withdrawn_by = 'lineage:' || %s WHERE version_id = %s",
@@ -246,9 +238,7 @@ def test_a_match_closed_before_the_rows_were_kept_is_freed_only_by_name(store, c
 
 @pytest.mark.parametrize("path", ["v2", "api"])
 def test_a_named_id_is_freed_alone_and_moves_to_the_history(store, close, lift, family, path):
-    """`--reissue` frees the ids it names, before or after the blocks are lifted, and its dry run
-    writes nothing. A v1 version is served again at once, with its cut, since nothing builds one.
-    The database moves the closing with its purge row, once."""
+    """A v1 version is served again at once, with its cut, since nothing builds one."""
     close(family.root, matches=3)
     named = family.named(path)
     rows = {family.root, *family.same_rows}
@@ -294,9 +284,9 @@ def test_a_named_id_is_freed_alone_and_moves_to_the_history(store, close, lift, 
 def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     store, close, lift, family, path, issued
 ):
-    """A repeated command is refused, since it can be an old one, and writes nothing. With `again`
-    the version is withdrawn or stays so, its dataset is blocked, and nothing of it is free. The
-    rows it was taken down with are in force again without being named."""
+    """A repeated command can be an old one, so it is refused without `again`. With it, the rows it
+    was taken down with are in force again without being named.
+    """
     if path == "api":
         _leave_only_api_versions()
     named = family.named(path)
@@ -333,14 +323,12 @@ def test_a_second_takedown_closes_and_blocks_as_the_first_did(
     assert _blocked(store, family.dataset)
     assert _standing(store, *ids) == first
     assert _end(store, *ids) == set()
-    # A repeat of the second takedown finds it standing.
     close(named, rows=())
     assert _blocked(store, family.dataset)
     assert _standing(store, *ids) == first
 
 
 def test_an_id_two_takedowns_closed_is_free_once_both_are_lifted(store, buckets, lift, family):
-    """The second takedown names a version the first had closed as derived from its own."""
     _take_down(store, buckets, family.root)
     _take_down(store, buckets, _DERIVED)
     assert _standing(store, _DERIVED) == {
@@ -355,7 +343,6 @@ def test_an_id_two_takedowns_closed_is_free_once_both_are_lifted(store, buckets,
 
 @pytest.fixture
 def unrecorded(store, buckets, family) -> _Family:
-    """A takedown by an image that records no cause."""
     _take_down(store, buckets, family.root)
     _sql("DELETE FROM datasets.takedown_cause")
     return family
@@ -398,8 +385,7 @@ def test_the_runtime_role_cannot_delete_a_withdrawal_or_write_its_history(store,
 def test_a_withdrawal_does_not_end_while_a_block_stands_on_a_dataset_it_concerns(
     store, buckets, lift, family
 ):
-    """The cause names a version of another dataset for the derived one. A dataset of neither, or a
-    takedown that ended before, stops nothing."""
+    """The cause names a version of another dataset for the derived one."""
     _take_down(store, buckets, family.root)
     lift(family.dataset, "--apply")
     pair = f"{family.dataset}@{_OLD_CUT}"
@@ -420,7 +406,6 @@ def test_a_withdrawal_does_not_end_while_a_block_stands_on_a_dataset_it_concerns
             assert _end(store, each) == set()
             with store.transaction() as tx:
                 assert not takedown_causes.may_end(tx, each, build)
-        # The lift that frees an id says whose block still keeps it closed.
         _, line = lift(family.derived, "--reissue", _DERIVED)
         other = [family.dataset] if dataset == family.dataset else []
         assert line["blocked_by"].get(_DERIVED, []) == other

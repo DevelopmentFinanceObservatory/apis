@@ -1,5 +1,3 @@
-"""The build of the graph schema that a live surface starts beside serving."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace

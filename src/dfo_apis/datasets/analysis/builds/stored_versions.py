@@ -1,15 +1,7 @@
-"""The source a build computes over: `StoredVersions` reads each root from a stored version, and
-answers the engine's questions about the rows.
+"""The source a build computes over, which reads each root from a stored version.
 
-It reads each input version's canonical Parquet from the bucket its row names (`version_frames`),
-prices the read before it is made (`locate`), sums the variables of a root where a step needs one
-value a line (`summed_roots`), and adds the columns the steps read and no version stores
-(`step_columns`).
-
-An input whose definition says nothing of a party, such as aid to Kenya, which names no provider,
-has the group totals of that party among its rows. Every step reads such an input without them, as
-the definition that opens the party is built by default (`serving.builds.unstated_parties`). The
-facts name the parties left out, and a warning says how many rows (`findings.TotalsLeftOut`).
+A read is priced before it is made. An input whose definition says nothing of a party has that
+party's group totals among its rows, so every step reads it without them, and the version warns.
 """
 
 from __future__ import annotations
@@ -158,7 +150,6 @@ from dfo_data_tools.materialise.reads.enrichment import (
 
 
 def _versions_read(read: Sequence[ResolvedRoot]) -> tuple[str, ...]:
-    """The versions that the roots `read` are of, in id order."""
     return tuple(sorted({str(root.source) for root in read}))
 
 
@@ -166,48 +157,33 @@ def _versions_read(read: Sequence[ResolvedRoot]) -> tuple[str, ...]:
 class StoredVersions:
     """`analysis.RootSource` over stored v2 versions, and the `policy.Rules` of the steps over them.
 
-    A root is the version it names, read from the canonical Parquet its row records. `stored_inputs`
-    has the versions under the calculation and their definitions, for every run of a build. `reading`
-    gives the source a definition's steps are computed over, whose frames carry the columns those
-    steps read and no version stores.
-
-    `run` has what the run over this source found, and a copy (`dataclasses.replace`) is the source
-    of another run, with a `Run` of its own. `shared` is one for them all."""
+    A copy made by `dataclasses.replace` with a new `Run` serves another run, sharing `shared`.
+    """
 
     stored_inputs: StoredInputs
     reads: Mapping[Tier, NamedReads]
     enrichment: EnrichmentLookup
     groupby_index: CodeIndex | None = None
     deadline: float | None = None
-    # The release's coverage, which says in what years a reporting organisation has data, and the
-    # release it is of. A build gives both, and a source without them counts no year but the
-    # recorded ones.
+    # A source without coverage counts no year but the recorded ones.
     coverage: Callable[[], CoverageIndex] | None = None
     serving: ServingRelease | None = None
-    # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
+    # `None` for a build that reads the coverage.
     recorded_years: Mapping[str, YearsReported] | None = None
-    # What each member that a sum leaves out covered in the version a rebuild repeats, `None` for a
-    # build that reads the code index.
+    # `None` for a build that reads the code index.
     recorded_left_out: Sequence[LeftOutFacts] | None = None
-    # Whether a step compares units by their cells alone (`build.build_derived`).
     units_as_stated: bool = False
-    # Whether the codes that the steps add are checked, for which their rows are kept.
     checks_codes: bool = False
-    # Whether a read keeps the group totals of a party its definition leaves unstated.
     keeps_unstated_totals: bool = False
-    # What the steps of the definition ask of the rows they read.
     asked: StepsAsked = field(default_factory=StepsAsked)
-    # Whether a run may add up rows of two roots. A summed root's rows have a label of the
-    # dataset's own and codes of one level, which say nothing of what another root's count.
+    # A summed root's rows have a label and code level that say nothing of what another root's
+    # count.
     compares: bool = False
-    # Whether a run may add up rows of one root (`checks_amounts`), of which one code can be in
-    # another where they are not declared to add up.
+    # One code can be in another where they are not declared to add up.
     adds: bool = False
-    # How the reader of a run asks for its latest period.
     latest_asked: LatestAsked | None = None
-    # Whether the run gives the rows of the sums its result is (`inputs_again`).
     states_sums: bool = False
-    # Verification requires proof of a nested replay. A build may record uncertainty instead.
+    # Verification requires proof of a nested replay, while a build may record uncertainty instead.
     strict_replay: bool = False
     shared: Shared = field(default_factory=Shared)
     run: Run = field(default_factory=Run, init=False)
@@ -219,8 +195,7 @@ class StoredVersions:
         lines: Mapping[str, Lines] | None = None,
         period: str | None = None,
     ) -> StoredVersions:
-        """This source for a run of the derived `definition`'s steps, whose inputs have `lines`
-        where they are known. `period` is the latest period a rebuild repeats."""
+        """`period` is the latest period a rebuild repeats."""
         adds = checks_amounts(definition["steps"])
         return replace(
             self,
@@ -234,7 +209,6 @@ class StoredVersions:
 
     @property
     def held_bytes(self) -> int:
-        """The bytes of what `inputs_again` keeps, which a run's price counts."""
         return (
             sum(
                 again.frame.table.nbytes + (0 if again.amounts is None else again.amounts.nbytes)
@@ -254,26 +228,20 @@ class StoredVersions:
 
     @property
     def years_reported(self) -> dict[str, YearsReported]:
-        """The years that the steps of a run read of each base version, for a rebuild to repeat."""
         return {ref: each.stated for ref, each in self.run.base_years.items() if each is not None}
 
     @property
     def left_out(self) -> tuple[LeftOutFacts, ...]:
-        """What each member that a sum of the run leaves out covered, for a rebuild to repeat."""
         return tuple(each for _, each in sorted(self.run.left_out.items()))
 
     @functools.cached_property
     def overlap_reads(self) -> BuildReads:
-        """The graph reads of the check of what the run counts twice (`memberships`)."""
         return BuildReads(enrichment=self.enrichment, deadline=self.deadline)
 
     @functools.cached_property
     def memberships(self) -> Memberships:
-        """What the places and parties of a run include (`counted_twice.run_memberships`), and what
-        the rows of a derived input add up (`inputs_again`).
-
-        Raises:
-            InputUnreadable: The source has no code index.
+        """Raises:
+        InputUnreadable: The source has no code index.
         """
         if self.groupby_index is None:
             raise InputUnreadable("the members of the party totals need the code index")
@@ -289,9 +257,7 @@ class StoredVersions:
     def _stored_amounts(
         self, version_id: str, frame: Frame, most_rows: int | None
     ) -> Amounts | None:
-        """What the rows of the root `version_id` add up. That is not known for a derived version
-        `inputs_again` did not compute, nor for one whose rows add up more than `most_rows`. A
-        summed root is named by a pair of its own (`Run.summed`)."""
+        """`None` for a derived version `inputs_again` did not compute, or one over `most_rows`."""
         if version_id in self.run.summed:
             return self.run.summed[version_id]
         version = self.stored_inputs.versions.get(version_id)
@@ -307,12 +273,9 @@ class StoredVersions:
     def of_members(
         self, predicates: Iterable[Mapping[str, Any]], frame: Frame
     ) -> tuple[Mapping[str, Any], ...]:
-        """`predicates` on the rows of `frame`, with each one on a level of place given as the
-        places at that level (`absent_codes.of_members`)."""
         return of_members(predicates, frame.table, types=self._place_types)
 
     def at_level(self, places: Collection[str], level: str) -> frozenset[str]:
-        """Those of `places` that the graph types at `level`."""
         rows = pa.table({PLACE_ROLE: pa.array(sorted(places), pa.string())})
         predicate = {"kind": "place_level", "column": PLACE_ROLE, "level": level}
         [named] = of_members([predicate], rows, types=self._place_types)
@@ -347,8 +310,8 @@ class StoredVersions:
         counted_alone = bool(version.inputs) and groupby is not None
         if (
             groupby is None
-            # Any other read is under a `filter` on `value`, whose rows stay apart, or one the
-            # latest period is counted over, which is the total the steps read.
+            # Any other read is under a `filter` on `value`, whose rows stay apart, or counts the
+            # latest period, which is over the total the steps read.
             and (read.one_variable or version.dataset_id not in self.asked.value_filtered)
             and self.reads_total(version)
         ):
@@ -385,17 +348,15 @@ class StoredVersions:
         )
 
     def reads_total(self, version: Version) -> bool:
-        """Whether a step that takes one statistical variable reads the several of `version` as
-        their sum."""
         return (
             version.dataset_id in self.asked.one_variable
             and self.stored_inputs.several_variables(version)
         )
 
     def _groupby(self, root: ResolvedRoot, version: Version) -> Mapping[str, Any] | None:
-        """The `groupby` `root` is read with: the one it was resolved with, else the total of an
-        input of several statistical variables a `compare` alone reads. The root's record does not
-        state that total: it names the rows a compare gives, and a version is named by them."""
+        """The root's record does not state the total of a compared input: it names the rows a
+        compare gives, and a version is named by them.
+        """
         if stated := root.rendering.get("groupby"):
             return stated
         if version.dataset_id in self.asked.compared and self.stored_inputs.several_variables(
@@ -405,21 +366,15 @@ class StoredVersions:
         return None
 
     def rows(self, version: Version) -> int:
-        """The rows of `version` (`version_rows`), which price its read."""
         return version_rows(version, reads=self.reads)
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
-        """`root` with the rows of its version (`rows`), which price its read and the tree's
-        work over it (`computing.run_price`). The resolved root carries none, so the row cap
-        `computing.locate_roots` applies to recorded rows stays off, as for any root whose
-        reader records none, and `computing.read_roots` caps the rows read.
+        """`root` with the rows of its version, which price its read.
 
-        A root with a `groupby` is read summed (`read`, `grouped_frame`), which folds every
-        row before the first engine step, so its read is priced as a stored frame's render
-        that folds them all (`pricing.grouped_read_bytes`), keeping the groups its version's
-        records bound (`fold_groups`), one a row where they bound none. The types of the places in
-        each of its columns that a filter keeps a level of are priced with the read
-        (`pricing.PLACE_TYPE_BYTES_PER_ROW`)."""
+        The resolved root carries none, so the row cap on recorded rows stays off and
+        `computing.read_roots` caps the rows read. A `groupby` read folds every row first and is
+        priced so.
+        """
         version = self.version(str(root.source))
         self.run.unread[version.version_id] += 1
         rows = self.rows(version)
@@ -438,7 +393,6 @@ class StoredVersions:
         return self.asked.level_columns.get(version.dataset_id, frozenset())
 
     def _states_amounts(self, groupby: Mapping[str, Any] | None) -> bool:
-        """Whether a run needs what the rows of a root summed by `groupby` add up (`Run.summed`)."""
         if groupby is None or self.groupby_index is None:
             return False
         declared = self.groupby_index.declarations
@@ -448,8 +402,6 @@ class StoredVersions:
         )
 
     def read_bytes(self, version: Version, *, groupby: Mapping[str, Any] | None, rows: int) -> int:
-        """The bytes a read of the `rows` rows of `version`, summed by `groupby` when it states one,
-        needs, with those of the cut of the group totals it leaves out (`unstated_parties`)."""
         held = (
             pricing.root_read_bytes(None, rows=rows)
             if groupby is None
@@ -463,17 +415,15 @@ class StoredVersions:
         return held + cut
 
     def copy_bytes(self, version: Version, *, groupby: Mapping[str, Any] | None, rows: int) -> int:
-        """The bytes of a copy of the `rows` rows of `version`, over which a total that lacks a
-        code is made again of those a filter keeps (`SummedRoot.total`), `0` where none can be. A run with no
-        room for them reads without, and then a code missing in any row refuses the total."""
+        """`0` where no copy can be made. A run with no room reads without one, and then a code
+        missing in any row refuses the total.
+        """
         copied = groupby == TOTAL and version.dataset_id in self.asked.filtered
         if not copied or not self._may_lack_a_code(version):
             return 0
         return pricing.MEASURE_COPY_BYTES_PER_ROW * rows
 
     def _may_lack_a_code(self, version: Version) -> bool:
-        """Whether a total of `version` can be refused for a code of unknown amount, by the dataset
-        its trace says its rows are of (`absent_codes.may_lack_a_code`)."""
         trace = (self.stored_inputs.rows_of(version) or version).record.trace or {}
         facets = trace.get("facets")
         datasets = provenance_refs_of(facets or ())
@@ -484,8 +434,7 @@ class StoredVersions:
         )
 
     def _may_sum_apart(self, version: Version) -> bool:
-        """Whether a summed read of `version` may have two measures to keep apart (`SummedRoot.summed`):
-        unless its trace names statistical variables of one alone."""
+        """True unless the trace names the variables of one measure alone."""
         refs = resolved_variables(self.stored_inputs.rows_of(version) or version)
         return (
             self.groupby_index is None
@@ -494,7 +443,6 @@ class StoredVersions:
         )
 
     def _amount_rows(self, version: Version) -> int | None:
-        """The rows that state what the rows of `version` add up (`inputs_again`)."""
         again = self.shared.computed_again.get(version.version_id)
         if again is None:
             return None
@@ -503,15 +451,9 @@ class StoredVersions:
         return again.amounts.counted_rows
 
     def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
-        """The most groups `groupby` keeps of `version`'s frame of `rows` rows, from the stored
-        output profile and the trace its manifest records (`groupby.recorded_fold_groups`), as
-        v1's stored read bounds them. A version that has the rows of a base (`StoredInputs.rows_of`) has no
-        more groups than it. For the rest, only a base version's manifest describes the frame read:
-        a derived version names the versions it read (`Version.inputs`, `{}` on every base
-        version) and stores no manifest, and every manifest written is a base build's or a v1
-        base version's kept as it was (`pin_migration.record_basis` refuses a rendering). `None`
-        for any other derived version, without the code index, and for a version recording no profile
-        or no traced statistical variables."""
+        """The most groups `groupby` keeps of `version`'s frame, or `None` where the records bound
+        none. Only a base version's manifest describes its frame.
+        """
         base = self.stored_inputs.rows_of(version)
         if self.groupby_index is None or base is None:
             return None
@@ -534,8 +476,6 @@ class StoredVersions:
         return min(rows, groups * measures)
 
     def unstated_parties(self, version: Version) -> tuple[str, ...]:
-        """The party roles whose group totals a read of `version` leaves out
-        (`unstated_parties.unstated_parties`)."""
         if self.keeps_unstated_totals:
             return ()
         return unstated_parties(version, definition=lambda: self._definition(version.dataset_id))
@@ -544,12 +484,10 @@ class StoredVersions:
         return self.stored_inputs.definition(dataset_id)
 
     def stored_frame(self, version: Version) -> Frame:
-        """The canonical frame `version` stored (`read_version_frame`), less the group totals of
-        each party its definition leaves unstated (`unstated_parties`), which `Run.cuts` records.
+        """The canonical frame less the group totals of each party the definition leaves unstated.
 
         Raises:
-            InputUnreadable: The dataset has no stored definition, or a party is unstated and the
-                source has no code index.
+            InputUnreadable: No stored definition, or a party is unstated and there is no code index.
         """
         frame = read_version_frame(version, reads=self.reads)
         roles = self.unstated_parties(version)
@@ -575,8 +513,6 @@ class StoredVersions:
         return kept
 
     def root_frame(self, version: Version, *, groupby: Mapping[str, Any] | None) -> Frame:
-        """The canonical frame `version` stored, summed by `groupby` when it states one
-        (`grouped_frame`)."""
         frame = self.stored_frame(version)
         return frame if groupby is None else self._summed_root(version, groupby).summed(frame)
 
@@ -597,13 +533,12 @@ class StoredVersions:
         )
 
     def rules(self) -> StoredVersions:
-        """The rules of every step over these versions (`policy.Rules`)."""
         return self
 
     def covers(self, resolved: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], Covers] | None:
-        """What each member that a sum leaves out covers now in the roots `resolved`, by the datasets
-        of the versions under each. Those are read when a member is first asked about, since most
-        definitions leave nobody out."""
+        """Datasets are read when a member is first asked about, since most definitions leave nobody
+        out.
+        """
         if self.groupby_index is None:
             return None
 
@@ -618,9 +553,6 @@ class StoredVersions:
     def core_contributors(
         self, resolved: Sequence[ResolvedRoot]
     ) -> Callable[[frozenset[int]], CoreContributors] | None:
-        """The members that a sum over the roots `resolved` leaves out whose core contributions stay
-        in it (`covering.core_contributors`), by the bases of the versions under each. Those are
-        read for a sum that leaves members out alone."""
         if self.groupby_index is None:
             return None
 
@@ -641,8 +573,6 @@ class StoredVersions:
         return lambda roots: functools.partial(of_roots, roots)
 
     def _bilateral_flows_alone(self, version_id: str) -> bool:
-        """Whether every base under a version is known to leave a provider's core contributions out
-        of the provider's own figure (`covering.bilateral_flows_alone`)."""
         assert self.groupby_index is not None
         for version in self.stored_inputs.under(version_id):
             if version.inputs:
@@ -659,15 +589,13 @@ class StoredVersions:
     def _with_datasets(
         self, resolved: Sequence[ResolvedRoot], roots: frozenset[int]
     ) -> list[ResolvedRoot]:
-        """`resolved`, those at the indices `roots` with the datasets their rows come from."""
         return [
             replace(root, datasets=self._datasets_under(str(root.source))) if at in roots else root
             for at, root in enumerate(resolved)
         ]
 
     def _datasets_under(self, version_id: str) -> tuple[str, ...] | None:
-        """The datasets that the rows of a version come from, `None` where a base under it does not
-        name its own."""
+        """`None` where a base under it does not name its own."""
         found: dict[str, None] = {}
         for version in self.stored_inputs.under(version_id):
             if version.inputs:
@@ -680,19 +608,14 @@ class StoredVersions:
         return tuple(found)
 
     def root_sums(self, content_version: str) -> tuple[SummedRows, ...]:
-        """The rows of the sums that the version `content_version` is, where `inputs_again` computed
-        them. A root summed as it is read has a pair of its own, and none."""
+        """A root summed as it is read has a pair of its own, and no sums."""
         return self.shared.sums.get(content_version) or ()
 
     def root_left_out(self, content_version: str, frame: Frame) -> LeftOutNames:
-        """The members that the sums behind the version that the root of `content_version` reads as
-        `frame` left out (`Shared.left_out`). A root summed as it is read names no variable of the
-        version, so it left out what any of them did.
-
-        Where the version could not be computed again, they are those it and the versions under it
-        recorded, of every variable, each in its own column of `frame`. That may name one that a
-        step under it had judged, or a column of another side. So a step can be refused that need
-        not be, and no figure is given that may include a member."""
+        """The members the sums behind the version left out. Where it could not be computed again,
+        every one it and the versions under it recorded, which can refuse a step needlessly but
+        never gives a figure that may include a member.
+        """
         version_id = self.run.version_of(content_version)
         if version_id not in self.shared.left_out:
             return {}
@@ -722,15 +645,12 @@ class StoredVersions:
 
     @property
     def replays(self) -> bool:
-        """Whether the run repeats a version."""
         return self.recorded_left_out is not None
 
     def recorded_covers(
         self, read: Sequence[ResolvedRoot], *, grouped: Collection[str]
     ) -> Covers | None:
-        """What each such member covered for a sum over the roots `read` in the version that a
-        rebuild repeats, `None` for any other build. A group listed in a column of `grouped` covered
-        its own total too."""
+        """A group listed in a column of `grouped` covered its own total too."""
         if self.recorded_left_out is None:
             return None
         recorded = {
@@ -755,7 +675,6 @@ class StoredVersions:
         *,
         grouped: Collection[str],
     ) -> None:
-        """Keep what each member of the `leave_out` `entries` covers (`left_out`)."""
         versions = _versions_read(read)
         for entry in entries:
             for member, covered in entry.get("covered", {}).items():
@@ -779,15 +698,11 @@ class StoredVersions:
         )
 
     def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
-        """The refusal of a step that puts the rows of `frame`, which `tree` computed, under one key
-        though they are of two measures (`RowMeasures.refusal`)."""
         if self._row_measures is None:
             return None
         return self._row_measures.refusal(frame, computed_node(tree, self.run.version_of))
 
     def zero_years(self, tree: Mapping[str, Any]) -> ZeroYears | None:
-        """The years without a row that a step over years of the frame `tree` computed counts as zero
-        (`absent_years`)."""
         if self.groupby_index is None or (self.coverage is None and self.recorded_years is None):
             return None
 
@@ -824,23 +739,23 @@ class StoredVersions:
         )
 
     def _newest_told(self, version: Version) -> int | None:
-        """The last year that the coverage says anything of for the base `version`: the last it has
-        a row in, where its rows are not known to be the release's, and else any (`None`)."""
+        """The last year it has a row in where its rows are not known to be the release's, else
+        `None`.
+        """
         if self.has_rows_of_release(version):
             return None
         return int(cast("Mapping[str, Any]", version.facts.get("coverage") or {}).get("to") or 0)
 
     def has_rows_of_release(self, version: Version) -> bool:
-        """Whether the rows of `version` are those of the release whose coverage is read."""
         if self.serving is None:
             return False
         with self.stored_inputs.store.transaction(deadline=self.deadline) as tx:
             return rows_of_release(tx, version, serving=self.serving)
 
     def _years_of(self, version: Version) -> BaseYears | None:
-        """The years of the base `version` that a step counts by, as the version being rebuilt
-        recorded them, or else by the coverage. `None` where that version counted none of it, or
-        where its amounts are not declared to read a year without a row as zero."""
+        """`None` where the version counted none or its amounts do not read a year without a row as
+        zero.
+        """
         assert self.groupby_index is not None
         version_id = version.version_id
         if version_id not in self.run.base_years:
@@ -861,32 +776,24 @@ class StoredVersions:
         return self.run.base_years[version_id]
 
     def is_ratio(self, unit: UnitCell) -> bool:
-        """Whether the values in `unit` are ratios (`additivity.is_ratio`), which a step may not add
-        over years. False for all in a stored version given again (`units_as_stated`)."""
+        """All false for a stored version given again (`units_as_stated`)."""
         return not self.units_as_stated and is_ratio(unit)
 
     def of_root(self, content_version: str) -> FrameFacts:
-        """What the version that a root of this run reads states of its rows (`frame_facts`)."""
         return frame_facts.of_version(self.version(self.run.version_of(content_version)))
 
     def after(
         self, op_spec: OpSpecVariant, known_by_slot: Mapping[str, FrameFacts], *, name: str
     ) -> FrameFacts:
-        """What is known of the result of a step (`frame_facts.after`)."""
         return frame_facts.after(op_spec, known_by_slot.values(), name=name)
 
     def compared_unit(self, unit: UnitCell | None, known: FrameFacts) -> ComparedUnit:
-        """`unit`, a cell of a frame of which `known` is known, as a step compares it with its other
-        side's (`compared_units`), by the prices the native units of the inputs under it are at."""
         if self.units_as_stated:
             return ComparedUnit(key=unit)
         return compared_unit(unit, native=known.native)
 
     @contextmanager
     def explains(self, measured: Mapping[str, Measured] | None = None) -> Generator[None]:
-        """Add to a refusal of rows of several variables why each dataset's do not add up, as
-        `unsummed` of its `fix`, and to one of sides that lack years what each input measures
-        (`measured`), as `measures`. `step_refusals` words both."""
         try:
             yield
         except AnalysisRefused as refused:
@@ -901,8 +808,6 @@ class StoredVersions:
             raise
 
     def _coverage(self, version: Version) -> MemberCoverage | None:
-        """What the release holds of the codes the definition of `version` selects, or of the base
-        it has the rows of (`StoredInputs.rows_of`)."""
         base = self.stored_inputs.rows_of(version)
         if self.coverage is None or self.groupby_index is None or base is None:
             return None
@@ -914,8 +819,9 @@ class StoredVersions:
         )
 
     def _stored_once(self, version: Version) -> Frame:
-        """`stored_frame` of `version`, read once for all the roots of a run that `locate` placed
-        and kept until the last has it. The price of each root counts a frame of its own."""
+        """Read once for all the roots of a run and kept until the last has it. Each root's price
+        counts a frame of its own.
+        """
         at = version.version_id
         frame = self.run.kept.pop(at, None)
         if frame is None:
@@ -933,7 +839,6 @@ class StoredVersions:
         return frame
 
     def read(self, root: LocatedRoot) -> Frame:
-        """The frame of `root`, summed as `locate` priced it, with the columns the steps read."""
         version = self.version(str(root.source))
         stated = root.rendering.get("groupby")
         groupby = self._groupby(root, version)
@@ -968,8 +873,6 @@ class StoredVersions:
         )
 
     def _columns_read(self, frame: Frame, version: Version) -> tuple[set[str], set[str]]:
-        """The enrichment columns of `frame` of `version` that the steps read, and those of them
-        that a `filter` keeps a level of."""
         reads_parties = self.asked.ops & PARTY_OPS or self.asked.attributes.get(version.dataset_id)
         columns = {name for name, _ in PARTY_COLUMNS} if reads_parties else set()
         if self.asked.ops & LEVEL_OPS:
@@ -984,10 +887,9 @@ class StoredVersions:
     def asked_for(
         self, root: LocatedRoot, columns: Collection[str], *, without_party_totals: bool
     ) -> Frame:
-        """The frame of `root` as version 1 reads it: with the enrichment columns `columns` names as
-        a root option does, and no other (`party_kind` for every flow role, or
-        `observationAbout_type`), and less the group totals of its unbound parties only where the
-        root asked for that (`without_party_totals`)."""
+        """The frame of `root` as version 1 reads it, less the group totals only where the root
+        asked (`without_party_totals`).
+        """
         version = self.version(str(root.source))
         source = replace(self, keeps_unstated_totals=not without_party_totals)
         frame = source.root_frame(version, groupby=root.rendering.get("groupby"))

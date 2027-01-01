@@ -1,26 +1,8 @@
-"""Rules every row of `datasets.operation` shares, and the maintenance statements over them.
+"""Rules every row of `datasets.operation` shares, and the maintenance over them.
 
-`jobs.LiveJobStore` writes the rows of v2 jobs. Rows with no `kind` were written by v1, and
-nothing claims them any more. `live_at` leaves out the abandoned ones, `fail_abandoned_operations`
-fails them, and `delete_terminal_operations` deletes them with the finished jobs. The
-`datasets-maintenance age-operations` job runs both, the second with the advertised
-`operation_retention_days`.
-
-A row is abandoned when nothing will finish it:
-
-- a `running` row whose lease has ended and whose `final_delivery` is true or NULL, since no
-  later delivery is due or none is known.
-- a `running` row whose lease has ended and whose `final_delivery` is false, once the operation
-  deadline (`DATASETS_OPERATION_DEADLINE_SECONDS`) has passed since its dispatch, or its
-  submission when no dispatch is recorded. Until then a later delivery is due and claims it.
-- a `pending` row once the operation deadline has passed since its dispatch or else its
-  submission.
-
-A `running` row with no `claimed_at` was claimed by an image that renewed its lease by updating
-`updated_at`. Its lease has ended once `updated_at` is `LEASE_SECONDS` old.
-
-Every stamp and every time rule reads the database's clock in the statement that applies it
-(`_CLOCK`). A `now` given to a store or a statement replaces it in tests only.
+A row with no `kind` is v1's and nothing claims it. A lapsed row with `final_delivery` false is
+abandoned only past the operation deadline, since a later delivery is due. Every stamp and age rule
+reads the database clock in the statement that applies it.
 """
 
 from __future__ import annotations
@@ -39,18 +21,13 @@ OperationState = Literal["pending", "running", "done", "failed"]
 
 Clock = Callable[[], datetime]
 
-# The end of a running row's static lease.
 _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 
-# The time the operation deadline runs from: the current submission's dispatch, or its
-# submission when no dispatch is recorded.
 _QUEUED_SINCE = "COALESCE(dispatched_at, submitted_at)"
 
 
 def lease_ended_at(now: str, untracked_cutoff: str) -> str:
-    """A running row whose lease ended at `now`, with `untracked_cutoff` now minus
-    `LEASE_SECONDS`. A row with no `claimed_at` includes its lease in `updated_at`, which the
-    image that claimed it renewed."""
+    """A row with no `claimed_at` has its lease in `updated_at`."""
     return (
         f"(state = 'running' AND ({_LEASE_END} < {now} "
         f"OR (claimed_at IS NULL AND updated_at < {untracked_cutoff})))"
@@ -58,65 +35,48 @@ def lease_ended_at(now: str, untracked_cutoff: str) -> str:
 
 
 def _pending_past_deadline_at(deadline_cutoff: str) -> str:
-    """A pending row queued before `deadline_cutoff`, now minus the operation deadline."""
     return f"(state = 'pending' AND {_QUEUED_SINCE} < {deadline_cutoff})"
 
 
 def _abandoned_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
-    """Rows nothing will finish at `now`. A running row whose lease ended is abandoned at once
-    unless its claim recorded that a later delivery is due (`final_delivery = FALSE`). That row
-    and a pending row are abandoned past the deadline."""
     return (
         f"(({lease_ended_at(now, untracked_cutoff)} AND (final_delivery IS DISTINCT FROM FALSE "
         f"OR {_QUEUED_SINCE} < {deadline_cutoff})) OR {_pending_past_deadline_at(deadline_cutoff)})"
     )
 
 
-# The store's clock in one statement: the database's `statement_timestamp()`, or the instant a
-# test store passes as its parameter. Every statement that stamps a row or judges it by age
-# reads `_CLOCK` in its FROM clause and `_NOW` where it needs the instant, so the
-# read and the stamp are one statement's instant. That instant is the statement's start: after
-# any lock an earlier statement of its transaction waited for, and before any row lock the
-# statement itself waits on, so a claim stamps `claimed_at` with `_CLAIM_INSTANT`.
+# The instant is the statement's start, before any row lock the statement waits on, so a claim
+# stamps with `_CLAIM_INSTANT`.
 _CLOCK = "(SELECT COALESCE(%s::timestamptz, statement_timestamp()) AS t) AS clock"
 _NOW = "clock.t"
 
-# The instant a claim takes its row: the database's `clock_timestamp()`, or the instant a test
-# store passes. A claim that waits on a row lock whose holder commits re-reads the row and
-# projects its update again once the lock is free, so the stamp follows the wait. One whose
-# holder aborts keeps the projection made before the wait, so its stamp can precede the wait;
-# the worker counts its deadline from before the claim call either way.
+# `clock_timestamp()`, so that a claim that waited on a row lock is stamped after the wait. Where
+# the holder aborts the stamp can precede the wait, which is safe as the worker counts its deadline
+# from before the claim.
 _CLAIM_INSTANT = "COALESCE(%s::timestamptz, clock_timestamp())"
 
 
 def now_minus(seconds: float) -> str:
-    """`_NOW` less `seconds`, written in fixed point so the text has one form for any value."""
+    """Fixed point, so the text has one form for any value."""
     return f"({_NOW} - make_interval(secs => {float(seconds):.6f}))"
 
 
 def _cutoff(seconds: float) -> str:
-    """The store's clock less `seconds` as a scalar subquery, for a statement whose FROM clause
-    cannot include `_CLOCK`, at `_CLOCK`'s parameter."""
+    """For a statement whose FROM clause cannot include `_CLOCK`."""
     return f"(SELECT {now_minus(seconds)} FROM {_CLOCK})"
 
 
 def live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
-    """Rows the backlog counts at `now`: the builds in flight, except an abandoned one. A file
-    job (`jobs.insert_file_jobs`) prepares a file of a published version, and a pass job
-    (`jobs.insert_pass_job`) moves live share slots to one, so neither takes a caller's place.
-    Nor does a row v1 left behind, which has no `kind` and which nothing runs. `IS NOT TRUE`
-    counts a row whose lease columns are NULL."""
+    """The rows the backlog counts. `IS NOT TRUE` counts a row whose lease columns are NULL."""
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
     return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE AND kind = 'build')"
 
 
-# How long a running row with no `claimed_at` stays claimed after its last `updated_at`.
 UNTRACKED_LEASE = timedelta(seconds=LEASE_SECONDS)
 
-# The mode of a build that gives a stored version again is this and its `cv_` (`jobs.rebuild_mode`).
+# Must match `jobs.rebuild_mode`.
 REBUILD_MODE_PREFIX = "rebuild:"
 
-# Serialises the backlog count and insert across transactions.
 _BACKLOG_LOCK_KEY = 0x4446_4F5F_4F50_424C  # "DFO_OPBL" packed into an int
 
 
@@ -125,12 +85,8 @@ def utc_now() -> datetime:
 
 
 class OperationBacklogFull(Exception):
-    """Raised when the live-row count is at `DATASETS_OPERATION_BACKLOG_MAX` before a new row is
-    added. A known id returns its row, including after a concurrent insert or reset.
-
-    A transaction-scoped advisory lock serialises the exact count and insert across API
-    instances, so concurrent submissions cannot overshoot the limit. The API maps this exception to retryable 503 `service_unavailable` with
-    `Retry-After`.
+    """The live-row count is at the cap. An advisory lock serialises count and insert, and a known
+    id returns its row. The API answers a retryable 503.
     """
 
     def __init__(self, *, in_flight: int, limit: int) -> None:
@@ -143,17 +99,14 @@ class OperationBacklogFull(Exception):
 
 
 def _guarded[T](failure_prefix: str, run: Callable[[], T]) -> T:
-    """Runs one store call, raising `DatasetsStoreUnavailable` with a safe summary of any
-    error but `OperationBacklogFull`."""
     failure: str | None = None
     sqlstate: str | None = None
     try:
         return run()
     except OperationBacklogFull:
-        # Policy refusals bypass store-error wrapping.
         raise
     except Exception as exc:
-        # Store a safe summary. Raise outside this handler to keep `__context__` unset.
+        # Raise outside this handler to keep `__context__` unset.
         failure = f"{failure_prefix} failed: {safe_diagnostics(exc)}"
         sqlstate = extract_sqlstate(exc)
     raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
@@ -166,20 +119,11 @@ def fail_abandoned_operations(
     kinds: Collection[str],
     now: Clock | None = None,
 ) -> int:
-    """Fails every abandoned row (`_abandoned_at`) as retryable `internal_error`, judged and
-    stamped on the database's clock (`_CLOCK`), or on `now` in a test.
+    """Fail every abandoned row as retryable `internal_error` and return how many.
 
-    An abandoned row nobody polls and no delivery reaches otherwise stays `pending` or
-    `running`. `deadline` is the operation deadline the API and the worker read. The sweep
-    changes v1 rows (no `kind`) and job rows of `kinds`, the job kinds the caller's image names
-    (`jobs.JOB_KINDS`), so a job of a kind a later release added stays as it is. A build that was to
-    give a stored version again leaves its record on that version, as any other end of it does
-    (`amounts_check.record_unmade_check`). Returns the number of rows failed.
-
-    Those builds are failed in a transaction of their own, after the other rows: it locks version rows
-    while it holds job rows, and a takedown that holds the version rows waits for their file jobs.
-    Neither transaction waits for a job row that another one holds: it passes over that row, and the
-    next run takes it if it is still abandoned.
+    Only v1 rows and `kinds` this image names are changed. Rebuilds of stored versions are failed in
+    a separate transaction, as it locks version rows while holding job rows and a takedown holds
+    them in the other order. Neither waits on a locked job row.
     """
     abandoned = _abandoned_at(
         _NOW,
@@ -212,7 +156,7 @@ def fail_abandoned_operations(
                 )
                 for row in rebuilds
             ]
-            # In id order, as every transaction locks version rows.
+            # Every transaction locks version rows in id order.
             for version_id, began in sorted(rebuilt):
                 record_unmade_check(tx, version_id, retryable=True, began=began)
         return len(others) + len(rebuilds)
@@ -227,16 +171,10 @@ def delete_terminal_operations(
     now: Clock | None = None,
     batch_size: int = 1_000,
 ) -> int:
-    """Deletes `done` and `failed` rows last updated more than `older_than` ago on the
-    database's clock (`_CLOCK`), or on `now` in a test.
+    """Delete old `done` and `failed` rows in batches and return how many.
 
-    It reads only `store` and the clock, so a job that runs it does not need any settings. Each batch of
-    at most `batch_size` rows commits in its transaction, and the run stops at the first
-    short batch. The outer predicate repeats the state and age test, so a row a concurrent
-    resubmit resets to `pending` between the select and the delete stays. A `failed` file job
-    (kind `xlsx` or `bundle`, fingerprint `<cv>:<kind>`) stays while its `datasets.v2_version`
-    row exists, because it is the only record of the file's refusal; once the version row is
-    gone the job is deleted like any other. Returns the number of rows deleted.
+    The outer predicate repeats the test, so a row reset to `pending` meanwhile stays. A failed file
+    job stays while its version row exists, as it is the only record of the refusal.
     """
     stale = (
         f"state IN ('done', 'failed') AND updated_at < {_cutoff(older_than.total_seconds())} "

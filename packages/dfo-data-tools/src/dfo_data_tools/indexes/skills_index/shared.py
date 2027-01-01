@@ -1,14 +1,7 @@
-"""Process-wide skills index with a reference-counted background refresh task.
+"""Process-wide skills index with a reference-counted refresh task.
 
-Acquire and release run on the application event loop. The singleton lock guards
-only the refcount. Task cancellation and its await happen outside that lock.
-
-The index rebuilds when the release service swaps releases, and after a build with a failed
-graph read until one has none. The application's lifespans acquire it with
-`wait_for_first_build=False`, so startup does not wait for the first build and the surfaces
-that do not need any skills serve at once. A request that needs the index awaits `SharedSkillsIndex.ready`,
-which waits for the first build attempt within the request's bound. Acquirers waiting for the first build
-share one deadline, `SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS` after index creation.
+Acquire and release run on the application event loop. The singleton lock guards only the refcount;
+task cancellation and its await happen outside it.
 """
 
 from __future__ import annotations
@@ -40,28 +33,12 @@ logger = logging.getLogger(__name__)
 
 
 class SharedSkillsIndex:
-    """Process-wide index and refresh task. Use `acquire_shared_index` and
-    `release_shared_index` to manage its lifecycle.
+    """Process-wide index and refresh task, managed by `acquire_shared_index` and
+    `release_shared_index`.
 
-    `index` stays `None` until the first build succeeds, and every door answers 503
-    until then. A failed build keeps the last generation serving.
-
-    The task builds once and then again after each swap of `release`, and runs no timer. Its
-    `on_swap` callback only wakes the task, so the build never runs in the service's recheck
-    thread. A build that fails, or that serves an index with failed graph reads
-    (`SkillsIndex.failed_reads`), retries with exponential backoff until one completes with
-    none, which resets the backoff.
-
-    Each build runs under a catalogue from `catalogue` and `release`'s served release,
-    each bound for that build alone, since the refresh task serves no request. `None`
-    binds nothing.
-
-    `wait_for_build_attempt` observes one additional attempt, successful or not.
-    `first_build_deadline` is the event-loop time at which acquirers stop waiting for the
-    first build, `SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS` after construction.
-    `_close` cancels and awaits the refresh task, and ends every wait for the first build. A
-    running worker thread may finish after cancellation. The cancelled awaiter discards the
-    result. The application shuts down the executor with `wait=False` and `cancel_futures=True`.
+    `index` is `None` until the first build succeeds. It rebuilds after each release swap, and
+    retries with backoff after a failed build or failed reads. The swap callback only wakes the
+    task, so builds never run on the recheck thread.
     """
 
     def __init__(
@@ -94,23 +71,18 @@ class SharedSkillsIndex:
         self._task = asyncio.create_task(self._refresh_loop(), name="skills-index-refresh")
 
     async def wait_for_build_attempt(self) -> None:
-        """Await one more build attempt than the count at call start. Repeated calls
-        observe successive attempts."""
         target = self.build_attempts + 1
         while self.build_attempts < target:
             await self._build_attempted.wait()
             self._build_attempted.clear()
 
     async def wait_for_first_build_attempt(self) -> None:
-        """Await the first build attempt, successful or not, or the index's close. Later calls
-        return at once."""
         await self._first_build_attempted.wait()
 
     async def ready(self, *, timeout_s: float) -> SkillsIndex | None:
-        """The served index, after waiting up to `timeout_s` for the first build attempt when
-        none has finished. `None` when the first build has not finished in time or failed, so
-        the caller refuses retryably or answers without skills. An index is published whole,
-        so a caller never reads one still building."""
+        """The served index, or `None` when the first build has not finished in time or failed, so
+        the caller refuses retryably or answers without skills.
+        """
         if not self._first_build_attempted.is_set() and timeout_s > 0:
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(timeout_s):
@@ -118,14 +90,10 @@ class SharedSkillsIndex:
         return self.index
 
     async def _refresh_loop(self) -> None:
-        """Build immediately, then again after each swap. Failures log and keep the last
-        index. Cancellation exits the loop. After a build that failed or had a read fail, the
-        next waits a backoff from `SKILLS_INDEX_FIRST_BUILD_RETRY_INITIAL_SECONDS` doubling to
-        `SKILLS_INDEX_FIRST_BUILD_RETRY_CEILING_SECONDS`."""
         retry_seconds = SKILLS_INDEX_FIRST_BUILD_RETRY_INITIAL_SECONDS
         while True:
-            # Cleared before the build reads the served release, so a swap that lands
-            # during the build triggers another.
+            # Cleared before the build reads the served release, so a swap during the build triggers
+            # another.
             self._swapped.clear()
             clean = await self._build_once()
             self.build_attempts += 1
@@ -141,8 +109,7 @@ class SharedSkillsIndex:
                 )
 
     async def _build_once(self) -> bool:
-        """Builds and publishes one generation. Returns whether it completed with no
-        failed graph read."""
+        """Returns whether the build completed with no failed graph read."""
         started = time.monotonic()
         try:
             with (
@@ -205,17 +172,12 @@ async def acquire_shared_index(
     release: ReleaseService | None = None,
     wait_for_first_build: bool = True,
 ) -> SharedSkillsIndex:
-    """Acquire the process-wide index, building it on the first call and releasing it
-    after the last caller. Only the first acquirer supplies `graph`, `catalogue` and
-    `release`.
-    Later arguments are ignored. `graph=None` on the first call raises `RuntimeError`.
-    Call from a running event loop, which owns the refresh task.
+    """Acquire the process-wide index, from a running event loop. Only the first call's `graph`,
+    `catalogue` and `release` are used.
 
-    With `wait_for_first_build`, returns only after the first build attempt has finished or
-    the index's `first_build_deadline` has passed, so a later acquirer waits only for what
-    remains of the first one's wait. Either shortfall logs a warning, and the refresh task keeps
-    retrying. Without it, returns at once while the first build runs, and readers wait through
-    `SharedSkillsIndex.ready`."""
+    Raises:
+        RuntimeError: the first call passed no `graph`.
+    """
     shared = singleton.acquire(graph, catalogue, release)
     if graph is not None and graph is not shared._graph:
         logger.info(
@@ -246,9 +208,8 @@ async def _wait_for_first_build(shared: SharedSkillsIndex) -> None:
 
 
 async def release_shared_index(shared: SharedSkillsIndex) -> None:
-    """Release one reference. The last release cancels the refresh task and drops the
-    shared instance. Raises `RuntimeError` for a stale instance or excess release."""
-    # `begin_release` clears the instance under lock. Await task teardown after unlocking.
+    """Raises `RuntimeError` for a stale instance or an excess release."""
+    # `begin_release` clears the instance under lock; await teardown after unlocking.
     closing = singleton.begin_release(shared)
     if closing is not None:
         await closing._close()

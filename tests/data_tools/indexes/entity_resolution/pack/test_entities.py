@@ -1,5 +1,3 @@
-"""Pins which parties the `entities` part holds, how it names and codes them, and its parse."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -29,7 +27,6 @@ def _party(
     label: str | None = "label",
     whole: tuple[WholeMarker, ...] = (),
 ) -> PartyRow:
-    """An index row; `_index` gives it the dcid it is keyed by."""
     return PartyRow(
         dcid="",
         kind=kind,
@@ -69,11 +66,10 @@ def _arcs(
 
 
 def test_entities_hold_typed_parties_and_named_totals_listing_codes_of_grouped_ones():
-    """An organisation or DAC residual is an entity on any axis. A total is one where a dataset
-    publishes it as a donor, where it carries a whole marker (`DACAllRecipients`) or where it
-    totals the bilateral destinations (`DACDevelopingCountries`); any other destination total
-    (`DACAsia`) and any other party (`Kenya`) is left out. A grouped total lists only its codes
-    under its dcid, and has no record without one."""
+    """A total is an entity where a dataset publishes it as a donor, it has a whole marker, or it
+    totals the bilateral destinations. A grouped total lists only its codes, and has no record
+    without one.
+    """
     index = _index(
         Org=_party(types=("Organization",), label="Org"),
         Residual=_party(
@@ -134,9 +130,9 @@ def test_entities_hold_typed_parties_and_named_totals_listing_codes_of_grouped_o
 
 
 def test_entities_hold_the_population_a_dataset_does_not_and_merge_a_declared_pair():
-    """A population node no dataset holds is an entity under its graph name. A node
-    `same_entity` maps to a party merges into it, which takes its aliases; a node that only
-    shares a party's name and kind stays a record of its own."""
+    """A node `same_entity` maps to a party merges into it; one sharing only name and kind stays
+    separate.
+    """
     index = _index(
         AFC=_party(types=("Organization",), label="Africa Finance Corporation"),
         ExampleFoundation=_party(types=("Organization",), label="Example Foundation"),
@@ -175,9 +171,9 @@ def test_entities_hold_the_population_a_dataset_does_not_and_merge_a_declared_pa
 
 
 def test_the_two_africa_finance_corporation_nodes_merge_into_the_one_the_datasets_publish():
-    """The graph holds `AfricaFinanceCorporation`, which carries "AFC" and is the creditor the
-    IDS series name, and `Africa_Finance_Corporation`, which no release series names. The
-    default `SAME_ENTITY` keeps the first."""
+    """`AfricaFinanceCorporation` is the creditor IDS series name; no series names
+    `Africa_Finance_Corporation`.
+    """
     index = _index(
         AfricaFinanceCorporation=_party(types=("Organization",), label="Africa Finance Corporation")
     )
@@ -214,7 +210,6 @@ _CANNOT_MERGE = [
 @pytest.mark.parametrize(("b_arcs", "match"), _CANNOT_MERGE)
 @pytest.mark.parametrize("party", ["A", "B"])
 def test_a_declared_merge_of_two_dac_codes_or_kinds_touching_a_party_refuses(b_arcs, match, party):
-    """A merge that cannot hold refuses the part when either side is a code-index party."""
     rows = {"A": _arcs(codes=("1",), name=("A",), types=("Organization",)), "B": b_arcs}
     index = _index(**{party: _party(types=rows[party]["typeOf"], label=party)})
     with pytest.raises(EntityRefused, match=match):
@@ -225,8 +220,6 @@ def test_a_declared_merge_of_two_dac_codes_or_kinds_touching_a_party_refuses(b_a
 def test_a_declared_merge_of_two_population_nodes_that_cannot_merge_drops_the_source(
     b_arcs, match, caplog
 ):
-    """With no code-index party on either side, the merge's source is dropped and logged, and
-    the target stands."""
     arcs = _Arcs({"A": _arcs(codes=("1",), name=("A",), types=("Organization",)), "B": b_arcs})
 
     with caplog.at_level(
@@ -248,7 +241,6 @@ def test_a_declared_merge_of_two_population_nodes_that_cannot_merge_drops_the_so
     ],
 )
 def test_a_population_node_no_party_uses_is_dropped_and_logged_when_it_cannot_build(bad, caplog):
-    """One bad organisation no dataset publishes leaves the rest of the part standing."""
     arcs = _Arcs({"X": bad, "UNESCO": _arcs(name=("UNESCO",), types=("Organization",))})
 
     with caplog.at_level(

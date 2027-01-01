@@ -1,11 +1,5 @@
-"""Linked artifact names match the frame pairs dfo-ai recorded.
-
-`rendering_name_vectors.json` holds names dfo-ai's data-mcp gave (`frame_materialisation
-._ref_or_refusal`, `common.materialisation.frame_name.frame_ref_for`): each vector lists a
-manifest's artifacts, the options data-mcp minted with, the artifact it selected and the frame
-pair it named. Its artifacts cover two recorded mint manifests, a served-from-store entry built
-by `render.stored_artifact_entry`, an incomplete twin, a stamped and an unstamped kinds
-rendering, a cut, a groupby with an unsorted `by`, and the version's own pair.
+"""Linked artifact names match the frame pairs dfo-ai recorded. `rendering_name_vectors.json` has
+names that dfo-ai's data-mcp gave.
 """
 
 from __future__ import annotations

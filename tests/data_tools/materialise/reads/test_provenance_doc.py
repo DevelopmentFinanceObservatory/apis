@@ -1,8 +1,3 @@
-"""Tests provenance and dataset source documents with synthetic graphs and recorded Graph API fixtures.
-
-Recorded `/v2/node` responses are parsed through `parse_arcs`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -139,9 +134,6 @@ class TestOrphanProvenance:
                 "version_history",
             ),
         )
-        # The node's identity read, the batch reading the orphan as its own
-        # sole child, then the licence node's name. No isPartOf, so no dataset
-        # climb and no children read.
         assert graph.node_arcs_many_calls == [
             (("provenance/Orphan",), NODE_PROPERTIES),
             (
@@ -170,9 +162,8 @@ class TestOrphanProvenance:
         assert graph.calls["node_arcs_many"] == 2
 
     def test_orphan_publisher_label_rejects_a_name_value_equal_to_its_own_dcid(self):
-        """The CRS contested-name hazard recorded on the OECD Source
-        node: a junk `name` triple whose value is the target's own dcid,
-        competing with the real label.
+        """A junk `name` triple whose value is the target's dcid competes with the real label, as on
+        the OECD Source node.
         """
         graph = FakeGraphReader(
             arcs={
@@ -282,7 +273,6 @@ class TestOrigin:
                 )
             },
         )
-        # Both rows name the Dataset, so the child climbs to it, and their sources disagree.
         dataset = DatasetRef(ref="dc/d/Dataset1", label="Dataset1")
         catalogue = restrictive_catalogue(
             provenances=[
@@ -316,7 +306,6 @@ class TestOrigin:
                 )
             },
         )
-        # The row names the Dataset, so the door climbs to it and its name competes.
         row = provenance_row(
             "dc/base/WHO",
             BASE,
@@ -327,7 +316,6 @@ class TestOrigin:
 
         doc = read_provenance_doc(graph, "dc/base/WHO", catalogue=catalogue)
         dataset_doc = read_provenance_doc(graph, "dc/d/UN", catalogue=catalogue)
-        # The catalogue withholds this sibling, so it has no row to be named from.
         rowless = read_provenance_doc(graph, "dc/base/Withheld", catalogue=catalogue)
 
         assert doc.name_of_source == "World Health Organization (WHO)"
@@ -337,7 +325,6 @@ class TestOrigin:
     @pytest.mark.parametrize(
         ("origin", "dataset", "provenances", "source_url", "subject_reads"),
         [
-            # A UN agency is `isPartOf` the UNSD Dataset yet catalogued as its own entry.
             pytest.param(
                 UN_SYSTEM, None, ("undata/p/WHO",), "https://www.who.int/data", 0, id="own-entry"
             ),
@@ -521,8 +508,6 @@ class TestDatasetSingleChild:
         assert doc.update_cadence == "P1M"
         assert doc.last_update == "2024-06-01"
         assert doc.next_expected_update == "2024-07-01"
-        # The one child carries no earliestObservationDate/latestObservationDate,
-        # so years_covered stays a gap even though every other roll-up filled.
         assert doc.years_covered is None
         assert doc.gaps == (
             "details.source",
@@ -542,9 +527,6 @@ class TestDatasetSingleChild:
             "version_history",
         )
         assert graph.calls["node_subjects"] == 1
-        # One node_arcs_many for the Dataset itself, one batched call
-        # covering the publisher dcid and the one child dcid together, and one
-        # for the licence node's name.
         assert graph.calls["node_arcs_many"] == 3
 
     def test_dataset_with_no_url_falls_back_to_its_sole_child_s_url(self):
@@ -586,7 +568,6 @@ class TestDatasetMultiChildRollup:
         children: dict[str, dict[str, tuple[str, ...]]],
         licences: dict[str, dict[str, tuple[str, ...]]] | None = None,
     ) -> FakeGraphReader:
-        """A Dataset with `children`, on a graph that also holds the `licences` nodes."""
         arcs = {"dc/d/Dataset1": {"typeOf": ("Dataset",), "name": ("Multi-Child Dataset",)}}
         arcs.update(children)
         arcs.update(licences or {})
@@ -697,7 +678,6 @@ class TestDatasetMultiChildRollup:
         assert all(properties != LICENCE_PROPERTIES for _, properties in graph.node_arcs_many_calls)
 
     def test_license_type_is_empty_when_one_child_declares_nothing(self):
-        """A child without `licenseType` leaves the dataset field empty."""
         graph = self._dataset_graph(
             {
                 "dc/base/ChildA": {"licenseType": ("PublicDomain",)},
@@ -744,7 +724,6 @@ class TestDatasetMultiChildRollup:
         assert doc.next_expected_update == "2025-01-01"
 
     def test_last_update_is_order_independent_within_one_child_s_own_two_values(self):
-        """Both asserted dates contribute to the maximum, regardless of arc order."""
         forward = self._dataset_graph(
             {"dc/base/ChildA": {"lastDataRefreshDate": ("2023-07-19", "2025-03-14")}}
         )
@@ -763,7 +742,6 @@ class TestDatasetMultiChildRollup:
                     "earliestObservationDate": ("2015",),
                     "latestObservationDate": ("2023",),
                 },
-                # The year range uses available child dates.
                 "dc/base/ChildC": {},
             }
         )
@@ -782,7 +760,6 @@ class TestDatasetMultiChildRollup:
         assert "scope_and_units.years_covered" in doc.gaps
 
     def test_years_covered_projects_mixed_precisions_down_to_a_plain_year_range(self):
-        """Mixed ISO date precisions reduce to their leading years before forming a span."""
         graph = self._dataset_graph(
             {
                 "dc/base/ChildA": {"earliestObservationDate": ("1940",)},
@@ -852,7 +829,6 @@ class TestDatasetMultiChildRollup:
 
 class TestProvenanceWithParentDataset:
     def test_non_orphan_provenance_climbs_to_its_dataset_and_rolls_up_every_sibling(self):
-        """A child with a parent Dataset rolls up fields across all siblings."""
         graph = FakeGraphReader(
             arcs={
                 "dc/base/GivenChild": {
@@ -880,14 +856,10 @@ class TestProvenanceWithParentDataset:
         assert doc.name_of_source == "Dataset One"
         assert doc.publisher == "Publisher One"
         assert doc.license_type == "PublicDomain"
-        # Read #1 (the given node), read #2 (the parent Dataset), one
-        # combined batch (#4) and the licence node's name (#5). node_subjects
-        # is read #3.
         assert graph.calls["node_arcs_many"] == 4
         assert graph.calls["node_subjects"] == 1
 
     def test_dataset_with_self_referential_name_falls_through_to_the_given_nodes_own_name(self):
-        """A Dataset name equal to its dcid falls back to the child's valid name."""
         graph = FakeGraphReader(
             arcs={
                 "dc/base/GivenChild": {
@@ -909,7 +881,6 @@ class TestProvenanceWithParentDataset:
         assert doc.name_of_source == "Given Child Provenance"
 
     def test_dataset_name_of_source_rejects_a_name_value_equal_to_its_own_dcid(self):
-        """The skip side of the same guard, on a Dataset given directly."""
         graph = FakeGraphReader(
             arcs={
                 "dc/d/Contested": {
@@ -925,7 +896,7 @@ class TestProvenanceWithParentDataset:
 
 
 class TestUnresolvedNodeSentinel:
-    """Synthetic fixtures exercise `UNRESOLVED_NODE`; none of 1,115 dev Provenances carries it."""
+    """Synthetic fixtures exercise `UNRESOLVED_NODE`, which no dev Provenance has."""
 
     def test_sentinel_only_description_is_filtered_and_becomes_a_gap(self):
         graph = FakeGraphReader(
@@ -1000,7 +971,6 @@ class TestRefusals:
             read_provenance_doc(graph, "country/KEN")
 
     def test_a_source_dcid_given_directly_raises_not_a_source_node(self):
-        """Publisher Sources fall outside the document reader's input types."""
         graph = FakeGraphReader(
             arcs={"dc/s/WorldBank": {"typeOf": ("Source",), "name": ("World Bank",)}}
         )
@@ -1106,8 +1076,8 @@ class TestGaps:
 
 
 def _escape(markdown: str) -> str:
-    """The stored form of a Markdown document: `pipelines`'
-    `escape_markdown` without its outer quotes, which the graph drops.
+    """The stored form of Markdown: `pipelines`' `escape_markdown` without its outer quotes, which
+    the graph drops.
     """
     return json.dumps(markdown, ensure_ascii=False)[1:-1].replace('\\"', "\\u0022")
 
@@ -1262,10 +1232,6 @@ class TestDocuments:
         assert differing.transformation_log == (shared.transformation_log if other else ())
 
     def test_multi_child_dataset_reads_only_the_publisher_name_and_roll_up_fields(self):
-        """A Dataset with several children requests the Source's `name` and
-        each child's roll-up fields, and no `description` or `url`, which
-        only a sole child would supply.
-        """
         child = {
             "name": ("Child",),
             "description": ("A child import.",),
@@ -1303,7 +1269,7 @@ class TestDocuments:
         assert doc.source_url is None
 
     def test_undecodable_document_is_empty_gapped_and_reported(self, caplog):
-        # A raw quote ends an MCF value, so a stored value never holds one.
+        # A raw quote ends an MCF value, so a stored value never has one.
         graph = _orphan(dataTransformationDescription=('## Step\\n\\nSays "hi".',))
 
         with caplog.at_level(
@@ -1326,9 +1292,7 @@ class TestDocuments:
         assert "undecodable" in message
 
     def test_template_violation_reports_its_line_and_serves_the_rest(self):
-        """The live CRS changelog has bare-date headings. The changelog is
-        refused with its line while the transformations still serve.
-        """
+        """The live CRS changelog has bare-date headings."""
         changelog = "## 2026-09-22\n\n### Changed\n\n- A change.\n"
         graph = _orphan(
             dataTransformationDescription=_DOCUMENT_ARCS["dataTransformationDescription"],
@@ -1371,14 +1335,12 @@ class TestDocuments:
         assert notes == ("One.",)
         assert issues == []
 
-    # `\u002d\u0020` spells "- ", so every stored character is part of a
-    # six-character escape and the value decodes to exactly
-    # `MAX_DOCUMENT_BYTES` bytes, the largest document the grammar accepts.
+    # `\u002d\u0020` spells "- ". Each character is a six-character escape, decoding to exactly
+    # `MAX_DOCUMENT_BYTES`.
     _AT_CEILING = "\\u002d\\u0020" + "\\u0041" * (MAX_DOCUMENT_BYTES - 2)
 
     @pytest.fixture
     def decode_calls(self, monkeypatch: pytest.MonkeyPatch) -> list[int]:
-        """Records the length of every value the reader hands the decoder."""
         calls: list[int] = []
 
         def spy(value: str) -> str:
@@ -1443,7 +1405,7 @@ class TestDocuments:
 
 class TestPlainTextFacts:
     def test_citation_is_served_as_stored_without_decoding(self):
-        # A literal backslash-n in plain text is the publisher's own text.
+        # A literal backslash-n in plain text is the publisher's text.
         graph = _orphan(licenseAttribution=("OECD (2026), CRS \\n edition",))
 
         doc = read_provenance_doc(graph, "provenance/Orphan")
@@ -1588,10 +1550,8 @@ class TestLiveFixtures:
             "The primary World Bank collection of development indicators "
             "encompassing global economic and social data."
         )
-        # The field keeps its raw enum dcid.
         assert doc.license_type == "CreativeCommonsAttributionLicense"
         assert doc.update_cadence == "P1M"
-        # The recorded `sourceDataUrl` is one country's http download, served as stored.
         assert (
             doc.source_data_url == "http://api.worldbank.org/v2/en/country/AFG?downloadformat=csv"
         )
@@ -1622,8 +1582,6 @@ class TestLiveFixtures:
         assert "scope_and_units.years_covered" not in doc.gaps
 
     def test_us_census_acs_dataset_rolls_up_61_real_children_with_disagreeing_descriptions(self):
-        """The live Dataset has 61 children; two children carry sampled `description` and
-        `licenseType` values, while the other 59 are silent."""
         dataset_arcs = _wire_arcs(
             "dataset_us_census_acs.json",
             "dc/d/UsCensusBureau_AmericanCommunitySurveyAcs",
@@ -1641,7 +1599,6 @@ class TestLiveFixtures:
             "dc/s/UsCensusBureau": _wire_arcs(
                 "source_us_census_bureau_name.json", "dc/s/UsCensusBureau", ("name",)
             ),
-            # Two sampled children have different descriptions and matching licences.
             "dc/base/CensusACS1YearSurvey": {
                 "description": (
                     "1-Year estimates from the American Community Survey covering "
@@ -1671,18 +1628,12 @@ class TestLiveFixtures:
 
         assert doc.name_of_source == "American Community Survey (ACS)"
         assert doc.publisher == "U.S. Census Bureau"
-        # More than one child, descriptions disagree (and no honest
-        # rollup exists regardless) -- always empty for a multi-child
-        # Dataset.
         assert doc.description is None
-        # Only 2 of 61 children declare licences; the other 59 leave the field empty.
         assert doc.license_type is None
         assert "license.type" in doc.gaps
 
 
 class _DeadlineRecordingGraphReader(FakeGraphReader):
-    """Records deadlines passed to `node_arcs_many` and `node_subjects`."""
-
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)  # type: ignore[arg-type]
         self.deadlines_seen: list[float | None] = []
@@ -1705,12 +1656,6 @@ class _DeadlineRecordingGraphReader(FakeGraphReader):
 
 class TestDeadlineForwarding:
     def test_deadline_forwarded_to_every_read_the_document_makes(self):
-        # Same climb-to-parent-and-roll-up-across-siblings shape as
-        # TestProvenanceWithParentDataset's own first test, which exercises
-        # all five reads: read #1 (the given node), read #2 (the parent
-        # Dataset), read #3 (node_subjects for the sibling children), read #4
-        # (the combined publisher+children batch), and read #5 (the licence
-        # node's name).
         graph = _DeadlineRecordingGraphReader(
             arcs={
                 "dc/base/GivenChild": {
@@ -1741,10 +1686,6 @@ class TestDeadlineForwarding:
         assert graph.deadlines_seen == [deadline, deadline, deadline, deadline, deadline]
 
     def test_deadline_none_by_default_behaves_exactly_as_before(self):
-        # "dc/d/Contested" is a Dataset given directly, with no isPartOf
-        # (no publisher batch target) and no registered subjects (no
-        # children) -- two reads only: read #1 (the node itself) and
-        # read #3 (node_subjects for its, here empty, Provenance children).
         graph = _DeadlineRecordingGraphReader(
             arcs={"dc/d/Contested": {"typeOf": ("Dataset",), "name": ("Real Name",)}}
         )
@@ -1767,17 +1708,12 @@ _WHO_NAMING_ARCS = {
     ("dcid", "arcs", "name", "reads"),
     [
         pytest.param("dc/base/Listed", {}, "Listed dataset", 0, id="listed"),
-        # A declared composite is neither a catalogue row nor a graph node, so its declaration
-        # names it.
         pytest.param(
             _HEADLINE_ODA, {}, DECLARED_COMPOSITES[_HEADLINE_ODA].label, 0, id="composite"
         ),
-        # A base provenance is named for its import, so its parent Dataset names it, from the
-        # name the mixer answers beside the `isPartOf` target.
         pytest.param(
             _WHO, _WHO_NAMING_ARCS, "WHO Global Health Observatory", 1, id="unlisted-with-parent"
         ),
-        # A Dataset's `isPartOf` is its Source, so it is named by its own name.
         pytest.param(
             "dc/d/WHO_GHO",
             {
@@ -1789,7 +1725,6 @@ _WHO_NAMING_ARCS = {
             1,
             id="dataset-typed",
         ),
-        # A parent named only by its own dcid names nothing, so the node's own name stands.
         pytest.param(
             _WHO,
             {
@@ -1805,9 +1740,6 @@ _WHO_NAMING_ARCS = {
 def test_provenance_names_reads_the_least_that_names_a_provenance_as_its_citation(
     dcid, arcs, name, reads
 ):
-    """A listed provenance takes the catalogue's name with no read. An unlisted one is named
-    by one read of its arcs and their targets' names and types, and the name equals its
-    citation's wherever the citation reads the same nodes."""
     catalogue = restrictive_catalogue(
         provenances=[provenance_row("dc/base/Listed", BASE, name="Listed dataset")]
     )

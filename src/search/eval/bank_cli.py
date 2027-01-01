@@ -35,12 +35,10 @@ if TYPE_CHECKING:
 
     from search.engine.deps import SearchDepsCell
 
-# The API version a recording names in its manifest and a replay posts to.
 API_VERSION = 2
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
-# The Search settings, in seconds, that join auxiliary reads within the run's external
-# watchdog, so a busy runner records and replays the same reads. Ordinary transport
-# timeouts keep their values.
+# Settings, in seconds, joining auxiliary reads within the watchdog, so that a busy runner records
+# and replays the same reads.
 JOINED_READS: dict[str, int] = {
     "request_timeout_s": READ_SECONDS,
     "resubmit_full_read_timeout_s": READ_SECONDS,
@@ -53,13 +51,11 @@ JOINED_READS: dict[str, int] = {
 
 
 def reads_path(root: Path, metadata: Mapping[str, Any]) -> Path:
-    """The reads file of the bank in `root`: the file its manifest names under `reads`, which
-    a top-up writes under a new name, or `reads.json.gz`, the file a recording writes."""
+    """A top-up writes its reads under a new name, which the manifest's `reads` states."""
     return root / metadata.get("reads", "reads.json.gz")
 
 
 def staged_inputs(root: Path) -> dict[str, str]:
-    """Fail before opening the app if any local snapshot file differs."""
     inputs = {}
     for directory in _DATA.values():
         folder = root / directory
@@ -76,8 +72,6 @@ def staged_inputs(root: Path) -> dict[str, str]:
 
 @contextmanager
 def fixed_day(day: date) -> Generator[None]:
-    """Pin only the domain clock. Keep asyncio and transport clocks advancing."""
-
     class FixedDate(date):
         @classmethod
         def today(cls) -> FixedDate:
@@ -105,7 +99,6 @@ def fixed_day(day: date) -> Generator[None]:
 
 @contextmanager
 def offline(bank: Bank) -> Generator[None]:
-    """Block unexpected network paths and skip Cloud Run credential minting."""
     from dfo_data_tools.platform.cloud_run_auth import CloudRunIdTokenAuth
 
     def denied(*args: object, **kwargs: object) -> None:
@@ -121,7 +114,6 @@ def offline(bank: Bank) -> Generator[None]:
 
 
 def case_requests(case_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
-    """Use corpus order for both a pilot and a full gate."""
     from search.eval.cases import ineligibility, load_cases
     from search.eval.checks.base import CHECKS
     from search.eval.runner import build_request
@@ -143,14 +135,13 @@ def case_requests(case_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
 
 
 def check_version(metadata: Mapping[str, Any]) -> None:
-    """Refuse a bank whose manifest does not state the API version replays post to."""
     recorded = metadata.get("api_version")
     if type(recorded) is not int or recorded != API_VERSION:
         raise BankError(f"bank API version {recorded!r} does not match v{API_VERSION}")
 
 
 def native_requests(requests: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Each case's `/v2/search/resolve` body, all built before any case opens or model call."""
+    """All bodies are built before any case opens or model call."""
     from search.eval.v2_requests import route_4_body
 
     result = {}
@@ -208,7 +199,7 @@ async def post_cases(
 
 @contextmanager
 def recorded_skills(bank: Bank) -> Generator[None]:
-    """The builder batches subjects differently across hash seeds. Use its frozen output."""
+    """The builder batches subjects differently across hash seeds, so its output is frozen."""
     saved = bank.lookup("skills")
     if saved is None:
         yield
@@ -229,10 +220,6 @@ async def serving_app(
     deps_cell: SearchDepsCell | None = None,
     mount: Callable[[FastAPI], None] | None = None,
 ) -> AsyncGenerator[tuple[Any, httpx.AsyncClient, Any]]:
-    """Search's app on the bank, with its lifespan entered and its skills index built from
-    the bank: the app, a client posting to it, and its `SearchDeps`. `deps_cell` receives the
-    `SearchDeps` the lifespan publishes, and `mount` composes other routes onto the app before
-    its lifespan is entered."""
     from fastapi import Request
 
     from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
@@ -246,8 +233,6 @@ async def serving_app(
         def admit(self, table: RateTable) -> RateTable:
             admitted = super().admit(table)
             key = digest([admitted.stat_var, admitted.provenance_id, admitted.refresh_date])
-            # The content version covers all rows. Their raw SDMX replies are
-            # already in the transport bank.
             bank.snapshot(f"rate-{key}", admitted.version)
             return admitted
 
@@ -303,9 +288,7 @@ async def run_cases(
 
 
 def configure(root: Path, metadata: Mapping[str, Any], *, recording: bool) -> None:
-    """Point Search at the staged inputs, the recorded graph base and the recorded parser,
-    before it reads its settings. A fresh recording, whose `metadata` names no parser, keeps
-    the caller's parser settings."""
+    """Must run before Search reads its settings."""
     for key, directory in _DATA.items():
         os.environ[key] = (root / directory).resolve().as_uri()
     resolver_cache = root / ".resolvekit"
@@ -315,8 +298,6 @@ def configure(root: Path, metadata: Mapping[str, Any], *, recording: bool) -> No
     if not recording:
         os.environ.pop("SEARCH_PARSER_SERVICE_URL", None)
     if (parser := metadata.get("parser")) is not None:
-        # The bank serves the recorded model's replies. This URL only turns the parser path
-        # on, and a top-up that has to fetch a reply needs the caller's.
         os.environ.setdefault("SEARCH_PARSER_SERVICE_URL", "http://parser.invalid")
         os.environ["SEARCH_PARSER_SERVICE_MODEL"] = parser
     elif "parser" in metadata:
@@ -330,8 +311,7 @@ def configure(root: Path, metadata: Mapping[str, Any], *, recording: bool) -> No
 
 @contextmanager
 def replay_inputs(bank: Bank, metadata: Mapping[str, Any], *, recording: bool) -> Generator[None]:
-    """Serve every read and model sample from `bank` on the recorded day, with the staged
-    release bound. Refuses a bank recorded against other model stages."""
+    """Refuses a bank recorded against other model stages."""
     with ExitStack() as stack:
         if not recording:
             stack.enter_context(offline(bank))
@@ -361,8 +341,8 @@ def replay_inputs(bank: Bank, metadata: Mapping[str, Any], *, recording: bool) -
         versions = stage_versions()
         if not recording and metadata["stages"] != versions:
             raise BankError("model contract changed, re-record the bank")
-        # A dataset resubmission builds its identity against the code index
-        # before the request enters the app. Reuse that release during lifespan.
+        # A dataset resubmission builds its identity against the code index before the request
+        # enters the app.
         if bound_release_or_none() is None:
             service = get_release_service()
             stack.callback(release_release_service, service)
@@ -378,7 +358,7 @@ def run(
     pilot: bool = False,
     concurrency: int | None = None,
 ) -> None:
-    """Run in a fresh process. Set endpoints before Search reads its settings."""
+    """Run in a fresh process, since endpoints are set before Search reads its settings."""
     if (recording and pilot) or (not recording and case_ids):
         raise BankError("use --case-id to record a pilot and --pilot to replay it")
     manifest = root / "manifest.json"
@@ -424,7 +404,6 @@ def run(
 
         versions = stage_versions()
         if recording:
-            # A recording with a parser service reads raw_text through it, as the app does.
             config = settings()
             metadata["parser"] = config.parser_service_model if config.parser_service_url else None
         requests = case_requests(case_ids)

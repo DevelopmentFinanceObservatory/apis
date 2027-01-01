@@ -1,26 +1,9 @@
 """A small world of place sets and the three doors that read it.
 
-The places: the continent Africa with five member countries, one of them (Saint Helena)
-holding no data; the continent Asia with three; the subregion Sub-Saharan Africa with
-three of Africa's; the European Union, a resolver group whose node the graph holds, with
-its 27 members; the African Union, a resolver group with no node, with its 54. Africa's node
-also contains a subregion and a city directly, so its single-hop containment differs from
-its expansion to countries.
-
-The series: `WDI` holds observations at countries only. `WHO` holds them at the `africa`
-and `EuropeanUnion` nodes in one span of years and at countries in a later span, and none
-at `asia`. `DEBT` is a flow series with a recipient role and `AID` one with a provider and
-a recipient role. Both roles' ranges admit `Country` and a subregion's type, the provider
-role's also the European Union's type, and neither a continent's. `AID` holds rows from
-France and from the `EuropeanUnion` node to African countries, from France to the
-`SubSaharanAfrica` node, from that node to Ghana, from Kenya to that node and from Ghana
-to Kenya, and none to `africa`. `UN_SERIES` is a series of
-the UN System Data Commons that holds no observation anywhere.
-
-`Doors` runs the parsed door, the describe entry and the Datasets mint over one
-set of doubles built from those tables, and keeps each door's observation reads. The
-functions below it read a Spec off the wire, compute what the tables imply for it, and
-check one against the other.
+Saint Helena has no data. Africa's node contains a subregion and a city directly, so its single-hop
+containment differs from its expansion to countries. The African Union has no node. Both flow roles'
+ranges admit `Country` and a subregion's type, the provider role's the European Union's type too,
+and neither a continent's.
 """
 
 from __future__ import annotations
@@ -87,7 +70,6 @@ from tests.apis.search.support._harness import run_pinned
 from tests.apis.search.support._reading import target
 from tests.fixtures import FakeGraph, declare_regions, make_resolver
 
-# Places.
 AFRICA, ASIA, SUB_SAHARAN, EU = "africa", "asia", "SubSaharanAfrica", "EuropeanUnion"
 GHA, KEN, NGA, TZA, SHN = (
     "country/GHA",
@@ -100,10 +82,8 @@ DEU, FRA, ITA = "country/DEU", "country/FRA", "country/ITA"
 IDN, IND, JPN = "country/IDN", "country/IND", "country/JPN"
 _CITY = "PlaceSetCity"
 
-# The members the resolver's group registry holds for each group under the `countries`
-# projection (`test_place_set_invariants` checks them against the registry). The world's
-# series cover Germany, France and Italy among the European Union's, and Ghana, Kenya, Nigeria
-# and Tanzania among the African Union's.
+# The registry's members under the `countries` projection. The series cover Germany, France and
+# Italy, and Ghana, Kenya, Nigeria and Tanzania.
 EU_MEMBERS = tuple(
     f"country/{iso}"
     for iso in (
@@ -112,7 +92,6 @@ EU_MEMBERS = tuple(
         *("SVK", "SVN", "SWE"),
     )
 )
-# The graph holds no node for the African Union.
 AFRICAN_UNION = tuple(
     f"country/{iso}"
     for iso in (
@@ -137,8 +116,6 @@ AFRICAN_UNION = tuple(
         *("TUN", "TZA", "UGA", "ZAF", "ZMB", "ZWE"),
     )
 )
-# What each set expands to. A region's members are the countries `Doors` declares to the
-# membership policy (`tests.fixtures.declare_regions`); the European Union's are the registry's.
 EXPANSION: Mapping[str, tuple[str, ...]] = {
     AFRICA: (GHA, KEN, NGA, SHN, TZA),
     ASIA: (IDN, IND, JPN),
@@ -170,7 +147,6 @@ LABEL: Mapping[str, str] = {
 }
 COUNTRIES = tuple(dcid for dcid in LABEL if dcid.startswith("country/"))
 
-# Series, and the variable text that recalls each.
 WDI = "Amount_PlaceSetHealthSpending"
 WHO = "Amount_PlaceSetGovernmentHealthSpending"
 DEBT = "Amount_PlaceSetExternalDebt"
@@ -196,21 +172,18 @@ ROLE_NAMES: Mapping[str, RoleNames] = {
     DEBT: RoleNames(donor=None, recipient=RECIPIENT),
     AID: RoleNames(donor=PROVIDER, recipient=RECIPIENT),
 }
-# The types each flow role's range admits. Both admit a subregion, the provider role the
-# European Union's type too, and neither a continent.
 ROLE_RANGE: Mapping[str, tuple[str, ...]] = {
     PROVIDER: ("Country", "ContinentalUnion", "UNGeoRegion"),
     RECIPIENT: ("Country", "UNGeoRegion"),
 }
 _AXIS = {"observationAbout": "observationAbout", PROVIDER: "origin", RECIPIENT: "destination"}
 
-# A node's span of years ends before a country's begins, so a window can hold one and not
-# the other, and `NO_YEAR` lies in neither.
+# A node's years end before a country's begin, so a window can hold one and not the other, and
+# `NO_YEAR` lies in neither.
 NODE_YEARS = (2004, 2005, 2006)
 COUNTRY_YEARS = (2017, 2018, 2019, 2020)
 NODE_YEAR, COUNTRY_YEAR, NO_YEAR = 2005, 2018, 1990
 
-# Where each subject series holds observations, and the years it holds there.
 SUBJECT_DATA: Mapping[str, Mapping[str, tuple[int, ...]]] = {
     WDI: dict.fromkeys((GHA, KEN, TZA, DEU, FRA, ITA, IDN, IND, JPN), COUNTRY_YEARS),
     WHO: {
@@ -220,8 +193,6 @@ SUBJECT_DATA: Mapping[str, Mapping[str, tuple[int, ...]]] = {
     },
     UN_SERIES: {},
 }
-# The `(provider, recipient)` rows each flow series holds, each in every year of
-# `COUNTRY_YEARS`. `DEBT` declares no provider.
 FLOW_DATA: Mapping[str, tuple[tuple[str, str], ...]] = {
     DEBT: (("", GHA), ("", KEN), ("", TZA)),
     AID: (
@@ -262,8 +233,6 @@ def _statvar(stat_var: str, label: str, roles: tuple[str, ...] = ()) -> dict:
 
 
 def _place(dcid: str) -> dict:
-    """A place node, contained in each set that expands to it. The subregion and the city
-    sit in Africa's node directly."""
     parents = [parent for parent, members in EXPANSION.items() if dcid in members]
     if dcid in (SUB_SAHARAN, _CITY):
         parents = [AFRICA]
@@ -276,9 +245,8 @@ def _place(dcid: str) -> dict:
 
 NODES: dict = {
     **{dcid: _place(dcid) for dcid in (*LABEL, _CITY, *EU_MEMBERS, *AFRICAN_UNION)},
-    # Each health series' label holds a word the other's lacks, so a question naming both
-    # picks neither, and the reading bind names beside the elected one is a rival (status
-    # rule 2(b)).
+    # Each health label has a word the other lacks, so a question naming both picks neither and the
+    # other reading is a rival (status rule 2(b)).
     WDI: _statvar(WDI, "Total health spending"),
     WHO: _statvar(WHO, "Government health spending"),
     DEBT: _statvar(DEBT, "External debt stocks", (RECIPIENT,)),
@@ -297,13 +265,10 @@ _CHILDREN = {
     **{node: {"Country": list(EXPANSION[node])} for node in (AFRICA, ASIA, SUB_SAHARAN)},
     "Earth": {"Country": list(COUNTRIES)},
 }
-# A text that names Africa and is not the graph's label for it.
 AFRICA_ALIAS = "Afrique"
 _PLACES = {
     LABEL[node]: {"dcid": node, "type_of": NODE_TYPE[node]} for node in (AFRICA, ASIA, SUB_SAHARAN)
 } | {AFRICA_ALIAS: {"dcid": AFRICA, "type_of": NODE_TYPE[AFRICA]}}
-# A second text of a request that names Sub-Saharan Africa: the resolver reads it as the
-# first.
 SUB_SAHARAN_ALIAS = LABEL[SUB_SAHARAN].lower()
 _OBS = {
     f"{stat_var}|{place}": [
@@ -324,9 +289,6 @@ _OBS = {
 
 @dataclass(frozen=True)
 class Read:
-    """One observation read a door made: the client method it went through, the series it
-    named and the dcids it named on each role."""
-
     door: str
     via: str
     stat_vars: tuple[str, ...]
@@ -337,14 +299,10 @@ class Read:
         return frozenset(dcid for dcids in self.entities.values() for dcid in dcids)
 
 
-# The reads that fetch observations. A door's other reads are facet and presence reads.
 DATA_READS = frozenset({"materialise.sdmx", "sdmx.role_series"})
 
 
 class _Recorder:
-    """Files each read under the door running when it is made, except a read a double makes
-    to answer another (`outermost`)."""
-
     def __init__(self) -> None:
         self.door = "setup"
         self.reads: list[Read] = []
@@ -369,7 +327,6 @@ class _Recorder:
     def outermost(
         self, via: str, stat_vars: Iterable[str], entities: Mapping[str, Iterable[str]]
     ) -> Iterator[None]:
-        """File one read, and none of those the double makes while it answers it."""
         self.add(via, stat_vars, entities)
         self._nested.depth = getattr(self._nested, "depth", 0) + 1
         try:
@@ -379,9 +336,6 @@ class _Recorder:
 
 
 class _Graph(FakeGraph):
-    """The world's graph. Records each facet and presence read. With `lose_node_read` set,
-    the next batched facet read naming a set's node fails as a lost graph request does."""
-
     lose_node_read = False
 
     def __init__(self, recorder: _Recorder) -> None:
@@ -400,7 +354,6 @@ class _Graph(FakeGraph):
         self._recorder = recorder
 
     def recall(self, text: str, stat_vars: Sequence[str]) -> None:
-        """Make `text` recall `stat_vars`, best first."""
         scores = [0.9 - 0.01 * rank for rank in range(len(stat_vars))]
         self._detect[text] = {"svs": list(stat_vars), "cosine_scores": scores}
 
@@ -431,14 +384,6 @@ class _Graph(FakeGraph):
 
 
 class _MintGraph(FakeMintGraphReader):
-    """The graph the mint reads, and Search's observation reads with it. Records each facet
-    and presence read.
-
-    Two faults can be switched on. A place in `un_refused` is one the UN System Data Commons
-    front door refuses, and a facet read of a UN series naming it reports the refusal as
-    the live client does. Provenances in `withheld` hold data the origin registry does not
-    admit, at every place a re-read asks about."""
-
     def __init__(self, recorder: _Recorder, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._recorder = recorder
@@ -478,8 +423,6 @@ class _MintGraph(FakeMintGraphReader):
 
 
 class _Sdmx(FakeSdmxClient):
-    """Search's SDMX client. Records each series read."""
-
     def __init__(self, recorder: _Recorder, graph: _Graph) -> None:
         super().__init__(
             observations={}, availability={}, scope_availability=graph.scope_availability
@@ -492,7 +435,6 @@ class _Sdmx(FakeSdmxClient):
 
 
 def _rows(stat_var: str) -> list[tuple[dict[str, str], int]]:
-    """Every observation `stat_var` holds, as its role cells and its year."""
     if stat_var in SUBJECT_DATA:
         return [
             ({"observationAbout": place}, year)
@@ -510,9 +452,6 @@ def _rows(stat_var: str) -> list[tuple[dict[str, str], int]]:
 
 
 def _data_transport(recorder: _Recorder) -> httpx.MockTransport:
-    """Serves each data read the rows its filters name and records it. A role the read
-    leaves unfiltered is open."""
-
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
         stat_vars = [
@@ -572,9 +511,6 @@ def _materialise_facets() -> dict[tuple[str, str], list[MaterialiseFacet]]:
 
 
 class _Bind:
-    """Elects the first shape and binds nothing. It names the shapes at `also_plausible`
-    as other readings of the request."""
-
     def __init__(self, also_plausible: Sequence[int] = ()) -> None:
         self._also_plausible = list(also_plausible) or None
 
@@ -584,8 +520,6 @@ class _Bind:
 
 
 class _Read(_Bind):
-    """Reads every query as `reading`, a `Target`, and binds as `_Bind` does."""
-
     def __init__(self, reading: Mapping[str, Any]) -> None:
         super().__init__()
         self._reading = reading
@@ -604,7 +538,6 @@ def _part(
     operations: Sequence[Operation] = (),
     text: str | None = None,
 ) -> ParsedPart:
-    """One parsed part asking for `stat_var` at `entities`, under `text` when one is given."""
     return ParsedPart(
         variable_text=VARIABLE_TEXT[stat_var] if text is None else text,
         entities=[
@@ -617,8 +550,6 @@ def _part(
 
 
 class Doors:
-    """The three doors over one set of doubles, with every observation read each made."""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         declare_regions(
             monkeypatch, {node: EXPANSION[node] for node in (AFRICA, ASIA, SUB_SAHARAN)}
@@ -653,7 +584,6 @@ class Doors:
         )
 
     def reads(self, door: str) -> list[Read]:
-        """The observation reads `door` made: `first_answer`, `resubmit` or `mint`."""
         return [read for read in self._recorder.reads if read.door == door]
 
     def _resolve(
@@ -699,8 +629,6 @@ class Doors:
         )
 
     def parts(self, *asks: tuple[str, Sequence[str | ParsedEntity]]) -> ResolveResponse:
-        """The parsed door's answer to one request of several parts, each a series and
-        the entities it is asked at."""
         return self._resolve(
             "first_answer",
             ResolveRequest(
@@ -715,8 +643,6 @@ class Doors:
         year: int | None = None,
         operations: Sequence[Operation] = (),
     ) -> ResolveResponse:
-        """The parsed door's answer to one part asking for `stat_var` at `entities`, in
-        `year` when one is given, with its observations."""
         return self._ask("first_answer", stat_var, entities, year, operations)
 
     def readings(
@@ -726,10 +652,6 @@ class Doors:
         year: int | None = None,
         operations: Sequence[Operation] = (),
     ) -> ResolveResponse:
-        """The parsed door's answer to one part whose text recalls each of `stat_vars`, in
-        that order, where bind elects the first and names the rest as other readings. The
-        text is a noun naming data itself (`function_words.DATA_WORDS`), so each reading
-        reads every word of it."""
         text = "indicators"
         self._graph.recall(text, stat_vars)
         return self._ask(
@@ -750,9 +672,6 @@ class Doors:
         qualifiers: Sequence[str] = (),
         members: Sequence[str] = (),
     ) -> ResolveResponse:
-        """The raw-text door's answer to `query`, read as `stat_var`'s measure with
-        `qualifiers` at `entities` (`TargetEntity` fields), asking member by member on the
-        `members` axes (`TargetPart.members`), with its observations."""
         part = {
             "measure": VARIABLE_TEXT[stat_var],
             "qualifiers": list(qualifiers),
@@ -771,13 +690,10 @@ class Doors:
     def identity(
         self, stat_var: str, entities: Mapping[str, Sequence[str]], *, year: int | None = None
     ) -> BaseIdentity:
-        """The identity of `stat_var` binding `entities` by role, as a caller would post
-        it: the identity Search serves for the series at one country, with its entities
-        replaced. The reads that builds it are filed under no door."""
         named: tuple[str | ParsedEntity, ...] = ("Kenya",)
         if stat_var == AID:
             named = (origin("France"), destination("Kenya"))
-        # Search recalls no UN series here, so its identity is `WDI`'s on its own shape.
+        # Search recalls no UN series here, so its identity is `WDI`'s on its shape.
         recalled = WDI if stat_var == UN_SERIES else stat_var
         document = the_spec(self._ask("setup", recalled, named, year, ())).definition.identity
         projection = document.model_dump(mode="json", exclude_none=True)
@@ -786,7 +702,6 @@ class Doors:
         return mint_identity(projection)[1]
 
     def post(self, part: ParsedPart) -> ResolveResponse:
-        """The parsed door's answer to `part` as a client posts it, with its observations."""
         return self._resolve(
             "first_answer",
             ResolveRequest(
@@ -800,8 +715,6 @@ class Doors:
         identity: BaseIdentity,
         entity_groups: Mapping[str, EntityGroup] | None = None,
     ) -> ResolveResponse:
-        """The answer to a describe of `identity`, whose roles were asked for as
-        `entity_groups`, in place of the regions the index names for them."""
         request = describe_request(identity, ResolveOptions(include_observations=True))
         if entity_groups is None:
             return self._resolve("resubmit", request)
@@ -809,7 +722,6 @@ class Doors:
             return self._resolve("resubmit", request)
 
     def mint_core(self, identity: BaseIdentity) -> dict[str, Any]:
-        """The manifest of a build of the same definition."""
         deps = definition_deps(
             graph=self.mint_graph,
             sdmx=self._materialise_sdmx,
@@ -826,34 +738,23 @@ class Doors:
             self._recorder.door = "setup"
 
 
-# Reading an answer off the wire.
-
-
 def origin(text: str, *, members: bool | None = None) -> ParsedEntity:
-    """`text` named as a flow's origin, posting `members` as given: true asks for its
-    members, false reads it whole, and None leaves the flag out."""
     return ParsedEntity(text=text, role_text="from", members=members)
 
 
 def destination(text: str, *, members: bool | None = None) -> ParsedEntity:
-    """`text` named as a flow's destination, posting `members` as given: true asks for its
-    members, false reads it whole, and None leaves the flag out."""
     return ParsedEntity(text=text, role_text="to", members=members)
 
 
 def members(text: str) -> ParsedEntity:
-    """`text` asked for as the members of the set it names."""
     return ParsedEntity(text=text, members=True)
 
 
 def pinned(dcid: str, text: str | None = None, *, members: bool | None = None) -> ParsedEntity:
-    """The node `dcid` pinned under `text`, its label by default, asked for as its members
-    when `members`."""
     return ParsedEntity(text=text or LABEL[dcid], dcid=dcid, members=members)
 
 
 def the_spec(response: ResolveResponse) -> Spec:
-    """The Spec of a response that answers its one part definitely."""
     assert isinstance(response, Resolution)
     (part,) = response.parts
     assert part.status == "definite", (part.status, getattr(part, "no_data", None))
@@ -861,15 +762,12 @@ def the_spec(response: ResolveResponse) -> Spec:
 
 
 def the_specs(response: ResolveResponse) -> list[Spec]:
-    """The Spec of each part of a response that answers every part definitely."""
     assert isinstance(response, Resolution)
     assert [part.status for part in response.parts] == ["definite"] * len(response.parts)
     return [part.spec for part in response.parts]
 
 
 def the_readings(response: ResolveResponse) -> dict[str, Spec]:
-    """The Specs of a response that offers its one part several readings, by the series
-    each reads."""
     assert isinstance(response, Resolution)
     (part,) = response.parts
     assert part.status == "candidates", part.status
@@ -881,7 +779,6 @@ def the_readings(response: ResolveResponse) -> dict[str, Spec]:
 
 
 def no_data_reason(response: ResolveResponse) -> str:
-    """The reason of a response that answers its one part with no data."""
     assert isinstance(response, Resolution)
     (part,) = response.parts
     assert part.status == "no_data", part.status
@@ -889,23 +786,16 @@ def no_data_reason(response: ResolveResponse) -> str:
 
 
 def no_data_terms(response: ResolveResponse) -> tuple[str, list[str] | None]:
-    """The reason and entity terms of a response that answers its one part with no
-    data."""
     assert isinstance(response, Resolution)
     (part,) = response.parts
     assert part.status == "no_data", part.status
     return part.no_data.reason, part.no_data.entity_terms
 
 
-# One `entity_unavailable` departure: the places it names one by one, and for each set
-# whose members it counts, the set's label, its members without values and its size.
 type Unavailable = tuple[tuple[str, ...], tuple[tuple[str, int, int], ...]]
 
 
 def unavailable(spec: Spec) -> list[Unavailable]:
-    """The `entity_unavailable` departures of `spec`, each as the places it names one by
-    one and the count it states for each set. A role carrying a group names no place one
-    by one and counts the group."""
     facts = [
         fact
         for fact in spec_departure_facts(spec, operations=())
@@ -923,15 +813,12 @@ def unavailable(spec: Spec) -> list[Unavailable]:
 
 
 def departure_asks(response: ResolveResponse, code: str) -> list[str | None]:
-    """What each departure of `code` on a response's one part says the request asked
-    for."""
     assert isinstance(response, Resolution)
     (part,) = response.parts
     return [d.asked for d in part.departures if d.code == code]
 
 
 def bound(spec: Spec) -> dict[str, list[str]]:
-    """The dcids `spec`'s identity binds, by role, sorted."""
     return {role: sorted(dcids) for role, dcids in spec.definition.identity.entities.items()}
 
 
@@ -940,7 +827,6 @@ def bound_dcids(identity: BaseIdentity) -> set[str]:
 
 
 def preview(spec: Spec) -> dict[str, set[str]]:
-    """The dcids `spec`'s observation series are about, by role."""
     observations = spec.resolved.observations
     assert observations is not None
     served: dict[str, set[str]] = {}
@@ -951,14 +837,12 @@ def preview(spec: Spec) -> dict[str, set[str]]:
 
 
 def stated_observations(spec: Spec) -> int:
-    """The observation count `spec`'s coverage states."""
     coverage = spec.resolved.coverage
     assert isinstance(coverage, CoverageExact), coverage
     return coverage.observation_count
 
 
 def group(spec: Spec, role: str = "observationAbout") -> dict[str, Any] | None:
-    """The entity group `spec` serves on `role`, as the wire carries it."""
     groups = spec.resolved.entity_groups or {}
     return groups[role].model_dump(mode="json") if role in groups else None
 
@@ -968,7 +852,6 @@ def warning_codes(manifest: Mapping[str, Any]) -> set[str]:
 
 
 def served_counts(manifest: Mapping[str, Any]) -> dict[str, int]:
-    """How many dcids a minted manifest's rows hold on each role that holds any."""
     return {
         _AXIS[dimension["label"]]: dimension["count"]
         for dimension in manifest["coverage"]["dimensions"]
@@ -976,41 +859,26 @@ def served_counts(manifest: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
-# What the tables imply.
-
-
 def places_with_data(stat_var: str, places: Iterable[str], year: int | None = None) -> list[str]:
-    """Those of `places` where the subject series `stat_var` holds an observation, in
-    `year` when one is given."""
     held = SUBJECT_DATA[stat_var]
     return [p for p in places if p in held and (year is None or year in held[p])]
 
 
 def subject_reading(stat_var: str, node: str, year: int | None = None) -> list[str]:
-    """What the set at `node` settles to as the subject of `stat_var`: its node where the
-    series holds an observation there, in `year` when one is given, else its members. The
-    subject role's range admits every place type."""
     return [node] if places_with_data(stat_var, [node], year) else sorted(EXPANSION[node])
 
 
 def members_reading(*nodes: str) -> list[str]:
-    """What the sets at `nodes` settle to on one role when each is asked for as its
-    members: every member of any of them."""
     return sorted({member for node in nodes for member in EXPANSION[node]})
 
 
 def flow_reading(stat_var: str, node: str, role: str, across: Iterable[str] = ("",)) -> list[str]:
-    """What the set at `node` settles to on the flow role `role` of `stat_var`, where the
-    other role holds `across`: its node when the role's range admits the node's type and
-    the series holds a row from or to it across those dcids, else its members."""
     pairs = {(node, other) if role == PROVIDER else (other, node) for other in across}
     admitted = NODE_TYPE[node] in ROLE_RANGE[role]
     return [node] if admitted and pairs & set(FLOW_DATA[stat_var]) else sorted(EXPANSION[node])
 
 
 def _flow_rows(stat_var: str, entities: Mapping[str, Sequence[str]]) -> list[tuple[str, str]]:
-    """The rows of the flow series `stat_var` that `entities` binds. A role it leaves out
-    is open."""
     return [
         (provider, recipient)
         for provider, recipient in FLOW_DATA[stat_var]
@@ -1022,8 +890,6 @@ def _flow_rows(stat_var: str, entities: Mapping[str, Sequence[str]]) -> list[tup
 def held_observations(
     stat_var: str, entities: Mapping[str, Sequence[str]], year: int | None = None
 ) -> int:
-    """The observations the world holds of `stat_var` at exactly the dcids `entities`
-    binds, in `year` when one is given."""
     if stat_var in SUBJECT_DATA:
         held = SUBJECT_DATA[stat_var]
         places = places_with_data(stat_var, entities["observationAbout"], year)
@@ -1035,8 +901,6 @@ def held_observations(
 def held_at(
     stat_var: str, entities: Mapping[str, Sequence[str]], year: int | None = None
 ) -> dict[str, set[str]]:
-    """Those of the dcids `entities` binds, by role, at which the world holds an
-    observation of `stat_var`, in `year` when one is given."""
     served: dict[str, set[str]] = {}
     if stat_var in SUBJECT_DATA:
         if places := places_with_data(stat_var, entities["observationAbout"], year):
@@ -1051,24 +915,16 @@ def held_at(
     return served
 
 
-# Checking one against the other.
-
-
 def compares_a_node_with_its_members(read: Read) -> bool:
-    """Whether `read` is a facet read naming a set's node beside every member of the set.
-    A Spec whose read decides a set reads the node and the members in one batch, and so
-    does the sample that tells which shapes hold data before one is elected. Neither is a
-    read of a settled Spec."""
+    """A read that decides a set reads node and members in one batch, as does the sample before an
+    election. Neither is a read of a settled Spec.
+    """
     return read.via not in DATA_READS and any(
         {node, *members} <= read.dcids for node, members in EXPANSION.items()
     )
 
 
 def check_reading(doors: Doors, stat_var: str, spec: Spec, year: int | None = None) -> None:
-    """`spec`, served or offered by the first answer of `doors`, states as many observations
-    as the world holds at the dcids its identity binds. Every read of its series names those
-    dcids alone: its observation fetches, and its facet and presence reads but those that
-    compare a set's node with its members (`compares_a_node_with_its_members`)."""
     assert stated_observations(spec) == held_observations(stat_var, bound(spec), year)
     for read in doors.reads("first_answer"):
         if stat_var in read.stat_vars and not compares_a_node_with_its_members(read):
@@ -1076,9 +932,6 @@ def check_reading(doors: Doors, stat_var: str, spec: Spec, year: int | None = No
 
 
 def check_first_answer(doors: Doors, stat_var: str, spec: Spec, year: int | None = None) -> None:
-    """`spec`, served by the first answer of `doors`, is read at the dcids its identity
-    binds (`check_reading`), and its observation series are about those of them the world
-    holds an observation at."""
     check_reading(doors, stat_var, spec, year)
     assert preview(spec) == held_at(stat_var, bound(spec), year)
 
@@ -1090,9 +943,6 @@ def check_posted(
     entity_groups: Mapping[str, EntityGroup] | None = None,
     year: int | None = None,
 ) -> Spec:
-    """A resubmit of `identity` keeps its `spec_id`, states the observations the world
-    holds at the dcids it binds, and makes no observation read of another dcid. Returns the
-    Spec it answers with."""
     again = the_spec(doors.resubmit(identity, entity_groups))
     entities = bound(again)
     assert again.spec_id == mint_identity(identity.model_dump(mode="json", exclude_none=True))[0]
@@ -1107,8 +957,6 @@ def check_posted(
 def check_minted(
     doors: Doors, stat_var: str, identity: BaseIdentity, year: int | None = None
 ) -> dict[str, Any]:
-    """A mint of `identity` writes the observations the world holds at the dcids it binds,
-    over the dcids that hold them, from reads of those dcids alone. Returns the manifest."""
     entities = {role: sorted(dcids) for role, dcids in identity.entities.items()}
     manifest = doors.mint_core(identity)
     assert manifest["coverage"]["rows"] == held_observations(stat_var, entities, year)
@@ -1121,9 +969,6 @@ def check_minted(
 
 
 def check_three_doors(doors: Doors, stat_var: str, spec: Spec, year: int | None = None) -> None:
-    """`spec`, its resubmit and its mint read one list of dcids, the one its identity
-    binds, and state the same observations (`check_first_answer`, `check_posted`,
-    `check_minted`)."""
     check_first_answer(doors, stat_var, spec, year)
     identity = spec.definition.identity
     again = check_posted(doors, stat_var, identity, spec.resolved.entity_groups, year)
@@ -1133,8 +978,6 @@ def check_three_doors(doors: Doors, stat_var: str, spec: Spec, year: int | None 
 
 
 def check_groups(spec: Spec) -> None:
-    """Each group `spec` serves with a dcid names a set whose members are the dcids its
-    role binds."""
     for role, served in (spec.resolved.entity_groups or {}).items():
         if served.ref is not None:
             assert bound(spec)[role] == sorted(EXPANSION[served.ref]), (role, served)

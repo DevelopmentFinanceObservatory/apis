@@ -1,10 +1,5 @@
-"""Check `dfo_frame_grammar` imports against its declared dependencies.
-
-Preload the runtime dependencies listed in `dfo_frame_grammar/__init__.py`
-and inspect `sys.modules` after importing the package. This catches transitive
-imports that a scan of import statements would miss, such as a new dependency
-of `dfo_spec_kit`. A fresh interpreter keeps imports from test collection out
-of the comparison.
+"""A fresh interpreter preloads the declared dependencies and then imports the package, which
+catches unexpected transitive imports.
 """
 
 from __future__ import annotations
@@ -12,10 +7,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-# The frame package requires Arrow, and its root imports the Arrow builders,
-# so the Arrow submodules they use count as declared. Pre-importing declared
-# dependencies makes this check about unexpected imports from its import
-# graph rather than the implementation details of Arrow's import graph.
+# The package root imports the Arrow builders, so the Arrow submodules they use count as declared.
 _DECLARED_DEPENDENCIES = (
     "import pyarrow\nimport pyarrow.compute\nimport pyarrow.csv\n"
     "import dfo_spec_kit.identity\nimport rfc8785\n"

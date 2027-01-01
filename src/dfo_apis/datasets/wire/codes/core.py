@@ -1,9 +1,5 @@
-"""Codes minted by the scaffold, register, and meta doors.
-
-Platform codes stay in `PLATFORM_CODE_CATALOGUE` to avoid `CodeCollision`. This catalogue owns
-`operation_not_found` and `operation_failed` for polling. Failed operations return RFC 9457
-problem details. Successful polls return a 200 `OperationResource`. It also owns `spec_not_found`
-for the mint door's `spec_id` kind and the subject routes.
+"""Codes minted by the scaffold, register and meta doors. Platform codes are left out to avoid
+`CodeCollision`.
 """
 
 from __future__ import annotations

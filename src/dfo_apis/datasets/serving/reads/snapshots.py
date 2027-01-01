@@ -1,19 +1,5 @@
-"""Read a stored version of the v1 records and list its servable artefacts.
-
-`read_snapshot_manifest` reads the stored version and its servable artefacts in one
-`read_servable_version` transaction and lists each artefact under the path that names it, signing
-nothing. A version is refused `snapshot_revoked` when it is revoked under the id asked for, before
-expiry is checked. `output_options` uses the current capability document. Each listed file states
-the move facts stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's
-facts by its digest when the files state different ones and the manifest's shared `move_facts` is
-absent. A listed file with no read of its facts stored under the serving key, as after the code
-index or the release coverage moved the facts stamp, states none. Working artefacts expire 30 days
-after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set raises
-`ArtifactExpired`.
-
-`servable_snapshot_manifest` gives the same manifest of a version its caller read itself
-(`analysis.roots.recorded`), and `read_snapshot_currency` the manifest with no file listed.
-`dfo_apis.v2.stored_files` lists the saved files of a version by `servable_listable_locations`.
+"""Read a stored v1 version and list its servable artefacts, signing nothing. Revocation is checked
+before expiry.
 """
 
 from __future__ import annotations
@@ -74,8 +60,6 @@ from dfo_data_tools.platform.runtime.build import build_commit
 def _stored_snapshot_manifest(
     stored_version: StoredVersion, *, settings: DatasetsBuildSettings, code_index: CodeIndex
 ) -> Manifest:
-    """The stored version's manifest with no artefacts, its `output_options` derived from its
-    stored profile and the current capabilities of the serving `dfo_data_tools.indexes.code_index`."""
     capabilities = build_capabilities(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
@@ -110,17 +94,11 @@ def servable_listable_locations(
     rendition: str,
     enrichment_digest: str | None,
 ) -> list[StoredArtifactLocation]:
-    """The caller-facing renderings among `locations` a snapshot lists at `now`, in listing
-    order (`_listed_locations`). The canonical frame counts. A frame1 document never does. It
-    has no entry in `LISTABLE_MEDIA_TYPES`. An unpinned bundle of a superseded rendition or
-    unpinned incomplete artefact does not count either. A version for which this is empty
-    answers `artifact_expired`.
+    """The renderings a snapshot lists at `now`, in order; empty means `artifact_expired`.
 
-    `enrichment_digest` is the serving code index's (`CodeIndex.enrichment_digest`). A file
-    that a re-render under it has replaced does not count (`render.current_enrichment_locations`),
-    so a rendering is listed once after a rotation. A superseded or pinned file with no current
-    twin counts as before.
-    `None` counts every link, for a caller that only asks whether any file is listed."""
+    A file that a re-render under `enrichment_digest` replaced does not count. `None` counts every
+    link.
+    """
     if enrichment_digest is not None:
         locations = current_enrichment_locations(locations, enrichment_digest=enrichment_digest)
     listable = [loc for loc in locations if loc.media_type in LISTABLE_MEDIA_TYPES]
@@ -128,21 +106,15 @@ def servable_listable_locations(
 
 
 def _superseded_bundle(loc: StoredArtifactLocation, *, rendition: str) -> bool:
-    """A bundle rendered under another rendition than `rendition`, or before bundles included
-    one."""
     return loc.rendering.get("bundle") is True and loc.rendering.get(RENDITION_KEY) != rendition
 
 
 def _listed_only_pinned(loc: StoredArtifactLocation, *, rendition: str) -> bool:
-    """A superseded bundle, or an artefact a graph metadata read failed for
-    (`is_incomplete_rendering`). No request's rendering key matches either, so a snapshot
-    lists one only once a caller has pinned its bytes."""
+    """No request's rendering key matches these, so they are listed only when pinned."""
     return _superseded_bundle(loc, rendition=rendition) or is_incomplete_rendering(loc.rendering)
 
 
 def _old_bare_layout(loc: StoredArtifactLocation) -> bool:
-    """A bare data file written in another layout than `DATA_LAYOUT_VERSION` or `FRAME_LAYOUT`,
-    or before bare files included one."""
     return (
         loc.rendering.get("bundle") is not True
         and not is_statistics_rendering(loc.rendering)
@@ -152,9 +124,6 @@ def _old_bare_layout(loc: StoredArtifactLocation) -> bool:
 
 
 def _listing_group(loc: StoredArtifactLocation, *, rendition: str) -> int:
-    """Where `loc` sorts in a snapshot listing: 0 for a current data artefact in the long
-    layout, 1 for a bare file in `FRAME_LAYOUT`, 2 for a superseded bundle, an incomplete
-    artefact or an old bare file, 3 for the canonical frame, 4 for a statistics artefact."""
     if is_statistics_rendering(loc.rendering):
         return 4
     if is_canonical_frame_rendering(loc.rendering):
@@ -169,18 +138,11 @@ def _listing_group(loc: StoredArtifactLocation, *, rendition: str) -> int:
 def _listed_locations(
     servable: list[StoredArtifactLocation], *, rendition: str
 ) -> list[StoredArtifactLocation]:
-    """The servable locations a snapshot lists, in order. Bare artefacts and bundles including
-    the current `rendition` are listed. A superseded bundle and an incomplete artefact
-    (`_listed_only_pinned`) are listed only when pinned. Current long-layout data artefacts
-    come first, then frame-layout files, then superseded bundles, incomplete artefacts and
-    bare files in an old layout (`_old_bare_layout`), then the canonical frame, then the
-    statistics artefacts (`_listing_group`), so the first artefact matching a format is the
-    current long layout. Old bare files stay listed, so a version with only those can be
-    opened. The sort is stable, so each group keeps the reader's order.
-
-    An incomplete render and the complete render after it can give the same bytes, and a pin
-    is per digest. An incomplete location whose digest a complete rendering also lists is
-    left out, so those bytes are listed once, without the marker."""
+    """The servable locations a snapshot lists, current long-layout data first, so the first match
+    of a format is the current one. Old bare files stay listed, so that a version with only those
+    can be opened. An incomplete render with the same bytes as a complete one is listed once, as
+    a pin is per digest.
+    """
     complete_digests = {
         loc.artifact_digest for loc in servable if not is_incomplete_rendering(loc.rendering)
     }
@@ -201,9 +163,7 @@ def _listed_locations(
 def _narrow_to_rendering(
     servable: Sequence[StoredArtifactLocation], *, rendering_keys: tuple[str, ...]
 ) -> list[StoredArtifactLocation]:
-    """The locations among `servable` matching one of `rendering_keys`, followed by every
-    statistics artefact among them. A statistics artefact has its fixed key, distinct from
-    every `MintOptions` rendering, so it is kept across renderings."""
+    """Statistics artefacts are kept across renderings, as theirs is a fixed key."""
     narrowed = [loc for loc in servable if loc.rendering_key in rendering_keys]
     narrowed_keys = {loc.rendering_key for loc in narrowed}
     narrowed.extend(
@@ -226,33 +186,14 @@ def read_snapshot_manifest(
     code_index: CodeIndex,
     move_facts_stamp: str | None = None,
 ) -> Manifest:
-    """Load a snapshot and list its servable artefacts under the paths that name them.
+    """Load a snapshot and list its servable artefacts.
 
-    The caller has read the definition, so no registry row is read here. One
-    `read_servable_version` transaction checks the version and its revocation and reads its
-    locations. Listing signs nothing.
+    With `rendering_keys` an empty result tells the caller to render afresh. The keys come from the
+    version read, since a default enrichment follows it. `enrichment_digest` `None` lists every
+    link, for a read that serves no listing to a client.
 
-    The default read raises `ArtifactExpired` for an empty servable set. A
-    rendering-specific read returns matching renderings and statistics
-    artefacts (`_narrow_to_rendering`). `rendering_keys` gives the keys from the version read,
-    since a default enrichment follows it (`render.resolved_rendering_keys`), so one read
-    answers both. An empty result tells the caller to
-    render that variant fresh. `rendering_servable` answers whether this read lists
-    a non-statistics artefact. A bundle under a superseded rendition and an
-    incomplete artefact are listed only when pinned, after the current artefacts
-    (`_listed_locations`).
-
-    `enrichment_digest` is the serving code index's (`CodeIndex.enrichment_digest`). The
-    listing has a party-kind file linked under it in place of an older twin, each rendering
-    once (`servable_listable_locations`), and each such file includes it as `enrichment_stamp`
-    (`render.stored_artifact_entry`). A file with no twin under it, such as a pinned file or
-    an older layout, is listed with no stamp. The callers pass their code index's. `None`
-    lists every link and states no stamp, for a read that serves no listing to a client.
-    `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). Each
-    file states the move facts stored for it under that stamp and the version's judged digest
-    (`move_facts.stored_judged`, `render.stored_artifact_entry`).
-    `dfo_data_tools.indexes.code_index` is the serving code index, whose declarations and parties derive the
-    manifest's `output_options`.
+    Raises:
+        ArtifactExpired: the default read has no servable artefact.
     """
     read_at = now()
     stored = read_servable_version(
@@ -283,8 +224,6 @@ def servable_snapshot_manifest(
     code_index: CodeIndex,
     move_facts_stamp: str | None = None,
 ) -> Manifest:
-    """The manifest `read_snapshot_manifest` gives of `stored`, a version it read at `now`, for
-    a caller that has read the version itself (`read_servable_version`)."""
     manifest = _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)
     servable = servable_listable_locations(
         stored.servable,
@@ -325,10 +264,7 @@ def read_snapshot_currency(
     settings: DatasetsBuildSettings,
     code_index: CodeIndex,
 ) -> Manifest:
-    """Load stored manifest fields for write-free definition currency checks.
-
-    Check version and revocation once, then return an empty artefact list.
-    """
+    """Stored manifest fields with no artefacts, for write-free currency checks."""
     stored = read_servable_version(
         snapshot_reader, subject_id=id, content_version=content_version, now=now()
     )

@@ -1,10 +1,3 @@
-"""Test `family_label` against the fixture indexes.
-
-A family label leads with the identity's measure partition label and follows with its bound
-slots' code labels. Measure-axis slots and the slots the identity's five-tuple pins add nothing,
-because the partition label already says them: "imputed multilateral ODA" names the imputed
-aid type and official development assistance."""
-
 from __future__ import annotations
 
 import pytest
@@ -29,8 +22,7 @@ def index():
 
 
 def _iati_expenditure_identity(*, omit: str | None = None) -> dict:
-    """The CRS identity with IATI's transaction type bound to expenditure (type 4), less the
-    slot `omit` when given."""
+    """Less the slot `omit` when given."""
     identity = education_aid_identity()
     identity["slots"] = [slot for slot in identity["slots"] if slot["property"] != omit]
     identity["slots"].append(
@@ -44,9 +36,7 @@ def _iati_expenditure_identity(*, omit: str | None = None) -> dict:
 
 
 def _commitments_identity(*, transaction_type: str | None = None) -> dict:
-    """The CRS commitments identity, with IATI's transaction type bound to
-    `transaction_type` when given, as a measure sibling of a disbursement answer carries it
-    (`mint_sibling_identity`)."""
+    """As a measure sibling of a disbursement answer has it (`mint_sibling_identity`)."""
     identity = education_aid_identity()
     identity["shape"]["population_type"] = "FinancialObligation"
     identity["slots"] = [
@@ -76,17 +66,14 @@ def _commitments_identity(*, transaction_type: str | None = None) -> dict:
             "gross disbursements, education, official development assistance",
         ),
         (imputed_education_aid_identity(), "imputed multilateral ODA, education"),
-        # IATI's transaction types share the gross disbursement partition, and the bound type
-        # names the measure (`bound_code_label`).
+        # The bound IATI type names the measure (`bound_code_label`).
         (_iati_expenditure_identity(), "expenditure, education, official development assistance"),
-        # A posted identity that leaves out a slot its rows declare elects no index row. The
-        # measure partition still holds type 4, as Search reads it.
+        # An identity omitting a declared slot elects no row, yet the partition still has type 4.
         (
             _iati_expenditure_identity(omit="crsTypeOfFinance"),
             "expenditure, education, official development assistance",
         ),
-        # No commitments StatVar holds type 3, so the type a disbursement answer binds names
-        # no commitments sibling.
+        # No commitments StatVar has type 3, so the bound type names no sibling.
         (
             _commitments_identity(transaction_type="IATITransactionType3"),
             "commitments, education, official development assistance",
@@ -138,9 +125,9 @@ _HEADLINE_IDENTITY = {
     ids=["stacked", "spliced"],
 )
 def test_a_composite_is_named_by_its_declaration(index, identity, plain):
-    """A stacked composite's components share the measure, so its label follows the measure
-    label with the composite's; a spliced one's measure changes between its periods, so the
-    composite's label replaces it."""
+    """A stacked composite's components share the measure; a spliced one's changes, so its label
+    replaces it.
+    """
     measures = get_measure_index()
     composite = index.composite(identity["facets"]["provenance"]["ref"])
     assert composite is not None
@@ -165,8 +152,7 @@ _DAC2A_IDENTITY = {
 
 
 def test_a_stacked_composite_of_one_table_names_its_cut(index):
-    """DAC2a's bilateral destinations are a cut of DAC2a's own rows, so the reading is named
-    as DAC2a's total ODA is, with the cut its sentence names after the measure."""
+    """Bilateral destinations are a cut of DAC2a's rows, so the name is total ODA's plus the cut."""
     measures = get_measure_index()
     cut = {
         **_DAC2A_IDENTITY,

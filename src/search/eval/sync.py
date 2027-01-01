@@ -159,49 +159,35 @@ DATASET_PREFIX = "search-"
 _SOURCE_KEY = "source"
 _NIGHTLY_CONCURRENCY = 8
 _NIGHTLY_SAMPLES: Final = 1
-# The API version the nightly posts to and scores.
 _API_VERSION: Final = 2
 _SCHEMA_TIMEOUT_S = 30.0
-# Each case is one trial, its modal answer, so the record lists trial 1 of every case.
 _TRIAL: Final = 1
 _UNKNOWN_REVISION: Final = "unknown"
-# Langfuse reads a comma in an experiment name as a list of names, so the sink refuses a
-# revision containing one.
+# Langfuse reads a comma in an experiment name as a list of names.
 _REVISION_SEPARATOR: Final = ","
 _PROJECT_ID_ENV: Final = "LANGFUSE_PROJECT_ID"
 _DEFAULT_LANGFUSE_BASE_URL: Final = "https://cloud.langfuse.com"
 _EXIT_FAILURE: Final = 1
 _EXIT_INFRA: Final = 3
 
-# Langfuse answers at or above this status when it, not the request, is at fault.
 _SERVER_ERROR: Final = 500
-# How much of an API error's body the summary and annotations quote.
 _DESCRIBED_BODY_CHARS: Final = 200
-# Langfuse answers this when it limits a client's rate, which a later run clears.
 _TOO_MANY_REQUESTS: Final = 429
 
-# What opening the served release raises when no release is published, or when its bucket or
-# the credentials it needs cannot answer. `ReleaseUriMissingError` is a setup error and exits 2.
+# `ReleaseUriMissingError` is a setup error and exits 2, so it is not listed here.
 _RELEASE_INFRA_ERRORS = (OSError, GoogleAPIError, GoogleAuthError)
 
 
 def dataset_name(stem: str) -> str:
-    """The Langfuse dataset that mirrors ``corpus/<stem>.yaml``."""
     return f"{DATASET_PREFIX}{stem}"
 
 
 def _source(stem: str) -> str:
-    """The case file's path under the repository root."""
     return f"corpus/{stem}.yaml"
 
 
 def case_item(case: Case, stem: str) -> DatasetItemSpec:
-    """The dataset item for ``case``: its authored request keyed by its id, and its
-    expectation.
-
-    The input is ``case_inputs(case)`` as JSON, so its ``input_digest`` is the one a run
-    record of the corpus dataset stores for the case.
-    """
+    """The input matches what a run record stores, so `input_digest` agrees."""
     return DatasetItemSpec(
         item_id=item_id_for_case(case, dataset_name(stem)),
         input=case_inputs(case).model_dump(mode="json"),
@@ -226,20 +212,12 @@ def case_item(case: Case, stem: str) -> DatasetItemSpec:
 
 @dataclass(frozen=True)
 class Synced:
-    """The item ids a sync wrote and archived, per dataset it touched."""
-
     written: dict[str, list[str]]
     archived: dict[str, list[str]]
 
 
 def sync(by_file: Mapping[str, Sequence[Case]], *, langfuse: Langfuse) -> Synced:
-    """Write every case to its file's dataset and archive the items whose case is gone.
-
-    Each dataset is created or updated with metadata naming its case file, then its items
-    go through ``upsert_items``, which writes only those absent from Langfuse or different
-    there. A dataset whose metadata names a case file missing from ``by_file`` has
-    every active item archived.
-    """
+    """Upsert every case into its file's dataset and archive items whose case or case file is gone."""
     written: dict[str, list[str]] = {}
     archived: dict[str, list[str]] = {}
     for stem, cases in by_file.items():
@@ -259,7 +237,6 @@ def sync(by_file: Mapping[str, Sequence[Case]], *, langfuse: Langfuse) -> Synced
 
 
 def _case_file_datasets(langfuse: Langfuse) -> list[str]:
-    """Every dataset ``sync`` created, recognised by the case file its metadata names."""
     names, page = [], 1
     while True:
         listed = langfuse.api.datasets.list(page=page, limit=100)
@@ -273,7 +250,6 @@ def _case_file_datasets(langfuse: Langfuse) -> list[str]:
 
 
 def _archive_absent(langfuse: Langfuse, name: str, kept: set[str]) -> list[str]:
-    """Archive every active item of dataset ``name`` outside ``kept``. Return their ids."""
     archived = []
     for item in langfuse.get_dataset(name).items:
         if item.id not in kept and item.status == DatasetStatus.ACTIVE:
@@ -285,13 +261,12 @@ def _archive_absent(langfuse: Langfuse, name: str, kept: set[str]) -> list[str]:
 
 
 def _known(case: Case) -> frozenset[str]:
-    """The checks the case marks as known failures."""
     return frozenset(case.known_failure.checks) if case.known_failure else frozenset()
 
 
 @dataclass
 class NightlyCase:
-    """One eligible case's run and check results. Both stay None when its task raised."""
+    """Both stay None when its task raised."""
 
     case: Case
     file: str
@@ -299,15 +274,15 @@ class NightlyCase:
     results: dict[str, Result] | None = None
 
     def modal_answer(self) -> ModalAnswer:
-        """Group each case once, after retries and the vote over samples."""
         modal = self.run.modal if self.run is not None else None
         if modal is None or not 200 <= modal.status < 300:
             return ModalAnswer.UNANSWERED
         return ModalAnswer.DEGRADED if modal.degraded else ModalAnswer.HEALTHY
 
     def judgements(self) -> dict[str, Judgement]:
-        """Each check judged as the gate judges a new case on one head sample, except that
-        some checks are unverifiable by design, which is no failure here."""
+        """Judged as the gate judges a new case, except that checks unverifiable by design are no
+        failure.
+        """
         known = _known(self.case)
         sample = self.run.modal if self.run is not None else None
         judgements = {}
@@ -336,22 +311,12 @@ class NightlyCase:
         return judgements
 
     def trace_id(self) -> str | None:
-        """The trace id of the modal sample's response, or None."""
         modal = self.run.modal if self.run is not None else None
         return modal.trace_id if modal is not None else None
 
 
 @dataclass(frozen=True)
 class NightlyRun:
-    """The nightly's judged cases and what its run record and push read.
-
-    Attributes:
-        states: Every eligible case with its run and results, in corpus order.
-        report: The Pydantic Evals report of the corpus dataset.
-        dataset_digest: ``corpus_digest`` of the cases run.
-        outputs: Each case's response body, or its task error, by case id and trial.
-    """
-
     states: list[NightlyCase]
     report: EvaluationReport[CaseInputs, ScoredAnswer, CorpusCase]
     dataset_digest: str
@@ -359,37 +324,15 @@ class NightlyRun:
 
 
 def run_posts(states: Sequence[NightlyCase]) -> int:
-    """The posts of every sample that returned an answer, retries included.
-
-    A lower bound on the run's posts: a sample lost to infrastructure does not keep a count of
-    its own.
-    """
+    """A lower bound: a sample lost to infrastructure keeps no count."""
     return sum(
         sample.attempts for state in states if state.run is not None for sample in state.run.samples
     )
 
 
 def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContext) -> NightlyRun:
-    """Run every eligible case of ``by_file`` on ``url`` as the corpus dataset.
-
-    Each case's task posts it once, or ``repeat`` times for a case that sets it, with at most
-    ``_NIGHTLY_CONCURRENCY`` posts in flight across the run. It scores the modal answer with
-    every check and ``answer``, or, when a post failed on infrastructure, the error body
-    ``{"task_error": ...}`` with every check, and returns the results as a
-    ``ScoredAnswer``, which ``SearchChecks`` labels.
-
-    Args:
-        by_file: Cases keyed by case file stem, as ``load_case_files`` returns them.
-        url: The app's base URL.
-        ctx: What the checks read beside the response.
-
-    Returns:
-        The judged cases, the report, the dataset digest and each case's output.
-
-    Raises:
-        Exception: The first exception a case's task raised, a fault in the nightly; the
-            other cases are cancelled (``evaluate.evaluate_or_raise``).
-        RuntimeError: The evaluator raised.
+    """Raises:
+    Exception: the first exception a case's task raised.
     """
     dataset = corpus_dataset(by_file, implemented_checks=CHECKS)
     dataset.add_evaluator(SearchChecks())
@@ -398,14 +341,11 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
     outputs: dict[tuple[str, int], dict[str, Any]] = {}
 
     async def evaluate() -> EvaluationReport[CaseInputs, ScoredAnswer, CorpusCase]:
-        """Evaluate the dataset with one bound on posts in flight and one scoring pool
-        across every case, stopping at the first case that raises."""
         gate = asyncio.Semaphore(_NIGHTLY_CONCURRENCY)
         loop = asyncio.get_running_loop()
         scorers = ThreadPoolExecutor(max_workers=_NIGHTLY_CONCURRENCY)
 
         async def task(inputs: CaseInputs) -> ScoredAnswer:
-            """Post one case once and score its answer."""
             case, stem = by_id[inputs.case_id]
             state = states[case.id] = NightlyCase(case, stem)
             runs = await run_cases(
@@ -422,8 +362,8 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
             modal = state.run.modal
             body = modal.body if modal is not None else {"task_error": state.run.infra_error}
             outputs[(case.id, _TRIAL)] = body
-            # The checks read the graph under the bound catalogue and release, so the scoring
-            # thread runs in a copy of this context.
+            # The checks read the graph under the bound catalogue and release, so the scoring thread
+            # copies this context.
             context = contextvars.copy_context()
             scoring_ctx = replace(
                 ctx.for_case(), parser_calls=modal.parser_calls if modal else None
@@ -443,7 +383,6 @@ def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContex
                 dataset, task, name=SUITE, max_concurrency=_NIGHTLY_CONCURRENCY
             )
 
-    # A case that cannot build its request raises here, before any post.
     for eval_case in dataset.cases:
         build_request(by_id[eval_case.inputs.case_id][0])
     report = asyncio.run(evaluate())
@@ -462,19 +401,8 @@ def push_nightly(
     outputs: Mapping[tuple[str, int], object],
     client: Langfuse,
 ) -> str:
-    """Push the nightly's run record to Langfuse, each case under the item ``sync`` keeps.
-
-    Args:
-        run: The nightly's run record.
-        by_file: The cases the run and the sync read, keyed by case file stem.
-        outputs: Each case's response body by case id and trial.
-        client: A Langfuse client for the project (``dfo_evals.langfuse_sink.connect``).
-
-    Returns:
-        The experiment run name, shared by every case file's experiment.
-
-    Raises:
-        UnknownCaseError: The run has a case not listed in any case file.
+    """Raises:
+    UnknownCaseError: the run has a case no case file lists.
     """
     refs = {
         case.id: DatasetItemRef(
@@ -485,7 +413,6 @@ def push_nightly(
     }
 
     def item_of(case_id: str) -> DatasetItemRef:
-        """The dataset item that mirrors ``case_id``."""
         if case_id not in refs:
             raise UnknownCaseError(f"case {case_id!r} is in no case file")
         return refs[case_id]
@@ -501,17 +428,7 @@ def nightly_markdown(
     push_error: str | None = None,
     tier: Tier = FULL_TIER,
 ) -> str:
-    """The nightly summary: unmarked failures, infrastructure losses and the checks
-    the eval could not verify, check by check, then where the run went and the posts it made.
-
-    Args:
-        states: The nightly's judged cases.
-        experiment: The Langfuse experiment run name, or None when the push did not
-            complete.
-        record: The run record's directory, or None when none was written.
-        push_error: Why the push did not complete, or None.
-        tier: The tier the run took.
-    """
+    """The nightly summary: unmarked failures, infrastructure losses and unverifiable checks."""
     failures, infra, unverifiable = [], [], []
     for state in states:
         where = f"`{state.case.id}` ({state.file})"
@@ -561,15 +478,12 @@ def nightly_markdown(
 
 
 def nightly_exit_code(states: Sequence[NightlyCase]) -> int:
-    """1 on an unmarked failure, else 3 on infrastructure, else 0 (``gate.exit_code``)."""
     return exit_code(j.outcome for s in states for j in s.judgements().values())
 
 
 def _project_id() -> str:
-    """The Langfuse project the sync and the nightly write to, from ``LANGFUSE_PROJECT_ID``.
-
-    Raises:
-        RuntimeError: The variable is unset or empty.
+    """Raises:
+    RuntimeError: `LANGFUSE_PROJECT_ID` is unset or empty.
     """
     project_id = os.environ.get(_PROJECT_ID_ENV, "")
     if not project_id:
@@ -578,17 +492,7 @@ def _project_id() -> str:
 
 
 def _connect(project_id: str) -> Langfuse:
-    """A Langfuse client for ``project_id``, from the environment's keys and base URL.
-
-    The client sends on a separate tracer provider, so ``LANGFUSE_SAMPLE_RATE`` does not
-    thin what it writes, and ``connect`` refuses keys of another project and
-    ``LANGFUSE_TRACING_ENABLED=false``.
-
-    Raises:
-        _InfraError: Langfuse did not answer the project check: the network failed, or it
-            answered 5xx or 429. Keys it refuses, or keys of another project, raise as they
-            are.
-    """
+    """A separate tracer provider keeps `LANGFUSE_SAMPLE_RATE` from thinning what is written."""
     try:
         return connect(
             public_key=os.environ.get("LANGFUSE_PUBLIC_KEY", ""),
@@ -605,23 +509,21 @@ def _connect(project_id: str) -> Langfuse:
 
 
 def _describe(exc: BaseException) -> str:
-    """A short, one-line account of an error, for the summary and annotations: an API error
-    as its status and the start of its body, without the response headers it prints."""
+    """Leaves out the response headers an API error prints."""
     if isinstance(exc, ApiError):
         return f"ApiError {exc.status_code}: {repr(exc.body)[:_DESCRIBED_BODY_CHARS]}"
     return " ".join(f"{type(exc).__name__}: {exc}".split())
 
 
 def _command_text(text: str) -> str:
-    """Escape text for a GitHub Actions workflow command, which ends at a newline."""
+    """A workflow command ends at a newline."""
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def _langfuse_at_fault(exc: BaseException) -> bool:
-    """Whether ``exc`` is Langfuse or the network failing, which a later run clears: a push
-    Langfuse did not show in full, a transport error, a 5xx, a 429, or an API error with no
-    status. Any other API error, such as a 404 from an endpoint Langfuse removed, is a fault
-    in the request that every run would repeat."""
+    """Whether a later run would clear the error. A 404 from a removed endpoint would recur, so it
+    does not count.
+    """
     if isinstance(exc, PushIncompleteError | PushTimeoutError | httpx.HTTPError):
         return True
     if isinstance(exc, ApiError):
@@ -631,14 +533,12 @@ def _langfuse_at_fault(exc: BaseException) -> bool:
 
 
 class _InfraError(Exception):
-    """A read the run needs before any case failed on infrastructure. ``main`` exits 3."""
+    """`main` exits 3."""
 
 
 def _schema(url: str) -> tuple[Any, str]:
-    """The OpenAPI document the app at ``url`` serves, and the commit its response names.
-
-    The commit is ``unknown`` when the ``x-dfo-commit`` header is absent or empty, or when
-    it has a comma, which a pushed run's revision cannot contain.
+    """The commit is `unknown` when the header is absent, empty or has a comma, which a run's
+    revision cannot contain.
     """
     try:
         response = httpx.get(
@@ -668,8 +568,7 @@ def _check_native_run(run: CaseRun, expected: str) -> None:
 def _check_native_target(
     url: str, schema: Mapping[str, Any], expected: str, *, test_accounts: bool
 ) -> None:
-    """Refuse an incompatible target, or one this run has no proof of a first-party caller for,
-    before syncing or spending on questions."""
+    """Refuse the target before syncing or spending on questions."""
     from search.eval.v2_requests import check_native_routes
 
     if not test_accounts and apis_auth().audience(httpx.URL(url)) is None:
@@ -696,7 +595,6 @@ def _check_native_target(
 def _check_native_resubmits(
     cases: Mapping[str, Sequence[Case]], *, url: str, release: Release, test_accounts: bool
 ) -> None:
-    """Prove that the selected unchanged resubmits have readable native records."""
     from search.eval.local_proof import local_proof
     from search.eval.v2_members import members_reader
     from search.eval.v2_requests import unchanged_base
@@ -723,8 +621,6 @@ def _check_native_resubmits(
 
 
 def _open_release() -> Release:
-    """The release the process-wide release service serves, opened from ``GRAPH_RELEASE_URI``
-    on the first call."""
     try:
         return get_release_service().snapshot()
     except _RELEASE_INFRA_ERRORS as exc:
@@ -734,7 +630,6 @@ def _open_release() -> Release:
 
 
 def _sync(by_file: Mapping[str, Sequence[Case]], langfuse: Langfuse) -> None:
-    """``sync``, printing how many items it wrote and which it archived."""
     synced = sync(by_file, langfuse=langfuse)
     for name, ids in synced.archived.items():
         wrote = len(synced.written.get(name, []))
@@ -751,14 +646,13 @@ def _run_nightly(
     *,
     test_accounts: bool,
 ) -> NightlyRun:
-    """``nightly`` under the served origin catalogue and ``release``, with live clients."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
     from search.eval.live_clients import score_clients
     from search.eval.local_proof import local_proof
 
-    # The graph client reads under a bound origin catalogue and graph release. The tasks, the
-    # requests they build and the scoring threads inherit both bindings.
+    # The graph client reads under a bound catalogue and release, which tasks and scoring threads
+    # inherit.
     catalogue = get_catalogue_service().snapshot()
     with score_clients() as clients, bound_catalogue(catalogue), bound_release(release):
         ctx = ScoreContext(
@@ -776,7 +670,6 @@ def _run_nightly(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Sync the case files, or run the nightly, and return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--corpus-dir", type=Path, default=DEFAULT_CORPUS_DIR)
     parser.add_argument("--nightly", metavar="URL", help="run the nightly on URL")
@@ -814,8 +707,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.records or args.run_id or args.tier != FULL_TIER or args.test_accounts
     ) and not args.nightly:
         parser.error("--records, --run-id, --tier and --test-accounts are the nightly's")
-    # A crash must not read as an unmarked failure (1) or infrastructure (3), which the
-    # nightly workflow can report and pass, so every unexpected error exits 2.
+    # An unexpected error exits 2, since the nightly workflow can report and pass exits 1 and 3.
     try:
         return _main(args)
     except Exception as exc:
@@ -827,7 +719,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _main(args: argparse.Namespace) -> int:
-    """Run the sync, or the nightly, that ``args`` select; return the exit code."""
     by_file = load_case_files(args.corpus_dir)
     if args.nightly:
         return _main_nightly(args, by_file)
@@ -844,17 +735,8 @@ def _main(args: argparse.Namespace) -> int:
 
 
 def _main_nightly(args: argparse.Namespace, by_file: Mapping[str, Sequence[Case]]) -> int:
-    """Sync, run the nightly, record and push it, and write its summary.
-
-    One Langfuse client, checked against ``LANGFUSE_PROJECT_ID`` before anything is read or
-    written, syncs the datasets and pushes the run, so keys of another project write nothing.
-    When Langfuse or the network fails that check, the nightly still runs and writes its
-    record, skipping the sync and the push, which the summary reports as lost to
-    infrastructure.
-
-    Returns:
-        The nightly's exit code: 3 when Langfuse, the schema or the release does not answer,
-        unless the checks found an unmarked failure (1).
+    """The project is checked before any read or write, so that another project's keys write
+    nothing. Without Langfuse the nightly still runs and records.
     """
     project_id = _project_id()
     try:
@@ -880,8 +762,6 @@ def _nightly_with(
     *,
     unreachable: str | None,
 ) -> int:
-    """``_main_nightly``'s body. With no client, ``unreachable`` says why, and the run
-    skips the sync and the push."""
     started_at = datetime.now(UTC)
     try:
         # The app's schema loads first, so an outage of the app reads as one.
@@ -900,8 +780,8 @@ def _nightly_with(
             try:
                 _sync(by_file, langfuse)
             except Exception as exc:
-                # The run goes on without Langfuse either way, so its record and summary are
-                # written. A sync error Langfuse is not at fault for is raised after them.
+                # A sync error Langfuse is not at fault for is raised after the record and summary
+                # are written.
                 langfuse = None
                 if _langfuse_at_fault(exc):
                     print(
@@ -940,10 +820,8 @@ def _nightly_with(
     path = write_run(root=args.records, run=record) if args.records else None
     code = nightly_exit_code(run.states)
 
-    # The summary is written whatever the push does, so a push that fails after a full run
-    # keeps the run's findings. Langfuse or the network failing (``_langfuse_at_fault``) is
-    # infrastructure, which an unmarked failure outranks. Any other push error is a crash,
-    # raised once the summary is written.
+    # The summary is written whatever the push does, so a failed push keeps the run's findings. A
+    # push error other than a Langfuse failure is raised afterwards.
     experiment, push_error, crash = None, None, sync_crash
     if langfuse is None:
         push_error = unreachable
@@ -970,7 +848,7 @@ def _nightly_with(
     if args.summary:
         args.summary.write_text(markdown, encoding="utf-8")
     if push_error is not None and os.environ.get("GITHUB_ACTIONS") == "true":
-        # The nightly's usual exit 1 would hide a failed push, so it gets its annotation.
+        # The usual exit 1 would hide a failed push, so it is annotated.
         print(
             f"::warning::{_command_text(f'The nightly Langfuse push did not complete: {push_error}')}"
         )

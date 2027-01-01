@@ -1,6 +1,5 @@
-"""Tests that working-tier expiry follows `artifact_location.stored_at` and refreshes only
-when bytes land again, through the snapshot and pin doors with real readers and writers, and
-that `LiveArtifactStore` renews an expired working location under a new object name.
+"""Working-tier expiry follows `artifact_location.stored_at` and refreshes only when bytes land
+again.
 """
 
 from __future__ import annotations
@@ -54,7 +53,6 @@ def _live_store(
     at: datetime,
     inventory: LiveArtifactInventory | None = None,
 ) -> LiveArtifactStore:
-    """A live store over fake GCS whose inventory and retention clock both read `at`."""
     return LiveArtifactStore(
         buckets=_BUCKETS,
         inventory=inventory or LiveArtifactInventory(store=version_store, now=lambda: at),
@@ -97,7 +95,6 @@ def test_a_put_past_retention_writes_a_new_object_name_and_moves_the_location(ve
 
 
 def test_a_renewed_location_serves_its_digest_after_the_old_object_is_deleted(version_store):
-    """I3. `get` reads the object the location names and verifies the bytes hash to the digest."""
     client = FakeGCSClient()
     digest = _digest(_SMALL)
     _live_store(version_store, client, at=_MINTED_AT).put(_SMALL, tier=Tier.working)
@@ -112,7 +109,7 @@ def test_a_renewed_location_serves_its_digest_after_the_old_object_is_deleted(ve
 
 
 def test_get_refuses_a_renewed_object_whose_bytes_do_not_hash_to_the_digest(version_store):
-    """I3. A location's object name carries no authority over the digest."""
+    """I3. A location's object name gives no authority over the digest."""
     client = FakeGCSClient()
     digest = _digest(_SMALL)
     _live_store(version_store, client, at=_MINTED_AT).put(_SMALL, tier=Tier.working)
@@ -127,9 +124,9 @@ def test_get_refuses_a_renewed_object_whose_bytes_do_not_hash_to_the_digest(vers
 
 
 def test_a_taken_renewal_name_past_retention_is_skipped_and_never_recorded(version_store):
-    """I7. An object already under the next renewal name whose creation time is past retention,
-    for example one a renewal uploaded before its location move failed, is never recorded as
-    servable. The store writes the next name instead."""
+    """I7. An object past retention under the next renewal name, such as one whose location move
+    failed, is never recorded as servable.
+    """
     client = FakeGCSClient()
     digest = _digest(_SMALL)
     _live_store(version_store, client, at=_MINTED_AT).put(_SMALL, tier=Tier.working)
@@ -178,8 +175,7 @@ def test_a_pinned_location_never_renews(version_store):
 
 
 class _LifecycleDeletesAfterRead(LiveArtifactInventory):
-    """Deletes the located object right after the store reads its location, as the bucket's
-    lifecycle rule can between that read and the upload."""
+    """As the bucket's lifecycle rule can between that read and the upload."""
 
     def __init__(self, *, client: FakeGCSClient, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -211,7 +207,7 @@ def test_an_object_deleted_between_the_inventory_read_and_the_upload_lands_afres
 
 
 def _plant_orphan(client: FakeGCSClient, data: bytes, *, created: datetime) -> None:
-    """An object under the bare digest with no location row, as a failed inventory write leaves."""
+    """As a failed inventory write leaves."""
     bucket = client.bucket(_BUCKETS[Tier.working])
     bucket.objects[_digest(data)] = data
     bucket.time_created[_digest(data)] = created
@@ -259,10 +255,7 @@ def test_an_unrecorded_object_past_retention_renews_under_a_new_object_name(vers
 def test_a_fresh_upload_under_the_bare_digest_moves_a_renewed_location_back_to_it(
     version_store,
 ):
-    """The location was renewed to `#r1` and the lifecycle rule has since deleted the bare
-    object, so a new write lands under the bare digest with no location read. Those bytes are
-    the newest copy: the location moves to them with a fresh `stored_at` and keeps its renewal
-    count, so a later renewal takes the next free name."""
+    """A later renewal must take the next free name, so the moved location keeps its renewal count."""
     client = FakeGCSClient()
     digest = _digest(_SMALL)
     _live_store(version_store, client, at=_MINTED_AT).put(_SMALL, tier=Tier.working)
@@ -285,9 +278,9 @@ def test_a_fresh_upload_under_the_bare_digest_moves_a_renewed_location_back_to_i
 def test_two_deferred_writers_of_one_digest_against_a_renewed_location_both_commit(
     version_store, bare_first
 ):
-    """The location names `#r1` and the bare object is gone. Writer X lands the bytes under the
-    bare digest; writer Y, before X commits, finds the bare name taken and deduplicates against
-    `#r1`. Both rows commit in either order and the location ends on X's fresh bare object."""
+    """The location names `#r1` and the bare object is gone. Writer X lands under the bare digest;
+    writer Y, before X commits, deduplicates against `#r1`.
+    """
     client = FakeGCSClient()
     digest = _digest(_SMALL)
     _live_store(version_store, client, at=_MINTED_AT).put(_SMALL, tier=Tier.working)

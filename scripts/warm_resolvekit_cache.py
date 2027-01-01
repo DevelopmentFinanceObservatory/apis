@@ -1,21 +1,10 @@
 """Prepare resolver SQLite packs for Cloud Run's read-only filesystem.
 
-WAL packs need writable sidecars. This build step converts them to DELETE
-journal mode, so runtime reads use the main SQLite file alone.
-Domains with multiple modules use a composed cache. Single-module domains
-open `entities.sqlite` directly. Convert files after resolver connections
-close. Bundled packs validate SHA-256 from `metadata.json` on load, so update
-the checksum after conversion.
-
-OCI images retain mtimes at whole-second precision, and the composed-store
-cache key includes source mtimes. Floor bundled pack mtimes before composing.
-Floor converted single-pack files again because conversion updates mtime.
-
-Build the geo modules `acquire_shared()` loads (`GEO_MODULE_IDS`) with `warm=False`. The
-resolver's default starts an unjoined daemon thread that could outlive the
-Docker build. Geo alone warms the compiled fuzzy-index cache. The `dfo_graph` pack holds a graph
-release's entity records, so a serving process builds it at startup in the system temp space
-(`dfo_data_tools.indexes.entity_resolution.pack.pack.build_pack`) and reads this cache only.
+WAL packs need writable sidecars, so the build converts them to DELETE journal mode. Bundled packs
+check a SHA-256 on load, so conversion rewrites the checksum. OCI images keep mtimes to whole
+seconds and the composed-store cache key includes them, so mtimes are floored before composing. Only
+geo is warmed (the `dfo_graph` pack is built at startup), with `warm=False`, because the default
+daemon thread could outlive the Docker build.
 """
 
 from __future__ import annotations
@@ -27,8 +16,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-# SQLite header byte 18 records journal mode: 1 for rollback, 2 for WAL.
-# Read it directly because opening a connection can alter or recover the file.
+# Read the journal-mode byte directly, because opening a connection can alter or recover the file.
 _HEADER_OFFSET_JOURNAL_MODE = 18
 _ROLLBACK_JOURNAL_HEADER_BYTE = 1
 
@@ -72,10 +60,7 @@ def _assert_rollback_journal(db_path: Path) -> None:
 
 
 def _stray_sqlite_artifacts(directory: Path) -> list[Path]:
-    """Return SQLite sidecars and temp files to exclude from the image.
-
-    SQLite rolls back a hot `-journal` on open, which requires write access.
-    """
+    """SQLite rolls back a hot `-journal` on open, which requires write access."""
     patterns = ("*-wal", "*-shm", "*-journal", "*.tmp*")
     return sorted(p for pattern in patterns for p in directory.rglob(pattern))
 
@@ -105,12 +90,8 @@ def _assert_world_traversable(directory: Path) -> None:
 def _refuse_if_hardlinked(db_file: Path) -> None:
     stat = db_file.stat()
     if stat.st_nlink > 1:
-        # uv's default hardlink install mode (this Docker build opts out
-        # via UV_LINK_MODE=copy) can point this same inode at the
-        # identical package installed for every other project sharing
-        # uv's package cache. Converting or flooring the mtime of this file
-        # in place would mutate theirs too, silently, the moment this script
-        # runs by hand against a developer's own venv.
+        # uv's default hardlink install shares this inode with every project using its cache, so
+        # converting or flooring it in place would silently change theirs too.
         raise SystemExit(
             f"{db_file} has {stat.st_nlink} hard links -- refusing to modify it "
             "in place, which would mutate the shared inode and corrupt every "
@@ -125,16 +106,12 @@ def _floor_mtime(db_file: Path) -> None:
 
 
 def _floor_pack_mtimes(package_dir: Path) -> None:
-    """Floor bundled mtimes before composition so build and runtime cache keys match.
-
-    Conversion updates single-pack mtimes, so those files are floored again afterward.
-    """
+    """Floor mtimes before composition so build and runtime cache keys match."""
     for db_file in package_dir.rglob("*.sqlite"):
         _floor_mtime(db_file)
 
 
 def _single_pack_domain_modules(module_ids: list[str]) -> list[str]:
-    """Return bundled modules in single-module domains, based on resolvekit's manifest."""
     from resolvekit.core.module_registry import iter_manifest_entries
 
     domain_by_module: dict[str, str] = {}
@@ -163,10 +140,7 @@ def _sha256(path: Path) -> str:
 
 
 def _rewrite_sqlite_checksum(module_dir: Path, db_path: Path) -> None:
-    """Update `metadata.json` with the converted file's checksum.
-
-    `Resolver.lite()` verifies bundled SQLite checksums on every load.
-    """
+    """`Resolver.lite()` verifies bundled SQLite checksums on every load."""
     meta_path = module_dir / "metadata.json"
     metadata = json.loads(meta_path.read_text(encoding="utf-8"))
     checksums = metadata.get("checksums")
@@ -177,7 +151,6 @@ def _rewrite_sqlite_checksum(module_dir: Path, db_path: Path) -> None:
 
 
 def _convert_single_pack_modules(module_ids: list[str]) -> None:
-    """Convert single-pack SQLite files after `Resolver.lite()` closes its connections."""
     from resolvekit.core.module_registry import get_module_path
 
     for module_id in _single_pack_domain_modules(module_ids):
@@ -250,8 +223,7 @@ def main() -> None:
     _convert_single_pack_modules(module_ids)
     _convert_composed_store(cache_dir)
 
-    # Search reads each bound party's names from the installed export at intake, so an image
-    # without it would fail every part at intake.
+    # Search reads bound parties' names from this export, so an image without it fails every part.
     names_path = pack.geo_names_path()
     if not names_path.is_file():
         raise SystemExit(f"{names_path} is not installed")

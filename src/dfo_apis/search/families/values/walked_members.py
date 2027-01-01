@@ -109,31 +109,21 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class WalkedMembers:
-    """The members Search's walk settled for the query `key` names (`walk_key`), as the
-    mint states them for an identity it resolves by the same walk: `MemberGroup.members`
-    are the members it serves and `MemberGroup.stated_family` the family it digests."""
+    """The members Search's walk settled for the query `key` names, as the mint states them."""
 
     key: WalkKey
     stated: StatedMembers
     asked: WalkKey | None = None
-    """The key of the query the walk ran for, when its open role keys are not the ones
-    the walk elected under."""
+    """The query's key when its open role keys differ from the ones the walk elected under."""
 
     @classmethod
     def of(cls, query: FamilyQuery, group: MemberGroup) -> WalkedMembers:
-        """`group` as the walk of `query` settled it, keyed by `query` with the open role
-        keys the walk elected under (`MemberGroup.elected_open_role_keys`). A part can ask
-        an open role its members do not serve, and the identity minted from the answer
-        names only the served ones, so its query includes the elected keys. The mint's
-        walk of that identity asks exactly those keys and elects the same members.
+        """`group` as the walk of `query` settled it, keyed with the open role keys the walk elected
+        under.
 
-        For a walked family the identity names every asked axis the elected members
-        declare (`role_resolve.graph_confirm_resolve`), and a member elected under one
-        open key can declare a role on another the election set aside. Where those axes
-        are every axis asked, the identity's query is `query` itself (`asked`), which the
-        mint walks as Search did. Where they sit strictly between the elected keys and
-        the asked ones, the identity's query is neither, and the walk settles nothing for
-        it (`settles`)."""
+        A part can ask a role its members do not serve, while the minted identity names only served
+        ones.
+        """
         family = group.stated_family
         asked = walk_key(query)
         key = walk_key(replace(query, open_role_keys=group.elected_open_role_keys))
@@ -147,16 +137,12 @@ class WalkedMembers:
         )
 
     def settles(self, query: FamilyQuery) -> bool:
-        """Whether the walk settled the members `query` asks for: `query` reads as the
-        walked query does under its elected open role keys (`key`) or under the ones it
-        asked (`asked`)."""
         return walk_key(query) in (self.key, self.asked)
 
     def binding(self, prop: str, slot: SlotBinding) -> WalkedMembers:
-        """These members keyed with `prop` bound by `slot`, for a walk that read `prop`
-        open and whose every member asserts the value `slot` binds. The walk of the query
-        binding it admits exactly those members, so it settles the same members and
-        family."""
+        """These members keyed with `prop` bound by `slot`, for a walk where every member asserts
+        it.
+        """
 
         def bound(key: WalkKey) -> WalkKey:
             five_tuple, slots, role_keys, open_role_keys = key
@@ -169,16 +155,11 @@ class WalkedMembers:
 
 
 def stated_members(identity: BaseIdentity, walked: WalkedMembers | None) -> StatedMembers | None:
-    """What a Datasets mint of `identity`, a described identity, states of its members, when
-    Search knows it.
+    """What a Datasets mint of `identity` states of its members, when Search knows it.
 
-    An identity the code index decides serves the antichain-minimal rows of the family the
-    index resolves (`identity_family`), and the mint digests every row of that family. Any
-    other identity serves what the mint's walk settles, which Search knows when `walked` is
-    the walk of the identity's query. `None` otherwise: the walk ran for another query,
-    settled nothing, or did not run, or the index resolves no family or one whose role
-    election ties (`DatasetFamily.tied`), so the mint walks or refuses. Search answers no
-    pinned identity (`check_described_arm`)."""
+    `None` when the walk ran for another query, settled nothing or did not run, or the index
+    resolves no family or a role-tied one, so the mint walks or refuses.
+    """
     if index_decides_membership(identity):
         family = identity_family(identity)
         if family is None or (served := index_served_rows(family)) is None:
@@ -196,19 +177,10 @@ def stated_members(identity: BaseIdentity, walked: WalkedMembers | None) -> Stat
 
 
 def declaration_version(bindings: Sequence[SlotBindingDraft], identity: BaseIdentity) -> str | None:
-    """The release's code index's ``content_hash``, for a caller stating
-    ``ResolvedSpec.declaration_version`` (``apply_declaration_version``).
+    """The code index's `content_hash` when a declaration governed this answer, else None.
 
-    The hash covers the code-system and dataset declarations, so the version
-    moves when either changes. It is stamped when the index decides
-    `identity`'s membership (``index_decides_membership``), which the dataset
-    declarations govern even for an identity that binds no code-system
-    property, and when a bound property in `bindings` names a code system
-    this index declares. None otherwise, matching that field's "None
-    when nothing of this kind happened" contract. Non-None does not imply
-    expansion added anything (see ``slot_expansions``): a flat system's
-    declaration still governed the (no-op) expansion decision, and is still
-    the fact this version identifies.
+    A declaration governs when the index decides `identity`'s membership or a bound property names a
+    declared code system, even if expansion added nothing.
     """
     index = get_index()
     bound_props = collapse_bindings(bindings)
@@ -220,17 +192,7 @@ def declaration_version(bindings: Sequence[SlotBindingDraft], identity: BaseIden
 
 
 def apply_slot_expansions(slots: list[Slot], expansions: dict[str, Expansion]) -> list[Slot]:
-    """Patch each slot whose property_dcid is a key in `expansions` (see
-    slot_expansions) with its Expansion. Order-preserving and a no-op,
-    slot by slot, wherever expansions has no entry for that property --
-    mirrors spec_build.bind_when_slot's model_copy-per-match shape for a
-    slots list.
-
-    The one shared home for this patch: every region/*.py module that calls
-    build_spec applies it through this one function, so a fix lands in one
-    place instead of drifting across separate copies. Call this before
-    build_spec, on the slots list that build_spec will consume.
-    """
+    """Patch each slot that `expansions` names. Call before `build_spec`."""
     if not expansions:
         return slots
     result = []
@@ -251,30 +213,12 @@ def apply_slot_summability(
     stat_vars: Collection[str] | None = None,
     bound: BoundRoles | None = None,
 ) -> list[Slot]:
-    """Set each slot's ``summable``: whether a Datasets ``groupby`` sum over the slot
-    yields a complete aggregate for the family `identity` denotes.
+    """Set each slot's `summable`: whether a `groupby` sum over it gives a complete aggregate.
 
-    True for a slot whose property is a declared-summable code system
-    (``dfo_data_tools.indexes.code_index.model.types.summable_axes``, the axes the datasets door's ``groupby``
-    collapses), when the dataset elected for the family (``identity_dataset``) reads an
-    absent observation as zero over the answer's `years`
-    (``dfo_data_tools.indexes.code_index.views.members.absence_reads_zero_over``, the reading the mint's sum applies to a
-    member with no rows). A dataset declaring ``members_report_overlapping_accounts`` reads
-    zero there only when each admitted member provenance has an observation in every one
-    of `years` (``CoverageIndex.provenance_years``). The members judged are those
-    the bound source scope admits among the filers of the read plan's member statistical variables
-    `stat_vars` under its bound roles `bound` in `coverage` (`_plan_filers`), every filer
-    the Datasets collapse of the same frame can judge (``dfo_apis.datasets.frames.reporter_checks.ReporterCheck``).
-    Such a dataset reads not summable with no `years`, `coverage` or `stat_vars`, and where
-    the collapse refuses whatever the years: an observation group a facet naming no provenance files,
-    and a `StatVar` with coverage but no role names. A plan with no admitted filer
-    reads not summable too, since the sum needs at least one filer and each filer must report
-    every year.
-    False for every other slot: one with no property, one on a code system not declared
-    summable, and every slot of a family with no elected dataset or with a dataset that
-    declares no absence reading, where a member with no rows refuses the sum.
-    The binding does not enter. Order-preserving. ``build_spec`` calls this on every
-    slots list it assembles, so every served slot includes the flag.
+    True only for a declared-summable code system whose elected dataset reads an absent observation
+    as zero over `years`. A dataset with overlapping accounts also needs every admitted provenance
+    to observe every year. It must agree with the Datasets collapse, which also refuses a facet with
+    no provenance, a `StatVar` with coverage but no role names, and a plan with no admitted filer.
     """
     index = get_index()
     dataset = identity_dataset(identity)
@@ -311,11 +255,7 @@ def _plan_filers(
     stat_vars: Collection[str] | None,
     bound: BoundRoles,
 ) -> tuple[str, ...] | None:
-    """The members of `dataset` the bound source scope admits (`_admitted_members`) that
-    file an observation group of `stat_vars` under `bound` in `coverage` (``CoverageIndex.filers``).
-    None, which reads not summable, with no `coverage` or `stat_vars`, when a facet naming
-    no provenance files one of those observation groups, and when `coverage` has one of `stat_vars`
-    with no role names, the two absences the collapse refuses whatever the years."""
+    """None, which reads as not summable, in the cases the collapse refuses whatever the years."""
     if coverage is None or stat_vars is None:
         return None
     if any(coverage.covers(sv) and sv not in coverage.role_names for sv in stat_vars):
@@ -327,9 +267,7 @@ def _plan_filers(
 
 
 def _admitted_members(index: CodeIndex, dataset: str | None) -> tuple[str, ...]:
-    """The member provenances of `dataset` the bound source scope admits, every member under
-    no scope and under a scope admitting none, as a mint reads them
-    (``dfo_data_tools.indexes.source_facts.member_folds.admitted_members``)."""
+    """No scope, or a scope admitting none, admits every member, as a mint reads it."""
     if dataset is None:
         return ()
     members = tuple(index.provenances_of(dataset))
@@ -340,16 +278,9 @@ def _admitted_members(index: CodeIndex, dataset: str | None) -> tuple[str, ...]:
 
 
 def apply_declaration_version(spec: Spec, bindings: Sequence[SlotBindingDraft]) -> Spec:
-    """State spec.resolved.declaration_version from `bindings` and `spec`'s
-    identity (see declaration_version) once build_spec has assembled `spec`, as
-    engine.unit.bind.with_unit_lexicon_version states the unit lexicon version.
-    A no-op, leaving spec unchanged, when
-    declaration_version returns None: stamping a version is a claim that the
-    index decided something, and None means it never got the chance to.
+    """State `declaration_version` on `spec`. Call after `build_spec`.
 
-    The one shared home for this patch. See apply_slot_expansions's docstring
-    for why a per-call-site copy is the bug this consolidates away. Call this
-    after build_spec, on the Spec it returned.
+    A no-op when there is none, since stamping one claims the index decided something.
     """
     version = declaration_version(bindings, spec.definition.identity)
     if version is None:
@@ -358,9 +289,7 @@ def apply_declaration_version(spec: Spec, bindings: Sequence[SlotBindingDraft]) 
 
 
 def index_member_rows(shape: ShapeDraft, index: CodeIndex) -> tuple[StatVarRow, ...]:
-    """Return every row of `shape`'s family (`shape_family`), whatever dataset of it
-    publishes the row. An exact elected set (`shape.sv_arc_facts_complete`) and a shape the
-    index does not include (`index_carries_shape`) both read no row."""
+    """An exact elected set and a shape the index does not include read no row."""
     if shape.sv_arc_facts_complete:
         return ()
     family = shape_family(shape, index)
@@ -368,22 +297,17 @@ def index_member_rows(shape: ShapeDraft, index: CodeIndex) -> tuple[StatVarRow, 
 
 
 def part_member_rows(shape: ShapeDraft, index: CodeIndex) -> tuple[StatVarRow, ...]:
-    """The rows of `index_member_rows` that `shape`'s stamped datasets publish
-    (`ShapeDraft.datasets`), or all of them for an unstamped shape: the members of the
-    datasets its part may answer from, which `five_tuple_member_facts` reads."""
     return _published_by(index_member_rows(shape, index), shape.datasets)
 
 
 def serving_member_rows(
     shape: ShapeDraft, index: CodeIndex, query: FamilyQuery
 ) -> tuple[tuple[str, ...] | None, tuple[StatVarRow, ...]]:
-    """The datasets that serve `shape` under `query` and their rows of its five-tuple:
-    the dataset of the family the index elects for `query` (`dfo_data_tools.indexes.code_index.views.members
-    .index_family`, as `shape_member_facts` reads the answer's members), when it is one
-    stamped on the shape. A shape stamped with one dataset is served by it, and an
-    unstamped shape, or one whose query elects no stamped dataset, by every dataset its
-    rows belong to (`None` for an unstamped shape). The alternate guard judges a shape by
-    these rows."""
+    """The datasets that serve `shape` under `query` and their rows of its five-tuple.
+
+    The elected dataset when the shape is stamped with it, else every dataset of its rows. `None`
+    for an unstamped shape.
+    """
     rows = part_member_rows(shape, index)
     datasets = shape.datasets
     if datasets is None or len(datasets) <= 1:
@@ -400,17 +324,16 @@ def serving_member_rows(
 def _published_by(
     rows: tuple[StatVarRow, ...], datasets: tuple[str, ...] | None
 ) -> tuple[StatVarRow, ...]:
-    """The rows of `rows` one of `datasets` publishes, or all of them for `None`."""
     if datasets is None:
         return rows
     return tuple(row for row in rows if any(dataset in row.datasets for dataset in datasets))
 
 
 def exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, MemberFacts]:
-    """An exact member set as it stands, each member that is a row of the family the index
-    elects for `query` including the elected dataset (`dfo_data_tools.materialise.facets.candidates.ElectedDataset`, as
-    `IndexMemberFacts.read_dataset` builds it). A query the index does not decide, or whose
-    election refuses, leaves every member without one."""
+    """An exact member set, each member of the elected family including the elected dataset.
+
+    A query the index does not decide, or a refused election, leaves every member without one.
+    """
     exact: dict[str, MemberFacts] = {
         sv: ArcsMemberFacts(arcs=a) for sv, a in (shape.sv_arc_facts or {}).items()
     }
@@ -431,37 +354,25 @@ def exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, Membe
 
 @dataclass(frozen=True, slots=True, weakref_slot=True)
 class HeldMembers:
-    """The members of a family the catalogue contains, as `_held_members` reads them. Weakly
-    referable, so `held_decodes` shares one decode while a request has it."""
+    """A catalogue family's members. Weakly referable, so one decode is shared while requests use
+    it.
+    """
 
     arcs: dict[str, dict]
-    """Each member's arcs, in table order."""
     roles: dict[str, frozenset[str] | None]
-    """Each member's declared roles (`facts.read_declared_roles`), None for a degenerate
-    declaration. Empty for a subject-only family, which no role-class election narrows."""
+    """Declared roles, None if degenerate. Empty for a subject-only family."""
     groups: dict[WalkKey, Future[MemberGroup | HeldRefusal]] = field(default_factory=dict)
-    """The group each query elects over this family when the tables hold it whole, or the
-    refusal it meets (`_held_family_group`), by walk key, held as long as the decode is.
-    Guarded by `held_lock`."""
+    """Election result or refusal per walk key, kept as long as the decode. Guarded by `held_lock`.
+    """
 
 
 type _HeldKey = tuple[str, str, FamilyKey]
-"""A held family's key: the catalogue build, the content key of the release whose DFO members
-the catalogue joins (`served_content_key`), and the family."""
+"""Catalogue build, release content key and family."""
 
 
-# One request's catalogue-family members (`_held_members`), keyed by `_HeldKey`, bounded by
-# `held_family_memo` for the request's life. A plain answer reads its population three times,
-# and option coverage and repair read each family-assigned shape of the menu again. On the recorded dev
-# build the largest catalogue families are three BLS families of 8,248 members, whose arcs take 196
-# to 236 ms and 45 to 46 MB to read (5.5 KB a member), and the UNHCR family of 8,182. A process
-# memo with four such families would pin about 185 MB in a container whose loaded build
-# leaves about 1.7 GiB for everything else, and a smaller one evicts a family a menu reads
-# beside another. A request has each family it reads until it ends, and requests share one
-# decode through `held_decodes`, so six concurrent BLS questions have one copy of each family
-# where they would otherwise keep six, about 830 MB. A family is freed once no request references it. A
-# decode's arcs are the catalogue's shared answers (`Catalogue.arc_answer`), so it keeps each
-# member's answer alive after the catalogue's memo drops it (`frozen_arcs.ARC_ANSWERS_HELD`).
+# One request's catalogue-family members. Large families take tens of megabytes each, so there is no
+# process-wide memo: each is kept for the request, and concurrent requests share one decode through
+# `held_decodes`. The arcs are the catalogue's shared answers and stay alive with them.
 held_family_memo_var: ContextVar[dict[_HeldKey, HeldMembers] | None] = ContextVar(
     "search_held_family_memo", default=None
 )
@@ -471,19 +382,16 @@ held_lock = threading.Lock()
 
 
 held_decodes: weakref.WeakValueDictionary[_HeldKey, HeldMembers] = weakref.WeakValueDictionary()
-"""Each held family some request still holds, by `_HeldKey`. Guarded by `held_lock`."""
+"""Guarded by `held_lock`."""
 
 
 held_flights: dict[_HeldKey, Future[HeldMembers]] = {}
-"""Each held family being decoded, so a second reader waits for the first decode. Guarded by
-`held_lock`."""
+"""In-progress decodes, so a second reader waits for the first. Guarded by `held_lock`."""
 
 
 @contextmanager
 def held_family_memo() -> Generator[None]:
-    """Bind a fresh catalogue-family member memo (`_held_members`) for one request, or keep the
-    one bound: `core.resolve_events` binds one for the request and `resolve_variable` for a
-    part, which shares the request's."""
+    """Bind a catalogue-family memo for one request, or keep the one already bound."""
     if held_family_memo_var.get() is not None:
         yield
         return
@@ -495,23 +403,16 @@ def held_family_memo() -> Generator[None]:
 
 
 def held_keys(shape: ShapeDraft) -> tuple[FamilyKey, ...]:
-    """The catalogue families whose members `shape` represents: its assigned family, then its
-    ratio twins' (`ShapeDraft.twin_families`)."""
     held = () if shape.held_family is None else (shape.held_family,)
     return (*held, *shape.twin_families)
 
 
 def narrowed_to(shape: ShapeDraft, members: dict[str, dict]) -> ShapeDraft:
-    """`shape` standing for `members` alone, some of the members it stands for
-    (`shape_population_arcs`). It has no catalogue family (`ShapeDraft.held_family`).
-    A shape narrowed from a catalogue family's members is seeded, when walked, with the members
-    among them it included before (`ShapeDraft.walk_seeds`), so the family widens what it
-    stands for and never what a walk reads. A shape without an assigned family stood for its recalled
-    members alone, and keeps its seeds.
+    """`shape` standing for `members` alone, with no catalogue family.
 
-    `shape` spans no ratio family's classes (`spans_ratio_twins`): such a shape keeps its
-    base class's five-tuple over members of every class, so its class is elected first
-    (`on_elected_ratio_class`) and its members are narrowed within that class."""
+    A narrowed catalogue shape is seeded only with members it included before, so the family never
+    widens what a walk reads. `shape` must not span ratio classes, which are elected first.
+    """
     assert not spans_ratio_twins(shape), "a ratio family's class is elected before narrowing"
     if not held_keys(shape):
         return replace(shape, sv_arc_facts=members)
@@ -529,12 +430,9 @@ def narrowed_to(shape: ShapeDraft, members: dict[str, dict]) -> ShapeDraft:
 
 
 def shape_constraint_values(shape: ShapeDraft) -> list[tuple[str, str]]:
-    """Return each (property, value) pair asserted by a member of `shape` (a `StatVar`):
-    first from
-    `shape.sv_arc_facts` in member order (the recalled-member portion of
-    `shape_population_arcs`), then, when a family is assigned, from its
-    catalogue summary (`FamilySummary.values`). The catalogue job read those values with
-    the same reader. Keep `shape`'s member order and skip arcs of other members."""
+    """The (property, value) pairs asserted by members: recalled members first, then the catalogue
+    family's summary.
+    """
     pairs = dict.fromkeys(
         (prop, value)
         for arcs in (shape.sv_arc_facts or {}).values()
@@ -552,18 +450,11 @@ def shape_constraint_values(shape: ShapeDraft) -> list[tuple[str, str]]:
 
 
 def held_family_exact(shape: ShapeDraft) -> bool:
-    """Whether the family the catalogue contains for `shape` (`ShapeDraft.held_family`) is every
-    member a walk of it can elect, so its population is exact rather than a floor.
+    """Whether the catalogue's family is every member a walk can elect, and not only a floor.
 
-    True for a family of UN variables alone (`FamilySummary.un_only`): the UN tables include
-    every admitted variable for each UN indicator. A variable from an excluded indicator
-    reads as absent in the origin graph client, so a walk finds none
-    outside the catalogue family. False for a family with
-    a DFO or base member. The arc tables have every DFO variable but only the base variables
-    a resolver index or a topic names, and the mint's walk enumerates the five-tuple over the
-    whole graph, where base Data Commons can list further members: on the recorded dev
-    build 5 of the 31 families that include only DFO members share a population type with a base
-    family, and one family has both. Such a family is a floor a walk may extend."""
+    True only for UN-only families. The arc tables lack some base variables that a walk over the
+    whole graph can find for families with DFO or base members.
+    """
     if shape.held_family is None:
         return False
     family = current_catalogue().held_family(shape.held_family)
@@ -571,8 +462,6 @@ def held_family_exact(shape: ShapeDraft) -> bool:
 
 
 def shared_held_members(memo_key: _HeldKey, catalogue: Catalogue) -> HeldMembers:
-    """The decode for the family in `memo_key`, else one decode: the first
-    reader decodes and every reader arriving meanwhile waits for it."""
     with held_lock:
         if (held := held_decodes.get(memo_key)) is not None:
             return held
@@ -599,9 +488,9 @@ def shared_held_members(memo_key: _HeldKey, catalogue: Catalogue) -> HeldMembers
 
 
 def joined[T](flight: Future[T]) -> T:
-    """`flight`'s result, waited on until the bound request deadline (`bounded_deadline`) at
-    most, which raises `TimeoutError` while the flight runs on, so a fail-open budget bounds
-    the wait as it bounds a read."""
+    """Wait no longer than the request deadline, so a fail-open budget bounds the wait too. Raises
+    `TimeoutError` while the flight runs on.
+    """
     deadline = bounded_deadline(None)
     return flight.result(
         timeout=None if deadline is None else max(0.0, deadline - time.monotonic())
@@ -635,13 +524,11 @@ def _declared_or_none(arcs: dict) -> frozenset[str] | None:
 
 
 def index_open_role_keys(query: FamilyQuery) -> frozenset[str] | None:
-    """The open role keys that joined the election of the family the code index resolves
-    for `query` (`DatasetFamily.role_keys` less the bound keys), or `None` when it
-    resolves none.
+    """The open role keys that joined the index's election for `query`, or `None` if it resolves
+    none.
 
-    Asked again with these open keys alone, the index elects the same dataset, rows, keys
-    and tie (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`). A different subset of the requested open
-    keys can elect another dataset, for example when three datasets compete."""
+    Reuse exactly these: a different subset of the requested keys can elect another dataset.
+    """
     family = resolved_family(get_index(), query)
     if family is None:
         return None
@@ -649,9 +536,6 @@ def index_open_role_keys(query: FamilyQuery) -> frozenset[str] | None:
 
 
 def matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -> bool:
-    """Whether `member` is one the graph walk confirms for `slots`: every constraint it
-    asserts has a slot key specifying an allowed value, and it asserts every bound slot
-    (`dfo_data_tools.indexes.statvar_members.role_elections.confirm_member`)."""
     asserted = asserted_constraint_properties(member)
     if asserted is None or not asserted <= slots.keys():
         return False
@@ -673,9 +557,6 @@ def matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -
 def recall_role_election(
     recall: Mapping[str, MemberFacts], query: FamilyQuery
 ) -> tuple[frozenset[str], tuple[str, ...]] | None:
-    """Return the role set `query` elects among `recall` and its least-constrained
-    members, or `None` when the election decides nothing (`recall_election`), and when it
-    ties."""
     election = recall_election(recall, query)
     if election is None or election.tied:
         return None
@@ -686,13 +567,10 @@ def recall_role_election(
 def recall_election(
     recall: Mapping[str, MemberFacts], query: FamilyQuery
 ) -> RoleClassElection | None:
-    """The role-class election `query` runs among `recall`, or `None` when it decides
-    nothing.
+    """The mint's role-class election over the recalled members that match the query's slots.
 
-    The election is `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`, the one the mint's graph walk
-    runs, over the recalled members that match the query's slots. It decides nothing when
-    the members declare one role set, when none matches the slots, and when a member's
-    role arc is degenerate."""
+    None when it decides nothing: one role set, no match, or a degenerate role arc.
+    """
     try:
         roles = {sv: member.read_declared_roles() for sv, member in recall.items()}
     except DegenerateObservationProperties:
@@ -713,12 +591,10 @@ def recall_election(
 
 
 def recall_role_class(recall: dict[str, MemberFacts], query: FamilyQuery) -> dict[str, MemberFacts]:
-    """Return the members of `recall` that declare the role set `query` elects
-    (`recall_role_election`).
+    """The members of `recall` in the elected role set, whether or not they match the query's slots.
 
-    Every recalled member of the elected role set is returned, matching the query's slots
-    or not, so each caller's bound-value filter still reads the whole class. `recall`
-    is returned whole when the election decides nothing."""
+    Returns `recall` whole when the election decides nothing.
+    """
     elected = recall_role_election(recall, query)
     if elected is None:
         return recall
@@ -744,17 +620,11 @@ class MembershipAuthority(StrEnum):
     """
 
     AUTHORITATIVE = "authoritative"
-    """The code index decides the members, the catalogue's tables hold the five-tuple whole
-    (`tables_hold_five_tuple`), or the mint's walk read every candidate."""
     PROVEN = "proven"
-    """The mint's walk hit its candidate window and proved that no unread candidate
-    changes its members (`MemberGroup.proven_complete`)."""
+    """The walk hit its candidate window and proved that no unread candidate changes its members."""
     SAMPLED = "sampled"
-    """No walk ran, so the members Search holds answer."""
     FAILED = "failed"
-    """The walk or the read of its members' arcs settled nothing: it ran past its bound,
-    a graph read failed, it truncated without proof, it left a candidate unread, or it
-    found no member. The members Search holds answer."""
+    """The walk settled nothing, so the members Search has answer."""
 
     @property
     def settled(self) -> bool:
@@ -763,23 +633,16 @@ class MembershipAuthority(StrEnum):
 
 @dataclass(frozen=True)
 class MembershipResolution[T]:
-    """A membership answer, how Search decided it, and, when Search's walk settled it, what
-    the mint states of the walked members (`WalkedMembers`)."""
-
     value: T
     authority: MembershipAuthority
     walked: WalkedMembers | None = None
     no_member: bool = False
-    """Whether the walk, or the catalogue's tables in its place, read the family whole and
-    found no member under the query: the mint serves none for the same identity. Such a
-    resolution is `FAILED`, and false on every other one, including a walk that could not
-    read the family."""
+    """The family was read whole and has no member under the query, so the mint serves none."""
 
 
 @dataclass(frozen=True)
 class WalkedFamily:
-    """The group the mint's walk resolves, and the `time.monotonic()` instant by which every
-    read of that walk, and of its members' arcs after it, finishes, or `None` for no bound."""
+    """`deadline` is a `time.monotonic()` instant for the walk and its arc reads, or None."""
 
     group: MemberGroup
     bound: float | None
@@ -797,12 +660,10 @@ WALK_FOUND_NONE: MembershipResolution[WalkedFamily | None] = MembershipResolutio
 
 @dataclass(frozen=True)
 class ResubmitWalk:
-    """How a resubmit walks. It does not take any seed and reads under the request deadline. When the
-    first page truncates without proof, it reads the whole filtered set up to
-    `subject_ceiling` subjects under `full_read_deadline`, as the Datasets mint does. A
-    resubmit has no recalled members to answer from, so membership is a function of the
-    identity alone.
-    `spec_id`, the posted identity's, names the walk in its log line."""
+    """A resubmit takes no seed, so membership depends on the identity alone. It reads under the
+    request deadline, and reads the whole set, as the mint does, when the first page truncates
+    without proof.
+    """
 
     subject_ceiling: int
     full_read_deadline: float | None
@@ -810,15 +671,13 @@ class ResubmitWalk:
 
 
 class FailedWalkRead(NamedTuple):
-    """A resubmit walk's failed graph read, kept by `RoleClassWalks` so each later call for
-    the query raises a fresh copy (`fresh`). One instance raised on each call would gather
-    every raise's frames in its traceback."""
+    """A walk's failed read. Each caller raises a fresh copy, because one shared instance would
+    collect every raise's frames in its traceback.
+    """
 
     error: GraphInfraError
 
     def fresh(self) -> GraphInfraError:
-        """A copy of `error` of the same type and arguments, chained to its cause, with no
-        traceback yet."""
         copied = copy.copy(self.error)
         copied.__cause__ = self.error.__cause__
         return copied
@@ -827,10 +686,6 @@ class FailedWalkRead(NamedTuple):
 def log_failed_walk(
     query: FamilyQuery, reason: str, *, started: float, exc: Exception | None
 ) -> None:
-    """Log the WARNING line of a first answer's walk that settled nothing, which leaves the
-    answer `membership_unverified`. `reason` is ``budget`` (a read past the walk's bound),
-    ``read_failure``, ``undismissed`` (a candidate the reads left unsettled),
-    ``truncated`` (a cut without proof), ``too_large`` or ``unanchored``."""
     logger.warning(
         "role_class_walk_failed reason=%s elapsed_ms=%d error=%s five_tuple=%r",
         reason,
@@ -841,22 +696,18 @@ def log_failed_walk(
 
 
 class HeldRefusal(NamedTuple):
-    """A refusal `_elect_held_family` returns, which follows from the tables and the query
-    alone. Kept as a record and raised afresh by each reader (`elected_role_class_shape`),
-    since an exception shared across requests would pin each reader's frames in its
-    traceback."""
+    """A refusal kept as data and raised afresh, since a shared exception would pin readers' frames."""
 
     error: type[RoleSignatureError | FamilyNotResolvableError] | None
-    """The error each reader raises, or None past the mint's member cap, which settles
-    nothing."""
+    """None past the mint's member cap, which settles nothing."""
     message: str
 
 
 def tables_hold_five_tuple(key: FamilyKey) -> bool:
-    """Whether the catalogue's tables have every variable of family `key`'s five-tuple a
-    walk can elect: `key`'s family is UN variables alone (`held_family_exact`), and so is
-    the family of the other role class when the tables have one. A walk reads both
-    classes, and a class with a DFO or base member is a floor it may extend."""
+    """Whether the tables have every variable of the five-tuple that a walk can elect.
+
+    Both role classes must be UN-only, since a walk reads both.
+    """
     catalogue = current_catalogue()
     own = catalogue.held_family(key)
     other = catalogue.held_family(key._replace(role_bearing=not key.role_bearing))
@@ -871,20 +722,12 @@ def walked_family_label(
     prop_labels: Mapping[str, str],
     value_labels: Mapping[str, str],
 ) -> str | None:
-    """The label of a shape whose membership the graph walk decides, the one rule derive,
-    the mint's walk (`elected_role_class_shape`) and a resubmit
-    (`definition_shape._phase_build_shape`) name such a shape by.
+    """The one label rule for a walked shape, shared by derive, the mint's walk and resubmit.
 
-    `held` is the shape's family as the catalogue's tables contain it (`Catalogue.held_family`),
-    and `members` maps the shape's members to their arcs in the caller's order. A member's
-    name spells out its constraint values, which an unbound slot spans, so a family reads
-    as its total's name (`FamilySummary.total_name`), the member asserting no constraint, and
-    a multi-member UN family with no total as its population type and the values every member
-    shares (`shape.family_label`), given `population_type_label`. Without an assigned catalogue family,
-    several UN members read that way over their values. Otherwise the shape reads as the
-    first of `members` with a name, so a catalogue family with no total and no UN membership takes
-    a label that follows the caller's order, and one shape id can include the name of any of
-    its members. None when no member has a name."""
+    A catalogue family reads as its total's name, or a UN family with no total as its population
+    type and shared values. Otherwise it is the first member with a name, so it can follow the
+    caller's order. None when no member has a name.
+    """
     if held is not None and held.total_name is not None:
         return held.total_name
     un_family = (
@@ -910,27 +753,17 @@ def walked_family_label(
 
 
 def _shape_held_family(shape: ShapeDraft) -> FamilySummary | None:
-    """The family of `shape`'s five-tuple and role class as the bound catalogue's tables
-    contain it (`Catalogue.held_family`), or None when they contain none of its members."""
     return current_catalogue().held_family(
         FamilyKey.from_shape(shape_five_tuple(shape), is_role_bearing(shape))
     )
 
 
 def walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, dict]) -> str:
-    """The label of `shape` once the walk settles `group`, whose arcs are in `members`.
+    """The label of `shape` once the walk settles `group`.
 
-    A family listed in the catalogue keeps the label from derivation or resubmission through
-    `walked_family_label` where that label names the family: its total's name or a UN
-    family's shared values. Any shape keeps a label naming a member the walk elected, the
-    name derive read the query's words against. A label naming no elected member names
-    what the walk elected: several members read as their population type and the values
-    they all share (`shape.family_label`), in the shape's property and value labels,
-    and one member reads as its name. "External debt disbursements to Kenya" recalls IDS's
-    IMF credit beside its recipient totals by creditor type, and the walk elects fifteen
-    totals, so the answer reads as a financial flow of disbursements in place of the IMF
-    credit's name. "Concessional loans to Sri Lanka" keeps the name of IDS's concessional
-    debt disbursements, which the walk elects beside the other concessional debt flows."""
+    It keeps a family's catalogue label, or a label that names an elected member. Otherwise it names
+    what the walk elected, so one recalled member's name does not stand for several.
+    """
     held = _shape_held_family(shape)
     if held is not None and (
         shape.label == held.total_name or (len(held.members) > 1 and held.un_only)
@@ -957,35 +790,27 @@ def walked_label(shape: ShapeDraft, group: MemberGroup, members: Mapping[str, di
 
 
 def index_lists(query: FamilyQuery) -> bool:
-    """Whether the index lists `query`'s five-tuple (`CodeIndex.listed_by_five_tuple`), so
-    the walk elects its members from the index with no seed (`RoleClassWalks.family`)."""
+    """Whether the walk elects this query's members from the index with no seed."""
     return bool(get_index().listed_by_five_tuple.get(query.five_tuple))
 
 
 def spans_ratio_twins(shape: ShapeDraft) -> bool:
-    """Whether `shape` stands for every role class of a ratio family
-    (`ratio_twins_of`), which derive merges into one shape over the base class: it includes
-    the other classes' families (`ShapeDraft.twin_families`)."""
+    """Whether `shape` stands for every role class of a ratio family, merged over the base class."""
     return bool(shape.twin_families)
 
 
 def shape_ratio_twins(shape: ShapeDraft) -> RatioTwins:
-    """The ratio family `shape`, which spans its classes (`spans_ratio_twins`), stands for."""
     ratio = ratio_twins_of(shape_five_tuple(shape))
     assert ratio is not None, "derive merges the classes of a ratio family alone"
     return ratio
 
 
 def elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> RatioClass:
-    """The class of `shape`'s ratio family (`shape_ratio_twins`) that `query` elects.
+    """The ratio class `query` elects.
 
-    The role-class election (`recall_role_election`) runs over every index row of the
-    family's classes (`RatioClass.rows`), the rows the listed election
-    (`dfo_data_tools.indexes.code_index.views.members.listed_group`) elects from once the shape is resolved, so the
-    class follows from the query and the release alone. The elected role set names its
-    class (`RatioTwins.class_of`). When the election decides nothing, the class is
-    `_unelected_ratio_class`'s. An exact shape (`ShapeDraft.sv_arc_facts_complete`) and a
-    query the index decides leave on the base class."""
+    The election runs over every index row of the classes, so it follows from the query and release
+    alone. An exact shape, or a query the index decides, stays on the base class.
+    """
     ratio = shape_ratio_twins(shape)
     if shape.sv_arc_facts_complete or index_decides(get_index(), query):
         return ratio.base
@@ -1004,13 +829,11 @@ def elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> RatioClass:
 
 
 def _unelected_ratio_class(shape: ShapeDraft, ratio: RatioTwins, query: FamilyQuery) -> RatioClass:
-    """The class a shape spanning `ratio`'s classes leaves on when the role-class election
-    over their rows yields no choice: the one class with the rows that match `query`'s
-    slots, the base when no row matches, so the bound values a member lacks refuse on the
-    aggregate as they would on a stock.
+    """The class when the role election decides nothing: the one class whose rows match, else the
+    base.
 
-    Raises `RoleSignatureError` when rows of two classes match: the roles cannot tell the
-    ratio from its twin, as a role tie cannot tell two role sets."""
+    Raises `RoleSignatureError` when two classes match, because roles cannot tell them apart.
+    """
     matching = [
         ratio_class
         for ratio_class in ratio.classes
@@ -1028,21 +851,17 @@ def _unelected_ratio_class(shape: ShapeDraft, ratio: RatioTwins, query: FamilyQu
 
 
 def shape_invariants(shape: ShapeDraft, index: CodeIndex | None = None) -> Mapping[str, str]:
-    """The invariants the dataset `shape`'s part names declares (`ShapeDraft.named_dataset`),
-    mapped to their values, as `dfo_data_tools.indexes.code_index.views.members.elected_invariants` reads them. A part
-    that names no dataset implies none. The query declares the shape's what and how slot
-    keys unbound, as `shape_query` does."""
+    """The invariants declared by the dataset the shape's part names; none if it names none."""
     query = replace(shape_query(shape, (), ()), source=shape.named_dataset)
     return elected_invariants(index or get_index(), query)
 
 
 def canonicalise_identity(identity: BaseIdentity) -> BaseIdentity:
-    """`identity` in its canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`): each slot
-    an invariant of the dataset the identity names fixes binds the invariant's value, and an
-    identity that names no dataset keeps its bindings. Every Search door that reads a posted
-    identity reads it through this function, so an identity naming a dataset posted with an
-    invariant bound and one posted without mint one spec_id and elect one family. Returns
-    `identity` itself when nothing changes."""
+    """`identity` with the named dataset's invariants bound.
+
+    Every door that reads a posted identity must use this, so that posting an invariant bound or not
+    mints one spec_id and elects one family.
+    """
     document = identity_document(identity)
     canonical = (
         document
@@ -1057,8 +876,6 @@ def canonicalise_identity(identity: BaseIdentity) -> BaseIdentity:
 def _unexported_shared_values(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> dict[str, str]:
-    """Map each eligible open slot to the value every member's constraints assert on that
-    property (`sole_shared_value`), for `bind_shared_values`."""
     members = shape.sv_arc_facts
     index = get_index()
     five_tuple = shape_five_tuple(shape)
@@ -1089,9 +906,7 @@ def _unexported_shared_values(
 
 
 def sole_shared_value(constraints: Sequence[Mapping[str, str]], prop: str) -> str | None:
-    """The one value every member's constraints (`read_constraints`) assert on `prop`, else
-    None. A member asserting nothing on `prop`, as a family's total does, or two members
-    asserting different values leave the property without a forced value."""
+    """A member asserting nothing on `prop`, such as a family total, leaves no forced value."""
     values = {member.get(prop) for member in constraints}
     return next(iter(values)) if len(values) == 1 else None
 
@@ -1099,41 +914,25 @@ def sole_shared_value(constraints: Sequence[Mapping[str, str]], prop: str) -> st
 def bind_shared_values(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
-    """Bind each eligible open slot to the value every member's constraints assert on that
-    property (`sole_shared_value`).
+    """Bind each open slot that every member's constraints give one value.
 
-    The rule applies to a shape whose five-tuple the index includes and which the index does
-    not (`index_carries_shape`): debt service beside CRS flows. The mint walks the graph for
-    its identity, and with every slot open the walk reads the exported family's rows too and
-    runs past its candidate window. Only a property the index's rows of the five-tuple also
-    include (`financialFlowType`) is bound: on it the two families include different values, so
-    the shared value distinguishes this family and filters the walk. A property of this
-    family alone (a guarantee status) stays open, since the recalled members can share a
-    value there absent from the family's total. A slot requested in full
-    (`requested_all`) stays open.
-
-    Returns the bindings with each such slot bound as a `sole_option` value, and the
-    bindings added. Both follow slot-key order."""
+    Only for a shape the index does not include though it includes its five-tuple (debt service
+    beside CRS flows), and only for properties the index's rows also have. This filters the walk,
+    which would otherwise read the exported family too and overrun its candidate window. Other
+    properties stay open, since a total may lack them. `requested_all` slots stay open.
+    """
     return _bind_sole_options(shape, bindings, _unexported_shared_values(shape, bindings))
 
 
 def bind_member_values(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], members: Collection[str]
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
-    """`bindings` with each what or how slot of `shape` on which every `StatVar` of `members`
-    has one value, by its index row, bound to that value as a `sole_option` draft, in
-    place of what `bindings` drafted there, and the drafts of `bindings` that ask to see
-    such a slot in full (`requested_all`).
+    """Bind each what or how slot to the one value every `StatVar` of `members` has.
 
-    A part's publisher code identifies its statistical variables (`ResolveState.source_code`), so the identity
-    minted from the result elects those statistical variables and no broader family: DT.TDS.DEGG.CD binds
-    `idsDebtorType` to `IDSDebtorTypeGG`, where an open slot would elect total debt service
-    over every debtor. The code's value replaces a value drafted from the part's words, since
-    the code is exact. A member the index has no row for binds nothing.
-
-    A slot asked in full that the members have one value on is a request they cannot
-    answer: "across all debtor types" beside DT.TDS.DEGG.CD. `bindings` then return as
-    drafted beside those drafts, for the caller to refuse the part."""
+    A publisher code is exact, so it beats a value drafted from words and stops an open slot
+    electing a broader family. A slot asked in full that has one value keeps its draft, so the
+    caller can refuse the part.
+    """
     shared = shared_member_values(members)
     if shared is None:
         return list(bindings), []
@@ -1150,8 +949,6 @@ def bind_member_values(
 
 
 def member_constraint_values(members: Collection[str]) -> list[Mapping[str, str]] | None:
-    """The constraint values of each `StatVar` of `members`, by its index row, or None when
-    `members` is empty or the index has no row for one of them."""
     index = get_index()
     rows = [index.statvar_by_dcid(dcid) for dcid in members]
     if not rows or any(row is None for row in rows):
@@ -1160,9 +957,6 @@ def member_constraint_values(members: Collection[str]) -> list[Mapping[str, str]
 
 
 def shared_member_values(members: Collection[str]) -> dict[str, str] | None:
-    """The constraint values shared by `members`, by property, or None when
-    `members` is empty or the index has no row for one of them
-    (`member_constraint_values`). `bind_member_values` binds a code's shape to them."""
     rows = member_constraint_values(members)
     if rows is None:
         return None
@@ -1173,14 +967,7 @@ def shared_member_values(members: Collection[str]) -> dict[str, str] | None:
 def canonical_pin_bindings(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
 ) -> list[SlotBindingDraft]:
-    """`bindings` in the canonical form of the identity minted from them
-    (`dfo_data_tools.indexes.code_index.views.members.invariant_bindings`): each invariant slot of the dataset the part
-    names that `bindings` leave unbound, or draw no draft for, bound to its value as a
-    `sole_option` draft. The query is the `shape_query` of `shape`, `bindings` and
-    `role_keys`, which names the dataset the source binding names, as the identity minted
-    from them names it in its provenance facet. The identity minted from the result is
-    canonical, and every reader of the bindings after it (option coverage, qualifier
-    dispositions, a refusal's flagged identity) reads the values it binds."""
+    """Bind each unbound invariant slot of the named dataset, so later readers see canonical values."""
     query = shape_query(shape, bindings, role_keys.bound, open_role_keys=role_keys.open)
     return _bind_sole_options(shape, bindings, invariant_bindings(get_index(), query))[0]
 
@@ -1188,9 +975,6 @@ def canonical_pin_bindings(
 def _bind_sole_options(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], values: Mapping[str, str]
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
-    """`bindings` with each what or how slot of `shape` that `values` names bound to its
-    value as a `sole_option` draft, and the drafts added, in slot-key order."""
-
     added = [
         SlotBindingDraft(
             axis=slot.axis,
@@ -1216,21 +1000,12 @@ def member_family(
     constraint_properties: Collection[str],
     index: CodeIndex | None = None,
 ) -> IndexFamily | None:
-    """The index family `StatVar` `dcid` belongs to, or None when the index does not decide
-    its membership. Derive groups members by it, so a CRS member and a DAC1 member of one
-    five-tuple land in different shapes, and a shape reads its family from its members
-    through it (`shape_family`).
+    """The index family `StatVar` `dcid` belongs to, or None when the index does not decide it.
 
-    An index row of `five_tuple` belongs to the family its provenances assign it
-    (`CodeIndex.family_by_dcid`), so a dataset's rows stay together when another dataset's
-    family declares fewer properties or properties that overlap it, so that the
-    row's keys select neither. Another `StatVar` belongs to the family its
-    `constraint_properties` select (`CodeIndex.family_of`) when they have every constraint
-    property of one of its rows (`IndexFamily.covers`). That is the condition under which
-    the Datasets mint resolves an identity with those slot keys through the index
-    (`dfo_data_tools.indexes.code_index.views.members.index_covers_slot_keys`). A debt variable beside CRS flows lists
-    none of the `crs*` properties every CRS row includes, so the graph walk decides its
-    family."""
+    An index row takes the family of its provenances, so one dataset's rows stay together. Another
+    `StatVar` needs every constraint property of one row, the condition under which the Datasets
+    mint resolves through the index.
+    """
     index = index or get_index()
     member_five_tuple = as_member_five_tuple(five_tuple)
     return row_family(dcid, member_five_tuple, index) or covering_family(
@@ -1241,23 +1016,15 @@ def member_family(
 def five_tuple_families(
     five_tuple: FiveTuple, index: CodeIndex | None = None
 ) -> tuple[IndexFamily, ...]:
-    """The index families of `five_tuple` (`CodeIndex.families_by_five_tuple`), in serving
-    order. Empty for a five-tuple the index does not include."""
     return (index or get_index()).families_by_five_tuple.get(as_member_five_tuple(five_tuple), ())
 
 
 def ratio_twins_of(five_tuple: FiveTuple, index: CodeIndex | None = None) -> RatioTwins | None:
-    """The ratio family (`dfo_data_tools.indexes.code_index.views.ratio_twins.RatioTwins`) one of whose role classes is
-    `five_tuple`, or None. The ratio's aggregate and its by-creditor twin, which divides by
-    the by-creditor stock, are two classes of one family."""
     return ratio_twins(index or get_index()).get(as_member_five_tuple(five_tuple))
 
 
 def prepare_index_views() -> None:
-    """Loads the release's code index and measure index and builds the views of the index
-    that search reads on every resolve: its five-tuples (`index_five_tuples`), its
-    ratio families (`ratio_twins_of`) and the member views (`dfo_data_tools.indexes.code_index.views.members.prepare_member_views`). Each is otherwise built
-    by the first request that reads it, about 135 ms on the dev release's code index."""
+    """Load the index views at startup so the first request does not pay for building them."""
     index = get_index()
     get_measure_index()
     index_five_tuples(index)
@@ -1270,18 +1037,10 @@ def query_phrases_read(
     matches: Iterable[QualifierMatch],
     ties: Iterable[QualifierTie],
 ) -> frozenset[str]:
-    """The query phrases a shape's family has a value for (`holds`, the shape's
-    `held_codes`), each as its normalised text (`QualifierMatch.phrase`).
+    """The query phrases that a shape's family has a value for, as normalised text.
 
-    `matches` and `ties` are the query as the shape's vocabulary reads it
-    (`qualifier_match.read_by_vocabulary`), measure values included. A tie's phrase is
-    read when the shape has any of its codes: "tertiary education" ties two CRS purposes,
-    and a table with one of them reads the words. A phrase reads the same in every
-    vocabulary that reads it, so two tables of different code systems compare by the words
-    their codes cover. "ODA for basic education" reads {"oda", "basic education"} on CRS
-    and {"oda"} on DAC2a. A measure word reads only on the five-tuple it names. "Grant
-    equivalent ODA" reads {"grant equivalent", "oda"} on CRS grant equivalents and {"oda"}
-    on DAC1 disbursements.
+    Phrases compare across vocabularies by the words they cover. A tie counts if the shape has any
+    of its codes, and a measure word counts only on the five-tuple it names.
     """
     readings: list[tuple[str, tuple[QualifierMatch, ...]]] = [
         (match.phrase, (match,)) for match in matches
@@ -1291,10 +1050,7 @@ def query_phrases_read(
 
 
 def phrases_within(phrases: AbstractSet[str], reader: AbstractSet[str]) -> bool:
-    """Whether every phrase of `phrases` lies, as whole words, within some phrase of
-    `reader`. Two vocabularies can match spans of different lengths over one text. DAC1
-    reads "multilateral ODA" as one code where CRS reads "ODA", so {"oda"} lies within
-    {"multilateral oda"}."""
+    """Whole-word containment, since vocabularies match spans of different lengths over one text."""
     return all(
         any(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", read) for read in reader)
         for phrase in phrases
@@ -1302,6 +1058,4 @@ def phrases_within(phrases: AbstractSet[str], reader: AbstractSet[str]) -> bool:
 
 
 def reads_fewer(mine: AbstractSet[str], theirs: AbstractSet[str]) -> bool:
-    """Whether `mine` lies within `theirs` (`phrases_within`) and `theirs` does not lie
-    within `mine`, so the query words `theirs` reads strictly cover those `mine` reads."""
     return phrases_within(mine, theirs) and not phrases_within(theirs, mine)

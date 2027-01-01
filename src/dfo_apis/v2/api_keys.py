@@ -1,27 +1,8 @@
 """Verify an API key sent to `/v2`: its signed tag here, then its account at the website.
 
-The website issues and revokes every key, so it is the only holder of the key records. A key is
-`dfo_k_`, 32 random letters, an 8-character tag and a 6-character CRC32 checksum. The tag is an
-HMAC of the prefix and the letters under a secret the two services share (`API_KEY_TAG_SECRETS`),
-so a made-up key is refused in process, with no call to the website.
-
-A key with a valid tag is looked up at the website by its SHA-256 hash (`HttpKeyIssuer`), which
-answers the key's id, its account and the account's limits, or that it knows no such key. Both
-answers are kept `FRESH_SECONDS`, so a revoked key stops working within that time. When the
-website fails, or does not answer within `ANSWER_SECONDS`, a key it last confirmed within
-`OUTAGE_SECONDS` keeps working, and any other answers `503 upstream_unavailable`. Either outcome is
-reused for `RETRY_SECONDS` before the website is asked about that key again, so an outage does not
-hold every request to the deadline. A keyed request is never served as an anonymous one.
-
-`VerifyApiKey` runs the check ahead of the routes, off the event loop, and leaves the outcome on the
-request. A route that reads a credential raises a refusal, through the caller resolver
-(`callers.resolve`, which reads `presented_key`) or `access.single_authorization`. Every other route
-answers the same whatever key it is sent, after waiting at most `ANSWER_SECONDS` for the check.
-
-With neither `API_KEY_TAG_SECRETS` nor `DFO_API_KEY_ISSUER_URL` set, nothing here runs and `/v2`
-refuses every key (`access.verify_bearer`).
-
-Neither a key nor its hash is logged.
+The website issues and revokes keys and is the only holder of the records. The tag lets a made-up
+key be refused in process. A key it recently confirmed keeps working through a website outage. A
+keyed request is never served as an anonymous one. Neither a key nor its hash is logged.
 """
 
 from __future__ import annotations
@@ -68,15 +49,14 @@ from dfo_data_tools.platform.cloud_run_auth import (
 logger = logging.getLogger(__name__)
 
 INTROSPECTION_PATH = "/api/internal/api-keys/introspect"
-"""The website route that answers for a key's hash."""
-
 FRESH_SECONDS = 60
 OUTAGE_SECONDS = 600
 ANSWER_SECONDS = 3.0
-"""The longest a request waits for its key's check: a thread, the ID token and the call."""
+"""The longest a request waits for its key's check."""
 RETRY_SECONDS = 5
-"""How long a key's failed check, or the answer that stands in for it, is reused before the website
-is asked again."""
+"""How long a failed check, or the answer standing in for it, is reused, so that an outage does not
+make every request wait to the deadline.
+"""
 _CACHE_MAX = 10_000
 _ISSUER_TIMEOUT_SECONDS = 3.0
 _ISSUER_THREADS = 8
@@ -128,17 +108,10 @@ class IssuerUnavailable(Exception):
 
 class KeyIssuer(Protocol):
     def introspect(self, key_hash: str) -> KeyedAccount | None:
-        """The account of the key with this hash, or `None` for a key the website does not know.
-        Blocks.
-
-        Raises:
-            IssuerUnavailable: the website did not give a usable answer.
-        """
+        """`None` for a key the website does not know. Blocks. Raises `IssuerUnavailable`."""
         ...
 
-    def close(self) -> None:
-        """Release what the issuer holds. It is not asked again."""
-        ...
+    def close(self) -> None: ...
 
 
 def _base62(value: int, width: int) -> str:
@@ -150,19 +123,16 @@ def _base62(value: int, width: int) -> str:
 
 
 def key_tag(signed: str, secret: str) -> str:
-    """The tag of `signed`, a key's prefix and letters, under `secret`."""
     digest = hmac.new(secret.encode(), signed.encode(), hashlib.sha256).digest()
     return _base62(int.from_bytes(digest[:8], "big") % 62**8, 8)
 
 
 def key_checksum(body: str) -> str:
-    """The checksum of `body`, a key's letters and tag."""
     return _base62(zlib.crc32(body.encode()), 6)
 
 
 def tag_holds(key: str, secrets: Sequence[str]) -> bool:
-    """Whether `key` has the form of a key and a tag signed by one of `secrets`. Every secret is
-    tried, so the time does not say which one signed it."""
+    """Every secret is tried, so the time does not say which one signed it."""
     parts = _KEY.fullmatch(key)
     if parts is None:
         return False
@@ -181,11 +151,10 @@ def key_hash(key: str) -> str:
 
 
 class HttpKeyIssuer:
-    """Ask the website for a key's account, proved by a Google ID token of this service's
-    account with the website's origin as its audience.
+    """Ask the website for a key's account, proved by a Google ID token for its origin.
 
-    The website's route reads the token from `X-DFO-Service-Token`. A `.run.app` origin is also
-    sent it in `X-Serverless-Authorization`, which Cloud Run checks and does not pass on.
+    The website reads the token from `X-DFO-Service-Token`. A `.run.app` origin also gets it in
+    `X-Serverless-Authorization`, which Cloud Run checks and does not pass on.
     """
 
     def __init__(
@@ -249,14 +218,11 @@ class _Answer:
 
 @dataclass(slots=True)
 class ApiKeyVerifier:
-    """The tag secrets, the issuer and the answers this instance keeps, by key hash. Used from one
-    event loop.
+    """The tag secrets, the issuer and the answers kept by key hash. Used from one event loop.
 
-    Requests with the same key share one call to the issuer. Each waits for it at most
-    `answer_seconds`, and the call goes on without them, so a late answer serves the next request.
-    An answer's age counts from when its call was asked for, so a revocation the call missed is
-    seen within `FRESH_SECONDS`. `max_answers` bounds the answers and the failed checks kept, each
-    on its own, so failures displace no confirmed key.
+    An answer's age counts from when its call was asked for, so that a revocation the call missed is
+    seen within `FRESH_SECONDS`. `max_answers` bounds answers and failed checks separately, so
+    failures displace no confirmed key.
     """
 
     secrets: tuple[str, ...] = field(repr=False)
@@ -266,17 +232,11 @@ class ApiKeyVerifier:
     answer_seconds: float = ANSWER_SECONDS
     _answers: OrderedDict[str, _Answer] = field(default_factory=OrderedDict)
     _failed: OrderedDict[str, float] = field(default_factory=OrderedDict)
-    """When the website is asked again for each key whose check failed with no answer to stand in."""
     _asking: dict[str, asyncio.Task[KeyedAccount | None]] = field(default_factory=dict)
     _threads: CapacityLimiter = field(default_factory=lambda: CapacityLimiter(_ISSUER_THREADS))
 
     async def account(self, key: str) -> KeyedAccount | None:
-        """The account of `key`, or `None` for a key that is malformed, forged or unknown.
-
-        Raises:
-            IssuerUnavailable: the website failed or did not answer in time, and has not
-                confirmed the key within `OUTAGE_SECONDS`.
-        """
+        """`None` for a key that is malformed, forged or unknown. Raises `IssuerUnavailable`."""
         if not tag_holds(key, self.secrets):
             return None
         hashed = key_hash(key)
@@ -302,8 +262,6 @@ class ApiKeyVerifier:
         return self._confirmed(hashed)
 
     def _confirmed(self, hashed: str) -> KeyedAccount | None:
-        """The answer that stands in for one the website did not give, reused for
-        `RETRY_SECONDS` before the website is asked again."""
         held = self._answers.get(hashed)
         now = self.clock()
         if held is not None and now < held.retry_at:
@@ -319,7 +277,6 @@ class ApiKeyVerifier:
         return held.account
 
     def _failed_lately(self, hashed: str) -> bool:
-        """Whether the key's check failed within `RETRY_SECONDS`. An older failure is dropped."""
         retry_at = self._failed.get(hashed)
         if retry_at is None:
             return False
@@ -344,22 +301,17 @@ class ApiKeyVerifier:
         return account
 
     def close(self) -> None:
-        """Close the issuer, once no request is served."""
         self.issuer.close()
 
 
 def _trim(kept: OrderedDict[str, Any], most: int) -> None:
-    """Drop the oldest entries of `kept` past `most`."""
     while len(kept) > most:
         kept.popitem(last=False)
 
 
 def verifier_from(settings: ApiKeySettings) -> ApiKeyVerifier | None:
-    """The verifier `settings` describes, or `None` when neither setting is present.
-
-    Raises:
-        ValueError: one setting is present without the other, a secret is shorter than 32
-            characters, or the issuer is not an HTTPS origin.
+    """Raises `ValueError` for one setting without the other, a secret under 32 characters or an
+    issuer that is not an HTTPS origin.
     """
     secrets = tuple(
         secret
@@ -380,14 +332,10 @@ def verifier_from(settings: ApiKeySettings) -> ApiKeyVerifier | None:
 
 
 def api_key_verifier() -> ApiKeyVerifier | None:
-    """A verifier read from the environment, for the one `/v2` app that then closes it."""
     return verifier_from(ApiKeySettings())
 
 
 class VerifyApiKey:
-    """Verify the key of each HTTP request before its route runs, and keep the account or the
-    refusal on the request for `presented_key`."""
-
     def __init__(self, app: ASGIApp, *, verifier: ApiKeyVerifier) -> None:
         self.app = app
         self.verifier = verifier
@@ -414,12 +362,7 @@ class VerifyApiKey:
 
 
 def presented_key(request: Request) -> KeyedAccount | None:
-    """The account of the key sent with `request`, or `None` when it has no key.
-
-    Raises:
-        ProblemError: the refusal `VerifyApiKey` kept: `401 invalid_api_key`, `400
-            request_invalid`, or `503 upstream_unavailable` for a key that could not be checked.
-    """
+    """Raises the `ProblemError` `VerifyApiKey` kept for a key it refused or could not check."""
     refuse_failed_key(request)
     return getattr(request.state, API_KEY_STATE, None)
 

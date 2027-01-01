@@ -1,5 +1,3 @@
-"""The rollback rehearsal's legs, run over a fake server and fake trees."""
-
 from __future__ import annotations
 
 import json
@@ -30,7 +28,6 @@ STATE = {
     }
     for store, codes in rehearsal.STATE_CODES.items()
 }
-"""The state table the fake head reports: every code the rehearsal expects."""
 PREVIOUS_FILES = {DATASETS: 64, PRESENTATION: 21}
 TRIGGERS = {
     store: {check["trigger"] for check in checks.values()} for store, checks in STATE.items()
@@ -39,15 +36,12 @@ HEAD_ADDS = {
     store: sorted(name for name in names if name.endswith(".sql"))
     for store, names in TRIGGERS.items()
 }
-"""The files the fake head has and the fake previous image lacks, per store."""
 
 
 class FakeTrees:
-    """Two trees over one fake server: `migrate up` records each tree's files, the check lists
-    `adds` as lacked and, once the v2 seed has run, refuses with each code whose trigger the
-    previous image lacks, adds `precondition_rows` on Presentation while it lacks the withdrawal
-    migration, and on Datasets once a v2 job is queued while
-    the previous image lacks the job migration, and the smoke reports `SMOKE_COUNTS`."""
+    """`check` refuses with each code whose trigger the previous image lacks once the v2 seed has
+    run, and with `precondition_rows` while it lacks the withdrawal or job migration.
+    """
 
     def __init__(self) -> None:
         self.adds = {store: list(files) for store, files in HEAD_ADDS.items()}

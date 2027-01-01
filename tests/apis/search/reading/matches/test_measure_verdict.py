@@ -1,9 +1,5 @@
-"""The verdict on each declared measure a request names, on what a reading states of itself.
-
-Each row names the variable text, the reading's evidence and the verdict on each name
-`qualifier_match.declared_measures_named` reads in the text, in text order. The pairs copy
-the fixture code index's declared measures (`MeasureIndex.nouns`, `partition_labels`) and the
-StatVars that answered each case in the recorded panel or a dev probe.
+"""Verdicts on the declared measures a request names. The rows copy declared measures of the fixture
+code index and the StatVars that answered each case.
 """
 
 from __future__ import annotations
@@ -126,9 +122,6 @@ def _reading(
     denominator_pairs: frozenset[tuple[str, str]] | None = None,
     denominator_name: str | None = None,
 ) -> ReadingEvidence:
-    """The evidence of a reading whose five-tuple and constraint values are `pairs`, its
-    members declaring the constraint properties `members`: by default one member declaring
-    every constraint value, and none known when `members` is empty."""
     constraints = [(prop, value) for prop, value in pairs if prop not in _FIVE_TUPLE_KEYS]
     if members is None:
         members = (frozenset(prop for prop, _value in constraints),)
@@ -426,9 +419,9 @@ def test_measure_verdicts(
 def test_a_summary_value_reaches_some_and_never_decides_holds(
     member_value: str, summary_value: str, verdict: Verdict
 ) -> None:
-    """A held family's summary holds values without saying which members declare them, so
-    one of them neither stops the members' own values holding "health expenditure" nor
-    makes the measure held where no member declares it."""
+    """A family summary does not say which members declare its values, so a summary value alone
+    decides neither way.
+    """
     evidence = reading_evidence(
         population_type="EconomicActivity",
         measured_property="amount",
@@ -449,8 +442,6 @@ def test_a_summary_value_reaches_some_and_never_decides_holds(
 def test_a_text_is_read_for_its_named_measures_once_per_pair_of_indexes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`measure_verdicts` reads the noun and every member name of each reading it judges, so
-    a text read again under the same indexes takes the answer already read."""
     text = "GDP growth of the memo test"
     tokenized: list[str] = []
     tokenize = qualifier_match.tokenize
@@ -473,10 +464,10 @@ def test_a_text_is_read_for_its_named_measures_once_per_pair_of_indexes(
 
 
 def test_only_the_nouns_keyed_on_a_price_basis_have_a_name_stating_one() -> None:
-    """A declaration one of whose names states a price basis is named by its other names only
-    beside that basis (`qualifier_match._measure_names`), so a name stating one by accident,
-    such as a "real" or "current" in a flow's label, would hide the declaration. Only the two
-    nouns keyed on purchasing power parity have such a name."""
+    """A declaration with a name stating a price basis is named by its other names only beside that
+    basis (`qualifier_match._measure_names`), so a name stating one by accident would hide the
+    declaration.
+    """
     index, measures = get_index(), get_measure_index()
 
     stating = {

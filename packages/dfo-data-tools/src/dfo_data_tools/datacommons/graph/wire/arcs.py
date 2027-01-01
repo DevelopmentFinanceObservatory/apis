@@ -17,28 +17,21 @@ def pick_arc_values[T](
     pick: Callable[[list[str], str], T | None],
     dcid: str,
 ) -> T | None:
-    """`pick` over the non-empty `field` values of `node_data`'s `arc_name` arc nodes, a
-    `/v2/node` entry that `_checked_node_page` has checked."""
     arcs = node_data.get("arcs", {})
     values = [n.get(field) for n in arcs.get(arc_name, {}).get("nodes", []) if n.get(field)]
     return pick(values, dcid)
 
 
 def pick_types(values: list[str], dcid: str) -> tuple[str, ...] | None:
-    """The distinct non-empty `values` in first-occurrence order, `None` for none."""
     return tuple(dict.fromkeys(value for value in values if value)) or None
 
 
 def _arc_entries(arcs: dict, prop: str) -> list[dict]:
-    """Return the wire entries of `prop` that `dfo_visible` keeps. Both forward-arc parsers read
-    through it."""
     return [e for e in arcs.get(prop, {}).get("nodes", []) if dfo_visible(prop, e.get("dcid"))]
 
 
 def dedup_wire_arcs(arcs: dict) -> dict:
-    """Keep the first arc node for each `dcid` or `value`, preserving order. Keep one unresolved
-    entry per property, keyed by `None`. Entries are read through `_arc_entries`.
-    """
+    """Keep the first arc node per `dcid` or `value`, and one unresolved entry per property."""
     deduped: dict = {}
     for prop in arcs:
         seen: set[str | None] = set()
@@ -54,7 +47,6 @@ def dedup_wire_arcs(arcs: dict) -> dict:
 
 
 def merge_node_arcs_page(merged: dict[str, dict], page_data: dict) -> None:
-    """Append each page's nodes to the existing `(dcid, property)` entry in page order."""
     for dcid, node_data in page_data.items():
         node_entry = merged.setdefault(dcid, {"arcs": {}})
         page_arcs = (node_data or {}).get("arcs", {})
@@ -66,10 +58,10 @@ def merge_node_arcs_page(merged: dict[str, dict], page_data: dict) -> None:
 def parse_arcs(
     arcs: dict, properties: Sequence[str], *, mark_unresolved: bool = False
 ) -> dict[str, tuple[str, ...]]:
-    """Return distinct values for each requested property in first-occurrence order. Missing
-    properties map to `()`. Entries without `dcid` or `value` are dropped unless
-    `mark_unresolved=True`, which inserts `UNRESOLVED_NODE` to distinguish an unresolvable target
-    from an absent arc. Entries are read through `_arc_entries`.
+    """Distinct values per property, `()` when missing.
+
+    `mark_unresolved` keeps an entry without `dcid` or `value` as `UNRESOLVED_NODE`, distinct from
+    an absent arc.
     """
 
     def resolved_value(entry: dict) -> str | None:
@@ -93,12 +85,11 @@ def parse_arcs(
 def parse_arc_targets(
     arcs: dict, properties: Sequence[str], *, mark_unresolved: bool = False
 ) -> dict[str, tuple[ArcTarget, ...]]:
-    """Each of `properties` with its distinct targets in first-occurrence order, `()` for a
-    missing property. A target is a node `dcid` or a literal `value`, so a node and a literal
-    with the same text are two targets, each with the provenances of its entries. A
-    target's name and types come from its first entry, its provenances from all of them. An
-    entry with neither `dcid` nor `value` is dropped, or with `mark_unresolved` is one node
-    target `UNRESOLVED_NODE` per property. Entries are read through `_arc_entries`."""
+    """Distinct targets per property.
+
+    A node and a literal with the same text are two targets. A target's name and types come from its
+    first entry, its provenances from all of them.
+    """
     parsed: dict[str, tuple[ArcTarget, ...]] = {}
     for prop in properties:
         entries: dict[tuple[bool, str], list[dict]] = {}
@@ -126,9 +117,6 @@ def parse_arc_targets(
 
 
 class ArcSubjectFold:
-    """Each subject's facts, folded from the wire entries of a reverse-arc walk as they
-    arrive: every distinct name and every `provenanceId`."""
-
     def __init__(self) -> None:
         self._names: dict[str, set[str]] = {}
         self._provenances: dict[str, set[str]] = {}
@@ -143,7 +131,6 @@ class ArcSubjectFold:
             self._provenances[dcid].add(provenance)
 
     def subject(self, dcid: str) -> ArcSubject:
-        """`dcid` as an `ArcSubject` over the entries folded for it."""
         return ArcSubject(
             dcid=dcid,
             names=tuple(sorted(self._names[dcid])),
@@ -152,24 +139,18 @@ class ArcSubjectFold:
 
 
 class InArcFold:
-    """One `(node, property)` listing of a bracket in-arc read: its distinct subjects in
-    first-occurrence order, each with the names, types and provenances of every entry read for it."""
-
     def __init__(self) -> None:
         self._entries: dict[str, list[dict]] = {}
 
     @property
     def count(self) -> int:
-        """The distinct subjects folded."""
         return len(self._entries)
 
     def holds(self, entry: dict) -> bool:
-        """Whether `entry` names a subject already folded."""
         return entry["dcid"] in self._entries
 
     def add(self, entry: dict, *, limit: int) -> bool:
-        """Fold `entry`. False once it names a subject beyond the `limit`th, which it leaves
-        out."""
+        """Fold `entry`. False when it names a subject beyond the `limit`th, which is left out."""
         dcid = entry["dcid"]
         if dcid not in self._entries and len(self._entries) >= limit:
             return False
@@ -188,18 +169,16 @@ class InArcFold:
 
 
 def _entry_provenances(entries: Iterable[dict]) -> tuple[str, ...]:
-    """The distinct `provenanceId`s of `entries`, sorted and interned, so cached
-    targets share one string per provenance. Entries without one add nothing."""
+    """Sorted and interned, so cached targets share one string per provenance."""
     return tuple(sorted({sys.intern(p) for entry in entries if (p := entry.get("provenanceId"))}))
 
 
 def display_name(names: Iterable[str], dcid: str) -> str | None:
-    """The one display name of node `dcid` among its `name` values: the reviewed one where
-    `place_names` has one, else the greatest by code point, `None` where it has none. The graph keys
-    arcs on provenance, so a node can include several names in an order the read does not fix.
-    Taking the greatest gives the same name whatever the order.
-    A name equal to the dcid, which some imports assert, an empty name, and `UNRESOLVED_NODE` are
-    no name."""
+    """The node's one display name: the reviewed one, else the greatest by code point.
+
+    The graph returns names in no fixed order. A name equal to the dcid, an empty one and
+    `UNRESOLVED_NODE` are no name.
+    """
     name = max(
         (name for name in names if name and name not in (dcid, UNRESOLVED_NODE)), default=None
     )
@@ -207,7 +186,5 @@ def display_name(names: Iterable[str], dcid: str) -> str | None:
 
 
 def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
-    """The `display_name` of node `dcid`, or the dcid itself for a node named only by its
-    dcid. `node_label` answers this, and `exists_batch` reads the self-name as evidence the
-    node exists."""
+    """`display_name`, or the dcid for a node named only by it, which counts as existing."""
     return display_name(names, dcid) or (dcid if dcid in names else None)

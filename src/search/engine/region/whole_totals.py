@@ -1,26 +1,9 @@
 """Whole totals: the published total of every party on one side of a flow.
 
-The code index marks a total as whole in a dataset where it has every party of some classes
-on its one axis (`dfo_data_tools.indexes.code_index.model.types.WholeMarker.covers`): `"Official Donors, Total"`
-(`DACOfficialDonors`) covers every `official` provider in DAC2a and DAC2b, and "All Recipients,
-Total" (`DACAllRecipients`) every `official` and `residual` recipient in DAC2a from 1984. It
-also names unions of whole totals read as one population (`dfo_data_tools.indexes.code_index.model.types.WholeTotalSet`):
-`"all donors including private"` is the official providers' total and the private providers'.
-
-A side reads as its whole population (`retrieval.whole_reading.whole_reading`) where it binds
-exactly one whole total whose marker covers the `official` class, or exactly the members of one
-whole total set, in every dataset the answer is read from, within the marker's years. A total of a narrower population,
-`"Private Donors, Total"` alone, is a party the request names and no whole population. Search
-binds such a reading on a side the part totals (`place_roles.whole_total_candidates`), reads
-a side a text names as a whole population where it applies (`place_roles.bind_place_roles`),
-and reads that side as unnamed on a dataset that publishes no total of a population covering
-it (`covers_unpublished`). A Spec includes the reading on `resolved.entity_groups`
-(`EntityGroup.whole_of`), read from its identity (`whole_reading.whole_groups_over_identity`)
-on the roles the request named or was offered a whole population on, and on a resubmit
-also on the roles it posts no group on, so a span counted back from now, whose years settle
-only once its observations are read, labels each side over the years it settled on. An answer that
-lists a side member by member where its dataset publishes such a total states the total
-beside the members in a `whole_total_available` warning (`whole_total_warnings`).
+The code index marks the classes of party a total covers in a dataset. A side reads as its whole
+population where it binds one total covering the `official` class, or exactly a whole total set's
+members, in every dataset answering, within the marker's years. A narrower total ("Private Donors,
+Total") is just a named party.
 """
 
 from __future__ import annotations
@@ -97,11 +80,9 @@ if TYPE_CHECKING:
 
 
 def requested_years(date_request: DateRequest | None, *, horizon: YearHorizon) -> YearsAsked | None:
-    """The years a part asks for, `None` unless its window states both ends. A span counted
-    back from now asks for the years its newest year may lie in
-    (`dates.DateRequest.judged`), short of a stale newest year, which departs, and its
-    range starts no earlier than the first year a read over `horizon` lists
-    (`scope_window.first_read_year`)."""
+    """None unless the window states both ends. A trailing span asks for the years its newest year
+    may lie in, starting no earlier than the first year read.
+    """
     judged = None if date_request is None else date_request.judged
     window = None if judged is None else judged.window
     if window is None or window.start_year is None or window.end_year is None:
@@ -117,11 +98,9 @@ def requested_years(date_request: DateRequest | None, *, horizon: YearHorizon) -
 
 
 def containing_reading(dcid: str, *, datasets: Sequence[str]) -> WholeReading | None:
-    """The side `dcid` represents when every one of `datasets` serves it as the containing total of
-    one flow axis (`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`) and the code index publishes
-    it on that axis in each of them (`PartyRow.publishes`), or `None`. The reading names
-    the registry group represented by the total (`PartyRow.totals`) where the membership policy lists
-    that group, and covers no class."""
+    """The side `dcid` represents when every one of `datasets` serves it as a containing total on
+    one flow axis, covering no class. None otherwise.
+    """
     row = get_index().parties.get(dcid)
     if row is None or not datasets:
         return None
@@ -152,8 +131,6 @@ def containing_reading(dcid: str, *, datasets: Sequence[str]) -> WholeReading | 
 
 
 def containing_totals(axes: Collection[RoleAxis]) -> tuple[str, ...]:
-    """The containing totals some dataset serves on one of `axes`, by dcid
-    (`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`)."""
     return tuple(
         sorted({held.total for (_, axis), held in CONTAINING_TOTALS.items() if axis in axes})
     )
@@ -163,19 +140,17 @@ _FLOW_AXES: tuple[RoleAxis, ...] = ("origin", "destination")
 
 
 def with_containing_total(identity: BaseIdentity, *, coverage: CoverageIndex) -> BaseIdentity:
-    """`identity` with the containing total of its dataset (`containing_reading`) bound on
-    each flow side the identity leaves open, binding no entity there and not asking for every
-    member (`BaseIdentity.open_roles`), where `coverage` has observations for the variables the
-    identity serves (`bound_values.served_members`) at the total beside its other places. A
-    resubmit reads its posted identity so (`entry.described_dataset`), as a fresh search binds
-    the total on a side the part totals (`place_roles.whole_total_candidates`), so a no-op
-    resubmit of a fresh answer answers the same Spec. Any other identity is returned as it
-    is."""
+    """`identity` with its dataset's containing total bound on each open flow side where coverage
+    has observations there.
+
+    A fresh search binds it on a side the part totals, so this makes a no-op resubmit answer the
+    same Spec.
+    """
     dataset = identity_dataset(identity)
     if dataset is None:
         return identity
     open_roles = set(identity.open_roles or ())
-    # Entity keys keep the caller's spelling (`creditor`), so a side is read by its axis.
+    # Entity keys keep the caller's spelling (`creditor`), so read a side by its axis.
     bound: dict[RoleAxis, Collection[str]] = {
         axis: dcids
         for role, dcids in identity.entities.items()
@@ -208,26 +183,13 @@ def with_containing_total(identity: BaseIdentity, *, coverage: CoverageIndex) ->
 def covers_unpublished(
     dcids: Collection[str], *, datasets: Sequence[str], variables: Collection[str] = ()
 ) -> bool:
-    """Whether the whole population `dcids` names reads, on a shape answered from
-    `datasets`, as its side left unnamed: none of `datasets` publishes any of its parties on
-    its side (`PartyRow.publishes`), with a whole marker or without one, those datasets have some
-    party on its side, and every one, totals aside, is of a class its markers elsewhere say
-    it covers. The CRS publishes no total of its recipients and has `official` and
-    `residual` ones, so "all recipients" (`DACAllRecipients`, `official` and `residual`)
-    reads as every recipient it includes. DAC2b publishes `DACAllRecipients` with no marker, so
-    there it binds as a named party and reads as no whole population. The CRS includes private
-    providers beside official ones, so `"official donors"` (`DACOfficialDonors`, `official` alone)
-    never reads as every provider it includes; DAC1 covers official providers alone, so there it does.
+    """Whether the population `dcids` names reads on `datasets` as its side left unnamed.
 
-    A total of the bilateral destinations (`scope_conventions.bilateral_side_total`,
-    "Developing Countries, Total") has no marker: it reads so where the datasets are
-    declared to have the DAC's recipient list (`scope_conventions.reads_dac_recipient_list`),
-    as the CRS is. DAC1 and the World Bank's debt statistics are not, so there it binds as a
-    named party.
-
-    A dataset each of whose `variables` leaves its private providers out (`official_variables`),
-    as the CRS's ODA flows do, has no private class on its provider side, so there `"official
-    donors"` reads as every provider it includes, the same sum as a side no text names."""
+    True where none publishes any of them and every party there is of a class they cover elsewhere:
+    the CRS publishes no recipients total, so "all recipients" is every recipient it has. A
+    bilateral destinations total reads so only on datasets with the DAC recipient list. Private
+    providers keep "official donors" from covering the CRS, unless every variable leaves them out.
+    """
     index = get_index()
     rows = [index.parties.get(dcid) for dcid in dcids]
     if not datasets or not rows or any(row is None for row in rows):
@@ -251,9 +213,9 @@ def covers_unpublished(
 
 
 def official_variables(dataset: str, variables: Collection[str]) -> bool:
-    """Whether every one of `variables` that `dataset` publishes, at least one, leaves out
-    the private providers `dataset` publishes, since it counts official finance alone there
-    (`CodeIndex.official_exclusions`)."""
+    """Whether `dataset` publishes at least one of `variables` and every one it publishes leaves out
+    the private providers.
+    """
     index = get_index()
     held = [
         variable
@@ -264,8 +226,6 @@ def official_variables(dataset: str, variables: Collection[str]) -> bool:
 
 
 def side_classes(axis: RoleAxis, *, datasets: Sequence[str]) -> tuple[PartyClass, ...]:
-    """The classes of party, totals aside, that `datasets` contain on `axis`, sorted
-    (`CodeIndex.side_classes`)."""
     by_side = get_index().side_classes
     return tuple(sorted({cls for dataset in datasets for cls in by_side.get((axis, dataset), ())}))
 
@@ -273,14 +233,9 @@ def side_classes(axis: RoleAxis, *, datasets: Sequence[str]) -> tuple[PartyClass
 def whole_total_unpublished_facts(
     spec: Spec, whole_named: Mapping[str, tuple[str, ...]]
 ) -> list[DepartureFact]:
-    """`whole_total_unpublished` for each whole population a text of the part names
-    (`whole_named`, each text with the dcids it names) whose side `spec`'s identity leaves
-    unnamed because the dataset elected for it publishes no total of the population and
-    has no party outside it there (`covers_unpublished`). `asked` is the text, `shown`
-    the dataset's name, `over` the side and `whole_of` the classes of party the dataset contains
-    there (`side_classes`), less the private providers where its variables count official
-    finance alone (`official_variables`). A door that has no words of the request (a resubmit) names no
-    population, so it states none."""
+    """`whole_total_unpublished` for each named whole population whose side `spec` leaves unnamed
+    because its dataset publishes no total of it. A resubmit has no words, so states none.
+    """
     identity = spec.definition.identity
     read = identity_variables(identity)
     if read is None:
@@ -318,10 +273,7 @@ def whole_total_unpublished_facts(
 
 
 def withheld_donors(spec: Spec, coverage: CoverageIndex) -> frozenset[str]:
-    """The providers whose rows of `spec`'s variables, under the member provenances of the dataset
-    elected for its identity (`measure_election.identity_variables`), the coverage build left out, since those variables
-    count official finance alone there (`CoverageIndex.withheld_donors`). Empty where it left
-    none out, as on the CRS's ODA flows, where no private provider reports."""
+    """Providers left out because the variables count official finance alone."""
     read = identity_variables(spec.definition.identity)
     if read is None:
         return frozenset()
@@ -335,23 +287,11 @@ def withheld_donors(spec: Spec, coverage: CoverageIndex) -> frozenset[str]:
 def official_donors_facts(
     spec: Spec, *, withheld: Collection[str], whole_named: Mapping[str, tuple[str, ...]]
 ) -> list[DepartureFact]:
-    """`official_donors_read` for `spec`, whose dataset left out `withheld`, the providers whose
-    rows of its variables the coverage build dropped (`withheld_donors`): ODA counts official
-    finance, so a provider side reads the official providers alone. A side that binds no provider and
-    a named population depart only where `withheld` is not empty. A named excluded provider
-    departs whether or not the coverage had rows of it, since private providers report no ODA.
+    """`official_donors_read` for a provider side read as official providers alone.
 
-    - A provider side that binds no provider, open or left unnamed, or that reads a whole total
-      (`EntityGroup.whole_of`), states it with no `asked`: `totalled` where the side is not
-      open and sums them.
-    - Each whole population a text of the part names (`whole_named`) containing a party the
-      variables exclude (`CodeIndex.official_exclusions`) states it with the text as `asked`:
-      `"all donors"` reads `DACOfficialDonors`.
-    - Each excluded provider the side names states it with its label as `asked` and `named`
-      set: the measure has no data for it.
-
-    `shown` is the dataset's name, `group_size` the withheld providers other than totals and
-    `group_dcid` the withheld total, `None` where none is."""
+    A side binding no provider, or a named population, states it only where `withheld` is not empty.
+    A named excluded provider states it even with no rows, since private providers report no ODA.
+    """
     withheld = frozenset(withheld)
     identity = spec.definition.identity
     read = identity_variables(identity)
@@ -414,14 +354,9 @@ def official_donors_facts(
 def stating_wholes[R: RegionResult](
     result: R, coverage: CoverageIndex, whole_named: Mapping[str, tuple[str, ...]]
 ) -> R:
-    """`result` with, for each of its Specs, each named whole population (`whole_named`)
-    whose side the Spec's dataset publishes no total of and reads as unnamed
-    (`whole_total_unpublished_facts`), and the provider side its dataset reads as its official
-    providers (`official_donors_facts`), added by `spec_id`
-    (`RegionResult.unpublished_whole_facts`), and so for the alternate a no-data answer
-    shows in its place (`RegionResult.alternate_match`) and the match it flags. The providers
-    each Spec's dataset leaves out (`withheld_donors`, read from `coverage`) are kept by
-    `spec_id` (`RegionResult.withheld_donors`)."""
+    """`result` with the unpublished whole and official donors facts of each Spec, its alternate and
+    its flagged match, by `spec_id`.
+    """
     shown = (
         *result.specs,
         *([result.alternate_match] if result.alternate_match else []),
@@ -456,15 +391,11 @@ def stating_wholes[R: RegionResult](
 
 
 def named_whole(text: str, resolved: str | None) -> tuple[str, ...] | None:
-    """The parties a text of the part names as a whole population, `None` when it names
-    none: the members of the whole total set whose phrase it is, else the one party it
-    resolved to (`resolved`) when some dataset marks that party as covering the `official`
-    class or it is a total of the bilateral destinations
-    (`scope_conventions.bilateral_side_total`). `"All donors"` is a phrase of the official and
-    private providers' set. `"official donors"` resolves to `DACOfficialDonors`. `"developing
-    countries"` resolves to `DACDevelopingCountries`; `"private donors"` resolves to
-    `DACPrivateDonors`, which covers private providers alone, and names a party, not a
-    population."""
+    """The parties a text names as a whole population, else None.
+
+    A whole total set by its phrase ("all donors" is official and private), else one resolved party
+    that covers `official` or totals the bilateral destinations. "private donors" names a party.
+    """
     index = get_index()
     if (whole_set := index.whole_set(text)) is not None:
         return whole_set.members
@@ -479,9 +410,7 @@ def named_whole(text: str, resolved: str | None) -> tuple[str, ...] | None:
 
 
 def named_whole_label(dcids: Collection[str]) -> str | None:
-    """The label a side that reads `dcids` whole includes (`WholeReading.label`): the phrase
-    of the whole total set they are the members of, else the one party's label. `None` when
-    they are neither one party nor one set's members."""
+    """None when `dcids` are neither one party nor a set's members."""
     index = get_index()
     members = frozenset(dcids)
     if len(members) > 1:
@@ -492,8 +421,7 @@ def named_whole_label(dcids: Collection[str]) -> str | None:
 
 
 def population_totals(axes: Collection[RoleAxis]) -> tuple[str, ...]:
-    """The parties some dataset marks as covering the `official` class on one of `axes`, by
-    dcid: the totals a side the part totals can bind (`place_roles.totalled_axes`)."""
+    """The parties marked as covering `official` on one of `axes`."""
     by_axis = get_index().population_totals_by_axis
     return tuple(sorted(dcid for axis in set(axes) for dcid in by_axis.get(axis, ())))
 
@@ -505,28 +433,15 @@ def whole_total_warnings(
     populations: Mapping[str, RolePopulation] | None,
     coverage: CoverageIndex,
 ) -> list[Warning]:
-    """`whole_total_available` for each flow side `spec` lists member by member, opened by
-        `open_roles` or defaulted (`ResolvedSpec.role_axis_facts`), where the dataset elected
-        for `identity`, the identity `spec`'s rows were read for (`measure_election.identity_dataset`),
-        publishes the total of that side's whole population over the identity's requested years
-        (`whole_reading`) and `coverage` has observations for the Spec's variables at that total
-        beside the places its other side binds (`coverage_series.series_held`). A Spec minted as
-        a composite states the composite's identity, and its rows were read for the composite's
-        table identity (`state.MintedComposite.read`), whose dataset and places these read. Those variables are among the ones binding
-        repair asks of the total (`place_roles.holds_whole_total`), so the warning names no
-        total binding would not serve. The warning names the total in `params`, so a caller
-        that sums the members sees the published figure first, and is stamped with `spec`'s
-        id: it applies to that reading alone, in a candidate set as in a definite answer.
+    """`whole_total_available` for each flow side `spec` lists member by member where its dataset
+    publishes the side's total and coverage has it.
 
-        A side the answer reads open within a population (`populations`, the roles a composite
-    binds to one, `DefinitionPayload.populations`) is offered that population's
-        total (`RolePopulation.total`, "Developing Countries, Total" for DAC2a's bilateral side)
-        in place of the side's whole totals, since those count destinations off the population
-        ("All Recipients, Total" counts the agencies too) (`_population_reading`).
-
-        An answer that reads the other side whole states none: the source publishes no figure
-            between two whole totals (`"Official Donors, Total"` to `"All Recipients, Total"`), so no
-        published total stands beside the members' sum."""
+    A composite is read by its table identity. The variables checked are among those binding repair
+    asks of, so the warning names no total binding would not serve. A side open within a population
+    is offered that population's total, since the side's whole totals count destinations outside it.
+    None is offered where the other side is read whole, as sources publish no figure between two
+    whole totals.
+    """
     dataset = identity_dataset(identity)
     groups = spec.resolved.entity_groups or {}
     if dataset is None or any(group.whole_of for group in groups.values()):
@@ -592,8 +507,6 @@ def whole_total_warnings(
 
 
 def newer_year_warnings(spec: Spec) -> list[Warning]:
-    """The `date_coverage_partial` warning of an answer whose latest year is older than one that some
-    of its named places lack (`ResolvedSpec.shared_year`), in the sentence its dataset states."""
     shared = spec.resolved.shared_year
     if shared is None or shared.newer is None:
         return []
@@ -610,9 +523,6 @@ def newer_year_warnings(spec: Spec) -> list[Warning]:
 
 
 def _population_reading(axis: RoleAxis, population: RolePopulation) -> WholeReading:
-    """The total of `population`, the side an answer reads open within it, as the reading a
-    `whole_total_available` warning names: the dataset's published total of that side
-    (`RolePopulation.total`), labelled as the code index labels it, covering no class."""
     return WholeReading(
         axis=axis,
         members=(population.total,),
@@ -623,8 +533,6 @@ def _population_reading(axis: RoleAxis, population: RolePopulation) -> WholeRead
 
 
 def _population_message(reading: WholeReading, population: RolePopulation) -> str:
-    """The `whole_total_available` message for a side read open within `population`: the
-    total of the side it names."""
     return (
         f"The source also publishes a total for {population.source.rebound_words}, "
         f'"{reading.label}".'
@@ -632,7 +540,7 @@ def _population_message(reading: WholeReading, population: RolePopulation) -> st
 
 
 def _identity_window(window: IdentityWindow) -> TimeWindow | None:
-    """The years an identity's window asks for, `None` for every year or the latest."""
+    """None for every year or the latest."""
     if window.kind != "range":
         return None
     return TimeWindow(
@@ -641,10 +549,9 @@ def _identity_window(window: IdentityWindow) -> TimeWindow | None:
 
 
 def _available_message(reading: WholeReading, *, dataset: str) -> str:
-    """The `whole_total_available` message for a side whose dataset publishes `reading`:
-    what the total represents, and that adding up the listed members gives another figure. A
-    provider total that has no private provider says the listed providers include them where
-    `dataset` publishes private providers on that side."""
+    """A provider total without private providers says the listed providers include them where the
+    dataset publishes any.
+    """
     noun = WHOLE_MEMBER_NOUNS.get(reading.axis, "member")
     population = all_population_text(reading.axis, reading.whole_of)
     holds = whole_residual_text(reading.whole_of)

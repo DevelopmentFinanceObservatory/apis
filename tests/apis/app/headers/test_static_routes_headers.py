@@ -1,5 +1,3 @@
-"""Exercise cache validators and tracing through the native service composition."""
-
 import pytest
 from fastapi.testclient import TestClient
 

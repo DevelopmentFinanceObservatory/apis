@@ -1,13 +1,7 @@
 """Fetch one shared facet for a scope-defaulted standard query.
 
-The read plan (`plan_kinds.PairPlan` with `scope`) names the facet every place serves. One
-`subject_observations` call reads it, or for UN System Data Commons variables one dated facet
-read through the origin graph client. The read fetches each place's latest point of the
-facet. Under `latest` the read serves one period, the newest across every variable
-(`dfo_data_tools.materialise.vocabulary.window.latest_period`), at the places its plan serves (`PairPlan.served`) that
-contain it, as a mint of the same scope does. A dateless read serves each place's latest point.
-Under a unit request the served points convert as a bulk role read's do (`bulk_conversion`).
-Coverage names the span the served points fall in (`retrieval.coverage`).
+The read plan names the facet every place serves, and one read fetches each place's latest point.
+Under `latest` the read serves one period, the newest across every variable.
 """
 
 from __future__ import annotations
@@ -74,9 +68,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class BulkScope:
-    """Inputs for the scope-wide bulk branch. `places` is the defaulted scope, every place
-    with data or the countries fallback, which the bulk read names, keeping it aligned with
-    coverage."""
+    """`places` is the defaulted scope, which the read names so it stays aligned with coverage."""
 
     places: tuple[str, ...]
     sdmx: EngineSdmxClient
@@ -85,13 +77,7 @@ class BulkScope:
 def bulk_scope_for(
     place: PlaceContext, mat: Materialised, *, sdmx: EngineSdmxClient
 ) -> BulkScope | None:
-    """The bulk read of an answer over a default scope, else `None`.
-
-    A default scope whose probe was plural (`mat.facets_by_entity` is set) reads in bulk,
-    whether it is every place with data, of any level and type, or the countries fallback:
-    the read names its places in URL-budget slices (`EngineSdmxClient.subject_observations`).
-    An empty scope, Earth alone, one place, or bound or discovered places read per pair.
-    """
+    """The bulk read of an answer over a default scope whose probe was plural, else None."""
     scope = place.default_scope
     if (
         scope is None
@@ -104,7 +90,6 @@ def bulk_scope_for(
 
 
 def _sdmx_points(rows: Sequence[SdmxObservation]) -> list[ObservationPoint]:
-    """Dated rows as points, oldest first."""
     return [
         ObservationPoint(date=r.time_period, value=r.value_as_float())
         for r in sorted(rows, key=lambda r: r.time_period or "")
@@ -115,9 +100,8 @@ def _sdmx_points(rows: Sequence[SdmxObservation]) -> list[ObservationPoint]:
 def _facet_rows(rows: Sequence[SdmxObservation], facet_id: str) -> list[SdmxObservation]:
     """The rows facet `facet_id` includes.
 
-    The read filters on `c[facetId]`, so a row without a facet id is malformed and raises
-    `GraphInfraError`, which the caller reports as a failed fetch. A row from another facet
-    does not serve under this one's attribution.
+    The read filters on `c[facetId]`, so a row without one is malformed and raises
+    `GraphInfraError`. Another facet's row does not serve under this one's attribution.
     """
     if any(r.facet_id is None for r in rows):
         raise GraphInfraError(
@@ -128,7 +112,6 @@ def _facet_rows(rows: Sequence[SdmxObservation], facet_id: str) -> list[SdmxObse
 
 
 def _latest_facet_point(facets: Sequence[Facet], facet_id: str) -> list[ObservationPoint]:
-    """The newest dated observation of the facet `facet_id` among `facets`, as one point."""
     for facet in facets:
         if facet.facet_id == facet_id and facet.dates:
             date, value = max(zip(facet.dates, facet.values, strict=True), key=lambda o: o[0])
@@ -144,13 +127,10 @@ def _latest_scope_points(
     graph: EngineGraphClient,
     facet_id: str,
 ) -> dict[str, dict[str, list[ObservationPoint]]]:
-    """The latest point of facet `facet_id` per variable and place in the scope, read only
-    from rows that facet includes.
+    """The latest point of `facet_id` per variable and place.
 
-    UN System Data Commons variables are absent from our mixer's SDMX service, so they take
-    one dated facet read through the origin graph client at the scope's places, which also
-    notes places the UN front door refuses. Every other variable takes one
-    `subject_observations` read naming the scope's places.
+    UN variables are absent from our mixer's SDMX service, so they are read through the origin graph
+    client, which also notes places the UN front door refuses.
     """
     un = [sv for sv in sv_dcids if sv.startswith(UN_ID_PREFIX)]
     ours = [sv for sv in sv_dcids if not sv.startswith(UN_ID_PREFIX)]
@@ -193,36 +173,11 @@ def _bulk_scope_series(
     stated_units: Mapping[str, str],
     conversion: BulkConversion | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
-    """Fetch the scope-wide facet `plan` elected for all requested statistical variables and entities.
+    """Fetch the facet `plan` elected for every requested `StatVar` and place.
 
-    The read elects nothing: `plan` already narrowed to any facet filter, and with no elected
-    facet the read returns `OBSERVATIONS_NO_MATCHING_SOURCE` under `facet_filter`, else
-    `OBSERVATIONS_NO_DISPATCHABLE_FACET`; both omit observations and issue no read. Otherwise
-    read the latest points (`_latest_scope_points`).
-
-    A read that crosses the deadline (`READ_DEADLINE_ERRORS`) returns `OBSERVATIONS_TIMED_OUT`
-    with a warning. Any other `GraphInfraError`, `SdmxCapExceededError` and
-    `GraphCapExceededError` return `OBSERVATIONS_BULK_FETCH_FAILED` with a warning. Coverage stands, and the code avoids
-    probe-failure escalation to 503. An empty fetch returns `OBSERVATIONS_NO_POINTS` without a
-    warning. Every path returns a `SpecObservations` payload. LATEST supplies one point per
-    entity, and `assemble_scope_bulk` sets `truncated` when that hides a point. A fetched row
-    serves only when it includes the chosen facet and the probe admitted that facet for its
-    `StatVar` at its entity. `total_obs` sums those pairs' probe counts. Under `latest` a place
-    whose point is not at the read's latest period across the served pairs
-    (`dfo_data_tools.materialise.vocabulary.window.latest_period`) does not serve either. `conversion` converts the
-    served points to its unit (`bulk_conversion.convert_pairs`); a `StatVar` it leaves out, and
-    a place whose point it leaves out for a missing deflator or currency, is named in an
-    `OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED` warning, or in an omission with that reason
-    when nothing converts. A read the conversion makes that fails or crosses the deadline
-    omits the preview (`bulk_conversion.conversion_failed_omission`). Places with no data
-    are omitted, with `OBSERVATIONS_SCOPE_PARTIAL`; a place whose served point the conversion
-    left out contains data and is not counted there.
-
-    `member_constraints` supplies row labels, falling back to the resolved `StatVar` label,
-    and `stated_units` the unit each member's rows with none are in, by bare dcid
-    (`dfo_apis.search.render.observations.assemble_scope_bulk`).
-    Rows sort by `dfo_apis.search.render.observations.series_rank`: latest year, then latest value, both
-    descending, then `(stat_var, entity)`, within groups of one unit.
+    The read elects nothing. Every path returns a payload. Fetch failures omit it with codes that do
+    not escalate to 503. A row serves only when the probe admitted that facet for its `StatVar` at
+    its entity, and under `latest` only at the read's latest period.
     """
     groups = [s for s in plan.served if s.group]
     if plan.scope_facet_id is None or not groups:
@@ -285,8 +240,8 @@ def _bulk_scope_series(
             Warning(code=OBSERVATIONS_BULK_FETCH_FAILED, severity="warn", message=_message),
         )
 
-    # Only pairs the plan serves set the read's latest period, so a place the probe never
-    # admitted cannot push the period past every served place.
+    # Only served pairs set the latest period, so an unadmitted place cannot push it past every
+    # served one.
     latest = plan.years == "latest"
     period = latest_period(
         point.date
@@ -308,13 +263,10 @@ def _bulk_scope_series(
                 continue
             pair_obs_count = obs_by_pair.get((sv, entity))
             if pair_obs_count is None:
-                # The plan serves this facet_id for no group of this `StatVar` at
-                # this entity: the probe never admitted it there, or the graph
-                # and SDMX disagree. Either way the row does not serve.
+                # The probe never admitted the facet here, or the graph and SDMX disagree.
                 continue
             if latest and all(p.date != period for p in points):
-                # The served place's latest point is older than the read's latest period:
-                # coverage and SDMX disagree. The scope-partial warning counts it.
+                # Coverage and SDMX disagree, and the scope-partial warning counts it.
                 short_of_latest.append((sv, entity))
                 continue
             key = (sv, (("observationAbout", entity),))
@@ -350,12 +302,7 @@ def _bulk_scope_series(
     if not reads and converted is not None and converted.leaves_out:
         return left_out_omission(converted)
     if not reads:
-        # Every entity the probe attributed this facet_id to disagreed with
-        # the actual fetch (or the fetch returned nothing at all) -- a
-        # fetched-and-empty result, the same condition the coverage probe
-        # already reported a nonzero count for. It mirrors
-        # fetch.py's OBSERVATIONS_NO_POINTS branch -- omitted.reason
-        # alone includes this, not the diagnostics channel too.
+        # Fetched and empty although the probe counted rows. `omitted.reason` alone states it.
         return (
             omitted_observations(
                 OBSERVATIONS_NO_POINTS,
@@ -377,7 +324,7 @@ def _bulk_scope_series(
         target_currency_ref=conversion.target_unit_ref if conversion is not None else None,
     )
     delivered_entities = {entity for _sv, ((_role, entity),) in reads}
-    # A place with observations omitted by conversion still has data. The conversion warning names it.
+    # A place the conversion omitted still has data, and the conversion warning names it.
     uncovered = set(entity_dcids) - delivered_entities - left_out_places
 
     warn: Warning | None = None

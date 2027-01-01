@@ -1,35 +1,7 @@
-"""``materialisation``: check each definite part's stated coverage against the data.
+"""`materialisation`: check each definite part's stated coverage against the data.
 
-Reads ``parts[].coverage``, ``parts[].members.served`` and ``parts[].entity_axes`` of the part,
-the stored definition of the one dataset it names (``ScoreContext.datasets``) and its members
-(``ScoreContext.members``), under the release the answer states, which must be the evaluator's
-bound release. A breadth answer passes on every dimension counting something. An exact count
-is checked, within 5 per cent, against the oracle's count of the definition's facets inside the
-stated window under the requested window's opt-in (``window.include``), and under a ``latest``
-request at the read's one period. A stated upper bound passes when the count is within it.
-
-A definition's provenance facet is read as the dataset it is a member of in the bound release's
-code index (``CodeIndex.dataset_of``). Under ``latest`` for an answer with flow roles, the
-coverage index elects one year across all `StatVar` groups matching those facets and role
-bindings (``CoverageIndex.elected_family_year``), and the answer serves groups with data in
-that year. Under ``latest``, a place-keyed answer uses the newest period any group reaches and
-serves the groups that reach it. An observation group whose stated facets end before the
-window does also counts the points after its last one from the same source's estimates
-continuing it (``dfo_data_tools.materialise.facets.facets.continuation``).
-
-A place-keyed answer is counted from ``ctx.graph`` at each `StatVar` and named place. A
-role-bearing answer is counted from ``ctx.coverage.snapshot()``, one observation group per
-`StatVar` and bound role tuple, as Search reads it. For a composite's upper bound, count
-independently proved annual cells under the definition's component reads and period rules, with
-zero fills only where units and templates are known (``native_composite``).
-
-Evidence the check lacks, such as a full set of places, a converted unit, retained party
-totals, an unknown window kind or a coverage snapshot of another release, is unverifiable. A
-failed graph, coverage or members read (``base.READ_ERRORS``) or a missing client is an
-infrastructure result. Any other error propagates.
-
-The check reads the graph once per definite part, so it registers ``modal_only``: the driver
-runs it on the modal sample alone.
+Counting must read facets, `latest` periods and continuations as the engine and a mint do. It reads
+the graph per part, so it runs on the modal sample alone.
 """
 
 from __future__ import annotations
@@ -92,22 +64,14 @@ _FACET_AXIS_FIELDS = {
     "measurementMethod": "measurement_method",
     "unit": "unit",
 }
-"""The `Facet` field holding each facet axis a definition can bind."""
-
 type _DatasetOf = Callable[[str], str]
-"""The dataset a provenance's rows carry (`CodeIndex.dataset_of` of the bound release)."""
-
 type _Stated = Mapping[str, str | None]
-"""The value a definition binds on each axis of `_FACET_AXIS_FIELDS`, None where it binds none."""
+"""None where the definition binds nothing on the axis."""
 
 type _FacetGroup = tuple[tuple[str | None, ...], Cadence | None]
-"""A facet's provenance, measurement method and unit, and its cadence
-(`materialise.facets.cadences_by_member`): what the facets one dispatch serves share."""
 
 
 def _admits(stated: _Stated, values: Sequence[str | None]) -> bool:
-    """Whether a facet holding `values` (`_axis_values`) is one the definition serves. An axis
-    the definition binds admits the value it names, and any other axis admits every value."""
     return all(
         stated[axis] is None or stated[axis] == value
         for axis, value in zip(_FACET_AXIS_FIELDS, values, strict=True)
@@ -115,8 +79,6 @@ def _admits(stated: _Stated, values: Sequence[str | None]) -> bool:
 
 
 def _axis_values(facet: object, dataset_of: _DatasetOf) -> tuple[str | None, ...]:
-    """`facet`'s value on each axis of `_FACET_AXIS_FIELDS`, its provenance read as the
-    dataset it is a member of (`dataset_of`), the value an answer states."""
     values = []
     for axis, attribute in _FACET_AXIS_FIELDS.items():
         value = cast("str | None", getattr(facet, attribute, None))
@@ -127,11 +89,9 @@ def _axis_values(facet: object, dataset_of: _DatasetOf) -> tuple[str | None, ...
 def _stated_groups(
     facets: Sequence[Facet], stated: _Stated, dataset_of: _DatasetOf
 ) -> dict[_FacetGroup, list[Facet]]:
-    """The facets of one observation group that `stated` admits on every axis (`_admits`), by
-    group. A group is one cadence of one provenance, measurement method and unit, since a
-    dispatch serves one observation period per group (`dfo_data_tools.materialise.facets.group_facets.group_served`).
-    An observation group whose admitted facets form several groups is one the answer does not pin to a
-    single group."""
+    """The admitted facets of one observation group, by group, since a dispatch serves one period
+    per group.
+    """
     (cadence_of,) = cadences_by_member([facets])
     groups: dict[_FacetGroup, list[Facet]] = {}
     for facet in facets:
@@ -143,19 +103,13 @@ def _stated_groups(
 
 
 def _group_points(group: Sequence[Facet], *, window: TimeWindow) -> int:
-    """The points one observation group serves from `group` inside `window`, one per distinct date
-    across the group's facets."""
     return len({d for f in group for d in f.dates if in_window(d, window)})
 
 
 def _series_points(group: Sequence[Facet], facets: Sequence[Facet], *, window: TimeWindow) -> int:
-    """The points one observation group serves from `group` (`_group_points`) and from the facets of
-    the observation group's `facets` continuing it past its last period inside `window`, chosen as the
-    engine and a mint choose them (`dfo_data_tools.materialise.facets.facets.continuation`, at the cadence of the
-    group's lead facet). A continuing facet serves only its dates after the group's last
-    period (`dfo_data_tools.materialise.frames.columnar.continuation_mask`). Both are read as their datasets'
-    (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`), so a facet of another member of the group's
-    declared dataset continues it, as in a mint."""
+    """Points served by `group` and by facets continuing it past its last period, chosen as the
+    engine and a mint choose them.
+    """
     points = _group_points(group, window=window)
     if window.end_year is None:
         return points
@@ -184,13 +138,10 @@ def _series_points(group: Sequence[Facet], facets: Sequence[Facet], *, window: T
 
 
 def _group_latest(group: Sequence[Facet]) -> str | None:
-    """The newest period `group`'s facets state (`dfo_data_tools.materialise.vocabulary.window.latest_period`), which a read of that group alone serves
-    under `latest`."""
     return latest_period(f.latest_date or max(f.dates, default=None) for f in group)
 
 
 def _add_totals(totals: int, other: int) -> int:
-    """The bitset of every sum of a total in `totals` and one in `other`."""
     sums = 0
     while other:
         low = other & -other
@@ -200,15 +151,8 @@ def _add_totals(totals: int, other: int) -> int:
 
 
 def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWindow) -> int:
-    """Bitset of totals under `latest`, using the newest periods available to each
-    observation group under its facet selections (`_group_latest`).
-
-    The read serves the newest period any group's facets reach, and one point from
-    each observation group whose selected facets reach it (`dfo_data_tools.materialise.vocabulary.window.latest_period`, the rule
-    `dfo_apis.search.retrieval.plans.plan_kinds.PairPlan.served` applies). An observation group whose selected facets end
-    earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
-    group reaches is a branch: every observation group takes a group ending no later than `p`, and at
-    least one takes a group ending at it.
+    """Bitset of totals under `latest`, as `PairPlan.served` serves: each period `p` any group
+    reaches is a branch.
     """
     totals = 0
     for period in {p for groups in series_latest for p in groups if p is not None}:
@@ -230,13 +174,6 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
 def _elected_totals(
     series_groups: Sequence[Sequence[Sequence[Facet]]], year: int, window: TimeWindow
 ) -> int:
-    """Bitset of totals under `latest` at the elected `year`, using each read group's
-    possible facet selections.
-
-    An observation group serves one point when its selected facets include a point in `year` and nothing
-    otherwise (`dfo_apis.search.retrieval.plans.plan_kinds.PairPlan.served`), so an observation group left with
-    several groups branches on each. A year outside `window` gives nothing.
-    """
     if not in_window(str(year), window):
         return 1
     at_year = TimeWindow(start_year=year, end_year=year)
@@ -258,17 +195,8 @@ def _reachable_totals(
     elected: int | None,
     dataset_of: _DatasetOf,
 ) -> int | None:
-    """Bitset of possible totals across `facets_by_series`. Bit `t` is set if one facet
-    selection per observation group sums to `t` points. Each group is keyed by its
-    `StatVar`. Return None when the graph supplies zero facets.
-
-    Each observation group serves the points of one stated group and of the estimates continuing it
-    (`_stated_groups`, `_series_points`), and nothing when no facet matches. An observation group
-    pinned to one group adds its points to every total, and an observation group left with several
-    groups branches into one total per group.
-    Under `latest` the read serves one period across all groups: the year `elected`
-    names (`_elected_totals`), or the newest period any group reaches (`_latest_totals`). The set has at most one bit per observation the largest
-    groups contain in total.
+    """Bitset of possible totals: bit `t` is set if one facet selection per observation group sums
+    to `t` points. None when the graph supplies no facets.
     """
     if not any(facets for _sv, facets in facets_by_series):
         return None
@@ -291,8 +219,7 @@ def _reachable_totals(
 
 
 def _nearest_total(totals: int, count: int) -> int:
-    """The total in the non-empty bitset `totals` nearest to `count`, the smaller on a tie."""
-    # Bound the mask by the observations, independent of the wire count.
+    # Bound the mask by the observations, independently of the wire count.
     if count >= totals.bit_length():
         return totals.bit_length() - 1
     below = (totals & ((1 << (count + 1)) - 1)).bit_length() - 1
@@ -306,14 +233,13 @@ def _nearest_total(totals: int, count: int) -> int:
 
 
 def _tolerance(count: int) -> float:
-    """How far a stated count may be from another: 5%, and at least one row."""
     return max(1, count * 0.05)
 
 
 def _within_bound(proved: str, count: int, bound: int) -> Result:
-    """A stated upper `bound` on `count` proved rows, which it covers. ``rows_exact: false``
-    says the file can hold fewer rows than ``rows`` and does not say how many fewer, so a
-    bound beyond the tolerance neither confirms the count nor contradicts it."""
+    """`rows_exact: false` allows fewer rows than `bound` without saying how many, so a loose bound
+    neither confirms nor contradicts.
+    """
     detail = f"{proved}, upper bound={bound}"
     if bound - count > _tolerance(count):
         return unverifiable(f"materialisation: the bound is loose: {detail}")
@@ -321,7 +247,6 @@ def _within_bound(proved: str, count: int, bound: int) -> Result:
 
 
 def _count_result(totals: int, expected_count: int, *, upper_bound: bool) -> Result:
-    """Check a stated ceiling against every possible total, or an exact count within 5%."""
     if upper_bound:
         largest = totals.bit_length() - 1
         smallest = (totals & -totals).bit_length() - 1
@@ -351,9 +276,9 @@ def _count_result(totals: int, expected_count: int, *, upper_bound: bool) -> Res
 def _role_series_facets(
     stat_vars: Sequence[str], bound: BoundRoles, coverage: CoverageSnapshot
 ) -> list[tuple[str, list[Facet]]]:
-    """Variable and coverage facets for each group served by the read plan
-    (`role_scope.pair_series`). Each group is one `StatVar` at a recipient and provider
-    that match `bound`. Without a provider role there is one group per recipient."""
+    """One group per `StatVar`, recipient and provider that `bound` admits, as the read plan serves
+    them.
+    """
     index = coverage.index
     per_pair = index.pair_facet_candidates(
         variables=stat_vars, bound=bound, pair_roles=("recipient", "donor")
@@ -368,9 +293,6 @@ def _role_series_facets(
 def _stated_admits(
     stated: _Stated, coverage: CoverageSnapshot, dataset_of: _DatasetOf
 ) -> Callable[[str, str], bool]:
-    """Whether a coverage row's facet is one the answer states it serves on every axis
-    (`_admits`), given the row's variable and facet id, as `_stated_groups` admits
-    the facets of an observation group."""
     metadata = coverage.index.facet_metadata
 
     def admits(_variable: str, facet_id: str) -> bool:
@@ -380,15 +302,14 @@ def _stated_admits(
 
 
 class _UnknownInclude(ValueError):
-    """A requested window's `include` has an invalid list of opt-in observation kinds."""
+    """A window's `include` is not a list of opt-in observation kinds."""
 
 
 _HELD_KINDS: frozenset[str] = frozenset(get_args(HeldKind.__value__))
 
 
 def _held_kinds(include: object) -> list[HeldKind] | None:
-    """A requested window document's `include` as a list of opt-in observation kinds. Anything else raises
-    `_UnknownInclude` naming the value."""
+    """Raises `_UnknownInclude` for anything but a list of opt-in kinds."""
     if include is None:
         return None
     if not isinstance(include, list) or not all(kind in _HELD_KINDS for kind in include):
@@ -398,9 +319,6 @@ def _held_kinds(include: object) -> list[HeldKind] | None:
 
 @dataclass(frozen=True)
 class _CountedRead:
-    """What an exact count reads: the served statistical variables it counts, the facet values it
-    admits, and the window it counts inside."""
-
     stat_vars: list[str]
     stated: _Stated
     window: TimeWindow
@@ -476,7 +394,6 @@ def _place_count(
 
 
 def _native_count(part: PartView, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """Check only the coverage stated by Search and the dataset it names."""
     coverage = part.body.get("coverage")
     ids = dataset_ids(part)
     if not isinstance(coverage, Mapping) or not ids or len(ids) != 1:
@@ -517,8 +434,8 @@ def _native_count(part: PartView, response: Mapping[str, Any], ctx: ScoreContext
         return PASS if min(dimensions) > 0 else fail("materialisation: empty breadth dimension")
     if coverage.get("kind") != "exact":
         return unverifiable("materialisation: no exact or breadth coverage")
-    # A member departure describes what was lost in words. It does not identify
-    # every series still contributing to the download.
+    # A member departure describes the loss in words and does not identify every series still
+    # counted.
     if any(d.get("code") == "member_unavailable" for d in part.body.get("departures", [])):
         return unverifiable("materialisation: partial series allocation")
     facets = definition.get("facets")
@@ -565,7 +482,6 @@ def _native_exact(
     ctx: ScoreContext,
     release: str,
 ) -> Result:
-    """Count complete named places or flow roles against the graph or the coverage snapshot."""
     roles = definition.get("roles", {})
     if (
         not isinstance(roles, Mapping)
@@ -588,8 +504,8 @@ def _native_exact(
         return unverifiable("materialisation: facet selection is not a single binding")
     if definition.get("unit"):
         return unverifiable("materialisation: composite or converted rows need their allocation")
-    # This is the stored definition, after canonicalisation. Only an explicit
-    # cut removes totals from the unbound side (stores.specs.definition_plan).
+    # The stored definition is canonical, so only an explicit cut removes totals from the unbound
+    # side.
     if (
         "place" not in roles
         and len(roles) < 2
@@ -668,10 +584,7 @@ def _part(
 
 @register("materialisation", modal_only=True)
 def materialisation(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """Check each definite part's coverage in the graph or coverage index. A pass or
-    n/a keeps each part's count or reason in its detail. A ``definite`` or ``mixed`` block
-    asserts the check (``cases.assertion_checks``), so a part pairing with no block reads
-    unreached."""
+    """A pass or n/a keeps each part's count or reason in its detail."""
     expected = expected_parts(case, response, ctx)
     results = [
         (part, run_part(_part, block, part, response, ctx))

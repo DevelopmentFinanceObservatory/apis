@@ -1,7 +1,5 @@
 version: 2
 updates:
-  # Workflow actions are pinned by commit SHA with the release in a trailing
-  # comment; Dependabot moves both together.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -18,10 +16,9 @@ updates:
         update-types: [major]
         patterns: ["*"]
 
-  # pyproject.toml's `exclude-newer = "7 days"` gate also applies to
-  # Dependabot's relock, so a security update to a release younger than seven
-  # days fails to lock until the package gets the `exclude-newer-package`
-  # entry described beside the gate in pyproject.toml.
+  # The `exclude-newer` gate in pyproject.toml also applies to Dependabot's relock, so a security
+  # update younger than seven days fails to lock until the package has the exemption described
+  # there.
   - package-ecosystem: uv
     directory: /
     schedule:
@@ -41,12 +38,11 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
 
-  # The Dockerfile's base images, pinned by tag and multi-arch index digest.
-  # A bump of the uv image fails tests/ci/test_uv_version.py until every
-  # setup-uv `version:` in .github/workflows names the same release.
+  # A bump of the uv image fails tests/ci/test_uv_version.py until every setup-uv `version:` in
+  # .github/workflows names the same release.
     ignore:
-      # uv-build is the build backend; its requirement caps are widened by hand,
-      # because each release would otherwise open one ungrouped PR per project.
+      # Its requirement caps are widened by hand, because each release would otherwise open one
+      # ungrouped PR per project.
       - dependency-name: uv-build
   - package-ecosystem: docker
     directory: /

@@ -1,9 +1,4 @@
-"""Safe-default settings load at import. Required settings load from
-`PresentationSettings.from_env()` during a door lifespan. The surface reuses `DatasetsSettings`
-for its graph URL and artefact buckets. That class also requires
-`DATASETS_SDMX_BASE_URL` for the datasets SDMX client. `presentation_store` loads separate
-connection settings.
-"""
+"""Safe-default settings load at import; required ones load in a door lifespan."""
 
 from __future__ import annotations
 
@@ -36,8 +31,7 @@ class PresentationDefaults(BaseSettings):
     `dfo_apis.graph.config`, and `dfo_data_tools.platform.generation.config`).
     """
 
-    # Environment variables are read per declared field, so an unknown `PRESENTATION_*`
-    # variable, such as a `PRESENTATION_SESSION_HEADER` left on a deployment, is ignored.
+    # Only declared fields are read, so an unknown `PRESENTATION_*` variable is ignored.
     model_config = SettingsConfigDict(env_prefix="PRESENTATION_")
 
     # Threads of the executor every share operation runs on.
@@ -61,11 +55,11 @@ PRESENTATION_FRAMES_TIMEOUT_SECONDS: int = _defaults.frames_timeout_seconds
 
 class PresentationSettings(BaseModel):
     """Settings with no safe default, validated fail-fast once from a
-    door's `lifespan` (never at import). See this module's docstring for
-    why this delegates to `DatasetsSettings` rather than declaring its
-    own connection fields.
+    door's `lifespan` (never at import). It reuses
+    `DatasetsSettings` for the graph URL and artefact buckets, which also makes
+    `DATASETS_SDMX_BASE_URL` required here. `presentation.store` loads its own connection settings.
 
-    `graph_token` is the exception: it is read here, under the same
+    `graph_token` is read here, under the same
     `DATASETS_GRAPH_TOKEN` env var `dfo_apis.datasets.runtime.config.DatasetsBuildSettings`
     reads, so this surface's `OriginGraphClient` construction reads it
     from `PresentationSettings` alone. `frame1_decode_max_bytes` is the frame1

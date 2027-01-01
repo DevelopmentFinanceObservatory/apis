@@ -1,34 +1,7 @@
-"""Typed access to the platform code registry.
+"""Typed access to the platform code registry and its sibling registries.
 
-The registry (`registries/codes.json` at the repo root. See
-`schemas/registry/README.md` and `registries/README.md` for the format it
-validates against) is the platform's single, language-neutral catalogue of
-warning and refusal codes. `registries/codes.json` stays canonical;
-`codes.json` in this package is a byte-identical mirror kept in sync by
-`tools/validate_registry.py`, which fails loudly if the two ever diverge.
-
-This module loads the packaged mirror through `importlib.resources`, so it
-works the same from an installed wheel as from a repo checkout, and exposes
-it as a small set of frozen dataclasses answering: what codes exist, what is
-each one's classification, and which endpoints and channels is each permitted
-on. `REGISTRY` is the packaged registry, loaded once at import
-time. `load_registry` is exposed separately for a caller that wants to parse
-a different registry snapshot (e.g. in a test).
-
-The limit-name registry (`registries/limit-names.json`, mirrored the same way
-and checked by `tools/validate_limit_registry.py`) lists the values a
-`resource_exhausted` problem body contains in `limit_name`. `LIMIT_NAMES` is
-that registry, keyed by name.
-
-The warning-reason registry (`registries/warning-reasons.json`, mirrored the
-same way and checked by `tools/validate_warning_reasons.py`) lists the values
-a warning contains in `params.why`. `WARNING_REASONS` is that registry, keyed
-by code and then by reason.
-
-The flow role-axis registry (`registries/flow-role-axes.json`, mirrored the
-same way and checked by `tools/validate_flow_role_axes.py`) places each party
-role name of a flow on the `origin` or `destination` axis. `FLOW_ROLE_AXES` is
-that registry, keyed by role name.
+`registries/` is canonical. The packaged copies are byte-identical mirrors, which the
+`tools/validate_*.py` scripts check.
 """
 
 from __future__ import annotations
@@ -46,10 +19,7 @@ FlowAxis = Literal["origin", "destination"]
 
 @dataclass(frozen=True, slots=True)
 class CodeMapping:
-    """One endpoint and channel a code is allowed to appear on.
-
-    `http_status` is set only when `channel` is `"problem_details"`.
-    """
+    """`http_status` is set only when `channel` is `"problem_details"`."""
 
     endpoint: str
     channel: str
@@ -58,8 +28,6 @@ class CodeMapping:
 
 @dataclass(frozen=True, slots=True)
 class CodeEntry:
-    """One registered warning or refusal code."""
-
     code: str
     classification: Classification
     definition: str
@@ -69,7 +37,6 @@ class CodeEntry:
     mappings: tuple[CodeMapping, ...]
 
     def permits(self, *, endpoint: str, channel: str) -> bool:
-        """Whether this code is registered to appear on `endpoint`/`channel`."""
         return any(
             mapping.endpoint == endpoint and mapping.channel == channel
             for mapping in self.mappings
@@ -77,19 +44,12 @@ class CodeEntry:
 
 
 class CodeRegistry:
-    """Every entry in the platform code registry, keyed by `code`.
-
-    Construct via `load_registry`. `REGISTRY` is the packaged registry
-    loaded once at import time.
-    """
-
     def __init__(self, *, format_version: int, entries: tuple[CodeEntry, ...]) -> None:
         self.format_version = format_version
         self.entries = entries
         self._by_code = {entry.code: entry for entry in entries}
 
     def __getitem__(self, code: str) -> CodeEntry:
-        """The entry for `code`. Raises `KeyError` if `code` is not registered."""
         return self._by_code[code]
 
     def __contains__(self, code: str) -> bool:
@@ -103,7 +63,6 @@ class CodeRegistry:
 
     @property
     def codes(self) -> frozenset[str]:
-        """Every registered code spelling."""
         return frozenset(self._by_code)
 
 
@@ -123,11 +82,8 @@ _CODES_FORMAT_VERSION = 3
 
 
 def load_registry() -> CodeRegistry:
-    """Load and parse the packaged registry mirror (`registry/codes.json`).
-
-    Raises:
-        ValueError: The file's `format_version` is not the one this loader
-            reads.
+    """Raises:
+    ValueError: The file's `format_version` is not the one this loader reads.
     """
     raw_text = (
         resources.files("dfo_spec_kit.registry")
@@ -152,16 +108,12 @@ REGISTRY: CodeRegistry = load_registry()
 
 @dataclass(frozen=True, slots=True)
 class LimitName:
-    """One limit a `resource_exhausted` refusal can name in `limit_name`."""
-
     name: str
     definition: str
     owning_contract: str
 
 
 def load_limit_names() -> Mapping[str, LimitName]:
-    """Load and parse the packaged limit-name mirror (`registry/limit-names.json`),
-    keyed by name."""
     raw_text = (
         resources.files("dfo_spec_kit.registry")
         .joinpath("limit-names.json")
@@ -176,12 +128,7 @@ LIMIT_NAMES: Mapping[str, LimitName] = load_limit_names()
 
 @dataclass(frozen=True, slots=True)
 class WarningReason:
-    """One reason a warning of `code` can name in `params.why`.
-
-    `params` lists each param the warning contains beside `why` for this
-    reason as a (name, definition) pair, sorted by name, and is empty when
-    the reason adds none.
-    """
+    """`params` lists the (name, definition) pairs beside `why`, sorted by name."""
 
     code: str
     reason: str
@@ -193,12 +140,8 @@ _WARNING_REASONS_FORMAT_VERSION = 1
 
 
 def load_warning_reasons() -> Mapping[str, Mapping[str, WarningReason]]:
-    """Load and parse the packaged warning-reason mirror
-    (`registry/warning-reasons.json`), keyed by code and then by reason.
-
-    Raises:
-        ValueError: The file's `format_version` is not the one this loader
-            reads, or it lists one reason twice for a code.
+    """Raises:
+    ValueError: An unread `format_version`, or a reason listed twice for a code.
     """
     raw_text = (
         resources.files("dfo_spec_kit.registry")
@@ -239,8 +182,6 @@ WARNING_REASONS: Mapping[str, Mapping[str, WarningReason]] = load_warning_reason
 
 
 def load_flow_role_axes() -> Mapping[str, FlowAxis]:
-    """Load and parse the packaged flow role-axis mirror
-    (`registry/flow-role-axes.json`), keyed by role name."""
     raw_text = (
         resources.files("dfo_spec_kit.registry")
         .joinpath("flow-role-axes.json")

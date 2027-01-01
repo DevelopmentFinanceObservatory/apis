@@ -1,6 +1,4 @@
-"""Tests request-scoped concurrency (#624).
-A request's legs share one semaphore.
-"""
+"""A request's legs share one semaphore (#624)."""
 
 from __future__ import annotations
 
@@ -40,9 +38,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _INDIA = "country/IND"
 
-# Same recipe test_dataset_resubmit.py's own `_gdp_entry` uses (its own
-# `_ACTIVITY_SOURCE_SLOT`): GDP_SHAPE's graph arcs already assert
-# `activitySource`, the one axis this identity declares.
+# `GDP_SHAPE`'s graph arcs already assert `activitySource`, the one axis this identity declares.
 _ACTIVITY_SOURCE_SLOT = Slot.model_validate(
     {
         "key": {
@@ -55,20 +51,12 @@ _ACTIVITY_SOURCE_SLOT = Slot.model_validate(
 )
 
 
-# ---------------------------------------------------------------------------
-# Calls that need a semaphore require a scope.
-# ---------------------------------------------------------------------------
-
-
 def test_bounded_semaphore_without_a_scope_raises():
-    """`bounded_semaphore()` requires an open concurrency scope."""
     with pytest.raises(MissingConcurrencyScope):
         bounded_semaphore()
 
 
 def test_run_parts_use_semaphore_without_a_scope_raises():
-    """The N>=2 fan-out requires `core.resolve_events` to open its scope."""
-
     async def _scenario() -> None:
         graph = FakeGraph()
         resolver = make_resolver(graph)
@@ -102,8 +90,6 @@ def test_run_parts_use_semaphore_without_a_scope_raises():
 
 
 def test_scoped_concurrency_lets_the_same_call_succeed():
-    """The same call succeeds inside `scoped_concurrency()`."""
-
     async def _scenario() -> None:
         graph = FakeGraph()
         resolver = make_resolver(graph)
@@ -137,15 +123,9 @@ def test_scoped_concurrency_lets_the_same_call_succeed():
     asyncio.run(_scenario())
 
 
-# ---------------------------------------------------------------------------
-# The legs of one request share one semaphore.
-# ---------------------------------------------------------------------------
-
-
 class _Overlap:
-    """Tracks concurrent test legs and waits briefly for a peer.
-    A shared semaphore keeps `peak` at 1. Independent semaphores reach 2.
-    The bounded wait makes serial runs fail without hanging.
+    """A shared semaphore keeps `peak` at 1, independent ones reach 2. The bounded wait stops a
+    serial run hanging.
     """
 
     def __init__(self, *, settle: float = 0.2) -> None:
@@ -171,8 +151,6 @@ class _Overlap:
 
 
 def test_the_legs_of_a_parsed_request_share_one_semaphore(search_settings):
-    """Four parsed legs share one semaphore at limit 1. A rendezvous distinguishes the shared
-    limit from independent semaphores, which reach 2."""
     from search.engine.region.result import RegionResult
 
     overlap = _Overlap()
@@ -182,8 +160,8 @@ def test_the_legs_of_a_parsed_request_share_one_semaphore(search_settings):
         legs.append(variable)
         overlap.enter()
         try:
-            # This leg runs on the event loop, so the bounded hold is taken off-loop:
-            # blocking inline would stall every other leg's turn at arriving.
+            # This leg runs on the event loop, so blocking inline would stall every other leg's
+            # arrival.
             await asyncio.to_thread(overlap.hold)
             return RegionResult(
                 variable_text=variable,

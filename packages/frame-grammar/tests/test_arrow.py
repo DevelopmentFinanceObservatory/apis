@@ -1,5 +1,3 @@
-"""Tests for Arrow-backed frame construction."""
-
 from __future__ import annotations
 
 import importlib.resources
@@ -64,10 +62,7 @@ _RECIPE_UNIT_REQUEST_TYPE = pyarrow.struct(
 _TWO_MEMBER_UNIT_TYPE = pyarrow.struct(
     [("ref", pyarrow.string()), ("request", _RECIPE_UNIT_REQUEST_TYPE)]
 )
-# The `unit` column's two layouts, spelled out member by member because
-# consumers read these members by name: without the conversion members, the
-# layout frame grammar 1.0.0 reads, and with `recipe` and `deflation_basis`,
-# for a column where some cell contains either.
+# The `unit` column's two layouts, spelled out because consumers read these members by name.
 _UNIT_TYPE = pyarrow.struct(
     [
         ("ref", pyarrow.string()),
@@ -82,8 +77,7 @@ _RECIPE_UNIT_TYPE = pyarrow.struct(
         ("composed", pyarrow.string()),
     ]
 )
-# A nested layout in which `composed` is a struct of numerator and denominator
-# parts.
+# `composed` as a struct of parts.
 _NESTED_UNIT_PART_TYPE = pyarrow.struct(
     [
         ("ref", pyarrow.string()),
@@ -113,9 +107,9 @@ def _is_composed(unit: object) -> bool:
 
 
 def _tagged_unit(unit: object) -> object:
-    """Convert a JSON `unit` cell to its tagged Arrow struct. A
-    composed unit's text is `json.dumps` output, which is not JCS, so a
-    frame built from it shows the builder re-canonicalises the text."""
+    """A composed unit's text is `json.dumps` output, not JCS, so the builder must re-canonicalise
+    it.
+    """
     if unit is None:
         return None
     if isinstance(unit, str):
@@ -127,7 +121,6 @@ def _tagged_unit(unit: object) -> object:
 
 
 def _unit_table(units: pyarrow.Array) -> pyarrow.Table:
-    """One row per unit, distinct by provider."""
     return pyarrow.table(
         {
             "stat_var": ["dcid:X"] * len(units),
@@ -140,18 +133,13 @@ def _unit_table(units: pyarrow.Array) -> pyarrow.Table:
 
 
 def _vector_to_table(vector: dict) -> pyarrow.Table:
-    """Build a table from the vector's raw row keys and values.
-
-    Arrow cannot infer one column type for a composed unit beside the
-    other forms, so a positive vector with one includes its `unit`
-    column in the tagged struct.
-    """
+    """Arrow cannot infer one type for a composed unit beside the other forms."""
     rows = vector["rows"]
     if not rows:
         try:
             columns = grammar.derive_columns(vector["role_keys"])
         except FrameError:
-            # Invalid role keys fail before Arrow data is read.
+            # Role keys are refused before Arrow data is read.
             return pyarrow.table({})
         return pyarrow.table(
             {
@@ -189,7 +177,7 @@ class TestEveryVectorMatchesFrameBuild:
         rows = vector["rows"]
 
         if vector["name"] == _VALUE_UNREPRESENTABLE_IN_ARROW:
-            # Arrow rejects this integer while constructing the table.
+            # Arrow rejects this integer while building the table.
             with pytest.raises((OverflowError, pyarrow.lib.ArrowInvalid)):
                 _vector_to_table(vector)
             return
@@ -596,7 +584,6 @@ class TestSchemaRefusals:
         )
 
     def test_column_names_colliding_after_nfc_are_refused(self) -> None:
-        # The precomposed and decomposed spellings both normalise to "état".
         table = pyarrow.Table.from_arrays(
             [
                 pyarrow.array(["dcid:X"]),
@@ -717,7 +704,7 @@ class TestTaggedUnitStruct:
     def test_two_member_struct_loads_into_the_layout_its_cells_need(
         self, count: int, layout: pyarrow.DataType
     ) -> None:
-        # Only the fourth unit contains a recipe.
+        # Only the fourth unit has a recipe.
         held = self._UNITS[:count]
         units = pyarrow.array(
             [_tagged_unit(unit) for unit in held], type=_TWO_MEMBER_UNIT_TYPE
@@ -941,7 +928,6 @@ def _random_row(rng: random.Random, role_keys: list[str]) -> dict[str, object]:
     }
     for role in role_keys:
         row[role] = "country/" + _random_ref(rng)
-    # Sparse facets: each optional axis is present about half the time.
     if rng.random() < 0.5:
         row["unit"] = _random_ref(rng, prefix="unit/")
     if rng.random() < 0.5:
@@ -965,8 +951,6 @@ def _rows_to_table(
 
 
 class TestRandomEquivalence:
-    """A fixed, seeded sample of generated tables."""
-
     @pytest.mark.parametrize("seed", range(25))
     def test_generated_table_matches_frame_build(self, seed: int) -> None:
         rng = random.Random(seed)
@@ -994,7 +978,6 @@ class TestRandomEquivalence:
         rng = random.Random(4242)
         role_keys = ["provider"]
         row = _random_row(rng, role_keys)
-        # A second row shares every grain cell.
         duplicate = dict(row)
         duplicate["value"] = rng.uniform(-1e9, 1e9)
         rows = [row, duplicate]
@@ -1009,13 +992,10 @@ class TestRandomEquivalence:
 
 
 class TestFusedNormalisationRunsOncePerDistinctValue:
-    """Normalisation and surrogate checks run once per distinct value."""
-
     def test_normalize_and_lone_surrogate_check_are_bounded_by_distinct_count(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         role_keys = ["provider"]
-        # Co-prime cardinalities produce each stat_var/provider pair per year.
         distinct_stat_vars = [f"dcid:StatVar_{i}" for i in range(4)] + [
             "dcid:" + unicodedata.normalize("NFD", "café")
         ]
@@ -1061,7 +1041,6 @@ class TestFusedNormalisationRunsOncePerDistinctValue:
         frame = build_frame_from_arrow(table, role_keys=role_keys)
 
         assert len(frame.rows) == row_count
-        # Role-key validation adds a fixed number of calls.
         role_key_overhead = 2 * len(role_keys)
         assert normalize_calls <= distinct_count + role_key_overhead
         assert normalize_calls < row_count
@@ -1073,8 +1052,6 @@ class TestFusedNormalisationRunsOncePerDistinctValue:
 
 
 class TestReadFrameCsv:
-    """CSV input uses the grammar's column names."""
-
     def test_csv_bytes_round_trip_matches_frame_build(self) -> None:
         role_keys = ["provider", "recipient"]
         rows = [
@@ -1220,9 +1197,7 @@ class TestCanonicalArrowStorage:
                 ),
             }
         )
-        # Arrow cannot mix string and request structs in a source column.
-        # verify the request lexical trap directly, and the complete rank
-        # ordering through Frame.build's matching canonical table.
+        # Arrow cannot mix string and request structs in a column.
         requests = build_frame_from_arrow(table, role_keys=["provider"])
         assert [row[4].base_year for row in requests.rows] == [10, 2]
         mixed = Frame.build(

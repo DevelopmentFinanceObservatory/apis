@@ -1,7 +1,3 @@
-"""Settings tests cover environment defaults, overrides, and fast failures for invalid or
-missing required values. Each test changes the environment before constructing settings.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -174,10 +170,7 @@ _FOLD = "DATASETS_GROUPBY_FOLD_MAX_ROWS"
 def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], pool_size: int, refused: bool
 ) -> None:
-    """The ledger a process builds admits budget over the smaller charge holders at once and
-    one more kept for Studio, two connections each and two more for reads, and refuses a
-    smaller pool. A single-build ledger, the worker's, needs four connections whatever the
-    API's budget admits."""
+    """A single-build ledger, the worker's, needs four connections whatever the API's budget admits."""
     for variable, value in {**env, "DATASET_STORE_POOL_SIZE": str(pool_size)}.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
@@ -259,8 +252,6 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
 def test_ledger_settings_refuse_what_the_ledger_cannot_admit(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str | None
 ) -> None:
-    """Every class cap covers a build, the pool serves every build the budget admits, a render folding `groupby_fold_max_rows` rows fits the outside
-    class's cap, and a frame1 decode at `frame1_decode_max_bytes` fits the flat charge."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     if named is None:
@@ -285,9 +276,9 @@ def test_ledger_settings_refuse_what_the_ledger_cannot_admit(
 def test_an_unset_decode_cap_and_fold_ceiling_fit_the_ledger(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], decode_cap: int, fold_rows: int
 ) -> None:
-    """Unset, the frame1 decode cap is the largest document whose decode fits the flat charge,
-    and the fold ceiling is the most rows a render folding them to one group fits in the outside
-    class's cap at the defaults, or in a smaller ledger's, so it loads with smaller bounds."""
+    """Unset, the decode cap and fold ceiling must fit the ledger, so a smaller ledger loads with
+    smaller bounds.
+    """
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
 
@@ -316,12 +307,6 @@ def _location(media_type: str) -> StoredArtifactLocation:
 
 
 def _render_outcomes(settings: DatasetsBuildSettings, ledger: ByteLedger) -> set[str]:
-    """Drive the one reserve site of a render from a stored frame (`located_frame_charge`, then
-    `bounded_materialise_slot`) for every class, both stored media types, with and without a
-    fold, its groups recorded as one or not at all, at recorded rows up to `async_max_rows`,
-    the most an operation stores. Each render fits its class's cap, refuses `over_ceiling` on
-    its rows before it reserves, or, for a background caller, declines. `AskAboveCap` escapes
-    nothing here."""
     deps = cast("DefinitionDeps", SimpleNamespace(settings=settings, materialise_ledger=ledger))
     outcomes: set[str] = set()
     row_counts = {1, settings.groupby_fold_max_rows, settings.async_max_rows}
@@ -374,12 +359,7 @@ class _Served:
 def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_asks_it(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], outcomes: set[str]
 ) -> None:
-    """At the bounds the settings load with, each charge is within the cap of every class that
-    asks it: a build and the flat charge for every class, a render folding
-    `groupby_fold_max_rows` rows to one group for Studio and outside callers, and a frame1
-    decode at `frame1_decode_max_bytes` within the flat charge. A render of any recorded rows
-    up to `async_max_rows` fits, refuses or declines before it asks (`_render_outcomes`).
-    Raising either render bound past what its cap fits fails here or at loading."""
+    """Raising either render bound past what its cap fits fails here or at loading."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
@@ -449,13 +429,10 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     async_rows: int,
     refused: bool,
 ) -> None:
-    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`,
-    the parsed `async_max_rows` when unset, on a one-holder ledger of `single_holder_bytes`,
-    which fits every render up to `async_max_rows` rows, so none refuses on its rows. A worker
-    fold ceiling set below `async_max_rows` refuses where it is folded under, at worker start
-    and in a maintenance task's budget, and the serving and Presentation surfaces load with it.
-    A frame past `async_max_rows`, which an estimate does not rule out, still refuses `rows` at
-    the fold after its fetch."""
+    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows` on a
+    one-holder ledger. A frame past `async_max_rows`, which an estimate does not rule out, still
+    refuses `rows` at the fold.
+    """
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
@@ -527,12 +504,11 @@ _V1_UNLIMITED = "9223372036854771712\n"
 def test_a_one_holder_ledger_past_the_container_memory_refuses(
     tmp_path, files: dict[str, str], limit: int | None, refused: bool
 ) -> None:
-    """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where that is smaller.
-    At the 2,000,000-row default the one-holder ledger, 3,341 MiB, and the idle process,
-    1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. With no cgroup limit readable the
-    limit is unknown, whatever `MemTotal` says: a Linux host, where meminfo exists, refuses
-    with no limit carried, and a host without `/proc` passes the unknown limit to the caller to
-    log. The override starts a process the check would refuse."""
+    """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where smaller. At the
+    2,000,000-row default the one-holder ledger (3,341 MiB) and the idle process (1,190 MiB) pass
+    a 4 GiB container and fit a 6 GiB one. With no cgroup limit, a Linux host refuses and a host
+    without `/proc` passes the unknown limit on.
+    """
     for name, text in files.items():
         (tmp_path / name).write_text(text)
     paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")
@@ -603,12 +579,7 @@ def test_datasets_settings_from_env_fails_fast_naming_each_empty_var(
 def test_datasets_settings_from_env_is_actually_invoked_by_the_surfaces_own_lifespan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Proves `DatasetsSettings.from_env()` is live wiring, not a call site
-    that exists in prose only: a `from_env` that raises must fail the
-    surface's lifespan entry once it builds a live client, the same way a
-    real required setting added to `DatasetsSettings` would. Every store is
-    injected, so the live graph client is the first thing built.
-    """
+    """Every store is injected, so the live graph client is the first thing built."""
 
     def _raise() -> DatasetsSettings:
         raise DatasetsConfigError("missing required env var DATASETS_SOMETHING_FUTURE")
@@ -653,8 +624,7 @@ def test_the_datasets_surface_refuses_to_build_without_the_public_site_url(
 
 
 def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
-    """`make_app` and `settings_with` validate the settings they build, so a test cannot run on
-    a ledger with no room for an outside build, which the service refuses to load, while a valid update applies."""
+    """So a test cannot run on a ledger that the service refuses to load."""
     registry = LiveSpecRegistry(store=FakeDatasetStore())
     with pytest.raises(ValidationError) as from_make_app:
         make_app(registry=registry, materialise_builds=0)
@@ -679,8 +649,6 @@ def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
 def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
     base: dict[str, int], worker_rows: int
 ) -> None:
-    """A worker fold ceiling `base` derived follows an updated `async_max_rows`, and one `base`
-    set is kept."""
     updated = settings_with(DatasetsBuildSettings(**base), {"async_max_rows": 2_500_000})
 
     assert updated.worker_groupby_fold_max_rows == worker_rows
@@ -696,8 +664,6 @@ def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
 def test_an_invalid_setting_is_reported_under_the_variable_it_is_read_from(
     monkeypatch: pytest.MonkeyPatch, variable: str, env_name: str
 ) -> None:
-    """A field read from its own variable (`validation_alias`) is named without the `DATASETS_`
-    prefix, and any other field with it."""
     monkeypatch.setenv(variable, "0")
     with pytest.raises(ValidationError) as raised:
         DatasetsBuildSettings()

@@ -1,5 +1,3 @@
-"""The `/v2` request checks for a `POST` body, at the bounds the contract sets."""
-
 from collections.abc import Iterator
 from typing import Annotated
 
@@ -78,7 +76,7 @@ def test_a_request_inside_every_check_passes(
         pytest.param(_json(), "{", 400, "request_invalid", id="not-json"),
         pytest.param(_json(), "", 400, "request_invalid", id="empty"),
         pytest.param(_json(), b'{"a": "\xed\xa0\x80"}', 400, "request_invalid", id="not-utf-8"),
-        # The sign holds the byte of a quotation mark in UTF-16, which hides the depth.
+        # The sign contains the byte of a quotation mark in UTF-16, which hides the depth.
         pytest.param(
             _json(),
             f'["\u2200", {_nested(DEPTH + 1)}]'.encode("utf-16-le"),

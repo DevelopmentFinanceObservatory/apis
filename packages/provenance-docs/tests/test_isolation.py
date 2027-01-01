@@ -1,10 +1,4 @@
-"""`import dfo_provenance_docs` loads nothing beyond markdown-it-py and the
-standard library.
-
-Checked against `sys.modules` in a fresh interpreter, so a transitive import
-pulled in by a dependency counts, and modules the test process has already
-imported do not.
-"""
+"""Checked in a fresh interpreter, so modules the test process already imported do not count."""
 
 from __future__ import annotations
 

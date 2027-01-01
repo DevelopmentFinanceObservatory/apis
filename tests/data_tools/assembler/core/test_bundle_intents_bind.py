@@ -1,8 +1,5 @@
-"""Check installed template select keys through `build_candidate` on a real frame.
-
-This uses the installed catalogue release, not the sibling checkout fixture. `prices` is a unit
-request field, and `health_oda` is absent from this frame's `stat_var` values. Those cases refuse
-on their offending dimensions; assertions distinguish them from an unrecognised select key.
+"""Uses the installed catalogue release, not the sibling checkout fixture. Refusals assert the
+offending dimension, to tell them from an unrecognised select key.
 """
 
 from __future__ import annotations
@@ -27,7 +24,7 @@ _SELECT_MEMBERS = ("line_chart", "bar_chart", "table", "stat_card")
 _NO_SELECT_MEMBERS = ("note_narration", "source_card")
 _MEMBERS = (*_SELECT_MEMBERS, *_NO_SELECT_MEMBERS)
 
-# Each tuple is (offending dimension, unrecognised frame key); None means success.
+# (offending dimension, unrecognised frame key); None means success.
 _WORKED_EXPECTATIONS: dict[str, tuple[str, bool] | None] = {
     "line_chart": ("prices", True),
     "bar_chart": ("recipient", False),

@@ -1,6 +1,6 @@
-"""Search reads a DFO or base candidate's schema from the catalogue's arc tables: deriving a
-shape from our Topic and the variables the tables hold sends the graph nothing, and a
-variable outside them is read live."""
+"""Search reads a DFO or base candidate's schema from the catalogue's arc tables, and a variable
+outside them live.
+"""
 
 from __future__ import annotations
 
@@ -168,9 +168,6 @@ _UNLISTED = "Amount_EconomicActivity_GrossNationalIncome_Nominal"
 
 
 def _variable(name: str, gdp_type: str) -> dict:
-    """A GDP variable's `->*` answer: amount of economic activity, gross domestic
-    production, of `gdp_type`."""
-
     def target(dcid: str, *types: str) -> dict:
         return {"nodes": [{"dcid": dcid, "name": dcid, "types": list(types)}]}
 
@@ -192,7 +189,6 @@ def _variable(name: str, gdp_type: str) -> dict:
 
 
 def _catalogue():
-    """Lists both GDP variables as base, with their arcs, and a Topic reaching them."""
     return restrictive_catalogue(
         provenances=[provenance_row(_WDI, BASE)],
         base_variables={_NOMINAL: ([_WDI], []), _REAL: ([_WDI], [])},
@@ -210,9 +206,9 @@ def _catalogue():
 
 @pytest.fixture
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
-    """Every HTTP request the process sends, each answered as an empty graph read: a node
-    read answers each requested node with an empty entry, as the mixer answers a node it does
-    not hold."""
+    """Every HTTP request the process sends, each answered as the mixer answers nodes it does not
+    have.
+    """
     requests: list[httpx.Request] = []
 
     def send(self: httpx.Client, request: httpx.Request, **_kwargs: object) -> httpx.Response:
@@ -266,8 +262,6 @@ def test_every_recalled_hit_is_grouped_and_only_unmirrored_hits_are_read_live(
     bind_catalogue,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Forty-five hits the arc tables hold and two they do not all reach the shape. The
-    held ones send the graph nothing, and the two others go in one `->*` read."""
     held = {f"{_NOMINAL}_{i}": _variable(f"GDP {i}", f"Type{i}") for i in range(45)}
     unmirrored = [f"{_UNLISTED}_{i}" for i in range(2)]
     bind_catalogue(
@@ -311,8 +305,6 @@ _IMF_GG = "Amount_Debt_Outstanding_IMF_GeneralGovernment"
 
 
 def _debt(name: str, **constraints: str) -> dict:
-    """A debt-stock variable's `->*` answer, asserting `constraints`."""
-
     def target(dcid: str, *types: str) -> dict:
         return {"nodes": [{"dcid": dcid, "name": dcid, "types": list(types)}]}
 
@@ -345,10 +337,6 @@ _DEBT = {
 def test_a_held_family_gives_the_shape_its_slots_values_and_total_label(
     sent: list[httpx.Request], client: LiveGraphClient, bind_catalogue
 ) -> None:
-    """Recall finds the bondholder series alone. The shape keeps it as its member, reads
-    its slot keys and taxonomy from every member of the family the tables hold, the
-    recalled value first, and takes its label from the family total, which asserts no
-    constraint."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row(_WDI, BASE)],
@@ -370,8 +358,6 @@ def test_a_held_family_gives_the_shape_its_slots_values_and_total_label(
 
 
 def test_a_family_the_tables_do_not_hold_keeps_its_recalled_members() -> None:
-    """With no arc tables, the shape reads its slot keys, taxonomy and label from the
-    recalled member alone, though the graph holds the whole family."""
     graph = FakeGraph(
         nodes={dcid: {"label": dcid, "arcs": arcs} for dcid, arcs in _DEBT.items()},
         obs={},
@@ -389,7 +375,6 @@ _CODED = "Amount_Debt_Outstanding_Coded"
 
 
 def _coded(code: str) -> dict:
-    """A debt-stock variable asserting `code` as its literal `sourceIndicatorCode`."""
     return {
         **_debt(f"Debt {code}"),
         "constraintProperties": {
@@ -408,9 +393,9 @@ def _coded(code: str) -> dict:
 def test_an_import_added_constraint_gives_a_held_family_no_slot(
     sent: list[httpx.Request], client: LiveGraphClient, bind_catalogue
 ) -> None:
-    """Every served read leaves out the `sourceIndicatorCode` target of
-    `constraintProperties`, so the family summary counts no such constraint: a family whose
-    members differ only in their code has no slot, and its total is its first member."""
+    """Served reads leave out the `sourceIndicatorCode` target of `constraintProperties`, so a
+    family differing only in code has no slot.
+    """
     other = f"{_CODED}_Other"
     variables = {_CODED: _coded("DT.DOD.DECT.CD"), other: _coded("DT.DOD.DLXF.CD")}
     bind_catalogue(
@@ -432,8 +417,6 @@ def test_an_import_added_constraint_gives_a_held_family_no_slot(
 def test_a_shape_reads_its_family_summary_without_reading_the_members_it_did_not_recall(
     client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The family's slot values and total come from the catalogue's family row: derive asks
-    the tables for the recalled member's arcs alone."""
     catalogue = restrictive_catalogue(
         provenances=[provenance_row(_WDI, BASE)],
         base_variables={variable: ([_WDI], []) for variable in _DEBT},
@@ -457,10 +440,6 @@ def test_a_shape_reads_its_family_summary_without_reading_the_members_it_did_not
 
 
 def test_the_family_tables_summarise_each_family_as_derive_reads_its_members() -> None:
-    """The catalogue job reads each variable's five-tuple, role class, constraints and name
-    from its arc rows. Over variables that exercise each reading, its summaries equal those
-    built from the same variables' arcs as the catalogue serves them (`frozen_arcs.served_arcs`) with
-    derive's own readers."""
     provisional = {"nodes": [{"dcid": "dangling", "types": ["ProvisionalNode"]}]}
     variables = {
         **_DEBT,
@@ -520,8 +499,6 @@ def test_the_family_tables_summarise_each_family_as_derive_reads_its_members() -
 
 
 _FLOWS = FamilyKey("FinancialFlow", "amount", "measuredValue", "Nominal", None, False, True)
-"""The recorded slice's largest DFO family, which `_recorded_catalogue` gives base and UN
-members too."""
 _FLOW_TOTAL = "Amount_FinancialFlow_Base_Nominal"
 _FLOW_DEBT = "AAA_Amount_FinancialFlow_Debt_Nominal"
 _UN_FLOW = "undata/WB/Amount_FinancialFlow_Nominal"
@@ -529,9 +506,6 @@ _FLOW_TOPIC = "dc/topic/Flows"
 
 
 def _flow(name: str, **constraints: str) -> dict:
-    """A base member of `_FLOWS`: its five-tuple, a recipient role, `name`, and
-    `constraints`."""
-
     def node(dcid: str) -> dict:
         return {"nodes": [{"dcid": dcid}]}
 
@@ -553,10 +527,6 @@ def _flow(name: str, **constraints: str) -> dict:
 
 
 def _recorded_catalogue(*, with_dfo: bool) -> CatalogueSnapshot:
-    """A catalogue over the recorded slice's DFO variables, read as the catalogue job reads
-    them, and two base and one UN member of `_FLOWS`: a total and a member sorting before
-    every DFO one. `with_dfo` false leaves the DFO variables out of its tables, as a
-    catalogue of another import would hold other ones."""
     builder = ArcTablesBuilder()
     read = recorded_dfo_arcs(builder)
     denominators = {
@@ -569,7 +539,6 @@ def _recorded_catalogue(*, with_dfo: bool) -> CatalogueSnapshot:
     }
     if not with_dfo:
         builder = ArcTablesBuilder()
-    # The schema nodes the catalogue job holds for the DFO denominators, Count_Person apart.
     for denominator in sorted(denominators - {"Count_Person"}):
         builder.add("schema", denominator, None)
     builder.add("base", _FLOW_TOTAL, _flow("Financial flows"))
@@ -592,17 +561,12 @@ def _recorded_catalogue(*, with_dfo: bool) -> CatalogueSnapshot:
 
 
 def _origin_release(root: Path, *, revision: str = TEST_REVISION) -> Release:
-    """The recorded slice's release, opened with its views and its origin view."""
     uri = (root / "releases").as_uri()
     build_view_release(uri, dc_serving_revision=revision)
     return ReleaseService(uri=uri, local_dir=root / "local", recheck_seconds=0).snapshot()
 
 
 def test_a_release_s_dfo_half_serves_the_catalogue_s_families_and_arcs(tmp_path: Path) -> None:
-    """The DFO variables' arcs and family members come from the bound release, and every held
-    family and table read equals the one the catalogue job's own tables give for the same
-    import (`JobTables`), members in order, whether or not the catalogue holds the job's DFO
-    table."""
     full, stripped = _recorded_catalogue(with_dfo=True), _recorded_catalogue(with_dfo=False)
     release = _origin_release(tmp_path)
     keys = [*full.families.arcs, *full.families.un]
@@ -630,9 +594,6 @@ def test_a_release_s_dfo_half_serves_the_catalogue_s_families_and_arcs(tmp_path:
 def test_a_base_variable_the_release_owns_appears_once_with_the_release_s_values(
     tmp_path: Path,
 ) -> None:
-    """A variable the catalogue's base table holds and the bound release owns as DFO leaves
-    every base family its base arcs place it in: its own family lists it once with the
-    release's values, and a family it alone made goes."""
     release = _origin_release(tmp_path)
     released = release.origin.families[_FLOWS]
     owned, elsewhere = released.members[:2]
@@ -667,9 +628,6 @@ def test_a_read_refuses_with_no_release_bound() -> None:
 
 
 def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue) -> None:
-    """A request bound to a release whose family holds other DFO members decodes that family
-    afresh while a request bound to the first still holds its decode, and a request bound to a
-    release serving the first's views shares the first's decode."""
     bind_catalogue(_recorded_catalogue(with_dfo=False))
     first = _origin_release(tmp_path / "a", revision="rev-a")
     alike = _origin_release(tmp_path / "c", revision="rev-c")
@@ -677,7 +635,7 @@ def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue)
     dropped = origin.families[_FLOWS].members[0]
     arcs = {dcid: rows for dcid, rows in origin.arcs.items() if dcid != dropped}
     second = _origin_release(tmp_path / "b", revision="rev-b")
-    # The origin view a release whose `edges` part drops the member would build and key.
+    # The origin view a release would build if its `edges` part dropped the member.
     second = dataclasses.replace(
         second,
         origin=dataclasses.replace(origin, arcs=arcs, families=summarise_table(arcs)),
@@ -687,7 +645,7 @@ def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue)
 
     with bound_release(first), held_family_memo():
         held = held_members(_FLOWS)
-    # `held` keeps the first request's decode alive, so `_held_decodes` still holds it.
+    # `held` keeps the first request's decode alive, so `held_decodes` still holds it.
     with bound_release(second), held_family_memo():
         swapped = list(held_members(_FLOWS).arcs)
     with bound_release(alike), held_family_memo():
@@ -702,9 +660,6 @@ def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue)
 def test_a_request_reads_each_held_family_off_the_loop_once(
     tmp_path: Path, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`read_held_families` skips a family the request's memo holds under the key
-    `held_members` stores it under, so a second phase's read of the same family reads
-    nothing."""
     bind_catalogue(_recorded_catalogue(with_dfo=False))
     release = _origin_release(tmp_path, revision="rev-a")
     shape = cast("ShapeDraft", SimpleNamespace(held_family=_FLOWS, twin_families=()))
@@ -726,8 +681,6 @@ def test_a_request_reads_each_held_family_off_the_loop_once(
 def _held_debt_shape(
     client: LiveGraphClient, bind_catalogue, variables: dict[str, dict] = _DEBT
 ) -> ShapeDraft:
-    """The shape recall derives from the bondholder series alone, standing for the debt
-    family the tables hold, `variables`."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row(_WDI, BASE)],
@@ -746,10 +699,6 @@ def _imf() -> SlotBindingDraft:
 
 
 def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] | None]:
-    """The constraint properties each member of the flagged identity a quantity refusal
-    builds for `shape` states (`phase_shared._elected_flagged_match`), naming the member
-    materialise elected, which recall did not find, under a request's memo. The state holds
-    what the refusal reads; the rest are placeholders."""
     graph = FakeGraph(
         nodes={
             dcid: {"label": read_name(arcs, dcid), "arcs": arcs} for dcid, arcs in _DEBT.items()
@@ -783,7 +732,6 @@ def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] |
         warnings=[],
         shape_draft=shape,
         coverage=empty_coverage_snapshot(),
-        # The pass judges coverage before it builds the refusal (`judge_coverage`).
         coverage_judged=True,
     )
     with held_family_memo():
@@ -792,20 +740,14 @@ def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] |
 
 
 def _sibling(shape: ShapeDraft, elected: list[SlotBindingDraft]) -> ShapeDraft:
-    """`shape` narrowed from its held family to the members it stands for that keep the
-    values an election binding `elected` binds (`_stand_in_members`, `narrowed_to`)."""
     return narrowed_to(shape, _stand_in_members(shape, elected))
 
 
 def _unbound_sibling(shape: ShapeDraft) -> ShapeDraft:
-    """`shape` narrowed from its held family to every member it stands for, as for an
-    election binding nothing."""
     return _sibling(shape, [])
 
 
 def _sibling_walk_seeds(shape: ShapeDraft) -> list[tuple[str, ...]]:
-    """The candidates the mint's walk of `shape` as a re-election sibling of an election
-    binding nothing is seeded with: the sibling holds every member the shape stands for."""
     seeds: list[tuple[str, ...]] = []
 
     class _Walks:
@@ -827,8 +769,6 @@ _OWED_TO_THE_IMF = "debt owed to the IMF"
 
 
 def _value_state(shape: ShapeDraft) -> ResolveState:
-    """The fields `value_requirements` reads, for `_OWED_TO_THE_IMF` with `shape` both on
-    the menu and elected."""
     return cast(
         "ResolveState",
         SimpleNamespace(
@@ -903,8 +843,6 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             [_IMF_GG],
             id="stand-in-members",
         ),
-        # The presence read covers the member the answer serves and leaves out the recalled
-        # one, whose scope no decision reads.
         pytest.param(
             lambda shape: list(taker_stat_vars(shape, [_imf()], RoleKeys())),
             [_IMF_GG],
@@ -942,9 +880,6 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
 def test_every_reader_of_a_held_shape_reads_its_family(
     client: LiveGraphClient, bind_catalogue, reader, expected
 ) -> None:
-    """Recall finds the bondholder series alone, and every reader of the shape's members
-    reads the family the tables hold, the population its taxonomy offers values from, where
-    the recalled member alone would answer none of these."""
     assert reader(_held_debt_shape(client, bind_catalogue)) == expected
 
 
@@ -954,12 +889,7 @@ _IMF = "Amount_Debt_Outstanding_IMF"
 @pytest.mark.parametrize(
     ("elected", "bindings", "expected"),
     [
-        # Every member holds the values of an election binding nothing; the sibling's
-        # answer reads the family total alone.
         pytest.param([], [], [_TOTAL], id="unbound"),
-        # The sibling holds the two IMF members, and binds what its representative, the
-        # general-government member, asserts. The member owed to the IMF by every debtor
-        # lacks the debtor binding, so the resolve elects the general-government member.
         pytest.param(
             [_imf()],
             [
@@ -983,11 +913,6 @@ def test_a_narrowed_siblings_presence_read_covers_the_family_its_resolve_elects(
     bindings: list[SlotBindingDraft],
     expected: list[str],
 ) -> None:
-    """A re-election sibling narrowed from a held family takes a default scope over the
-    members its resolve reads at their own scope (`_group_stat_vars`), which cover the
-    family `standard_resolve` elects (`admit_standard_members`), and not every member it
-    holds. Its facet prewarm reads each member at its own scope over that presence alone
-    (`_prewarm_places`)."""
     shape = _held_debt_shape(
         client,
         bind_catalogue,
@@ -1020,8 +945,6 @@ def test_a_narrowed_siblings_presence_read_covers_the_family_its_resolve_elects(
 
 
 def _presence_of(stat_vars: Iterable[str], *, unsettled: Iterable[str] = ()) -> ConsultedPresence:
-    """A presence read covering `stat_vars`, each scoped to Kenya, `unsettled` of them by a
-    countries fallback this request alone took."""
     return ConsultedPresence(
         DefaultPresence(
             countries=("country/KEN",),
@@ -1040,9 +963,6 @@ _DEBTOR_GG = SlotBindingDraft(
 
 
 def _debt_by_creditor_and_debtor(client: LiveGraphClient, bind_catalogue) -> ShapeDraft:
-    """The held debt family of bondholder debt owed by private debtors, IMF debt owed by
-    general government and IMF debt owed by private debtors, recalled through the
-    bondholder member. Bondholders with general government match no member together."""
     return _held_debt_shape(
         client,
         bind_catalogue,
@@ -1055,10 +975,6 @@ def _debt_by_creditor_and_debtor(client: LiveGraphClient, bind_catalogue) -> Sha
 
 
 def _alternate_bound_past_its_recall(client: LiveGraphClient, bind_catalogue) -> _Alternate:
-    """An alternate over a held debt family recalled through its bondholder member, binding
-    the IMF and public debtors, which match no member together. Unbinding either leaves a
-    member past its recall to answer: the IMF's general-government debt, or bilateral
-    public debt."""
     shape = _held_debt_shape(
         client,
         bind_catalogue,
@@ -1079,11 +995,6 @@ def _alternate_bound_past_its_recall(client: LiveGraphClient, bind_catalogue) ->
 def test_unbinding_reads_the_presence_the_relaxed_resolve_needs(
     client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The elected bindings, bondholders and general government, match no member of the
-    held debt family together, so the presence read under them covers no member.
-    Unbinding the creditor leaves the general-government member
-    to answer, and the presence is topped up with its scope before the shape is resolved
-    again (`_cover_unbound`)."""
     shape = _debt_by_creditor_and_debtor(client, bind_catalogue)
     debtor = _DEBTOR_GG
     creditor = _creditor("Bondholders")
@@ -1143,8 +1054,6 @@ _UN_DEBT = {
 
 
 def _held_un_debt_shape(client: LiveGraphClient, bind_catalogue) -> ShapeDraft:
-    """The shape recall derives from the UN bondholder series alone, standing for the UN
-    debt series the tables hold."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WB", UN_SYSTEM, segment="wb")],
@@ -1158,11 +1067,6 @@ def _held_un_debt_shape(client: LiveGraphClient, bind_catalogue) -> ShapeDraft:
 def test_a_un_series_whose_other_role_class_holds_a_base_member_is_not_settled_by_the_tables(
     sent: list[httpx.Request], client: LiveGraphClient, bind_catalogue
 ) -> None:
-    """A walk reads both role classes of the UN debt series' five-tuple. With a base
-    variable in its role-bearing class, which the tables hold only as a floor of the base
-    graph, the tables cannot elect what the walk would, so with no walk the members stay
-    unsettled and state nothing."""
-
     def target(dcid: str, *types: str) -> dict:
         return {"nodes": [{"dcid": dcid, "name": dcid, "types": list(types)}]}
 
@@ -1204,15 +1108,6 @@ def test_a_un_series_whose_other_role_class_holds_a_base_member_is_not_settled_b
 def test_a_held_family_is_exact_only_where_the_tables_hold_every_member(
     sent: list[httpx.Request], client: LiveGraphClient, bind_catalogue, held, exact: bool
 ) -> None:
-    """The UN tables hold every member a walk of a UN series can elect, so the readers that
-    need a whole population read the held series as one. The arc tables hold the base
-    variables a resolver index or topic names, a floor of the base graph's family, so
-    those readers read it as recall's sample: the answer is not exact, grounding narrows
-    no drafted set on it (`bind.narrows_at`), no source lists
-    every member's constraints, an option pick refuses to stand for other bindings, and
-    with no walk to settle it the membership is unsettled, where the UN series' is the
-    catalogue's to state.
-    The members the readers hold are the same either way."""
     shape = held(client, bind_catalogue)
     served_filter = cast(
         "RoleServedFilter", SimpleNamespace(probe_entities={}, open_axes=frozenset())
@@ -1246,12 +1141,6 @@ _IMF = "Amount_Debt_Outstanding_IMF"
 
 
 def test_a_binding_a_held_member_realises_is_kept(bind_catalogue) -> None:
-    """Recall finds the IMF series, which states no debtor. The bind binds the one debtor
-    value the family the tables hold offers. The IMF general-government member realises
-    both bindings, so the repair keeps the debtor binding and the answer reads that member;
-    judged over the recalled member alone, the repair would drop it. The binding is
-    mentioned: as a ``sole_option`` claim it would leave the slot unbound, since the total
-    and the bondholders member state no debtor (`_validate_sole_option_bindings`)."""
     debt = {**_DEBT, _IMF: _debt("Outstanding external debt to the IMF", creditorType="IMF")}
     bind_catalogue(
         restrictive_catalogue(
@@ -1316,9 +1205,6 @@ _EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "origin_c
 def test_concurrent_requests_share_one_decode_of_a_held_family_and_free_it(
     client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two requests read the debt family at once: the second waits for the first's decode
-    and holds the same one, so each member's arcs decode once. Once both requests end, no
-    request holds the decode and it is freed."""
     key = _held_debt_shape(client, bind_catalogue).held_family
     assert key is not None
     decoding, release = threading.Event(), threading.Event()
@@ -1352,7 +1238,6 @@ def test_concurrent_requests_share_one_decode_of_a_held_family_and_free_it(
     assert decoding.wait(timeout=10)
     second.start()
     second.join(timeout=0.2)
-    # The second request waits for the first request's decode rather than decoding its own.
     assert second.is_alive()
     release.set()
     both_hold.wait()
@@ -1377,7 +1262,6 @@ def _creditor(value: str) -> SlotBindingDraft:
     ("binding", "fault", "outcome", "elections"),
     [
         pytest.param(_creditor("IMF"), None, ("authoritative", 1), 1, id="settled"),
-        # The walk finds no member, which settles nothing.
         pytest.param(_creditor("Nobody"), None, ("failed", None), 1, id="no-member"),
         pytest.param(_creditor("IMF"), "member-cap", ("failed", None), 1, id="past-member-cap"),
         pytest.param(
@@ -1401,10 +1285,6 @@ def test_a_query_of_a_family_the_tables_hold_whole_is_elected_once(
     outcome: object,
     elections: int,
 ) -> None:
-    """The UN tables hold the debt series whole, so its members are elected from them, once
-    for a query however often a request reads it and however many requests read it while
-    one holds the family's decode, whether the election settles the members, settles
-    nothing or refuses the query."""
     shape = _held_un_debt_shape(client, bind_catalogue)
     query = shape_query(shape, [binding], ())
     elected: list[object] = []
@@ -1431,8 +1311,7 @@ def test_a_query_of_a_family_the_tables_hold_whole_is_elected_once(
         stated = resolution.walked.stated.served_count if resolution.walked else None
         return (resolution.authority.value, stated)
 
-    # Another request: the bound catalogue with no memo, so it reads the decode the first
-    # request holds.
+    # Another request: the bound catalogue with no memo.
     other_request = contextvars.copy_context()
     with held_family_memo():
         first, again = read(), read()
@@ -1449,9 +1328,9 @@ def test_a_refused_query_keeps_no_state_of_the_requests_that_read_it(
     bind_catalogue,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The tables refuse the query for a member at fault, and the family's decode keeps that
-    refusal for every later reader while a request holds it. Each request that read it can
-    still be freed once it ends: the refusal holds none of its frames."""
+    """The decode keeps the refusal while a request holds it; the refusal must hold no frames of the
+    requests that read it.
+    """
     shape = _held_un_debt_shape(client, bind_catalogue)
     query = shape_query(shape, [_imf()], ())
 
@@ -1470,7 +1349,6 @@ def test_a_refused_query_keeps_no_state_of_the_requests_that_read_it(
             elected_role_class_shape(shape, query)
         return weakref.ref(state)
 
-    # This request holds the family's decode, and with it the kept refusal, throughout.
     with held_family_memo():
         requests = [contextvars.copy_context().run(request) for _ in range(2)]
         gc.collect()
@@ -1481,17 +1359,15 @@ def test_a_refused_query_keeps_no_state_of_the_requests_that_read_it(
 
 @pytest.fixture(scope="module")
 def eval_catalogue(tmp_path_factory: pytest.TempPathFactory) -> CatalogueSnapshot:
-    """The committed dev catalogue build."""
     return load_catalogue(stage_fixture(_EVAL_FIXTURE_DIR, tmp_path_factory.mktemp("eval")))
 
 
 def test_a_request_reads_each_held_family_once_however_it_alternates(
     eval_catalogue: CatalogueSnapshot, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One request reads the two largest subject-only families of the recorded dev build,
-    8,248 BLS members each, three times in turn, and decodes each member's arcs once. Reads
-    the dev build itself, about half a second of decoding, because a smaller family would
-    fit a memo too small for these."""
+    """The two largest subject-only families of the dev build, 8,248 BLS members each: smaller ones
+    would fit a memo too small for these.
+    """
     bind_catalogue(eval_catalogue)
     first, second = sorted(
         (key for key in eval_catalogue.families.arcs if not key.role_bearing),
@@ -1521,10 +1397,6 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
     bind_catalogue,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An alternate binds values that match no member together
-    (`_alternate_bound_past_its_recall`). Its bindings are those a question electing it
-    binds, and it has no way to state the departure an unbinding would make, so it is
-    dropped: no candidate, and no presence read for bindings it does not answer under."""
     alternate = _alternate_bound_past_its_recall(client, bind_catalogue)
     shape = alternate.shape
     known = _presence_of([_BONDS])
@@ -1566,11 +1438,9 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
     group: list[int],
     consulted: list[str],
 ) -> None:
-    """Two takers of the held debt family, one bound to the IMF and one binding nothing. The
-    presence read consults the members each serves. It leaves out the recalled bondholder
-    member, whose scope no decision over the takers reads, unless the shape recalled through
-    it stands as an alternate beside them, whose D the status rule reads over its recalled
-    members."""
+    """The recalled bondholder member is left out unless an alternate recalled through it makes the
+    status rule read D over its recalled members.
+    """
     shape = _held_debt_shape(client, bind_catalogue)
     roles = cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys()))
     takers = [(shape, [_imf()], roles), (shape, [], roles)]
@@ -1596,7 +1466,6 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
     )
 
     async def elect() -> None:
-        # The phases read held families off the event loop before electing.
         await read_held_families([shape])
         await _place_contexts(cast("ResolveState", state), takers, group=group)
 
@@ -1609,10 +1478,6 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
 def test_each_default_scope_taker_is_elected_once_off_the_event_loop(
     client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A sibling narrowed from the held debt family takes a default scope. Its
-    StatVars are elected once, in a worker thread, however many of the readers on
-    the event loop read them: the presence read's StatVars, its lack check and the place
-    context's StatVars (`_read_taker_stat_vars`)."""
     sibling = _unbound_sibling(_held_debt_shape(client, bind_catalogue))
     taker = (sibling, [], cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys())))
     elections: list[bool] = []

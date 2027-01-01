@@ -1,7 +1,4 @@
-"""Group frames use the single provenance selected for all members.
-
-The frame-level assertion protects the groupby consumer from mixed provenances.
-"""
+"""Group frames use one provenance for all members, which the groupby consumer relies on."""
 
 from __future__ import annotations
 
@@ -41,7 +38,6 @@ _BOUND_FACETS = {
 
 
 def test_group_frame_rows_carry_one_provenance_across_members():
-    # Both members select the same provenance for the merged frame.
     request_a = group_request(stat_var=STAT_VAR_A, facet_bindings=_BOUND_FACETS)
     request_b = group_request(stat_var=STAT_VAR_B, facet_bindings=_BOUND_FACETS)
     graph = FakeGraphReader(
@@ -108,8 +104,7 @@ def test_group_generation_frame_carries_one_provenance_even_when_a_member_contri
         BARE_B: CSV_HEADER,
     }
     sdmx, _requests = sdmx_client_for(bodies)
-    # B has no candidate at all (no `RoleNames` entry for `_BARE_B`): B's
-    # own pool is empty, matching the fixtured graph facets above.
+    # B has no candidate at all.
     coverage = coverage_for([(BARE_A, "facetShared")])
 
     outcome = generate_group(

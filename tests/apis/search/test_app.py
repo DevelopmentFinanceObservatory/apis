@@ -1,5 +1,3 @@
-"""FastAPI app tests using TestClient."""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,7 +34,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The readings of the data-bearing queries the app tests post.
 _READINGS = {
     "health ODA grants from USA to Ethiopia": HEALTH_ODA,
     "fertility rate in Kenya": target(measures=["fertility rate"], entities=["Kenya"]),
@@ -45,7 +42,6 @@ _READINGS = {
 
 @pytest.fixture
 def _scripted_readings(monkeypatch):
-    """Answer the fallback read of each query in `_READINGS` with its reading."""
     script_readings(monkeypatch, _READINGS)
 
 
@@ -57,7 +53,6 @@ def _assert_error(
     detail: str | None = None,
     retryable: bool | None = None,
 ) -> dict:
-    """Check problem-details fields and return the parsed body."""
     assert resp.status_code == status
     body = resp.json()
     assert body["code"] == code
@@ -69,7 +64,6 @@ def _assert_error(
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    """Parse SSE frames into event/data pairs and skip `: ping` comments."""
     frames: list[tuple[str, dict]] = []
     event_type: str | None = None
     for line in body.splitlines():
@@ -94,8 +88,9 @@ def _base_identity_with_facets(facets: dict) -> dict:
 
 
 class _WiredGraph(FakeGraph):
-    """`FakeGraph` sending one request to a mock Data Commons for each arc and label read, so
-    the request's graph read tally counts at the transport."""
+    """Sends one mock request per arc and label read, so the graph read tally counts at the
+    transport.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -123,7 +118,7 @@ class _WiredGraph(FakeGraph):
 
 
 def test_resolve_line_rounds_the_summed_graph_time_once():
-    """Ten phases of 0.4 ms each sum to 4 ms. Rounding each phase first would log 0."""
+    """Ten phases of 0.4 ms sum to 4 ms, where rounding each first would log 0."""
     tally = ReadTally()
     for i in range(10):
         tally.sent(f"phase{i}")
@@ -141,17 +136,11 @@ def test_resolve_line_rounds_the_summed_graph_time_once():
     assert logged["graph_request_ms"] == 4
 
 
-# ---------------------------------------------------------------------------
-# response_options.skip_cache
-# ---------------------------------------------------------------------------
-
 _PRINCIPAL = "website-secret"
 _API_KEY_CALLER = {"x-dfo-caller-principal": _PRINCIPAL, "x-dfo-caller": "user:" + "a" * 32}
 
 
 class _CountingLLM(FakeLLM):
-    """`FakeLLM` that counts the model calls a request makes."""
-
     def __init__(self) -> None:
         super().__init__()
         self.calls = 0
@@ -162,8 +151,6 @@ class _CountingLLM(FakeLLM):
 
 
 class _CountingMemo(ResponseCache):
-    """The LLM memo, counting its reads."""
-
     def __init__(self) -> None:
         super().__init__(max_bytes=1 << 24, max_entry_bytes=1 << 20, ttl_s=3600)
         self.reads = 0
@@ -174,9 +161,6 @@ class _CountingMemo(ResponseCache):
 
 
 class _StoredLLM(LLM):
-    """The production client type (`app._open_search_deps`) with a memo, whose provider
-    call answers from `FakeLLM`'s recorded bank."""
-
     def __init__(self, *, memo: _CountingMemo) -> None:
         super().__init__(memo=memo)
         self._bank = FakeLLM()
@@ -188,22 +172,14 @@ class _StoredLLM(LLM):
         return answer.model_dump_json(), usage
 
 
-# ---------------------------------------------------------------------------
-# Request budget: the soft deadline's partial answer, then the hard cap
-# ---------------------------------------------------------------------------
-
-
 async def _stalled_pipeline(*_args: object, **_kwargs: object):
-    """A pipeline that never finishes, cut from outside. Bounded so a test whose cut does not
-    arrive fails instead of hanging."""
+    """Bounded so a test whose cut does not arrive fails rather than hangs."""
     await asyncio.sleep(5)
     return
     yield  # pragma: no cover - makes this an async generator
 
 
 class _ScopeSeeingLLM(FakeLLM):
-    """`FakeLLM` that records the spend scope each model call runs under."""
-
     def __init__(self) -> None:
         super().__init__()
         self.scopes: list[object] = []

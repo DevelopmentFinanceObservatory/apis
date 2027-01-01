@@ -1,6 +1,3 @@
-"""The event loop the suite's tests run on, which `DFO_TEST_LOOP` chooses
-(`tests/conftest.py`)."""
-
 import ast
 import asyncio
 import os
@@ -35,14 +32,13 @@ def test_every_way_a_test_starts_a_loop_starts_the_chosen_one(run) -> None:
     assert run() == os.environ.get("DFO_TEST_LOOP", "uvloop")
 
 
-# Calls that open a loop, by the module that has them. `new_event_loop` is refused on any object.
+# `new_event_loop` is refused on any object.
 _OPENERS = {"asyncio": {"run", "Runner"}, "anyio": {"run"}}
 _NEVER = {"new_event_loop", "start_blocking_portal", "BlockingPortalProvider"}
 
 
 def _loops_of_no_named_kind(source: str) -> list[int]:
-    """The lines of `source` that mention a way to open a loop, except a call of `asyncio.run`
-    or `asyncio.Runner` with a `loop_factory`. An import that renames one is a mention too."""
+    """An import that renames an opener is a mention too."""
     nodes = list(ast.walk(ast.parse(source)))
     named = {
         id(node.func)
@@ -88,10 +84,9 @@ def test_the_sweep_refuses_a_loop_of_no_named_kind(source: str, refused: bool) -
 
 
 def test_every_loop_the_service_opens_itself_names_its_kind() -> None:
-    """uvicorn gives uvloop to the server's loop alone, so a loop the service opens beside it
-    is asyncio's. One that inherited the policy would run on uvloop in the tests only. The
-    sweep leaves out the eval tools (`search.eval`), and cannot see a loop a library opens
-    or a name reached through `getattr`."""
+    """uvicorn gives uvloop to the server's loop alone, so a loop opened beside it must not inherit
+    the tests' policy. The sweep skips `search.eval` and misses loops a library opens.
+    """
     root = Path(__file__).parents[1]
     trees = [root / "src/dfo_apis", root / "src/search", *root.glob("packages/*/src")]
     sources = {

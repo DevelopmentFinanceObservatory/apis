@@ -1,25 +1,8 @@
-"""The process's facet profile caches, one per source, shared by every surface and worker
-that reads facet profiles and reference-counted like the shared graph generation
-(`dfo_data_tools.platform.generation.shared`).
+"""The process's facet profile caches, one per source, reference-counted and shared by every
+surface.
 
-A source is the graph, SDMX and UN roots a cache reads and the generation it is keyed under.
-Surfaces naming the same source share one cache, so their profile reads share one flight per
-cold variable and one memory bound. That is the deployed case, where every surface reads one
-mixer. A process whose surfaces name different roots has one cache per source. The first
-acquire of a source creates its cache, clients and executors: an origin graph
-client at `ProfileSource.graph_base_url`, which routes `undata/` dcids to
-`ProfileSource.un_base_url` and reads UN availability there, the mixer's SDMX availability at
-`ProfileSource.sdmx_base_url`, `PROFILE_WORKERS` flight threads no caller runs on, and
-`FACET_READ_WORKERS` threads for the flights' facet reads. Within a
-cache a profile's key is the variable, the catalogue build, the coverage build and the source
-scope, under the generation, so callers binding different catalogues or coverage builds read
-apart. The token is part of the source, so surfaces with different credentials never share
-a cache and each flight reads under its surface's token.
-
-The last release of a source shuts its executors, waits up to `FLIGHT_TIMEOUT_S` for running
-flights and their reads to end, then closes its clients, so no flight reads through a closed client unless it
-outlives that wait. Release blocks for that long at most, so an async caller runs it off the
-event loop. Opening or closing a cache logs the process's active sources at INFO.
+The token is part of the source, so surfaces with different credentials never share a cache. The
+last release blocks for up to `FLIGHT_TIMEOUT_S`, so an async caller runs it off the event loop.
 """
 
 from __future__ import annotations
@@ -57,21 +40,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PROFILE_WORKERS = 16
-"""The threads a source's profile flights run on, for every surface together: the variables
-whose profiles read at once. A flight spends its time waiting on its presence read, which runs
-on `place_scope`'s settle pool of as many threads, and on its facet reads."""
-
 FACET_READ_WORKERS = 16
-"""The threads a source's profile flights run their facet reads on, so the most facet reads
-its flights have in flight at once."""
 
 
 @dataclass(frozen=True, slots=True)
 class ProfileSource:
-    """Where a process's profile flights read, and as whom. Each address is an API root
-    including `/core/api`, compared without a trailing slash. `token` is sent as
-    `x-graph-token` to the mixer; it is compared, so one cache serves one credential, and left
-    out of the repr the cache logs."""
+    """Where profile flights read, and as whom. Each address is an API root including `/core/api`.
+
+    `token` is compared, so one cache serves one credential, and is left out of the logged repr.
+    """
 
     graph_base_url: str
     sdmx_base_url: str
@@ -85,8 +62,7 @@ class ProfileSource:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class SharedProfiles:
-    """One source's profile cache and the clients and executor it owns. Use
-    `acquire_shared_profiles` and `release_shared_profiles`."""
+    """Use `acquire_shared_profiles` and `release_shared_profiles`."""
 
     cache: FacetProfileCache
     source: ProfileSource
@@ -97,8 +73,6 @@ class SharedProfiles:
     availability: SdmxClient
 
     def breadth(self, coverage: Callable[[], CoverageSnapshot]) -> ProfileBreadth:
-        """A whole-variable breadth reader over this cache, keyed on the coverage build
-        `coverage` returns (`facets.bound_variable_breadth`)."""
         return ProfileBreadth(profiles=self.cache, coverage=coverage)
 
 
@@ -140,8 +114,7 @@ def _build(*, source: ProfileSource, generation: GenerationProvider) -> SharedPr
 
 
 def _close(shared: SharedProfiles) -> None:
-    # A running flight and its reads end by its deadline, `FLIGHT_TIMEOUT_S` from its start, so
-    # the wait is bounded by the same figure. Queued flights and reads are cancelled.
+    # Running flights and reads end by their deadline, so the wait is bounded by the same figure.
     def drain() -> None:
         shared.executor.shutdown(wait=True, cancel_futures=True)
         shared.reads.shutdown(wait=True, cancel_futures=True)
@@ -159,8 +132,8 @@ def _close(shared: SharedProfiles) -> None:
 
 
 type _SourceKey = tuple[ProfileSource, int]
-"""A source and its generation's identity. A held cache keeps its generation alive, so the
-identity cannot be reused while the key is held."""
+"""A held cache keeps its generation alive, so the identity cannot be reused while the key is held.
+"""
 
 _lock = threading.Lock()
 held_profiles: dict[_SourceKey, tuple[SharedProfiles, int]] = {}
@@ -173,8 +146,6 @@ def _held_sources() -> list[ProfileSource]:
 def acquire_shared_profiles(
     *, source: ProfileSource, generation: GenerationProvider
 ) -> SharedProfiles:
-    """Acquire the profile cache for `source` under `generation`, building it on the source's
-    first acquire. Callers naming the same roots and generation share one cache."""
     key = (source, id(generation))
     with _lock:
         held = held_profiles.get(key)
@@ -189,9 +160,7 @@ def acquire_shared_profiles(
 
 
 def release_shared_profiles(shared: SharedProfiles) -> None:
-    """Release one holder of `shared`. The source's last release shuts its executors, waits up
-    to `FLIGHT_TIMEOUT_S` for running flights and reads, then closes its clients. Raises `RuntimeError`
-    for a stale or extra release."""
+    """Raises `RuntimeError` for a stale or extra release."""
     key = (shared.source, id(shared.generation))
     with _lock:
         held = held_profiles.get(key)

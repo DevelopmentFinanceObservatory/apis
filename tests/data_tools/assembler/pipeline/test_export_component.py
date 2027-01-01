@@ -1,6 +1,6 @@
-"""Checks that a component export serves exactly the frame rows behind the values the card
-shows, renders them through the Datasets writers, and bundles their citation, codes and column
-meanings as a valid Frictionless package and CFF citation, named and dated by the revision."""
+"""A component export bundles exactly the frame rows behind the card's values, as a valid
+Frictionless package and CFF citation.
+"""
 
 from __future__ import annotations
 
@@ -75,8 +75,7 @@ def _row(*, recipient, period, value, provenance="src_oecd_dac", stat_var=_STAT_
 
 
 def _frame(frame_ref: FrameRef = _FRAME_REF) -> ResolvedFrame:
-    """Three recipients over 2019-2023, GHA from a second source, ETH missing 2021, and rows of
-    another stat var and outside every window that no card shows."""
+    """ETH misses 2021, GHA has a second source, and some rows no card shows."""
     rows = [
         _row(recipient=recipient, period=str(year), value=float(base + year - 2019))
         for recipient, base in (("country/ETH", 100), ("country/KEN", 300))
@@ -217,8 +216,6 @@ def _unzip(data: bytes) -> dict[str, bytes]:
 
 
 def _validated(tmp_path: Path, files: Mapping[str, bytes]) -> dict:
-    """The bundle's descriptor, after frictionless validates the unzipped package and its
-    CITATION.cff validates against the CFF 1.2.0 schema."""
     for name, data in files.items():
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -243,8 +240,7 @@ def _neutralised(text: str) -> str:
 
 
 def _shown(component: Mapping[str, object]) -> list[tuple[str, str]]:
-    """The `(series label, period)` of every value the card shows, in card order, with labels
-    as the CSV writer neutralises them."""
+    """Labels are as the CSV writer neutralises them."""
     if component["type"] == "table":
         return [
             (_neutralised(" / ".join(row["dimensions"].values())), row["period"])
@@ -525,11 +521,6 @@ _MEMBERS = tuple(f"country/C{number:02d}" for number in range(45))
 def test_a_cut_bar_chart_bundles_every_member_of_its_frame_beside_the_shown_rows(
     second_method, tmp_path, frame_store, revision_store, release_registry
 ):
-    """A bar chart listing 24 of the 45 recipients its frame holds in 2024 bundles the 24 rows
-    it shows and a second file of all 45, leaving out the frame's 2023 rows and another
-    variable's, which differ from the card in a dimension its select binds. A recipient served
-    under a second measurement method, shown or cut, is one of the 45, since the select
-    leaves the method free."""
     rows = [
         _row(recipient=recipient, period=period, value=float(number))
         | {"measurementMethod": "dcid:SecondMethod" if recipient in second_method else None}
@@ -604,9 +595,7 @@ _PLACE_TYPE = "gives each row's place type."
 def test_a_card_leaving_stat_var_unbound_keeps_the_all_members_file_to_its_measures(
     frame_store, revision_store, release_registry
 ):
-    """A bar chart listing 2 of 12 recipients with `stat_var` unbound shows the one StatVar
-    those recipients hold. The all-members file holds that StatVar for all 12 and leaves out
-    a second StatVar the frame holds only for a 13th recipient the card does not list."""
+    """The second StatVar is held only for a 13th recipient the card does not list."""
     members = tuple(f"country/C{number:02d}" for number in range(12))
     rows = [
         *(
@@ -656,8 +645,7 @@ def test_a_card_leaving_stat_var_unbound_keeps_the_all_members_file_to_its_measu
             _TOTALS,
             id="party-total",
         ),
-        # An aggregate with no row at the shown period holds no row of either file, so no
-        # kept row is a total.
+        # An aggregate with no row at the shown period marks no kept row as a total.
         pytest.param(
             "financingRecipient",
             "financingRecipient_party_kind",
@@ -700,7 +688,7 @@ def test_a_card_leaving_stat_var_unbound_keeps_the_all_members_file_to_its_measu
             None,
             id="place-countries",
         ),
-        # Countries typed apart still share the Country level, so no type tells them apart.
+        # Countries typed apart still share the Country level.
         pytest.param(
             "observationAbout",
             "observationAbout_type",
@@ -736,12 +724,7 @@ def test_a_cut_card_counts_every_member_with_a_value_at_its_periods(
     revision_store,
     release_registry,
 ):
-    """A card showing 8 of a frame's 12 members beside an aggregate larger than any of them
-    counts every member with a value at the shown period, the aggregate included, and the
-    all-members file's description names a party kind column where a kept row holds
-    `total`, and a place type column where the kept rows' places sit at more than one
-    level. An aggregate `@`-suffixed with a period holds its one row there, outside the
-    card's window."""
+    """An aggregate `@`-suffixed with a period has its one row there, outside the card's window."""
     members = tuple(f"country/C{number:02d}" for number in range(12))
     aggregate, _, aggregate_period = aggregate.partition("@")
     rows = [
@@ -805,8 +788,6 @@ def test_a_cut_card_counts_every_member_with_a_value_at_its_periods(
 def test_a_card_showing_every_member_it_varies_on_bundles_one_data_file(
     member, frame_store, revision_store, release_registry
 ):
-    """The bar chart lists both recipients its source holds, the table varies on two
-    dimensions and the stat card on none, so none names a member the card leaves out."""
     created = _create(
         member=member,
         frame_store=frame_store,
@@ -826,8 +807,7 @@ def test_a_card_showing_every_member_it_varies_on_bundles_one_data_file(
 def test_a_card_over_a_thin_root_frame_exports_the_licence_the_live_fill_reads(
     frame_store, revision_store, release_registry
 ):
-    """The stored citation has null licence fields. The frame store fills them from the graph
-    on load, so the bundle's descriptor carries a `licenses` entry the stored citation lacks."""
+    """The frame store fills the stored citation's null licence fields from the graph on load."""
     snapshots, artifacts, frame_ref, thin = thin_spec_fixture()
     graph = FakeGraphReader(
         arcs={
@@ -1147,8 +1127,6 @@ def test_a_missing_revision_refuses(frame_store, revision_store, release_registr
 
 
 def _strip_table_series_ids(revision_store, created, *, positions) -> None:
-    """Remove `series_id` from the stored table rows at `positions`, as a revision stored before
-    rows carried it holds them."""
     records = revision_store._revisions[created.component_id]
     payload = records[-1].resolved_payload
     rows = [dict(row) for row in payload["component"]["rows"]]
@@ -1170,8 +1148,6 @@ def _strip_table_series_ids(revision_store, created, *, positions) -> None:
 def test_a_table_revision_without_row_series_ids_refuses(
     positions, refusal, frame_store, revision_store, release_registry
 ):
-    """A table stored before its rows carried `series_id` holds no traceable rows, and one with
-    only some rows carrying it disagrees with itself."""
     created = _create(
         member="table",
         frame_store=frame_store,
@@ -1188,8 +1164,7 @@ def test_a_table_revision_without_row_series_ids_refuses(
 def test_generated_columns_take_a_free_name_beside_frame_columns_holding_theirs(
     format, frame_store, revision_store, release_registry
 ):
-    """Roles named `series` and `stat_var_label` keep their names and meanings, and the
-    generated series and label columns move to the first free suffix and keep theirs."""
+    """Roles named `series` and `stat_var_label` keep their names; the generated columns move."""
     rows = [
         {
             "stat_var": _STAT_VAR,
@@ -1275,9 +1250,7 @@ def test_generated_columns_take_a_free_name_beside_frame_columns_holding_theirs(
 def test_a_role_a_spreadsheet_escapes_keeps_its_label_column_title(
     tmp_path, frame_store, revision_store, release_registry
 ):
-    """Roles named `-donor` and `-donor_label` are written as `'-donor` and `'-donor_label`. The
-    generated column naming `-donor` takes the free name `-donor_label_2`, written as
-    `'-donor_label_2`, and the bundle still titles it as that role's name column."""
+    """The CSV writer escapes a leading `-` with an apostrophe."""
     rows = [
         {
             "stat_var": _STAT_VAR,
@@ -1328,7 +1301,6 @@ _MOVED_BY = 1000.0
 
 
 def _moved_frame() -> ResolvedFrame:
-    """`_frame` under `_TARGET_FRAME_REF`, every value `_MOVED_BY` higher."""
     base = _frame(_TARGET_FRAME_REF)
     value = base.frame["columns"].index("value")
     rows = [[*row[:value], row[value] + _MOVED_BY, *row[value + 1 :]] for row in base.frame["rows"]]
@@ -1381,8 +1353,7 @@ def test_export_on_a_target_frame_holds_that_frame_s_rows_for_the_rendered_card(
 
 
 def _assert_shown_rows_are_the_exported_rows(created, *, frame_store, revision_store, **target):
-    """`component_shown_rows` gives the frame rows the parquet export writes, in its order:
-    every frame column the export copies, and each period as the frame states it."""
+    """Every frame column the export copies, and each period as the frame states it."""
     common = {
         "component_id": created.component_id,
         "revision": created.revision,
@@ -1412,8 +1383,7 @@ _SECTOR_CODES = {
 
 
 def _sector_frame(frame_ref: FrameRef, *, cells: Mapping[str, str]) -> ResolvedFrame:
-    """`_frame`'s malaria rows once per sector, each sector's `stat_var_crsPurpose` cell as
-    `cells` maps its label, with basic health care's values 500 higher."""
+    """Basic health care's values are 500 higher."""
     base = _frame(frame_ref)
     columns = base.frame["columns"]
     rows = [
@@ -1440,9 +1410,9 @@ def _sector_frame(frame_ref: FrameRef, *, cells: Mapping[str, str]) -> ResolvedF
 def test_export_on_a_target_frame_of_sector_dcids_traces_a_card_selecting_a_sector_label(
     frame_store, revision_store, release_registry
 ):
-    """A card written on a frame whose `stat_var_crsPurpose` cells held labels exports on a
-    frame holding the codes' dcids, each shown point traced to the dcid row its label names
-    (`ResolvedFrame.codes_by_label`)."""
+    """The target frame holds the codes' dcids where the card selected labels
+    (`ResolvedFrame.codes_by_label`).
+    """
     stored = _sector_frame(_FRAME_REF, cells={label: label for label in _SECTOR_CODES})
     frame_store.put(resolved_frame=stored)
     frame_store.put(
@@ -1560,7 +1530,7 @@ def _put_composed_unit_frame(frame_store, *, labels: Mapping[str, str]) -> None:
             for year in (2019, 2022)
         ],
     )
-    # The stored frame1 document holds a composed unit as a JSON object.
+    # A stored frame1 document holds a composed unit as a JSON object.
     document = json.loads(canonical_frame_bytes(frame))
     frame_store.put(
         resolved_frame=ResolvedFrame(
@@ -1630,8 +1600,9 @@ def test_a_composed_unit_exports_as_its_canonical_json(
 
 
 def _put_continued_frame(frame_store) -> None:
-    """ETH reported for 2019-2021 under a null method and continued by its source's estimates
-    for 2022-2023 (`trace.continuations`), beside GHA reported under `Reported`."""
+    """ETH's 2022-2023 rows are estimates continuing the reported series; GHA is reported under
+    `Reported`.
+    """
     rows = [
         {
             **_row(recipient="country/ETH", period=str(year), value=float(year)),
@@ -1679,9 +1650,6 @@ def _put_continued_frame(frame_store) -> None:
 def test_a_continued_series_exports_each_row_the_card_shows(
     member, bound, periods, frame_store, revision_store, release_registry
 ):
-    """A series continued by its source's estimates exports its estimated rows, whether the
-    card draws them with the series or alone. Issue: the Zambia chart that drew only
-    2025-2026."""
     _put_continued_frame(frame_store)
     created = create_component(
         intent={
@@ -1705,7 +1673,6 @@ def test_a_continued_series_exports_each_row_the_card_shows(
 def test_a_table_row_of_a_continued_series_names_its_own_method(
     frame_store, revision_store, release_registry
 ):
-    """A table whose series differ on method labels each continuing row by its own method."""
     _put_continued_frame(frame_store)
     created = create_component(
         intent={
@@ -1732,11 +1699,9 @@ def test_a_table_row_of_a_continued_series_names_its_own_method(
 def test_a_card_over_a_composite_frame_cites_its_tables_and_names_the_composite(
     frame_store, revision_store, release_registry
 ):
-    """A composite's rows carry its own provenance, which its citation does not list: the
-    citation names its component tables. The bundle cites those tables by their own label,
-    names the composite by its label and measure noun in the codes table, the README,
-    SOURCES.md and the datapackage description, so the two read apart, and states there what
-    it reads and the destinations it keeps."""
+    """A composite's rows have its provenance, which its citation does not list; the citation names
+    the component tables.
+    """
     composite = DECLARED_COMPOSITES[DAC2A_BILATERAL]
     (table,) = {recipe.dataset for recipe in composite.components}
     rows = [
@@ -1796,8 +1761,6 @@ def test_a_card_over_a_composite_frame_cites_its_tables_and_names_the_composite(
 def test_a_bundle_cites_the_component_table_its_card_draws(
     frame_store, revision_store, release_registry
 ):
-    """A card drawing the bilateral variable of a composite over two tables cites the one that
-    serves it, and so does its bundle."""
     tables = {CRS: "OECD CRS", "provenance/ONEImputedMultilateralSectors": "ONE Imputed"}
     frame = build_resolved_frame(
         frame_ref=_FRAME_REF,
@@ -1937,7 +1900,6 @@ def test_the_shown_rows_refuse_a_card_as_its_export_does(
 def test_a_card_read_takes_one_revision_read_and_one_frame_load(
     read, target, frame_store, revision_store, release_registry, monkeypatch
 ):
-    """The stored path loads the card's own frame; the target path loads only the target."""
     created = _create(
         member="line_chart",
         frame_store=frame_store,

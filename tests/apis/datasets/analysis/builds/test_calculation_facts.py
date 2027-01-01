@@ -1,6 +1,3 @@
-"""What a build states of a calculation from the versions under it
-(`dfo_apis.datasets.analysis.builds.calculation_facts`)."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -48,7 +45,6 @@ def _base(version_id, dataset, **facts):
 
 
 def _stated(*, gni_citation, rows=({"period": "2020", "recipient": "Kenya", "value": 1.0},)):
-    """What a calculation over aid and income states of its sources and its columns."""
     income = {} if gni_citation is None else {"citation": gni_citation}
     bases = [
         _base(_CV_AID, _AID, citation=[_OECD, _BANK], dimensions=[_TO | {"noun": _RECIPIENT}]),
@@ -77,7 +73,6 @@ def test_a_source_several_inputs_cite_is_stated_as_the_newest_documented_one_rea
     ref = "provenance/CRS"
 
     def read(version_id, entry, *, days, documentation=None):
-        # The second source has the first one's name, and its documentation.
         sources = [
             {"ref": ref, "documentation": documentation},
             {"ref": "provenance/bank", "documentation": {}},
@@ -94,7 +89,6 @@ def test_a_source_several_inputs_cite_is_stated_as_the_newest_documented_one_rea
     )
     crs, bank = citation_under(
         (
-            # Built before citations had a ref, under the source's older name.
             read(_CV_RATE, _OECD | {"source": "crs (old name)"}, days=0),
             read(_CV_AID, newer, days=9, documentation={}),
             read(_CV_GNI, older, days=1, documentation={}),
@@ -137,8 +131,6 @@ _SKIPPED = ", skipping absent values."
 
 
 def _sentence(*steps, findings=()):
-    """The sentence of a calculation over aid of two providers and aid of 76, which have one
-    title. A definition that names no provider leaves the rows no column of them."""
     place = {"name": "observationAbout", "count": 200}
     bases = [
         _base(

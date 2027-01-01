@@ -1,6 +1,5 @@
-"""Pin each route's surface, method, path, name, operation ID, and summary across mounted surfaces.
-The fixture records description presence, not text, so wording changes do not churn it.
-Run `uv run python -m tests.conformance.test_route_metadata` to regenerate the fixture after route changes.
+"""Pin each route's metadata across mounted surfaces, recording only whether a description exists.
+Regenerate the fixture with `uv run python -m tests.conformance.test_route_metadata`.
 """
 
 from __future__ import annotations
@@ -35,10 +34,6 @@ def _schema_path(path: str) -> str:
 
 
 def _current_route_rows() -> list[dict[str, Any]]:
-    """Return route metadata as clients see it in the composed `/openapi.json`.
-
-    Schema-excluded routes have no operation ID or summary and `has_description=False`.
-    """
     for var in _GRAPH_ENV_VARS:
         os.environ.pop(var, None)
     surfaces = all_surfaces()
@@ -81,8 +76,6 @@ def _write_fixture(rows: list[dict[str, Any]]) -> None:
 
 
 def _route_key(row: dict[str, Any]) -> tuple[str, str, str, str]:
-    # `refuse_malformed_id` and the real options route share a normalised path.
-    # Include `name` to distinguish their converters.
     return (row["surface"], row["method"], row["path"], row["name"])
 
 
@@ -124,8 +117,8 @@ def test_fixture_route_count_per_surface():
 
 
 if __name__ == "__main__":
-    # Surfaces read the origin catalogue and the graph release at construction, so a standalone
-    # run serves the suite's offline stand-ins for both.
+    # Surfaces read the origin catalogue and the graph release at construction, so a standalone run
+    # serves offline stand-ins for both.
     from tests.apis.offline_services import offline_services
 
     with offline_services():

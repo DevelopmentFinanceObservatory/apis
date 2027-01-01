@@ -1,39 +1,9 @@
-"""State the file a mint of an answer's Spec writes before the first download
-(`ResolvedSpec.download`).
+"""The file a mint of an answer's Spec writes, stated before the first download, with no network
+read.
 
-The counts are what the answer's read plan serves over the identity's whole window, the
-window a mint reads: every year when the identity names none, the plan's range for a range,
-and the read's one elected year for `latest` (`coverage.latest_election`). A preview
-reads `BulkPlan.served_years` under `latest`, one year, and the counts ignore it.
-
-- A role-bearing plan counts from the coverage index (`CoverageIndex.served_extent`): the
-  rows it counts (`coverage.counted_rows`) less the rows a conversion leaves out, the rows
-  its headline counts in one year.
-- A standard plan, which binds no roles, counts from facet metadata: each served observation group's points
-  (`read_plan.series_points`) and dates (`plan_series.series_dates`), as coverage does.
-
-Under a unit request each observation group counts only the years its conversion keeps
-(`unit.conversion.CountedConversion`): at constant prices, count only years with a deflator for
-that entity. Skip an entity if its deflator lacks the base year or if a
-conversion to each entity's currency cannot identify its currency. The rates do not leave any row
-out, since the period a unit request shows already has them.
-
-Rows are null when a member the plan reads is missing from the release's coverage view, since
-the mint reads it and the count would understate. They are null too when the answer covers
-the countries with data because the check of every place did not settle in its request
-(`ResolvedScope.unsettled`), since the mint reads every place. They are an upper bound (`rows_exact`
-false) under a conversion the count cannot follow in memory
-(`unit.conversion.counted_exact`), and when an observation group's facets have no complete date list
-and their observation counts can overlap or run past the range (`_points_exact`), or a
-conversion keeps only some of the years they span. The window is null when a counted observation group's facets leave its first or
-last year unknown, since the file's years could then run past either bound. The licence is
-the one served provenance's source-index entry's, as the origin catalogue contains it
-(`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.CardFacts`), and a declared dataset's the one its members' entries share
-(`dfo_data_tools.indexes.source_facts.member_folds.entry_licence`), so stating it reads nothing over the network.
-
-The years with data (`ResolvedSpec.years_with_data`, `answer_years`) read the same sources
-for the plan the answer builds with its window removed (`window_free`), with no opt-in, so
-they reach past the identity's window.
+Counts cover the identity's whole window, the one a mint reads. A role-bearing plan counts from the
+coverage index, a standard plan from facet metadata. Rows are null rather than understated when the
+counts cannot see everything a mint reads.
 """
 
 from __future__ import annotations
@@ -118,9 +88,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Extent:
-    """The rows, observation groups and years a read serves, and whether `rows` is exact or an upper
-    bound."""
-
     rows: int
     series: int
     window: TimeWindow | None
@@ -139,19 +106,10 @@ def download_facts(
 ) -> DownloadFacts:
     """The facts of the default file a mint of the answer's Spec writes.
 
-    Args:
-        plan: The answer's read plan, the plan its coverage and headline count.
-        coverage_index: The request's coverage index, which a role-bearing plan counts from.
-        requested_window: The identity's window: None for every year, `"latest"`, or a
-            range, whose bounds the plan's years include.
-        conversion: How the identity's unit request changes the rows
-            (`unit.conversion.counted_conversion`).
-        provenance: The one provenance the answer serves, or None when it serves several.
-        retained: For a role-bearing plan whose definition leaves party totals out, the
-            groups a build keeps (`party_totals.retained_rows` over `download_years`), which
-            the counts state in place of the uncut coverage read.
-        scope_settled: Whether the plan's default place scope, if it has one, is the one a
-            mint reads. A countries fallback this request alone took is not.
+    `requested_window` is the identity's: None for every year, `"latest"`, or a range. `provenance`
+    is None when the answer serves several. `retained` replaces the coverage read where the
+    definition leaves party totals out. `scope_settled` is False when only this request fell back to
+    countries, which a mint would not do.
     """
     years = download_years(plan, requested_window)
     kept = conversion if isinstance(conversion, CountedConversion) else None
@@ -173,8 +131,6 @@ def download_facts(
 
 
 def download_years(plan: ReadPlan, requested_window: RequestedWindow | None) -> PlanYears:
-    """The years a mint of the answer reads and its download counts: the plan's range for a
-    range, `latest` for a `latest` identity, else every year."""
     return (
         plan.years
         if isinstance(plan.years, TimeWindow)
@@ -185,9 +141,6 @@ def download_years(plan: ReadPlan, requested_window: RequestedWindow | None) -> 
 def pair_extent(
     plan: PairPlan, years: PlanYears, conversion: CountedConversion | None = None
 ) -> Extent:
-    """A standard plan's rows, groups and years from its served groups' facet metadata,
-    read under `years`, each observation group keeping the years `conversion` keeps. The coverage
-    probe counts a slot option's plan here too (`standard.standard_option_coverage`)."""
     rows = series = 0
     exact = True
     found: list[int | None] = []
@@ -201,7 +154,8 @@ def pair_extent(
             continue
         rows += points
         series += 1
-        # Each facet's bounds, since an observation group's hull drops a bound one facet leaves unknown.
+        # Each facet's bounds, since an observation group's hull drops a bound one facet leaves
+        # unknown.
         spans = [series_dates(s, read)] if read == "latest" else s.group_dates(read)
         found.extend(year_of(date) for span in spans if span is not None for date in span)
     known = [year for year in found if year is not None]
@@ -216,10 +170,7 @@ def pair_extent(
 def series_rows(
     series: PlanSeries, years: PlanYears, kept: frozenset[int] | None = None
 ) -> tuple[int, bool]:
-    """The rows one served observation group of a standard plan writes under `years`, in the years
-    `kept` names (every year when None), and whether the count is exact: its latest point
-    alone under `latest`, else its points (`series_points`), exact when `_points_exact` is true. An observation group without a complete date list counts every point it contains, exact only
-    when `kept` has every year of its span."""
+    """One group's rows under `years` and `kept`, and whether the count is exact."""
     if years == "latest":
         latest = series_dates(series, years)
         held = latest is not None and (kept is None or year_of(latest[0]) in kept)
@@ -237,10 +188,9 @@ def series_rows(
 
 
 def _points_exact(series: PlanSeries, read: TimeWindow | None) -> bool:
-    """Whether `series_points` counts `series` exactly. A group without a complete date
-    list counts its facets' whole observation counts: exact for one data-bearing facet
-    whose span lies inside `read`, an upper bound for several, whose dates can coincide,
-    or for a span `read` clips."""
+    """Without a complete date list, only one data-bearing facet inside `read` counts exactly:
+    several can have dates that coincide.
+    """
     facets = [f for f in series.group if f.obs_count > 0]
     if not dated_without_complete_dates(facets):
         return True
@@ -264,10 +214,7 @@ def _coverage_extent(
     conversion: CountedConversion | None,
     retained: Retained | None = None,
 ) -> Extent | None:
-    """A role-bearing plan's rows, groups and years from the coverage index, each observation group
-    keeping the years `conversion` keeps, or those `retained` keeps where the definition
-    leaves party totals out, an upper bound where the cut is undecided. None when the index
-    lacks a member the plan reads."""
+    """None when the index lacks a member the plan reads."""
     if plan.roles is None or not all(index.covers(sv) for sv in plan.members):
         return None
     if retained is not None:
@@ -306,15 +253,11 @@ def _coverage_extent(
 
 
 def window_free(plan: ReadPlan) -> ReadPlan | None:
-    """The plan the same answer builds with its window removed and no opt-in, whose years
-    `answer_years` states. Every plan keeps the groups and facets its window elected, the
-    ones a card binding the answer's facets fetches, and reads them over every date: a
-    plan read per time series then has each one whose elected group has a point on any date
-    (`PairPlan.held`), and a bulk plan, whose candidates have only the pairs of its year
-    list (`BulkPlan.candidates`), reads every pair of them, which no window narrows
-    (`coverage.served_rows`). No group is elected again, so stating the years reads nothing
-    beyond the answer's plan. None for a plan `read_in_years` narrowed
-    (`served_years`), which has dropped time series another window has."""
+    """The same plan with its window removed and no opt-in, reading nothing new.
+
+    The groups and facets the window elected are kept. None for a plan `read_in_years` narrowed,
+    which has dropped series another window has.
+    """
     if plan.served_years is not None:
         return None
     return replace(plan, years=None, held_runs=None)
@@ -327,26 +270,12 @@ def answer_years(
     conversion: CountConversion,
     rates: frozenset[int] | Literal["undecided"] | None,
 ) -> YearsWithData | None:
-    """The years `plan`, a plan with its window removed (`window_free`), serves data in
-    (`YearsWithData`): the years a read of it under a window of that year alone counts a
-    row in. Each time series has the years of the points its facets keep with no opt-in, so a
-    source's partly reported period and projected facets have no year. Under a unit request
-    each time series keeps the years `conversion` keeps, as the download counts them
-    (`CountedConversion.kept_years`), and only the years `rates` has
-    (`rate_years.request_rate_years`), since the door narrows an answer to the years
-    the exchange-rate table rates.
+    """The years a window-free plan serves data in.
 
-    - A role-bearing plan reads the coverage index (`CoverageIndex.series_years`) once,
-      over the rows it has (`coverage.held_rows`) less those a conversion leaves out
-      (`coverage.coverage_exclusions`).
-    - A standard plan reads the facet metadata of its time series alone (`_facet_years`), so it
-      does not need a coverage index.
-
-    None when the conversion's effect or its rates cannot be read in memory (`UNDECIDED`), for
-    a role-bearing plan with no coverage index or one lacking a member the plan reads, for a
-    standard plan with a data-bearing facet whose first or last date is unknown or whose
-    first or last stated year no facet proves (`_years_with_data`), and when no time series has
-    a year."""
+    Only years `conversion` keeps and `rates` has count. None when the conversion or rates are
+    `UNDECIDED`, coverage is missing or incomplete, a span bound is unknown, an end year is
+    unproven, or no series has a year.
+    """
     if conversion == UNDECIDED or rates == UNDECIDED:
         return None
     kept = conversion if isinstance(conversion, CountedConversion) else None
@@ -401,13 +330,10 @@ def answer_recent_parties(
     conversion: CountConversion,
     catalogue: ConversionCatalogue | None,
 ) -> dict[int, dict[RoleAxis, int]] | None:
-    """`Headline.recent_parties` of the answer `plan` serves under `headline`
-    (`coverage.neighbouring_parties`, `coverage.stated_parties`). Under a unit request, the one
-    of the identity's `facets`, each group counts in the years `conversion` keeps, and a year in
-    which a party counted has no exchange rate has no entry (`_unrated_parties`).
-
-    None for a plan that is not role-bearing or that `read_in_years` narrowed, and when the
-    conversion's effect cannot be read in memory (`UNDECIDED`)."""
+    """`Headline.recent_parties` of the answer. A year in which a counted party has no exchange rate
+    has no entry. None for a plan that is not role-bearing or was narrowed, or when the
+    conversion is `UNDECIDED`.
+    """
     if plan.roles is None or plan.served_years is not None or conversion == UNDECIDED:
         return None
     names = plan.roles.role_names
@@ -442,11 +368,9 @@ def composite_recent_parties(
     conversion: CountConversion,
     catalogue: ConversionCatalogue | None,
 ) -> dict[int, dict[RoleAxis, int]] | None:
-    """`Headline.recent_parties` of `composite` (`CompositeMint.recent_parties`), each year
-    stated as a table's is (`coverage.stated_parties`). A component reads every member under
-    every facet of the provenances it pins, so no party is left uncounted. None where the
-    rows the conversion keeps are not known (`_composite_settled`), and where the identity
-    binds a unit or method (`bound_facet_ids`), which the components' counts do not read."""
+    """`Headline.recent_parties` of `composite`. None where the kept rows are not known, or the
+    identity binds a unit or method, which the components' counts do not read.
+    """
     if (
         bound_facet_ids(composite.identity.facets, composite.facts.coverage.index) is not None
         or not _composite_settled(
@@ -477,9 +401,6 @@ def _unrated_parties(
     conversion: CountConversion,
     catalogue: ConversionCatalogue | None,
 ) -> set[int]:
-    """The years of `counted` in which the rows of a party it has lack an exchange rate
-    (`_unrated_years`), read in the currency the unit request of `facets` names or, for a
-    national-currency request, in that of each party on the role `names` gives its axis."""
     if not isinstance(conversion, CountedConversion) or catalogue is None:
         return set()
     request = _unit_request(facets)
@@ -492,7 +413,6 @@ def _unrated_parties(
                 if names.get(axis) != conversion.target_role:
                     continue
                 for party in parties:
-                    # The conversion leaves out the rows of a party with no national currency.
                     if (code := catalogue.national_currencies.get(party)) is not None:
                         converted.setdefault(code, set()).add(year)
     return _unrated_years(converted, request, conversion=conversion)
@@ -504,15 +424,10 @@ def composite_years(
     conversion: CountConversion,
     catalogue: ConversionCatalogue | None,
 ) -> YearsWithData | None:
-    """The years in which some component of `composite` keeps a row with its window removed
-    (`CompositeMint.served_in_every_year`), less those a missing exchange rate refuses
-    (`_unrated_years`), so a request for any stated year alone answers. `conversion` is read over
-    the plan of the composite's table identity, whose recipe its components share.
-
-    None when the conversion's effect cannot be read in memory (`UNDECIDED`), when it leaves
-    rows out and the years it keeps of a serving component are not known
-    (`ServedComponent.kept`), when the snapshot lacks a member a component reads
-    (`YearCounts.settled`), and when no component has a year."""
+    """The years some component keeps a row in with its window removed, less those a missing
+    exchange rate refuses, so a request for any stated year alone answers. None when that cannot
+    be told.
+    """
     served = composite.served_in_every_year
     if not _composite_settled(served, conversion=conversion, catalogue=catalogue):
         return None
@@ -528,8 +443,6 @@ def _composite_settled(
     conversion: CountConversion,
     catalogue: ConversionCatalogue | None,
 ) -> bool:
-    """Whether the rows `conversion` keeps of `served` are known: the snapshot has every
-    member, and where the conversion leaves rows out, the years it keeps of each component."""
     if conversion == UNDECIDED or not all(item.years.settled for item in served):
         return False
     if not isinstance(conversion, CountedConversion):
@@ -547,10 +460,6 @@ def _unrated_rows(
     conversion: CountedConversion,
     catalogue: ConversionCatalogue,
 ) -> set[int]:
-    """The years in which a row of `served` has no exchange rate it converts with under
-    `composite`'s unit request (`_unrated_years`). For a national-currency request, the rows
-    are those of every pair in every component (`served_groups`), each read in its party's
-    currency."""
     request = _unit_request(composite.identity.facets)
     converted: dict[str, set[int]] = {}
     if isinstance(request.currency, str):
@@ -569,7 +478,6 @@ def _unrated_rows(
 
 
 def _unit_request(facets: Mapping[str, IdentityFacetBinding] | None) -> IdentityUnitRequest:
-    """The unit request a `CountedConversion` was read from."""
     unit = (facets or {})["unit"]
     assert isinstance(unit, IdentityFacetValueRequest)
     return unit.request
@@ -581,9 +489,7 @@ def _unrated_years(
     *,
     conversion: CountedConversion,
 ) -> set[int]:
-    """The years in which rows `converted` into a currency, by its code, have no exchange rate
-    they convert with under `request`, at the base year included, which a build of that year
-    refuses (`dfo_data_tools.materialise.run.composite`)."""
+    """The years with no exchange rate, the base year included, which a build of that year refuses."""
     availability = ConversionAvailability.of(
         conversion.tables, conversion.recipe, natives=conversion.natives, deflator_entities=()
     )
@@ -601,10 +507,9 @@ def _unrated_years(
 
 
 def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[int]] | None:
-    """The years a read of `series` over every date serves, as the union of `_facet_years`
-    over its group's facets, a continuing facet included, as the download extent counts them
-    (`pair_extent`, `PlanSeries.point_dates`): those its facets prove have a point, and those
-    they can have one in. None when a facet's span has an unknown bound."""
+    """The years a read over every date serves, proven and possible. None when a span bound is
+    unknown.
+    """
     proven: set[int] = set()
     possible: set[int] = set()
     for facet in series.group:
@@ -617,14 +522,11 @@ def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[in
 
 
 def _facet_years(facet: Facet) -> tuple[frozenset[int], frozenset[int]] | None:
-    """The years `facet` has under every date with no opt-in: those it proves have a point,
-    and those it can have one in. A facet listing all its dates proves the years of the dates
-    it keeps (`kept_points`), and can have no other. A facet listing none can have every year
-    of its kept span (`facet_dates`) and proves the span's ends, its first observation
-    and, unless the partial mark moved it (`kept_dates`), its last. Both are
-    empty for a facet with no point, and None when its span has an unknown bound: a bound
-    the facet does not state (`earliest_date`, `latest_date`) is unknown when its listed dates
-    are an incomplete sample, since the sample's first and last need not be the facet's."""
+    """The years `facet` proves and can have points in, or None when a span bound is unknown.
+
+    A bound read from an incomplete date sample is unknown, since its first and last need not be the
+    facet's.
+    """
     if facet.obs_count <= 0:
         return frozenset(), frozenset()
     if not facet.dates_complete and (facet.earliest_date is None or facet.latest_date is None):
@@ -648,11 +550,7 @@ def _facet_years(facet: Facet) -> tuple[frozenset[int], frozenset[int]] | None:
 
 
 def _years_with_data(proven: set[int], possible: set[int]) -> YearsWithData | None:
-    """The years from the first to the last of `possible`, the years the series can hold a
-    point in, when `proven`, the years they are known to hold one in, holds both: an end
-    no facet proves leaves the field out, since it could lie inside the stated range. Where
-    every possible year is proven the years between missing from them are the gaps;
-    otherwise the middle is unproven, so no gaps are stated and `gaps_known` is false."""
+    """None when an end year is unproven. Gaps are stated only when every possible year is proven."""
     if not possible:
         return None
     first, last = min(possible), max(possible)
@@ -677,11 +575,9 @@ class EntityYears:
 def deflator_omissions(
     plan: ReadPlan, coverage_index: CoverageIndex | None, conversion: CountedConversion
 ) -> dict[str, EntityYears]:
-    """Each entity on `conversion`'s deflator role whose rows `plan` serves and the
-    conversion leaves out for a missing deflator, with the years of those rows and of the
-    rows it keeps, from the counts' observation-group years: a role-bearing plan's from the
-    coverage index (`CoverageIndex.series_years`), a standard plan's from its facets' dates,
-    or every year of their span without a complete date list. Empty at current prices."""
+    """Each entity whose rows the conversion leaves out for a missing deflator, with the years lost
+    and kept. Empty at current prices.
+    """
     role = conversion.deflator_role
     if role is None:
         return {}
@@ -694,8 +590,6 @@ def deflator_omissions(
 def _entity_omissions(
     served: Mapping[str, Collection[int]], conversion: CountedConversion, *, role: str
 ) -> dict[str, EntityYears]:
-    """Each entity of `served` on graph role `role` that `conversion` leaves out rows of, with
-    the years it loses and keeps of those it has rows in."""
     found: dict[str, EntityYears] = {}
     for entity, years in sorted(served.items()):
         kept = conversion.kept_years({role: entity})
@@ -712,11 +606,9 @@ def converted_headline(
     window: TimeWindow | Literal["all", "latest"],
     conversion: CountConversion,
 ) -> Headline | None:
-    """`stated`, the headline of `plan` over the answer's `window`, counted over the rows
-    `conversion` keeps, as the download counts them (`download_facts`), so it names no year a
-    missing deflator leaves without a row. A `latest` answer keeps the year its read elected.
-    `stated` itself where the conversion leaves out no row the count can read. None where no
-    row is left."""
+    """`stated` recounted over the rows `conversion` keeps, so it names no year a missing deflator
+    leaves empty. A `latest` answer keeps its elected year. None when no row is left.
+    """
     if (
         stated is None
         or plan.roles is None
@@ -745,10 +637,6 @@ def composite_facts(
     catalogue: ConversionCatalogue | None,
     identity_version: IdentityVersion,
 ) -> ScopeFacts:
-    """The facts a composite answer's components are read with: the release's code index,
-    `coverage`, and the years each component's rows keep under the composite's unit request
-    (`ScopeFacts.kept_years`), read from `catalogue`."""
-
     def kept(component: ComponentIdentity) -> KeptYears | None:
         conversion = _component_conversion(component, coverage.index, catalogue)
         names = _component_roles(component, coverage.index)
@@ -766,9 +654,9 @@ def composite_facts(
 def composite_deflator_omissions(
     identity: BaseIdentity, facts: ScopeFacts, *, catalogue: ConversionCatalogue
 ) -> dict[str, EntityYears]:
-    """`deflator_omissions` over the components of composite `identity`: the rows each would
-    serve with no conversion against those its deflators keep. Empty for a component whose
-    conversion cannot be read in memory."""
+    """`deflator_omissions` over a composite's components, empty for a component whose conversion
+    cannot be read in memory.
+    """
     coverage = facts.coverage.index
     lost: dict[str, set[int]] = {}
     kept: dict[str, set[int]] = {}
@@ -803,8 +691,7 @@ def composite_deflator_omissions(
 def _component_conversion(
     component: ComponentIdentity, coverage: CoverageIndex, catalogue: ConversionCatalogue | None
 ) -> CountedConversion | None:
-    """The conversion the unit request `component` binds runs on its rows, None where it binds
-    none or the conversion cannot be read in memory."""
+    """None also when the conversion cannot be read in memory."""
     unit = (BaseIdentity.model_validate(component.identity).facets or {}).get("unit")
     names = _component_roles(component, coverage)
     recipe = catalogue.recipe(component.recipe.dataset) if catalogue is not None else None
@@ -828,8 +715,6 @@ def _component_conversion(
 def _component_roles(
     component: ComponentIdentity, coverage: CoverageIndex
 ) -> dict[CoverageRole, str] | None:
-    """The graph role each coverage role of `component`'s members has, None where the
-    snapshot has no member of it."""
     for variable in sorted(served_members(BaseIdentity.model_validate(component.identity)) or ()):
         if (names := coverage.role_names.get(variable)) is not None:
             roles: dict[CoverageRole, str | None] = {
@@ -843,7 +728,6 @@ def _component_roles(
 def _served_entity_years(
     plan: ReadPlan, index: CoverageIndex | None, role: str
 ) -> Iterator[tuple[str, frozenset[int]]]:
-    """Each served observation group's entity on graph role `role` with the years it serves."""
     years: PlanYears = plan.years
     if isinstance(plan, PairPlan) and plan.roles is None:
         for s in plan.served:
@@ -880,9 +764,9 @@ def _served_entity_years(
 def coverage_kept_years(
     conversion: CountedConversion, role_names: Mapping[CoverageRole, str]
 ) -> KeptYears:
-    """`conversion`'s kept years for a coverage observation group, given its recipient and provider,
-    each placed on the graph role `role_names` names for it. They depend on the entities on the
-    conversion's deflator and target roles alone, so each combination of those is read once."""
+    """Kept years for a coverage observation group. They depend only on the entities on the deflator
+    and target roles, so each combination is read once.
+    """
     recipient_role = role_names.get("recipient")
     donor_role = role_names.get("donor")
     read_roles = {conversion.deflator_role, conversion.target_role} - {None}

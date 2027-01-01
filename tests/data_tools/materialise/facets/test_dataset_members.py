@@ -1,11 +1,5 @@
-"""A declared dataset of member provenances elects, cuts and serves as one table under its id.
-
-The synthetic `dataset/Ledger` splits one table's series between two provenances, as a
-register filed by publisher does, and `dataset/Solo` is a Dataset of one member provenance
-(`tests.data_tools.materialise._ledger`). A facet of a member provenance reads as its dataset wherever
-it is read, whatever dataset an election holds, so facet selection and group agreement key on
-the dataset, rows carry its id, and no member provenance reaches a frame. A plain table, its
-own sole member, is the control and keeps its bytes.
+"""A facet of a member provenance reads as its dataset everywhere, so selection keys on the dataset
+and no member provenance reaches a frame. A plain table is the control and keeps its bytes.
 """
 
 from __future__ import annotations
@@ -101,7 +95,6 @@ def _ledger_index():
 
 
 def _facet_id(provenance: str) -> str:
-    """A facet id naming no provenance, as the graph's opaque ids name none."""
     return f"facet-{provenance.rsplit('/', 1)[-1]}"
 
 
@@ -127,8 +120,6 @@ def _member(stat_var: str, dataset: ElectedDataset | None = _LEDGER_DATASET):
 
 
 def _marked(north: str | None, south: str | None) -> dict[str, dict[str, tuple[str, ...]]]:
-    """The Ledger's member provenances as the catalogue documents them, each marking the
-    partial period given, or none."""
     crs = dev_provenance_nodes()["provenance/OECDCreditorReportingSystem"]
     unmarked = {prop: values for prop, values in crs.items() if prop != "partialObservationDate"}
     return {
@@ -162,8 +153,6 @@ def test_the_dataset_of_provenances_is_built_from_the_index_member_map():
     ],
 )
 def test_a_facet_reads_as_the_dataset_its_provenance_is_a_member_of(provenance, dataset_id):
-    """The stamp reads the code index's member map alone: a Dataset of one member carries its
-    id as a Dataset of two does, and a plain table's facet is returned as it is."""
     facet = _facet(provenance)
 
     (read,) = read_as_datasets([facet])
@@ -186,9 +175,6 @@ def test_a_facet_reads_as_the_dataset_its_provenance_is_a_member_of(provenance, 
 def test_a_member_selects_its_dataset_and_dispatches_every_member_provenance(
     dataset, provenances, ref
 ):
-    """The members hold different series of one variable, so the election reads them as one
-    selection under the dataset's id with no disagreement to report, and the dispatch over the
-    facets as read serves each. A StatVar minted with no elected dataset reads the same."""
     request = _member(STAT_VAR_A, dataset)
     candidates = [_facet(provenance, obs_count=3 - i) for i, provenance in enumerate(provenances)]
 
@@ -209,8 +195,7 @@ def test_a_member_selects_its_dataset_and_dispatches_every_member_provenance(
 
 
 def test_members_held_under_different_provenances_of_one_dataset_form_one_group():
-    """Member A holds its series under one provenance and member B under the other. Keyed on
-    provenance they would form two groups and leave one member unserved."""
+    """Keyed on provenance the members would form two groups and leave one unserved."""
     requests = [_member(STAT_VAR_A), _member(STAT_VAR_B)]
     candidates = [[_facet(NORTH, obs_count=2)], [_facet(SOUTH)]]
 
@@ -222,9 +207,6 @@ def test_members_held_under_different_provenances_of_one_dataset_form_one_group(
 
 
 def test_the_unit_both_member_provenances_hold_serves_the_group():
-    """Members A and B hold the dataset's series in one unit under different provenances,
-    and member C a larger facet in another unit. The key every member but C holds is the
-    dataset's in the first unit, so it serves A and B and leaves C out."""
     requests = [_member(STAT_VAR_A), _member(STAT_VAR_B), _member(STAT_VAR_C)]
     candidates = [
         [_facet(NORTH)],
@@ -239,9 +221,7 @@ def test_the_unit_both_member_provenances_hold_serves_the_group():
 
 
 def test_under_national_currency_a_method_counts_the_series_of_both_member_provenances():
-    """Each place's own currency leaves the unit out of the selection, so a selection counts
-    the series of all its facets (`rank_candidates`). The method both provenances hold serves
-    three plus two series, more than the four the other method holds under one."""
+    """The method both provenances have serves three plus two series, more than the other's four."""
     candidates = read_as_datasets([_facet(NORTH), _facet(SOUTH), _facet(NORTH, method="OTHER")])
     counts = {_facet_id(NORTH): 3, _facet_id(SOUTH): 2, f"{_facet_id(NORTH)}-UNIT-OTHER": 4}
 
@@ -256,8 +236,6 @@ def test_under_national_currency_a_method_counts_the_series_of_both_member_prove
 
 
 def test_a_group_of_one_dataset_reads_the_dataset_declaration_on_absent_members():
-    """The rule is read for the dataset the selections dispatch, for each member provenance
-    among the member's candidates and each year of the window."""
     requests = [_member(STAT_VAR_A), _member(STAT_VAR_B)]
     candidates = [[_facet(NORTH, obs_count=2)], [_facet(SOUTH)]]
     selections = select_group_facets(
@@ -291,11 +269,9 @@ def test_a_group_of_one_dataset_reads_the_dataset_declaration_on_absent_members(
 def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unknown(
     reporters: bool, south_holds_2015: bool, named: bool
 ):
-    """Member B, which South files, holds only 2010, outside the 2015 window, under a
-    Ledger reading an absent observation as zero. Where South holds 2015 in another series,
-    B adds zero there and goes unreported; where South holds nothing in 2015 its absence is
-    unknown, so the group's `coverage_below_scope` names it. A Ledger that declares nothing
-    of its members reads it as zero whatever South holds."""
+    """Member B, filed by South, has only 2010. Where South has 2015 elsewhere B adds zero;
+    otherwise its absence is unknown and `coverage_below_scope` names it.
+    """
     window = RequestedWindow(kind="range", start_year=2015, end_year=2015)
     rows = [
         (BARE_A, _facet_id(NORTH), "country/DONOR", ENTITY, [2015]),
@@ -361,8 +337,6 @@ def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unk
 
 
 def _mint(provenances: tuple[str, str], dataset: ElectedDataset | None):
-    """A group mint of members A and B, A's series under the first of `provenances` and B's
-    under the second."""
     pairs = ((BARE_A, provenances[0]), (BARE_B, provenances[1]))
     coverage = build_coverage_index(
         [
@@ -409,8 +383,7 @@ def _mint(provenances: tuple[str, str], dataset: ElectedDataset | None):
     )
 
 
-# The content version of this group mint of the plain table, a frame with no
-# `reporting_organisation` column.
+# The content version of a frame without a `reporting_organisation` column.
 _PLAIN_CONTENT_VERSION = "cv_9810ab0f7801c7878de0ba0e2bd859dc"
 
 
@@ -427,7 +400,6 @@ def _provenance_cells(frame1: bytes) -> set[str]:
 
 
 def _reporters(frame1: bytes) -> dict[str, str | None]:
-    """Each row's `reporting_organisation` cell by its `stat_var`."""
     document = json.loads(frame1)
     columns = document["columns"]
     stat_var, reporter = columns.index("stat_var"), columns.index("reporting_organisation")
@@ -445,9 +417,6 @@ def _reporters(frame1: bytes) -> dict[str, str | None]:
 def test_a_mint_of_a_dataset_serves_every_member_row_under_the_dataset_id(
     provenances, dataset, ref
 ):
-    """Both members' rows are served, each carrying the dataset's id and naming the member
-    that reported it, and no member provenance appears elsewhere in the frame, nor in its
-    trace, its dependencies or its held runs."""
     result = _mint(provenances, dataset)
 
     counts = {entry["ref"]: entry["observation_count"] for entry in result.trace.resolved_stat_vars}
@@ -475,10 +444,6 @@ def test_a_mint_of_a_dataset_serves_every_member_row_under_the_dataset_id(
 def test_a_mint_of_a_plain_table_keeps_its_bytes_under_an_index_declaring_datasets(
     _fixture_index_release,
 ):
-    """A plain table's provenance is its own dataset, so it mints the frame and content
-    version it mints under the session's index, which declares no Ledger. Its rows name no
-    reporting organisation, so the frame has no such column and mints `_PLAIN_CONTENT_VERSION`,
-    the content version of a frame without it."""
     under_ledger = _mint((PLAIN, PLAIN), _PLAIN_DATASET)
     with bound_release(_fixture_index_release):
         under_fixture = _mint((PLAIN, PLAIN), _PLAIN_DATASET)
@@ -511,8 +476,7 @@ def test_the_read_writes_each_member_row_under_its_dataset_and_keeps_a_plain_bat
 
 
 def test_a_un_read_writes_each_member_row_under_its_dataset_and_names_the_member():
-    """The UN deployment's rows, which the read lays out itself, carry the dataset's id and
-    name their member as `dataset_cells` writes an SDMX row, and a plain table's name none."""
+    """The read lays out the UN deployment's rows itself, not through `dataset_cells`."""
     series = [
         ("country/KEN", replace(_facet(provenance), dates=("2015",), values=(1.0,)))
         for provenance in (NORTH, PLAIN)
@@ -534,9 +498,7 @@ def test_a_un_read_writes_each_member_row_under_its_dataset_and_names_the_member
     ],
 )
 def test_a_dataset_holds_back_every_period_any_member_marks_partial(north, south, held, through):
-    """The rows carry the dataset's id, and the cut judges the id by the earliest mark of its
-    member provenances, so each member's rows are held back from the first period either
-    marks."""
+    """The cut judges the dataset's id by the earliest mark of its members."""
     periods = ["2024", "2024", "2025", "2025", "2026", "2026"]
     batch = pa.RecordBatch.from_pydict(
         {

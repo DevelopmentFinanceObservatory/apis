@@ -1,6 +1,3 @@
-"""A resubmit's bound axes elect the members asserting them, and an axis posted unbound
-widens."""
-
 from __future__ import annotations
 
 import pytest
@@ -69,8 +66,6 @@ def _edited_identity(shape: dict, slots: list, entities: list):
 
 
 class TestWidening:
-    """An unbound posted axis binds no value."""
-
     def test_an_unbound_axis_widens(self):
         entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = DefinitionPayload(
@@ -120,8 +115,6 @@ class TestWidening:
 
 
 class TestBoundAxes:
-    """Bound axes elect the members asserting every bound value."""
-
     def test_two_bound_axes_promote_the_member_asserting_both(self):
         entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = DefinitionPayload(
@@ -144,9 +137,6 @@ class TestBoundAxes:
 
 
 class TestMixedPresenceAndPlurality:
-    """A member silent on a bound axis adds no claim, and a bound set elects each value's
-    member."""
-
     def test_a_bound_gender_promotes_beside_a_folded_total(self):
         entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = DefinitionPayload(

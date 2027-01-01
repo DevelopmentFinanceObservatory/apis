@@ -1,12 +1,4 @@
-"""The bind result every binder assembles once a shape is elected.
-
-`anchored_draft` is the draft a slot's admitted qualifier matches and its taxonomy fix
-before any reading of the phrase. `elected_result` turns an elected menu shape and its
-grounded slot drafts (`bind.ground_bind_output`) into the `BindResult` the engine reads,
-    mapping the election to the shape the house policies chose. The Jev and Gemini binders
-call it on a reply that elects a shape, and the code-pinned bind
-    (`code_pinned.code_pinned_bind`) on the one shape a publisher code fixes.
-"""
+"""The bind result every binder assembles once a shape is elected."""
 
 from __future__ import annotations
 
@@ -37,12 +29,7 @@ def anchored_draft(
     *,
     named: Collection[str] = (),
 ) -> SlotBindingDraft | None:
-    """The draft of `shape`'s slot on `property_dcid` that its `anchors` (the admitted
-    qualifier matches binding the slot) and its taxonomy fix, None when neither does.
-
-    A one-member taxonomy binds its member when the anchors name it or none: ``mentioned``
-    when the anchors set it or the phrase names it (`named`), else ``sole_option``.
-    Otherwise the anchors' codes bind, a value for one and a set for more."""
+    """A one-member taxonomy is `sole_option` unless anchors or `named` mention it."""
     forced = list(dict.fromkeys(m.code_dcid for m in anchors))
     taxonomy = (shape.slot_taxonomy or {}).get(f"{axis}:{property_dcid}", [])
     if len(taxonomy) == 1 and forced in ([], taxonomy):
@@ -77,15 +64,9 @@ def elected_result(
     reply: _UniversalBindOutput | None = None,
     drafted: Sequence[SlotBindingDraft] | None = None,
 ) -> BindResult:
-    """The result of `binder` electing `request`'s menu shape `elected` with `drafts`, its
-    slot drafts with the engine's rules already applied (`bind.ground_bind_output`), from
-    the house policies' `pool` and `choice`.
-
-    `reply` is a model's reply in the bind schema, whose other fields (`also_plausible`,
-    `unplaced`, `measuring`) the result keeps; None for a bind no model wrote. `drafted` are
-    the drafts before grounding (`bind._UniversalBindOutput.drafted`), where `reply` does
-    not include them. Raises
-    `PolicyContractError` when `elected` is not the shape the policies chose."""
+    """`reply` is a model's reply whose other fields the result keeps. Raises `PolicyContractError`
+    when `elected` is not the shape the policies chose.
+    """
     if elected != choice.survivor or not 0 <= elected < len(request.shapes):
         raise PolicyContractError(
             f"{binder} elected menu shape {elected}, the house policies chose {choice.survivor}"

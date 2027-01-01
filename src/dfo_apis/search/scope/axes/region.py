@@ -1,18 +1,8 @@
-"""The region axis: whether a part that sums over a recipient region counts the region's
-residual buckets ("Africa, unallocated by country") beside its member places.
+"""The region axis: whether a summed recipient region counts its residual buckets ("Africa,
+unallocated by country").
 
-A region read as one sum binds its members and the residuals its total counts beside them
-(`PartyRow.residuals`), where the served dataset publishes them on the recipient axis, so
-the members and residuals together equal the region's total. A ranking, or any other
-operation that needs every member's value, reads the members alone, and so does a
-region the request names for its members ("African countries"). The parties a residual
-row names are kept out of every member count by their party kind (`is_residual`).
-
-A graph region the OECD counts with other members (`REGION_READINGS`: sub-Saharan Africa,
-which the graph includes without Sudan) has two readings: the OECD's region, its DAC members
-and residuals, which a summed part on a DAC dataset takes, and the graph region's
-member places, which a ranking takes. The axis offers both, each label stating the
-composition it counts.
+A summed region binds members and residuals so they equal the total. Rankings and member lists read
+members alone. A region the OECD counts differently (`REGION_READINGS`) offers both readings.
 """
 
 from __future__ import annotations
@@ -59,20 +49,15 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 REGION_RULE = "region_residuals"
-"""The declared rule the region axis applies: a summed region counts its residuals."""
-
 REGION_ROLE: Final = "destination"
-"""The role key a region on the recipient side binds under."""
-
 _AXIS: RoleAxis = "destination"
 _REGION_NAMES = dict(REGION_NAMES)
 
 
 def is_residual(dcid: str, index: CodeIndex, *, axis: RoleAxis | None) -> bool:
-    """Whether `dcid` is a party the code index lists as a residual in every dataset that
-    publishes it on `axis` (`PartyRow.kinds_over`), such as "Africa, unallocated by country"
-    on the recipient side or IDS's unidentified creditors on the creditor side. A role on no
-    flow axis (`axis` `None`) has no residual."""
+    """Whether `dcid` is a residual in every dataset publishing it on `axis`. No residual off a flow
+    axis.
+    """
     party = index.parties.get(dcid)
     return axis is not None and party is not None and party.kinds_over(axis) == {"residual"}
 
@@ -80,15 +65,13 @@ def is_residual(dcid: str, index: CodeIndex, *, axis: RoleAxis | None) -> bool:
 def without_residuals(
     dcids: Iterable[str], index: CodeIndex, *, axis: RoleAxis | None
 ) -> list[str]:
-    """`dcids` in order, less every residual on `axis` (`is_residual`)."""
     return [dcid for dcid in dcids if not is_residual(dcid, index, axis=axis)]
 
 
 def published_residuals(
     total: PartyRow, *, datasets: Collection[str], index: CodeIndex
 ) -> tuple[str, ...]:
-    """The residuals `total` counts beside its members that one of `datasets` publishes
-    on the recipient axis, sorted. Empty for no `datasets`, and for an independently published total (`PartyRow.sums_members` is false)."""
+    """Empty with no `datasets`, and for an independently published total."""
     served = set(datasets)
     return tuple(
         sorted(
@@ -100,9 +83,9 @@ def published_residuals(
 
 
 def sums_recipients(operations: Sequence[Operation]) -> bool:
-    """Whether a part with `operations` reads its recipient region as one sum: no operation
-    other than `aggregate` runs over the recipients (`destination`) or over the places
-    (`place`). A rank, share or growth over them needs every member's value."""
+    """Whether the recipient region is read as one sum: no operation but `aggregate` runs over the
+    recipients or places.
+    """
     return all(
         operation.verb == "aggregate"
         for operation in operations
@@ -115,28 +98,23 @@ _READINGS_BY_TOTAL = {row.total: row for row in REGION_READINGS}
 
 
 def oecd_region_reading(region: str) -> RegionReading | None:
-    """The declared OECD reading of graph region `region` (`REGION_READINGS`), None when
-    the OECD counts it as the graph does or has no total for it."""
     return _READINGS_BY_REGION.get(region)
 
 
 def policy_members(ref: str) -> frozenset[str]:
-    """The places the membership policy has in group or region `ref` (`MembershipPolicy.places`),
-    empty when it contains none."""
     return _members_held(shared_membership_policy(), ref)
 
 
 @functools.cache
 def _members_held(policy: MembershipPolicy, ref: str) -> frozenset[str]:
-    """The members `policy` lists for `ref`. Cached by policy and ref, so an answer read under
-    one policy is not given under another."""
+    """Cached by policy and ref, so one policy's answer is not given under another."""
     return frozenset(policy.places(ref))
 
 
 def policy_members_throughout(ref: str, first: date, last: date) -> frozenset[str]:
-    """The countries the membership policy applies for group or region `ref` on every day from
-    `first` to `last`, empty when it contains none. A member's rows are merged, so one that left
-    and rejoined the next day counts throughout. Undated rows apply on every day."""
+    """The members on every day from `first` to `last`. A member's rows are merged, so a next-day
+    rejoin counts throughout.
+    """
     policy = shared_membership_policy()
     if ref not in policy:
         return frozenset()
@@ -152,17 +130,13 @@ def policy_members_throughout(ref: str, first: date, last: date) -> frozenset[st
 def region_residuals(
     group: EntityGroup, members: Collection[str], index: CodeIndex
 ) -> frozenset[str]:
-    """The residuals the total of `group` counts beside its `members` (`region_total`), empty
-    for a group with no summed total. A role that sums a region binds them, so the request
-    named the region and none of them."""
     refs = [ref for ref in (group.ref, group.group_id) if ref]
     total = region_total(sorted(members), group_refs=refs, index=index)
     return frozenset() if total is None else frozenset(total.residuals)
 
 
 def _covers(spans: list[tuple[date, date]], first: date, last: date) -> bool:
-    """Whether `spans`, each from its first day to the day it ends (exclusive, `date.max`
-    for none), together cover every day from `first` to `last`."""
+    """`spans` end exclusive."""
     reached = first
     for start, until in sorted(spans):
         if start > reached:
@@ -175,15 +149,12 @@ def _covers(spans: list[tuple[date, date]], first: date, last: date) -> bool:
 
 
 def policy_members_between(ref: str, first: date, last: date) -> frozenset[str]:
-    """The countries the membership policy applies for group or region `ref` on any day from
-    `first` to `last`, empty when it contains none. A country that joined or left inside those
-    days counts. An undated membership has its members on every day."""
+    """The members on any day from `first` to `last`."""
     return members_between(shared_membership_policy(), ref, first, last)
 
 
 def counts_oecd_region(total: PartyRow, *, datasets: Collection[str], index: CodeIndex) -> bool:
-    """Whether one of `datasets` counts the OECD's region `total` sums: it publishes the
-    total itself (DAC2a) or one of its residuals on the recipient axis (the CRS)."""
+    """Whether a dataset publishes the total or one of its residuals."""
     return total.publishes(_AXIS, set(datasets)) or bool(
         published_residuals(total, datasets=datasets, index=index)
     )
@@ -196,15 +167,11 @@ def region_total(
     index: CodeIndex,
     by_members: bool = False,
 ) -> PartyRow | None:
-    """The total that sums the region a role reads: the total that includes the role's group
-    (`CodeIndex.totals_by_group`, by the group's node, else its registry id), or the DAC
-    total a graph region reads as (`oecd_region_reading`). Else the total whose group's
-    members, or whose graph region's (`REGION_READINGS`), are the members the role has;
-    else the total counting the most of the residuals the role contains, the one counting the
-    fewest residuals among equals, so a subregion's total wins over its continent's, then
-    the first by dcid. Else, with `by_members`, the one summing total whose group has
-    exactly the role's members (`_group_of_members`). A role with
-    fewer than two members matches no region by its members. None for a role reading no summed region."""
+    """The total summing the region a role reads, or None.
+
+    Matched by group, then by members, then by the most residuals (the fewest among equals, so a
+    subregion beats its continent).
+    """
     for ref in group_refs:
         row = oecd_region_reading(ref)
         total = index.parties.get(row.total) if row is not None else index.totals_by_group.get(ref)
@@ -238,8 +205,7 @@ def region_total(
 
 
 def _group_of_members(members: frozenset[str], *, index: CodeIndex) -> tuple[str, PartyRow] | None:
-    """The group of a summing region whose members are exactly `members`, with its total.
-    None for fewer than two members, and where no group or two groups have them."""
+    """None for fewer than two members, or unless exactly one group has them."""
     if len(members) < 2:
         return None
     named = [
@@ -253,9 +219,7 @@ def _group_of_members(members: frozenset[str], *, index: CodeIndex) -> tuple[str
 def stored_region_groups(
     identity: BaseIdentity, *, index: CodeIndex
 ) -> dict[EntityRoleKey, EntityGroup]:
-    """The group a stored definition's recipients name by their members alone, as a first
-    answer names it: the region whose members they are, or a graph region the OECD counts
-    otherwise (`REGION_READINGS`), under either reading. Empty for any other list."""
+    """The group a stored definition's recipients name by their members alone."""
     members = frozenset(identity.entities.get(REGION_ROLE, ()))
     for row in REGION_READINGS:
         total = index.parties.get(row.total)
@@ -278,15 +242,9 @@ def stored_region_groups(
 def region_groups(
     groups: Mapping[EntityRoleKey, EntityGroup], identity: BaseIdentity, *, index: CodeIndex
 ) -> dict[EntityRoleKey, EntityGroup]:
-    """`groups` with the recipient group restated for the reading `identity` contains, so a
-    switch between a region's two readings (`REGION_READINGS`) keeps the region named.
-
-    A recipient group naming a reading's graph region (`EntityGroup.ref`) or its OECD
-    registry group (`EntityGroup.group_id`) is restated as the graph region where
-    `identity`'s recipients, less residuals, are the graph region's members, and as the
-    registry group where they are the OECD's, as a first answer names each
-    (`place_roles.request_named_groups`). A group already naming the reading `identity`
-    matches, and any other group, is kept as posted."""
+    """`groups` with the recipient group restated for the reading `identity` binds, so switching
+    readings keeps the region named.
+    """
     group = groups.get(REGION_ROLE)
     reading = None if group is None else _group_reading(group, index)
     if group is None or reading is None:
@@ -307,8 +265,6 @@ def region_groups(
 
 
 def _group_reading(group: EntityGroup, index: CodeIndex) -> RegionReading | None:
-    """The reading whose graph region `group` names by its node, or whose DAC total sums
-    the registry group `group` names by its id."""
     if group.ref is not None and (row := _READINGS_BY_REGION.get(group.ref)) is not None:
         return row
     if group.group_id is None:
@@ -327,26 +283,12 @@ def _group_reading(group: EntityGroup, index: CodeIndex) -> RegionReading | None
 def region_rule(
     base: BaseIdentity, record: AxisRecord | None, facts: ScopeFacts
 ) -> AxisTable | None:
-    """The region axis of a part whose identity is `base`, or None where the part reads no
-    region its dataset counts residuals for. A role with some of a region's members and not the
-    rest reads no region, such as a stored definition listing the Middle East without Palestine: an
-    option naming the region would describe amounts the part leaves out.
+    """The region axis of `base`, or None. A role listing only some of a region's members reads no
+    region.
 
-    The axis is present when the recipient role reads the members of a region whose total
-    sums them with residuals (`region_total`), and binds neither the total itself nor
-    nothing. `region:members_and_residuals` adds the residuals the role contains, else those
-    the served datasets publish there (`published_residuals`). `region:members_only` adds
-    none. A graph region the OECD counts with other members (`REGION_READINGS`), on a part a
-    dataset publishing its DAC total serves, reads both ways (`_oecd_readings`). The option
-    the identity has comes first in the preference, so a part's derived default is the
-    reading it resolved and a switch is the only thing that moves it. A part that does not
-    sum the region (`sums_recipients`) offers the residuals as unavailable,
-    `residuals_need_summed_region`, and takes the members alone. `record`, the binder's,
-    adds nothing the identity and `facts.part` do not state, so a described dataset, where
-    no binder runs, builds the same table. The labels name the region by its total's
-    declared name (`REGION_NAMES`, "Africa", or the reading's, "sub-Saharan Africa"), else
-    by the total's graph label, whatever groups the request posts, so a search and its
-    switch name it alike."""
+    The identity's option comes first in the preference, so only a switch moves it. A part that does
+    not sum the region offers residuals as unavailable.
+    """
     held = base.entities.get(REGION_ROLE)
     if not held:
         return None
@@ -427,9 +369,6 @@ def region_rule(
 
 @dataclass(frozen=True, kw_only=True)
 class _Readings:
-    """What a region's two options add to the recipient role (`scope.edits`, which first
-    removes what the other adds), their labels, and the option the identity has."""
-
     with_residuals: list[str]
     members_only: list[str]
     with_residuals_label: str
@@ -445,16 +384,9 @@ def _oecd_readings(
     held_members: frozenset[str],
     binds_residuals: bool,
 ) -> _Readings | None:
-    """The two readings of a graph region the OECD counts with other members: the OECD's
-    region, the members of the group `total` sums with `residuals`, and the graph region's
-    members, with labels giving each count (`OPTION_LABELS.region_as_oecd_counts`,
-    `region_place_members`). Each option adds what it has that the other does not, the
-    OECD's region its residuals and the places only the OECD lists (Sudan for sub-Saharan
-    Africa), the graph's the places only the graph lists (Japan for Asia), so a switch
-    removes the other option's additions and applies the selected option's additions (`scope.edits`). The identity has the OECD's
-    region when it binds a residual (`binds_residuals`) or the OECD's members where they
-    differ from the graph's (`held_members`). None when the membership policy contains either
-    group empty, or both readings bind the same places."""
+    """The two readings of a region the OECD counts differently. Each option records what it adds,
+    so a switch removes the other's. None when either is empty or they match.
+    """
     oecd = policy_members(total.totals) if total.totals is not None else frozenset()
     place = policy_members(reading.region)
     if not oecd or not place:
@@ -482,11 +414,9 @@ def _oecd_readings(
 
 
 def _places_noun(ref: str | None) -> str:
-    """The noun for the places of group or region `ref` (`Membership.places_noun`)."""
     policy = shared_membership_policy()
     return policy.get(ref).places_noun if ref is not None and ref in policy else "countries"
 
 
 def _possessive(name: str) -> str:
-    """`name` as a possessive: "Africa's", "the Americas'"."""
     return f"{name}'" if name.endswith("s") else f"{name}'s"

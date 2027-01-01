@@ -1,5 +1,3 @@
-"""The materialisation check: breadth, observation counts, coverage and graph errors."""
-
 from __future__ import annotations
 
 import functools
@@ -31,7 +29,6 @@ DEFINITE = make_case({"definite": {}})
 
 
 type Answer = tuple[dict[str, Any], dict[str, Any], Sequence[str]]
-"""An answer, the definition of the dataset its parts name, and the StatVars that serves."""
 
 
 class Coverage:
@@ -74,7 +71,6 @@ def test_materialisation_skips_candidates(case, verdict):
 @pytest.mark.parametrize(
     ("expect", "verdict", "parts"),
     [
-        # A mixed block asserts the check on the definite parts of a mixed answer.
         ({"mixed": {}}, Verdict.UNREACHED, None),
         ({"parts": [{"definite": {}}, {"definite": {}}]}, Verdict.UNREACHED, {0, 1}),
         ({"parts": [{"no_data": {}}, {"candidates": {}}]}, NA, None),
@@ -84,7 +80,6 @@ def test_materialisation_skips_candidates(case, verdict):
 def test_materialisation_is_unreached_where_a_definite_or_mixed_block_goes_unpaired(
     expect, verdict, parts
 ):
-    """crs-013 returns one no-data part."""
     result = check((panel("crs-013"), {}, ()), case=make_case(expect))
     assert result.verdict == verdict
     assert (set(result.parts) if result.parts is not None else None) == parts
@@ -126,8 +121,6 @@ def _exact_response(
     stat_vars: tuple[str, ...] = ("sv1",),
     entities: tuple[str, ...] = ("country/ETH",),
 ) -> Answer:
-    """A definite answer stating `count` rows inside `window` for `stat_vars` at `entities`,
-    whose dataset binds `facets` (World Development Indicators by default)."""
     definition = {
         "identity_version": 2,
         "roles": {"place": list(entities)},
@@ -174,7 +167,6 @@ _TWO_SOURCES = {
 
 
 def test_materialisation_exact_counts_the_stated_source_alone():
-    """Two sources hold ten observations each and the answer serves one: ten, not twenty."""
     ev = _score(_exact_response(10), _TWO_SOURCES)
     assert ev.verdict == PASS, ev.detail
     assert "observed=10," in ev.detail
@@ -187,7 +179,6 @@ def test_materialisation_exact_fails_an_answer_counting_every_source():
 
 
 def test_materialisation_exact_counts_the_other_source_when_stated():
-    """The count follows the provenance the answer states, whichever facet is larger."""
     facets = {
         _ETH: [
             _facet("f-wdi", range(2000, 2020)),
@@ -200,9 +191,7 @@ def test_materialisation_exact_counts_the_other_source_when_stated():
 
 
 def test_materialisation_exact_counts_a_declared_dataset_over_every_member():
-    """An answer states a declared dataset's id, and the graph serves its series under the
-    member provenances (`tests.data_tools.materialise._ledger`), so the count reads each facet as its
-    dataset and sums both members."""
+    """A declared dataset's series sit under member provenances, so the count sums both."""
     from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     facets = {
@@ -227,8 +216,7 @@ def test_materialisation_exact_with_no_release_bound_is_unverifiable():
 
 
 def test_materialisation_exact_counts_overlapping_dates_of_one_group_once():
-    """Two facets of one group at one observation period share 2015 to 2019: the series
-    holds fifteen dates, not twenty."""
+    """Two facets of one group and period share five dates, counted once."""
     facets = {
         _ETH: [
             _facet("f-annual", range(2005, 2020), period="P1Y"),
@@ -242,9 +230,9 @@ def test_materialisation_exact_counts_overlapping_dates_of_one_group_once():
 
 
 def test_materialisation_exact_counts_one_observation_period_of_a_group():
-    """A dispatch serves a series at one observation period. WHO antenatal care coverage
-    at Nigeria holds four facets of one source and unit at four periods; the answer serves
-    the P6Y facet's five points, which no union of the four (ten dates) states."""
+    """A series is served at one period: of WHO antenatal care's four at Nigeria, the P6Y facet's
+    five points.
+    """
     facets = {
         _ETH: [
             _facet("f-p4y", [1999, 2024], period="P4Y"),
@@ -268,7 +256,6 @@ def test_materialisation_exact_counts_inside_the_window():
 
 
 def test_materialisation_exact_matches_method_and_unit():
-    """A bound method and unit select the facets carrying both."""
     facets = {
         _ETH: [
             _facet("f-usd", range(2000, 2012), method="Estimate", unit="USD"),
@@ -283,8 +270,6 @@ def test_materialisation_exact_matches_method_and_unit():
 
 
 def test_materialisation_exact_sums_series_and_counts_nothing_where_the_source_is_absent():
-    """Kenya holds the stated source and Ethiopia holds another alone, so Ethiopia adds
-    nothing."""
     facets = {
         _KEN: [
             _facet("f-wdi", range(2000, 2030)),
@@ -308,9 +293,7 @@ def test_materialisation_exact_sums_series_and_counts_nothing_where_the_source_i
 def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_period(
     stat_vars: tuple[str, ...], window: tuple[int, int], observed: int
 ):
-    """Under `latest` the read serves the newest stated period across its StatVars, one
-    point from each series reaching it: sv1 reaches 2023 at Kenya alone, so sv2, which
-    reaches 2022 at both, serves nothing."""
+    """Under `latest` only series reaching the newest period across StatVars serve."""
     facets = {
         _KEN: [
             _facet("f-wdi", range(2000, 2024)),
@@ -334,7 +317,6 @@ def test_materialisation_exact_latest_counts_the_series_reaching_their_statvars_
 
 
 def test_materialisation_exact_latest_counts_nothing_outside_the_window():
-    """The latest period is 2023, which a window ending in 2022 leaves out."""
     resp = _exact_response(2, window=(2022, 2022), requested={"kind": "latest"})
     ev = _score(resp, {_ETH: [_facet("f-wdi", range(2000, 2024))]})
     assert ev.verdict == FAIL
@@ -342,7 +324,6 @@ def test_materialisation_exact_latest_counts_nothing_outside_the_window():
 
 
 def test_materialisation_exact_range_counts_every_date_in_the_window():
-    """The same window read as a range holds Kenya's two dates and Ethiopia's one."""
     facets = {
         _KEN: [_facet("f-wdi", range(2000, 2024))],
         _ETH: [_facet("f-wdi", range(2000, 2023))],
@@ -364,10 +345,7 @@ def test_materialisation_exact_range_counts_every_date_in_the_window():
 def test_materialisation_exact_counts_the_estimates_continuing_a_series(
     estimates: str, window: tuple[int, int], observed: int
 ):
-    """Kenya's reported series runs to 2024 and an `Estimated` facet to 2030. The answer
-    states no method, and serves the estimates of the reported series' own source after
-    2024 inside its window, so 2015 to 2027 counts ten reported years and three
-    estimated ones."""
+    """Estimates from the reported series' source continue it after 2024 though no method is stated."""
     facets = {
         _KEN: [
             _facet("f-wdi", range(2000, 2025)),
@@ -381,10 +359,6 @@ def test_materialisation_exact_counts_the_estimates_continuing_a_series(
 
 
 def test_materialisation_exact_counts_another_member_s_estimates_continuing_a_series():
-    """Kenya's reported Ledger series is held by one member to 2024 and the other member's
-    `Estimated` facet runs to 2030. Both read as the Ledger dataset, as in a mint, so the
-    estimates continue the series: 2015 to 2027 counts ten reported years and three
-    estimated ones."""
     from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     facets = {
@@ -408,12 +382,10 @@ def test_materialisation_exact_counts_another_member_s_estimates_continuing_a_se
 
 
 _PER_SERIES: dict[str, str] = {}
-"""The facets of a definition that binds no axis, so each series is read from its own source."""
 
 
 def test_materialisation_exact_per_series_axis_admits_either_group():
-    """A definition binding no axis admits every facet, so a series holding two groups serves
-    either group's count and nothing between them."""
+    """A definition binding no axis admits either group's count and nothing between."""
     facets = {
         _ETH: [
             _facet("f-wdi", range(2000, 2040)),
@@ -431,8 +403,7 @@ def test_materialisation_exact_per_series_axis_admits_either_group():
 
 
 def test_materialisation_exact_per_series_checks_the_totals_one_group_per_series_gives():
-    """Two places each hold a 10-point and a 50-point group, so one group per place totals
-    20, 60 or 100. A count of 40 or 80 lies between them and fails."""
+    """One group per place totals 20, 60 or 100, so 40 and 80 fail."""
     two_groups = [
         _facet("f-wdi", range(2000, 2010)),
         _facet("f-un", range(2000, 2050), provenance=_UN),
@@ -450,8 +421,7 @@ def test_materialisation_exact_per_series_checks_the_totals_one_group_per_series
 
 
 def test_materialisation_exact_per_series_applies_the_tolerance_around_each_total():
-    """The 5% tolerance applies around each reachable total: 62 is within 3.1 of 60, and 64
-    is 4 from 60, past its 3.2."""
+    """The 5% tolerance applies around each reachable total."""
     two_groups = [
         _facet("f-wdi", range(2000, 2010)),
         _facet("f-un", range(2000, 2050), provenance=_UN),
@@ -521,11 +491,9 @@ def _ids_coverage(
     provenance: str = _IDS,
     roles: tuple[str, str | None] = ("creditor", "debtor"),
 ):
-    """Coverage for ids-debt-to-china-kenya's StatVar, holding China's claims on Kenya, 1983
-    to 2024 (42 observations, as the dev coverage build records them), and France's, 2009 to
-    2024, or the `rows` given, each facet of `methods` under its measurement method and
-    stating the observation period P1Y, every facet from `provenance` and every StatVar
-    naming its donor and recipient roles `roles`. The stamp defaults to the bound release."""
+    """Coverage for ids-debt-to-china-kenya: China's claims on Kenya, 42 observations 1983 to 2024
+    as dev records them, and France's 2009 to 2024, or `rows`.
+    """
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.schema import (
         CoverageManifest,
@@ -577,7 +545,7 @@ def _role_response(
 
 _KEN_DEBTOR = {"recipient": ["country/KEN"]}
 _CHN_CREDITOR = {"provider": ["country/CHN"]}
-# Read as places, Kenya's own total and China's would add to 58.
+# Read as places, Kenya's total and China's would add to 58.
 _IDS_GRAPH = {
     (_IDS_SV, "country/KEN"): [_facet("f-ids", range(2009, 2025), provenance=_IDS)],
     (_IDS_SV, "country/CHN"): [_facet("f-ids", range(1983, 2025), provenance=_IDS)],
@@ -613,11 +581,7 @@ _IDS_SV_B = "Amount_FinancialPosition_AmountOutstanding_ByCreditor_Concessional"
 def test_materialisation_role_bearing_latest_counts_the_tuples_reaching_their_statvars_period(
     stat_vars: tuple[str, ...], observed: int
 ):
-    """Under `latest` the read serves the one year the index elects over the pooled role
-    tuples of every StatVar: China's claims on Kenya reach 2024 and France's end in 2020,
-    and the second StatVar's China tuple ends in 2020, so 2024 is elected and only China's
-    first tuple serves. The answer's window, 2020 to 2024, holds every tuple's latest
-    year."""
+    """The index elects one year over the pooled role tuples, so only tuples reaching 2024 serve."""
     rows = (
         (_IDS_SV, _IDS_FACET, "country/CHN", "country/KEN", range(1983, 2025)),
         (_IDS_SV, _IDS_FACET, "country/FRA", "country/KEN", range(2009, 2021)),
@@ -645,8 +609,9 @@ def test_materialisation_role_bearing_latest_counts_the_tuples_reaching_their_st
 def test_materialisation_role_bearing_latest_counts_the_series_holding_the_elected_year(
     count: int, year: int, verdict: Verdict
 ):
-    """Of Kenya's 91 creditors, 44 report to 2024, 41 to 2023 and 6 to 2022. The index
-    elects 2023 for the yearly facet, which 85 series hold."""
+    """Of Kenya's 91 creditors 44 report to 2024, 41 to 2023 and 6 to 2022; the index elects 2023,
+    which 85 series have.
+    """
     ends = [2024] * 44 + [2023] * 41 + [2022] * 6
     rows = tuple(
         (_IDS_SV, _IDS_FACET, f"creditor/{i}", "country/KEN", range(2010, end + 1))
@@ -686,10 +651,6 @@ def test_materialisation_role_bearing_latest_counts_the_series_holding_the_elect
 def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
     window: tuple[int, int], observed: int, provenance: str, include: list[str] | None
 ):
-    """China's reported claims on Kenya run to 2022 and IDS's `Estimated` facet to 2030, so
-    2015 to 2026 serves eight reported years and the four estimated years after them. Where
-    the provenance declares `Estimated` a projection (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`),
-    the estimated years count only under a requested window that opts in to projected years."""
     rows = (
         (_IDS_SV, _IDS_FACET, "country/CHN", "country/KEN", range(2010, 2023)),
         (_IDS_SV, "ids-estimated", "country/CHN", "country/KEN", range(2020, 2031)),
@@ -730,9 +691,9 @@ def test_materialisation_role_bearing_answer_from_another_release():
 def test_gate_reads_a_base_count_on_another_coverage_stamp_as_unverifiable(
     base_stamp: str | None, outcome: Outcome
 ):
-    """A head miscounting China's claims on Kenya regresses from a base whose count the
-    check confirmed, and is unverifiable at base when the check cannot read the base's
-    coverage build."""
+    """A miscount is a regression only if the base's coverage build can be read, else unverifiable
+    at base.
+    """
     roles = _KEN_DEBTOR | _CHN_CREDITOR
     head = check(_role_response(30, roles), coverage=_ids_coverage)
     base = check(_role_response(42, roles), coverage=functools.partial(_ids_coverage, base_stamp))
@@ -753,7 +714,7 @@ _DAC1 = "provenance/OECDDAC1"
 _HEADLINE = "provenance/ONEOECDHeadlineODA"
 _ODA_NET = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal"
 _ODA_GE = "GrantEquivalent_FinancialFlow_Disbursement_DAC1AidType1010_Nominal"
-# DAC1 publishes Japan's net ODA from 1960 and its grant equivalents from 2018, both to 2025.
+# DAC1 publishes Japan's net ODA from 1960 and grant equivalents from 2018, both to 2025.
 _HEADLINE_ROWS = (
     (_ODA_NET, "dac1", "country/JPN", ABSENT_ENTITY, range(1960, 2026)),
     (_ODA_GE, "dac1", "country/JPN", ABSENT_ENTITY, range(2018, 2026)),
@@ -761,7 +722,6 @@ _HEADLINE_ROWS = (
 
 
 def headline_definition() -> dict[str, Any]:
-    """dq-crs-003's dataset, "aid from Japan": Japan's ODA on the OECD headline composite."""
     return _composite_definition(
         _HEADLINE,
         aid_type=("dac1AidType", "DAC1AidType1010"),
@@ -804,8 +764,8 @@ _DAC2A_GROSS_ODA = next(
     and row.constraint_properties.get("dac2aAidType") == "DAC2aAidType206"
     and row.constraint_properties.get("nettingBasis") == "Gross"
 )
-# France's DAC2a total ODA to Ethiopia, a bilateral-side destination, to the European
-# Commission, an agency, and to DACAllRecipients, the total spanning both sides, 2019 to 2021.
+# France's DAC2a total ODA to Ethiopia, the European Commission and DACAllRecipients, which spans
+# both sides.
 _DAC2A_ROWS = tuple(
     (_DAC2A_GROSS_ODA, "dac2a", "country/FRA", recipient, range(2019, 2022))
     for recipient in ("country/ETH", "EuropeanCommission", "DACAllRecipients")
@@ -813,8 +773,6 @@ _DAC2A_ROWS = tuple(
 
 
 def bilateral_definition() -> dict[str, Any]:
-    """France's total ODA on the DAC2a bilateral composite to an open destination, 2019 to
-    2021."""
     return _composite_definition(
         _DAC2A_BILATERAL,
         aid_type=("dac2aAidType", "DAC2aAidType206"),
@@ -827,8 +785,6 @@ def bilateral_definition() -> dict[str, Any]:
 
 @pytest.mark.parametrize("include", [["forecast"], "projected"])
 def test_materialisation_unknown_requested_include_is_unverifiable(include: object):
-    """A requested window opting in to a kind no read holds back is unverifiable, naming the
-    value."""
     resp = _exact_response(
         10,
         window=(2010, 2019),
@@ -866,7 +822,6 @@ def _buggy_coverage():
     ],
 )
 def test_materialisation_read_failures_are_infra(graph, coverage, response):
-    """A graph or coverage failure scores nothing and marks the result as infrastructure."""
     ev = check(response, graph=graph, coverage=coverage)
     assert (ev.verdict, ev.infra) == (U, True)
     assert ev.detail.startswith("parts[0]")
@@ -887,7 +842,6 @@ def test_materialisation_read_failures_are_infra(graph, coverage, response):
     ],
 )
 def test_materialisation_lets_an_error_that_is_no_read_failure_propagate(graph, coverage, response):
-    """A bug in the check or its clients stops the run; it is no infrastructure result."""
     with pytest.raises(ValueError, match="a bug"):
         check(response, graph=graph, coverage=coverage)
 
@@ -903,9 +857,7 @@ def test_materialisation_lets_an_error_that_is_no_read_failure_propagate(graph, 
 def test_materialisation_exact_scores_the_members_door_failure(
     door, verdict, infra: bool, named: str
 ):
-    """An exact count reads the served StatVars from the members door. A failed read is
-    infrastructure, and a door refusing the definition fails the answer. Each names what
-    the door answered."""
+    """A failed members read is infrastructure; a door refusing the definition fails the answer."""
     ev = check(_exact_response(10), graph=StubGraphClient(facets=_TWO_SOURCES), members=door)
 
     assert (ev.verdict, ev.infra) == (verdict, infra), ev.detail
@@ -927,7 +879,6 @@ def test_materialisation_graph_infra_error_names_the_http_status():
 
 
 def test_materialisation_reads_the_coverage_snapshot_served_when_each_answer_is_scored():
-    """A coverage view published between two answers is read by the next answer alone."""
     served = iter([_ids_coverage(), _ids_coverage("after-publish")])
     verdicts = [
         check(

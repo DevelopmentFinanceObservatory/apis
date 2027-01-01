@@ -1,6 +1,6 @@
 # Labelled directional eval set: for each query, the flow axis (origin,
 # destination, or unspecified) that the QUERY'S OWN WORDING states for each
-# named entity. See corpus/direction/README.md for the record format, the
+# named entity. See corpus/README.md for the record format, the
 # labelling rule, and how to score a scanner against this file.
 #
 # This is not one of the corpus/*.yaml case files. It carries

@@ -1,9 +1,3 @@
-"""The readings of an ambiguous name, run as separate questions and offered as candidates.
-
-`run` is a fake over recorded answers: the offline answer to "aid to Congo" and its re-asks,
-and one-part definite answers from the sentence panel standing for the readings that answer.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,7 +41,6 @@ def _congo() -> Resolution:
 
 @cache
 def _definites() -> tuple[Resolution, ...]:
-    """One-part definite panel answers, one per dataset id."""
     seen: set[str] = set()
     out = []
     for _, response in PANEL:
@@ -61,14 +54,12 @@ def _definites() -> tuple[Resolution, ...]:
 
 
 def _option(template: NoDataOption, key: str, choice: int) -> NoDataOption:
-    """A copy of `template` whose request is told apart by `key`, settling name `choice`."""
     (part,) = template.data_query.parts
     query = ParsedInput(parts=[part.model_copy(update={"variable_text": key})])
     return template.model_copy(update={"label": key, "data_query": query, "entity_choice": choice})
 
 
 def _ambiguous(keys: Sequence[Sequence[str]]) -> Resolution:
-    """The Congo answer with one re-ask per key, the keys of name `i` in `keys[i]`."""
     response = _congo()
     (part,) = response.parts
     assert isinstance(part, NoDataPart)
@@ -116,9 +107,6 @@ def _spec_id(response: Resolution) -> str:
     return part.spec.spec_id
 
 
-# ---------------------------------------------------------------- caps and total
-
-
 @pytest.mark.parametrize(("alone", "cap"), [(True, MAX_CANDIDATES_ALONE), (False, MAX_CANDIDATES)])
 def test_readings_run_in_resolver_order_up_to_the_cap(alone: bool, cap: int) -> None:
     keys = [f"r{i}" for i in range(12)]
@@ -158,8 +146,6 @@ def test_one_definite_reading_is_one_candidate() -> None:
 
 
 def test_a_reading_states_the_choice_the_question_asked_for_and_it_cannot_count() -> None:
-    """The part of an ambiguous name has no departures, so its candidate's warning is the one
-    statement of the choice left out."""
     (reading, other, *_) = _definites()
     params = {
         "axis": "provider",
@@ -193,13 +179,8 @@ def test_a_reading_states_the_choice_the_question_asked_for_and_it_cannot_count(
     assert "stated_choice_not_applied" not in second
 
 
-# ---------------------------------------------------------------- refusals
-
-
 @cache
 def _congo_readings() -> dict[str, ResolveResponse]:
-    """The offline answers to the Congo answer's own re-asks, keyed by variable text and
-    label."""
     (case,) = [c for c in load_cases() if c.id == CONGO]
     body = build_request(case)
     (part,) = _congo().parts
@@ -254,9 +235,6 @@ def test_a_failed_run_drops_its_reading_and_marks_the_part_partial() -> None:
     (part,) = _expand(_ambiguous([["a", "b"]]), run)["parts"]
     assert _ids(part) == [_spec_id(definites[0])]
     assert part["partial"] is True
-
-
-# ---------------------------------------------------------------- deadline
 
 
 def test_a_reading_whose_place_check_did_not_settle_marks_the_part_partial() -> None:
@@ -328,11 +306,7 @@ def test_the_deadline_marks_partial_only_the_part_it_cut() -> None:
     assert second["partial"] is True
 
 
-# ---------------------------------------------------------------- two names
-
-
 def test_two_names_in_one_part_read_the_product_under_one_cap() -> None:
-    """Each first-name choice asks the second name again; its re-asks read the pairs."""
     definites = _definites()
     firsts = [f"a{i}" for i in range(4)]
     answers: dict[str, ResolveResponse] = {}
@@ -348,9 +322,6 @@ def test_two_names_in_one_part_read_the_product_under_one_cap() -> None:
     assert _ids(part) == [_spec_id(definites[k]) for k in range(MAX_CANDIDATES_ALONE)]
     assert "a3" not in calls
     assert [c for c in calls if c.startswith("a2b")] == ["a2b0", "a2b1"]
-
-
-# ---------------------------------------------------------------- sentences
 
 
 def test_two_readings_with_one_sentence_read_apart() -> None:
@@ -387,12 +358,7 @@ def test_an_answer_with_no_ambiguous_part_projects_as_before() -> None:
     assert _expand(response, run) == project(response, context=CONTEXT)
 
 
-# ---------------------------------------------------------------- names of several sectors
-
-
 def _sectors(codes: Mapping[str, ResolveResponse | None]) -> dict[str, Any]:
-    """The part of "democracy aid" whose readings answer as `codes` says, refused by the engine.
-    The reading of a code with None fails."""
     query = ParsedInput(parts=[ParsedPart(variable_text="democracy aid")])
     response = _resolved(ResolveRequest(input=query))
     assert isinstance(response, Resolution)

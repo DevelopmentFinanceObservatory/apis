@@ -1,9 +1,3 @@
-"""The frame each door builds for one part (`dfo_apis.search.reading.frame`).
-
-The two text doors ask the place-set world (`_place_set_world`) one selection each; one
-test asks the fixture CRS index for "aid flows to Kenya".
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -74,7 +68,6 @@ def doors(monkeypatch: pytest.MonkeyPatch) -> Doors:
 
 @contextmanager
 def _built_frames() -> Iterator[list[Frame]]:
-    """Every frame the text doors complete after recall, in the order they are built."""
     frames: list[Frame] = []
 
     def recalled(*args: Any, **kwargs: Any) -> Frame:
@@ -117,9 +110,6 @@ def test_one_selection_gives_one_frame_through_both_text_doors(
     listed: tuple[str, ...],
     posted: tuple[ParsedEntity, ...],
 ):
-    """A selection asked through raw_text and its parsed form builds one frame after
-    recall. The reading states the raw_text door's fields, its part listing the `listed`
-    member axes, and the caller the parsed door's."""
     with _built_frames() as frames:
         doors.raw_text(query, stat_var, *extracted, members=listed)
         doors.first_answer(stat_var, *posted)
@@ -137,7 +127,6 @@ def test_one_selection_gives_one_frame_through_both_text_doors(
 
 
 def test_a_request_with_one_part_completes_one_frame():
-    """The part's frame states the variable the reading extracted and the default form."""
     with _built_frames() as frames:
         offline_resolve(
             ResolveRequest(
@@ -205,8 +194,6 @@ def _completed(variable: str, *, date_request: DateRequest | None = None) -> Fra
 def test_a_field_the_question_leaves_unstated_carries_its_default(
     variable, date_request, stat_type, form, window
 ):
-    """The statType is measuredValue unless a measure word states another, the form a
-    level unless the words name one, and the window every year unless one is named."""
     frame = _completed(variable, date_request=date_request)
     assert frame.measure is not None
     assert frame.normalisation is not None
@@ -218,9 +205,6 @@ def test_a_field_the_question_leaves_unstated_carries_its_default(
 
 
 def test_the_stat_type_words_are_the_code_index_s_declaration(monkeypatch):
-    """The frame reads the words that state a statType from the code index
-    (`CodeIndex.stat_type_words`): an index declaring none leaves "GDP growth" at the
-    default."""
     monkeypatch.setattr(get_index(), "stat_type_words", ())
     frame = _completed("GDP growth", date_request=None)
     assert frame.measure is not None

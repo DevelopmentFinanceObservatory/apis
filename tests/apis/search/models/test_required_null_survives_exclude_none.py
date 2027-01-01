@@ -1,8 +1,5 @@
-"""A required, nullable field stays on the wire as null under `exclude_none`.
-
-The API dumps responses with `exclude_none=True`, which would strip the key and leave a
-payload that fails validation against the model that produced it. `StrictModel` restores
-those fields on every model that has them.
+"""`exclude_none=True` would strip a required, nullable field and leave a payload that fails
+validation; `StrictModel` restores it.
 """
 
 from __future__ import annotations
@@ -40,8 +37,6 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 
-# One instance per public model with a required, nullable field, each of those fields
-# None. A public model added with such a field fails the walk until it is listed.
 _NULL_INSTANCES: dict[type[BaseModel], BaseModel] = {
     ConversionCurrency: ConversionCurrency(
         code="SYP",
@@ -84,9 +79,7 @@ _NULL_INSTANCES: dict[type[BaseModel], BaseModel] = {
 }
 
 
-# The public models with a required, nullable field that the `dfo_apis.search.models` package exported
-# when it re-exported its submodules' names. The walk below must find exactly these, so a walk
-# that finds nothing fails.
+# The walk must find exactly these, so a walk that finds nothing fails.
 _EXPECTED_MODELS = frozenset(
     {
         ConversionCurrency,
@@ -102,7 +95,6 @@ _EXPECTED_MODELS = frozenset(
 
 
 def _public_models_with_required_null_fields() -> set[type[BaseModel]]:
-    """Every public model of every `dfo_apis.search.models` module that has a required, nullable field."""
     found: set[type[BaseModel]] = set()
     for info in pkgutil.walk_packages(
         dfo_apis.search.models.__path__, prefix=dfo_apis.search.models.__name__ + "."

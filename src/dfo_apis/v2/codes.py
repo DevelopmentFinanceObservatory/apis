@@ -1,17 +1,7 @@
-"""The problem a refusal or a failed job answers.
+"""The problem a refusal or a failed job answers, the same problem for both.
 
-A job stores the body the worker wrote (`datasets.execution.v2_jobs.job_problem`) or one the job
-store writes itself, in the codes of the `/v2` contract. `stored_problem` is the problem for such a
-body: its code with its detail, pointer, cause, params, `retry_after` and `next`. Route 8 raises it
-for a refusal and a failed job, and route 12 renders it as the job's `problem`, so a failed job has
-the problem the synchronous call would have returned. A `dataset_unknown` problem always names
-`POST /v2/datasets`, a template whose body the caller writes as a `DatasetCreateRequest`.
-
-A job that an earlier build failed can hold a code the contract does not have. `EARLIER_JOB_CODES`
-gives such a code its `/v2` code, and an engine code reads as a derive step's refusal does
-(`derive_steps.derive_step_problem`). Both can go once no `datasets.operation.problem` and no
-`datasets.v2_dataset.head_refused` holds such a code. Any other code the contract does not have
-answers `internal_error` and logs the code at ERROR.
+A job failed by an earlier build can have a code the contract does not have. The handling for those
+can go once no `datasets.operation.problem` and no `datasets.v2_dataset.head_refused` has one.
 """
 
 from __future__ import annotations
@@ -46,14 +36,11 @@ EARLIER_JOB_CODES: Mapping[str, str] = {
     "spec_not_found": "dataset_unknown",
     "timeout": "deadline_exceeded",
 }
-"""The `/v2` code of each other code that a job failed by an earlier build can hold."""
-
 _ENGINE_CODES = DERIVE_STEP_CODES | {code.value for code in RefusalCode}
 
 
 def _code_and_cause(stored: Mapping[str, object]) -> tuple[str, str | None] | None:
-    """The `/v2` code and the cause of a stored body, or `None` where it has no code the module
-    docstring gives one to."""
+    """`None` for a body with no code that maps to a `/v2` one."""
     raw = _text(stored, "code")
     if raw is None:
         return None
@@ -77,9 +64,9 @@ def _text(stored: Mapping[str, object], key: str) -> str | None:
 def _next_requests(
     stored: Mapping[str, object], *, job_id: str | None
 ) -> list[Mapping[str, Any]] | None:
-    """The stored `next` items that pass `check_next_request`. The writers store only
-    `NextRequest`'s members, so an item that fails the check is left out and logged with
-    `job_id`."""
+    """The writers store only `NextRequest`'s members, so an item that fails the check is left out
+    and logged.
+    """
     value = stored.get("next")
     if not isinstance(value, list):
         return None
@@ -103,10 +90,7 @@ def _params(stored: Mapping[str, object]) -> Mapping[str, Any] | None:
 def stored_problem(
     stored: Mapping[str, object] | None, *, job_id: str | None = None
 ) -> ProblemError:
-    """The `/v2` problem for a stored or classified problem body, as the module docstring
-    describes. A body with no code, or with an unknown one, answers `internal_error` with none
-    of the body's members. `job_id` names the job whose row holds the body in the
-    log line of a `next` item left out."""
+    """A body with no code, or an unknown one, answers `internal_error` with none of its members."""
     stored = stored or {}
     if (found := _code_and_cause(stored)) is None:
         return ProblemError(FALLBACK_CODE, detail="The build failed.")
@@ -127,7 +111,6 @@ def stored_problem(
 
 
 def error_body(problem: ProblemError) -> dict[str, Any]:
-    """The problem object of `problem`, as a failed job's `problem` has it."""
     return problem_body(
         problem.code,
         detail=problem.detail,

@@ -1,16 +1,8 @@
 """Discover open role scopes and build role indexes from coverage.
 
-Named-entity reads use the same index builder. Coverage lookups are local table
-filters. They cannot trip member caps, so
-scope refusals apply only to requested year windows. Unit, source, and method
-filters are recorded for echo because coverage has no per-row facet metadata.
-
-Role indexes group real ``pair_rows`` by variable and facet. Real pairs avoid
-inventing provider-recipient combinations. A fully open query with 104 x 166
-members produced a 13.6 million-pair cross product. A bare ODA query has
-1.64 million real pairs, stored as Arrow rows. The index includes facet metadata.
-previews read observation values separately. Data-bearing results include an
-exact latest-year headline.
+Indexes use real coverage pairs, since a provider by recipient cross product runs to millions.
+Coverage lookups are local, so only a year window can be refused. Unit, source and method filters
+are echoed only, because coverage has no per-row facet metadata.
 """
 
 from __future__ import annotations
@@ -88,17 +80,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Facet axes accepted by role-scope discovery. Unit and measurementMethod
-# have no bind-time slot axis. They describe observations, and no
-# `StatVar` states them and member admission skips them.
+# No `StatVar` states unit or measurementMethod, so member admission skips them.
 FACET_AXES = ("unit", "provenance", "measurementMethod")
 
 
-# Public label for the discovered scope's citable-source dimension.
 DEFAULT_FACET_LABEL = "sources"
 
 
-# Coverage indexes call the destination recipient and the origin provider.
 COVERAGE_ROLE_FOR_AXIS: dict[RoleAxis, CoverageRole] = {
     "destination": "recipient",
     "origin": "donor",
@@ -113,15 +101,8 @@ def _opposite_flow_axis(axis: RoleAxis) -> RoleAxis:
 class DiscoveredScope:
     """Resolved scope and filters for an open role axis.
 
-    ``axis`` is origin or destination. ``role_name`` is the graph role sent on
-    the wire. ``member_dcids`` are the axis's members with data in the years
-    read, dcid-sorted: the population a reader can name on the axis, which later
-    probes and the preview bind. The members the answer serves are the read
-    plan's (``coverage.scope_members``), on ``Materialised.scope_member_dcids``,
-    a subset when the plan elects one facet in bulk. ``filters`` records bound roles and
-    facets for echo, but only the opposite-role filter narrows coverage. The
-    preview's read plan, with its years and the sources the answer cites, travels
-    on ``Materialised.read_plan``.
+    `member_dcids` are the members with data in the years read, and the plan may serve a subset.
+    Only the opposite-role filter in `filters` narrows coverage.
     """
 
     axis: EntityRoleKey
@@ -133,12 +114,6 @@ class DiscoveredScope:
 def facet_axis_filters_from_bound_values(
     bound_values: Mapping[str, Sequence[str]],
 ) -> dict[str, list[str]]:
-    """The subset of a bound_values-shaped dict (graph_confirm_resolve's
-    property_dcid -> bound value_dcids map, built from `bindings`) that
-    names a facet axis (unit, provenance, measurementMethod) role-scope
-    discovery's envelope can filter an availability read by. An axis absent
-    from bound_values is omitted here too.
-    """
     return {axis: list(bound_values[axis]) for axis in FACET_AXES if bound_values.get(axis)}
 
 
@@ -148,12 +123,7 @@ def open_role_axis_members(
     role_name: str,
     svs: Sequence[str],
 ) -> frozenset[str]:
-    """Return each ``role_name`` dcid in the indexed candidates for ``svs``.
-
-    Role tuples include both axes, so this reads the opposite-axis members at
-    no extra SDMX cost. Results are complete only when the role index is
-    complete. The named-destination builder raises on a cap trip.
-    """
+    """Each `role_name` dcid in the candidates, complete only when the role index is."""
     members: set[str] = set()
     for sv in svs:
         for candidate in role_index_by_sv.get(sv, ()):
@@ -162,7 +132,7 @@ def open_role_axis_members(
 
 
 def _entity_role_key(role_name: str) -> EntityRoleKey:
-    """Map a role name to its flow axis. Callers must pass a placed role."""
+    """Callers must pass a placed role."""
     flow_axis = axis_for_role(role_name)
     if flow_axis is None:
         raise AssertionError(
@@ -173,7 +143,6 @@ def _entity_role_key(role_name: str) -> EntityRoleKey:
 
 
 def _bound_role_filter(role_name: str | None, dcids: Sequence[str]) -> dict[str, list[str]]:
-    """Return a role filter only when both the role and its dcids are present."""
     if role_name and dcids:
         return {role_name: list(dcids)}
     return {}
@@ -186,9 +155,7 @@ _SCOPE_TOO_BROAD_REMEDY = (
 
 
 def scope_too_broad(*, axis: RoleAxis, detail: str) -> UnsupportedDraft:
-    """The role routes' window refusal: a requested window whose year list passes
-    `scope_max_window_years` (`dfo_apis.search.models.terms.scope_window.WindowTooLong`), reported before any coverage
-    lookup runs."""
+    """The window refusal, raised before any coverage lookup."""
 
     return UnsupportedDraft(
         code="scope_too_broad",
@@ -200,10 +167,7 @@ def scope_too_broad(*, axis: RoleAxis, detail: str) -> UnsupportedDraft:
 def _role_tuple_for_pair(
     *, role_name: str, member: str, opposite_role_name: str | None, opposite: str
 ) -> RoleTuple:
-    """Build a sorted tuple for one real pair, or ``member`` alone when unpaired.
-
-    An unbound opposite role still names the dcid in this observed pair.
-    """
+    """An unbound opposite role still names the dcid in the observed pair."""
     if opposite_role_name:
         return tuple(sorted(((role_name, member), (opposite_role_name, opposite))))
     return ((role_name, member),)
@@ -211,9 +175,6 @@ def _role_tuple_for_pair(
 
 @dataclass(frozen=True)
 class _CoverageRolePairs:
-    """clients.sdmx.RolePairs over one (variable, facet_id)'s coverage rows
-    in a PairRows lookup, turned into role tuples only when read."""
-
     rows: PairRows
     variable: str
     facet_id: str
@@ -229,7 +190,6 @@ class _CoverageRolePairs:
         last_year: int | None,
         with_data: bool = False,
     ) -> list[tuple[RoleTuple, int]]:
-        """Decode only the requested ``limit`` rows from a pair group."""
         has_opposite = self.opposite_role_name is not None
         member_sorts_first = (
             self.opposite_role_name is None or self.role_name < self.opposite_role_name
@@ -261,8 +221,6 @@ class _CoverageRolePairs:
         return [(self._role_tuple(member, opposite), counts) for member, opposite, counts in pairs]
 
     def _role_tuple(self, member: str, opposite: str | None) -> RoleTuple:
-        """The role tuple of a row binding `member` on this pairs' role and `opposite`, or
-        no opposite, on the other."""
         if opposite is None:
             return ((self.role_name, member),)
         return _role_tuple_for_pair(
@@ -317,8 +275,6 @@ class _CoverageRolePairs:
         )
 
     def excluding(self, *, role: str, dcids: frozenset[str]) -> _CoverageRolePairs:
-        """These pairs over rows without those binding one of `dcids` on `role`
-        (`PairRows.excluding`). A role these pairs do not include leaves them unchanged."""
         if role == self.role_name:
             member_is_donor = self.member_is_donor
         elif role == self.opposite_role_name:
@@ -338,13 +294,6 @@ def _role_index_from_coverage(
     opposite_role_name: str | None,
     member_is_donor: bool,
 ) -> dict[str, list[RoleFacetCandidate]]:
-    """Build candidates by variable and facet from real coverage pairs.
-
-    Each candidate includes its exact members, pair count, and facet metadata.
-    Pair groups stay columnar. ``head`` decodes only its requested rows. A
-    single-role shape counts members instead of pairs, and different facets
-    remain separate candidates. ``member_is_donor`` selects the open-axis column.
-    """
     role_index_by_sv: dict[str, list[RoleFacetCandidate]] = {sv: [] for sv in confirmed_svs}
     for group in rows.groups():
         candidates = role_index_by_sv.get(group.variable)
@@ -390,13 +339,8 @@ def role_index_for_named_entities(
     time_period: Sequence[str] | None,
     coverage_index: CoverageIndex,
 ) -> dict[str, list[RoleFacetCandidate]]:
-    """Build a role index for caller-named entities from coverage.
-
-    ``obs_entities`` maps declared role names to resolved dcids. Each non-empty
-    role filters coverage. Empty roles stay unbound. ``pair_rows`` supplies
-    observed pairs to the shared index builder. An optional year list narrows
-    the lookup by its first and last years. Reuse the request's
-    ``coverage_index`` so the result shares its artefact snapshot.
+    """Build a role index for caller-named entities. Reuse the request's `coverage_index` so the
+    result shares its snapshot.
     """
     role_by_axis: dict[RoleAxis, str] = {}
     for role_name in obs_entities:
@@ -416,7 +360,7 @@ def role_index_for_named_entities(
     first_year = int(time_period[0]) if time_period is not None else None
     last_year = int(time_period[-1]) if time_period is not None else None
 
-    # Omit empty roles. An empty BoundRoles set would match no rows.
+    # An empty `BoundRoles` set would match no rows.
     bound: dict[CoverageRole, frozenset[str]] = {}
     member_set = frozenset(obs_entities.get(member_role) or ())
     if member_set:
@@ -441,9 +385,9 @@ def role_index_for_named_entities(
 def lifetime_role_facets(
     coverage_index: CoverageIndex, *, variables: Sequence[str], bound: BoundRoles
 ) -> dict[str, list[Facet]]:
-    """Every facet each of `variables` has at the `bound` roles over every year, as a
-    mint's coverage probe reads them (`dfo_data_tools.materialise.facets.candidates.coverage_probe`): no window
-    narrows them. A variable with no facets is absent."""
+    """Every facet of each variable at the `bound` roles over all years, as a mint's probe reads
+    them.
+    """
     facet_metadata = coverage_index.facet_metadata
     return {
         candidate.variable: [
@@ -461,14 +405,11 @@ def check_minted_role_members(
     member_facts: Mapping[str, MemberFacts],
     bound: BoundRoles,
 ) -> dict[str, list[Facet]]:
-    """Check each of `minted`, the members a mint of a role-bearing answer serves, as the
-    mint checks it (`check_elected_datasets`), over its lifetime facets at `bound`, and
-    return those facets.
+    """Check each member a mint serves against its lifetime facets, and return those.
 
-    A member no index family elects a dataset for reads one facet id per group, so where its
-    facets at `bound` belong to two or more members of one declared dataset it would serve
-    one member's places and say nothing of the rest. It raises `DatasetDisagreementError`
-    (`_refuse_split_dataset`). A source scope admitting one member does not leave any such pair."""
+    Raises `DatasetDisagreementError` where a member with no elected dataset has facets from two
+    members of one declared dataset.
+    """
     lifetime = lifetime_role_facets(coverage_index, variables=minted, bound=bound)
     datasets = elected_datasets(member_facts)
     check_elected_datasets(datasets, lifetime)
@@ -479,8 +420,6 @@ def check_minted_role_members(
 
 
 def _refuse_split_dataset(stat_var: str, facets: Sequence[Facet]) -> None:
-    """Raise `DatasetDisagreementError` when `facets`, a member's facets, belong to two or
-    more member provenances of one declared dataset (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`)."""
     members: dict[str, set[str]] = {}
     for facet in facets:
         provenance = facet.provenance_id
@@ -500,16 +439,8 @@ def _refuse_split_dataset(stat_var: str, facets: Sequence[Facet]) -> None:
 
 
 def facet_from_coverage(facet: FacetCoverage, meta: FacetMetadata | None) -> Facet:
-    """Convert a coverage candidate to a dated facet.
-
-    ``obs_count`` is the candidate's observations and ``dates`` its years with data, one
-    entry per year whatever the year's count, as a mint's coverage probe includes them
-    (`dfo_data_tools.materialise.facets.candidates.coverage_probe`). A candidate summed across every role tuple of a
-    family therefore has at most one date per horizon year. An election ranks it by
-    ``obs_count`` and a window check reads the years. Facet metadata, the observation period
-    included, is copied from the release's coverage view when present. The years are coverage's,
-    whatever the facet's cadence, so they are no evidence that it is annual
-    (``dates_coarsened``).
+    """A coverage candidate as a dated facet, with one date per year whatever its cadence, so dates
+    are no evidence that it is annual.
     """
     dates = tuple(str(year) for year, count in sorted(facet.year_counts.items()) if count)
     return Facet(
@@ -536,13 +467,9 @@ def pair_series(
     role_names: Mapping[CoverageRole, str],
     years: RoleYears,
 ) -> list[PlanSeries]:
-    """Each role pair's observation group as the per-pair preview binds it, for pairs with a
-    point in `years` (`pair_series_count` counts them): its variable at one dcid on each role
-    in `role_names` (coverage role to graph role, destination first) that the variable
-    declares, its candidate facets over every year from that pair's coverage rows, which the
-    plan elects under `years`, and its recipient and provider (`None` for a role it does not
-    bind). A variable declaring no provider has `ABSENT_ENTITY` there, which it neither binds
-    nor names."""
+    """Each role pair's observation group with a point in `years`. A variable with no provider has
+    `ABSENT_ENTITY` there.
+    """
     facet_metadata = coverage_index.facet_metadata
     pair_roles = tuple(role_names)
     first_year, last_year = years.bounds
@@ -584,9 +511,7 @@ def pair_series_count(
     role_names: Mapping[CoverageRole, str],
     years: RoleYears,
 ) -> int:
-    """How many observation groups `pair_series` builds for the same arguments: the pairs with a
-    point in `years`, counted from coverage without building one (`CoverageIndex.pair_count`).
-    A per-pair plan serves at most these observation groups."""
+    """The number of groups `pair_series` would build, without building them."""
     first_year, last_year = years.bounds
     return coverage_index.pair_count(
         variables=variables,
@@ -600,9 +525,7 @@ def pair_series_count(
 def member_probes(
     coverage_index: CoverageIndex, *, variables: Sequence[str], bound: BoundRoles
 ) -> dict[str, MemberProbe]:
-    """Each variable's election input for a per-pair plan: the coverage probe a mint of the
-    answer reads under the same bound roles (`dfo_data_tools.materialise.facets.candidates.coverage_probe`), its
-    candidates across every role tuple and year and each facet's observation-group count."""
+    """Each variable's election input: the coverage probe a mint reads under the same bound roles."""
     return {
         variable: coverage_probe(stat_var=variable, bound=bound, coverage=coverage_index)
         for variable in variables
@@ -611,9 +534,6 @@ def member_probes(
 
 @dataclass(frozen=True)
 class _ScopeRead:
-    """An open axis read under one set of years: its members with data in them, the
-    variables with a role candidate, their role index and the preview's read plan."""
-
     members: list[str]
     confirmed_svs: list[str]
     role_index_by_sv: dict[str, list[RoleFacetCandidate]]
@@ -633,15 +553,11 @@ def _read_scope(
     opposite_dcids: Sequence[str],
     years: RoleYears,
 ) -> _ScopeRead:
-    """Read the open `axis` under `years` and plan its preview once: the members the
-    role-class election kept (`surviving_svs`) that contain data, read per pair within the pair
-    cap, one bulk facet elected over the discovered index above it. Each variable elects one
-    group across its pairs from its facets over every year, as for a named read. A pair with data in the requested years
-    serves the selected group's facets available at that pair. `plan` is None when
-    no member or no variable contains data in the years. Every election runs under the
-    defaults `declared` names."""
+    """Read the open `axis` under `years` and plan its preview. Each variable elects one group
+    across its pairs over all years, as a named read does.
+    """
     opposite_coverage_role: CoverageRole = "donor" if axis == "recipient" else "recipient"
-    # A pair binds, and the headline names, every role the shape places, bound or open.
+    # A pair binds every role the shape places, bound or open.
     role_names: dict[CoverageRole, str] = {axis: role_name}
     if opposite_role_name:
         role_names[opposite_coverage_role] = opposite_role_name
@@ -660,7 +576,6 @@ def _read_scope(
     rows = coverage_index.pair_rows(
         variables=surviving_svs, bound=bound, first_year=first_year, last_year=last_year
     )
-    # A member of an index-resolved family is read from its elected dataset's facets alone.
     surviving_index = published_by_stat_var(
         elected_datasets(member_facts),
         _role_index_from_coverage(
@@ -708,10 +623,9 @@ def bulk_candidates(
     coverage_index: CoverageIndex,
     declared: DeclaredPolicies,
 ) -> dict[str, RoleBulkCandidate]:
-    """The candidates a bulk read of `read` elects from: `index`, its role index inside the
-    read's years, with each facet including a default a member declares that has no pair
-    there (`facet_election.with_declared_lifetime`), merged with each facet's span over every
-    year (`CoverageIndex.facet_spans`)."""
+    """The candidates a bulk read elects from, including a declared default with no pair in the
+    years, merged with each facet's span over every year.
+    """
     lifetime = coverage_index.facet_spans(variables=read, bound=bound)
     return merge_role_candidates(
         with_declared_lifetime(
@@ -738,13 +652,9 @@ def _no_point_in_years(
     member_population_exact: bool,
     role_declaration_unverified: bool,
 ) -> Materialised | None:
-    """The carrier for an open axis with members only outside the years a range asks for, as
-    a named destination's (`role_resolve.zero_observation_carrier`): the first variable
-    with data, its lifetime facets across those members and the gap `date_request` leaves
-    in the plan the same scope builds with the window removed (`read_plan.window_gap` over
-    `_read_scope` on every year). None for a latest or dateless request, or when no member
-    contains data in any year. The population states `admitted_dcids`, as `discover_role_scope`
-    does."""
+    """The result for an open axis with members only outside the asked range. None for a latest or
+    dateless request, or no data in any year.
+    """
 
     years = asked_years(date_request)
     if years is None:
@@ -819,46 +729,16 @@ def discover_role_scope(
 ) -> Materialised | NoDataDraft | UnsupportedDraft:
     """Discover members on an open role axis and resolve them from coverage.
 
-    The caller supplies the already-filtered ``member_facts``, the defaults the members
-    declare (``declared``, `facet_policy.read_declared_policies`), population
-    exactness, and role-refresh status; this function narrows only by coverage.
-    ``surviving_svs`` are the members read: those the role-class election kept.
-    ``admitted_dcids`` are the members the bindings admit before that election: the
-    family the Datasets mint resolves for the identity where the code index decides the
-    shape's membership, and the recalled members the bindings admit elsewhere. The
-    population states them (``MemberPopulation.admitted``), as a bound destination's does.
-    It returns the window carrier (`_no_point_in_years`) when the axis has members
-    only outside the years asked, including years outside the coverage horizon, and
-    ``NoDataDraft`` when the axis has no member in any year, the range asks for no
-    year, or no SV has a role candidate. A window above the configured year cap
-    returns ``UnsupportedDraft(code="scope_too_broad")`` before lookup.
-
-    The request's single ``coverage_snapshot`` supplies both index and stamp.
-    The lookup, the read plan and its year list share one set of years
-    (`read_plan.role_years`): floored at ``max(scope_min_year, horizon.epoch_year)`` and
-    capped at ``horizon.max_year``, which includes projection years. Coverage, the window it
-    reports and the headline are stated from the plan (`coverage.answer_coverage`). The
-    lookup confirms only members with a point in those years, so the plan always serves
-    one.
-
-    ``within`` narrows the open axis to those parties: the population a composite binds the
-    role to (`dfo_data_tools.indexes.code_index.model.composites.ComponentIdentity.populations`), which the caller posted
-    open. It joins the one bound every read below takes, so the members, the plan, the
-    coverage and the headline all count the population alone.
-
-    Opposite-role and time filters narrow the lookup. Bound facet filters are
-    recorded for echo only because coverage has no per-row facet metadata.
-    Candidates come from real ``pair_rows`` with facet metadata. Each confirmed
-    SV has at least one candidate. The returned scope preserves the caller's
-    member facts and role-verification status.
+    The caller filters `member_facts`, and this narrows only by coverage. A window above the year
+    cap returns `scope_too_broad`. Lookup, plan and year list share one set of years, so a confirmed
+    member is always served. `within` joins the one bound every read takes, so members, coverage and
+    headline count that population alone.
     """
 
     years: RoleYears | None
     try:
         years = role_years(date_request, coverage_snapshot.index.horizon)
     except NoYearsToRead:
-        # The years asked lie outside the coverage horizon, or the range contains none: no
-        # member is read in them.
         years = None
     except WindowTooLong as too_long:
         return scope_too_broad(axis=open_flow_axis, detail=str(too_long))
@@ -924,7 +804,6 @@ def discover_role_scope(
         open_axis=(GENERIC_ROLE_WORDING.noun(open_flow_axis).plural, discover_coverage_role),
     )
     coverage = answer_coverage(plan, form)
-    # The latest-year headline is another local coverage lookup over the served rows.
     headline = answer_headline(plan, coverage_index, date_request=date_request)
 
     discovered = DiscoveredScope(
@@ -946,8 +825,6 @@ def discover_role_scope(
         member_facts=member_facts,
         headline=headline,
         coverage_stamp=coverage_snapshot.stamp,
-        # Confirmation does not elect a narrower set, so sv_dcids and confirmed have the
-        # same size.
         population=MemberPopulation(
             admitted=len(admitted_dcids),
             admitted_dcids=tuple(admitted_dcids),

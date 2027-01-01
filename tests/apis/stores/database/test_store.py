@@ -1,5 +1,3 @@
-"""Test `LiveDatasetStore` with a recording connection and `FakeDatasetStore` with SQLite."""
-
 from __future__ import annotations
 
 import threading
@@ -30,8 +28,6 @@ from tests.apis.stores.database.conftest import (
 
 
 class _RecordingConnectionSource:
-    """Record each borrow timeout and yield `conn`."""
-
     connect_timeout = 30.0
 
     def __init__(self, conn: RecordingConnection) -> None:
@@ -42,9 +38,6 @@ class _RecordingConnectionSource:
     def borrow(self, *, timeout: float | None = 30.0) -> Generator[RecordingConnection, None, None]:
         self.borrow_timeouts.append(timeout)
         yield self._conn
-
-
-# LiveDatasetStore with a recording connection.
 
 
 def test_a_store_states_the_bounds_it_was_configured_with():
@@ -144,9 +137,6 @@ def test_borrow_is_called_with_the_configured_timeout():
 
 @pytest.mark.parametrize("left_s", [0.1, -1.0], ids=["leaves-0.1s", "passed"])
 def test_a_borrow_from_an_exhausted_pool_ends_at_the_given_deadline(left_s):
-    """With every connection borrowed, a transaction given a deadline stops waiting when the
-    deadline leaves, well inside the store's 30 s borrow timeout, and one whose deadline has
-    passed does not wait at all."""
     pool = ConnectionPool(connect=RecordingConnection, size=1)
     store = LiveDatasetStore(connections=pool, borrow_timeout=30.0)
     with pool.borrow():
@@ -180,8 +170,6 @@ def test_a_transaction_ends_its_borrow_by_the_bound_request_deadline():
     ("after_s", "borrowed"), [(None, 12.5), (2.0, 2.0)], ids=["lifted", "later"]
 )
 def test_a_named_deadline_replaces_the_bound_request_deadline(after_s, borrowed):
-    """A transaction that settles a charge or renews a lease borrows and commits after its
-    request's deadline has passed."""
     conn = RecordingConnection()
     source = _RecordingConnectionSource(conn)
     store = LiveDatasetStore(connections=source, borrow_timeout=12.5)
@@ -209,7 +197,6 @@ def test_a_request_deadline_that_passes_inside_a_transaction_does_not_cut_its_co
 
 
 def test_a_bounded_transaction_gives_each_statement_the_time_left():
-    """The commit too. A statement after the deadline is not sent."""
     bounds: list[float] = []
     conn = RecordingConnection()
     conn._usock = SimpleNamespace(settimeout=bounds.append)
@@ -220,7 +207,7 @@ def test_a_bounded_transaction_gives_each_statement_the_time_left():
         tx.execute("SELECT 1")
         time.sleep(0.01)
         tx.execute("SELECT 2")
-    # The borrow, two statements, the commit, then the pool's own bound.
+    # The borrow, two statements, the commit, then the pool's bound.
     *used, kept = bounds
     assert (len(used), kept) == (4, pool.connect_timeout)
     assert used == sorted(used, reverse=True)
@@ -268,9 +255,6 @@ _SOCKET_CUT = pg8000.exceptions.InterfaceError("network error")
 def test_a_statement_the_deadline_ends_raises_deadline_passed(
     fault, left_s, bound_io, raised, kept
 ):
-    """A fault the deadline did not cause stays as the driver raised it. The pool keeps a
-    connection whose statement the server cancelled, and closes one it lost."""
-
     def fail(*_: object) -> None:
         if left_s < 1:
             time.sleep(left_s + 0.01)
@@ -348,8 +332,6 @@ def test_failed_rollback_raises_connection_error_chaining_the_original():
 
 
 def test_failed_rollback_gets_the_connection_discarded_by_a_real_pool():
-    """Confirm a real pool discards a connection whose rollback fails."""
-
     class _RollbackFailsConnection(RecordingConnection):
         def rollback(self) -> None:
             super().rollback()
@@ -390,7 +372,7 @@ def test_nested_transaction_raises_immediately_without_a_second_borrow():
             pass
     elapsed = time.monotonic() - start
 
-    # Nested transactions fail before borrowing instead of waiting for the 5 s timeout.
+    # Nested transactions fail before borrowing instead of waiting for the timeout.
     assert source.borrow_timeouts == [5.0]
     assert elapsed < 1.0
 
@@ -492,16 +474,12 @@ def test_a_thread_spawned_inside_an_open_transaction_runs_its_own_transaction_on
 
     with store.transaction() as tx:
         tx.execute("SELECT 1")
-        # A new thread has a fresh `threading.local`, so it can transact on this store.
         t = threading.Thread(target=child)
         t.start()
         t.join(timeout=5)
 
     assert not child_error
     assert conn.commits == 2
-
-
-# SQLite-backed FakeDatasetStore.
 
 
 def test_fake_read_your_own_write_across_transactions():
@@ -565,9 +543,6 @@ def test_fake_fetch_one_and_fetch_all_zero_and_multi_row_behaviour():
             tx.fetch_one("SELECT v FROM t")
 
     store.close()
-
-
-# Paramstyle translation.
 
 
 def test_paramstyle_translator_s_becomes_positional_placeholder():

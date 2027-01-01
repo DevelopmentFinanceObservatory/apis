@@ -1,9 +1,6 @@
-"""The registered axis rules, the conflicts between their options, and the rule version.
+"""The axis rules, the conflicts between their options, and the rule version.
 
-`AXIS_RULES` maps each live axis to its rule, in `models.vocab.SCOPE_AXES` order; an axis
-with no rule is left unsettled. A rule reads the base identity, the record the part's binder
-wrote for its axis (None on a described dataset, where no binder runs) and the engine facts,
-and returns the axis's table, or None when the axis is absent from the part.
+A rule returns its axis's table, or None when the part does not have the axis.
 """
 
 from __future__ import annotations
@@ -33,21 +30,15 @@ AXIS_RULES: Mapping[ScopeAxis, AxisRule] = {
     "measure_basis": basis_rule,
     "provider": provider_rule,
 }
-"""The rule of every live axis."""
-
 CONFLICTS: tuple[Conflict, ...] = (Conflict(INCLUSIVE, HEADLINE_OPTION, "both_composite_sources"),)
-"""The pairs of options of different axes that cannot hold together on every part: the
-inclusive provider scope and the OECD headline both bind the identity's source. A table adds
-the conflicts of its own part (`AxisTable.conflicts`), as the provider table does for the
-measure bases its inclusive source does not add on (`provider.provider_rule`)."""
+"""Both bind the identity's source. A table adds its part's conflicts in `AxisTable.conflicts`."""
 
 
 def rule_version(rules: Mapping[ScopeAxis, AxisRule], conflicts: tuple[Conflict, ...]) -> str:
-    """The hash of what a compile reads besides the request: the declared scope
-    conventions, the provider wholes (`scope_conventions.PROVIDER_WHOLES`), the containing
-    totals a part's open side binds (`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`), the live axes and the conflicts. A stored scope
-    whose rule version differs is recompiled from its entries. Hashed once per distinct
-    input, since the conventions are fixed for the life of the process."""
+    """The hash of what a compile reads besides the request.
+
+    A stored scope with another rule version is recompiled from its entries.
+    """
     return _version(
         tuple(sorted(rules)),
         conflicts,

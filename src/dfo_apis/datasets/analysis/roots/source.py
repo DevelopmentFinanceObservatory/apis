@@ -1,34 +1,8 @@
-"""The roots of a stored `ops_` recipe a verification reads again (`LiveRootSource`).
+"""Reads the roots of a stored `ops_` recipe again for a verification (`LiveRootSource`).
 
-A root is a dataset version and the rendering it is read in. A mint record's `options` are the bare
-frame-layout Parquet `{"format": "parquet", "bundle": false, "layout": "frame"}`, with `columns`
-when the root asks for enrichment, `without_party_totals: true` when it leaves party totals out,
-and `groupby` when it reads the frame summed.
-
-- A root read with any of those three is rendered as a definition read renders that mint from
-  the version's stored frame. A `groupby` sum or a party-totals cut that changes the frame is a
-  separate version (`render.DerivedVersion`), and that version is the root's dataset, as it is
-  the `dataset` of data-mcp's mint record.
-- With no `columns` the frame is the dataset version's stored frame, its canonical frame (or
-  frame1 document).
-- With `columns` the frame is the dataset version's frame-layout file of those columns, decoded
-  as data-mcp decodes it: every column outside the grammar's reserved set is a role key, an
-  empty enrichment cell reads `untyped`, and a text `unit` cell has a unit ref or the JCS text
-  of a converted unit.
-
-Every root is planned from records (`LiveRootSource._planned`) to the version it reads, the
-options it is read with and its statistical variables (`RootPlan`), or to the fact the records
-leave open (`Needs`): statistical variables only the version's stored frame names, or a rendering
-no stored file serves. The source acquires that fact (`LiveRootSource._acquire`) and
-plans the root again once it is, at most `MOST_PLANS` times.
-
-Nothing is written: a rendering no stored file serves is planned from records, and made in memory
-from that plan where the verification resolves the `RenderNeeded`, under its reservation.
-
-The source's parts each hold one concern, built for each source and living as long as it:
-the plan of a root from records (`planning.RootPlanner`), what it learns of a version besides its
-records (`version_facts.VersionFacts`) and the renderings records name
-(`recorded.RecordedRenderings`). How a root's frame is named is `frame_refs`'s.
+A root is a dataset version and the rendering it is read in. Nothing is written: a rendering no
+stored file serves is planned from records and made in memory, under the reservation of the
+verification that resolves its `RenderNeeded`.
 """
 
 from __future__ import annotations
@@ -129,23 +103,12 @@ from dfo_data_tools.materialise.output.profile import OutputProfile
 
 
 class LiveRootSource:
-    """`analysis.RootSource` over the Datasets surface's stores, for one verification
-    (`analysis.verify_analysis`).
+    """`analysis.RootSource` over the Datasets surface's stores, for one verification.
 
-    `deps` is the request's retrieval view (`execution.definition.definition_deps`). The source
-    reads a root's rendering where its file is stored, and renders one whose file has aged out in
-    memory from the version's stored frame (`frame_rendering.render_unstored`), storing nothing,
-    so a verification still reads a version whose stored frame is stored. The root-row bound is
-    the caller's (`verification.bounded`).
-
-    `resolve` renders nothing and reads no frame. A version whose trace counts no observations and
-    whose statistical variables no read recorded raises `StatVarsNeeded`, and a rendering no stored
-    file serves raises `RenderNeeded`, each after the refusals its records decide, and each
-    including how to resolve it reading what it needs.
-
-    The read of a stored frame for its statistical variables takes a separate reservation
-    (`VersionFacts.stored_stat_vars`). An in-memory rendering takes none, so it is made only under
-    the reservation of the verification that priced it."""
+    `resolve` renders nothing and reads no frame: it raises `StatVarsNeeded` or `RenderNeeded`, each
+    including how to resolve it. An in-memory rendering takes no ledger reservation itself, so it is
+    made only under that of the verification that priced it.
+    """
 
     def __init__(self, *, deps: DefinitionDeps, recipes: RecipeReader) -> None:
         self._deps = deps
@@ -158,27 +121,21 @@ class LiveRootSource:
 
     @property
     def code_index(self) -> CodeIndex:
-        """The request's code index, which breakdown filter values resolve through."""
         return self._deps.code_index
 
     def is_ratio(self, unit: UnitCell) -> bool:
-        """Whether the values in `unit` are ratios (`additivity.is_ratio`)."""
         return is_ratio(unit)
 
     def rules(self) -> None:
         """None: the cells of its frames decide."""
 
     def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
-        """The version `root` is read at (`RootSource.resolve`), planned from records
-        (`_planned`). A stated groupby the code index cannot serve refuses first
-        (`check_options_supported`), before any version, stored rendering or answer is looked
-        up by it.
+        """Plan the version `root` is read at from records. An unserviceable stated groupby refuses
+        before any record is looked up by it.
 
         Raises:
-            QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
-            StatVarsNeeded: The root's sum waits on its version's statistical variables. Its
-                `read` reads them and resolves the root again.
-            RenderNeeded: No stored file serves the root's rendering. Its `read` makes it.
+            QueryOptionsInvalid: The rendering is not supported.
+            StatVarsNeeded, RenderNeeded: The records leave a fact open, and `read` acquires it.
             TypeError: `latest` asks for another version than `root` names.
         """
         if latest:
@@ -186,10 +143,6 @@ class LiveRootSource:
         return self._resolve_root(root)
 
     def _resolve_root(self, root: DatasetRoot, *, count: bool = False) -> ResolvedRoot:
-        """`resolve`, reading a version's `stat_var` column with `count`. The root is planned from
-        records (`_planned`). A plan that waits on a fact (`Needs`) acquires it (`_acquire`) and
-        the root is planned again, so each plan has more than the last, and at most `MOST_PLANS`
-        are made."""
         try:
             for _ in range(MOST_PLANS):
                 planned = self._planned(root)
@@ -202,16 +155,12 @@ class LiveRootSource:
         raise RuntimeError(f"{root!r} still waits on a fact after {MOST_PLANS} plans")
 
     def _planned(self, root: DatasetRoot) -> RootPlan | Needs:
-        """The plan of `root` from its records (`RootPlanner.resolution`), or the fact it waits
-        on: statistical variables only the version's stored frame names (`stat_vars`), or a
-        rendering that no stored file serves (`render`)."""
         plan = self._planner.resolution(root)
         if plan.render == "none":
             return plan
         return Needs(kind="stat_vars" if plan.render == "count" else "render", plan=plan)
 
     def _final(self, plan: RootPlan) -> ResolvedRoot:
-        """The root the records serve for a final `plan`."""
         served = plan.served
         assert served is not None, "a root the records serve names what serves it"
         content_version = plan.named.content_version
@@ -228,19 +177,13 @@ class LiveRootSource:
         )
 
     def _acquire(self, needs: Needs, *, count: bool) -> None:
-        """Acquire what `needs` waits on, for the next plan, or raise how the verification
-        resolves it.
-
-        - `stat_vars`: with `count`, reads the version's `stat_var` column
-          (`VersionFacts.stored_stat_vars`) and keeps it.
-        - `render`: plans an in-memory rendering from records, making the refusals they decide
-          (`_planned_unstored`).
+        """Acquire what `needs` waits on, or raise how the verification resolves it. The refusals
+        that records decide for a rendering are made here, before it is made.
 
         Raises:
-            StatVarsNeeded: The variables are to be read, without `count`.
-            RenderNeeded: The rendering is to be made; its `read` makes it from that plan, reading
-                no record.
-            RootExpired: A rendering cannot be made from the version's stored frame.
+            StatVarsNeeded: The variables are to be read and `count` is false.
+            RenderNeeded: The rendering is to be made.
+            RootExpired: The stored frame cannot make the rendering.
         """
         plan = needs.plan
         named, stored = plan.named, plan.stored
@@ -277,7 +220,6 @@ class LiveRootSource:
         )
 
     def _finished(self, resolution: RootPlan, root: ResolvedRoot) -> ResolvedRoot:
-        """`root`, read as `resolution` says."""
         return replace(
             root,
             newest_year=partial(self._newest_year, resolution),
@@ -285,19 +227,12 @@ class LiveRootSource:
         )
 
     def _bilateral_flows_alone(self, resolution: RootPlan) -> bool:
-        """Whether the version `resolution` reads leaves a provider's core contributions out of
-        its own figure (`covering.bilateral_flows_alone`)."""
         stored = resolution.stored
         return bilateral_flows_alone(
             stored.definition.identity, stored.trace, codes=self._deps.code_index
         )
 
     def _newest_year(self, resolution: RootPlan) -> int | None:
-        """The newest year the datasets of the version `resolution` reads report for the
-        variables the root reads, those its sum selects (`_selected`) or else all the version
-        holds, whatever years its window asked for, from the bound release's coverage
-        (`CoverageIndex.reported_through`). `None` where the root reads no variable, or the
-        version's trace names no dataset, or the coverage lacks one of the variables."""
         return reported_through(
             self._deps.coverage.snapshot().index,
             resolution.stored.trace,
@@ -305,14 +240,11 @@ class LiveRootSource:
         )
 
     def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot:
-        """The root `resolution` reads with its rendering made in memory by the plan `planned`
-        from the version's stored frame (`current.render_unstored`), storing nothing and reading
-        no record, for a verification, which has the reservation that prices it.
+        """The root with its rendering made in memory, storing nothing.
 
         Raises:
-            RootExpired: The version's stored frame cannot make the rendering.
-            RuntimeError: The process has a ledger and the context has no reservation of it
-                (`current.render_unstored`).
+            RootExpired: The stored frame cannot make the rendering.
+            RuntimeError: The process has a ledger and the context holds no reservation of it.
         """
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
@@ -350,15 +282,10 @@ class LiveRootSource:
         options: MintOptions,
         stored: Manifest,
     ) -> UnstoredPlan:
-        """The plan of an in-memory rendering of `options` from the version
-        `content_version`, whose manifest is `stored` (`current.plan_unstored`), read from
-        records with nothing, with the refusals they decide made: the render plan's, the
-        decode bound, a charge past the caller's class cap and an expired stored frame. The
-        plan includes the stored frame to read and the bytes to reserve in the ledger. The
-        root-row bound is the caller's (`verification.bounded`).
+        """Plan an in-memory rendering from records, making the refusals they decide.
 
         Raises:
-            RootExpired: The version's stored frame cannot make the rendering.
+            RootExpired: The stored frame cannot make the rendering.
             OverCeilingError, StoredTraceMissingResolvedStatVars: As `plan_unstored`.
         """
         planned = plan_unstored(
@@ -377,8 +304,6 @@ class LiveRootSource:
         return planned
 
     def _stored_profile(self, spec_id: str, content_version: str) -> OutputProfile | None:
-        """The stored output profile of the version `content_version`, from its record, `None`
-        for a version stored without one or with no manifest facts."""
         version = self._deps.snapshot_reader.read_version(spec_id, content_version)
         if version is None or not isinstance(version.facts, ManifestFacts):
             return None
@@ -394,10 +319,6 @@ class LiveRootSource:
         base: str | None = None,
         stat_vars: Sequence[str] | None,
     ) -> ResolvedRoot:
-        """The root `manifest`, the version `content_version`, read with `options`. A groupby's
-        version names `base`, the dataset version it was made from, else its record's base,
-        and counts what it summed over `stat_vars`, the statistical variables with data in the dataset
-        version it renders (`RootPlan.stat_vars`)."""
         artifact = data_artifact(manifest) if reads_file(options) else None
         root = resolved_root(
             spec_id=spec_id,
@@ -416,8 +337,6 @@ class LiveRootSource:
         )
         if "groupby" not in options:
             return root
-        # A groupby answers a separate version, which names the dataset version it sums
-        # (`listed_base`).
         version = self._deps.snapshot_reader.read_version(spec_id, content_version)
         base = (
             base
@@ -427,7 +346,7 @@ class LiveRootSource:
         root = replace(root, base_content_version=listed_base(options, base))
         rendered = rendered_count(manifest)
         if rendered is not None:
-            # A stored warning is a collapse's from before re-keys, so it summed.
+            # A stored `stat_vars_summed` warning predates re-keys, so that groupby summed.
             count = summed_count(version, rendered=rendered, contributors=0)
         else:
             assert stat_vars is not None, "a groupby is resolved with its version's StatVars"
@@ -443,8 +362,6 @@ class LiveRootSource:
         )
 
     def _selected(self, contributors: Sequence[str], groupby: Mapping[str, Any]) -> list[str]:
-        """`contributors` that `groupby` sums: those its `codes` selection keeps after its
-        `levels` roll-up (`selected_contributors`), every one with no selection."""
         return selected_contributors(
             contributors,
             index=self._deps.code_index,
@@ -455,11 +372,10 @@ class LiveRootSource:
     def _adds(
         self, contributors: Sequence[str], groupby: Mapping[str, Any], trace: Mapping[str, Any]
     ) -> bool:
-        """Whether `groupby` adds `contributors`, bare dcids, together (`adds_stat_vars`), on
-        the summable axes its `by` keeps, read with the composite the version's `trace` names
-        as its provenance (`trace_composite`). A stacked composite's component sum is not
-        told apart here; its components share their kept codes, so they add. A spliced
-        composite's components are keyed apart, so its splice adds nothing."""
+        """Whether `groupby` adds `contributors` together. A spliced composite's components are
+        keyed apart and add nothing. A stacked composite's components share their kept codes, so
+        they add.
+        """
         index = self._deps.code_index
         by = groupby.get("by") or ()
         kept = sorted(summable_axes(index.declarations) & frozenset(by))
@@ -483,12 +399,6 @@ class LiveRootSource:
         stored: Manifest,
         stat_vars: Sequence[str] | None,
     ) -> ResolvedRoot:
-        """The root `unstored`, a rendering of the version `content_version` whose manifest is
-        `stored`, renders: read from its frame-layout bytes when the root names `columns`, else
-        from the derived version's canonical frame it made, else, when the rendering answers
-        the version read, from that version's stored frame at `location`, the one the
-        rendering's plan located, so `locate` reads no record. A groupby names the statistical variables it
-        summed as a stored rendering does (`stat_vars_summed`)."""
         columns = bool(options.get("columns"))
         answers_read = "groupby" not in options or unstored.content_version == content_version
         source: Handle
@@ -506,12 +416,8 @@ class LiveRootSource:
             rows=unstored.rows,
             source=source,
             base_content_version=listed_base(options, content_version),
-            # The rendering's facts, as a stored root includes its rendering's.
             move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
-            # A root rendered in memory is priced by its plan with no groups before it renders
-            # (`verification._verification_ask`), so it bounds none. A rendering answering the
-            # version read keeps the version's `reporters_summed`, as its servable file's
-            # root does (`_resolved`).
+            # A root rendered in memory is priced before it renders, so it bounds no groups.
             reporters_summed=root_reporters_summed(unstored.warnings)
             or (answers_read and root_reporters_summed(stored.warnings)),
             trace=stored.trace,
@@ -532,15 +438,12 @@ class LiveRootSource:
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
-        """`root`, with the version's servable stored frame located when `read` reads it, and a
-        frame1 document past `DatasetsBuildSettings.frame1_decode_max_bytes` refused on its
-        recorded size. A root read from its frame-layout file, or from a rendering made in
-        memory, returns as it is.
+        """`root` with the stored frame that `read` needs located.
 
         Raises:
             RootExpired: The version has no servable stored frame.
             SnapshotRevoked: The version is taken down.
-            OverCeilingError: `bytes`, for a frame1 document past the bound.
+            OverCeilingError: A frame1 document past its decode bound.
         """
         if isinstance(root.source, Handle):
             return LocatedRoot.of(root)
@@ -562,11 +465,9 @@ class LiveRootSource:
         )
 
     def read(self, root: LocatedRoot) -> Frame:
-        """The frame of `root` as `locate` returned it.
-
-        Raises:
-            RootExpired: Its file or stored frame is gone.
-            TypeError: `root` is not located.
+        """Raises:
+        RootExpired: The file or stored frame is gone.
+        TypeError: `root` is not located.
         """
         handle = root.source
         if not isinstance(handle, Handle):

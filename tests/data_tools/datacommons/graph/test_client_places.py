@@ -1,5 +1,3 @@
-"""Tests arc reads, name resolution, and child-place caching with a fake transport."""
-
 import httpx
 import pytest
 
@@ -62,7 +60,6 @@ def test_node_arcs_many_multi_property_request_shape(monkeypatch) -> None:
 
 
 def test_node_arcs_many_single_dcid_present_but_empty_trusted_as_none(monkeypatch) -> None:
-    """A lone present-but-empty node returns `None` without retry."""
     call_count = [0]
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -79,7 +76,6 @@ def test_node_arcs_many_single_dcid_present_but_empty_trusted_as_none(monkeypatc
 
 
 def test_node_arcs_many_multi_dcid_empty_entry_retries_then_resolves(monkeypatch) -> None:
-    """A present-but-empty entry in a multi-dcid batch is retried alone."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -117,7 +113,7 @@ def test_node_arcs_many_dcid_omitted_from_its_probe_raises(monkeypatch) -> None:
 
 
 def test_node_arcs_many_false_empty_caught_by_individual_probe(monkeypatch) -> None:
-    """Each dcid a batch of several answers empty is read alone, with no group retry."""
+    """Each empty answer of a batch is read alone, with no group retry."""
     calls: list[list[str]] = []
     typed = {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}
 
@@ -142,7 +138,6 @@ def test_node_arcs_many_false_empty_caught_by_individual_probe(monkeypatch) -> N
 
 
 def test_node_arcs_many_still_empty_after_individual_probe_resolves_to_none(monkeypatch) -> None:
-    """A group retry of the one suspect, read alone and still empty, resolves it to `None`."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -168,7 +163,6 @@ def test_node_arcs_many_still_empty_after_individual_probe_resolves_to_none(monk
 
 
 def test_node_arcs_many_multi_page_response_stitched(monkeypatch) -> None:
-    """Values from `nextToken` pages concatenate in page order."""
     calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -191,11 +185,8 @@ def test_node_arcs_many_multi_page_response_stitched(monkeypatch) -> None:
 
 
 def test_node_arcs_many_page_budget_exhausted_raises(monkeypatch) -> None:
-    # Each page carries a distinct token and no new dcids, so neither the
-    # repeated-token check nor natural exhaustion ever fires. Only the page
-    # budget can stop it. The page budget is lowered to 2 and exactly 2
-    # responses are queued, so an undetected regression that keeps paging
-    # exhausts the queue and fails with IndexError instead of hanging.
+    # Only the page budget can stop this. Exactly 2 responses are queued, so paging on fails with
+    # IndexError instead of hanging.
     monkeypatch.setattr(node_arcs, "NODE_ARCS_MANY_MAX_PAGES", 2)
     responses = [
         {
@@ -219,7 +210,7 @@ def test_node_arcs_many_page_budget_exhausted_raises(monkeypatch) -> None:
     with pytest.raises(GraphReadError) as raised:
         client.node_arcs_many(["country/KEN"], properties=("typeOf",))
     assert len(calls) == 2
-    # The same read pages the same way again, which the cause marks.
+    # The cause marks a read that pages the same way again.
     assert isinstance(raised.value.__cause__, GraphNotAdvancingError)
 
 
@@ -289,8 +280,8 @@ def test_child_places_batch_known_and_absent_parent(monkeypatch) -> None:
                 "data": {
                     "africa": {
                         "arcs": {
-                            # The "+" transitive-closure marker is preserved
-                            # verbatim in the response arc key (confirmed live).
+                            # The mixer keeps the "+" marker in the response arc key (confirmed
+                            # live).
                             "containedInPlace+": {
                                 "nodes": [
                                     {"dcid": "country/KEN"},
@@ -312,7 +303,6 @@ def test_child_places_batch_known_and_absent_parent(monkeypatch) -> None:
 
 
 def test_child_places_batch_multi_page_response_stitched_per_parent(monkeypatch) -> None:
-    """Each parent's pages concatenate in order, with a separate request per parent."""
     calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -389,8 +379,6 @@ def test_child_places_batch_empty_parent_list_returns_empty() -> None:
 
 
 def test_child_places_batch_earth_countries_cache_hit_skips_post(monkeypatch) -> None:
-    """A second child_places_batch(["Earth"], "Country") call within the TTL
-    returns the memoised country list without issuing another POST."""
     call_count = [0]
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -421,8 +409,7 @@ def test_child_places_batch_earth_countries_cache_hit_skips_post(monkeypatch) ->
 def test_child_places_batch_reads_again_after_an_earth_listing_that_names_no_country(
     monkeypatch,
 ) -> None:
-    """Earth holds every country, so a listing naming none is a failed read and is not
-    memoised: the next call reads again, and the listing it gets is the one memoised."""
+    """Earth has every country, so a listing naming none is a failed read and is not memoised."""
     answers = iter([[], ["country/KEN"]])
     call_count = [0]
 
@@ -444,7 +431,6 @@ def test_child_places_batch_reads_again_after_an_earth_listing_that_names_no_cou
 def test_child_places_batch_earth_countries_cache_expires_after_generation_max_age(
     monkeypatch,
 ) -> None:
-    """The memo expires after the stamp's `max_age_s` when its generation is unknown."""
     call_count = [0]
     fake_now = [1_000.0]
 
@@ -469,7 +455,6 @@ def test_child_places_batch_earth_countries_cache_expires_after_generation_max_a
 def test_child_places_batch_earth_countries_cache_expires_on_generation_change(
     monkeypatch,
 ) -> None:
-    """Changing the generation token invalidates the memo before `max_age_s`."""
     call_count = [0]
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -492,7 +477,6 @@ def test_child_places_batch_earth_countries_cache_expires_on_generation_change(
 
 
 def test_child_places_batch_non_earth_pair_bypasses_earth_countries_cache(monkeypatch) -> None:
-    """Other parent/type pairs bypass the Earth-countries memo."""
     call_count = [0]
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -513,9 +497,7 @@ def test_child_places_batch_non_earth_pair_bypasses_earth_countries_cache(monkey
 
 
 def test_child_places_batch_dedups_a_child_declared_by_two_provenances(monkeypatch) -> None:
-    # (#698) A child place asserted via ->containedInPlace by two
-    # provenances reaches this read as two arc entries for the same dcid;
-    # a genuinely distinct sibling survives once, undisturbed by the dedup.
+    # #698: two provenances give two arc entries for one child.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -577,9 +559,7 @@ def test_child_places_batch_dedups_a_child_repeated_across_pages(monkeypatch) ->
 
 
 def test_child_dcids_dedups_a_child_declared_by_two_provenances(monkeypatch) -> None:
-    # (#698) child_dcids reads <-isPartOf, the non-geographic sibling of
-    # child_places_batch's <-containedInPlace+ read; a child declared by two
-    # provenances collapses the same way.
+    # #698: `child_dcids` reads `<-isPartOf`.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -695,9 +675,7 @@ def test_node_names_many_transport_error_raises_graph_read_error() -> None:
 
 
 def test_node_names_many_drops_the_unresolved_target_marker_beside_a_real_name(monkeypatch) -> None:
-    # node_arcs_many marks an arc entry carrying neither dcid nor value with
-    # UNRESOLVED_NODE; that entry carries no name, so only the real value is
-    # reported.
+    # An `UNRESOLVED_NODE` entry has no name.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {

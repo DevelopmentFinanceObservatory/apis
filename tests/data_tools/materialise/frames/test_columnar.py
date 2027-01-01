@@ -1,6 +1,5 @@
-"""Differential tests compare columnar rules with row-level reference functions.
-A seeded corpus covers null roles, irregular periods, tied latest rows, and
-edge-case observation values.
+"""Differential tests of the columnar rules against row-level reference functions, over a seeded
+corpus.
 """
 
 from __future__ import annotations
@@ -36,9 +35,7 @@ from tests.data_tools.materialise._table_support import table_from_cells, table_
 _ROLES = ("recipient",)
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 
-# This corpus covers the values where `pc.cast` and `float()` disagree,
-# plus ordinary decimals, which `observed_values` must also parse the same
-# way both functions do.
+# Values where `pc.cast` and `float()` disagree, plus ordinary decimals.
 _VALUE_CORPUS = (
     "1",
     "1.5",
@@ -97,17 +94,10 @@ def _table(rows: tuple[SdmxObservation, ...]) -> pa.Table:
     return table_from_observations(rows, roles=_ROLES)
 
 
-# ---------------------------------------------------------------------------
-# Pure Python row-level reference implementations of the rules the columnar
-# functions below are compared against, written independently of the
-# production implementation.
-# ---------------------------------------------------------------------------
+# Written independently of the production code.
 
 
 def _reference_has_observed_value(row: SdmxObservation) -> bool:
-    """A row carries a real observation when `OBS_VALUE` is non-empty and
-    parses as a float, NaN and infinities included.
-    """
     if row.value == "":
         return False
     try:
@@ -118,7 +108,6 @@ def _reference_has_observed_value(row: SdmxObservation) -> bool:
 
 
 def _reference_leading_year(time_period: str | None) -> int | None:
-    """`int(time_period[:4])`, `None` on a `None` input or an unparseable one."""
     if time_period is None:
         return None
     try:
@@ -128,10 +117,6 @@ def _reference_leading_year(time_period: str | None) -> int | None:
 
 
 def _reference_row_in_window(row: SdmxObservation, window: RequestedWindow) -> bool:
-    """A row whose leading year is unparseable or missing passes (fails
-    open). A bounded year fails below `window.start_year` or above
-    `window.end_year`.
-    """
     year = _reference_leading_year(row.time_period)
     if year is None:
         return True
@@ -150,9 +135,6 @@ _AXIS_FIELD = {
 def _reference_row_matches_selections(
     row: SdmxObservation, selections: Mapping[str, FacetSelection]
 ) -> bool:
-    """Every axis in `selections` agrees with `row`'s own field on that axis,
-    a null cell equal to a `None` ref.
-    """
     return all(
         getattr(row, _AXIS_FIELD[axis]) == selection.ref for axis, selection in selections.items()
     )
@@ -164,11 +146,6 @@ def _reference_coverage(
     declared_roles: Sequence[str],
     applied_window: AppliedWindow | None,
 ) -> Coverage:
-    """Row count, one `{label, count}` per declared role with the count of
-    distinct non-null dcids, then `years` with the count of distinct
-    parseable leading years, then the applied window entry, plus the same
-    per-label distinct-value sets `entity_refs` carries.
-    """
     dimensions: list[dict[str, object]] = []
     entity_refs: dict[str, frozenset[str | int]] = {}
     for role in declared_roles:
@@ -190,7 +167,6 @@ def _reference_coverage(
 
 
 def _reference_served_entities_by_role(rows: Sequence[SdmxObservation]) -> dict[str, set[str]]:
-    """The distinct entity dcid served in each role across `rows`."""
     served: dict[str, set[str]] = {}
     for row in rows:
         for role, value in row.role_values.items():
@@ -199,18 +175,10 @@ def _reference_served_entities_by_role(rows: Sequence[SdmxObservation]) -> dict[
 
 
 def _reference_served_year_bounds(rows: Sequence[SdmxObservation]) -> tuple[int, int] | None:
-    """The min and max of `leading_year(row.time_period)` over `rows`,
-    nulls skipped, `None` when no row carries a parseable leading year.
-    """
     years = [year for row in rows if (year := leading_year(row.time_period)) is not None]
     if not years:
         return None
     return min(years), max(years)
-
-
-# ---------------------------------------------------------------------------
-# observed_values against per-value float(), over the full edge corpus.
-# ---------------------------------------------------------------------------
 
 
 def _float_or_none(raw: str) -> float | None:
@@ -268,11 +236,6 @@ def test_observed_mask_matches_the_observed_value_rule():
     assert mask == expected
 
 
-# ---------------------------------------------------------------------------
-# leading_years against window.leading_year, over odd strings.
-# ---------------------------------------------------------------------------
-
-
 def test_leading_years_matches_leading_year_on_odd_strings():
     periods = ("2015", "2015-12", "2015-12-25", "20a5", "", "0001", "9999", "abcd", "2015x")
     table = _table(
@@ -286,11 +249,6 @@ def test_leading_years_matches_leading_year_on_odd_strings():
     expected = [leading_year(p) for p in periods]
 
     assert years == expected
-
-
-# ---------------------------------------------------------------------------
-# latest_rows: ties and an all-unparseable input.
-# ---------------------------------------------------------------------------
 
 
 def test_latest_rows_keeps_every_row_tied_at_the_latest_period():
@@ -318,9 +276,7 @@ def test_latest_rows_keeps_every_row_tied_at_the_latest_period():
 def test_latest_rows_keep_the_elected_year_beside_the_latest_period(
     year: int | None, kept: list[str], served: list[str]
 ):
-    """Two series end in 2020 and one in 2019. A StatVar that elected 2019 keeps that row
-    beside the two at the newest period, and serves it alone. One that elected a year no row
-    holds, or no year, serves the two at the newest period."""
+    """A StatVar that elected 2019 keeps that row beside the newest ones, and serves it alone."""
     rows = (
         _row(role_values={"recipient": "country/KEN"}, time_period="2019", value="3"),
         _row(role_values={"recipient": "country/TGO"}, time_period="2020", value="1"),
@@ -392,11 +348,6 @@ def test_latest_rows_empty_table_is_empty():
     assert result.schema == empty_table.schema
 
 
-# ---------------------------------------------------------------------------
-# selection_mask with a None ref.
-# ---------------------------------------------------------------------------
-
-
 def _selection(*, axis: str, ref: str | None) -> FacetSelection:
     return FacetSelection(
         axis=axis,
@@ -443,12 +394,6 @@ def test_selection_mask_no_axes_matches_every_row():
     assert mask == [True, True]
 
 
-# ---------------------------------------------------------------------------
-# A continued method: selection_mask admits it, continuation_mask keeps it past the
-# served series.
-# ---------------------------------------------------------------------------
-
-
 def _continued(**overrides: object) -> FacetSelection:
     return replace(
         _selection(axis="measurementMethod", ref=None), continued_by="Estimated", **overrides
@@ -480,7 +425,7 @@ def test_selection_mask_admits_the_continuing_method_beside_the_ref():
 @pytest.mark.parametrize(
     ("rows", "kept"),
     [
-        # Each place's estimates serve only the years after its own reported series ends.
+        # Each place's estimates serve only the years after its reported series ends.
         pytest.param(
             (
                 _gdp("country/KEN", "2024", None),
@@ -503,7 +448,6 @@ def test_selection_mask_admits_the_continuing_method_beside_the_ref():
             [True, False, True, True],
             id="no-estimate-inside-the-reported-span",
         ),
-        # A place with no reported row in the read keeps every estimate.
         pytest.param(
             (_gdp("country/KEN", "2025", "Estimated"), _gdp("country/KEN", "2026", "Estimated")),
             [True, True],
@@ -520,14 +464,8 @@ def test_continuation_mask_keeps_estimates_past_each_series_reported_end(rows, k
         ).to_pylist()
         == kept
     )
-    # Without a continuation every row passes.
     plain = {"measurementMethod": _selection(axis="measurementMethod", ref=None)}
     assert columnar.continuation_mask(table, selections=plain).to_pylist() == [True] * len(rows)
-
-
-# ---------------------------------------------------------------------------
-# split_by_variable: prefixed and bare variables, and an unknown variable.
-# ---------------------------------------------------------------------------
 
 
 def test_split_by_variable_routes_prefixed_and_bare_forms_and_drops_unknown():
@@ -545,11 +483,6 @@ def test_split_by_variable_empty_mapping_yields_no_entries():
     batch = pa.RecordBatch.from_pydict({"variableMeasured": ["Count_Person"]})
 
     assert columnar.split_by_variable(batch, index_by_bare_stat_var={}) == {}
-
-
-# ---------------------------------------------------------------------------
-# served_year_bounds: the min/max of leading_years, nulls skipped.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -585,11 +518,6 @@ def test_served_year_bounds_mixed_table_skips_nulls_and_unparseable():
 
 
 def test_coverage_carries_entity_ref_sets_alongside_the_counts():
-    """`entity_refs` holds the same distinct values each `dimensions`
-    count is drawn from: dcid strings for a declared role, leading-year
-    ints for `"years"`. A collection's own coverage unions these sets
-    across members.
-    """
     rows = (
         _row(role_values={"recipient": "country/TGO"}, time_period="2015", value="1"),
         _row(role_values={"recipient": "country/USA"}, time_period="2015", value="2"),
@@ -644,11 +572,6 @@ def test_coverage_uses_arrow_deduplication_at_the_row_ceiling():
     )
 
 
-# ---------------------------------------------------------------------------
-# Seeded differential test: the table and row paths agree over many
-# randomly generated inputs, across every function this module mirrors.
-# ---------------------------------------------------------------------------
-
 _ENTITIES = ("country/TGO", "country/USA", "country/KEN")
 _PERIODS = (None, "", "20a5", "2015", "2015-12", "2015-12-25", "2016", "2016-06")
 _UNITS: tuple[str | None, ...] = (None, "USD", "KES")
@@ -658,14 +581,11 @@ _PROVENANCES: tuple[str | None, ...] = (None, "OECD_DAC2A", "dc/base")
 
 def _random_row(rng: random.Random) -> SdmxObservation:
     role_values = {}
-    # A role cell is either bound, or omitted entirely (the NA-fallback /
-    # absent-column case `_parse_row` produces).
+    # A role cell is bound or omitted, as `_parse_row` leaves an absent column.
     if rng.random() < 0.85:
         role_values["recipient"] = rng.choice(_ENTITIES)
     if rng.random() < 0.3:
-        # An undeclared role: present in `role_values`, but not in `_ROLES`,
-        # so `table_from_observations(roles=_ROLES)` never builds a column
-        # for it. Both paths must ignore it identically.
+        # An undeclared role gets no table column; both paths must ignore it.
         role_values["donor"] = rng.choice(_ENTITIES)
     return _row(
         role_values=role_values,
@@ -702,26 +622,21 @@ def test_differential_against_reference_implementations():
         rows = tuple(_random_row(rng) for _ in range(rng.randint(0, 12)))
         table = _table(rows)
 
-        # observed_mask
         observed = columnar.observed_mask(table).to_pylist()
         assert observed == [_reference_has_observed_value(row) for row in rows]
 
-        # range_window_mask
         start_year = rng.choice((None, 2014, 2015, 2016))
         end_year = rng.choice((None, 2015, 2016, 2017))
         window = RequestedWindow(kind="range", start_year=start_year, end_year=end_year)
         range_mask = columnar.range_window_mask(table, window=window).to_pylist()
         assert range_mask == [_reference_row_in_window(row, window) for row in rows]
 
-        # served_year_bounds
         assert columnar.served_year_bounds(table) == _reference_served_year_bounds(rows)
 
-        # latest_rows
         latest_table = columnar.latest_rows(table)
         latest_oracle = _row_oracle.latest_rows(rows)
         assert latest_table.equals(_table(latest_oracle))
 
-        # latest_rows and elected_rows, for a StatVar that elected a year
         year = rng.choice((2014, 2015, 2016, 2017))
         beside = columnar.latest_rows(table, year=year)
         elected_oracle = _row_oracle.latest_rows(rows, year=year)
@@ -729,14 +644,12 @@ def test_differential_against_reference_implementations():
         assert columnar.elected_rows(beside, year=None).equals(beside)
         assert {*latest_table["TIME_PERIOD"].to_pylist()} <= {*beside["TIME_PERIOD"].to_pylist()}
 
-        # selection_mask
         selections = _random_selections(rng, rows)
         selection_mask = columnar.selection_mask(table, selections=selections).to_pylist()
         assert selection_mask == [
             _reference_row_matches_selections(row, selections) for row in rows
         ]
 
-        # coverage
         applied_window = AppliedWindow(
             kind="range", start_year=start_year, end_year=end_year, origin="query"
         )
@@ -746,10 +659,7 @@ def test_differential_against_reference_implementations():
         )
         assert coverage == coverage_reference
 
-        # served_entities_by_role: the table only ever carries declared-role
-        # columns, so the reference's output is narrowed to `_ROLES` before
-        # comparing. An undeclared role key in a hand-built row has no
-        # column to land in on the table side.
+        # The table has only declared-role columns, so the reference is narrowed to `_ROLES`.
         served = columnar.served_entities_by_role(table, roles=_ROLES)
         served_reference = _reference_served_entities_by_role(rows)
         served_reference = {
@@ -773,8 +683,6 @@ def test_admission_mask_keeps_a_row_only_where_its_facet_was_admitted_at_its_pla
 
 
 class _CountedPairs(dict[str, frozenset[tuple[str, str]]]):
-    """`pairs_by_facet` counting its lookups."""
-
     lookups = 0
 
     def get(self, key, default=None):
@@ -799,8 +707,7 @@ class _CountedPairs(dict[str, frozenset[tuple[str, str]]]):
 def test_scoped_coverage_admission_keeps_only_its_facets_admitted_role_pairs(
     role_names, admitted_pair
 ):
-    """A shared facet id cannot let a source-scoped flow serve another source's pair. A role
-    the variable lacks reads as "", and each distinct facet and pair is looked up once."""
+    """A shared facet id must not let a source-scoped flow serve another source's pair."""
     cells = [
         {"facetId": "f-source-b", "donor": "country/NOR", "recipient": "country/KEN"},
         {"facetId": "f-source-b", "donor": "country/USA", "recipient": "country/UGA"},
@@ -837,8 +744,7 @@ def test_scoped_two_role_coverage_admission_refuses_a_missing_declared_role_colu
 @pytest.mark.parametrize(
     ("missing", "cell"),
     [
-        # The parser fills an absent `facetId` column with nulls, so this is also the
-        # absent-column case.
+        # The parser fills an absent `facetId` column with nulls.
         ("facetId", {"observationAbout": "country/P2", "facetId": None}),
         # The parser maps a `NotApplicable` place to null.
         ("observationAbout", {"observationAbout": None, "facetId": "fB"}),
@@ -856,20 +762,19 @@ def test_admission_mask_refuses_a_row_it_cannot_check(missing: str, cell: Mappin
 @pytest.mark.parametrize(
     ("admission", "expected"),
     [
-        # Place admission refuses a row naming no facet or no place, so both reach its mask.
+        # Place admission refuses a row naming no facet or no place.
         pytest.param(
             PlaceAdmission(places_by_facet={"fA": frozenset({"country/KEN"})}),
             ["2019", "2020", "2021", "2022"],
             id="place",
         ),
-        # Coverage admission keeps every row, so a row naming no facet stays and a row
-        # naming another facet, with or without a place, goes.
+        # Coverage admission keeps a row naming no facet and drops one naming another facet.
         pytest.param(CoverageAdmission(), ["2019", "2020", "2021"], id="coverage"),
     ],
 )
 def test_dispatched_rows_keeps_a_members_own_facets_and_rows_its_mask_refuses(admission, expected):
-    # A group chunk fetches the union of its members' facet ids, so a facet only another
-    # member dispatched comes back for this member's variable and must not serve.
+    # A group chunk fetches the union of its members' facet ids, so another member's facet must not
+    # serve.
     batch = pa.RecordBatch.from_pydict(
         {
             "facetId": ["fA", "fQ", None, "fA", "fQ"],

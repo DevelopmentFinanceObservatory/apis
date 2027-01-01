@@ -1,10 +1,3 @@
-"""What Search states of a walked family is what the Datasets mint states of the same walk:
-the walk's antichain-minimal members as the served count, and the SHA-256 hash of the sorted,
-RFC 8785 canonical dcids of its whole family as the digest, none when the walk left
-candidates unread. End-to-end agreement with the mint is covered by
-tests/apis/datasets/identities/test_member_digest_cross_api.py.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -43,7 +36,6 @@ _QUERY = FamilyQuery(_FIVE_TUPLE, slots={"gender": ("unbound",)}, source=None)
 
 
 def _group(family: tuple[str, ...], *, truncated: bool = False) -> MemberGroup:
-    """A walked group whose first family member is its one antichain-minimal member."""
     return MemberGroup(
         five_tuple=_FIVE_TUPLE,
         members=(Member(stat_var=family[0], constraints={}, declared_roles=("observationAbout",)),),
@@ -81,8 +73,9 @@ def test_the_digest_is_independent_of_confirmation_order():
 
 @pytest.mark.parametrize("truncated", [True, False])
 def test_a_walk_that_left_candidates_unread_states_no_digest(truncated: bool):
-    """A truncated page proven complete still serves its members, so the count stands; the
-    family past its window is unread, so neither surface digests it."""
+    """A truncated page proven complete still serves its members, so the count stands; the unread
+    family is not digested.
+    """
     group = _group(("Count_Person",), truncated=truncated)
 
     walked = WalkedMembers.of(_QUERY, group)
@@ -97,10 +90,9 @@ def test_a_walk_that_left_candidates_unread_states_no_digest(truncated: bool):
 
 
 def test_a_walk_asked_an_open_role_its_members_do_not_serve_states_the_answers_members():
-    """A part asks every origin of a family the index does not resolve. Its walk elects
-    under the bound keys alone, and the identity minted from the answer names no open role,
-    so that identity's own query finds the walk. A walk that elected under the open key
-    resolved another identity's members and states nothing for this one."""
+    """A walk that elected under an open role resolved another identity's members and states nothing
+    for this one.
+    """
     document = education_aid_identity()
     document["shape"]["population_type"] = "EconomicActivity"
     _, identity = mint_identity(document)

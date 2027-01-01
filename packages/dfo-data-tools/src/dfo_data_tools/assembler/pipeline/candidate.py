@@ -1,36 +1,9 @@
-"""Validates intent, resolves frames and observation group, then builds candidates for writes.
+"""Validate intent, resolve frames and observation groups, then build write candidates.
 
-`note_narration` skips frame resolution. `source_card` reads frame metadata
-without selecting observation group. A frame whose rows share one span has one period, so
-a line chart over it refuses `binding_invalid` at `/type` before its window is
-read, and a bar chart whose select resolves to one observation group refuses the same way
-after resolution. Both read the selected observation group and name the kinds that show a
-span: a table, a stat card, and an entity-mode bar chart with a select that
-resolves several observation groups, which a frame with nothing to compare leaves out.
-
-A write that creates a line chart, or revises one's select, refuses `MAX_LINE_CHART_SERIES` when
-its select lists more distinct values than `CatalogueRelease.line_chart_max_series`, the
-`maxItems` of its schema's select array, or resolves to more observation group than that. A revision's
-select changes when it differs from the stored one in canonical form
-(`canonical_select`), so a scalar restated as a one-value list is a change. A revision that keeps
-the stored select, and a render, draw a line chart stored over that cap as written.
-
-A candidate built with a `DescribedRevision` includes the card revision's description when its
-frame's version has a description record (`dfo_data_tools.assembler.mint.card_description.with_card_description`).
-
-An intent's relative periods are resolved on the frame by `dfo_data_tools.assembler.intents.rolling` before the
-window is completed, and the component is built from the resolved periods. The candidate's
-`stored_intent` keeps the relative form. A bar chart that compares entities up to a relative
-`window.end` draws the observation group with a value at that period and leaves the others out. The
-observation group a rolling component leaves out are named in one `coverage_gap` warning, first in
-`provenance.warnings`, or on a card with a description in its first caveat.
-
-A render of a stored revision binds its select on the target frame by
-`dfo_data_tools.assembler.intents.rolling.StoredSelect`'s rules, whatever its intent states. On a frame with an
-anchor the warning names the anchor's left-out observation group the select admits, then the select
-values the frame has no row for. Without an anchor or a relative period it names those
-values at the window's end. Any component names only the anchor's left-out observation group its
-select admits (`dfo_data_tools.assembler.intents.rolling.admitted_left_out`)."""
+The line-chart series cap applies only to a write that creates a line chart or changes its `select`,
+so one stored over the cap still renders and takes edits. A candidate's `stored_intent` keeps
+relative periods relative.
+"""
 
 from __future__ import annotations
 
@@ -127,7 +100,6 @@ from dfo_data_tools.assembler.mint.provenance import (
     with_left_out_warning,
 )
 
-# The component types that show a span frame's one period, with the label each offers.
 _SPAN_COMPONENT_LABELS: Mapping[str, str] = {
     "bar_chart": "bar_chart listing the entities to compare in select",
     "table": "table",
@@ -137,9 +109,10 @@ _SPAN_COMPONENT_LABELS: Mapping[str, str] = {
 
 @dataclass(frozen=True)
 class _Candidate:
-    """Validated write candidate, built before the transaction and rebuilt against its current
-    revision if it moved. `drawn_intent` is `stored_intent` with its relative periods resolved
-    on the frame, the intent the component is minted from."""
+    """Validated write candidate, rebuilt if its current revision moves before the transaction.
+
+    `drawn_intent` is `stored_intent` with relative periods resolved on the frame.
+    """
 
     stored_intent: Mapping[str, object]
     drawn_intent: Mapping[str, object]
@@ -163,11 +136,10 @@ def build_candidate(
     described: DescribedRevision | None = None,
     stored_selection: bool = False,
 ) -> _Candidate:
-    """`load_stored_frame` is set for a render of `current` on `resolved_frame`: it returns
-    the frame `current` was written on, `None` for a `FrameUnavailable` whose reason is not
-    transient (`dfo_data_tools.assembler.core.ports.TRANSIENT_FRAME_REASONS`), and raises a transient one, and the
-    select binds by `StoredSelect`'s rules. `described` names the revision the candidate's
-    description describes. Without it the candidate includes none."""
+    """`load_stored_frame` is set for a render of `current` on another frame, and makes the select
+    bind by `StoredSelect`'s rules. It returns `None` for a non-transient `FrameUnavailable` and
+    raises a transient one. Only a candidate with `described` includes a description.
+    """
     if is_create:
         member = _resolve_type(intent=patch, release=release)
         _validate_intent(
@@ -191,8 +163,7 @@ def build_candidate(
         schema=release.write_schemas[member], intent=merged, release=release, member=member
     )
     if "select" in merged:
-        # The stored intent and the component it draws do not depend on the order a caller
-        # listed a dimension's values in.
+        # The stored intent and component do not depend on the order a caller listed values in.
         merged["select"] = canonical_select(select=cast("Mapping[str, object]", merged["select"]))
     held_to_line_chart_cap = (
         not stored_selection
@@ -205,9 +176,6 @@ def build_candidate(
         )
 
     if member == "note_narration":
-        # The write-side grammar names only {type, text} for this member --
-        # no frame_ref -- so no frame resolution, select/window gate, or
-        # observation group binding ever runs for it.
         return _finish_candidate(
             member=member,
             merged_intent=merged,
@@ -221,13 +189,11 @@ def build_candidate(
 
     if resolved_frame is None:
         frame_ref = FrameRef(**cast("Mapping[str, str]", merged["frame_ref"]))
-        # An `ops_`/`ocv_` pair with no version row is minted but unpublished.
-        # `LiveFrameStore` raises `FrameUnavailable(reason="ops_unsupported")`.
+        # An `ops_` frame that is minted but unpublished raises
+        # `FrameUnavailable(reason="ops_unsupported")`.
         resolved_frame = frame_store.load(frame_ref=frame_ref)
 
     if member == "source_card":
-        # The write-side grammar names only {type, frame_ref}. Read the frame's
-        # provenance metadata and skip select, window and observation group resolution.
         return _finish_candidate(
             member=member,
             merged_intent=merged,
@@ -247,30 +213,23 @@ def build_candidate(
     selectors = normalize_select(select=select)
     series_limit = line_chart_limit(release) if held_to_line_chart_cap else COMPONENT_SERIES_LIMIT
     if member == "line_chart" and resolved_frame.structural_view.span is not None:
-        # The refusal reads the selected observation group, before the window, which a span frame's
-        # line chart never reaches.
+        # This refusal comes before the window check, which a span frame's line chart never reaches.
         _refuse_span_frame(
             resolved_frame=resolved_frame,
             drawn="line_chart",
             select=select,
-            # A span frame's line chart never draws, so no line-chart cap is named, and a
-            # select resolving past 24 observation group names the bar chart's limit the span refusal
-            # points to.
+            # A span frame's line chart never draws, so no line-chart cap applies.
             series=resolve_selectors(
                 resolved_frame=resolved_frame, selectors=selectors, window=None
             ),
         )
-    # The component is drawn from `drawn`, the merged intent with its relative periods
-    # resolved on this frame. `merged` is stored as written.
     stored_select = (
         StoredSelect(load_frame=load_stored_frame) if load_stored_frame is not None else None
     )
     stated_selectors = selectors
 
     def rolling_offer(resolved: tuple[ResolvedSeries, ...]) -> str:
-        """The line chart's offer for the observation group its relative periods resolve over, drawn
-        for each other type as that type's write resolves those periods. A write limited to
-        the line chart's cap creates the chart or changes its select, so it is no render."""
+        """The line chart's offer for the groups its relative periods resolve over."""
         if len(resolved) > COMPONENT_SERIES_LIMIT.cap:
             return ""
         try:
@@ -284,8 +243,8 @@ def build_candidate(
         if other_window is not None:
             other_window = complete_window(window=other_window, resolved_frame=resolved_frame)
         try:
-            # The other type's write refuses a window with no observation for any of
-            # the observation group, so it is offered only where its window has one.
+            # The other type's write refuses a window with no observation, so offer it only if one
+            # exists.
             check_window(resolved_frame=resolved_frame, series=resolved, window=other_window)
         except BindingInvalid:
             return ""
@@ -315,10 +274,8 @@ def build_candidate(
 
         return _line_chart_offer(drawn=other_drawn, series=resolved, draw=other_draw)
 
-    # A line chart's write limited to its cap refuses at that cap wherever its observation groups are
-    # first resolved, here when its relative periods count from them, offering the types
-    # that draw the same select (`_line_chart_offer`). Any other write is limited to
-    # `MAX_SERIES_PER_COMPONENT`.
+    # A line chart write limited to its cap can refuse here, when its relative periods count from
+    # its groups, so it takes the same offer.
     rolling = resolve_rolling(
         intent=merged,
         resolved_frame=resolved_frame,
@@ -328,7 +285,6 @@ def build_candidate(
         offer=rolling_offer if held_to_line_chart_cap else None,
     )
     drawn: Mapping[str, object] = merged
-    # The observation group a render names when its intent states no relative period.
     rendered_names: tuple[NamedSeries, ...] = ()
     if rolling is not None:
         drawn, selectors = rolling.intent, list(rolling.selectors)
@@ -347,9 +303,8 @@ def build_candidate(
     window = cast("Mapping[str, object] | None", drawn.get("window"))
     if window is not None:
         if {"start", "end"} <= window.keys():
-            # A window stating one side runs to the frame's coverage on the other, so one
-            # stated past the coverage has no observation (`resolve_selectors`), and is no
-            # window the caller stated inverted.
+            # A window stating one side runs to the frame's coverage on the other, so one stated
+            # past the coverage has no observation and is not reported as inverted.
             check_window_order(start=str(window["start"]), end=str(window["end"]))
         window = complete_window(window=window, resolved_frame=resolved_frame)
 
@@ -407,15 +362,11 @@ def _draw(
     clock: Callable[[], datetime.datetime],
     described: DescribedRevision | None,
 ) -> _Candidate:
-    """Draws `member` from `series`, resolved on `resolved_frame` over `window` (completed,
-    or `None` for the frame's default), and checks it: a bar chart's period mode, a stat
-    card's one observation group and its change basis (`check_change_basis`), the window's points, a
-    table's rows, the observation group a rolling intent or a render leaves out, the observation group's order
-    (`dfo_data_tools.assembler.intents.order`; a render never refuses on it, `is_render`), then minting, the
-    release's constraints and the envelope size (`_finish_candidate`). `drawn` is the intent
-    with its relative periods resolved and `stored_intent` the one the candidate stores. A
-    write draws its member, and a line chart's refusal draws others to find which would
-    draw its select (`_other_types_drawing`)."""
+    """Draw `member` from resolved `series`, check it and mint a candidate.
+
+    `drawn` is the intent with relative periods resolved and `stored_intent` the one stored. A
+    render never refuses on the observation groups' order.
+    """
     select = cast("Mapping[str, object]", drawn["select"])
     if member == "bar_chart":
         _check_period_bar_chart(select=select, resolved_frame=resolved_frame, series=series)
@@ -436,9 +387,8 @@ def _draw(
 
     effective_window, period_count = window_periods(resolved_frame=resolved_frame, window=window)
     _check_points(period_count=period_count, limit=points_per_series_limit(release))
-    # A table over a frame keeping a selection in each period lists only the points the
-    # selection kept (`without_unselected_points`), counted before a single row is built.
-    # Any other table lists one row per (resolved coordinate, period in the window).
+    # A per-selection table lists only the points the selection kept, counted before any row is
+    # built.
     selected = member == "table" and selects_per_period(resolved_frame=resolved_frame)
     if member == "table":
         _check_table_rows(
@@ -450,8 +400,7 @@ def _draw(
         )
     bound = bind_all(resolved_frame=resolved_frame, series=series, window=effective_window)
     if selected:
-        # `resolve_selectors` refuses a window no selected observation group has a row in, and a
-        # observation group keeps every point it has a row at, so at least one observation group remains.
+        # `resolve_selectors` refuses a window no selected group has a row in, so a group remains.
         series, bound = without_unselected_points(
             resolved_frame=resolved_frame, series=series, bound_series=bound
         )
@@ -506,13 +455,11 @@ def _leave_out(
     bound_series: tuple[BoundSeries, ...],
     entity_period: str | None,
 ) -> tuple[tuple[ResolvedSeries, ...], tuple[BoundSeries, ...], LeftOut | None]:
-    """The observation group a rolling component draws, and the ones it leaves out.
+    """The observation groups a rolling component draws, and those it leaves out.
 
-    `entity_period` is the period an entity-mode bar chart with a relative `window.end`
-    draws its bars at, and `None` for any other component. Such a chart keeps the observation group
-    with a value at that period, so the latest period they share is that period, and the
-    rest are named. Any other component keeps every observation group and names those with no row at
-    the anchor. Select values the frame has no row for are named in both cases."""
+    An entity-mode bar chart with a relative `window.end` (`entity_period`) keeps only the groups
+    with a value there, so that stays the latest period they share.
+    """
     period = entity_period or rolling.anchor
     names = list(rolling.left_out) if period == rolling.anchor else []
     if entity_period is not None:
@@ -544,7 +491,6 @@ def _leave_out(
 
 
 def _one_per_label(named: Sequence[NamedSeries]) -> tuple[NamedSeries, ...]:
-    """`named` with the first observation group of each display label, in order."""
     first: dict[str, NamedSeries] = {}
     for one in named:
         first.setdefault(one.label, one)
@@ -558,15 +504,11 @@ def _refuse_span_frame(
     select: Mapping[str, object],
     series: Sequence[ResolvedSeries],
 ) -> None:
-    """Refuses `binding_invalid` when `drawn`, a kind that plots periods along an axis,
-    binds a frame whose rows share one span.
+    """Refuse a kind that plots periods along an axis on a frame whose rows share one span.
 
-    The text names a bar chart only as a call that draws bars. When the selected `series`
-    vary on exactly one unselected dimension other than a facet, a bar chart with the same
-    select draws one bar per value of it. When select resolves to one observation group, the text
-    names the select that lists the values of one dimension the frame has with the other
-    bindings (`_comparable_values`). With nothing to compare, it offers a table and a stat
-    card alone."""
+    Raises:
+        BindingInvalid: when it does, naming the kinds that can show the span.
+    """
     span = resolved_frame.structural_view.span
     if span is None:
         return
@@ -609,8 +551,6 @@ def _refuse_span_frame(
 def _varying_dimensions(
     *, series: Sequence[ResolvedSeries], select: Mapping[str, object]
 ) -> tuple[str, ...]:
-    """Unselected dimensions other than a facet whose value differs across `series`, in
-    coordinate order."""
     facets = facet_dimension_names()
     values_by_name: dict[str, set[object]] = {}
     for one in series:
@@ -624,8 +564,6 @@ def _varying_dimensions(
 
 
 def _stored_select(*, current: RevisionRecord) -> dict[str, object] | None:
-    """`current`'s stored select in canonical form (`canonical_select`), or `None` when it
-    has none."""
     stored = current.stored_intent.get("select")
     if stored is None:
         return None
@@ -635,8 +573,7 @@ def _stored_select(*, current: RevisionRecord) -> dict[str, object] | None:
 def _check_period_bar_chart(
     *, select: Mapping[str, object], resolved_frame: ResolvedFrame, series: Sequence[ResolvedSeries]
 ) -> None:
-    """Refuses a bar chart of one observation group on a span frame, which would draw its periods.
-    Several observation groups draw one bar each by default (`dfo_data_tools.assembler.mint.builders`)."""
+    """Refuse a bar chart of one observation group on a span frame, which would draw its periods."""
     if not has_arrayed_dimension(select=select) and len(series) == 1:
         _refuse_span_frame(
             resolved_frame=resolved_frame,
@@ -649,12 +586,11 @@ def _check_period_bar_chart(
 def window_periods(
     *, resolved_frame: ResolvedFrame, window: Mapping[str, object] | None
 ) -> tuple[Mapping[str, object], int]:
-    """The window a component draws (the frame's default when `window` is `None`) and the
-    periods it spans at the frame's grain. A schema-valid window at the wrong grain, or one
-    that leaves out a span frame's span, can pass lexical resolution and then fail
-    `count_periods`, which refuses `binding_invalid`. A window stating both sides that starts
-    after it ends is refused before this (`check_window_order`). Matching day-grain windows
-    clamp invalid dates."""
+    """The window a component draws, the frame's default when `None`, and its period count.
+
+    A schema-valid window can pass lexical resolution and still refuse `binding_invalid` here, for a
+    wrong grain or for leaving out a span frame's span.
+    """
     effective_window = window or default_window(resolved_frame=resolved_frame)
     grain = resolved_frame.structural_view.period_grain
     observed_periods = (
@@ -680,7 +616,6 @@ def window_periods(
 
 
 def _check_points(*, period_count: int, limit: Limit) -> None:
-    """Refuses a window spanning more than `limit.cap` periods (`points_per_series_limit`)."""
     if period_count > limit.cap:
         raise ResourceExhausted(
             pointer="/window",
@@ -699,9 +634,7 @@ def table_rows(
     window: Mapping[str, object],
     period_count: int,
 ) -> int:
-    """The rows a table of `series` over `window` lists, which `period_count` periods span. A
-    table over a frame keeping a selection in each period counts the points the selection
-    kept. Any other counts observation group times periods."""
+    """The rows a table lists: the points kept on a per-selection frame, else groups times periods."""
     if selects_per_period(resolved_frame=resolved_frame):
         return count_selected_points(resolved_frame=resolved_frame, series=series, window=window)
     return len(series) * period_count
@@ -715,9 +648,6 @@ def _check_table_rows(
     period_count: int,
     limit: Limit,
 ) -> None:
-    """Refuses a table of `series` over `period_count` periods past `limit.cap`
-    (`table_rows_limit`), counting its rows as `table_rows` does. Its detail says how many
-    observation group or periods fit."""
     cap = limit.cap
     row_count = table_rows(
         resolved_frame=resolved_frame, series=series, window=window, period_count=period_count
@@ -742,16 +672,9 @@ def _check_table_rows(
 def _line_chart_offer(
     *, drawn: Mapping[str, object], series: tuple[ResolvedSeries, ...], draw: _Draw
 ) -> str:
-    """The end of a line chart's observation group refusal (`resolve_selectors` at
-    `line_chart_limit`): the chart types `_other_types_drawing` can write with the same
-    select and resolved `series`. Return an empty string if none work.
-
-    A listed array past the cap refuses before this (`_refuse_line_chart_list_past_cap`). The
-    resolved observation groups also count towards the cap when select leaves a dimension unbound. A write is
-    limited to the cap when it creates a line chart or changes its select. A revision that keeps
-    the stored select, a title edit say, and a render of a stored revision are limited to
-    `MAX_SERIES_PER_COMPONENT` alone, so a line chart stored over its cap renders and takes
-    edits that leave its observation group alone."""
+    """The end of a line chart's series-cap refusal: the chart types that can draw the same select,
+    or `""`.
+    """
     drawing = _other_types_drawing(drawn=drawn, series=series, draw=draw)
     if not drawing:
         return ""
@@ -774,7 +697,6 @@ class _Draw(Protocol):
     ) -> _Candidate: ...
 
 
-# The types a line chart's refusal offers for its select, in the order it names them.
 _OTHER_TYPES = ("bar_chart", "table")
 
 
@@ -784,10 +706,7 @@ def _other_types_drawing(
     series: tuple[ResolvedSeries, ...],
     draw: _Draw,
 ) -> list[str]:
-    """`a bar_chart` and `a table`, each where that type's write passes on the same resolved
-    `series` and window and keeps every one: `draw`, the write's draw (`_draw`), for an
-    intent of that type with `drawn`'s `frame_ref`, `select` and `window`. Their writes are
-    limited to `MAX_SERIES_PER_COMPONENT` (`resolve_selectors`), so past it neither draws."""
+    """Each of `bar_chart` and `table` whose write passes and keeps every resolved series."""
     if len(series) > COMPONENT_SERIES_LIMIT.cap:
         return []
     drawing = []
@@ -814,12 +733,9 @@ def _other_types_drawing(
 def _comparable_values(
     *, resolved_frame: ResolvedFrame, select: Mapping[str, object], one: ResolvedSeries
 ) -> tuple[str, tuple[str, ...]] | None:
-    """The first dimension, in frame order and other than a facet, with two or more values
-    that each identify exactly one observation group when combined with `one`'s values on
-    the other dimensions select binds. Return those values up to `COMPONENT_SERIES_LIMIT`'s cap. Select
-    with that dimension listing them resolves one observation group per value, so a bar chart draws one
-    bar each. A dimension is a candidate only when select binds no other dimension to a
-    list. `None` when no dimension qualifies."""
+    """The first non-facet dimension whose values each identify one observation group, so that a bar
+    chart listing them draws one bar each.
+    """
     coordinates = dict(one.coordinates)
     arrayed = [name for name, value in select.items() if isinstance(value, list)]
     columns = tuple(cast("Sequence[str]", resolved_frame.frame["columns"]))
@@ -862,16 +778,11 @@ def _finish_candidate(
     left_out: LeftOut | None = None,
     described: DescribedRevision | None = None,
 ) -> _Candidate:
-    """Mints, checks constraints, and enforces `MAX_ENVELOPE_BYTES` before returning a
-    candidate. The size check runs before the write and repeats
-    if the transaction rebuilds the candidate.
+    """Mint, check constraints and enforce `MAX_ENVELOPE_BYTES`.
 
-    The component is minted from `merged_intent`. The candidate stores `stored_intent`,
-    which differs from it only where `merged_intent` has a resolved relative period, and
-    defaults to it. `left_out` adds the left-out observation group warning to the provenance, and a stat
-    card that leaves out its change (`MintedComponent.change_left_out`) adds the
-    `change_left_out` warning. `described` composes the description of the revision it names,
-    and the left-out observation group and change become its caveats."""
+    The component is minted from `merged_intent`; the candidate stores `stored_intent`, by default
+    the same.
+    """
     minted = mint_component(
         member=member,
         merged_intent=merged_intent,
@@ -926,9 +837,7 @@ def _finish_candidate(
 
 
 def check_envelope_size(*, minted: MintedComponent) -> None:
-    """Measures `component`, `provenance` and any `description` in the encoding Starlette's
-    `JSONResponse` sends them in (UTF-8, compact separators, `ensure_ascii`
-    off)."""
+    """Measure in the encoding Starlette's `JSONResponse` sends."""
     measured: dict[str, object] = {"component": minted.component, "provenance": minted.provenance}
     if minted.description is not None:
         measured["description"] = minted.description
@@ -957,8 +866,8 @@ def _resolve_type(*, intent: Mapping[str, object], release: CatalogueRelease) ->
         and type_ in release.grammar_members
         and type_ not in release.intent_schemas_tolerant
     ):
-        # A grammar-valid type absent from this release signals a catalogue mismatch.
-        # A client can retry the same intent against a release that serves it.
+        # A grammar-valid type absent from this release is a catalogue mismatch, and a client can
+        # retry.
         raise ReleaseMismatch(
             catalog_version=release.catalog_version,
             detail=(
@@ -967,8 +876,7 @@ def _resolve_type(*, intent: Mapping[str, object], release: CatalogueRelease) ->
             ),
         )
     if not isinstance(type_, str) or type_ not in release.intent_schemas_tolerant:
-        # Missing or unknown types are correctable. With no member known, report
-        # the catalogue's full type union as the minimal intent.
+        # A missing or unknown type is correctable, so report the full type union.
         raise SchemaInvalid(
             pointer="/type",
             detail=(
@@ -988,12 +896,12 @@ def _validate_intent(
     release: CatalogueRelease,
     member: str,
 ) -> None:
-    """Validates an intent and raises `SchemaInvalid` for the first violation.
+    """Validate `intent` against the member's write schema, which leaves out a line chart's select
+    `maxItems` because that cap applies only to some writes.
 
-    `schema` is the member's write schema (`CatalogueRelease.write_schemas`), so a line
-    chart's intent is validated without its select array's `maxItems`, the observation group cap a
-    write checks only where it applies (`_refuse_line_chart_list_past_cap`). Missing required
-    fields include the member's minimal intent. Other errors include its legal field names."""
+    Raises:
+        SchemaInvalid: at the first violation.
+    """
     validator = jsonschema.Draft202012Validator(schema)
     errors = sorted(validator.iter_errors(intent), key=jsonschema.exceptions.relevance)
     if not errors:
@@ -1007,8 +915,7 @@ def _validate_intent(
             pointer=pointer, detail=error.message, minimal_intent=release.minimal_intents[member]
         )
     if error.validator == "additionalProperties" and not error.absolute_path:
-        # jsonschema reports an `additionalProperties` violation against the
-        # *parent* object's path (empty at the top level). Diff keys to identify the extra field.
+        # jsonschema reports an `additionalProperties` violation at the parent, so diff the keys.
         extra = sorted(set(intent.keys()) - set(legal_top_level))
         pointer = f"/{extra[0]}" if extra else pointer_from_path(error.absolute_path)
         raise SchemaInvalid(pointer=pointer, detail=error.message, legal_fields=legal_top_level)
@@ -1020,14 +927,10 @@ def _validate_intent(
 
 
 def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Limit) -> None:
-    """Refuses the first of a line chart's select lists naming more distinct values than
-    `limit.cap` at that list's pointer, with the advice a select resolving past the cap gets
-    (`series_limit_exhausted`, as `check_resolved_series` raises it): the list's dimension,
-    one observation group per value, stays the observation group and is to be bound to at most the cap. `select`
-    has passed schema validation and is in canonical form (`canonical_select`), so each list
-    contains distinct strings. A write checks it where it creates a line chart or
-    changes its select, as it limits the resolved observation groups to the cap
-    (`resolve_selectors` at `line_chart_limit`)."""
+    """Refuse a line chart's select list naming more distinct values than `limit.cap`.
+
+    `select` must be schema-valid and canonical, so each list has distinct strings.
+    """
     for dimension, values in select.items():
         if not isinstance(values, list) or len(values) <= limit.cap:
             continue
@@ -1041,9 +944,6 @@ def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Lim
 
 
 def translate_pointer(*, component_pointer: str) -> str:
-    """Maps component-relative constraint pointers to intent fields.
-
-    Axis fields become `/scale` or `/range`, and observation group-wide unit failures map to `/select`."""
     for prefix in ("/component/y_axis/", "/component/value_axis/", "/component/category_axis/"):
         if component_pointer.startswith(prefix):
             return "/" + component_pointer.removeprefix(prefix)

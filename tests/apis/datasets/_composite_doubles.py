@@ -1,5 +1,3 @@
-"""Shared test data and doubles for Dataset readers."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -66,7 +64,6 @@ def _identity() -> dict:
 
 
 def _members() -> dict[str, list[str]]:
-    """The fixture index's members of each component, by role, as the mint resolves them."""
     resolved = resolve_definition_members(
         MemberQuery(_identity()),
         spec_id="spec_test",
@@ -83,8 +80,6 @@ def _members() -> dict[str, list[str]]:
 
 
 def _populated() -> dict[str, tuple[str, int, tuple[int, ...]]]:
-    """Two CRS members and one imputed member holding rows: each one's facet, value and
-    years, by bare dcid."""
     members = _members()
     crs = [member.removeprefix("dcid:") for member in members["bilateral"][:2]]
     imputed = members["imputed"][0].removeprefix("dcid:")
@@ -111,7 +106,6 @@ _SDMX_PROVENANCE = {
 def _sdmx_response(
     populated: Mapping[str, tuple[str, int, tuple[int, ...]]], request: httpx.Request
 ) -> httpx.Response:
-    """The rows `populated` holds for the members `request` names, as SDMX CSV."""
     provenance = _SDMX_PROVENANCE
     named = str(request.url.params.get("c[variableMeasured]", "")).split(",")
     body = _CSV_HEADER + "".join(
@@ -155,7 +149,6 @@ def _coverage(
 
 
 def riyal_identity() -> dict:
-    """The composite in current riyals."""
     identity = _identity()
     identity["facets"]["unit"] = {
         "state": "value",
@@ -170,9 +163,6 @@ def riyal_reads(
     populated: Mapping[str, tuple[str, int, tuple[int, ...]]] | None = None,
     deflators: Mapping[str, Mapping[int, float]] | None = None,
 ) -> tuple[FakeMintGraphReader, httpx.MockTransport, FakeCoverageService]:
-    """The graph, SDMX feed and coverage of the composite's rows in dollars (`_populated`
-    unless given), whose riyal rate table has `rate_years` alone and whose price table has
-    `deflators`."""
     populated = _populated() if populated is None else populated
     recipe = "ConversionRecipeDAC"
     rates = {
@@ -211,8 +201,7 @@ _DAC2A_IMPUTED = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType
 
 
 def _dac2a_oda_identity(netting: str) -> dict:
-    """DAC2a ODA from France to Kenya on the `netting` basis, including imputed multilateral
-    ODA (`DAC2A_INCLUSIVE`)."""
+    """Includes imputed multilateral ODA (`DAC2A_INCLUSIVE`)."""
     return {
         "identity_version": "spec1",
         "shape": {

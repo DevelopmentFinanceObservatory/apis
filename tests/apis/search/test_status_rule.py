@@ -1,14 +1,5 @@
-"""The status rule: which readings a part offers beside the elected one, and which answers
-when the elected one holds no data (`region.status_rule`).
-
-The table tests run `plan_status` on the design's worked examples: "Ghana's GDP" and "add gdp
-for nigeria" stay definite when the model nominates the registry twin, the per-capita sibling
-and real GDP; "Vietnam GDP per capita over time" stays definite beside the level it names
-none of; "Education spending", held only as a share of GDP and a share of government
-spending, offers both shares. The pipeline tests run `resolve_variable` on synthetic graphs:
-a retrieval margin sets no status, a nomination with data is offered, and a place named
-without a direction is read on the one direction that holds data, or offered both ways when
-both do.
+"""The status rule: which readings a part offers beside the elected one, and which answers when the
+elected one has no data.
 """
 
 from __future__ import annotations
@@ -91,8 +82,7 @@ _RECIPIENT_REAL_GDP = dataclasses.replace(
     _REAL_GDP, declared_roles=("observationAbout", "financingRecipient")
 )
 _GDP_PER_CAPITA = _shape("Nominal gross domestic product per capita", meas_denom="Count_Person")
-# The same per-person base stated by the ProvisionalNode `PerCapita`, whose arc resolves to
-# no node.
+# The base is a ProvisionalNode `PerCapita`, which resolves to no node.
 _GDP_PER_CAPITA_PROVISIONAL = dataclasses.replace(
     _GDP_PER_CAPITA, meas_denom_dcid="PerCapita", meas_denom_unresolved=True
 )
@@ -108,8 +98,7 @@ _EDUCATION_SHARE_OF_SPENDING = _shape(
 _GDP_GROWTH = _shape("Gross domestic product growth rate", stat_type="growthRate")
 _MORTALITY = _shape("Mortality event count", pop_type="MortalityEvent", meas_prop="count")
 _UNRELATED = _shape("Unrelated topic count", pop_type="UnrelatedThing", meas_prop="count")
-# A UN System Data Commons series; our pass can hold one, as a superseded variable our
-# recall stands as its UN successor.
+# Our pass can have a UN series: a superseded variable stands as its UN successor.
 _UN_UNRELATED = _shape(
     "Unrelated topic count",
     pop_type="undata/unicef/SERIES-UNRELATED",
@@ -119,7 +108,6 @@ _UN_UNRELATED = _shape(
 
 
 def _menu(*readings: tuple[ShapeDraft, bool | None, bool, bool]) -> list[MenuReading]:
-    """Menu readings from (shape, D, nominated, registry twin), indexed from 1."""
     return [
         MenuReading(index=i, shape=shape, has_data=d, nominated=nominated, registry_twin=twin)
         for i, (shape, d, nominated, twin) in enumerate(readings, start=1)
@@ -268,8 +256,6 @@ def test_rule_two_offers_only_open_axes_and_nominations(elected, menu, named, ri
     ],
 )
 def test_a_nomination_enters_r_on_its_axes(elected, reading, basis):
-    """Rule 2(b): a nominated reading of another measure is a rival, and one of the same
-    measure enters R only on an open axis."""
     menu = [MenuReading(index=1, shape=reading, has_data=True, nominated=True)]
     expected = (Alternative(index=1, basis=basis),) if basis else ()
     assert _plan(elected, menu).rivals == expected
@@ -281,9 +267,6 @@ def test_a_nominated_registry_twin_is_no_rival():
 
 
 def test_rule_one_tries_equivalents_then_qualifier_siblings_then_riders():
-    """Beside an elected reading with no data, its five-tuple's other reading is an
-    equivalent, a price-basis sibling a stand-in, and a nomination of another measure, a
-    UN series among them, a rider; a reading with a confirmed absence takes no part."""
     by_creditor = dataclasses.replace(_NOMINAL_GDP, shape_id="by-creditor")
     plan = _plan(
         _NOMINAL_GDP,
@@ -325,9 +308,9 @@ def test_rule_one_tries_equivalents_then_qualifier_siblings_then_riders():
 def test_a_qualifier_sibling_is_planned_where_its_walk_may_share_the_role_class(
     elected, sibling, planned
 ):
-    """A role-bearing sibling of a subject-only reading is planned, since its walk may elect
-    the subject-only family of its five-tuple. A subject-only sibling of a role-bearing
-    reading differs from it by a role and is not."""
+    """A role-bearing sibling's walk may elect the subject-only family; the reverse differs by a
+    role.
+    """
     plan = _plan(elected, _menu((sibling, True, False, False)))
     assert plan.stand_ins == ((1,) if planned else ())
 
@@ -363,8 +346,6 @@ def test_an_axis_the_elected_reading_holds_at_its_default_is_closed():
     ).price_basis
 
 
-# The pipeline: retrieval scores set no status, and a nomination with data is offered.
-
 _SV_FOREST = "Area_Forest"
 _SV_POPULATION = "Count_Person"
 _NODES: dict = {
@@ -395,9 +376,6 @@ _NODES: dict = {
 
 
 class _FixedBindLLM:
-    """Elects the shape at `chosen`, the first by default, with a caller-supplied
-    `also_plausible`, rating its pick at 1."""
-
     def __init__(self, also_plausible: list[int] | None = None, *, chosen: int = 0) -> None:
         self._also_plausible = also_plausible
         self._chosen = chosen
@@ -417,8 +395,8 @@ class _FixedBindLLM:
         ), None
 
 
-# "land use statistic" names what forest area is a kind of, so no word of it names a part
-# of what the series counts: the binder rates each word stated.
+# No word of "land use statistic" names a part of what forest area counts, so the binder rates each
+# word stated.
 _LAND_USE_WORDS = ("land", "use", "statistic")
 
 
@@ -466,8 +444,7 @@ def _run(
 
 
 def test_a_thin_retrieval_margin_sets_no_status():
-    """Forest area and population scored 0.0046 apart, and nobody nominated population:
-    another measure enters the menu only through a nomination."""
+    """The two scored 0.0046 apart, and nobody nominated population."""
     binder = _land_use_binder()
     result = _run("land use statistic", scores=[0.8230, 0.8184], binder=binder)
     assert result.status == "definite"
@@ -485,8 +462,6 @@ def test_a_nomination_with_data_is_offered_as_nominated():
 
 
 def test_the_only_reading_with_data_is_high_confidence_despite_a_weak_score():
-    """Population has no data in Brazil, so forest area is the only admissible reading with
-    data where the question asks."""
     graph_obs = {
         f"{_SV_FOREST}|country/BRA": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 10}
@@ -528,9 +503,6 @@ def test_the_only_reading_with_data_is_high_confidence_despite_a_weak_score():
     assert result.specs[0].resolved.confidence == "high"
     assert [request.words for request in binder.requests] == [_LAND_USE_WORDS]
 
-
-# The admission guards honour the status rule's open axes and run before it, and the
-# candidate budget applies once to what the rule offers.
 
 _GDP_GROWTH_SV = "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
 _GDP_LEVEL_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
@@ -612,12 +584,9 @@ _GDP_NODES: dict = {
 def test_the_guards_read_the_rules_open_axes_before_the_budget(
     monkeypatch, svs, max_candidates, offered, truncated
 ):
-    """ "GDP" in Brazil elects the growth rate and names no stat type, so the stat-type axis
-    is open and the level is a structural rival the guard admits. Readings the guard
-    refuses (rural and urban GDP, which narrow the residence neither the question nor the
-    election names) take no place in the budget, so the nominated population growth rate
-    beside them is offered. When the budget drops an admissible rival, the part says it
-    truncated its candidates."""
+    """Rural and urban GDP narrow the residence nothing names, so the guard refuses them and they
+    take no budget place.
+    """
     monkeypatch.setattr(settings(), "max_candidates", max_candidates)
     nominated = [i for i, sv in enumerate(svs) if sv == _POPULATION_GROWTH_SV] or None
     graph = FakeGraph(
@@ -658,16 +627,11 @@ def test_the_guards_read_the_rules_open_axes_before_the_budget(
 
 
 def test_a_re_elected_stand_in_is_not_its_own_alternative():
-    """The mortality count in Kenya has no data and its estimated count, the only
-    stand-in, answers in its place. The winner is the only admissible reading with data, so it grades
-    high at a weak retrieval score."""
     scenario = dataclasses.replace(scenarios.SCENARIOS["named-reelect-adopt"], scores=(0.70, 0.69))
     result = scenarios.resolve(scenario)
     assert result.status == "definite"
     assert [spec.resolved.confidence for spec in result.specs] == ["high"]
 
-
-# Two shapes the bind menu states as one reading: the rank that orders the menu elects.
 
 _GDP_PER_HEAD_SV = "Amount_EconomicActivity_GrossDomesticProduction_AsAFractionOf_Count_Person"
 _INCOME_PER_CAPITA_SV = "Amount_Income_PerCapita"
@@ -694,12 +658,9 @@ def _per_person_sv(label: str, pop_type: str, denominator: str) -> dict:
     ids=["unnamed", "nominated", "open-denominator"],
 )
 def test_the_rank_elects_between_two_shapes_the_menu_states_alike(variable, also_plausible):
-    """ "GDP per capita" in Brazil holds one label twice: a series dividing by the
-    ProvisionalNode `PerCapita`, ranked first, and one dividing by `Count_Person`. The menu
-    prints both as per person, and the model elects the second. The first is elected in
-    its place, whether or not the model also nominated it, and the second is no rival. It
-    is the same reading, on a denominator "GDP per capita" closes and "living standard",
-    which names no form, leaves open. The nominated income series is offered beside it."""
+    """The menu prints both series as per person, so the higher ranked is elected even when the
+    model picks the other.
+    """
     svs = [_GDP_PER_CAPITA_SV, _GDP_PER_HEAD_SV, _INCOME_PER_CAPITA_SV]
     graph = FakeGraph(
         nodes={
@@ -744,12 +705,8 @@ def test_the_rank_elects_between_two_shapes_the_menu_states_alike(variable, also
     ]
 
 
-# The direction a question leaves unstated: one availability read per role assignment.
-
 _NOR = scenarios.NOR
-# Two readings of one five-tuple: income a place pays, and income it receives. Together they
-# give one shape declaring both roles and requiring neither, so a place named without a
-# direction can take either.
+# Together these make one shape declaring both roles and requiring neither.
 _PAID = "Amount_EconomicActivity_GrossNationalIncome_Nominal_PaidScenario"
 _RECEIVED = "Amount_EconomicActivity_GrossNationalIncome_Nominal_ReceivedScenario"
 _INCOME = {"economicActivityType": "GrossNationalIncome"}
@@ -790,8 +747,6 @@ def _income_of_norway(
     scores: tuple[float, float] = (0.85, 0.84),
     date_request: DateRequest | None = None,
 ) -> RegionResult:
-    """Gross national income with Norway named without a direction, recalled at `scores`,
-    the coverage `rows`, and the years `date_request` asks for."""
     return scenarios.resolve(
         scenarios.Scenario(
             query="gross national income Norway",
@@ -841,8 +796,6 @@ _IN_2022 = DateRequest(window=TimeWindow(start_year=2022, end_year=2022), latest
 def test_one_direction_with_data_answers_and_states_the_direction_it_inferred(
     rows, date_request, axis
 ):
-    """A direction holds data when its coverage holds a year the question asks for. Income
-    paid in 2010 and received in 2022 answers a 2022 question on the destination axis."""
     result = _income_of_norway(*rows, date_request=date_request)
     assert result.status == "definite"
     assert _norway_role(result) == [axis]
@@ -863,9 +816,9 @@ def test_one_direction_with_data_answers_and_states_the_direction_it_inferred(
     ("scores", "confidence"), [((0.85, 0.84), "high"), ((0.7, 0.69), "medium")]
 )
 def test_both_directions_with_data_offer_a_direction_candidate(scores, confidence):
-    """The elected reading and its other direction grade alike. A direction rival is no
-    structural or nominated rival, so a weak score grades both medium, neither low
-    (`_grade_confidence`)."""
+    """A direction rival is neither structural nor nominated, so a weak score grades both medium
+    (`_grade_confidence`).
+    """
     result = _income_of_norway(_PAID_ROW, _RECEIVED_ROW, scores=scores)
     assert result.status == "candidates"
     assert _norway_role(result) == ["origin", "destination"]
@@ -893,9 +846,6 @@ _REFUGEE_ASSISTANCE = "Amount_EconomicActivity_RefugeeAssistance_ReceivedScenari
 
 
 class _RejectWordsBind(scenarios.Bind):
-    """`scenarios._Bind` whose stated-words read rates every word not stated, counting its
-    calls."""
-
     word_calls = 0
 
     async def generate_structured(self, *, prompt, system, schema):
@@ -908,9 +858,6 @@ class _RejectWordsBind(scenarios.Bind):
 
 
 def _assistance_series(monkeypatch: pytest.MonkeyPatch, *series: tuple[str, str, str]) -> None:
-    """Serve each of `series`, a dcid, its name and the one role it declares, as one
-    reading of assistance, and rate every word the binder is asked about not stated
-    (`_RejectWordsBind`)."""
     monkeypatch.setattr(
         scenarios,
         "NODES",
@@ -950,12 +897,7 @@ def _assistance_series(monkeypatch: pytest.MonkeyPatch, *series: tuple[str, str,
 def test_a_direction_settled_after_the_bind_judges_the_words_on_the_member_it_serves(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "refugee assistance Kenya" over one shape whose members serve each direction:
-    "Assistance given" a place provides and "Refugee assistance received" a place
-    receives. Kenya is named without a direction, and only the assistance it receives has
-    data, so the direction settles on the recipient after the bind. The words are judged on
-    the member the read served, whose name states "refugee", so the binder is never asked
-    and the answer stands, as it does when the question names the direction."""
+    """The served member's name states "refugee", so the binder is never asked."""
     _assistance_series(
         monkeypatch,
         (_ASSISTANCE_GIVEN, "Assistance given", "financingProvider"),
@@ -1002,11 +944,6 @@ _ASSISTANCE_RECEIVED = "Amount_EconomicActivity_Assistance_ReceivedScenario"
 def test_each_direction_candidate_judges_the_words_on_the_members_it_serves(
     monkeypatch: pytest.MonkeyPatch, given, received, unread
 ):
-    """ "refugee assistance Kenya" with data in both directions offers the elected reading,
-    on the direction Kenya gives, and a direction candidate beside it. Each is judged on the
-    members its own read served: the one whose series do not state "refugee" records it
-    and the one whose series state it records nothing, whichever of the two was elected,
-    and the part discloses the word one of its answers drops."""
     (given_sv, given_name), (received_sv, received_name) = given, received
     _assistance_series(
         monkeypatch,
@@ -1056,10 +993,6 @@ _ADJUSTED_RECEIVED = "AdjustedAmount_EconomicActivity_GrossNationalIncome_Receiv
     "_paid_and_received",
 )
 def test_an_alternate_binds_on_the_direction_the_elected_reading_was_served_on(monkeypatch):
-    """Norway is named without a direction, and only the income it pays has data, so the
-    elected reading is served on the origin axis. The adjusted income the model nominates
-    measures another property and declares the same two optional roles. It binds Norway on
-    the served axis, has data there, and is offered beside the elected reading."""
     adjusted = {
         _ADJUSTED_PAID: ("Gross national income paid, adjusted", ("financingProvider",)),
         _ADJUSTED_RECEIVED: ("Gross national income received, adjusted", ("financingRecipient",)),
@@ -1110,8 +1043,7 @@ def test_an_alternate_binds_on_the_direction_the_elected_reading_was_served_on(m
     ]
 
 
-# DAC1 states ODA as a share of the donor's GNI and DAC2a as a share of the recipient's
-# (`DatasetDeclaration.ratio_base_axis`). Both are code-index rows of the fixture index.
+# DAC1 states ODA as a share of the donor's GNI, DAC2a of the recipient's (`ratio_base_axis`).
 _DAC1_GNI_SHARE = (
     "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal_AsAFractionOf_"
     "PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal"
@@ -1121,7 +1053,6 @@ _DAC2A_GNI_SHARE = (
     "PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal"
 )
 _KEN = scenarios.KEN
-# Norway gives to Kenya, and receives nothing.
 _GNI_SHARE_ROWS = (
     (_DAC1_GNI_SHARE, "f_dac1", _NOR, "", [2020, 2021, 2022]),
     (_DAC2A_GNI_SHARE, "f_dac2a", _NOR, _KEN, [2020, 2021, 2022]),
@@ -1129,7 +1060,6 @@ _GNI_SHARE_ROWS = (
 
 
 def _index_row_node(dcid: str) -> dict:
-    """The graph node of the fixture index row `dcid`, with the arcs the row declares."""
     row = next(r for r in get_index().statvars if r.dcid == dcid)
     arcs = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -1194,13 +1124,9 @@ def _gni_shares(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_a_place_named_without_a_direction_owns_the_base_of_a_ratio(place, rows, answer):
-    """ "ODA as a share of GNI for Norway" names Norway without a direction. A ratio whose
-    dataset declares whose total it divides by reads the place as that party: Norway is the
-    donor on DAC1's share of the donor's GNI, and the recipient on DAC2a's share of the
-    recipient's, where it holds no data, so DAC2a leaves the menu and DAC1 answers. Where
-    DAC1 holds no data for Norway either, the part answers no data, and does not read
-    Norway's aid to others as a share of their GNI. Kenya is DAC2a's recipient, and DAC1
-    holds no recipient."""
+    """A ratio whose dataset declares whose total it divides by reads an undirected place as that
+    party. It must not read Norway's aid to others as a share of their GNI.
+    """
     result = scenarios.resolve(
         scenarios.Scenario(
             query="official development assistance",
@@ -1227,8 +1153,7 @@ def test_a_place_named_without_a_direction_owns_the_base_of_a_ratio(place, rows,
 
 @pytest.fixture
 def _ids_at_nominal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The scenario world's IDS income series at `Nominal`, the declared default price basis
-    their live counterparts carry."""
+    """`Nominal` is the declared default price basis."""
     ids = {
         scenarios.IDS: scenarios.sv(
             "Gross national income (current US$)",
@@ -1269,10 +1194,6 @@ def _ids_at_nominal(monkeypatch: pytest.MonkeyPatch) -> None:
     ids=["nominal-elected", "ppp-elected"],
 )
 def test_ids_income_at_the_default_price_basis_closes_the_axis(scenario_id, status, members, bases):
-    """Gross national income of Ghana, with the IDS series at `Nominal`. Elected, it holds
-    the declared default price basis, so the axis is closed and the PPP reading the model
-    nominates differs from it there and stays off the answer. With the PPP reading elected
-    the axis is open, and the IDS reading is offered beside it as a structural rival."""
     result = scenarios.resolve(scenarios.SCENARIOS[scenario_id])
 
     assert result.status == status

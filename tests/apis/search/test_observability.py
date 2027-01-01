@@ -1,5 +1,3 @@
-"""Tests for resolution observability fields and their effect on `spec_id`."""
-
 from __future__ import annotations
 
 import pytest
@@ -101,7 +99,6 @@ def _facet(
 
 
 def _plan(facets_by_sv: dict[str, list[Facet]]):
-    """A dateless plan reading each StatVar's facets at one place."""
     return plan_standard(
         {(sv, "country/KEN"): facets for sv, facets in facets_by_sv.items()},
         share_latest_year=False,
@@ -124,13 +121,11 @@ def _to_nearest_real(spec) -> NearestRealSpec:
 
 class TestLLMUsage:
     def test_passes_through_explicit_usage(self):
-        """make_diagnostics carries an explicit llm_usage into Diagnostics."""
         usage = {"input_tokens": 100, "output_tokens": 50, "cached_tokens": 10}
         d = make_diagnostics("build", [], {}, 10, llm_usage=usage)
         assert d.llm_usage == usage
 
     def test_none_when_usage_omitted(self):
-        """The no-LLM early-return paths omit llm_usage and get None."""
         d = make_diagnostics("build", [], {}, 10)
         assert d.llm_usage is None
 
@@ -193,8 +188,6 @@ def _minimal_spec():
 
 class TestDataDateRangeAndDestination:
     def test_date_range_spans_the_served_facets(self):
-        """Two facets from one source serve together, so the range runs from the earlier
-        start to the later end."""
         stat_vars = build_stat_vars(
             sv_refs=[_sv_ref("SV_A")],
             shape_id="shape1",
@@ -208,8 +201,9 @@ class TestDataDateRangeAndDestination:
         assert (dr.start, dr.end) == ("2010", "2020")
 
     def test_date_range_leaves_out_a_facet_the_plan_does_not_serve(self):
-        """The plan serves the larger facet; another source's earlier facet does not date
-        the StatVar."""
+        """The plan serves the larger facet, so another source's earlier facet does not date the
+        StatVar.
+        """
         stat_vars = build_stat_vars(
             sv_refs=[_sv_ref("SV_A")],
             shape_id="shape1",
@@ -229,13 +223,11 @@ class TestDataDateRangeAndDestination:
         assert (dr.start, dr.end) == ("2018", "2020")
 
     def test_date_range_none_without_a_plan(self):
-        """An answer with no plan reads no facet, so data_date_range stays None."""
         sv_ref = _sv_ref("SV_A")
         stat_vars = build_stat_vars(sv_refs=[sv_ref], shape_id="s", slots=[], arcs_by_sv={})
         assert stat_vars[0].data_date_range is None
 
     def test_date_range_none_when_the_plan_serves_nothing_of_the_sv(self):
-        """A SV the plan serves no series of gets date_range=None."""
         sv_ref = _sv_ref("SV_ABSENT")
         stat_vars = build_stat_vars(
             sv_refs=[sv_ref],
@@ -247,7 +239,6 @@ class TestDataDateRangeAndDestination:
         assert stat_vars[0].data_date_range is None
 
     def test_destination_confirmed_true(self):
-        """SV in destination_confirmed set → data_confirmed_at_destination=True."""
         sv_ref = _sv_ref("SV_A")
         stat_vars = build_stat_vars(
             sv_refs=[sv_ref],
@@ -259,7 +250,6 @@ class TestDataDateRangeAndDestination:
         assert stat_vars[0].data_confirmed_at_destination is True
 
     def test_destination_confirmed_false_for_origin_only(self):
-        """SV absent from destination_confirmed set → data_confirmed_at_destination=False."""
         sv_ref = _sv_ref("SV_ORIGIN_ONLY")
         stat_vars = build_stat_vars(
             sv_refs=[sv_ref],
@@ -271,13 +261,11 @@ class TestDataDateRangeAndDestination:
         assert stat_vars[0].data_confirmed_at_destination is False
 
     def test_destination_confirmed_none_when_not_checked(self):
-        """When destination_confirmed is None, data_confirmed_at_destination stays None."""
         sv_ref = _sv_ref("SV_A")
         stat_vars = build_stat_vars(sv_refs=[sv_ref], shape_id="s", slots=[], arcs_by_sv={})
         assert stat_vars[0].data_confirmed_at_destination is None
 
     def test_date_range_partial_dates(self):
-        """If only earliest_date is set, end is None (and vice versa)."""
         sv_ref = _sv_ref("SV_A")
         stat_vars = build_stat_vars(
             sv_refs=[sv_ref],
@@ -293,7 +281,6 @@ class TestDataDateRangeAndDestination:
 
 
 def _constraint_arcs(prop: str, value: str) -> dict:
-    """Build one constraint-property/value pair in `node_arcs` form."""
     return {
         "constraintProperties": {"nodes": [{"dcid": prop}]},
         prop: {"nodes": [{"dcid": value}]},
@@ -313,7 +300,6 @@ def _value_slot(prop_dcid: str, value_dcid: str) -> Slot:
 
 class TestBuildStatVarsSlotValuesArcDerived:
     def test_only_the_asserting_stat_var_carries_the_bound_value(self):
-        """Only StatVars whose arcs assert a bound value include it in `slot_values`."""
         slot = _value_slot("gender", "schema:Male")
         arcs_by_sv = {
             "Count_Person_Female": _constraint_arcs("gender", "schema:Male"),
@@ -332,7 +318,6 @@ class TestBuildStatVarsSlotValuesArcDerived:
         assert by_ref["Count_Person_Urban"].slot_values == []
 
     def test_set_binding_contributes_only_the_member_each_stat_var_asserts(self):
-        """Each StatVar carries only its asserted member from a shared set binding."""
         slot = Slot(
             key=SlotKey(
                 axis="how",
@@ -367,7 +352,6 @@ class TestBuildStatVarsSlotValuesArcDerived:
 
 class TestNearestReal:
     def test_nearest_real_passed_through_build_no_data_part(self):
-        """build_no_data_part threads nearest_real into NoData.nearest_real."""
         spec = _minimal_spec()
         part = build_no_data_part(
             "no_observations",
@@ -381,7 +365,6 @@ class TestNearestReal:
         assert part.no_data.nearest_real[0].spec_id == spec.spec_id
 
     def test_nearest_real_none_when_nothing_relaxes(self):
-        """build_no_data_part with nearest_real=None leaves NoData.nearest_real as None."""
         part = build_no_data_part(
             "no_observations",
             variable_text="test",
@@ -392,7 +375,6 @@ class TestNearestReal:
         assert part.no_data.nearest_real is None
 
     def test_nearest_real_preserved_through_assemble_region(self):
-        """`nearest_real` survives assembly into the no-data response."""
         spec = _minimal_spec()
         region = RegionResult(
             variable_text="test",
@@ -420,7 +402,6 @@ class TestNearestReal:
 
 class TestLLMUsageEndToEnd:
     def test_llm_usage_non_none_after_resolve(self):
-        """A full resolve carries extract and bind usage into diagnostics."""
         result = offline_resolve(
             ResolveRequest(input=RawTextInput(query="health ODA grants from USA to Ethiopia"))
         )
@@ -431,7 +412,6 @@ class TestLLMUsageEndToEnd:
         assert set(diag.llm_usage.keys()) == {"input_tokens", "output_tokens", "cached_tokens"}
 
     def test_llm_usage_non_none_standard_golden(self):
-        """The standard-DC path reports extract usage without a bind call."""
         result = offline_resolve(ResolveRequest(input=RawTextInput(query="total population India")))
         diag = result.diagnostics
         assert diag.llm_usage is not None
@@ -457,7 +437,6 @@ class TestSpecIdUnchanged:
         ],
     )
     def test_spec_id_pinned(self, query, expected_spec_id, sdmx):
-        """Definite goldens retain their exact, role-aware spec identities."""
         result = offline_resolve(ResolveRequest(input=RawTextInput(query=query)), sdmx=sdmx)
         assert result.parts[0].status == "definite"
         spec = result.parts[0].spec
@@ -466,7 +445,6 @@ class TestSpecIdUnchanged:
 
 class TestStatVarObservabilityNonFallbackPaths:
     def test_standard_path_populates_statvar_observability(self):
-        """A standard subject probe derives a date range from the facets its plan serves."""
         result = offline_resolve(ResolveRequest(input=RawTextInput(query="total population India")))
         assert result.parts[0].status == "definite"
         stat_vars = result.parts[0].spec.resolved.members
@@ -492,8 +470,6 @@ class TestNearestRealProbeFailureIsContained:
         sv = "Test_FertilityRate_Person_Female"
 
         class _ElectSingleShapeLLM:
-            """Bind the sole constraint slot for the nearest-real probe."""
-
             async def generate_structured(self, *, prompt, system, schema):
                 assert schema.__name__ == "_UniversalBindOutput"
                 return (
@@ -513,8 +489,6 @@ class TestNearestRealProbeFailureIsContained:
                 )
 
         class _BatchRaisingGraph(FakeGraph):
-            """Raise on the optional facet probe; primary materialisation is stubbed."""
-
             def observation_facets_batch(self, *_args, **_kwargs):
                 raise GraphInfraError("simulated 503 in relaxation probe", upstream_status=503)
 

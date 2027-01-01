@@ -1,8 +1,5 @@
-"""Resubmission preserves posted place sets, reads each posted place at its own dcid, and
-holds the set to the bound on the places a Spec binds.
-
-A posted region is read at its node. A set over the bound is refused whole: no posted place
-is dropped to fit.
+"""A posted place set is kept and read at each posted dcid, and one over the place bound is refused
+whole.
 """
 
 from __future__ import annotations
@@ -46,7 +43,6 @@ pytestmark = pytest.mark.usefixtures(
     "request_log",
 )
 
-# Count_Person has no constraintProperties. These tests exercise the where axis.
 _SV = "Count_Person"
 
 _NODES: dict = {
@@ -64,7 +60,6 @@ _NODES: dict = {
     "country/GTM": {"label": "Guatemala", "type": "Country"},
     "country/SLV": {"label": "El Salvador", "type": "Country"},
     "country/HND": {"label": "Honduras", "type": "Country"},
-    # Boreal is a Continent with two member countries.
     "boreal": {"label": "Boreal", "type": "Continent"},
     "country/B1": {"label": "B1", "type": "Country"},
     "country/B2": {"label": "B2", "type": "Country"},
@@ -74,7 +69,7 @@ _CHILDREN: dict = {
 }
 
 
-# The graph names a provenance on every facet it serves; `select_facet` refuses one without.
+# `select_facet` refuses a facet with no provenance.
 _OBS_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
 
 
@@ -126,11 +121,7 @@ def _resubmit(where_slot: Slot, obs: dict):
     )
 
 
-# Posted place sets retain their values and roles.
-
-
 def test_posted_two_place_set_survives_as_binding_set_with_both_roles():
-    """A posted 2-place set retains both entities with observationAbout roles."""
     obs = {
         f"{_SV}|country/GTM": [
             {
@@ -160,8 +151,7 @@ def test_posted_two_place_set_survives_as_binding_set_with_both_roles():
 
 
 def test_posted_set_whose_data_sits_at_its_second_place_answers():
-    """Guatemala holds no data and El Salvador does: the probe reads both places of the
-    posted set, so the resubmit answers with El Salvador's point."""
+    """Guatemala has no data, so the probe must read both places."""
     obs = {
         f"{_SV}|country/SLV": [
             {
@@ -181,11 +171,7 @@ def test_posted_set_whose_data_sits_at_its_second_place_answers():
     assert coverage.observation_count == 1
 
 
-# A posted region is read at its own node.
-
-
 def _held_at(place: str) -> dict:
-    """One observation of the series, held at `place`."""
     return {
         f"{_SV}|{place}": [
             {
@@ -207,8 +193,7 @@ def _held_at(place: str) -> dict:
     ids=["region-alone", "region-beside-a-country"],
 )
 def test_posted_region_whose_members_alone_hold_data_has_no_observations(where_slot):
-    """Boreal's node holds nothing and its member B1 holds the series. The resubmit reads
-    the posted dcids only, so it finds no observation."""
+    """The resubmit reads the posted dcids only, not Boreal's members."""
     region = _resubmit(where_slot, _held_at("country/B1"))
 
     assert (region.status, region.no_data_reason) == ("no_data", "no_observations")
@@ -220,15 +205,13 @@ def test_posted_region_whose_members_alone_hold_data_has_no_observations(where_s
         (_where_value_slot("boreal", "Boreal"), ["boreal"]),
         (
             _where_set_slot([("country/GTM", "Guatemala"), ("boreal", "Boreal")]),
-            # Canonical identity order puts boreal before country/GTM.
+            # Canonical identity order puts boreal before `country/GTM`.
             ["boreal", "country/GTM"],
         ),
     ],
     ids=["region-alone", "region-beside-a-country"],
 )
 def test_posted_region_is_read_at_its_node(where_slot, bound):
-    """Boreal's node holds the series: the resubmit answers with the node's observation
-    and keeps the posted places as its where binding."""
     region = _resubmit(where_slot, _held_at("boreal"))
 
     assert region.status == "definite", f"expected definite, got {region.status!r}"
@@ -240,14 +223,7 @@ def test_posted_region_is_read_at_its_node(where_slot, bound):
     assert spec.resolved.coverage.observation_count == 1
 
 
-# A posted where set takes precedence over a base entity.
-
-
 def test_unresolvable_base_entity_alongside_valid_where_set_is_inert():
-    """The posted where set supplies the entity anchor when the base contains country/ZZZ.
-
-    Resolution uses the set's first member.
-    """
     obs = {
         f"{_SV}|country/GTM": [
             {
@@ -290,17 +266,11 @@ def test_unresolvable_base_entity_alongside_valid_where_set_is_inert():
     assert {v.ref.ref for v in where.binding.values} == {"country/GTM", "country/SLV"}
 
 
-# The bound on the places a Spec binds holds on resubmit.
-
-
 def _numbers_named(exc: EngineInputError) -> set[int]:
-    """The numbers the refusal's message names."""
     return {int(number) for number in re.findall(r"\d+", str(exc))}
 
 
 def test_posted_places_over_the_place_bound_refuse(search_settings):
-    """A role over the bound returns request_invalid at that role, naming the count and
-    the bound."""
     search_settings(max_child_places=2)
     obs = {
         f"{_SV}|country/GTM": [
@@ -328,8 +298,6 @@ def test_posted_places_over_the_place_bound_refuse(search_settings):
 
 
 def test_posted_region_counts_as_one_place_against_the_bound(search_settings):
-    """A posted region binds one dcid, so a bound of 1 admits it whatever its members
-    number."""
     search_settings(max_child_places=1)
 
     region = _resubmit(_where_value_slot("boreal", "Boreal"), _held_at("boreal"))
@@ -337,11 +305,7 @@ def test_posted_region_counts_as_one_place_against_the_bound(search_settings):
     assert region.status == "definite"
 
 
-# Single-value resubmits keep their scalar binding.
-
-
 def test_posted_single_value_where_unchanged():
-    """A single-place resubmit keeps its value binding."""
     obs = {
         f"{_SV}|country/GTM": [
             {

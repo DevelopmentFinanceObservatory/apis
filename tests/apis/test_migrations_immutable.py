@@ -1,5 +1,3 @@
-"""Pins checksums for applied Dataset Store and Presentation Store migrations."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -298,8 +296,9 @@ def test_every_migration_file_matches_its_pinned_checksum(directory: Path, pinne
     ],
 )
 def test_no_two_migrations_share_a_number(directory: Path):
-    """Migrations apply in filename order, so two branches that each add the next number would
-    apply in an order neither was written against. Each number prefix names one file."""
+    """Migrations apply in filename order, so two branches taking the next number would apply in an
+    unintended order.
+    """
     by_number: dict[str, list[str]] = {}
     for path in dataset_migrate.discover_migrations(directory):
         by_number.setdefault(path.name.split("_", 1)[0], []).append(path.name)

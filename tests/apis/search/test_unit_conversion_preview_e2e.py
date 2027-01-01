@@ -1,7 +1,4 @@
-"""The observations preview applies the requested unit conversion.
-
-It needs a rate cache; without one it raises `MaterialisationUsageError` before SDMX.
-"""
+"""Without a rate cache the preview raises `MaterialisationUsageError` before SDMX."""
 
 from __future__ import annotations
 
@@ -161,10 +158,8 @@ def _run(*, rate_cache: RateTableCache | None):
 
 
 def test_a_preview_serves_the_converted_points():
-    """An `{EUR, current}` request converts the native-USD point."""
     result = _run(rate_cache=RateTableCache())
     assert result.status == "definite", result
-    # The preview read adds no warning of its own.
     assert [w.code for w in result.warnings] == ["membership_unverified"]
     series = result.specs[0].resolved.observations.series[0]
     assert series.conversion is not None
@@ -172,34 +167,23 @@ def test_a_preview_serves_the_converted_points():
 
 
 def test_converting_request_still_cites_dates_and_covers_the_converting_stat_var():
-    """A converting native-USD facet retains its citation, 2022 date range, and coverage count.
-
-    The EUR request changes values, not the selected facet metadata.
-    """
     result = _run(rate_cache=RateTableCache())
     assert result.status == "definite", result
     spec = result.specs[0]
 
-    # The selected facet supplies the converted series' provenance citation.
     cited_dcids = {ref.ref for ref in spec.resolved.trace.resolved_sources}
     assert _PROVENANCE in cited_dcids
 
-    # The selected facet also supplies the StatVar's 2022 date range.
     sv = next(item for item in spec.resolved.members if item.ref.ref == _SV)
     assert sv.data_date_range is not None
     assert sv.data_date_range.start == "2022"
     assert sv.data_date_range.end == "2022"
 
-    # Coverage retains the converting StatVar's one observation.
     assert spec.resolved.coverage.has_data is True
     if hasattr(spec.resolved.coverage, "observation_count"):
         assert spec.resolved.coverage.observation_count == 1
 
 
 def test_a_preview_needs_a_rate_cache_to_reach_the_conversion():
-    """Without a rate cache, the preview read raises MaterialisationUsageError.
-
-    SDMX receives no request.
-    """
     with pytest.raises(MaterialisationUsageError):
         _run(rate_cache=None)

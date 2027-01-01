@@ -1,41 +1,7 @@
-"""``operations``: the part's operations, echoed by the answer or met by what it shows.
+"""`operations`: the part's operations, echoed in order or met by what the answer shows.
 
-Reads ``parts[].steps[].{verb,over,period}``, ``route.mode``, ``parts[].names[].member_of``
-and, in the stored definition of each dataset the part names, its open roles, slots and
-window. Below, an answer is one such dataset.
-
-The part passes when its echoed operations match the expected ones in order: each
-asserts its verb, and its ``over`` and ``target_year`` (``period``) when the case sets them. The
-``phrase`` an operation echoes is wording and is ignored. A rank over category whose case
-names a ``dimension`` also needs every answer to leave that slot open, however it is met.
-
-A reader that echoes no operations, such as the parser, passes when every expected
-operation is met another way and every echoed one is expected. Each way asserts the
-operation as well as the axis it runs over:
-
-- A rank over origin, destination or place is met when every answer lists that axis. An
-  answer lists a role when its definition opens it or binds members of a named group there. A
-  rank
-  with no ``over`` is met by any of these.
-- A rank over category is met when the case names its ``dimension``, every answer leaves
-  that slot open, and the response has a Studio route, ``offer`` or ``auto``, which
-  ranks what the answer lists. Search ranks no category itself, so an open slot alone is
-  a listing, and an open slot other than the dimension lists something else.
-- ``growth`` is met by a Studio route when the data it hands to Studio spans more than
-  one year: ``auto``, or ``offer`` with every answer reading every year or a range of
-  years. An ``offer`` beside one year is the one any comparison or rank gets.
-- ``explain`` and ``report`` are met by an ``auto`` route alone: the question needs
-  analysis, so the answer declines and moves to Studio. An ``offer`` beside data means
-  only that Studio may help.
-- Any other verb, such as ``forecast``, must be echoed.
-
-A Studio route needs the case to ask for routing (``studio_routing``).
-
-``[]`` asserts no echoed operation. A breakdown (`"by donor"`, `"each donor"`) is no
-operation, so a case asserts one through ``open_roles``: the flow sides every answer's
-definition opens, as a set, ``[]`` asserting none.
-
-A group read as its published total (such as the DAC providers read as ``DACOfficialDonors``) lists none of its members, so it meets no rank.
+A reader that echoes none, such as the parser, passes when each is met another way. Any verb without
+another way must be echoed.
 """
 
 from __future__ import annotations
@@ -77,8 +43,6 @@ def _matches(got: Mapping[str, Any], want: Mapping[str, Any]) -> bool:
 def operations(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part includes the expected operations, echoed in order or met another way, and
-    its answers open the expected flow sides."""
     if block.operations is None and block.open_roles is None:
         return NA
     return _native_operations(block, part, response, ctx)
@@ -87,8 +51,6 @@ def operations(
 def _native_operations(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """``steps`` echo the operations, the stored definitions state the open roles, slots and
-    window, and a party's ``member_of`` states the group read as members."""
     try:
         results = []
         if block.operations is not None:
@@ -129,7 +91,6 @@ def _native_met(
     response: Mapping[str, Any],
     ctx: ScoreContext,
 ) -> Result:
-    """Whether the part echoes `want` or meets it another way (see the module docstring)."""
     verb, over, dimension = want["verb"], want.get("over"), want.get("dimension")
     absent = fail(f"operations: got {list(echoed)}, expected {dict(want)}")
     leaves_open = NA if dimension is None else _native_leaves_open(dimension, part, ctx)
@@ -170,8 +131,6 @@ def _native_leaves_open(dimension: str, part: PartView, ctx: ScoreContext) -> Re
 
 
 def _native_lists(axes: AbstractSet[str], part: PartView, ctx: ScoreContext) -> Result:
-    """Whether every answer gives one value per member on one of `axes`: an open role, or a
-    role that binds a named group's members."""
     definitions = base_definitions(part, ctx)
     if isinstance(definitions, Result):
         return definitions.at("rank")

@@ -1,8 +1,8 @@
-"""Tests the no-data guard for alternate shapes when the elected shape has no observations.
+"""The no-data guard for alternate shapes when the elected shape has no observations.
 
-A nominated alternate that is neither an equivalent reading nor a price-basis sibling of the
-elected shape rides on the refusal: the part answers `no_data` with `ONLY_ALTERNATE_HAS_DATA`,
-the first such alternate with data as its alternate match (status rule 1)."""
+A nominated alternate that is neither an equivalent reading nor a price-basis sibling rides on the
+refusal as its alternate match (status rule 1).
+"""
 
 from __future__ import annotations
 
@@ -53,7 +53,6 @@ _STD_SV_2 = "Count_MedicalDoctor_PerCapita"
 
 
 def _std_arcs(label: str, *, pop_type: str, meas_prop: str, denom: str | None = None) -> dict:
-    # A plain standard SV with no constraint properties at all.
     arcs = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": label}]},
@@ -79,9 +78,6 @@ _ELECTED_NODE = {
 
 
 class _GuardBindLLM:
-    """Elects the data-empty shape, binds `bindings` on it, marks the standard
-    alternatives as plausible and rates its pick and each shape in `rated` at 1."""
-
     def __init__(
         self,
         also_plausible: list[int],
@@ -152,10 +148,6 @@ def _run(
     )
 
 
-# ---------------------------------------------------------------------------
-# One alternate misses CandidateSet's minimum size and yields no_data.
-# ---------------------------------------------------------------------------
-
 _ONE_ALT_NODES: dict = {
     **_KEN_NODE,
     **_ELECTED_NODE,
@@ -170,8 +162,6 @@ _ONE_ALT_NODES: dict = {
         ),
     },
 }
-# Standard SV ranks first (higher retrieval score) -- the model must elect
-# the data-empty shape despite this.
 _ONE_ALT_DETECT = {
     "indicators in Kenya": {
         "svs": [_STD_SV, _ELECTED_SV],
@@ -179,16 +169,12 @@ _ONE_ALT_DETECT = {
     },
 }
 _ONE_ALT_OBS = {
-    # The standard alt shape has real data at Kenya.
     f"{_STD_SV}|country/KEN": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
-    # Deliberately NO entry for the elected SV -- confirmed structurally
-    # (graph.node_arcs) but zero real observations, the "honest limitation"
-    # graph_confirm_resolve's own no_observations relaxation path carries.
+    # Deliberately no entry for the elected SV: confirmed structurally, with zero observations.
 }
 
 
 def _run_one_alt_scenario(*, unplaced: list[str] | None = None):
-    # 2 shapes ranked by score: STD_SV(0.85) index 0, ELECTED_SV(0.82) index 1.
     return _run(
         nodes=_ONE_ALT_NODES,
         detect=_ONE_ALT_DETECT,
@@ -208,7 +194,6 @@ def test_one_alt_survivor_is_no_data_not_definite():
 
 
 def test_one_alt_survivor_carries_no_diagnostics_warning():
-    """The no-data result carries the gate without a diagnostics warning."""
     result = _run_one_alt_scenario()
     assert not any(w.code == ONLY_ALTERNATE_HAS_DATA for w in result.warnings), (
         f"expected no ONLY_ALTERNATE_HAS_DATA warning, got {[w.code for w in result.warnings]}"
@@ -216,7 +201,6 @@ def test_one_alt_survivor_carries_no_diagnostics_warning():
 
 
 def test_one_alt_survivor_carried_as_alternate_match():
-    """The plausible alternative is exposed without a Spec for the data-empty elected shape."""
     result = _run_one_alt_scenario()
     assert result.specs == ()
     assert result.flagged_match is None
@@ -226,7 +210,6 @@ def test_one_alt_survivor_carried_as_alternate_match():
 
 
 def test_one_alt_survivor_carries_only_alternate_has_data_gate():
-    """Only the alternate has data, so the gate is `ONLY_ALTERNATE_HAS_DATA`."""
     result = _run_one_alt_scenario()
     assert result.gate == ONLY_ALTERNATE_HAS_DATA
 
@@ -235,8 +218,6 @@ def test_one_alt_survivor_carries_only_alternate_has_data_gate():
     "unplaced", [[], ["indicators"]], ids=["every-word-placed", "unplaced-word"]
 )
 def test_one_alt_survivor_departs_each_word_its_trace_leaves_unmet(unplaced):
-    """The refusal names no term, so each word the alternate's trace leaves unmet departs
-    once, judged on the alternate itself."""
     result = _run_one_alt_scenario(unplaced=unplaced)
     assert result.gate == ONLY_ALTERNATE_HAS_DATA
     assert result.alternate_match is not None
@@ -248,7 +229,6 @@ def test_one_alt_survivor_departs_each_word_its_trace_leaves_unmet(unplaced):
 
 
 def test_one_alt_survivor_elected_stat_vars_names_the_elected_shape():
-    """`elected_stat_vars` names the structurally confirmed, data-empty elected shape."""
     result = _run_one_alt_scenario()
     assert result.elected_stat_vars == [
         GraphRef(ref=_ELECTED_SV, label="Count of people at high altitude")
@@ -256,7 +236,6 @@ def test_one_alt_survivor_elected_stat_vars_names_the_elected_shape():
 
 
 def test_elected_stat_vars_none_when_mat_result_is_no_data_draft():
-    """A role-incompatible `NoDataDraft` has no graph-confirmed identity to publish."""
     shape = ShapeDraft(
         shape_id="shape_placeholder",
         label="shape placeholder",
@@ -271,15 +250,10 @@ def test_elected_stat_vars_none_when_mat_result_is_no_data_draft():
     assert _elected_stat_vars(NoDataDraft(reason="role_incompatible"), shape) is None
 
 
-# ---------------------------------------------------------------------------
-# Role-bearing elected shapes also publish their identity on the bare no-data path.
-# ---------------------------------------------------------------------------
-
 _ROLE_SV = "TESTFIXTURE/OnlyAlternateHasDataGuard/RoleBearingFlow"
-# The subject-only alternate shares population and stat type with _ROLE_SV and divides by
-# another base, so it is no equivalent reading of it (status rule 1). The query names a
-# share, which both honour, so the elected flow passes the materialise quantity gate and the
-# guard admits the alternate beside it.
+# The subject-only alternate divides by another base, so it is no equivalent reading of `_ROLE_SV`
+# (status rule 1). The query names a share, which both honour, so the elected flow passes the
+# quantity gate.
 _AID_SV = "AidReceivedAsFractionOfGDP"
 _ROLE_NODE = {
     _ROLE_SV: {
@@ -324,8 +298,6 @@ _DENOMINATOR_NOUNS = {"GrossNationalIncome": "GNI", "GrossDomesticProduction": "
 def _run_role_bearing_one_alt_scenario(
     aid_denominator: str = "GrossNationalIncome", *, rated: Sequence[int] = ()
 ):
-    # AID_SV ranks first at 0.85 and ROLE_SV second at 0.82.
-    # ROLE_SV's creditor/debtor roles bind Kenya on the destination axis.
     graph = FakeGraph(
         nodes={
             **_KEN_NODE,
@@ -365,7 +337,6 @@ def _run_role_bearing_one_alt_scenario(
 
 
 def test_role_bearing_elected_shape_no_observations_elects_stat_vars():
-    """The role-bearing no-data path names its elected StatVar after bound-constraint confirmation."""
     result = _run_role_bearing_one_alt_scenario()
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
@@ -376,9 +347,6 @@ def test_role_bearing_elected_shape_no_observations_elects_stat_vars():
 
 
 def test_the_house_policy_elects_the_subject_only_twin_with_data(caplog):
-    """On a named place, the subject-only twin with data shares the elected flow's reading
-    and the reply rates both alike, so the data-at-places policy elects it in the bind
-    call. The part answers it as definite, and no elected shape lacked data."""
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
 
     result = _run_role_bearing_one_alt_scenario(
@@ -417,11 +385,9 @@ def _flow_kind_node(label: str, kind: str, *, role_bearing: bool) -> dict:
 
 
 def test_a_flow_twin_answers_when_the_bound_member_has_no_data():
-    """Status rule 1 applies past the house policies. Menu availability reads each shape before
-    bind, so the subject-only aid shape has data at Kenya (its loan member does) beside its
-    by-role twin, and the data-at-places policy keeps the binder's pick. The grant the bind
-    draws has no data, so the elected shape holds none, and the twin on the same five-tuple,
-    whose grant flow has data, answers in its place."""
+    """Menu availability reads each shape before bind, so the aid shape has data through its loan
+    member; the drawn grant has none.
+    """
     graph = FakeGraph(
         nodes={
             **_KEN_NODE,
@@ -475,10 +441,6 @@ def test_a_flow_twin_answers_when_the_bound_member_has_no_data():
     assert ELECTED_SHAPE_NO_DATA in [w.code for w in result.warnings]
 
 
-# ---------------------------------------------------------------------------
-# Two nominated alternates with data beside an empty election.
-# ---------------------------------------------------------------------------
-
 _TWO_ALT_NODES: dict = {
     **_KEN_NODE,
     **_ELECTED_NODE,
@@ -492,8 +454,8 @@ _TWO_ALT_NODES: dict = {
             denom="GrossDomesticProduction",
         ),
     },
-    # Distinct five-tuples need different populationType/measuredProperty values.
-    # Shared five-tuples deduplicate to one shape.
+    # Distinct five-tuples need different `populationType` or `measuredProperty` values; shared ones
+    # deduplicate to one shape.
     _STD_SV_2: {
         "label": "Physicians per 1000 people",
         "type": "StatisticalVariable",
@@ -517,8 +479,6 @@ _TWO_ALT_OBS = {
 
 
 def _run_two_alt_scenario(*, binder: Binder | None = None):
-    # 3 shapes ranked by score: STD_SV(0.86) index 0, STD_SV_2(0.85) index 1,
-    # ELECTED_SV(0.82) index 2.
     return _run(
         nodes=_TWO_ALT_NODES,
         detect=_TWO_ALT_DETECT,
@@ -530,9 +490,6 @@ def _run_two_alt_scenario(*, binder: Binder | None = None):
 
 
 def test_two_alt_survivors_leave_the_part_refused_with_the_first_riding():
-    """Status rule 1: neither nominated reading is an equivalent or a price-basis sibling
-    of the empty elected shape, so the part refuses, and the first nominated reading with
-    data rides on the refusal as its alternate match."""
     result = _run_two_alt_scenario(binder=ReplyBinder())
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
     assert result.gate == ONLY_ALTERNATE_HAS_DATA

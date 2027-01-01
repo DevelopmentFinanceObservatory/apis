@@ -1,9 +1,4 @@
-"""Tests that the datasets graph clients key their caches on the shared graph generation.
-
-The surface's `open_deps` and the worker acquire the process-wide provider in their lifespans,
-pass it to `build_graph_client` beside the UN availability client, register the default-scope
-memo on it, and release it after their clients close.
-"""
+"""The datasets graph clients key their caches on the shared graph generation."""
 
 from __future__ import annotations
 
@@ -49,8 +44,6 @@ _SETTINGS_ENV = {
 
 
 class _Events:
-    """The order in which the shared provider and the clients were opened and closed."""
-
     def __init__(self) -> None:
         self.log: list[str] = []
         self.generation = FakeGeneration()
@@ -108,8 +101,6 @@ def _sdmx_builder(events: _Events) -> Callable[..., _RecordingClient]:
 
 
 def _hedging(events: _Events) -> dict[str, float | None]:
-    """Each SDMX client's `hedge_after`, by base URL. Only the mint's client on our mixer
-    hedges."""
     return {
         client.kwargs["base_url"]: client.kwargs.get("hedge_after")
         for client in events.sdmx_clients
@@ -128,7 +119,6 @@ _STORES = (
 
 
 def _open_deps(**injected: Any) -> None:
-    """Open and close the surface's `Deps` with every store injected."""
     overrides = DepsOverrides(
         coverage=get_coverage_service(),
         rate_cache=RateTableCache(),
@@ -277,7 +267,6 @@ def test_the_memo_registration_is_removed_when_the_stack_closes() -> None:
 def test_the_shared_provider_is_one_graph_generation_per_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two acquires in one process return the same instance, so two doors share a stamp key."""
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     catalogue = fake_catalogue_service()
@@ -309,8 +298,9 @@ def test_the_shared_provider_is_one_graph_generation_per_process(
 def test_the_daily_recheck_asks_for_the_backends_the_services_record_under(
     monkeypatch: pytest.MonkeyPatch, events: _Events
 ) -> None:
-    """A row's backend is the `source_key` of the client that read its list, so the job finds the
-    rows of Datasets and of Search only under the keys of their clients."""
+    """A row's backend is the `source_key` of the client that read its list, so the job finds rows
+    only under the keys of the services' clients.
+    """
     root = "https://sdmx.example.org"
     monkeypatch.setenv("DATASETS_SDMX_BASE_URL", f"{root}/core/api")
     _open_deps()

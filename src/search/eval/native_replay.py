@@ -16,8 +16,7 @@ _CALLER = "replay"
 
 
 def request_headers() -> dict[str, str]:
-    """The headers of a replayed question, from the one first-party account `native_app` admits.
-    Its token comes from the repository's tests, so a replay runs from the repository root."""
+    """The token comes from the repository's tests, so a replay runs from the repository root."""
     from tests.service_accounts import service_headers
 
     return {"accept": "application/json", **service_headers(_CALLER)}
@@ -25,10 +24,6 @@ def request_headers() -> dict[str, str]:
 
 @dataclass(slots=True)
 class _V2Case:
-    """The doubles route 4 writes to and reads from for one case: the definition rows, the
-    spend ledger, and the dataset store a `base` body's definition is read from, and the
-    re-asks of the case's ambiguous names with the engine's answer to each."""
-
     definitions: Any
     ledger: Any
     stored: Any
@@ -40,10 +35,9 @@ _CASE: ContextVar[_V2Case | None] = ContextVar("v2_case", default=None)
 
 
 def native_app(cell: Any) -> Any:
-    """The `/v2` app with the search group over `cell`, its definition rows, ledger and
-    dataset store the current case's doubles (`_CASE`), and its edit checks over the bound
-    code index and the graph `cell` holds. Every caller's minute bucket is
-    full on each request, since the replay posts faster than any limit."""
+    """Every caller's rate bucket is full on each request, since a replay posts faster than any
+    limit.
+    """
     import itertools
 
     from dfo_apis.datasets.runtime.config import Grant
@@ -82,22 +76,18 @@ def native_app(cell: Any) -> Any:
         definitions=lambda: case().definitions,
         buckets=MinuteBuckets(clock=lambda: next(minutes)),
     )
-    # The search group reads only the runtime's store.
     stores: Any = SimpleNamespace(store=_CaseStore(case))
     return build_v2_app(
         [RouteGroup.SEARCH],
         search_deps=cell,
         search_answers=services,
         datasets=stores,
-        # Routes 4 and 7 check each edit they offer against the graph the replay pins, the
-        # bank's reader in the cell, so the checks' `typeOf` reads replay from the bank.
+        # The edit checks' `typeOf` reads replay from the bank.
         edit_checks=recording_checks,
     )
 
 
 class _CaseStore:
-    """The dataset store of the current case (`_CASE`)."""
-
     def __init__(self, case: Callable[[], _V2Case]) -> None:
         self._case = case
 
@@ -106,8 +96,6 @@ class _CaseStore:
 
 
 def _stored(request: Mapping[str, Any]) -> dict[str, Any]:
-    """The stored definition of the dataset a case's `request` states as stored, by id: the
-    definition its `base` body names."""
     from dfo_apis.search.models.spec.spec_id import identity_spec_id
     from dfo_apis.stores.specs.reader import StoredDefinition
 
@@ -130,7 +118,6 @@ def _stored(request: Mapping[str, Any]) -> dict[str, Any]:
 
 @contextmanager
 def replay_case(request: Mapping[str, Any]) -> Generator[_V2Case]:
-    """Bind fresh per-case stores for a native answer and its subsequent reads."""
     from search.eval.native_stores import Definitions, Ledger, StoredDatasets
 
     case = _V2Case(

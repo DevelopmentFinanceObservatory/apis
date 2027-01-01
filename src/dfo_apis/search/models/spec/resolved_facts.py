@@ -508,10 +508,6 @@ class RoleAxisFact(StrictModel):
     )
 
     def counting(self, split: CountedMembers) -> RoleAxisFact:
-        """This fact counting `split`, the members of its axis
-        (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`): its parties and residual members together
-        as `member_count`, and its residual members as `residual_count`, absent where there
-        are none."""
         return self.model_copy(
             update={
                 "member_count": split.member_count,
@@ -521,9 +517,6 @@ class RoleAxisFact(StrictModel):
 
 
 class CountedMembers(Protocol):
-    """The counts of an open role's members a `RoleAxisFact` states
-    (`dfo_data_tools.indexes.code_index.views.party_kinds.PartySplit`)."""
-
     @property
     def member_count(self) -> int: ...
 
@@ -761,10 +754,10 @@ class UnitConversion(StrictModel):
 
 
 class MembersNotStated(LookupError):
-    """A Spec rebuilt from its wire form has no served members, sentence facts or built
-    shape label: the engine states them in `build_spec`, and the wire includes none. Reading
-    one there is a programming error, raised so the reader does not answer from an empty
-    list."""
+    """A Spec rebuilt from its wire form has no served members, sentence facts or built shape label:
+    the engine states them in `build_spec` and the wire has none. Raised so no reader answers
+    from an empty list.
+    """
 
     def __init__(self, fact: str) -> None:
         super().__init__(f"ResolvedSpec.{fact} is not stated on a Spec rebuilt from its wire form")

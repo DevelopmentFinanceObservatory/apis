@@ -1,5 +1,3 @@
-"""The test service accounts an eval asks a test app as."""
-
 from __future__ import annotations
 
 import sys
@@ -9,9 +7,9 @@ _REPO = Path(__file__).resolve().parents[3]
 
 
 def local_proof(grant: str) -> dict[str, str]:
-    """The headers that prove ``grant`` to a test app: the unsigned token of the test account it
-    admits (``tests/service_accounts.py``). Any other service refuses that token, and a URL does
-    not show which one it reaches, so an eval sends it only under ``--test-accounts``."""
+    """Send only under `--test-accounts`: any other service refuses the unsigned token, and a URL
+    does not show which it reaches.
+    """
     if str(_REPO) not in sys.path:
         sys.path.append(str(_REPO))
     from tests.service_accounts import service_headers

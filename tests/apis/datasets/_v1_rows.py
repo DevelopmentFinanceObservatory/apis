@@ -1,7 +1,5 @@
-"""Rows version 1 wrote, inserted as they stand for tests of what this build reads of them.
-
-Each function is one plain insert. None checks a takedown, settles a stored row or orders itself
-against another writer, since nothing in the build writes these tables.
+"""Plain inserts of rows version 1 wrote: none checks a takedown or orders itself against another
+writer, since nothing in the build writes these tables.
 """
 
 from __future__ import annotations
@@ -29,17 +27,12 @@ from dfo_data_tools.description.records.facts import DescriptionRecord
 
 
 def link_digest(rendering: Mapping[str, object], *, stamp: str | None) -> str | None:
-    """The `ArtifactRecord.enrichment_digest` version 1 linked a file of `rendering` under: its
-    enrichment `stamp`, else `NO_PARTY_ROLE` for a rendering that `carries_party_kind`, else
-    `None`."""
     if stamp is not None:
         return stamp
     return NO_PARTY_ROLE if carries_party_kind(rendering) else None
 
 
 def facts_row(*, artifact_digest: str, key: FactsKey, facts: object) -> dict[str, object]:
-    """The JSON version 1 stored of a file's move facts under `key`, `facts` null for a file
-    that states none."""
     return {
         "artifact_digest": artifact_digest,
         "stamp": key.stamp,
@@ -50,8 +43,6 @@ def facts_row(*, artifact_digest: str, key: FactsKey, facts: object) -> dict[str
 
 @dataclass(frozen=True, kw_only=True)
 class V1Version:
-    """A `datasets.version_record` row with the files and description stored beside it."""
-
     subject_id: str
     content_version: str
     facts: VersionFacts
@@ -87,7 +78,6 @@ _COLUMNS = (
 def store_version(
     store: DatasetStore, version: V1Version, *, recorded_at: datetime | None = None
 ) -> None:
-    """Insert `version` with its files and description."""
     with store.transaction() as tx:
         store_version_in(tx, version, recorded_at=recorded_at)
 
@@ -95,7 +85,6 @@ def store_version(
 def store_version_in(
     tx: Transaction, version: V1Version, *, recorded_at: datetime | None = None
 ) -> None:
-    """`store_version` inside `tx`."""
     tx.execute(
         f"INSERT INTO datasets.version_record ({', '.join(_COLUMNS)}) "
         f"VALUES ({', '.join(['%s'] * len(_COLUMNS))})",
@@ -138,8 +127,6 @@ def link_file(
     head_content_version: str | None = None,
     code_index_stamp: str | None = None,
 ) -> None:
-    """Link `artifact` to a stored version under its rendering key, with the move facts it
-    states and the head it was rendered from. A link of that key is replaced."""
     with store.transaction() as tx:
         link_file_in(
             tx,
@@ -162,7 +149,6 @@ def link_file_in(
     head_content_version: str | None = None,
     code_index_stamp: str | None = None,
 ) -> None:
-    """`link_file` inside `tx`."""
     key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
     tx.execute(
         "INSERT INTO datasets.version_artifact "
@@ -215,7 +201,6 @@ def link_file_in(
 def store_description(
     store: DatasetStore, record: DescriptionRecord, *, recorded_at: datetime | None = None
 ) -> None:
-    """Insert `record` as the description of the version it names."""
     with store.transaction() as tx:
         store_description_in(tx, record, recorded_at=recorded_at)
 
@@ -223,7 +208,6 @@ def store_description(
 def store_description_in(
     tx: Transaction, record: DescriptionRecord, *, recorded_at: datetime | None = None
 ) -> None:
-    """`store_description` inside `tx`."""
     tx.execute(
         "INSERT INTO datasets.description_record "
         "(subject_id, content_version, schema_version, basis, record, recorded_at) "

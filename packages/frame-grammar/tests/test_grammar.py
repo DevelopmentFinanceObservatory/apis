@@ -1,9 +1,3 @@
-"""Column derivation, cell-domain validators, and the row-sort collation
-(`dfo_frame_grammar.grammar`) -- the pinned rules from `docs/frame-grammar-v1.md`'s
-"The frame" section, exercised directly against the pure functions rather
-than through a built `Frame`.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -23,7 +17,6 @@ _EUR_2020 = {"currency": "EUR", "prices": "constant", "base_year": 2020}
 
 class TestDeriveColumns:
     def test_pinned_order_with_two_roles(self):
-        # "provider" and "recipient" already sort by code point in that order.
         assert grammar.derive_columns(["provider", "recipient"]) == (
             "stat_var",
             "provider",
@@ -80,8 +73,7 @@ class TestDeriveColumns:
         assert grammar.derive_columns(["a", "b", "c"])[-1] == "status"
 
     def test_duplicate_raw_role_key_is_not_a_collision(self):
-        # The same raw key twice collapses to one column -- only two
-        # DISTINCT raw keys colliding after NFC is a refusal.
+        # The same raw key twice is one column, not a collision.
         assert grammar.derive_columns(
             ["provider", "provider"]
         ) == grammar.derive_columns(["provider"])
@@ -160,10 +152,8 @@ class TestParseTimePeriod:
         ],
     )
     def test_refuses_non_ascii_decimal_digits(self, value):
-        # `\d` matches any Unicode decimal digit without `re.ASCII`, and NFC
-        # normalisation does not fold other scripts' digits to ASCII -- a
-        # non-ASCII spelling must refuse rather than mint its distinct
-        # token for the same period.
+        # Without `re.ASCII` the digit class matches any Unicode digit, and NFC does not fold those
+        # to ASCII.
         with pytest.raises(FrameError) as excinfo:
             grammar.validate_time_period(value)
         assert excinfo.value.category == "invalid_time_period"
@@ -262,9 +252,8 @@ class TestValidateUnitRequest:
         assert excinfo.value.category == "invalid_unit"
 
     def test_refuses_prices_as_a_list_without_raising_a_type_error(self):
-        # The isinstance check must run before the frozenset membership
-        # test: an unhashable 'prices' would otherwise raise a raw
-        # TypeError instead of this refusal.
+        # The isinstance check precedes the set test, since an unhashable value raises a raw
+        # TypeError.
         with pytest.raises(FrameError) as excinfo:
             grammar.validate_unit_request({"currency": "USD", "prices": ["current"]})
         assert excinfo.value.category == "invalid_unit"
@@ -283,8 +272,7 @@ class TestValidateUnitRequest:
         )  # must not raise
 
     def test_refuses_role_shaped_currency(self):
-        # A frame's per-row unit cell is always already resolved to one
-        # concrete currency.
+        # A frame's unit cell names one concrete currency.
         with pytest.raises(FrameError) as excinfo:
             grammar.validate_unit_request(
                 {"currency": {"role": "origin"}, "prices": "current"}
@@ -292,8 +280,7 @@ class TestValidateUnitRequest:
         assert excinfo.value.category == "invalid_unit"
 
     def test_prices_match_the_identity_core_and_the_step_schema(self):
-        # A step's converted unit is this grammar's unit request, so the step
-        # schema in the descriptions package lists the same prices.
+        # A step's converted unit is this unit request, so the step schema lists the same prices.
         steps_schema = json.loads(
             (
                 Path(__file__).resolve().parents[2]
@@ -495,9 +482,8 @@ class TestCellSortKey:
         assert grammar.cell_sort_key(low) < grammar.cell_sort_key(high)
 
     def test_recipe_separates_and_orders_unit_requests(self):
-        # JCS writes `recipe` after `prices`, and the `,` that opens it
-        # (0x2C) sorts before the `}` that closes the plain request (0x7D),
-        # so the request with a recipe sorts first.
+        # JCS writes `recipe` after `prices`, and its `,` sorts before `}`, so the recipe request is
+        # first.
         plain = UnitRequest("USD", "current")
         recipe = UnitRequest("USD", "current", recipe="a")
         assert grammar.cell_sort_key(recipe) < grammar.cell_sort_key(plain)
@@ -512,8 +498,7 @@ class TestCellSortKey:
         assert grammar.cell_sort_key(donor) == grammar.cell_sort_key(donor.as_json())
 
     def test_unit_forms_rank_null_ref_converted_composed(self):
-        # `~` sorts after every JCS object by bytes, so only the rank can
-        # put a ref first.
+        # `~` sorts after every JCS object by bytes, so only the rank puts a ref first.
         cells = [
             None,
             "~",
@@ -525,7 +510,7 @@ class TestCellSortKey:
         assert len(set(keys)) == len(keys)
 
     def test_composed_units_compare_by_their_jcs_serialisation(self):
-        # JCS writes `denominator` first, so it decides before `numerator`.
+        # JCS writes `denominator` first, so it decides.
         low = ComposedUnit("Z", "A")
         high = ComposedUnit("A", "Z")
         assert grammar.cell_sort_key(low) < grammar.cell_sort_key(high)
@@ -546,7 +531,6 @@ class TestRowSortKey:
         columns = ("stat_var", "time_period", "value", "unit", "status")
         row_a = ("sv", "2015", 1.0, "USD", None)
         row_b = ("sv", "2015", 2.0, "USD", None)
-        # Same grain, different value -- keys must be equal.
         assert grammar.row_sort_key(columns, row_a) == grammar.row_sort_key(
             columns, row_b
         )

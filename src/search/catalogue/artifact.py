@@ -1,15 +1,8 @@
 """The search catalogue artefact: its schema, build key and publication.
 
-`SEARCH_CATALOGUE_URI` (`gs://` or `file://`) is the bucket root. The job
-reads and writes only its format root,
-`<SEARCH_CATALOGUE_URI>/format-<N>-graph-<G>/`, keyed by the catalogue format
-`N` and the graph release format `G` the image reads, so images that differ in
-either never share a pointer. The root has `current.json` (the pointer,
-written last), one
-`versions/<catalogue_version>/catalogue.json` per build, the job's
-`lease.json`, and `refused.json`, the key of the last build that fell under
-the floor. A build is one JSON document, so a place-scoped answer is a
-lookup in `places`.
+Each pair of catalogue format and graph release format has a root under `SEARCH_CATALOGUE_URI`, so
+images that differ in either never share a pointer, and a serving image keeps its pointer while a
+new one builds. The pointer `current.json` is written last.
 """
 
 from __future__ import annotations
@@ -41,22 +34,15 @@ from dfo_data_tools.release.format import FORMAT as GRAPH_RELEASE_FORMAT
 logger = logging.getLogger(__name__)
 
 FORMAT_VERSION: Final[int] = 5
-"""Bumped when a build's JSON changes shape, so an image reads only the
-builds it understands."""
+"""Bump when a build's JSON changes shape."""
 
 FORMAT_ROOT: Final[str] = f"format-{FORMAT_VERSION}-graph-{GRAPH_RELEASE_FORMAT}"
-"""The image's format root. A build reads the graph release of the image's
-format, so an image at a new graph release format publishes to a root of its
-own, and the image still serving keeps reading its own pointer while the new
-one builds."""
 BUILD_FILE: Final[str] = "catalogue.json"
 REFUSAL_FILE: Final[str] = "refused.json"
 
 _VERSION_PATTERN: Final[str] = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 
 CatalogueVersion = Annotated[str, StringConstraints(pattern=_VERSION_PATTERN)]
-"""A build's directory name under `versions/`: one path segment of letters,
-digits, `.`, `_` and `-`, starting with a letter or digit."""
 
 
 class CatalogueArtifactError(Exception):
@@ -238,10 +224,9 @@ class CatalogueRefusal(_Model):
 
 
 def build_key(inputs: BuildInputs, *, identity_version: IdentityVersion) -> str:
-    """The SHA-256 of the format version, `inputs` and the version the
-    examples were answered at. A run whose key equals the published one has
-    nothing to build. The version is a key part and no `BuildInputs` field,
-    because a stored build with an unknown field is refused by other images."""
+    """The identity version is a key part and no `BuildInputs` field, because other images refuse a
+    stored build with an unknown field.
+    """
     payload = {"format_version": FORMAT_VERSION, **inputs.model_dump()}
     if identity_version == 2:
         payload["identity_version"] = identity_version
@@ -253,9 +238,9 @@ def format_root(base_uri: str) -> str:
 
 
 def read_pointer(base_uri: str) -> tuple[CataloguePointer | None, str | None]:
-    """The published pointer and its version token. A missing pointer gives
-    `(None, None)`. A malformed one gives `(None, token)`, so a publish can
-    replace it. Other read failures propagate."""
+    """A missing pointer gives `(None, None)` and a malformed one `(None, token)`, so a publish can
+    replace it. Other read failures propagate.
+    """
     uri = join_uri(format_root(base_uri), POINTER_FILE)
     found = read_uri_bytes_and_generation(uri)
     if found is None:
@@ -269,8 +254,7 @@ def read_pointer(base_uri: str) -> tuple[CataloguePointer | None, str | None]:
 
 
 def read_refusal(base_uri: str) -> CatalogueRefusal | None:
-    """The recorded refusal, or `None` when there is none or it does not
-    parse. Other read failures propagate."""
+    """None when there is no refusal or it does not parse. Other read failures propagate."""
     uri = join_uri(format_root(base_uri), REFUSAL_FILE)
     found = read_uri_bytes_and_generation(uri)
     if found is None:
@@ -283,17 +267,16 @@ def read_refusal(base_uri: str) -> CatalogueRefusal | None:
 
 
 def record_refusal(base_uri: str, refusal: CatalogueRefusal) -> None:
-    """Writes `refused.json` over any earlier refusal. The run writing it
-    has the lease."""
+    """Call it while holding the lease."""
     write_uri_bytes(
         join_uri(format_root(base_uri), REFUSAL_FILE), refusal.model_dump_json().encode("utf-8")
     )
 
 
 def publish(base_uri: str, artifact: CatalogueArtifact, *, expected_generation: str | None) -> bool:
-    """Writes the build create-only, then `current.json` conditional on
-    `expected_generation` (`None` does not require any pointer). Returns whether the
-    pointer write landed. `False` means another run published first."""
+    """Write the build create-only, then `current.json` conditional on `expected_generation` (None
+    accepts any pointer). `False` means another run published first.
+    """
     root = format_root(base_uri)
     build_uri = _build_uri(base_uri, artifact.catalogue_version)
     if not write_uri_bytes_if_unchanged(
@@ -313,9 +296,9 @@ def publish(base_uri: str, artifact: CatalogueArtifact, *, expected_generation: 
 
 
 def load_build(base_uri: str, catalogue_version: str) -> CatalogueArtifact:
-    """Reads one build. Raises `CatalogueArtifactError` when
-    `catalogue_version` is not one path segment, or the build is missing,
-    does not parse, or includes another version."""
+    """Raises `CatalogueArtifactError` for a bad version name, or a build that is missing, does not
+    parse or states another version.
+    """
     uri = _build_uri(base_uri, catalogue_version)
     try:
         artifact = CatalogueArtifact.model_validate_json(read_uri_bytes(uri))
@@ -329,8 +312,7 @@ def load_build(base_uri: str, catalogue_version: str) -> CatalogueArtifact:
 
 
 def _build_uri(base_uri: str, catalogue_version: str) -> str:
-    """Where build `catalogue_version` lives, refusing a version that would
-    name a path outside `versions/`."""
+    """Refuses a version that would name a path outside `versions/`."""
     if not re.fullmatch(_VERSION_PATTERN, catalogue_version):
         raise CatalogueArtifactError(
             f"catalogue version {catalogue_version!r} is not one path segment"
@@ -339,9 +321,9 @@ def _build_uri(base_uri: str, catalogue_version: str) -> str:
 
 
 def load_published(base_uri: str) -> CatalogueArtifact:
-    """Reads the build `current.json` names. Raises `CatalogueArtifactError`
-    when nothing is published, or the build is unreadable or includes
-    another version or key than the pointer."""
+    """Raises `CatalogueArtifactError` when nothing is published, or the build is unreadable or
+    disagrees with the pointer.
+    """
     pointer, _ = read_pointer(base_uri)
     if pointer is None:
         raise CatalogueArtifactError(f"no readable current.json under {format_root(base_uri)!r}")
@@ -357,8 +339,9 @@ def load_published(base_uri: str) -> CatalogueArtifact:
 def prune(
     base_uri: str, *, grace_seconds: float, now: Callable[[], float] = time.time
 ) -> tuple[str, ...]:
-    """Deletes and returns the builds other than the one `current.json` names, once
-    they and the pointer are `grace_seconds` old."""
+    """Delete and return the builds the pointer does not name, once they and the pointer are
+    `grace_seconds` old.
+    """
     return prune_versions(
         format_root(base_uri),
         pointer_build_id=lambda raw: CataloguePointer.model_validate_json(raw).catalogue_version,

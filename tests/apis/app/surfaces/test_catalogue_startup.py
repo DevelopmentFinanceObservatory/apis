@@ -1,6 +1,3 @@
-"""Every surface that reads the graph through the origin client refuses to start without a
-loadable origin catalogue."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -52,7 +49,7 @@ _FACTORIES = pytest.mark.parametrize(
 
 @pytest.fixture(autouse=True)
 def _no_catalogue_service() -> Iterator[None]:
-    """Replace the session's fake service with none, so each build loads its own."""
+    """So each build loads a catalogue in place of the session's fake."""
     with catalogue_service_module.singleton.isolated():
         yield
 
@@ -78,5 +75,4 @@ def test_startup_refuses_when_no_build_is_published(
 @_FACTORIES
 @pytest.mark.usefixtures("published_catalogue_uri")
 def test_startup_succeeds_with_a_published_catalogue(build: Callable[[], object]) -> None:
-    """Control: the same builds start once a catalogue is published."""
     build()

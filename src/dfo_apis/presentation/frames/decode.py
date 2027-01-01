@@ -1,17 +1,7 @@
-"""A version's stored frame decoded into the document the assembler reads, for
-`dfo_apis.presentation.frames.frame_store.LiveFrameStore.load`.
+"""Decode a version's stored frame into the document the assembler reads.
 
-`load()` reads a version's stored frame (`dfo_apis.datasets.render.renditions.servable_frame_location`): its
-canonical frame, Parquet, built into the parsed frame1 document the assembler reads
-(`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
-document, that document. Distinct cells of the built document are shared objects, so a
-250,000-row frame costs far less resident memory than a parsed frame1 document. A canonical
-frame of more rows than `dfo_apis.datasets.admission.pricing.MAX_OUTPUT_ROWS` (250,000) refuses `missing_rendering`. A dataset
-version, whose facts record `coverage.rows`, refuses on that count before its object is
-fetched, which bounds the bytes and documents in one load. A published `ops_` frame,
-whose lineage records no count, is fetched whole and refuses on its Parquet footer's count
-before its rows are decoded, which bounds the document; the analysis runner bounds its rows
-at the write.
+Cells are shared objects, so a large frame costs far less memory than parsed JSON. A frame past
+`MAX_OUTPUT_ROWS` is refused, on its recorded count before fetching where there is one.
 """
 
 from __future__ import annotations
@@ -37,25 +27,20 @@ from dfo_data_tools.materialise.output.formats import (
 logger = logging.getLogger(__name__)
 
 
-# The errors Datasets refuses the same bytes by (`dfo_data_tools.materialise.output.formats.STORED_FRAME_DECODE_ERRORS`).
+# The errors Datasets refuses the same bytes by.
 _MALFORMED_CONTENT = STORED_FRAME_DECODE_ERRORS
 
 
-# How long a client waits before it retries a frame this instance had no memory to decode.
 DECODE_RETRY_AFTER_S = 30
 
 
 @contextmanager
 def _decoding(location: StoredArtifactLocation) -> Generator[None]:
-    """Refuse what the block raises while it reads the content `location` names.
+    """The bytes are in memory and passed their digest check, so no failure here is a failed read.
 
-    The bytes are in memory and passed their digest check, so no failure to read them is a failed
-    read. Malformed content refuses `missing_rendering`, logged with the traceback: the parsers'
-    errors for bytes they cannot parse, and `FrameError` for content outside the grammar's
-    forms. Any other exception is a defect, which reaches `internal_error` with a note naming the
-    digest. `MemoryError`, which `pa.ArrowMemoryError` subclasses, says nothing about the bytes,
-    so it refuses the retryable `io` and names a wait (`DECODE_RETRY_AFTER_S`), since the next
-    try needs memory this instance may not have."""
+    Malformed content refuses `missing_rendering`. `MemoryError` (including `pa.ArrowMemoryError`)
+    says nothing about the bytes, so it refuses retryable `io`.
+    """
     try:
         yield
     except MemoryError as exc:
@@ -93,7 +78,6 @@ def stored_structural_view(
     continuation: Continuation | None,
     location: StoredArtifactLocation,
 ) -> StructuralView:
-    """`compute_structural_view` of the frame `location` stores, a function of its stored cells."""
     with _decoding(location):
         return compute_structural_view(frame=frame, continuation=continuation)
 
@@ -101,15 +85,11 @@ def stored_structural_view(
 def decode_frame(
     data: bytes, *, location: StoredArtifactLocation, max_rows: int
 ) -> tuple[Mapping[str, object], int]:
-    """The frame1 document `data` has and the bytes the cache counts for it, `document_bytes`
-    of its rows and columns. Both stored forms read into a canonical frame table and build the
-    document from it through `canonical_frame_document`, so their cells are shared alike: a
-    canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
-    row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
-    and a frame1 document through `dfo_data_tools.materialise.output.formats.read_frame1`, the one reader Datasets
-    reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
-    canonical frames. `_decoding` refuses what does not
-    decode."""
+    """The frame1 document and the bytes the cache counts for it.
+
+    Read through the readers Datasets uses, so both surfaces accept the same bytes. A frame1
+    document is not row-bounded, since it predates canonical frames.
+    """
     with _decoding(location):
         if location.media_type == FRAME1_MEDIA_TYPE:
             table = read_frame1(data).table
@@ -124,15 +104,13 @@ def decode_frame(
 
 
 _ROW_LIST_BYTES = 56
-"""CPython's size of an empty list, the per-row container of a built document."""
+"""CPython's size of an empty list, a built document's per-row container."""
 
 
 _VALUE_CELL_BYTES = 32
-"""The float or int a row's value cell holds, with its allocator overhead."""
+"""A value cell's float or int, with allocator overhead."""
 
 
 def document_bytes(*, rows: int, columns: int) -> int:
-    """The estimated resident size of a built canonical frame document: per row, its list,
-    one pointer per column and its value cell. Strings and units are shared across rows, so
-    they add little at scale."""
+    """Strings and units are shared across rows, so they are not counted."""
     return rows * (_ROW_LIST_BYTES + 8 * columns + _VALUE_CELL_BYTES)

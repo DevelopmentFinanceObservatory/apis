@@ -1,10 +1,5 @@
-"""The analysis runner against the client contract's `operation-outputs` vectors.
-
-Each vector names a verb, its arguments in the client's words, the rows of `data` and of
-`other`, and either the output rows or the refusal code. The runner computes the step over the
-two readings as a calculation's plan does (`compute_plan`), so `data` and `other`
-fill the verb's slots and `on` names its pairing. Rows compare in any
-order, and a row of an operation that writes under its own variable leaves `stat_var` out.
+"""The analysis runner against the client contract's `operation-outputs` vectors. Rows compare in
+any order.
 """
 
 from __future__ import annotations
@@ -32,7 +27,7 @@ _VECTORS = (
     REPO_ROOT / "packages/client-contract/src/dfo_client_contract/rules/operation-outputs.json"
 )
 _MEASURES = ("stat_var", "time_period", "value", "unit")
-# Columns a frame row carries and the contract's rows leave out, as the output digest does.
+# Columns a frame row has and the contract's rows leave out, as the output digest does.
 _UNCOMPARED = frozenset({"measurementMethod", "provenance", "status"})
 
 
@@ -46,8 +41,6 @@ def _frame(rows: list[dict[str, Any]]) -> Frame:
 
 
 def _arguments(verb: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """The client's `by` and `window` as the op-spec parameters they name; `on` and `change`
-    pass as they are."""
     out = dict(arguments)
     if "window" in out:
         out["window_start"], out["window_end"] = out.pop("window")

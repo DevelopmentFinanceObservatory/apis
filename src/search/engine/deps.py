@@ -1,9 +1,5 @@
-"""Dependency bundle built by the Search lifespan.
-
-`search_deps` applies the same fallbacks to lifespan and test-provided values. Routes outside the
-Search surface, such as the `/v2` search group, read the same bundle through a `SearchDepsCell`.
-`pipeline_deps` and `refresh_generation` bind the bundle for one resolve run, for the Search
-surface and for those routes alike.
+"""The dependency bundle built by the Search lifespan, which routes outside the Search surface read
+through a `SearchDepsCell`, so both bind a resolve run the same way.
 """
 
 from __future__ import annotations
@@ -37,9 +33,7 @@ from search.engine.withheld_figures import WithdrawnReader
 
 
 class SearchDepsNotSet(EngineInfraError):
-    """Retryable 503 `service_unavailable` when a request arrives before the Search lifespan sets
-    `SEARCH_DEPS_SLOT`.
-    """
+    """Retryable 503 for a request that arrives before the lifespan sets the deps."""
 
     def __init__(self) -> None:
         super().__init__("Search dependencies are not set: the surface's lifespan has not run")
@@ -47,11 +41,7 @@ class SearchDepsNotSet(EngineInfraError):
 
 @dataclass(frozen=True, slots=True)
 class SearchDeps:
-    """Optional dependencies are absent only where consumers define the outcome: observation
-    previews fail open, the options and catalogue routes return 503, the resolver builds
-    `Admission` locally, and missing caches or skills index disable optimisation or
-    enrichment.
-    """
+    """A dependency is optional only where consumers define what its absence does."""
 
     graph: EngineGraphClient
     resolver: EntityResolver
@@ -67,11 +57,8 @@ class SearchDeps:
     options_response_cache: OptionsResponseCache | None
     population_memo: OptionsPopulationMemo | None
     search_catalogue: SearchCatalogueService | None
-    # Bound around each request, so an answer naming one place breaks a facet tie on each
-    # facet's places across the whole variable. None leaves the tie to the unit's name.
+    # None leaves a facet tie to the unit's name.
     variable_breadth: VariableBreadthReader | None = None
-    # Set where the app has a Datasets store: every answer leaves out the figures of a dataset
-    # whose current stored version is withdrawn (`withheld_figures`).
     withdrawn_datasets: WithdrawnReader | None = None
 
 
@@ -95,11 +82,8 @@ def search_deps(
     variable_breadth: VariableBreadthReader | None = None,
     withdrawn_datasets: WithdrawnReader | None = None,
 ) -> SearchDeps:
-    """Assemble dependencies, using `live_graph` for `materialise_graph` and
-    `UNKNOWN_GENERATION` for an unset generation provider. Other values pass through unchanged.
-
-    A check for withdrawn datasets reads which dataset each source row of a cached answer
-    states, so the response cache then stores it (`ResponseCache.row_identities`).
+    """A withdrawal check reads each source row's dataset, so the response cache then stores row
+    identities.
     """
     if withdrawn_datasets is not None and response_cache is not None:
         response_cache.row_identities = True
@@ -145,11 +129,7 @@ class PipelineDeps(TypedDict):
 
 
 def pipeline_deps(deps: SearchDeps, *, uncached: bool = False) -> PipelineDeps:
-    """The clients, caches and memos one resolve run reads from `deps`.
-
-    An `uncached` run, which measures a first-time run, reads and writes no LLM memo or
-    cached response.
-    """
+    """An `uncached` run reads and writes no LLM memo or cached response."""
     return {
         "graph": deps.graph,
         "resolver": deps.resolver,
@@ -166,21 +146,15 @@ def pipeline_deps(deps: SearchDeps, *, uncached: bool = False) -> PipelineDeps:
 
 
 async def refresh_generation(deps: SearchDeps) -> int:
-    """Refresh the generation stamp the caches key on when it is stale, and return the
-    milliseconds the refresh took."""
+    """Returns the milliseconds the refresh took."""
     started = time.monotonic()
     await deps.generation.refresh_if_stale()
     return round((time.monotonic() - started) * 1000)
 
 
 class SearchDepsCell:
-    """The Search surface's `SearchDeps` and request scope, for routes mounted outside the
-    surface.
-
-    The surface's lifespan sets the cell once it has assembled `SearchDeps` and clears it on
-    exit (`search.engine.app.search_surface`). The request scope is the one the surface binds
-    around every one of its requests: the origin and conversion catalogues' snapshots, the
-    served graph release and the variable breadth reader.
+    """The Search surface's `SearchDeps` and request scope, for routes mounted outside the surface.
+    Its lifespan sets the cell and clears it on exit.
     """
 
     def __init__(self) -> None:
@@ -194,10 +168,8 @@ class SearchDepsCell:
     def set(
         self, deps: SearchDeps, *, request_scope: Callable[[], AbstractContextManager[object]]
     ) -> None:
-        """Give the routes mounted outside the surface `deps`, called before the process serves.
-
-        The `/v2` projection reads the row identities of a cached answer, so the response cache
-        in `deps` stores them from here on (`ResponseCache.row_identities`).
+        """Call before the process serves. The `/v2` projection reads row identities of cached
+        answers, so the cache stores them from here on.
         """
         if deps.response_cache is not None:
             deps.response_cache.row_identities = True
@@ -209,22 +181,16 @@ class SearchDepsCell:
         self._request_scope = None
 
     def get(self) -> SearchDeps:
-        """The bundle the lifespan set.
-
-        Raises:
-            SearchDepsNotSet: The Search surface's lifespan has not set the cell, or has exited.
-        """
+        """Raises `SearchDepsNotSet` when the lifespan has not set the cell, or has exited."""
         if self._deps is None:
             raise SearchDepsNotSet()
         return self._deps
 
     @asynccontextmanager
     async def bound(self) -> AsyncGenerator[SearchDeps]:
-        """Bind one request as the Search surface binds a request: enter the surface's request
-        scope, refresh the generation stamp when stale, and yield the bundle.
+        """Bind one request as the Search surface does.
 
-        Raises:
-            SearchDepsNotSet: The Search surface's lifespan has not set the cell, or has exited.
+        Raises `SearchDepsNotSet` when the cell is unset.
         """
         deps, request_scope = self._deps, self._request_scope
         if deps is None or request_scope is None:

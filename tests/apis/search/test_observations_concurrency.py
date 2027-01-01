@@ -1,5 +1,4 @@
-"""Tests for per-pair observation fetch concurrency. Events and barriers prove
-ordering and saturation without relying on elapsed-time guesses."""
+"""Per-pair observation fetch concurrency, proved by events and barriers, not elapsed time."""
 
 from __future__ import annotations
 
@@ -38,9 +37,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_build_observations_preview_series_stay_in_pair_order_under_inverted_completion():
-    """The last worker returns before the first starts. Equal values force the
-    StatVar and role-tuple tie-breaks, which keep series in entity order.
-    """
+    """Equal values force the StatVar and role-tuple tie-breaks."""
     entities = ["country/AAA", "country/BBB", "country/CCC"]
     later_entities_answered = threading.Event()
 
@@ -86,9 +83,6 @@ def test_build_observations_preview_series_stay_in_pair_order_under_inverted_com
 
 
 def test_build_observations_preview_concurrency_is_bounded_and_saturated(search_settings):
-    """With a cap of 3 and 5 pairs, the counter stays at or below 3. A
-    three-party barrier proves all workers run concurrently.
-    """
     cap = 3
     search_settings(obs_preview_concurrency=cap)
     entities = [f"country/E{i}" for i in range(cap + 2)]
@@ -145,9 +139,6 @@ def test_build_observations_preview_concurrency_is_bounded_and_saturated(search_
 def test_build_observations_total_preview_concurrency_is_process_wide_bounded(
     monkeypatch, search_settings
 ):
-    """Three calls each dispatch 5 pairs with a per-call cap of 8. The shared
-    semaphore, set to 4, limits their combined in-flight fetches to 4.
-    """
     total_cap = 4
     search_settings(obs_preview_concurrency=8)
     monkeypatch.setattr(
@@ -199,7 +190,7 @@ def test_build_observations_total_preview_concurrency_is_process_wide_bounded(
             coverage=empty_coverage_snapshot(),
         )
 
-    # Each worker runs under its own copy of the test's context, which binds the catalogue.
+    # Each worker runs under a copy of the test's context, which binds the catalogue.
     threads = [
         threading.Thread(target=contextvars.copy_context().run, args=(_worker, i)) for i in range(3)
     ]
@@ -218,9 +209,6 @@ def test_build_observations_total_preview_concurrency_is_process_wide_bounded(
 
 
 def test_build_observations_single_call_fanout_not_serialized_by_total_gate(search_settings):
-    """With the process-wide default of 32, one call reaches its per-call cap
-    of 3 across 5 pairs. The global gate does not reduce that concurrency.
-    """
     cap = 3
     search_settings(obs_preview_concurrency=cap)
     entities = [f"country/E{i}" for i in range(cap + 2)]
@@ -277,9 +265,6 @@ def test_build_observations_single_call_fanout_not_serialized_by_total_gate(sear
 def test_build_observations_pair_degrades_when_total_semaphore_wait_times_out(
     monkeypatch, search_settings
 ):
-    """A held global permit makes the pair wait past `SEARCH_GRAPH_TIMEOUT_S`.
-    The preview call is skipped and the pair counts as a hard failure.
-    """
     search_settings(graph_timeout_s=0.05)
     held_semaphore = threading.BoundedSemaphore(1)
     held_semaphore.acquire()  # the process-wide permit is already held elsewhere
@@ -309,8 +294,7 @@ def test_build_observations_pair_degrades_when_total_semaphore_wait_times_out(
 
 
 class _HeldPermits:
-    """A process-wide permit gate every permit of which is held elsewhere. It records the
-    longest each acquire would wait and refuses at once, so no test waits on it."""
+    """Records the longest each acquire would wait and refuses at once, so no test waits."""
 
     def __init__(self) -> None:
         self.timeouts: list[float | None] = []
@@ -326,8 +310,6 @@ class _HeldPermits:
 def test_build_observations_permit_wait_ends_at_the_bound_request_deadline(
     monkeypatch, search_settings
 ):
-    """A permit wait inside a bound request, or a fail-open scope, ends at that deadline,
-    however long `SEARCH_GRAPH_TIMEOUT_S` allows. The pair counts as timed out."""
     search_settings(graph_timeout_s=30)
     permits = _HeldPermits()
     monkeypatch.setattr(region_fetch, "_OBS_PREVIEW_TOTAL_SEMAPHORE", permits)
@@ -351,9 +333,6 @@ def test_build_observations_permit_wait_ends_at_the_bound_request_deadline(
 
 
 def test_build_observations_materialisation_usage_error_from_pooled_worker_propagates_uncaught():
-    """A worker's `MaterialisationUsageError` propagates through
-    `Future.result()` instead of counting as a hard pair failure.
-    """
     entities = ["country/AAA", "country/BBB", "country/CCC"]
 
     def _spy(
@@ -392,7 +371,6 @@ def test_build_observations_materialisation_usage_error_from_pooled_worker_propa
 
 
 def test_build_observations_output_byte_identical_at_concurrency_one_and_eight(search_settings):
-    """Changing concurrency from 1 to 8 leaves serialized output unchanged."""
     entities = [f"country/E{i}" for i in range(5)]
 
     def _spy(

@@ -1,41 +1,8 @@
 """The described part of a stored dataset, shared by the routes that read one.
 
-`described_part` looks the dataset up (`known.known_definition`, which reads the registry and
-then a definition row an answer stored, and writes nothing). It runs `describe_resolution`
-over its definition, the engine's describe entry. That entry reads the stored identity as stored at
-either identity version and calls no model. With `coverage` it asks the engine for option
-coverage (`include_option_coverage`), the probes that give every constraint-slot option its
-rows and parent and every entity option its coverage. Without it the part lists no slot menu. With
-`answer` it asks for the reads a route 4 answer shows, observations and skills.
-
-Parts are cached per instance in `DescribedParts`. The key has the generation stamp the request
-binds, the content key of the release it binds (`served_content_key`), the current year, the dataset id, its definition's digest and the
-coverage and answer flags. The release's code index and coverage decide every option's availability.
-An entry built with coverage or answer reads also serves an ask without them. A part built from a
-cut read (`DescribedPart.cut`) is returned uncached, and a request that sets `skip_cache` neither reads nor writes the cache. The lookup runs before
-the cache, so a moved or quarantined id is refused before the cache is read.
-
-A visitor who opens several pickers on one dataset costs at most two describes. Where the code
-index decides the dataset's members (`index_decides_membership`), the index counts the slot
-options, so the first ask takes option coverage whatever it needs and its entry serves every
-picker. Any other dataset's slot menus take reads of the graph that last seconds. There an ask
-without coverage leaves them out, and the first constraint slot opened after it costs a second
-describe.
-
-Requests that ask for the same entry at once share one describe, a task apart from all of them
-(`DescribedParts.run_or_join`). It runs under the budget and the deadline of the request that
-starts it, and each request waits for it until its own deadline. Every request waiting gets what
-it ends with: the part, also a cut one the cache does not keep, or the error. A request joins only
-in the first `JOIN_S` seconds of that budget, so it gives up at most that much reading time, and a
-later one starts a run of its own.
-
-The describe reads the stored definition's definition plan
-(`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
-composite datasets limit the engine's reads
-(`search.engine.region.definition_request.posted_definition_plan`). A plan that leaves party
-totals out has the engine leave the group totals of the open party roles out of the groups
-the preview reads, before it ranks or counts them
-(`search.engine.region.observations.party_totals`). The preview and its counts then read only
+The describe reads the stored identity and calls no model. Parts are cached per instance
+(`DescribedParts`), and requests asking for the same entry at once share one describe. It reads the
+stored definition's definition plan, as a build does, so that the preview and its counts read only
 cells a built version of the dataset keeps.
 """
 
@@ -86,22 +53,18 @@ from search.engine.deps import SearchDeps
 from search.engine.response_cache_keys import is_storable
 
 CACHE_ENTRIES = 256
-"""Entries one instance keeps. A described part with option coverage is tens of kilobytes of
-models, so 256 entries hold a few megabytes: every dataset a busy minute of picker opens
-touches, well under an instance's memory."""
+"""At option coverage a part is tens of kilobytes of models, so 256 entries are a few megabytes."""
 
 
 @dataclass(frozen=True, slots=True)
 class DescribedPart:
-    """One dataset's described part, with the one-part `resolution` it came from, which an
-    answer projects, and the public `definition` it describes. `coverage` is true when the
-    engine ran the option coverage probes for it, `answer` when it read the observations and
-    skills a route 4 answer shows, and `cut` when a read behind it was cut or failed. A cut
-    part may lack options or counts a complete read would give. `cut_menus` has the only menus
-    the lost reads fill, None when one may touch more of the part. `definition` is the identity
-    version 2 public definition an edit of the dataset applies to, `None` for a spec1
-    definition the importer reads (`identity_entry.base_definition`). `identity` is the stored
-    identity as the engine reads it (`identity_entry.describe_entry`)."""
+    """One dataset's described part, the one-part `resolution` an answer projects, and its
+    `definition`.
+
+    `definition` is `None` for a spec1 definition the importer reads. `cut` is true when a read
+    behind the part was cut or failed, so it may lack options or counts. `cut_menus` names the only
+    menus the lost reads fill, and is None when they may touch more.
+    """
 
     dataset_id: str
     resolution: Resolution
@@ -118,13 +81,11 @@ class DescribedPart:
         return part
 
     def cuts(self, menu: Menu) -> bool:
-        """Whether a cut or failed read may leave `menu` incomplete."""
         return self.cut and (self.cut_menus is None or menu in self.cut_menus)
 
 
 class DefinitionWithheld(ProblemError):
-    """`not_found` for a quarantined definition, one of two definitions that hash to the
-    same id."""
+    """`not_found` for a quarantined definition, one of two definitions that hash to the same id."""
 
     def __init__(self, dataset_id: str) -> None:
         super().__init__("not_found", detail=f"The definition of {dataset_id} is withheld.")
@@ -135,9 +96,7 @@ type NotDescribedKind = Literal["derived", "pinned", "engine"]
 
 
 class NotDescribed(Exception):
-    """A stored dataset `describe` cannot state, with the `kind` that stops it: a derived
-    definition, one that names one variable (`pinned`), or one the engine refuses outright
-    (`engine`, `cause` the `IdentityError` or `EngineInputError`)."""
+    """A stored dataset `describe` cannot state, with the `kind` that stops it."""
 
     def __init__(self, dataset_id: str, kind: NotDescribedKind, cause: Exception) -> None:
         super().__init__(f"{dataset_id} cannot be described ({kind})")
@@ -149,18 +108,13 @@ class NotDescribed(Exception):
 type _Key = tuple[str, str, int, str, str, bool, bool]
 
 _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
-"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
 
 
 def _asked(stamp: str, stored: StoredDefinition, *, release: str) -> tuple[str, str, int, str, str]:
-    """A key without its flags. The latest year a part states is read against the current one."""
     return (stamp, release, current_year(), stored.spec_id, stored.identity_digest)
 
 
 class DescribedParts:
-    """The described parts one instance keeps, at most `maxsize`, for the lifetime their
-    generation stamps give (`ttu_from_stamp_key`)."""
-
     def __init__(self, *, maxsize: int = CACHE_ENTRIES) -> None:
         self._entries: TLRUCache[_Key, DescribedPart] = TLRUCache(
             maxsize=maxsize, ttu=ttu_from_stamp_key
@@ -178,10 +132,11 @@ class DescribedParts:
         answer: bool = False,
         menus: bool = True,
     ) -> DescribedPart | None:
-        """The kept part for the ask under `stamp` and the release content key `release`: the
-        fullest entry that has all the ask reads. An entry read for an answer without coverage
-        lacks the unit and method menus (`describe_resolution`), so it serves no other ask with
-        `menus`."""
+        """The fullest kept entry that has all the ask reads.
+
+        An entry read for an answer without coverage lacks the unit and method menus, so it serves
+        no other ask with `menus`.
+        """
         key = _asked(stamp, stored, release=release)
         with self._lock:
             for flags in _SERVING_FLAGS:
@@ -197,8 +152,6 @@ class DescribedParts:
     def keep(
         self, stamp: str, stored: StoredDefinition, described: DescribedPart, *, release: str
     ) -> None:
-        """Keep `described`, the part of `stored`, under `stamp` and the release content key
-        `release`, unless a read behind it was cut."""
         if described.cut:
             return
         key = (*_asked(stamp, stored, release=release), described.coverage, described.answer)
@@ -212,11 +165,12 @@ class DescribedParts:
         *,
         joinable_until: float,
     ) -> DescribedPart:
-        """What the describe of `key` ends with: the one running on this event loop, or `run`
-        started now, which later requests join until `joinable_until`, a `time.monotonic`
-        instant. The run is a task of its own, so a request that is cancelled or reaches its
-        deadline leaves only its wait, and `run` binds its own deadline. A route 4 answer that
-        starts it keeps its permit until it ends (`executor.hold_thread`)."""
+        """What the describe of `key` ends with: the running one, or `run` started now.
+
+        The run is a separate task, so a cancelled or timed-out request leaves only its wait, and
+        `run` binds its deadline. A route 4 answer that starts it keeps its permit until it ends
+        (`executor.hold_thread`).
+        """
         task, until = self._running.get(key, (None, 0.0))
         if task is None or time.monotonic() >= until:
             task = asyncio.create_task(run())
@@ -226,8 +180,7 @@ class DescribedParts:
         return await asyncio.shield(task)
 
     def _ended(self, key: _Key, task: asyncio.Task[DescribedPart]) -> None:
-        """Forget the run of `key` unless a later one replaced it, and read its error, which no
-        request may be waiting for."""
+        """Also reads the task's error, which no request may be waiting for."""
         if self._running.get(key, (None, 0.0))[0] is task:
             del self._running[key]
         if not task.cancelled():
@@ -239,11 +192,11 @@ class DescribedParts:
 
 
 JOIN_S = 10.0
-"""How far into its budget a describe still takes requests that ask for the same entry. Longer
-than the describe of a broad dataset, about 4 seconds on a server with one CPU."""
+"""A request joins a describe only this far into its budget, so that it gives up little reading
+time. Longer than a broad dataset's describe, about 4 s on one CPU.
+"""
 
 PARTS = DescribedParts()
-"""This instance's described parts, which every route reading one shares."""
 
 
 async def described_part(
@@ -261,29 +214,13 @@ async def described_part(
 ) -> DescribedPart:
     """The described part of the stored dataset `dataset_id`, from `parts` when kept there.
 
-    Call inside `bound_search_deps`, whose generation stamp and bound release key the entry.
-    The stored definition is read in a short transaction on `store` that closes before the
-    engine runs, so the run does not take a pool connection. It closes before `parts` too, so a moved or
-    quarantined id is refused before the cache is read. `named` keeps the stored definition,
-    which route 4 writes as the dataset's definition row before it names the id, a refusal's
-    links included. `answer` asks for the observations and skills a route 4 answer shows.
-    `menus` false says the caller lists no option menu, so any kept part serves it.
-    `skip_cache` is the request's cache policy: with it the describe neither reads nor
-    writes `parts` and shares no run. A describe runs under `budget`, the caller's request
-    budget, or a new one when omitted, or under that of the request whose run it joins. The
-    stored definition's connection borrow ends by `budget`'s hard deadline, or by the bound
-    request deadline when that comes first.
+    Call inside `bound_search_deps`. The lookup runs before the cache read, so that a moved or
+    quarantined id is refused, and its transaction closes before the engine runs. `named` keeps the
+    stored definition, which route 4 writes before it names the id.
 
-    Raises:
-        DatasetMoved: the id map has `dataset_id`.
-        ProblemError: `dataset_unknown` when neither the registry nor a definition row that
-            hashes to the id records the dataset, or the registry has no readable definition
-            of it, and `not_found` when its definition is quarantined (`DefinitionWithheld`).
-        NotDescribed: the definition cannot be described: a derived definition, one that
-            names one variable, or one the engine refuses outright.
-        TimeoutError: the describe, or a read it needs whole, reached its deadline.
-        MintedQueryMismatch: the engine read another member query than the stored
-            definition's, an internal error naming the dataset.
+    Raises `DatasetMoved`, `ProblemError` (`dataset_unknown`, or `not_found` for a quarantined
+    definition), `NotDescribed`, `TimeoutError` and `MintedQueryMismatch` (the engine read another
+    member query than the stored definition's).
     """
     deadline = None if budget is None else budget.hard
     stored = await asyncio.to_thread(_stored_definition, store, dataset_id, deadline=deadline)
@@ -348,25 +285,16 @@ async def described_part(
 
 @dataclass(frozen=True, slots=True)
 class DescribedIdentity:
-    """One dataset's stored identity as the engine reads it, and the public `definition` an
-    edit of it applies to, read with no engine run (`described_identity`)."""
-
     dataset_id: str
     definition: Mapping[str, Any] | None
     identity: BaseIdentity
 
 
 async def described_identity(dataset_id: str, *, store: DatasetStore) -> DescribedIdentity:
-    """The stored identity and public definition of the dataset `dataset_id`, looked up as
-    `described_part` looks it up. It serves a read without a described part, such as route 7's
-    entity roles, whose options the options door computes from the identity. Its connection
-    borrow ends by the bound request deadline.
+    """The stored identity and public definition of `dataset_id`, without an engine run.
 
-    Raises:
-        DatasetMoved: the id map has `dataset_id`.
-        ProblemError: as `described_part` raises for the lookup.
-        NotDescribed: a derived definition, one that names one variable, or one this process's
-            identity model refuses.
+    Raises `DatasetMoved`, `ProblemError` as `described_part` does for the lookup, and
+    `NotDescribed`.
     """
     stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
     try:
@@ -382,9 +310,6 @@ async def described_identity(dataset_id: str, *, store: DatasetStore) -> Describ
 def _stored_definition(
     store: DatasetStore, dataset_id: str, *, deadline: float | None = None
 ) -> StoredDefinition:
-    """The stored definition of `dataset_id`, read in one transaction whose connection borrow
-    ends by `deadline`, a `time.monotonic` instant, or by the bound request deadline when that
-    comes first (`request_deadline.bounded_deadline`)."""
     try:
         with store.transaction(deadline=bounded_deadline(deadline)) as tx:
             known: KnownDefinition = known_definition(tx, dataset_id)
@@ -396,18 +321,17 @@ def _stored_definition(
 
 
 def _not_described_kind(stored: StoredDefinition, cause: Exception) -> NotDescribedKind:
-    """The kind of the stored definition `describe` refused with `cause`: derived, a
-    definition that names one variable, or another base definition the engine refuses."""
     if isinstance(cause, PinnedVariable):
         return "pinned"
     return "derived" if is_derived(stored.identity) else "engine"
 
 
 def _cut(resolution: Resolution) -> bool:
-    """Whether a read behind `resolution` was cut: the run timed out, or a warning marks a
-    read that failed or ran past its deadline, by the rule the response cache applies
-    (`is_storable`). A UN refusal counts as cut whatever the catalogue build refused. So does
-    a part whose place check did not settle, which no warning marks (`_unsettled`)."""
+    """Whether a read behind `resolution` was cut, so the part must not be cached.
+
+    A UN refusal counts as cut whatever the catalogue build refused, and so does a part whose place
+    check did not settle, which no warning marks.
+    """
     return any(map(_unsettled, resolution.parts)) or not is_storable(
         resolution,
         timed_out=bool(resolution.diagnostics.timed_out),
@@ -418,8 +342,6 @@ def _cut(resolution: Resolution) -> bool:
 
 
 def _cut_menus(resolution: Resolution) -> frozenset[Menu] | None:
-    """The menus the lost reads behind `resolution` fill (`Warning.lost_menu`), None when it
-    is cut without them too."""
     holders = (resolution.diagnostics, *resolution.parts)
     rest = [
         h.model_copy(update={"warnings": [w for w in h.warnings if w.lost_menu is None]})
@@ -431,8 +353,6 @@ def _cut_menus(resolution: Resolution) -> frozenset[Menu] | None:
 
 
 def _unsettled(part: Part) -> bool:
-    """Whether `part` stands on a lost read (`search_unfinished`) or on the countries fallback
-    one request took (`ResolvedScope.unsettled`)."""
     if isinstance(part, NoDataPart):
         spec = part.no_data.flagged_match
         unfinished = part.no_data.search_unfinished

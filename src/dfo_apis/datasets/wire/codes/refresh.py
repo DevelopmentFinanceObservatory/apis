@@ -1,5 +1,4 @@
-"""Refusal codes owned by the frame refresh door. It reuses `codes_core`'s `spec_not_found`
-and `codes_snapshot`'s `snapshot_not_found`."""
+"""Refusal codes owned by the frame refresh door."""
 
 from __future__ import annotations
 

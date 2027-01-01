@@ -1,5 +1,3 @@
-"""Tests declared-role stamps, the split of a five-tuple by role class, and degenerate role arcs."""
-
 from __future__ import annotations
 
 import logging
@@ -19,14 +17,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# derive_shapes: declared_roles stamp
-# ---------------------------------------------------------------------------
-
-
 class TestDeriveShapesDeclaredRoles:
-    """A five-tuple's subject-only members and its role-bearing members are separate shapes."""
-
     def _person_arcs(self, *, observation_properties: list[str] | None = None) -> dict:
         arcs: dict = {
             "populationType": {"nodes": [{"dcid": "Person"}]},
@@ -57,7 +48,6 @@ class TestDeriveShapesDeclaredRoles:
         assert shapes[0].declared_roles == ("observationAbout",)
 
     def test_role_bearing_group_stamps_its_declared_roles(self):
-        """A neutral test StatVar declares provider and recipient roles."""
         sv_dcid = "Amount_EconomicActivity_RoleBearingFixture"
         arcs = self._person_arcs(observation_properties=["provider", "recipient"])
         nodes = {sv_dcid: {"label": "Role-bearing fixture", "arcs": arcs}}
@@ -68,8 +58,7 @@ class TestDeriveShapesDeclaredRoles:
         assert shapes[0].declared_roles == ("provider", "recipient")
 
     def test_only_the_subject_only_shape_carries_member_coverage(self):
-        """The place probe reads subject facets, so a role-bearing member's coverage is
-        unknown however the probe answers."""
+        """The place probe reads subject facets, so a role-bearing member's coverage stays unknown."""
         subject_sv, role_sv = "Count_Person_SubjectCoverage", "Count_Person_RoleCoverage"
         nodes = {
             subject_sv: {"label": "Subject", "arcs": self._person_arcs()},
@@ -90,7 +79,6 @@ class TestDeriveShapesDeclaredRoles:
         }
 
     def test_representative_degenerate_arc_raises_role_signature_error(self):
-        """A degenerate role arc leaves no viable group and raises ``RoleSignatureError``."""
         sv_dcid = "Count_Person_DegenerateRepresentative"
         arcs = self._person_arcs(observation_properties=["observationAbout"])
         nodes = {sv_dcid: {"label": "Degenerate", "arcs": arcs}}
@@ -100,7 +88,6 @@ class TestDeriveShapesDeclaredRoles:
             derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
 
     def test_degenerate_arc_skips_its_group_and_the_subject_only_members_keep_their_shape(self):
-        """A degenerate arc reads as role-bearing, so it leaves the subject-only shape whole."""
         good_sv = "Count_Person_GoodRepresentative"
         bad_sibling_sv = "Count_Person_BadSibling"
         nodes = {
@@ -119,9 +106,6 @@ class TestDeriveShapesDeclaredRoles:
         ]
 
     def test_degenerate_arc_logs_error_and_differing_role_classes_log_none(self, caplog):
-        """Degenerate role arcs log errors.
-
-        Members of different role classes produce no error logs."""
         bad_sv = "Count_Person_DegenerateLogged"
         nodes = {
             bad_sv: {
@@ -160,8 +144,6 @@ class TestDeriveShapesDeclaredRoles:
         assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
 
     def test_subject_only_and_role_bearing_members_of_a_five_tuple_are_two_shapes(self):
-        """The subject-only shape keeps the five-tuple's id and the role-bearing shape takes
-        a suffix."""
         mixed_a = "Count_Person_MixedA"
         mixed_b = "Count_Person_MixedB"
         agree_a = "Amount_EconomicActivity_AgreeA"
@@ -184,9 +166,9 @@ class TestDeriveShapesDeclaredRoles:
         }
 
     def test_role_bearing_members_of_several_role_sets_share_one_shape(self):
-        """A recipient-only member and a provider-and-recipient member form one shape that
-        declares both roles. The five-tuple's primary class is subject-only, since the index
-        does not carry it, so the role-bearing shape takes the `_by_role` suffix."""
+        """The index does not have this five-tuple, so its primary class is subject-only and the
+        role-bearing shape takes the `_by_role` suffix.
+        """
         recipient_sv = "Amount_EconomicActivity_RecipientOnly"
         pair_sv = "Amount_EconomicActivity_ProviderAndRecipient"
         nodes = {
@@ -212,8 +194,6 @@ class TestDeriveShapesDeclaredRoles:
         ]
 
     def test_two_roles_on_one_flow_axis_skip_the_group(self):
-        """Members naming the destination axis by two roles leave no role to bind a place
-        under, so the group is skipped."""
         debtor_sv = "Amount_EconomicActivity_Debtor"
         recipient_sv = "Amount_EconomicActivity_Recipient"
         nodes = {
@@ -239,7 +219,6 @@ class TestDeriveShapesDeclaredRoles:
         ],
     )
     def test_role_class_split_is_order_independent(self, order):
-        """Either input order yields the same shape ids over the same members."""
         nodes = {
             "Count_Person_PermA": {"label": "A", "arcs": self._person_arcs()},
             "Count_Person_PermB": {
@@ -257,7 +236,6 @@ class TestDeriveShapesDeclaredRoles:
         }
 
     def test_agreeing_role_bearing_members_stamp_the_shared_signature(self):
-        """Matching member signatures are stamped on the shape."""
         agree_a = "Amount_EconomicActivity_RoleAgreeA"
         agree_b = "Amount_EconomicActivity_RoleAgreeB"
         nodes = {

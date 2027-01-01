@@ -87,17 +87,12 @@ __all__ = [
 
 
 DEFAULT_MAX_RESIDENT_BYTES = 384 * 1024 * 1024
-"""The memory budget for one loaded build, against the size its manifest records for its
-tables, its UN tables, its arc tables, its family tables and its walk pages together
-(`budget_bytes`). The serving loader refuses a build past it, and the job takes walk
-families out of a build until it fits (`dfo_data_tools.indexes.origin_catalogue.build.job.fit_walk_to_budget`). The
-dfo-dev apis service runs one process in a 4 GiB container. Loading a build adds about 1.64
-times its recorded size to the resident set (the dev build `20261012T084113Z-21663d22`
-records 240.8 MiB and adds 383 to 403 MiB on macOS), and two builds are resident during a
-swap. The composed app with the Search and graph surfaces starts at about 1,170 MiB without
-the catalogue. A build at the budget then needs 1,170 + 2 x 1.64 x 384 = about 2,430 MiB,
-which leaves about 1.6 GiB for the Datasets surface, whose start the 1,170 MiB leaves out,
-and a graph release swap."""
+"""The memory budget for one loaded build, against its manifest's recorded sizes.
+
+Loading adds well over the recorded size to the resident set, and two builds are resident during a
+swap, which the dfo-dev apis container must fit beside its surfaces. The loader refuses a build past
+it, and the job takes walk families out until it fits.
+"""
 
 
 _PARQUET_COMPRESSION = "zstd"
@@ -219,9 +214,7 @@ _FAMILIES_SCHEMA: Final = pa.schema(
 
 
 UN_DECODE_ROWS: Final[int] = 4_096
-"""Rows of a UN or arc table file converted to Python objects at a time. A whole
-column converted at once holds a Python object per arc reference and per
-topic leaf, several times the size of the tables they decode to."""
+"""A whole column converted at once is several times the size of the tables it decodes to."""
 
 
 FILES: Final[dict[str, str]] = {
@@ -270,12 +263,9 @@ ALL_FILES: Final[dict[str, str]] = {
     **FAMILY_FILES,
     **WALK_FILES,
 }
-"""Every file `load_catalogue` reads, so it reads them in one concurrent batch."""
 
 
 class CataloguePublishDeferred(RuntimeError):
-    """The graph release cannot yet be paired with this catalogue."""
-
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
@@ -286,26 +276,21 @@ class CatalogueArtifactError(Exception):
 
 
 class CatalogueTooLargeError(CatalogueArtifactError):
-    """A build's tables, the UN and arc tables and walk pages included, exceed the loader's
-    memory budget."""
+    """A build's tables exceed the loader's memory budget."""
 
 
 @dataclass(frozen=True, slots=True)
 class EncodedBuild:
-    """A build ready to publish: its manifest and each table file's bytes."""
-
     manifest: CatalogueManifest
     files: Mapping[str, bytes]
 
 
 def format_root(base_uri: str) -> str:
-    """This format's root under `base_uri`, the only prefix read or written."""
+    """The only prefix read or written."""
     return join_uri(base_uri, FORMAT_ROOT)
 
 
 def checked_walk_bytes(files: Mapping[str, bytes], pages: WalkPages, *, label: str) -> int:
-    """The size in memory of the walk pages `files` decode to, refusing a file that does not
-    decode to `pages`."""
     decoded = decode_walk_pages(files, label=label)
     if decoded.pages != pages.pages:
         raise CatalogueArtifactError(f"{label}: the walk pages do not decode to what was encoded")
@@ -313,11 +298,9 @@ def checked_walk_bytes(files: Mapping[str, bytes], pages: WalkPages, *, label: s
 
 
 def check_walk_pages(arcs: ArcTables, pages: WalkPages, *, label: str) -> None:
-    """Refuses walk pages naming a subject no arc table has, a UN dcid aside, which would
-    read live where the build promises the tables have it, and a `walk` table node that is
-    neither a page's subject nor a walk subject's denominator. The `walk` table may have
-    withheld variables, which `check_arc_scope` refuses in `dfo` and `base`, since it stays
-    out of the family summaries."""
+    """Refuses a page subject no arc table has (UN dcids aside), which would read live, and a `walk`
+    node that is neither a subject nor a denominator. `walk` may have withheld variables.
+    """
     named: set[str] = set()
     unheld: set[str] = set()
     for page in pages.pages.values():
@@ -347,17 +330,13 @@ def check_walk_pages(arcs: ArcTables, pages: WalkPages, *, label: str) -> None:
 
 
 def check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) -> None:
-    """Refuses arc tables that disagree with the variables the build lists.
+    """Refuses arc tables that disagree with the listed variables.
 
-    A `dfo` node with arcs must be a listed DFO variable, and an empty one a node the
-    build does not list: the `dfo` table has empty each resolver-index subject the graph
-    has no node for (`dfo_data_tools.indexes.origin_catalogue.build.arc_reads.read_catalogue_arcs`), which routes as a
-    confirmed absence. The `base` table has the listed base variables, each DFO variable
-    whose node is base Data Commons', such as `Count_Person`, and each base node a
-    resolver index names, so a `base` node may be any node admission admits. A `dfo` or
-    `base` node must not be one admission refuses, a withheld variable that is not DFO's,
-    whose arcs would reach the family summaries. A `schema` node must not be listed. Every
-    listed variable must appear in the `dfo` or `base` table, so none reads live."""
+    An empty `dfo` node is a confirmed absence, an unlisted resolver-index subject. A `base` node
+    may be any node admission admits. No `dfo` or `base` node may be a withheld non-DFO variable,
+    whose arcs would reach the family summaries. A `schema` node is not listed, and every listed
+    variable is in `dfo` or `base`, so none reads live.
+    """
     listed = tables.dfo_variables | tables.base_variables.keys()
     refused = tables.withheld_variables - tables.dfo_variables
     for name, outside in (
@@ -386,15 +365,12 @@ def check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) -> 
 
 @dataclass(frozen=True, slots=True)
 class StagedBuild:
-    """A complete immutable build awaiting its conditional pointer write."""
-
     root: str
     build: EncodedBuild
 
 
 def stage_build(base_uri: str, build: EncodedBuild) -> StagedBuild:
-    """Upload each build file once, manifest last. Unreferenced builds age out
-    through the same grace period as superseded builds."""
+    """Uploads the manifest last. Unreferenced builds age out like superseded ones."""
     root = format_root(base_uri)
     prefix = join_uri(root, VERSIONS_PREFIX, build.manifest.build_id)
     payloads = [*build.files.items(), (MANIFEST_FILE, build.manifest.to_json().encode("utf-8"))]
@@ -415,15 +391,13 @@ def publish_build(
     expected_generation: str | None,
     before_commit: Callable[[], None] | None = None,
 ) -> bool:
-    """Stage an unstaged build and conditionally commit its pointer."""
     root = format_root(base_uri)
     staged = build if isinstance(build, StagedBuild) else stage_build(base_uri, build)
     if staged.root != root:
         raise CatalogueArtifactError("Cannot publish a build staged under a different root")
     build = staged.build
     pointer = CataloguePointer(build_id=build.manifest.build_id, identity=build.manifest.identity)
-    # A slow upload may have exhausted the caller's lease. Check at the pointer
-    # write, after all files have landed. Unreferenced builds are pruned as usual.
+    # A slow upload may have exhausted the caller's lease, so check at the pointer write.
     if before_commit is not None:
         before_commit()
     return write_uri_bytes_if_unchanged(
@@ -548,8 +522,7 @@ def encode_scan(tables: CatalogueTables) -> bytes:
 
 
 def encode_un_mirror(mirror: UnMirror) -> dict[str, bytes]:
-    """The UN tables' five files. Arc rows are numbered in first-use order
-    over the variables sorted by dcid, so equal tables encode to equal bytes."""
+    """Rows are numbered over sorted dcids, so equal tables encode to equal bytes."""
     variables = sorted(mirror.variables)
     rows: dict[UnArc, int] = {}
     arc_lists = [
@@ -605,9 +578,7 @@ def encode_un_mirror(mirror: UnMirror) -> dict[str, bytes]:
 
 
 def encode_arc_tables(arcs: ArcTables) -> dict[str, bytes]:
-    """The arc tables' five files. Target rows are numbered in first-use
-    order over the DFO, base, schema and walk nodes, each table sorted by
-    dcid, so equal tables encode to equal bytes."""
+    """Rows are numbered over sorted dcids, so equal tables encode to equal bytes."""
     rows: dict[UnArc, int] = {}
     encoded: dict[str, bytes] = {}
     for name, table in (
@@ -628,7 +599,6 @@ def encode_arc_tables(arcs: ArcTables) -> dict[str, bytes]:
 def _encode_arc_targets(
     rows: list[UnArc], *, labels: Mapping[str, str | None] | None = None
 ) -> bytes:
-    """Target rows, with a `label` column from `labels` when given."""
     columns: dict[str, list[Any]] = {
         "property": [arc.property for arc in rows],
         "dcid": [arc.dcid for arc in rows],
@@ -643,8 +613,7 @@ def _encode_arc_targets(
 
 
 def encode_walk_pages(pages: WalkPages) -> bytes:
-    """The walk page file, one row per request in request order, so equal pages encode to
-    equal bytes."""
+    """In request order, so equal pages encode to equal bytes."""
     requests = sorted(pages.pages)
     return encode_parquet(
         pa.table(
@@ -665,8 +634,7 @@ def encode_walk_pages(pages: WalkPages) -> bytes:
 
 
 def encode_families(families: FamilyTables) -> bytes:
-    """The family table file: the arc tables' rows, then the UN tables', each in key
-    order, so equal tables encode to equal bytes."""
+    """In key order, so equal tables encode to equal bytes."""
     rows = [
         (un, key, summary)
         for un, table in ((False, families.arcs), (True, families.un))
@@ -695,7 +663,6 @@ def encode_families(families: FamilyTables) -> bytes:
 
 
 def _key_order(key: FamilyKey) -> tuple[tuple[bool, str], ...]:
-    """A total order over family keys, a missing qualifier or denominator first."""
     return tuple((field is not None, str(field or "")) for field in key)
 
 
@@ -770,8 +737,7 @@ def bitset_width(places: int) -> int:
 def resident_bytes(
     tables: CatalogueTables | UnMirror | ArcTables | FamilyTables | WalkPages,
 ) -> int:
-    """The tables' size in memory: every object reachable from them, each
-    counted once, by `sys.getsizeof`."""
+    """Every reachable object counted once, by `sys.getsizeof`."""
     seen: set[int] = set()
     stack: list[Any] = [tables]
     total = 0
@@ -792,7 +758,7 @@ def resident_bytes(
 
 
 def read_published_pointer(base_uri: str) -> CataloguePointer | None:
-    """Reads `current.json` once. Returns `None` when it is missing or malformed."""
+    """`None` when missing or malformed."""
     uri = join_uri(format_root(base_uri), POINTER_FILE)
     try:
         return CataloguePointer.from_json(read_uri_bytes(uri))
@@ -801,8 +767,6 @@ def read_published_pointer(base_uri: str) -> CataloguePointer | None:
 
 
 def budget_bytes(manifest: CatalogueManifest) -> int:
-    """The bytes the loader checks against `max_resident_bytes`: the manifest's five
-    `resident_bytes` together."""
     return (
         manifest.resident_bytes
         + manifest.un_mirror.resident_bytes
@@ -813,17 +777,10 @@ def budget_bytes(manifest: CatalogueManifest) -> int:
 
 
 UN_FACTS_FORMAT: Final[int] = 7
-"""The first format whose builds write card facts and documentation facts
-for UN entries."""
 
 
 @dataclass(frozen=True, slots=True)
 class BuildUnTables:
-    """One build directory's UN rows, the card facts and documentation facts
-    it records for their entries (none before format 7), the places the UN
-    front door refused it, and its UN tables, with the build's id and
-    format."""
-
     build_id: str
     format_version: int
     rows: Mapping[str, ProvenanceRow]
@@ -842,10 +799,9 @@ def un_entries(
     required: bool,
     label: str,
 ) -> list[Any]:
-    """The items of the JSON list file `logical` whose `ref` is in `refs`, so
-    the current format's decoder reads them whatever the format of the
-    file's other items. When `required`, refuses a build without the file or
-    without an item for each ref. Otherwise a missing file reads as empty."""
+    """Only items in `refs`, so the current decoder reads them whatever the other items' format.
+    When `required`, refuses a missing file or ref.
+    """
     if logical not in files and not required:
         return []
     entries = [item for item in json.loads(read(logical)) if item["ref"] in refs]
@@ -874,9 +830,6 @@ def walk_pages_from(
 def decode_walk_pages(
     files: Mapping[str, bytes], *, label: str, ingestion: Ingestion | None = None
 ) -> WalkPages:
-    """Decodes the walk page file, keyed by its standard file name, into pages including
-    `ingestion`. Pages share one string per distinct subject. Refuses a request twice, a
-    filter property twice in one request, a page longer than its cap, and nulls."""
     try:
         strings: dict[str, str] = {}
         pages: dict[WalkRequest, WalkPage] = {}
@@ -898,16 +851,10 @@ def decode_walk_pages(
             )
         return WalkPages(pages=pages, ingestion=ingestion)
     except (ValueError, KeyError, TypeError, pa.ArrowException) as exc:
-        # CatalogueTableError is a ValueError.
         raise CatalogueArtifactError(f"{label}: {exc!r}") from exc
 
 
 def decode_family_tables(files: Mapping[str, bytes], *, label: str) -> FamilyTables:
-    """Decodes the family table file, keyed by its standard file name. Rows share one
-    string per distinct property, value and key field. Refuses a key twice in one table, a
-    family of no member or naming a member twice, a property listed twice or with no value or a value twice, a
-    `properties` and `values` of different lengths, a shared property not listed or listed
-    with several values, a total without a name or a name without a total, and nulls."""
     try:
         strings: dict[str, str] = {}
         tables: tuple[dict[FamilyKey, FamilySummary], dict[FamilyKey, FamilySummary]] = ({}, {})
@@ -964,15 +911,11 @@ def decode_family_tables(files: Mapping[str, bytes], *, label: str) -> FamilyTab
             )
         return FamilyTables(arcs=tables[0], un=tables[1])
     except (ValueError, KeyError, TypeError, pa.ArrowException) as exc:
-        # CatalogueTableError is a ValueError.
         raise CatalogueArtifactError(f"{label}: {exc!r}") from exc
 
 
 def parquet_rows(raw: bytes, schema: pa.Schema) -> Iterator[tuple[Any, ...]]:
-    """The rows of a Parquet file cast to `schema`, one tuple of the
-    schema's fields per row, read and converted `UN_DECODE_ROWS` rows at a
-    time. Refuses a null in a field the schema does not mark nullable and in
-    any list's items."""
+    """Refuses a null in any list item or non-nullable field."""
     batches = pq.ParquetFile(io.BytesIO(raw)).iter_batches(
         batch_size=UN_DECODE_ROWS, columns=schema.names, use_threads=False
     )

@@ -1,6 +1,4 @@
-"""Every option a live axis rule emits names its subject for a reader, since the label is
-the option's only reader copy ("Counted as: health, CRS 120 alone · Africa's countries
-only")."""
+"""Every option a live axis rule emits has a reader label, its only reader copy."""
 
 from __future__ import annotations
 
@@ -18,7 +16,6 @@ from tests.apis.search.scope.test_sector import _HEALTH, _base
 from tests.apis.search.scope.test_sector import _facts as _sector_facts
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
-# A donor's DAC1 total ODA in grant equivalents, as the parsed door resolves it.
 _DAC1_TOTAL = BaseIdentity.model_validate(
     {
         "identity_version": "spec1",
@@ -104,8 +101,8 @@ def test_every_option_a_rule_emits_has_a_label_other_than_its_id(case):
                 "region:members_only": "Africa's countries and territories only",
             },
         ),
-        # The region is named by its total's declared name whatever group is posted, so a
-        # search and its switch name it alike.
+        # The region takes its total's declared name whatever group is posted, so a search and its
+        # switch name it alike.
         ("africa-no-group", {"region:members_only": "Africa's countries and territories only"}),
         (
             "asia-registry-group",
@@ -120,8 +117,6 @@ def test_a_label_names_the_codes_or_the_region_it_counts(case, expected):
 
 
 def test_a_dac1_total_offers_every_provider_scope_with_a_label():
-    """The labels themselves are checked by
-    `test_every_option_a_rule_emits_has_a_label_other_than_its_id`."""
     provider = {
         option_id for option_id in _labels("dac1-total") if option_id.startswith("provider:")
     }

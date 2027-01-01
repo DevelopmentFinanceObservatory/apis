@@ -17,10 +17,6 @@ from dfo_apis.search.models.terms.entity import is_none
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.vocab import RoleAxis
 
-# ---------------------------------------------------------------------------
-# Coverage arms
-# ---------------------------------------------------------------------------
-
 
 class BreadthDim(StrictModel):
     """One breadth dimension with its cardinality."""
@@ -176,7 +172,6 @@ Coverage = Annotated[
 
 
 type PartiesByYear = Mapping[int, Mapping[RoleAxis, frozenset[str]]]
-"""The parties with data on each flow axis, by calendar year."""
 
 
 class HeadlineYear(StrictModel):
@@ -326,7 +321,8 @@ class Headline(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated for the reason `PartSource._serialize` gives.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema.
         data = handler(self)
         if self.recent_parties is not None and info.context and info.context.get(ROW_IDENTITY):
             data["recent_parties"] = {
@@ -342,7 +338,6 @@ class Headline(StrictModel):
 
     @model_validator(mode="after")
     def _year_inside_the_named_window(self) -> Headline:
-        """The counted year is one the answer read, so it lies inside the window named."""
         window = self.named_window
         if window is not None and not (
             (window.start_year is None or window.start_year <= self.year)
@@ -418,7 +413,6 @@ class YearsWithData(StrictModel):
 
 
 def coverage_is_empty(coverage: Coverage) -> bool:
-    """Return true when an exact count is zero or ``has_data`` is false."""
     return (isinstance(coverage, CoverageExact) and coverage.observation_count == 0) or (
         not coverage.has_data
     )

@@ -1,6 +1,6 @@
-"""`group_served` names the facets materialise dispatches for an unbound member alone: the
-ids `joint_dispatch_facet_ids` takes over the selections `select_member_facets` makes, so
-search coverage dates and counts the same group the preview reads."""
+"""`group_served` names the facets materialise dispatches for an unbound member alone, so search
+coverage matches the preview.
+"""
 
 from __future__ import annotations
 
@@ -44,7 +44,6 @@ def _facet(
     )
 
 
-# A long recorded facet the ranking elects, and a short facet reaching 2026.
 _LONG = _facet("f-long", obs_count=55, years=("1970", "2024"))
 _SAME_IMPORT = _facet("f-short", obs_count=7, years=("2020", "2026"))
 _OTHER_IMPORT = _facet("f-other", provenance="dc/base/Other", obs_count=7, years=("2020", "2026"))
@@ -96,8 +95,6 @@ def test_one_import_serves_both_facets() -> None:
 
 
 def test_a_candidate_filter_narrows_the_pool_before_election() -> None:
-    """A caller's filter admitting the other method leaves `f-est` to elect, where the
-    unfiltered ranking elects `f-long`."""
     request = MaterialisationRequest(
         stat_var=f"dcid:{_VARIABLE}",
         role_bindings={"observationAbout": ["country/KEN"]},
@@ -123,7 +120,6 @@ _RANGE = RequestedWindow(kind="range", start_year=2016, end_year=2030)
 
 
 def _estimated(facet_id: str, **overrides: object) -> Facet:
-    """An estimated facet of `_LONG`'s import reaching 2030, with `overrides` applied."""
     fields: dict = {"method": "Estimated", "obs_count": 7, "years": ("2025", "2030")} | overrides
     return _facet(facet_id, **fields)
 
@@ -131,7 +127,6 @@ def _estimated(facet_id: str, **overrides: object) -> Facet:
 @pytest.mark.parametrize(
     ("candidates", "window", "bindings", "continued_by", "dispatched"),
     [
-        # The window runs past the elected series, and its import holds estimates in its unit.
         pytest.param(
             [_LONG, _estimated("f-est")],
             _RANGE,
@@ -140,8 +135,8 @@ def _estimated(facet_id: str, **overrides: object) -> Facet:
             ("f-est", "f-long"),
             id="estimates-continue-the-series",
         ),
-        # The estimates cover more of the window than the series they continue, and still
-        # rank behind it as one candidate.
+        # The estimates cover more of the window than the series they continue, and still rank
+        # behind it as one candidate.
         pytest.param(
             [_estimated("f-est"), _LONG],
             RequestedWindow(kind="range", start_year=2022, end_year=2030),
@@ -150,7 +145,6 @@ def _estimated(facet_id: str, **overrides: object) -> Facet:
             ("f-est", "f-long"),
             id="estimates-covering-more-years-follow-the-series",
         ),
-        # A method the classification names estimated continues it too.
         pytest.param(
             [_LONG, _estimated("f-mod", method="Modelled")],
             _RANGE,
@@ -221,8 +215,6 @@ def _estimated(facet_id: str, **overrides: object) -> Facet:
 def test_a_window_past_the_elected_series_takes_its_imports_estimates(
     candidates, window, bindings, continued_by, dispatched
 ) -> None:
-    """A mint continues the elected series with the same import's estimated facets in its
-    unit, and Search's group (`group_served`) names the same facets."""
     request = MaterialisationRequest(
         stat_var=f"dcid:{_VARIABLE}",
         role_bindings={"observationAbout": ["country/KEN"]},

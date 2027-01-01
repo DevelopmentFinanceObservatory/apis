@@ -1,5 +1,3 @@
-"""Tests the capped list of values a refusal message names."""
-
 from __future__ import annotations
 
 import pytest

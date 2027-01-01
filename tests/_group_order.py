@@ -1,6 +1,6 @@
-"""Reverses every Arrow `group_by` output, so a test can show a caller reads its groups by
-key or by an order it sets itself. Arrow states no group order, and reorders its groups
-once a table holds about a hundred distinct keys."""
+"""Reverses every Arrow `group_by` output, so a test can show a caller does not rely on group order.
+Arrow states none, and reorders groups past about a hundred distinct keys.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import pytest
 
 
 def reverse_group_by(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Patches `pa.TableGroupBy.aggregate` to return its groups in reverse order."""
     aggregate = pa.TableGroupBy.aggregate
 
     def reversed_aggregate(self: pa.TableGroupBy, aggregations: object) -> pa.Table:

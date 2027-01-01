@@ -64,7 +64,6 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 def bundle_sources(
     provenance_refs: Sequence[str], citations: Mapping[str, CitationSource]
 ) -> tuple[SourceProvenance, ...]:
-    """The distinct sources of `provenance_refs`, in first-seen order."""
     return tuple(
         source_provenance(
             ref,
@@ -81,9 +80,9 @@ def _source_names(sources: Sequence[SourceProvenance]) -> list[str]:
 def cited_source_names(
     provenance_refs: Sequence[str], citations: Mapping[str, CitationSource]
 ) -> list[str]:
-    """The distinct cited names of `provenance_refs` in first-seen order. A ref the citation
-    lacks stands as its name. A version's bundle headings and download file names derive
-    from these names."""
+    """Bundle headings and download file names derive from these. A ref the citation lacks stands as
+    its name.
+    """
     return _source_names(bundle_sources(provenance_refs, citations))
 
 
@@ -94,11 +93,7 @@ def stored_artifact_file_name(
     prepared_at: datetime,
     content_version: str,
 ) -> str:
-    """Name a linked artefact from its version's cited source names, `prepared_at` and
-    `content_version`, as the mint names it.
-
-    A definition's sources are its citation's. A ref the citation lacks stands as its name.
-    """
+    """Names a linked artefact as the mint names it."""
     refs = [source.ref for source in citation.sources]
     return artifact_file_name(
         source_names=cited_source_names(refs, citation.sources_by_ref()),
@@ -112,8 +107,6 @@ def stored_artifact_file_name(
 
 
 def _file_kind(rendering: Mapping[str, object]) -> str | None:
-    """The file-name kind of a linked artefact: the statistics file's or the canonical frame's,
-    else `None` for a requested rendering."""
     if is_statistics_rendering(rendering):
         return STATISTICS_FILE_KIND
     if is_canonical_frame_rendering(rendering):
@@ -121,23 +114,14 @@ def _file_kind(rendering: Mapping[str, object]) -> str | None:
     return None
 
 
-# A text value identifies its field in a file name only when it is a short lowercase word.
 _SHAPE_WORD = re.compile(r"[a-z][a-z0-9]{0,15}")
 
 
 def _file_shape(rendering: Mapping[str, object]) -> str | None:
-    """The file-name shape token of a requested rendering, `None` for the default long table
-    and for a file with a `_file_kind`.
-
-    The shaping fields are the rendering without the keys every requested rendering includes
-    whatever its shape (`format`, `bundle`, a bundle's `RENDITION_KEY` and a bare file's
-    `LAYOUT_KEY = DATA_LAYOUT_VERSION`), so the default table keeps its name. The token names
-    each field in key order, by its value when that is a short lowercase word (`frame`, `incomplete`) and by its
-    key otherwise (`columns`, `groupby`, `pivot`), then the first six hex characters of a
-    SHA-256 over the fields' sorted JSON, so two renderings that differ in any field, such as two
-    pivots on other axes, take two names: `pivot-1a2b3c`, `frame-4d5e6f`. The hash covers the
-    fields alone and omits the `versions.RENDER_FORMAT` salt that `rendering_key` adds to a
-    frame-layout file's key, so a file's name stays the same when its format changes."""
+    """The file-name token of a requested rendering, `None` for the default long table. The hash
+    tells two renderings apart and omits the render format salt, so a name survives a format
+    change.
+    """
     if _file_kind(rendering) is not None:
         return None
     shaping = {
@@ -164,20 +148,9 @@ def stored_artifact_entry(
     enrichment_digest: str | None,
     facts_key: FactsKey | None = None,
 ) -> ArtifactEntryModel:
-    """The manifest entry of one linked artefact location, with its stable download link.
-    Building it signs nothing.
-
-    `enrichment_digest` is the serving code index's (`CodeIndex.enrichment_digest`). The entry
-    includes it as `enrichment_stamp` when the location is linked under the key it salts
-    (`version_store.enriched_rendering_key`), which only a file with party-kind cells read
-    under it is. A file linked under any other key states no
-    stamp: the key does not say which index an older file was rendered under.
-
-    `facts_key` is the serving key of the version's move facts: the serving code index's facts
-    stamp and the digest of the version's judged inputs (`move_facts.stored_judged`). The
-    entry of a file that states move facts (`states_rendered_move_facts`) includes the facts of
-    the row stored for its bytes under that key (`manifest_models.facts_row_under`), with the
-    key's stamp when a row is stored, facts or none, and the key's `judged` whether or not. With no key it includes none."""
+    """`enrichment_stamp` is stated only for a file linked under the key the serving digest salts,
+    since no other key says which index rendered it. Facts are those stored under `facts_key`.
+    """
     stamped = (
         enrichment_digest is not None
         and carries_party_kind(location.rendering)
@@ -190,8 +163,7 @@ def stored_artifact_entry(
         rendering=dict(location.rendering),
         bytes=location.size_bytes,
         media_type=location.media_type,
-        # The manifest uses first-sighting time. Retention uses this tier's `stored_at`, and
-        # pinning does not reset creation time.
+        # The manifest uses first-sighting time. Retention uses this tier's `stored_at`.
         created_at=location.created_at.isoformat(),
         tier=location.tier,
         url=artifact_download_path(
@@ -209,8 +181,6 @@ def stored_artifact_entry(
 
 
 def states_rendered_move_facts(rendering: Mapping[str, object]) -> bool:
-    """Whether a file of `rendering`, a linked file's, states move facts: a bare frame-layout
-    Parquet file, as `states_move_facts` reads a rendering's options."""
     return (
         rendering.get(LAYOUT_KEY) == FRAME_LAYOUT
         and rendering.get("format") == "parquet"
@@ -227,10 +197,9 @@ def write_data(
     totals: Callable[[], Iterable[Table]] | None,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> WrittenArtifact:
-    """Writes one data file in `options.format` with its writer in `FORMAT_WRITERS`, the one
-    dispatch. An XLSX file writes `totals`, called once its data sheet is written, on its second
-    sheet (`formats.write_excel`). A Parquet file calls `observe` with each row group's Arrow
-    table (`formats.write_parquet`). The CSV writer takes neither."""
+    """Writes one data file in `options.format`. XLSX writes `totals` on its second sheet, and
+    Parquet calls `observe` per row group.
+    """
     extras: dict[str, object] = {}
     if options.format == "xlsx":
         extras["totals"] = totals
@@ -242,9 +211,6 @@ def write_data(
 def refuse_composite_without_index(
     provenance_refs: Sequence[str], *, code_index: CodeIndex | None
 ) -> None:
-    """Raise `MaterialisationUsageError` when `provenance_refs` name a declared composite
-    (`dfo_data_tools.indexes.code_index.model.composites.DECLARED_COMPOSITES`) and there is no `dfo_data_tools.indexes.code_index` to name and
-    describe it from."""
     if code_index is not None:
         return
     composites = sorted({ref for ref in provenance_refs if ref in DECLARED_COMPOSITES})
@@ -262,9 +228,7 @@ def commit_stored(
     subject_id: str,
     content_version: str,
 ) -> ArtifactEntryModel:
-    """Builds the `ArtifactEntryModel` of a committed `put` or `open_put` result, with its
-    stable download link. Streaming writes pass the committed sink result directly, avoiding a
-    whole-artefact buffer."""
+    """Takes a committed sink result, so streaming writes do not buffer the whole artefact."""
     return ArtifactEntryModel(
         artifact_digest=stored.digest,
         rendering=dict(rendering),
@@ -281,8 +245,6 @@ def commit_stored(
 
 
 def axis_labels(code_index: CodeIndex | None) -> dict[str, dict[str, str]]:
-    """Each declared code system's `{code dcid: label}`, the lookup a long output's axis label
-    columns read (`dfo_data_tools.materialise.output.projection.plan_long_projection`)."""
     if code_index is None:
         return {}
     labels: dict[str, dict[str, str]] = {code_system: {} for code_system in code_index.declarations}
@@ -298,12 +260,9 @@ def native_price_basis(
     resolved_stat_var_refs: Sequence[str],
     shape_qualifier: str | None,
 ) -> Callable[[object], PriceBasis | None]:
-    """The price basis of a native currency unit on a row, from the row's `stat_var`: the
-    `measurementQualifier` the code index records for that `StatVar` (`PRICES_BY_QUALIFIER`).
-    A summed family ref takes the basis every resolved `StatVar` shares, when the index knows
-    them all and they agree. Any other row takes `shape_qualifier`, the identity shape's
-    `measurementQualifier`, which every member shares. The code index has the CRS statistical variables
-    only, so an observation group from another source gets its basis from the shape."""
+    """The price basis of a native currency unit from the row's `StatVar`, else the shape's
+    qualifier. The code index has CRS statistical variables only.
+    """
     shape_basis = PRICES_BY_QUALIFIER.get(shape_qualifier) if shape_qualifier else None
     if code_index is None:
         return lambda _stat_var: shape_basis
@@ -319,31 +278,18 @@ def native_price_basis(
 
 
 _TOTALS_SPOOL_MEMORY_BYTES = 16 * 1024 * 1024
-"""Total rows held in memory before `TotalRows` moves them to a temporary file."""
-
 
 _TOTALS_FORMATS = frozenset(("csv", "xlsx"))
-"""The formats whose long output keeps total rows out of its main table."""
 
 
 class TotalRows:
-    """The total rows a long CSV or XLSX render keeps out of its main table
-    (`dfo_data_tools.materialise.output.projection.split_totals`): the rows where one of `roles` has a party of
-    kind `total`, its `<role>_kind` cell reading `total` or `whole total`. Parties and
-    residuals stay in the main table.
-    `roles` are the roles that can have a total
-    (`dfo_apis.datasets.frames.output_options.movable_totals_roles`), the ones the options document's
-    `long_layout_totals` names, read from the definition before the first chunk, since the
-    layout streams.
-
-    With `keep` set the rows are spooled, one pickled table per chunk, in memory up to
-    `_TOTALS_SPOOL_MEMORY_BYTES` and in a temporary file beyond it, so they wait out the main
-    table without storing a large share of the data in memory. An XLSX keeps them for its
-    second sheet. A CSV has no place for them and keeps none."""
+    """The total rows a long CSV or XLSX keeps out of its main table, spooled so they wait out the
+    main table without filling memory. A CSV has no place for them and keeps none.
+    """
 
     def __init__(self, *, roles: Sequence[str], keep: bool) -> None:
         self.roles = tuple(roles)
-        # The spool outlives this call: `render_and_store` closes it once the file is written.
+        # `render_and_store` closes the spool once the file is written.
         self._spool = (
             tempfile.SpooledTemporaryFile(max_size=_TOTALS_SPOOL_MEMORY_BYTES)  # noqa: SIM115
             if keep
@@ -360,9 +306,9 @@ class TotalRows:
         parties: Mapping[str, PartyRow],
         datasets: Collection[str],
     ) -> TotalRows | None:
-        """The total rows of a render under `options`, or `None` for a format outside
-        `_TOTALS_FORMATS`, a pivot, or a definition with no role that can have a total, read
-        over the code index's `parties` and the provenances the definition read, `datasets`."""
+        """`None` for a format whose main table keeps totals, a pivot, or a definition with no role
+        that can have one.
+        """
         if options.format not in _TOTALS_FORMATS or options.pivot is not None:
             return None
         if not isinstance(identity, Mapping):
@@ -383,7 +329,6 @@ class TotalRows:
         pickle.dump(table, self._spool, protocol=pickle.HIGHEST_PROTOCOL)
 
     def tables(self) -> Iterator[Table]:
-        """The kept tables in the order they were added."""
         if self._spool is None:
             return
         self._spool.seek(0)

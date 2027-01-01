@@ -1,114 +1,49 @@
 #!/usr/bin/env bash
 # Asks the newer image whether the other image can run beside both stores, with
-# `verify-compatible` from each migrate module, run as an execution of that
-# store's migration job, which logs in as the migrator.
+# `verify-compatible` run as an execution of each store's migration job, which logs in as the
+# migrator.
 #
-# The direction is a fact of the two commits: a TARGET that is an ancestor of
-# the serving image's build commit (DFO_BUILD_COMMIT, read from the image's
-# config in the registry by the first check, which the later rollback checks
-# take as SERVING_COMMIT) is a rollback, and a serving commit that is an
-# ancestor of TARGET is a forward deploy. MODE, the run's rollback input, must
-# agree, or the script fails with exit 1 naming the direction. Diverged
-# commits, or a serving image without a known build commit, are unread.
+# MODE=forward asks the incoming image, CHECKER, about the serving commit's manifest before either
+# `migrate up`. MODE=rollback asks the image each migration job has about TARGET's manifest. Only
+# a forward deploy moves those jobs, so that is the newest image deployed, and an older one does
+# not know the protections later ones added. The direction is read from the two commits and must
+# agree with MODE. The manifest comes through git alone, so no code of the other image runs.
 #
-# MODE=forward runs the check in the incoming image, CHECKER, against the
-# serving commit's manifest, before either `migrate up`. MODE=rollback runs it
-# against TARGET's manifest in the image each store's migration job already
-# has. Only a forward deploy moves those jobs, so that is the newest image that
-# was deployed, whatever an earlier rollback left serving: an older image does
-# not know the protections later ones added. The first rollback check fails
-# unless that image was built from the serving commit or a later one. The
-# manifest comes from that commit through git alone (migration_manifests.py), so no code of the other
-# image runs. A rollback whose TARGET already serves was moved by an earlier
-# run of the dispatch; the script prints a notice and exits 0 without a check.
+# A forward deploy is also refused when TARGET lacks a protection (a `HONOURS` line,
+# migration_manifests.py) that a deployed image states. The check itself cannot see this, since it
+# runs in an image that no longer knows the protection.
 #
-# A Cloud Run execution has no stdin and no runner file, so the manifest
-# travels in the execution's DFO_OTHER_MANIFEST variable, and the execution
-# runs `python -m MODULE verify-compatible --other-manifest-env
-# DFO_OTHER_MANIFEST --direction MODE`, so a forward deploy runs the forward
-# rules and a rollback the strict ones. The variable is set with gcloud's `^@^` delimiter, since
-# the manifest holds commas and never an `@`. A forward deploy points each job
-# at CHECKER first, with its `up` args, and the job goes back to the image it
-# ran on exit, also on a cancellation, unless the deploy proceeds. A rollback
-# moves no job. The execution starts with `--async` and is read by its own name.
+# The execution's exit status decides: 0 approves, 10 to 19 refuses for a code an operator may
+# override, 20 to 99 for a code that no override passes, and each status stands for one code
+# (`OVERRIDABLE` and `NEVER_OVERRIDE` in src/dfo_apis/stores/database/migrate.py, `code_name`
+# here). Anything else is unread, 3 included, which an older image gives for every refusal.
+# Nothing proceeds on a check that did not run. The script reads everything it can before it
+# decides, so an unread part hides no refusal.
 #
-# A forward deploy is also refused when TARGET lacks a protection (a `HONOURS`
-# line, migration_manifests.py) that the serving commit or the image a
-# migration job has states, as a revert of that code does. The check itself
-# cannot see this: it runs in the incoming image, which no longer knows the
-# protection. The refusal does not read whether the store has rows that need
-# it. An override passes the refusal only when the serving commit was read and
-# lacks the protection too. A placeholder that serves over jobs whose image
-# states one is a service made again over stores in use, so it is no exception.
-#
-# The script reads every image and commit it can, compares them, and asks every
-# store it can, and only then decides. What it could not read is one more
-# failure, and hides no other. A forward deploy whose serving commit is unread
-# has no manifest to ask the stores with. One that drops a protection no
-# override passes stops before it moves a job, since the target must change
-# whatever the stores say.
-#
-# The check's exit status, read from the execution's task, decides. 0 approves.
-# 10 to 19 refuses for a code an operator may override, and 20 to 99 for a code
-# that no override passes. Each of those statuses stands for one code
-# (`OVERRIDABLE` and `NEVER_OVERRIDE` in
-# src/dfo_apis/stores/database/migrate.py, `code_name` here). When several
-# stand, the status names one and the execution's log lists them all. 3 comes
-# from an image from before those statuses, which gives it for every refusal, so
-# its codes cannot be told apart. It counts as unread, as does anything else, 4
-# included, which means the check could not run. The status is read once more
-# when the first read gives nothing.
-#
-# A failure prints its class, the execution's name and a `gcloud logging read`
-# query an operator can paste to see the execution's JSON lines, which name each
-# code; the script reads no logs. A forward approval prints the same query,
-# since its `warning` lines live in the execution's log alone. A manifest longer
-# than Cloud Run's limit for one environment variable value
-# (MAX_MANIFEST_BYTES) is unread before its execution starts. Any state it
-# cannot check (split traffic, an unreadable service, job or image, a serving
-# image that changed since the first rollback check, a commit the clone lacks, a
-# manifest that cannot be built) counts as unread. Nothing proceeds on a check
-# that did not run.
-#
-# OVERRIDE is the run's typed override_compatibility input. It must be empty,
-# the full commit TARGET names, or that commit, one space and the word `unread`.
-# Any other value fails at once. The commit alone passes the refusals an
-# operator may override, and the first deploy over a fresh project's placeholder
-# image. `slot_withdrawals_present` is one of those refusals only when TARGET
-# hides withdrawn cards in shares and predates the line that says so
-# (`hides_cards_unstated`). With `unread` it also passes what the check could not
-# read, whatever stands there. Neither passes a code that no override passes, or
-# a direction that disagrees with MODE. Each failure the override passes prints a
-# warning.
+# OVERRIDE must be empty, the full commit TARGET names, or that commit, one space and the word
+# `unread`. The commit passes the refusals an operator may override, and the first deploy over a
+# placeholder image. `unread` also passes what the check could not read. Neither passes a code
+# that no override passes, or a wrong direction.
 #
 # Env:
 #   MODE              forward or rollback -- required
 #   TARGET            the commit this run deploys -- required
-#   CHECKER           forward: the incoming image -- required on forward
-#   SERVING_IMAGE     the serving image the first rollback check read -- the
-#                     later checks only
-#   SERVING_COMMIT    the serving commit the first rollback check read -- the
-#                     later checks only; it replaces the registry read
-#   JOB_DATASETS      the datasets migration job (vars.JOB_DATASETS_MIGRATE) -- required
-#   JOB_PRESENTATION  the presentation migration job (vars.JOB_PRESENTATION_MIGRATE) -- required
-#   SERVICE           Cloud Run service name (vars.SERVICE_APIS) -- required
-#   REGION            Cloud Run region (vars.REGION) -- required
-#   PROJECT_ID        GCP project id (vars.PROJECT_ID) -- required
+#   CHECKER           the incoming image -- required on forward
+#   SERVING_IMAGE, SERVING_COMMIT
+#                     what the first rollback check read -- the later checks only
+#   JOB_DATASETS, JOB_PRESENTATION
+#                     the migration jobs -- required
+#   SERVICE, REGION, PROJECT_ID, GITHUB_OUTPUT -- required
 #   OVERRIDE          the override_compatibility input -- optional
 #   WAIT_SECONDS      how long to wait for each execution (default 1800)
 #   POLL_SECONDS      seconds between reads (default 10)
-#   GITHUB_OUTPUT     the step's output file -- required
 #
-# Writes `serving=<image>` and `serving_commit=<commit or empty>` to
-# GITHUB_OUTPUT once the serving image is read, `direction=forward|rollback|unknown` once the commits are compared, and
-# `outcome=rerun` for a rollback whose target already serves or
-# `outcome=serving_changed` when a later check finds another image serving.
-# Exits 0 when both stores approve, the override covers every failure, or a
-# rollback's target already serves; 5 on a refusal that no override passes,
-# whatever OVERRIDE is; 3 on any other refusal; 4 when nothing refused and
-# something went unread; and 1 on an override of another form or commit, a
-# direction that disagrees with MODE, a migration job a forward deploy could not
-# read or point at CHECKER, or a job it could not return.
+# Outputs: `serving`, `serving_commit`, `direction`, and `outcome` (`rerun` when a rollback's
+# target already serves, `serving_changed` when a later check finds another image serving).
+#
+# Exits 0 when the deploy may proceed, 5 on a refusal that no override passes, 3 on any other
+# refusal, 4 when something went unread, and 1 on a bad override, a wrong direction, or a
+# migration job a forward deploy could not read, point at CHECKER or return.
 
 set -euo pipefail
 
@@ -117,8 +52,7 @@ UNCHECKED_EXIT=4
 NEVER_OVERRIDE_EXIT=5
 # The check's status in an image from before each code had its own.
 OLD_REFUSED_EXIT=3
-# The first commit with the whole protection of shares, and the one that states
-# it (`HONOURS = "withdrawn_versions_in_shares"`).
+# The first commit with the whole protection of shares, and the one that states it.
 SHARES_PROTECTED=9a682acbe61d9c3dff59722e0c003dceec18db0a
 SHARES_STATED=699197f2bbdab1420ca779577500ff6a8a39bc8e
 MAY_STAND="A code no override passes may stand in it, and withdrawn data may be shown again."
@@ -146,7 +80,6 @@ case "$OVERRIDE" in
     ;;
 esac
 
-# Prints the code a check's exit status from 10 on stands for.
 code_name() {
   case "$1" in
     10) echo slot_withdrawals_present ;;
@@ -188,10 +121,10 @@ refused=0
 unread=0
 checked=0
 failures=()
-# Each refusal that stops the run whatever the override says.
+# Refusals that stop the run whatever the override says.
 standing=()
 fail() {
-  # $1 refused, unread, or placeholder, which the commit alone passes; $2 the message.
+  # $1 refused, unread, or placeholder, which the commit alone passes. $2 the message.
   case "$1" in
     refused) refused=$((refused + 1)) ;;
     unread) unread=$((unread + 1)) ;;
@@ -215,7 +148,6 @@ finish() {
     done
     exit "$NEVER_OVERRIDE_EXIT"
   fi
-  # The run ended before the check of either store.
   if [ "$unread" -gt 0 ] && [ "$checked" -eq 0 ]; then
     echo "::error::Neither store was read. A code no override passes may stand in them, and withdrawn data may be shown again."
   fi
@@ -236,7 +168,6 @@ finish() {
   exit "$UNCHECKED_EXIT"
 }
 
-# Sets `serving` to the image the apis service serves now.
 read_serving() {
   local rc=0
   serving="$("$here/serving_image.sh")" || rc=$?
@@ -249,9 +180,8 @@ read_serving() {
   fi
 }
 
-# Prints the commit an image's config names as DFO_BUILD_COMMIT, which the
-# deploy sets to the commit it built the image from, or nothing. Fails when the
-# registry does not give the config.
+# Prints the DFO_BUILD_COMMIT an image's config names, or nothing. Fails when the registry does
+# not give the config.
 config_commit() {
   docker buildx imagetools inspect "$1" --format '{{json .Image}}' |
     python3 -c '
@@ -276,9 +206,7 @@ ancestor() {
   git merge-base --is-ancestor "$1" "$2" 2>/dev/null
 }
 
-# Whether TARGET hides withdrawn cards in shares and predates the line that says
-# so. A target that holds the line's commit and does not state the protection
-# has reverted it.
+# A target that has the line's commit and does not state the protection has reverted it.
 hides_cards_unstated() {
   ancestor "$SHARES_PROTECTED" "$TARGET" && ! ancestor "$SHARES_STATED" "$TARGET"
 }
@@ -291,7 +219,6 @@ case "$MODE" in
     ;;
 esac
 
-# Whether image $1 is the placeholder a fresh project's service starts on.
 placeholder() {
   [[ "$1" =~ ^gcr\.io/cloudrun/hello([:@].*)?$ ]]
 }
@@ -300,14 +227,11 @@ in_clone() {
   [[ "$1" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${1}^{commit}" 2>/dev/null
 }
 
-# First, read every image and commit that can be read. What cannot be read is
-# recorded, and the run goes on to judge the rest, so a refusal that no override
-# passes is found beside it.
+# What cannot be read is recorded and the run judges the rest, so a refusal that no override
+# passes is still found.
 
-# The serving image. Each later rollback check reads the service again and
-# stops when it no longer serves the image the first check read. Those checks
-# take the serving commit the first one read, so they make no registry read on a
-# login that may have expired.
+# Each later rollback check stops when another image serves than the first check read. It takes
+# the commit the first one read, because the registry login may have expired.
 serving="" serving_commit=""
 if read_serving; then
   if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
@@ -335,21 +259,14 @@ if read_serving; then
   fi
 fi
 
-# A rollback whose target already serves has moved traffic in an earlier run of
-# this dispatch. The store already runs beside the target, so there is nothing
-# to check, and the rerun carries on with the steps after the switch. A first
-# run whose target equals the serving commit looks the same from the service
-# and the store, and carrying on moves everything onto the image already
-# serving, which is safe.
+# An earlier run of this dispatch moved traffic, so the store already runs beside the target. A
+# first run whose target equals the serving commit looks the same, and continuing is safe.
 if [ "$MODE" = rollback ] && [ "$serving_commit" = "$TARGET" ]; then
   echo "outcome=rerun" >>"$GITHUB_OUTPUT"
   echo "::notice::The serving image ${serving##*/} was built from $TARGET, the rollback target, so an earlier run moved traffic. Carrying on with the steps after the switch."
   exit 0
 fi
 
-# The direction comes from the two commits, not from the rollback input: a
-# target that is an ancestor of the serving commit is a rollback, and a
-# serving commit that is an ancestor of the target is a forward deploy.
 direction=""
 if ! in_clone "$TARGET"; then
   fail unread "Commit $TARGET is not in this clone, so its direction and migrations cannot be read."
@@ -377,9 +294,8 @@ fi
 in_clone "$TARGET" || finish
 [ "$MODE" = rollback ] || : "${CHECKER:?CHECKER is required on a forward deploy}"
 
-# A forward deploy runs `up` on the migration jobs next, so a job the script
-# could not read or point at the incoming image stops the run whatever the
-# override says. A rollback counts it as unread.
+# A forward deploy runs `up` on these jobs next, so a job it could not read or move stops the run
+# whatever the override says. A rollback counts it as unread.
 lost() {
   if [ "$MODE" = forward ]; then
     echo "::error::$1 The override does not cover a migration job the deploy cannot move."
@@ -390,8 +306,7 @@ lost() {
 
 NOT_COMPARED="so the protections it states were not compared with those of $TARGET. This deploy may drop one, and what it withholds would be shown to everyone."
 
-# The image each migration job runs and the commit it was built from, datasets
-# first. The later rollback checks leave the commits unread (see above).
+# Datasets first.
 job_images=()
 job_commits=()
 for job in "$JOB_DATASETS" "$JOB_PRESENTATION"; do
@@ -420,14 +335,12 @@ for job in "$JOB_DATASETS" "$JOB_PRESENTATION"; do
   job_commits+=("$newest")
 done
 
-# Prints the protections commit $1 states.
 protections() {
   python3 "$here/migration_manifests.py" --honours "$1"
 }
 
-# Fails when TARGET lacks a protection that a deployed image states. An override
-# passes one only when the serving commit was read and lacks it too: a job's
-# image alone then states it, and what it withholds is shown already.
+# An override passes a lacking protection only when the serving commit was read and lacks it too,
+# since what the protection withholds is then shown already.
 compare_protections() {
   local held served="" served_read=false commit stated name seen=""
   if ! held="$(protections "$TARGET")"; then
@@ -471,10 +384,8 @@ if [ "$MODE" = forward ]; then
   fi
 fi
 
-# The manifest comes from one commit, named here and nowhere else: the serving
-# commit on a forward deploy, TARGET on a rollback. A manifest carries no image
-# identity, so the check approves whatever commit it is given. A forward deploy
-# with no serving commit has nothing to ask the stores.
+# The manifest has no image identity, so the check approves whatever commit it is given. This is
+# the one place that names it.
 if [ "$MODE" = forward ]; then other="$serving_commit"; else other="$TARGET"; fi
 [ -n "$other" ] || finish
 manifests="$(mktemp -d)"
@@ -483,9 +394,8 @@ if ! python3 "$here/migration_manifests.py" "$other" "$manifests"; then
   finish
 fi
 
-# Then ask both stores. On a forward deploy, each migration job goes back to the image it ran before
-# the check, unless the deploy proceeds, which applies the incoming image's
-# migrations next. The trap also runs when the run is cancelled.
+# On a forward deploy each migration job goes back to its earlier image unless the deploy
+# proceeds. The trap also runs when the run is cancelled.
 restore=()
 keep=false
 # shellcheck disable=SC2329 # the EXIT trap calls it
@@ -510,8 +420,6 @@ restore_jobs() {
 trap restore_jobs EXIT
 trap 'exit 130' INT TERM
 
-# Reads how the task of execution $1 ended: `succeeded` is 1 when it approved,
-# and `code` is its exit status otherwise.
 read_outcome() {
   succeeded="$(gcloud run jobs executions describe "$1" \
     --region="$REGION" \

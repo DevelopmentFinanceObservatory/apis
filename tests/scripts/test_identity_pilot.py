@@ -1,5 +1,3 @@
-"""Private offline snapshot tests for the identity pilot."""
-
 import json
 from collections import Counter
 from dataclasses import replace
@@ -103,7 +101,7 @@ def test_a_table_named_in_many_places_is_rehearsed_once(monkeypatch):
 
 
 def test_more_references_build_no_more_rules(monkeypatch):
-    """Building rules reads every family, which a snapshot of thousands of tables cannot repeat."""
+    """Building rules reads every family, too slow to repeat per reference."""
     refs = [
         reference("all"),
         reference("one", entities={"destination": ["country/KEN"]}),

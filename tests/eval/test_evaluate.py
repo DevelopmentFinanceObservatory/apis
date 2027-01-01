@@ -1,5 +1,3 @@
-"""Evaluating a dataset that stops at the first crash."""
-
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +11,6 @@ from search.eval.evaluate import evaluate_or_raise
 
 
 def dataset(*names: str) -> Dataset[str, str, None]:
-    """A dataset whose cases' inputs are their names."""
     return Dataset[str, str, None](name="t", cases=[Case(name=n, inputs=n) for n in names])
 
 
@@ -48,10 +45,7 @@ def test_a_clean_run_returns_the_report():
 
 @dataclass
 class Broken(Evaluator[str, str, None]):
-    """An evaluator that always raises."""
-
     def evaluate(self, ctx: EvaluatorContext[str, str, None]) -> bool:
-        """Raise."""
         raise ValueError("evaluator bug")
 
 

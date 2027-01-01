@@ -1,33 +1,15 @@
 #!/usr/bin/env bash
-# Points each scheduled job in JOBS at the image the apis service serves, when
-# it runs another one. A job writes only its own image's format root, and the
-# serving revision reads its own image's root, so a scheduled job on any other
-# image leaves what the serving image reads unrefreshed. deploy.yml runs this
-# right after the decide step, before anything else moves, so a deploy that
-# stopped between the traffic move and a job's update, or whose update failed,
-# is repaired before this run builds or stops. It runs it again, over the graph
-# release and search catalogue jobs, after a failure or a cancellation before
-# the traffic move, since those two jobs move to the new image before traffic
-# does.
+# Points each scheduled job in JOBS at the image the apis service serves. A job writes only its
+# image's format root, so a job on any other image leaves what the serving image reads
+# unrefreshed. This repairs a run that stopped part-way.
 #
-# The serving image comes from serving_image.sh: the image of every revision
-# that `status.traffic` gives more than 0 percent. Traffic split across
-# revisions running different images has no one serving image. The script then
-# prints `::warning::`, leaves every job alone and exits 0: traffic moved by
-# hand or a deploy mid-rollout, and the deploy moves the jobs after its own
-# traffic move.
+# When traffic splits across revisions with different images, no one image serves, so the script
+# warns, leaves every job alone and exits 0.
 #
-# Env:
-#   SERVICE      Cloud Run service name (vars.SERVICE_APIS) -- required
-#   JOBS         the scheduled job names, separated by spaces
-#                (vars.JOB_ORIGIN_CATALOGUE, vars.JOB_GRAPH_RELEASE,
-#                vars.JOB_SEARCH_CATALOGUE) -- required
-#   REGION       Cloud Run region (vars.REGION) -- required
-#   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
+# Env: SERVICE, JOBS (names separated by spaces), REGION and PROJECT_ID, all required.
 #
-# Exits non-zero when the service or a serving revision can't be read, and,
-# after trying every job, when any job could not be read or updated. Exits 0
-# when traffic splits across images.
+# Exits non-zero when the service or a serving revision can't be read and, after trying every job,
+# when any could not be read or updated.
 
 set -euo pipefail
 
@@ -51,8 +33,6 @@ elif [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 
-# Every job is tried, so one that cannot be read or updated leaves no later
-# job behind; the script fails at the end naming each one that failed.
 failed=()
 for job in "${jobs[@]}"; do
   if ! job_image="$(gcloud run jobs describe "$job" \

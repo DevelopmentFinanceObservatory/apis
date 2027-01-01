@@ -1,9 +1,6 @@
 """Lay out a `HeadingPlan` as sentence tokens, the one builder of heading and byline tokens.
 
-Connectives, separators, and terminal punctuation are tokens. Empty slots keep empty
-tokens. Body tokens receive a lazy space, and a connective loses its leading separators
-when it opens the plan. The first non-empty token is capitalised, and the heading ends with a
-period unless its final text already ends in ``.``, ``!``, or ``?``.
+Connectives, separators and punctuation are tokens, and empty slots keep empty tokens.
 """
 
 from __future__ import annotations
@@ -37,7 +34,6 @@ SENTENCE_ENDS = (".", "!", "?")
 
 
 def plan_tokens(plan: HeadingPlan) -> list[SentenceToken]:
-    """The heading's tokens (`heading_tokens`), then the byline's (`byline_tokens`)."""
     heading = heading_tokens(plan.heading)
     return [
         *heading,
@@ -46,16 +42,12 @@ def plan_tokens(plan: HeadingPlan) -> list[SentenceToken]:
 
 
 PieceKind = Literal["lead", "modifier", "noun", "extra", "unit", "role", "how", "subject", "period"]
-"""The heading field a `HeadingPiece` lays out."""
 
 
 @dataclass(frozen=True, slots=True)
 class HeadingPiece:
-    """One phrase of a heading's tokens: the connective text before it, then its token.
-
-    ``kind`` names the heading field the phrase comes from, and ``phrase`` is the role
-    or subject phrase of a lead, role or subject piece. The lead piece ends with the
-    space before the noun phrase.
+    """One phrase of a heading's tokens: the connective before it, then its token. The lead piece
+    ends with the space before the noun phrase.
     """
 
     kind: PieceKind
@@ -64,22 +56,17 @@ class HeadingPiece:
 
 
 def plan_words(plan: HeadingPlan) -> frozenset[str]:
-    """The content words of the plan's rendered heading and byline (`content_words` of
-    the `plan_tokens` text), with connectives and possessive forms as the reader sees
-    them. A departure's asked words are checked against this set
-    (`engine.departures.stated_facts`)."""
+    """The content words of the rendered heading and byline, as the reader sees them. A departure's
+    asked words are checked against them.
+    """
     return content_words(sentence_from_plan(plan_tokens(plan)))
 
 
 def heading_pieces(heading: Heading) -> list[HeadingPiece]:
-    """The heading's tokens as `heading_tokens` lays them out, split into one piece per
-    phrase and without the terminal period."""
     return _pieces(heading, period=True, capitalise=True)
 
 
 def _pieces(heading: Heading, *, period: bool, capitalise: bool) -> list[HeadingPiece]:
-    """The heading's tokens split into one piece per phrase, the first word capitalised
-    when ``capitalise``, and the lead ending with the space before the noun phrase."""
     tokens, marks = _layout(heading, period=period)
     if capitalise:
         capitalize_first_token(tokens)
@@ -94,9 +81,9 @@ def _pieces(heading: Heading, *, period: bool, capitalise: bool) -> list[Heading
 
 
 def _move_space_into_lead(pieces: list[HeadingPiece]) -> None:
-    """Move the space after the possessive suffix into the lead, so a lead stated once
-    before several noun phrases keeps it. The space is the first token with text after
-    the lead, whichever piece contains it, since a silent modifier can come first."""
+    """Move the space after the possessive suffix into the lead, so a lead stated once before
+    several noun phrases keeps it. A silent modifier can come first.
+    """
     for index, piece in enumerate(pieces[1:], start=1):
         position = next((i for i, token in enumerate(piece.tokens) if token.text), None)
         if position is None:
@@ -111,14 +98,8 @@ def _move_space_into_lead(pieces: list[HeadingPiece]) -> None:
 def heading_tokens(
     heading: Heading, *, period: bool = True, claim: bool = False
 ) -> list[SentenceToken]:
-    """The heading's tokens in possessive order: lead with its possessive suffix,
-    modifiers, noun, extras, unit, roles, how values, subject, period.
-
-    After a possessive lead the first word of the noun phrase is lowered when plain Title
-    Case ("Kenya's female population"). ``period`` False leaves the period and its when
-    token out. ``claim`` gives the form that follows a lead-in inside a sentence: no
-    terminal period, and the first word lowered as `lowered_opening` lowers it. Otherwise the
-    first word is capitalised and a period closes the heading.
+    """The heading's tokens in possessive order. `claim` gives the form that follows a lead-in: no
+    period and a lowered opening.
     """
     if claim:
         return lowered_opening(_pieces(heading, period=period, capitalise=False))
@@ -134,8 +115,6 @@ type _Mark = tuple[PieceKind, int, RolePhrase | None]
 
 
 def _layout(heading: Heading, *, period: bool) -> tuple[list[SentenceToken], list[_Mark]]:
-    """The heading's tokens before casing and the terminal period, and where each piece
-    starts: its kind, its first token's index, and its role phrase."""
     tokens: list[SentenceToken] = []
     marks: list[_Mark] = []
 
@@ -163,7 +142,6 @@ def _layout(heading: Heading, *, period: bool) -> tuple[list[SentenceToken], lis
         mark("unit")
         _append_body_token(tokens, _heading_unit_token(heading))
 
-    # The counterpart comes before a how value: "to Nigeria for basic health care".
     for role in heading.roles:
         mark("role", role)
         _append_connective(tokens, f" {role.preposition} ")
@@ -194,8 +172,6 @@ def _layout(heading: Heading, *, period: bool) -> tuple[list[SentenceToken], lis
 
 
 def _heading_unit_token(heading: Heading) -> SentenceToken:
-    """The heading's unit token: keyed by `UNIT_REF` when it states the unit
-    (`Heading.unit_states`), so a client edits the unit from it."""
     text = heading.unit or ""
     if not heading.unit_states:
         return slot_token(text, axis="unit", slot=None)
@@ -209,16 +185,7 @@ def _heading_unit_token(heading: Heading) -> SentenceToken:
 
 
 def byline_tokens(byline: Byline, *, after_heading: bool) -> list[SentenceToken]:
-    """The byline: the latest-year label under ``latest``, the unit token (axis ``unit``,
-    `UNIT_REF`, stating `Byline.unit_states` too), the source (stating `SOURCE_REF`, its
-    `binding_ref` only where a source slot backs it), and the method token (axis
-    ``method``, `METHOD_REF`) when the identity binds a method (`Byline.method`), joined
-    by " · ", in the byline segment.
-
-    A space parts it from a non-empty heading (``after_heading``), each item opens with a
-    capital, and a period ends it unless its last text already ends a sentence. An empty
-    source token stays in place.
-    """
+    """The byline's tokens. An empty source token stays in place."""
     items: list[SentenceToken] = []
     if byline.latest:
         items.append(text_token(LATEST_YEAR_LABEL))
@@ -265,12 +232,10 @@ def byline_tokens(byline: Byline, *, after_heading: bool) -> list[SentenceToken]
 
 
 def sentence_from_plan(tokens: list[SentenceToken]) -> str:
-    """Join token text into a sentence without rebuilding the plan."""
     return "".join(tok.text for tok in tokens)
 
 
 def _role_token(phrase: RolePhrase) -> SentenceToken:
-    """A role's entity token (`entity_token`), or the subject's where slot token."""
     if phrase.axis is None:
         return slot_token(phrase.text, axis="where", slot=phrase.slot)
     return entity_token(
@@ -279,35 +244,27 @@ def _role_token(phrase: RolePhrase) -> SentenceToken:
 
 
 def _how_token(value: HowValue) -> SentenceToken:
-    """A how value's token, backed by its slot when it has one and by its property
-    otherwise."""
     if value.slot is not None:
         return slot_token(value.text, axis="how", slot=value.slot)
     return SentenceToken(kind="slot", text=value.text, axis="how", property_dcid=value.property)
 
 
 def possessive_suffix(name: str) -> str:
-    """Return the possessive ending for ``name``: "'" after a final s, else "'s"."""
     return "'" if name.endswith("s") else "'s"
 
 
 def _lower_first_noun_word(tokens: list[SentenceToken]) -> None:
-    """Lower the first word after a possessive lead when it is plain Title Case, since
-    the noun phrase does not start the sentence ("Kenya's female population")."""
     for i, tok in enumerate(tokens[2:], start=2):
         if tok.kind == "slot" and tok.text:
             tokens[i] = tok.model_copy(update={"text": lower_first_word(tok.text)})
             return
 
 
-# Pieces that open on an entity's name, a place or a period, whose case is the name's.
+# Pieces that open on a name or a period, whose case is kept.
 _ENTITY_PIECES = frozenset({"lead", "role", "subject", "period"})
 
 
 def lowered_opening(pieces: Sequence[HeadingPiece]) -> list[SentenceToken]:
-    """The pieces' tokens with the first word lowered when plain Title Case, for a
-    phrase that does not open the sentence. A phrase whose first piece with text is a
-    lead, role, subject or period keeps its case."""
     tokens = piece_tokens(pieces)
     first = next((piece for piece in pieces if any(t.text for t in piece.tokens)), None)
     if first is None or first.kind in _ENTITY_PIECES:
@@ -318,27 +275,20 @@ def lowered_opening(pieces: Sequence[HeadingPiece]) -> list[SentenceToken]:
 
 
 def piece_tokens(pieces: Sequence[HeadingPiece]) -> list[SentenceToken]:
-    """The pieces' tokens in order."""
     return [token for piece in pieces for token in piece.tokens]
 
 
 def _append_body_token(tokens: list[SentenceToken], token: SentenceToken) -> None:
-    """Append a body token, adding one space when both it and prior text are non-empty."""
     if token.text and any(tok.text for tok in tokens):
         tokens.append(text_token(" "))
     tokens.append(token)
 
 
 def _append_connective(tokens: list[SentenceToken], text: str) -> None:
-    """Append a connective, stripping leading spaces and commas when it starts the plan."""
     tokens.append(text_token(text if any(tok.text for tok in tokens) else text.lstrip(" ,")))
 
 
 def capitalize_first_token(tokens: list[SentenceToken]) -> None:
-    """Capitalise the first word of the first non-empty token, skipping punctuation.
-
-    Leave digit-leading words and empty plans unchanged.
-    """
     for i, tok in enumerate(tokens):
         if not tok.text:
             continue

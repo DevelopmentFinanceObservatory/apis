@@ -1,11 +1,5 @@
-"""The one definition of a sent model request, which the Gemini client (`llm_clients`) and
-the Jev client (`jev_client`) share. A request counts as sent once httpcore's
-`send_request_headers.started` trace event fires for it. A request that failed while it
-waited for the pool or opened its connection never reached that event, so the provider never
-saw it and it cannot bill.
-
-A transport attaches a `SentRequests` to every request it sends (`attach`), as the request's
-httpcore `trace` extension. httpcore and httpcore2 call the extension alike.
+"""A model request counts as sent once httpcore starts sending its headers. One that failed waiting
+for the pool or connecting never reached the provider and cannot bill.
 """
 
 from __future__ import annotations
@@ -15,8 +9,6 @@ from typing import Any
 
 
 class SentRequests:
-    """The count of requests traced here whose headers began to send."""
-
     def __init__(self) -> None:
         self.count = 0
 
@@ -25,8 +17,7 @@ class SentRequests:
             self.count += 1
 
     def attach(self, extensions: MutableMapping[str, Any]) -> bool:
-        """Trace the request whose `extensions` these are into this count, and say whether
-        it now is. A request that already has another trace keeps it."""
+        """Count this request, and say whether it is traced. A request with another trace keeps it."""
         if extensions.get("trace") not in (None, self.trace):
             return False
         extensions["trace"] = self.trace

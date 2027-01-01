@@ -1,22 +1,8 @@
-"""Report the size of the canonical `unit` column and the time to read and
-hash a frame whose rows contain composed units, and the time to build a frame
-from rows that share one composed unit.
+"""Report the size of the canonical `unit` column and the time to build, read and hash frames with
+composed units.
 
-The script touches only the package's public API, so the same file runs on
-revisions that lay the `composed` member out differently. Composed units are
-built from their JSON form with `unit_cell_from_json` and `unit_cell_array`.
-
-Bytes per row are `nbytes / rows` of the `unit` column: the two-member
-layout `struct<ref, request>` and the canonical layout over the same ref
-rows, both built with `pa.array` as `TestUnitColumnBytes` builds them, and
-the frame column over composed rows cycling five distinct units and over
-composed rows that are all distinct. Times are the median of three runs of
-each public call over the two composed frames, of `Frame.build` over rows
-that share one composed unit, and of `stream_canonical_frame_bytes` over a
-frame of mixed ref, request and composed units and over a frame of unit
-requests, each cut into small chunks.
-
-Runtime is about a minute per revision.
+Uses only the public API, so the same file runs on revisions that lay out `composed` differently. A
+run takes about a minute.
 """
 
 from __future__ import annotations
@@ -62,7 +48,6 @@ ROLE_KEYS = ["provider"]
 
 
 def _composed_array(distinct: int) -> pa.Array:
-    """`ROW_COUNT` canonical `unit` rows cycling `distinct` composed units."""
     pieces = [
         unit_cell_array(
             unit_cell_from_json(
@@ -80,7 +65,6 @@ def _composed_array(distinct: int) -> pa.Array:
 
 
 def _table(unit: pa.Array) -> pa.Table:
-    """A frame input over `unit` with one distinct provider per row."""
     return pa.table(
         {
             "stat_var": pa.array(["dcid:StatVar_0"] * ROW_COUNT),
@@ -110,7 +94,6 @@ def _canonical_ref_array() -> pa.Array:
 
 
 def _median_seconds[T](call: Callable[[], T]) -> tuple[float, T]:
-    """The median wall time of `RUNS` calls and the last call's result."""
     times: list[float] = []
     for _ in range(RUNS):
         start = time.perf_counter()
@@ -124,8 +107,6 @@ def _bytes_per_row(array: pa.Array | pa.ChunkedArray) -> float:
 
 
 def _build_seconds() -> float:
-    """The median `Frame.build` time over `BUILD_ROW_COUNT` rows that share
-    one composed unit."""
     unit = {
         "numerator": "USD",
         "denominator": {"stat_var": "dcid:StatVar_0"},
@@ -145,7 +126,6 @@ def _build_seconds() -> float:
 
 
 def _stream_frame(units: list[object]) -> Frame:
-    """A `STREAM_ROW_COUNT`-row frame whose rows cycle through `units`."""
     rows = [
         {
             "stat_var": "dcid:StatVar_0",
@@ -160,8 +140,6 @@ def _stream_frame(units: list[object]) -> Frame:
 
 
 def _stream_seconds(frame: Frame, chunk_rows: int) -> float:
-    """The median time to stream the bytes of `frame` in chunks of
-    `chunk_rows` rows."""
     chunks = [
         Frame.from_table(
             columns=frame.columns, table=frame.table.slice(start, chunk_rows)

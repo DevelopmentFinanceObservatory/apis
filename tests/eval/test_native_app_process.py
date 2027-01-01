@@ -1,6 +1,3 @@
-"""The bank's `/v2` app (`search.eval.native_replay.native_app`) in a fresh process: no pytest
-fixture binds edit checks or anything else the bank does not bind itself."""
-
 from __future__ import annotations
 
 import json
@@ -13,9 +10,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_the_banks_v2_app_answers_route_4_with_checks_over_the_engines_graph():
-    """Route 4 answers the recorded question without a 500, and the edit checks it built read
-    the graph the engine's deps hold. Slow: a fresh interpreter imports the app and publishes
-    the fixture release, about 20 s."""
+    """Slow (about 20 s): a fresh interpreter imports the app and publishes the fixture release."""
     env = {
         **os.environ,
         "PYTHONPATH": os.pathsep.join([str(_ROOT), os.environ.get("PYTHONPATH", "")]),

@@ -1,4 +1,4 @@
-"""Tests multislot residuals and coverage downgrade during same-shape merges."""
+"""Multislot residuals and coverage downgrade during same-shape merges."""
 
 from __future__ import annotations
 
@@ -41,15 +41,8 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape — multislot residual rule
-# ---------------------------------------------------------------------------
-
-
 def test_same_shape_multislot_residual_warns():
-    """Same five-tuple, >1 slot differs: keep first; residual carries the second's
-    (variable_text, earliest_index)."""
-    # Build two shapes with DIFFERENT constraint props so both slots differ
+    # Different constraint props, so both slots differ.
     shape_two_slots = Shape(
         shape_id="Person/count/",
         label="Test",
@@ -94,14 +87,12 @@ def test_same_shape_multislot_residual_warns():
 
     effective, residual = collapse_same_shape([r1, r2], identity_version="spec1")
 
-    # SAME_SHAPE_MULTISLOT: first stays effective, second is residual
     assert len(effective) == 1
     assert effective[0] is r1
     assert residual == [("var 2", 1)]
 
 
 def test_combine_regions_keeps_multislot_refusal_parts_distinct():
-    """A multi-slot refusal is not a folded response group."""
     shape_two_slots = Shape(
         shape_id="Person/count/",
         label="Test",
@@ -170,15 +161,7 @@ def test_combine_regions_keeps_multislot_refusal_parts_distinct():
     assert effective[1] is r_b
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape — CoverageExact downgrade
-# ---------------------------------------------------------------------------
-
-
 def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
-    """The pure merge cannot recount observations for unioned StatVars.
-    It must drop the first member's exact count and retain `has_data`.
-    """
     window = TimeWindow(start_year=2020, end_year=2020)
     spec_a = build_spec(
         identity_version="spec1",
@@ -231,8 +214,6 @@ def test_collapse_same_shape_exact_coverage_downgrade_unions_has_data():
 
 
 def test_a_merge_folds_each_parts_elected_shape_no_data_into_one_union():
-    """Two parts re-elect different readings. The merged answer warns once and names
-    every reading either part dropped and elected, in first-seen order."""
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")

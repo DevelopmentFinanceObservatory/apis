@@ -41,7 +41,6 @@ _PER_MINUTE = {"answer": 20, "build": 10}
 _BUILDS_PER_DAY = 200
 _ANSWERS_PER_DAY = 1000
 _ANSWERED = {"definite", "candidates"}
-# The codes of a refusal for asking too often or too much in a day.
 _LIMITS = {"allowance_exhausted", "rate_limited"}
 _OVER_CAP = "build_over_anonymous_cap"
 _MIN_P95_SAMPLES = 20
@@ -65,7 +64,6 @@ _FAILURES = (
     TimeoutError,
     RuntimeError,
 )
-# The sample the running request counts against, one per lane task.
 _CURRENT: ContextVar[Sample | None] = ContextVar("sample", default=None)
 
 
@@ -97,7 +95,6 @@ async def _download(
     sample: Sample,
     elapsed: Callable[[], float],
 ) -> None:
-    """Follow the data link's redirect and read the file without API credentials."""
     response = await api.get(_link(api, link))
     if response.status_code != 302:
         raise ValueError("Missing storage redirect")
@@ -118,12 +115,11 @@ async def _download(
 async def v2_search(
     api: httpx.AsyncClient, question: str, sample: Sample, elapsed: Callable[[], float]
 ) -> None:
-    """Time a buffered v2 answer."""
     response = await api.post("/v2/search/resolve", json={"question": question})
     body = response.raise_for_status().json()
     at = elapsed()
     parts = body["parts"]
-    # A run that hits its deadline marks each part it has as partial, and refuses the rest.
+    # A run past its deadline marks each part it has `partial` and refuses the rest.
     cut = any(p.get("partial") or p.get("refusal", {}).get("code") == "timed_out" for p in parts)
     statuses = {p["status"] for p in parts}
     sample["status"] = "timed_out" if cut else body["status"]
@@ -138,10 +134,7 @@ async def v2_rows(
     sample: Sample,
     elapsed: Callable[[], float],
 ) -> None:
-    """Request a dataset's latest version, follow its job, read the version and its CSV.
-
-    A ``200`` is a stored version. A ``201``, or a ``202`` and its job, is a new build.
-    """
+    """A `201` or `202` is a new build, and a `200` a stored version."""
     response = await api.post(f"/v2/datasets/{dataset_id}/versions", json={}, headers=_V2_WAIT)
     if response.status_code == 308:
         link = _link(api, response.headers["location"])
@@ -180,10 +173,7 @@ async def _count(_request: httpx.Request) -> None:
 
 
 async def _record(response: httpx.Response) -> None:
-    """Keep a refusal's own code.
-
-    This hook runs before ``ApisAuth`` turns a 401 into an error without the body.
-    """
+    """Runs before `ApisAuth` turns a 401 into an error without the body."""
     sample = _CURRENT.get()
     if sample is None or response.status_code < 400:
         return
@@ -229,7 +219,6 @@ async def _attempt(call: Coroutine[Any, Any, None], sample: Sample) -> None:
 
 
 def _spread(rows: list[Sample], key: str) -> dict:
-    """Nearest-rank summary of ``key``. A row without it failed before reaching it."""
     values = sorted(float(row[key]) for row in rows if key in row)
     result: dict[str, int | float | str] = {"n": len(values), "failures": len(rows) - len(values)}
     if values:
@@ -244,11 +233,9 @@ def _spread(rows: list[Sample], key: str) -> dict:
 
 
 def _tables(answers: list[Sample], builds: list[Sample]) -> dict:
-    """The report's tables. Failures stay in every table. An answer enters only when its
-    question was answered."""
+    """Failures stay in every table."""
 
     def counted(rows: list[Sample]) -> list[Sample]:
-        """A failed case has no request count, so it counts as a failure."""
         return [
             {k: v for k, v in row.items() if k != "requests" or "error" not in row} for row in rows
         ]
@@ -270,17 +257,13 @@ def _tables(answers: list[Sample], builds: list[Sample]) -> dict:
         rows = [row for row in builds if row.get("kind") == kind]
         report[kind] = _spread(rows, "built_ms")
         report[f"{kind}_requests"] = _spread(counted(rows), "requests")
-    # Requests that failed before the service said whether the version was stored.
     report["build_unclassified"] = {"failures": sum("kind" not in row for row in builds)}
     return report
 
 
 def _check_workload(workload: dict, repeat: int) -> None:
-    """Refuse a workload that ``measure`` cannot time.
-
-    Raises:
-        ValueError: ``v2_datasets`` holds something other than v2 ids, a question is in the
-            warm-up set, or the builds or answers pass a daily limit.
+    """Raises:
+    ValueError: a workload `measure` cannot time.
     """
     ids = workload["v2_datasets"]
     if not all(isinstance(i, str) and re.fullmatch(r"(spec|ops)_[0-9a-f]{32}", i) for i in ids):
@@ -295,7 +278,6 @@ def _check_workload(workload: dict, repeat: int) -> None:
 
 
 async def _pause(kind: str) -> None:
-    """Wait outside every measure, so requests of ``kind`` stay inside the per-minute limit."""
     await asyncio.sleep(60 / _PER_MINUTE[kind])
 
 
@@ -307,12 +289,8 @@ async def measure(
     *,
     repeat: int,
 ) -> dict:
-    """Time the workload ``repeat`` times, after an untimed warm-up.
-
-    The warm-up asks ``_WARMUP`` alone, so the first ask of each workload question is not
-    answered from its own earlier answer, and no dataset is built before it is timed. Every
-    request follows the pause of its kind. The report is invalid unless the service names one
-    commit before and after.
+    """The untimed warm-up asks `_WARMUP` alone, so no workload question is answered from cache.
+    Invalid unless the service names one commit before and after.
     """
     storage.event_hooks = {"request": [_count]}
     api.event_hooks = {"request": [_count], "response": [_record]}
@@ -364,8 +342,6 @@ async def measure(
 
 
 def passed(report: dict) -> bool:
-    """A run passes when its commit held, it reached no rate or daily limit, every question was
-    answered, and at least one of its datasets was served."""
     builds = report["csv"]
     return (
         report["valid"]
@@ -376,7 +352,6 @@ def passed(report: dict) -> bool:
 
 
 async def main() -> int:
-    """Send only an explicitly selected private workload to a named API or local proxy."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--origin", required=True)
     parser.add_argument("--workload", required=True, type=Path)
@@ -405,7 +380,7 @@ async def main() -> int:
         _check_workload(workload, args.repeat)
     except ValueError as exc:
         parser.error(str(exc))
-    # HTTP client logs include full signed URLs. The driver prints only our measured fields.
+    # HTTP client logs include full signed URLs.
     logging.disable(logging.CRITICAL)
     async with (
         httpx.AsyncClient(base_url=origin, auth=apis_auth(), timeout=150, trust_env=False) as api,

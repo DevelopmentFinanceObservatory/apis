@@ -6,19 +6,11 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate every vector under
-`packages/provenance-docs/src/dfo_provenance_docs/vectors/` against
-`provenance-docs-vector.schema.json`, beside it.
+"""Check the packaged provenance-docs vectors against their schema and the suite's coverage.
 
-Usage:
-    uv run contract/tools/validate_provenance_docs_vectors.py
+It does not import `dfo_provenance_docs`, whose tests run the same files.
 
-Beyond schema conformance, this checks what the schema cannot express: each
-file name matches its record's `id`, ids are unique, the suite meets its
-floor, every reason in the schema's vocabulary has at least one rejection
-vector, and every function has at least one accepting vector. It does not
-import `dfo_provenance_docs`. `packages/provenance-docs/tests/test_vectors.py`
-runs the implementation against the same files.
+Usage: `uv run contract/tools/validate_provenance_docs_vectors.py`
 """
 
 from __future__ import annotations
@@ -75,9 +67,7 @@ def validate() -> list[str]:
                     f"{path.name}: id {record.get('id')!r} does not match the file name"
                 )
 
-    # The checks below read fields the schema may already have rejected, so
-    # each reads only values of the type the schema requires and leaves the
-    # rest to the schema diagnostics above.
+    # The schema may already have rejected a field, so read only values of the required type.
     ids = [record["id"] for record in records if isinstance(record.get("id"), str)]
     problems.extend(f"duplicate id {i!r}" for i in sorted({i for i in ids if ids.count(i) > 1}))
     if len(paths) < _MIN_VECTOR_FLOOR:

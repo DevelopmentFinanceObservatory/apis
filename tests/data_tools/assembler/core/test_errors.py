@@ -1,5 +1,3 @@
-"""Pin RFC 6901 escaping for JSON Pointer segments."""
-
 from __future__ import annotations
 
 import pytest

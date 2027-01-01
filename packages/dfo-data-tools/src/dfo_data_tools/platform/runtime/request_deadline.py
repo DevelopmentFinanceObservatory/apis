@@ -1,28 +1,9 @@
-"""A request-scoped absolute deadline that bounds every outbound read made on the request's
-behalf, including reads whose call site passes no separate deadline.
+"""A request-scoped absolute deadline that bounds every outbound read made for the request.
 
-A route binds the request's hard deadline with `request_deadline`. The graph and SDMX clients
-narrow each read's explicit deadline with `bounded_deadline`, so an explicit deadline still
-applies as the tighter bound. Outside a bound request no deadline is added.
-
-A route whose event loop does the work ends it there too, with `until_deadline`.
-
-The value is a `ContextVar`. It reaches tasks and `asyncio.to_thread` workers, which copy the
-caller's context, and pool threads only through `submit_with_context` or
-`run_in_executor_with_context` (`dfo_data_tools.platform.runtime.executor`). A bare `Executor.submit` or
-`loop.run_in_executor` runs without it.
-
-A shared flight, a read one request starts and other requests or doors join, runs detached
-from any one request's deadline. It runs in `detached_context`, a copy of the caller's context
-that keeps the bound origin catalogue, binds the flight's deadline in place of the
-request's, and logs even when a parser replay started it. `submit_detached` submits a
-function in such a context with the deadline cleared, for a flight that passes its deadline
-explicitly. `SingleFlightCache` runs every fetch it shares in one that binds the flight's
-deadline. Each request, the one that started the flight included, stops waiting at its
-deadline while the flight runs on.
-
-httpx applies a timeout per transport phase, and its read timeout to each socket read, so a
-response that trickles bytes can outlive the deadline by up to one read timeout.
+Graph and SDMX clients narrow each read with `bounded_deadline`. The `ContextVar` reaches pool
+threads only through `submit_with_context` or `run_in_executor_with_context`. A read shared by
+several requests runs detached from any one's deadline (`detached_context`). httpx times each socket
+read, so a trickling response can outlive the deadline by one read timeout.
 """
 
 from __future__ import annotations
@@ -43,7 +24,7 @@ _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
 
 @contextmanager
 def request_deadline(deadline: float) -> Generator[None]:
-    """Bind `deadline`, an absolute `time.monotonic()` value, for reads made inside the block."""
+    """`deadline` is an absolute `time.monotonic()` value."""
     token = _deadline.set(deadline)
     try:
         yield
@@ -53,15 +34,13 @@ def request_deadline(deadline: float) -> Generator[None]:
 
 @asynccontextmanager
 async def until_deadline(deadline: float) -> AsyncGenerator[None]:
-    """Run the block under `request_deadline`, and cancel it at `deadline`, which leaves it as
-    `TimeoutError`."""
+    """Also cancels the block at `deadline`, raising `TimeoutError`."""
     with request_deadline(deadline):
         async with asyncio.timeout(deadline - time.monotonic()):
             yield
 
 
 def bounded_deadline(deadline: float | None) -> float | None:
-    """The earlier of `deadline` and the bound request deadline. None when neither is set."""
     ambient = _deadline.get()
     if ambient is None:
         return deadline
@@ -71,9 +50,7 @@ def bounded_deadline(deadline: float | None) -> float | None:
 
 
 def detached_context(*, deadline: float | None = None) -> contextvars.Context:
-    """A copy of the caller's context with the request deadline bound to `deadline`, or cleared
-    when it is None. Every other context variable, such as the bound origin catalogue, retains as `submit_with_context`
-    (`dfo_data_tools.platform.runtime.executor`) includes it."""
+    """A copy of the caller's context with the deadline set to `deadline`, or cleared when `None`."""
     context = contextvars.copy_context()
     context.run(_deadline.set, deadline)
     return context
@@ -82,11 +59,7 @@ def detached_context(*, deadline: float | None = None) -> contextvars.Context:
 def submit_detached[**P, R](
     executor: Executor, fn: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
 ) -> Future[R]:
-    """Submit `fn` in `detached_context()`, with the request deadline cleared.
-
-    For a shared flight that outlives the request that starts it and passes its deadline
-    to the reads it makes.
-    """
+    """For a shared read that outlives its starting request and passes its deadline explicitly."""
     context = detached_context()
 
     def run() -> R:

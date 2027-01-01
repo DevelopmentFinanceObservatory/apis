@@ -1,11 +1,5 @@
-"""Pins coverage for variables that declare one role, on either flow axis.
-
-An IDS total declares only `financingRecipient`, so its rows carry the
-debtor in `recipient` and an empty `donor`, and its `RoleNames` has no
-donor. A DAC1 aggregate declares only `financingProvider`, so its rows carry
-the donor in `donor` and an empty `recipient`, and its `RoleNames` has no
-recipient. The index below holds both beside a two-role by-creditor
-variant.
+"""An IDS total declares only `financingRecipient` and a DAC1 aggregate only `financingProvider`, so
+the other column of their rows is empty.
 """
 
 from __future__ import annotations
@@ -60,9 +54,6 @@ def index() -> CoverageIndex:
     return _index()
 
 
-# --- checks ------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("variable", "names"),
     [
@@ -93,9 +84,6 @@ def test_checked_index_refuses_an_empty_entity_on_a_role_the_variable_declares(
 ) -> None:
     with pytest.raises(CoverageArtifactError, match=BY_CREDITOR):
         _index(rows=[*ROWS, row])
-
-
-# --- index lookups -----------------------------------------------------------
 
 
 @pytest.mark.parametrize(

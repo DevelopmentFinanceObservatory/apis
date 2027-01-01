@@ -1,13 +1,8 @@
 """The figures of a derived version that rest on two measures of one dataset.
 
-A spliced composite serves each year from one of its components
-(`dfo_data_tools.indexes.code_index.model.composites.components_splice`), and the components can
-measure unlike things, as net disbursements and grant equivalents are. Its years are one line, so a
-growth, a difference, a mean or a sum over them can take years of both. The evaluation states the
-rows each value counts (`dfo_analysis_engine.run.amounts`), and the declaration says which component
-serves the year of each, so a value whose rows are of two measures is one that mixes them
-(`measures_mixed`). A largest or smallest value counts the one row it is taken from, and
-where several years share it, one of theirs.
+A spliced composite serves each year from one component, and components can measure unlike things,
+such as net disbursements and grant equivalents. A growth, difference, mean or sum over years can
+take both. A largest or smallest value counts the one row it is taken from.
 """
 
 from __future__ import annotations
@@ -34,7 +29,7 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 MEASURES_MIXED = "measures_mixed"
 MAX_SPANS = 20
-"""The most spans of years a warning lists. Its `count` counts every one."""
+"""The warning's `count` counts every span, beyond those listed."""
 
 
 @dataclass(frozen=True, order=True)
@@ -49,9 +44,7 @@ class Span:
 
 @dataclass(frozen=True)
 class MeasuresMixed:
-    """The `spans` of the values that count years of two measures of `composite`, each once, and
-    none where what the values count is not known. `inputs` are the names of the inputs of the
-    calculation that are made from it."""
+    """`spans` is empty where what the values count is not known."""
 
     composite: CompositeDeclaration
     spans: tuple[Span, ...] = ()
@@ -60,22 +53,16 @@ class MeasuresMixed:
 
 @dataclass(frozen=True)
 class SplicedRead:
-    """The `measures` of the spliced `composite` that the window of a base, or the windows of the
-    bases of a calculation, reach."""
-
     composite: CompositeDeclaration
     measures: tuple[object, ...]
 
     @property
     def mixes(self) -> bool:
-        """Whether two of its measures can meet in one value."""
         return len(self.measures) > 1
 
 
 def spliced_read(definition: Mapping[str, Any]) -> SplicedRead | None:
-    """What the stored base `definition` reads of a spliced composite, in either identity version,
-    `None` where it reads none. A window that names no years, as "all" and "latest" do, can reach
-    every measure."""
+    """A window that names no years, as "all" and "latest", can reach every measure."""
     facet = (definition.get("facets") or {}).get("provenance")
     ref = facet.get("ref") if isinstance(facet, Mapping) else facet
     composite = DECLARED_COMPOSITES.get(ref) if isinstance(ref, str) else None
@@ -91,8 +78,7 @@ def spliced_read(definition: Mapping[str, Any]) -> SplicedRead | None:
 
 
 def combined(reads: Iterable[SplicedRead]) -> tuple[SplicedRead, ...]:
-    """`reads` with the measures of each composite together. Two bases that each read one measure
-    of a composite read two between them."""
+    """Two bases that each read one measure of a composite read two between them."""
     found: dict[str, SplicedRead] = {}
     for read in reads:
         held = found.get(read.composite.provenance)
@@ -102,16 +88,14 @@ def combined(reads: Iterable[SplicedRead]) -> tuple[SplicedRead, ...]:
 
 
 def _window(definition: Mapping[str, Any]) -> dict[str, object]:
-    """The window of the stored base `definition` as `clipped_window` reads it. Identity version 2
-    names its years `from` and `to`."""
+    """Identity version 2 names its years `from` and `to`."""
     window = definition.get("requested_window") or definition.get("window") or {"kind": "all"}
     names = {"from": "start_year", "to": "end_year"}
     return {names.get(key, key): value for key, value in window.items()}
 
 
 def _measures(recipes: Iterable[ComponentRecipe]) -> list[object]:
-    """What `recipes` declare to measure, each once. One that declares nothing measures what its
-    dataset is asked for."""
+    """A component that declares no measure measures what its dataset is asked for."""
     return list(dict.fromkeys(map(_measure, recipes)))
 
 
@@ -122,8 +106,7 @@ def _measure(recipe: ComponentRecipe) -> object:
 def measures_mixed(
     amounts: Amounts | None, *, frame: Frame, composites: Iterable[CompositeDeclaration]
 ) -> list[MeasuresMixed]:
-    """The `composites` whose measures a value of `frame` mixes, given the `amounts` the values
-    count, `None` where each row names its own."""
+    """`amounts` is `None` where each row names its own."""
     if amounts is None:
         numbers = pa.array(np.arange(frame.num_rows))
         own = CountedRows(source=frame.table, rows=numbers, values=numbers, sides=numbers)
@@ -139,9 +122,7 @@ type _Pair = tuple[np.ndarray, np.ndarray]
 
 @dataclass(frozen=True)
 class _Ends:
-    """The first and last year, and the first and last measure by number, of the rows each value
-    counts, and whether it takes any away. A value with no row of the composite has its first of
-    each above its last."""
+    """A value with no row of the composite has its first year above its last."""
 
     first: np.ndarray
     last: np.ndarray
@@ -175,8 +156,7 @@ class _Ends:
         served = measures[0][rows] >= 0
         rows, values = rows[served], values[served]
         if part.in_doubt:
-            # A value counts one of its rows here, so two of them do not mix. What it mixes
-            # with others is known where all of them are of one measure.
+            # A value counts one of its rows here, so two of them do not mix.
             alike = _Ends.of(len(self.first))
             alike._widen(
                 values,
@@ -195,7 +175,6 @@ class _Ends:
         np.logical_or.at(self.change, values, part.taken | (years[0][rows] < years[1][rows]))
 
     def divide(self, sums: _Ends, *, by: np.ndarray, values: np.ndarray) -> None:
-        """Count with each of `values` what the sum it is divided by does, numbered `by` in `sums`."""
         self._widen(
             values,
             years=(sums.first[by], sums.last[by]),
@@ -216,8 +195,7 @@ class _Ends:
 
 
 def _spans(amounts: Amounts, composite: CompositeDeclaration) -> list[Span]:
-    """The years of each value whose rows of `composite` are of two of its measures. A value
-    counts the rows of the sum it is divided by too."""
+    """A value counts the rows of the sum it is divided by too."""
     ends = _ends(
         amounts.parts or (), composite, least=_values(*(d.values for d in amounts.divisors))
     )
@@ -231,7 +209,6 @@ def _spans(amounts: Amounts, composite: CompositeDeclaration) -> list[Span]:
 
 
 def _ends(parts: Sequence[CountedRows], composite: CompositeDeclaration, *, least: int) -> _Ends:
-    """The ends of what `parts` count, for `least` values or more."""
     ends = _Ends.of(max(least, _values(*(part.values for part in parts))))
     for part in parts:
         ends.count(part, composite)
@@ -239,14 +216,13 @@ def _ends(parts: Sequence[CountedRows], composite: CompositeDeclaration, *, leas
 
 
 def _values(*numbers: pa.Array) -> int:
-    """How many values `numbers` number, by the largest."""
     return max((pc.max(each).as_py() + 1 for each in numbers if len(each)), default=0)
 
 
 def _served_by(source: pa.Table, composite: CompositeDeclaration) -> tuple[_Pair, _Pair]:
-    """The first and the last year of the period of each row of `source`, rows of `composite`, and
-    the number of the measure that each is of, -1 for a year it has none in. Only a growth has a
-    period of several years that a row names, and it reads the two."""
+    """-1 for a year no measure serves. Only a growth has a period of several years that a row
+    names.
+    """
     periods = source.column(TIME_PERIOD_COLUMN).cast(pa.string()).combine_chunks()
     periods = periods.dictionary_encode()
     codes = periods.indices.to_numpy(zero_copy_only=False)
@@ -276,8 +252,6 @@ def _serving(composite: CompositeDeclaration, year: int) -> int:
 
 
 def measures_params(mixed: MeasuresMixed) -> dict[str, Any]:
-    """The `params` of a `measures_mixed` warning: what the components of the composite measure and
-    in which years, and the years of the figures that mix them."""
     params: dict[str, Any] = {
         "measures": [
             {
@@ -301,7 +275,6 @@ def measures_params(mixed: MeasuresMixed) -> dict[str, Any]:
 
 
 def _words(recipe: ComponentRecipe) -> str:
-    """What the component `recipe` measures, as its declared basis names it."""
     basis = None if recipe.basis is None else declared_basis(*recipe.basis)
     return recipe.role if basis is None else basis.words
 

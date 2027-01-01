@@ -1,7 +1,3 @@
-"""Route 7 lists each option with the years a build of its edit keeps once the definition
-leaves party totals out (`search.engine.options.surface._cut_axis_years`), each coverage row
-narrowed by the cut of its own dataset (`party_totals.coverage_cut`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -29,9 +25,9 @@ pytestmark = pytest.mark.usefixtures("_label_reads_inline")
 
 
 def test_route_7_years_are_the_years_an_edit_keeps(monkeypatch):
-    """Route 7 lists each provider with the years a build of its edit keeps: the edit binds
-    the provider, so the cut leaves the developing-countries total out of France's years
-    beside Kenya and Ghana, and keeps the G7's flows to that total, its only recipient."""
+    """The cut leaves the developing-countries total out beside Kenya and Ghana, and keeps the G7's
+    flows to it, its only recipient.
+    """
     _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
     coverage = build_coverage_index(
         [
@@ -62,9 +58,7 @@ def test_route_7_years_are_the_years_an_edit_keeps(monkeypatch):
 
 
 def test_route_7_narrows_each_coverage_row_by_its_own_dataset(monkeypatch):
-    """Route 7 narrows each coverage row by the cut of its own dataset: the EU institutions
-    are a total in D, which loses France's 2018 flows to them beside Kenya, and a party in Q,
-    which keeps France's 2015 flows to them, so France's years start in 2015."""
+    """The EU institutions are a total in D and a party in Q, so France's years start in 2015."""
     _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
     coverage = _pin_coverage(
         [

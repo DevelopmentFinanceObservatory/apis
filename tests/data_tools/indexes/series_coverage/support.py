@@ -1,5 +1,3 @@
-"""Builds coverage fixtures with country and multilateral donors, two facets, and role groups."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -26,25 +24,18 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 from dfo_data_tools.release.serving.coverage_loader import checked_index
 
 BUILD_EPOCH_YEAR: Final[int] = 1960
-"""The epoch `coverage_table` sizes its horizon from, equal to search's default
-`scope_min_year`, the earliest year a search window reaches."""
+"""Search's default `scope_min_year`, the earliest year a search window reaches."""
 
 BUILD_YEAR: Final[int] = 2026
-"""The build year of every index `checked_test_index` builds."""
-
-# Two facet ids, matching coverage-prototype.md's "only two distinct
-# facet_id values exist in the entire CRS family".
 FACET_ACTUALS = "17650800455313554206"
 FACET_PROJECTED = "10983524200687618543"
 
 V1 = "FixtureStatVar_Amount_FinancialFlow_Gross_Disbursement_Nominal_Health_StandardGrant"
 V2 = "FixtureStatVar_Amount_FinancialFlow_Gross_Disbursement_RealValue_Health_StandardGrant"
 V3 = "FixtureStatVar_Amount_FinancialFlow_Net_Disbursement_Nominal_Education_StandardGrant"
-# V4 carries no rows at all. A candidate list including it exercises
-# filter_candidates' "omitted, not returned empty" contract.
+# V4 has no rows: `filter_candidates` omits it rather than returning it empty.
 V4 = "FixtureStatVar_Amount_FinancialFlow_Gross_Disbursement_Nominal_WaterSupply_StandardGrant"
-# V5 declares a different role-name pair, exercising estimate()'s
-# per-role-name-group chunk packing.
+# V5 declares a different role-name pair, for `estimate`'s chunk packing per pair.
 V5 = "FixtureStatVar_Amount_Debt_Outstanding_Nominal_ExternalDebt"
 
 FRA = "country/FRA"
@@ -61,8 +52,7 @@ ROLE_NAMES: dict[str, RoleNames] = {
     V5: RoleNames(donor="creditor", recipient="debtor"),
 }
 
-# Real-shaped, live-matching metadata for the two facet ids above
-# (TimeSeries carries no scaling_factor column at all).
+# TimeSeries has no `scaling_factor` column.
 FACET_METADATA: dict[str, FacetMetadata] = {
     FACET_ACTUALS: FacetMetadata(
         provenance_id="provenance/OECDCreditorReportingSystem",
@@ -76,7 +66,6 @@ FACET_METADATA: dict[str, FacetMetadata] = {
     ),
 }
 
-# (variable, facet_id, donor, recipient, years)
 ROWS: list[tuple[str, str, str, str, list[int]]] = [
     (V1, FACET_ACTUALS, FRA, KEN, [2018, 2019, 2020, 2021, 2022]),
     (V1, FACET_ACTUALS, DEU, KEN, [2020, 2021, 2022]),
@@ -93,9 +82,6 @@ ROWS: list[tuple[str, str, str, str, list[int]]] = [
 def coverage_table(
     rows: Sequence[tuple[str, str, str, str, Sequence[int]]],
 ) -> tuple[pa.Table, YearHorizon]:
-    """The on-disk coverage table for `(variable, facet_id, donor,
-    recipient, years)` rows, and the horizon its year-mask words encode:
-    from `BUILD_EPOCH_YEAR` to the latest year any row names."""
     years_seen = [year for *_key, years in rows for year in years]
     horizon = YearHorizon.covering(
         epoch_year=BUILD_EPOCH_YEAR, last_year=max(years_seen, default=BUILD_EPOCH_YEAR)
@@ -121,11 +107,7 @@ def coverage_table(
 
 
 def with_repeated_dictionaries(table: pa.Table, *, chunks: int) -> pa.Table:
-    """`table` with each key column dictionary-encoded in `chunks` chunks
-    whose dictionaries hold every value twice, at codes `i` and `i + n`, in
-    ascending order for even chunks and descending for odd ones. Rows
-    alternate between a value's two codes. Arrow's `unify_dictionaries`
-    collapses the repeats across two or more chunks and keeps them in one."""
+    """`unify_dictionaries` collapses the repeats across two or more chunks and keeps them in one."""
     bounds = [table.num_rows * part // chunks for part in range(chunks + 1)]
     columns = []
     for name in table.column_names:
@@ -158,8 +140,6 @@ def checked_test_index(
     *,
     horizon: YearHorizon,
 ) -> CoverageIndex:
-    """`checked_index` over `table` with its series key columns dictionary-encoded, as the
-    release's coverage rows hold them, built in `BUILD_YEAR`."""
     keys = (VARIABLE_COLUMN, FACET_COLUMN, DONOR_COLUMN, RECIPIENT_COLUMN)
     schema = pa.schema(
         field.with_type(pa.dictionary(pa.int32(), pa.string())) if field.name in keys else field
@@ -178,9 +158,6 @@ def checked_test_index(
 def build_test_index(
     *, provenance: str | None = None, variables: Collection[str] | None = None
 ) -> CoverageIndex:
-    """The `CoverageIndex` of this module's rows, `ROLE_NAMES` and `FACET_METADATA`.
-    `provenance`, when set, replaces every facet's provenance. `variables`, when set, keeps
-    only the rows of those variables."""
     rows = ROWS if variables is None else [row for row in ROWS if row[0] in variables]
     table, horizon = coverage_table(rows)
     facet_metadata = (
@@ -202,14 +179,11 @@ COVERAGE_SLICE_BUILD: Final[Path] = (
     / "versions"
     / "20260927T142252Z-slice"
 )
-"""The recorded coverage slice: the series of the variables the suite's fixtures and corpora
-name, as `coverage.parquet`, `role_names.json`, `facets.json` and a `manifest.json` holding
-its horizon and build time."""
+"""The series of the variables the suite's fixtures and corpora name."""
 
 
 @functools.cache
 def slice_index() -> CoverageIndex:
-    """The `CoverageIndex` of the recorded coverage slice, which was built in `BUILD_YEAR`."""
     manifest = json.loads((COVERAGE_SLICE_BUILD / "manifest.json").read_text())
     horizon = YearHorizon(epoch_year=manifest["epoch_year"], mask_words=manifest["mask_words"])
     roles = {

@@ -1,5 +1,3 @@
-"""Tests missing and quarantined reads plus batched lookup in `LiveSpecReader`."""
-
 from __future__ import annotations
 
 from collections.abc import Generator
@@ -30,8 +28,6 @@ def _registry(store: FakeDatasetStore) -> LiveSpecRegistry:
 
 
 class _RaisingTransaction:
-    """Raise `exc` from every query method."""
-
     def __init__(self, exc: Exception) -> None:
         self._exc = exc
 
@@ -46,8 +42,6 @@ class _RaisingTransaction:
 
 
 class _RaisingFakeDatasetStore:
-    """Raise `exc` when a query runs inside `transaction()`."""
-
     def __init__(self, exc: Exception) -> None:
         self._exc = exc
 

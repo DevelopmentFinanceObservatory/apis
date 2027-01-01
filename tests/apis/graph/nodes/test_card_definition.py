@@ -1,6 +1,3 @@
-"""The variable card's `definition`: constraints from the code index or the graph's arcs, words
-from the indexes before the graph, and a gap for every part the builder cannot fill."""
-
 from __future__ import annotations
 
 import time
@@ -62,8 +59,6 @@ _FEMALE_ARCS = {
 
 
 class _FailingReader(FakeGraphNodeReader):
-    """Fails any read that asks for the `failing` property."""
-
     def __init__(self, *, failing: str, nodes: Mapping[str, Mapping[str, tuple[str, ...]]]) -> None:
         super().__init__(nodes=nodes)
         self._failing = failing
@@ -146,8 +141,8 @@ def test_a_crs_variable_reads_as_the_design_example():
     }
     assert built.gaps == ("stat_var.definition.measure.definition",)
     assert built.transient is False
-    # The indexes label every part but the statType, so one read gives its name and the
-    # codes' descriptions.
+    # The indexes label every part but the statType, so one read gives its name and the codes'
+    # descriptions.
     assert graph.calls["node_arcs_many"] == 1
 
 

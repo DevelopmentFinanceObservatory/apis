@@ -1,5 +1,3 @@
-"""Tests the per-property bracket in-arc read `node_in_arcs` and the transitive read `node_closure`."""
-
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
@@ -19,7 +17,6 @@ _PROPS = ["subClassOf", "rangeIncludes"]
 
 
 def _client(monkeypatch, pages: list[dict], sent: list[dict]) -> GraphClient:
-    """A client whose `/v2/node` POSTs answer `pages` in order and record each payload."""
     answers = iter(pages)
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -76,8 +73,7 @@ def test_node_in_arcs_node_without_arcs_or_absent_is_empty(monkeypatch) -> None:
 
 
 def test_node_in_arcs_stops_each_property_at_its_cap(monkeypatch) -> None:
-    """A capped property reads no page past its cap while another property is still listed.
-    `subClassOf` caps on its first of five pages, and `rangeIncludes` has one page."""
+    """`subClassOf` caps on its first of five pages; `rangeIncludes` has one."""
     pages_by_property = {
         "subClassOf": [["x", "y", "x"], ["z"], ["w"], ["v"], ["u"]],
         "rangeIncludes": [["r1"]],
@@ -126,8 +122,6 @@ def test_node_in_arcs_caps_a_walk_at_its_total_over_every_node(
     capped: set[str],
     pages: int,
 ) -> None:
-    """A walk holding `max_total` subjects summed over its nodes sends no further page, and
-    marks each node whose listing may be unfinished capped."""
     sent: list[dict] = []
     first = {
         "data": {

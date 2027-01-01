@@ -14,10 +14,11 @@ _CREATE_ONLY_FIELDS = ("type", "frame_ref")
 def merge_intent(
     *, current: Mapping[str, object], patch: Mapping[str, object]
 ) -> dict[str, object]:
-    """Applies RFC 7386: absent keys survive, `null` deletes, and other values
-    replace whole, including arrays and objects. The write set is the patch's
-    key set. Raises `SchemaInvalid` if the patch names create-only `type` or
-    `frame_ref`."""
+    """Arrays and objects are replaced whole.
+
+    Raises:
+        SchemaInvalid: The patch names create-only `type` or `frame_ref`.
+    """
     named = [field for field in _CREATE_ONLY_FIELDS if field in patch]
     if named:
         field = named[0]

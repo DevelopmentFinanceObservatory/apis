@@ -1,18 +1,6 @@
-"""What a build states of a calculation from the versions and the definitions under it, which the
-version stores in its facts: its `sentence`, its `citation`, its `dimensions` and its
-`one_year_members`.
-
-- `sentence` says every step, starting with the last, and everything of the data they read
-  (`calculation_details`). It starts with the `title`, which is what the last step does and to what
-  in the words that the description of a card gives that step.
-- `citation` is what the base versions under it cite, each source once, in the order they are read,
-  as the base version built last states it.
-- `dimensions` are the columns of its rows, each with the axis and the noun that the base versions
-  give it. No version of a calculation records how many members a column has, so none has a `count`.
-- `one_year_members` are, for each change over a sum, the members that the sum adds in one of the two
-  years alone (`dfo_analysis_engine.run.one_year`), and `None` where those are not known. Whether the later year is the newest its sources
-  report moves with the release, so the facts leave it out and a route states it as it reads them
-  (`dfo_apis.v2.latest_ends`).
+"""What a build stores in a calculation's facts: `sentence`, `citation`, `dimensions` and
+`one_year_members`. Whether the later year is the newest its sources report moves with the
+release, so the facts leave it out.
 """
 
 from __future__ import annotations
@@ -62,7 +50,6 @@ if TYPE_CHECKING:
 
 type _Stated = Sequence[Mapping[str, Any]]
 
-# The members of a preview row that are no column of the version (`derived_version.derived_facts`).
 _NOT_COLUMNS = frozenset({"period", "variable", "value", *AMOUNT_COLUMNS})
 _YEARS = "years"
 _PLACE = "place"
@@ -80,10 +67,6 @@ def calculation_sentence(
     coverage: Mapping[str, Any],
     unit: Mapping[str, Any] | None,
 ) -> CalculationSentence:
-    """The sentence of the calculation of `words` with the `definition`, over the versions `inputs`
-    by their names there. `bases` are the base versions under it, whose definitions are in
-    `definitions` by dataset id. `lines` are those of the inputs, `findings` those of its build, and
-    `coverage` and `unit` the members of its facts."""
     parties = {base.version_id: _parties(base, definitions[base.dataset_id]) for base in bases}
     texts = words.texts(
         {
@@ -142,8 +125,6 @@ def calculation_sentence(
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CalculationSentence:
-    """The `sentence` of a calculation, and its short name, the `title`."""
-
     title: str
     sentence: str
 
@@ -153,14 +134,14 @@ def version_sentence(facts: Mapping[str, object]) -> str | None:
 
 
 def _ended(text: str) -> str:
-    """`text` with a full stop, which the title of an earlier version lacks."""
+    """Earlier versions' titles have no full stop."""
     return text if text.endswith(".") else f"{text}."
 
 
 def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | None:
-    """What `bases` cite, each source once, `None` where there is none or one of them states no
-    citation. A source that several cite is stated as the version built last among those that read
-    its documentation has it."""
+    """`None` where there is none or a base states no citation. A source that several bases cite is
+    stated as in the latest-built of those that have its documentation.
+    """
     if not bases or any(base.facts.get("citation") is None for base in bases):
         return None
     cited = [
@@ -174,9 +155,9 @@ def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | Non
 
 
 def _citation(base: Version) -> Iterator[tuple[bool, Mapping[str, Any]]]:
-    """Each entry of what `base` cites, after whether its manifest has the source's documentation.
-    The two list the same sources in one order (`facts.citation_facts`), so an entry from before
-    citations had a ref gets the one that the manifest records."""
+    """The manifest and the citation list the sources in one order, so an entry from before
+    citations had a ref takes the manifest's.
+    """
     entries = cast("_Stated", base.facts["citation"])
     recorded = base.record.sources
     if len(recorded) != len(entries):
@@ -187,7 +168,6 @@ def _citation(base: Version) -> Iterator[tuple[bool, Mapping[str, Any]]]:
 
 
 def _source(entry: Mapping[str, Any]) -> tuple[object, object]:
-    """What makes an entry of a citation the same source as another's."""
     return entry.get("ref", entry["source"]), entry.get("level")
 
 
@@ -197,9 +177,6 @@ def one_year_entries(
     *,
     versions: Mapping[str, InputVersion],
 ) -> list[tuple[str, OneYearMembers]] | None:
-    """The `one_year_members` of `evaluation`, `None` where it computes no change that has them.
-    Each has the step of `definition` whose totals the change reads, or the input, where that is a
-    sum itself."""
     if (stated := evaluation.one_year_members) is None:
         return None
     tree = evaluation.tree
@@ -213,8 +190,6 @@ def one_year_entries(
 def one_year_facts(
     entries: Iterable[tuple[str, OneYearMembers]], *, versions: Mapping[str, InputVersion]
 ) -> list[dict[str, object]]:
-    """The `one_year_members` that a version states of `entries` (`one_year_entries`). Each names
-    its `step`, and the `inputs` that its rows come from, read at `versions`."""
     return [
         {
             "step": step,
@@ -232,9 +207,7 @@ def one_year_facts(
 def row_dimensions(
     preview: Sequence[Mapping[str, object]], bases: Sequence[Version]
 ) -> list[dict[str, object]] | None:
-    """The columns of the rows of a calculation over `bases`, as its `preview` has them. `None`
-    where there is no row or no base. A column's axis and noun are left out where two of `bases`
-    give it different ones."""
+    """A column's axis and noun are left out where two bases give different ones."""
     if not preview or not bases:
         return None
     given: dict[str, list[dict[str, object]]] = {}
@@ -261,7 +234,6 @@ def _dimensions(base: Version) -> _Stated:
 
 
 def _agreed(given: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    """The members that each of `given` states alike."""
     if not given:
         return {}
     first, *others = given
@@ -269,9 +241,7 @@ def _agreed(given: Sequence[Mapping[str, object]]) -> dict[str, object]:
 
 
 def _parties(base: Version, definition: Mapping[str, Any]) -> dict[str, RoleNoun | None]:
-    """The noun of each column that a step over `base` can name and that has several members: a
-    party by its stored noun, a place, and a column of codes by the noun of what they are. A party
-    that the `definition` leaves unnamed is no column of its rows (`lines.Lines.unstated`)."""
+    """A party the definition leaves unnamed is no column of its rows."""
     index = current_release().views.code_index
     lines = base_lines(definition, between_parties=variables_between_parties(index))
     stated = {
@@ -289,7 +259,6 @@ def _parties(base: Version, definition: Mapping[str, Any]) -> dict[str, RoleNoun
 
 
 def _counts(base: Version) -> dict[str, tuple[int, RoleNoun]]:
-    """How many members each party of `base` has whose noun is stored."""
     return {
         party_word(str(each["name"])): (count, noun)
         for each in _dimensions(base)
@@ -299,7 +268,7 @@ def _counts(base: Version) -> dict[str, tuple[int, RoleNoun]]:
 
 
 def _noun(stated: object) -> RoleNoun | None:
-    """The noun that a stored dimension has, which states no preposition and no step reads one."""
+    """A stored dimension states no preposition, and no step reads one."""
     if not isinstance(stated, Mapping):
         return None
     return RoleNoun(str(stated["singular"]), str(stated["plural"]), preposition="")

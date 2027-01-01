@@ -1,6 +1,3 @@
-"""Pins `SEARCH_NODE_ARC_CALL_CONCURRENCY` and `SEARCH_NODE_ARC_TOTAL_CONCURRENCY` with barriers.
-Label and type batch reads do not use the node-arc semaphore."""
-
 from __future__ import annotations
 
 import threading
@@ -16,15 +13,11 @@ _CHUNK_SIZE = graph_module.DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
 
 def _fake_post_body(dcids: list[str]) -> dict:
-    """One non-empty arcs row per dcid -- an empty arcs map would read as
-    suspicious and trigger node_arcs_batch's own retry POST, which would
-    confound the in-flight count this module measures."""
+    """An empty arcs map would trigger a retry POST and confound the in-flight count."""
     return {"data": {d: {"arcs": {"p": {"nodes": [{"dcid": f"v/{d}"}]}}} for d in dcids}}
 
 
 def test_node_arcs_batch_per_call_concurrency_bounded_and_saturated(monkeypatch) -> None:
-    """A barrier fills all 3 slots across five chunks (60 dcids).
-    The in-flight count stays bounded."""
     cap = 3
     dcids = [f"dcid/{i}" for i in range(5 * _CHUNK_SIZE)]
     barrier = threading.Barrier(cap, timeout=5.0)
@@ -49,7 +42,7 @@ def test_node_arcs_batch_per_call_concurrency_bounded_and_saturated(monkeypatch)
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", node_arc_call_concurrency=cap)
-    # Keep the process-wide total bound wide open so only the per-call cap binds.
+    # Leave the total bound open so only the per-call cap binds.
     client._nodes._node_arc_semaphore = threading.BoundedSemaphore(100)
 
     result = client.node_arcs_batch(dcids)
@@ -59,8 +52,7 @@ def test_node_arcs_batch_per_call_concurrency_bounded_and_saturated(monkeypatch)
 
 
 def test_node_arcs_batch_total_concurrency_is_process_wide_bounded(monkeypatch) -> None:
-    """Three calls send 15 chunks through one client. The shared semaphore caps POSTs at 4.
-    Each call's cap is 8, so only the client-wide bound constrains their combined traffic."""
+    """Each call's cap is 8, so only the client-wide bound of 4 binds."""
     total_cap = 4
     lock = threading.Lock()
     in_flight = 0
@@ -102,7 +94,6 @@ def test_node_arcs_batch_total_concurrency_is_process_wide_bounded(monkeypatch) 
 
 
 def test_one_chunk_calls_serialize_at_total_concurrency_1(monkeypatch) -> None:
-    """Two concurrent single-chunk reads serialize through a shared semaphore of capacity 1."""
     lock = threading.Lock()
     in_flight = 0
     max_in_flight = 0
@@ -142,9 +133,7 @@ def test_one_chunk_calls_serialize_at_total_concurrency_1(monkeypatch) -> None:
 
 
 def test_one_chunk_halving_retry_holds_a_slot_at_total_concurrency_1(monkeypatch) -> None:
-    """Two public single-chunk reads share a one-slot semaphore. One read splits into 3 POSTs.
-
-    The other reads once, and no POSTs overlap during the halving retry."""
+    """A halving retry keeps to the one slot."""
     lock = threading.Lock()
     in_flight = 0
     max_in_flight = 0
@@ -166,8 +155,7 @@ def test_one_chunk_halving_retry_holds_a_slot_at_total_concurrency_1(monkeypatch
             with lock:
                 calls_a.append(nodes)
             if len(nodes) == len(dcids_a):
-                # dcids_a's own initial POST over its full chunk -- forces
-                # the halving split below.
+                # A continuation forces the halving split.
                 return {"data": {}, "nextToken": "tok"}
         return _fake_post_body(nodes)
 
@@ -193,14 +181,12 @@ def test_one_chunk_halving_retry_holds_a_slot_at_total_concurrency_1(monkeypatch
 
     assert set(results["a"].keys()) == set(dcids_a)
     assert set(results["b"].keys()) == set(dcids_b)
-    # The continuation-reporting initial POST plus one POST per half.
+    # The first POST plus one per half.
     assert len(calls_a) == 3
     assert max_in_flight == 1
 
 
 def test_labels_and_types_batch_take_no_node_arc_slot(monkeypatch) -> None:
-    """Label and type batches complete while the only node-arc semaphore slot is held."""
-
     def fake_post(self, path, payload, *, deadline=None):
         nodes = list(payload["nodes"])
         prop = payload["property"]
@@ -240,8 +226,7 @@ def test_labels_and_types_batch_take_no_node_arc_slot(monkeypatch) -> None:
 
 @pytest.mark.parametrize("arc", ["name", "typeOf"])
 def test_label_and_type_chunks_post_concurrently(monkeypatch, arc) -> None:
-    """Three chunks meet at a three-party barrier, which a one-at-a-time read never fills. Read
-    one at a time, the labels and types of a 5,173-place scope took 21 s on dev."""
+    """A three-party barrier that a one-at-a-time read never fills."""
     cap = 3
     barrier = threading.Barrier(cap, timeout=5.0)
 
@@ -269,9 +254,7 @@ def test_label_and_type_chunks_post_concurrently(monkeypatch, arc) -> None:
 
 
 def test_multi_chunk_call_completes_at_total_concurrency_1(monkeypatch) -> None:
-    """Three chunks finish with the shared semaphore at capacity 1.
-
-    Each POST acquires the slot once. An executor-level acquire would deadlock."""
+    """Each POST takes the slot once; an executor-level acquire would deadlock."""
     dcids = [f"dcid/{i}" for i in range(3 * _CHUNK_SIZE)]
 
     def fake_post(self, path, payload, *, deadline=None):
