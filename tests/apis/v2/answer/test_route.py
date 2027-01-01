@@ -1209,6 +1209,7 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
         ),
         ({"parts": [{"text": "aid", "code": f"C{i}"} for i in range(33)]}, "/parts"),
         ({"parts": [{"text": "aid", "code": "C"}] * 6 + [{"text": "aid"}]}, "/parts"),
+        ({"parts": [{"text": "aid"}, {"text": " \n\u00a0"}]}, "/parts/1/text"),
     ],
     ids=[
         "route-on-parts",
@@ -1226,6 +1227,7 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
         "scale-off-per-head-base",
         "thirty-three-codes",
         "seventh-part-without-a-code",
+        "blank-text",
     ],
 )
 @pytest.mark.parametrize("sse", [False, True], ids=["buffered", "stream"])
