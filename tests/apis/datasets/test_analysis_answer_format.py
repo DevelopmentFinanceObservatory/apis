@@ -17,8 +17,8 @@ _GOLDEN = Path(__file__).with_name("root_plan_golden.json")
 # named beside it. Re-pin both together when a body gains or loses a member. It covers the
 # verbs and summary shapes the golden records; a member only another verb states leaves it
 # unchanged.
-_PINNED_FORMAT = "analysis_answer/16"
-_PINNED_FINGERPRINT = "fea412005339852a"
+_PINNED_FORMAT = "analysis_answer/17"
+_PINNED_FINGERPRINT = "518685f9859888af"
 
 
 def _member_paths(node: object, prefix: str = "") -> Iterator[str]:

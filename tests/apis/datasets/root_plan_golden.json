@@ -6879,11 +6879,6 @@
               "column": "recipient",
               "count": 1,
               "sum_over": null
-            },
-            {
-              "column": "recipient_type",
-              "count": 1,
-              "sum_over": null
             }
           ],
           "rows": 1,
@@ -7100,11 +7095,6 @@
           "roles": [
             {
               "column": "recipient",
-              "count": 1,
-              "sum_over": null
-            },
-            {
-              "column": "recipient_type",
               "count": 1,
               "sum_over": null
             }
@@ -7447,11 +7437,6 @@
               "column": "recipient",
               "count": 1,
               "sum_over": null
-            },
-            {
-              "column": "recipient_type",
-              "count": 1,
-              "sum_over": null
             }
           ],
           "rows": 1,
@@ -7682,11 +7667,6 @@
           "roles": [
             {
               "column": "recipient",
-              "count": 1,
-              "sum_over": null
-            },
-            {
-              "column": "recipient_type",
               "count": 1,
               "sum_over": null
             }
@@ -7921,11 +7901,6 @@
               "column": "recipient",
               "count": 1,
               "sum_over": null
-            },
-            {
-              "column": "recipient_type",
-              "count": 1,
-              "sum_over": null
             }
           ],
           "rows": 1,
@@ -8147,11 +8122,6 @@
           "roles": [
             {
               "column": "recipient",
-              "count": 1,
-              "sum_over": null
-            },
-            {
-              "column": "recipient_type",
               "count": 1,
               "sum_over": null
             }
@@ -9750,11 +9720,6 @@
               "column": "recipient",
               "count": 1,
               "sum_over": null
-            },
-            {
-              "column": "recipient_type",
-              "count": 1,
-              "sum_over": null
             }
           ],
           "rows": 1,
@@ -9978,11 +9943,6 @@
           "roles": [
             {
               "column": "recipient",
-              "count": 1,
-              "sum_over": null
-            },
-            {
-              "column": "recipient_type",
               "count": 1,
               "sum_over": null
             }
@@ -10217,11 +10177,6 @@
               "column": "recipient",
               "count": 1,
               "sum_over": null
-            },
-            {
-              "column": "recipient_type",
-              "count": 1,
-              "sum_over": null
             }
           ],
           "rows": 1,
@@ -10438,11 +10393,6 @@
           "roles": [
             {
               "column": "recipient",
-              "count": 1,
-              "sum_over": null
-            },
-            {
-              "column": "recipient_type",
               "count": 1,
               "sum_over": null
             }
@@ -10673,11 +10623,6 @@
           "roles": [
             {
               "column": "recipient",
-              "count": 1,
-              "sum_over": null
-            },
-            {
-              "column": "recipient_type",
               "count": 1,
               "sum_over": null
             }
@@ -10911,11 +10856,6 @@
               "column": "recipient",
               "count": 1,
               "sum_over": null
-            },
-            {
-              "column": "recipient_type",
-              "count": 1,
-              "sum_over": null
             }
           ],
           "rows": 1,
@@ -11140,11 +11080,6 @@
               "column": "recipient",
               "count": 1,
               "sum_over": null
-            },
-            {
-              "column": "recipient_type",
-              "count": 1,
-              "sum_over": null
             }
           ],
           "rows": 1,
@@ -11367,11 +11302,6 @@
           "roles": [
             {
               "column": "recipient",
-              "count": 1,
-              "sum_over": null
-            },
-            {
-              "column": "recipient_type",
               "count": 1,
               "sum_over": null
             }
@@ -12207,8 +12137,7 @@
           "member_count": 1,
           "right_coverage_fraction": 1.0,
           "right_entities": {
-            "recipient": "country/KEN",
-            "recipient_type": "untyped"
+            "recipient": "country/KEN"
           },
           "right_facet_selections": [
             {

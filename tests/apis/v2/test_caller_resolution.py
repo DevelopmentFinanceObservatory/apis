@@ -65,6 +65,7 @@ class _Verifier:
         return caller_cases.SERVICE
 
 
+_VOUCHED = ("x-dfo-caller-principal", "caller-secret")
 _PRINCIPALS = {
     PrincipalSource.SECRET: Principals(
         header="x-dfo-principal", secrets=(("first-party", Grant.publish),)
@@ -1386,6 +1387,31 @@ def test_a_relay_that_misnames_its_caller_is_not_served_as_its_grant(source, rel
     headers = [(name.encode(), value.encode()) for name, value in {**granted, **relay}.items()]
     request = Request({"type": "http", "headers": headers})
     assert _outcome(Site.ROUTE, request, _PRINCIPALS[source]) == refusal
+
+
+@pytest.mark.parametrize(
+    ("sent", "credential"),
+    [
+        ([("x-dfo-caller", ADDRESS), _VOUCHED], Credential.MCP_ADDRESS),
+        ([("x-dfo-caller", ADDRESS)], Credential.ADDRESS),
+        ([("x-dfo-caller", caller_cases.ACCOUNT_DIGEST), _VOUCHED], Credential.RELAYED_ACCOUNT),
+        (
+            [
+                ("x-dfo-caller", caller_cases.CONVERSATION),
+                ("x-dfo-end-caller", ADDRESS),
+                _VOUCHED,
+            ],
+            Credential.STUDIO_ADDRESS,
+        ),
+    ],
+    ids=["vouched", "unvouched", "account", "studio"],
+)
+def test_only_a_vouched_address_that_names_the_mcp_surface_is_an_mcp_address(sent, credential):
+    headers = [("x-dfo-surface", "mcp"), ("x-forwarded-for", "203.0.113.9"), *sent]
+    raw = [(name.encode(), value.encode()) for name, value in headers]
+    request = Request({"type": "http", "headers": raw})
+    principals = _PRINCIPALS[PrincipalSource.SECRET]
+    assert v2_caller(request, principals=principals, caller=_SETTINGS).credential is credential
 
 
 @pytest.mark.parametrize("source", list(PrincipalSource))

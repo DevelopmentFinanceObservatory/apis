@@ -157,6 +157,37 @@ class RoleNoun:
     preposition: str
 
 
+_CLASS_SUFFIX = "_party_class"
+_TYPE_SUFFIX = "_type"
+_DESCRIBED: Mapping[str, str] = {"provider": "origin", "recipient": "destination", "place": "place"}
+_CLASSLESS = "untyped"
+
+
+def described_party(column: str) -> str | None:
+    """The party or place, `provider`, `recipient` or `place`, whose class or type `column` of a
+    calculation states, `None` for any other column."""
+    suffix = _CLASS_SUFFIX if column.endswith(_CLASS_SUFFIX) else _TYPE_SUFFIX
+    word = column.removesuffix(suffix)
+    return word if word != column and word in _DESCRIBED else None
+
+
+def attribute_noun(column: str, party: RoleNoun) -> RoleNoun:
+    """The noun of what `column` states of each `party` (`described_party`): "class of donor"."""
+    said = ("class", "classes") if column.endswith(_CLASS_SUFFIX) else ("type", "types")
+    one, many = (f"{each} of {party.singular}" for each in said)
+    return RoleNoun(one, many, preposition="")
+
+
+def attribute_members(column: str, cell: str, party: RoleNoun) -> str:
+    """What the members of one class or type of `party` are called: "official donors"."""
+    is_class = column.endswith(_CLASS_SUFFIX)
+    if cell == _CLASSLESS:
+        return f"{party.plural} of no known {'class' if is_class else 'type'}"
+    if not is_class:
+        return f"{party.plural} of type {cell.replace(',', ', ')}"
+    return "unallocated amounts" if cell == "residual" else f"{cell} {party.plural}"
+
+
 COUNTRY_NOUN = RoleNoun("country", "countries", preposition="in")
 """The noun of places where every one is a country."""
 
@@ -270,6 +301,12 @@ def members_phrase(count: int | None, label: str, *, places: str | None = None) 
         return f"the {size}{places} in {label}"
     noun = "" if label.rsplit(" ", 1)[-1].lower() in MEMBER_NOUNS else " members"
     return f"the {size}{label}{noun}"
+
+
+def party_noun(word: str, family: FlowFamily | None) -> RoleNoun:
+    """The noun of the party or place that a definition names `word` (`described_party`)."""
+    axis = _DESCRIBED[word]
+    return PLACE_NOUN if axis == "place" else role_wording(family).noun(cast("RoleAxis", axis))
 
 
 def role_wording(family: FlowFamily | None) -> RoleWording:

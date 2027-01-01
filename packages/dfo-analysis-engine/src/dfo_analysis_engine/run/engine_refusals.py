@@ -63,6 +63,7 @@ from dfo_analysis_engine.verbs.filter import (
     FilterPredicateValueTypeMismatchError,
     FilterUnitConversionUnsupportedError,
     FilterUnknownColumnError,
+    FilterValuesAbsentError,
 )
 from dfo_analysis_engine.verbs.growth import (
     GrowthAmbiguousEntityError,
@@ -235,6 +236,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FilterPredicateTypeMismatchError,
             FilterPredicateValueTypeMismatchError,
             FilterPlaceLevelUnknownError,
+            FilterValuesAbsentError,
             FilterUnitConversionUnsupportedError,
         )
     ),
@@ -477,6 +479,8 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
             return Refusal.filter_predicate_type_mismatch(
                 column=exc.column, predicate_kind="place_level", actual_type="untyped place entity"
             )
+        case FilterValuesAbsentError():
+            return Refusal.filter_values_absent(column=exc.column, values=exc.values, held=exc.held)
         case FilterUnitConversionUnsupportedError():
             return Refusal.filter_unit_conversion_unsupported(
                 column=exc.column, predicate_kind=exc.predicate_kind, actual_type=exc.actual_type

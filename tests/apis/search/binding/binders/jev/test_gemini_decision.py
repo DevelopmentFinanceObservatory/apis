@@ -290,7 +290,13 @@ class _SpendLedger:
         self.refusal = refusal
 
     def reserve(
-        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+        self,
+        caller: V2Caller,
+        max_cost_micros: int,
+        *,
+        parts: int = 0,
+        spent: bool = False,
+        **_: object,
     ) -> Reservation:
         if self.refusal is not None:
             raise self.refusal
@@ -299,7 +305,7 @@ class _SpendLedger:
             share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
         )
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+    def settle(self, reservation: Reservation, actual_cost_micros: int, **_: object) -> None:
         self.events.append(("settle", actual_cost_micros))
 
 
@@ -345,18 +351,24 @@ def test_a_scoped_call_reserves_its_input_bound_before_sending_and_settles_to_it
 
 
 @pytest.mark.parametrize(
-    "response",
+    ("response", "provider_failed"),
     [
-        pytest.param(httpx.Response(500), id="an-error-status"),
-        pytest.param(httpx.Response(200, json={"answers": {}}), id="an-unanswered-reply"),
+        pytest.param(httpx.Response(500), True, id="an-error-status"),
+        pytest.param(httpx.Response(504), True, id="the-providers-own-timeout"),
+        pytest.param(httpx.Response(400), False, id="a-refused-request"),
+        pytest.param(httpx.Response(200, json={"answers": {}}), False, id="an-unanswered-reply"),
         pytest.param(
             httpx.Response(200, json={"answers": {k: {"noul": v} for k, v in _ALL.items()}}),
+            False,
             id="no-usage",
         ),
     ],
 )
 def test_a_sent_call_whose_bill_is_unknown_keeps_its_reservation(
-    monkeypatch: pytest.MonkeyPatch, search_settings, response: httpx.Response
+    monkeypatch: pytest.MonkeyPatch,
+    search_settings,
+    response: httpx.Response,
+    provider_failed: bool,
 ) -> None:
     events: list = []
     _install(monkeypatch, lambda _request: response)
@@ -368,6 +380,30 @@ def test_a_sent_call_whose_bill_is_unknown_keeps_its_reservation(
 
     assert [name for name, _ in events] == ["reserve"]
     assert scope.open_micros == scope.reserved_micros > 0
+    assert scope.failed_micros == (scope.reserved_micros if provider_failed else 0)
+
+
+@pytest.mark.parametrize(
+    ("left", "provider_failed"), [(None, True), (0.05, False)], ids=["ceiling", "deadline"]
+)
+def test_only_a_timeout_of_the_whole_ceiling_is_the_providers(
+    monkeypatch: pytest.MonkeyPatch, search_settings, left: float | None, provider_failed: bool
+) -> None:
+    async def never(_request: httpx.Request) -> httpx.Response:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    _install(monkeypatch, never)
+    monkeypatch.setattr(gemini_decision, "CEILING_S", 0.1)
+    monkeypatch.setattr("dfo_apis.search.runtime.budgets.deadline.MIN_CALL_S", 0.0)
+    scope = _scope([])
+    with pytest.raises(DecisionFailure):
+        _decide_spending(
+            search_settings,
+            scope,
+            deadline=None if left is None else time.monotonic() + left,
+        )
+    assert scope.failed_micros == (scope.reserved_micros if provider_failed else 0)
 
 
 def test_a_call_that_never_reaches_the_api_releases_its_reservation(
