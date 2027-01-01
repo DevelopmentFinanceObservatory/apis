@@ -15,7 +15,6 @@ from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead
 from dfo_apis.search.runtime.errors import (
-    EngineInputError,
     LLMInfraError,
     LLMOutputInvalid,
     QuestionUnread,
@@ -350,7 +349,7 @@ def test_a_misreading_stands_in_for_a_second_reading_that_is_not_there(
     merged.parts[0].purpose, merged.parts[1].purpose = ["230"], ["151"]
     unstated = "Aid to Kenya for energy and aid to Uganda for government & civil society"
     for asked, target, left_s in ((unstated, merged, 30), (query, lost, 0)):
-        with pytest.raises((QuestionUnread, EngineInputError)):
+        with pytest.raises(QuestionUnread):
             _query_read(monkeypatch, asked, target, second=second, left_s=left_s)
 
 

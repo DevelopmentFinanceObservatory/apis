@@ -51,11 +51,13 @@ from dfo_apis.search.runtime.clients.parser_fallback import (
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
+    ENGINE_INFRA_ERROR_EVENT,
     EngineInputError,
     LLMInfraError,
     LLMOutputInvalid,
     QuestionUnread,
 )
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.clause_places import (
     asked_places,
@@ -275,7 +277,8 @@ async def read_query(
 
     Raises:
         EngineInputError: The fallback measures what `query` leaves out, or neither of its two
-            readings fits the contract, and the parser gave no misreading.
+            readings fits the contract and no service was down, and the parser gave no
+            misreading.
         LLMInfraError: The fallback's call failed, and the parser gave no misreading.
         QuestionUnread: The fallback did not give a reading
             and no warning states what the parser's misreading leaves wrong, or no time is left.
@@ -318,7 +321,14 @@ async def read_query(
             )
         except LLMOutputInvalid as exc:
             _log_invalid(exc, reader=reader)
-            read = await _read_again(query, year=year, llm=llm, deadline=deadline, spent=exc.usage)
+            read = await _read_again(
+                query,
+                year=year,
+                llm=llm,
+                deadline=deadline,
+                spent=exc.usage,
+                final=_breaks_contract(exc) and not parser_service.may_read_later(reason),
+            )
     except (LLMInfraError, QuestionUnread, EngineInputError, TimeoutError) as exc:
         unreadable = isinstance(exc, EngineInputError)
         if misread is None or (unreadable and misread.request is None):
@@ -372,15 +382,23 @@ def _standing_in(
 
 
 async def _read_again(
-    query: str, *, year: int, llm: SupportsLLM, deadline: float, spent: dict | None
+    query: str,
+    *,
+    year: int,
+    llm: SupportsLLM,
+    deadline: float,
+    spent: dict | None,
+    final: bool,
 ) -> FallbackRead:
     """The fallback's second reading of `query`, sampled under another seed, within `deadline`.
-    Its usage has the tokens `spent` on the first.
+    Its usage has the tokens `spent` on the first. `final` says that the first broke the
+    contract while no service was down.
 
     Raises:
-        EngineInputError: The second reading does not fit the contract either, which asking
-            again does not mend.
-        QuestionUnread: The deadline passed before it came.
+        EngineInputError: The second breaks the contract too and the first was `final`, which
+            asking again does not mend.
+        QuestionUnread: The deadline passed before it came, or it cannot be read for another
+            reason.
         LLMInfraError: The call failed.
     """
     try:
@@ -389,6 +407,10 @@ async def _read_again(
         )
     except LLMOutputInvalid as exc:
         _log_invalid(exc, reader=fallback_reader_id())
+        if not (final and _breaks_contract(exc)):
+            raise QuestionUnread from exc
+        # Many such questions mean a broken reader, so each counts for the alert on failures.
+        log_event(logger, logging.ERROR, ENGINE_INFRA_ERROR_EVENT)
         raise EngineInputError(
             "The question could not be read. Ask for one thing at a time, in simpler words.",
             code="request_invalid",
@@ -398,6 +420,15 @@ async def _read_again(
     first, second = spent or {}, read.usage or {}
     usage = {key: first.get(key, 0) + second.get(key, 0) for key in {**first, **second}}
     return dataclasses.replace(read, usage=usage or None)
+
+
+def _breaks_contract(exc: LLMOutputInvalid) -> bool:
+    """Whether the model gave whole JSON that the contract's rules refuse, and not an empty or
+    cut reply."""
+    cause = exc.__cause__
+    return isinstance(cause, ValidationError) and all(
+        error["type"] != "json_invalid" for error in cause.errors()
+    )
 
 
 def _log_invalid(exc: LLMOutputInvalid, *, reader: str) -> None:

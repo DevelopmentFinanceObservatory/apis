@@ -21,8 +21,10 @@ from dfo_apis.search.runtime.clients.llm_clients import parse
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.clients.parser_fallback import FALLBACK_DIGEST
 from dfo_apis.search.runtime.errors import (
+    ENGINE_INFRA_ERROR_EVENT,
     EngineInputError,
     LLMInfraError,
+    LLMOutputInvalid,
     QuestionUnread,
     classify_refusal,
 )
@@ -367,6 +369,10 @@ class _SamplingLLM(_ReadingLLM):
 _BROKEN = {"kind": "resolution", "entities": [{"text": "Kenya"}]}
 
 
+# A reply with no text, which says nothing of the question.
+_EMPTY = LLMOutputInvalid("no text")
+
+
 def test_a_reading_broken_as_a_whole_is_asked_for_once_more(monkeypatch) -> None:
     _serve(monkeypatch, url="")
     llm = _SamplingLLM(_BROKEN, _target())
@@ -381,6 +387,8 @@ def test_a_reading_broken_as_a_whole_is_asked_for_once_more(monkeypatch) -> None
     [
         ([_BROKEN, _BROKEN], EngineInputError, 2),
         ([_BROKEN, TimeoutError()], QuestionUnread, 2),
+        ([_BROKEN, _EMPTY], QuestionUnread, 2),
+        ([_EMPTY, _BROKEN], QuestionUnread, 2),
         # A call that failed or ran out of time is not made again.
         ([LLMInfraError("Gemini API error")], LLMInfraError, 1),
         ([TimeoutError()], TimeoutError, 1),
@@ -405,10 +413,17 @@ def test_an_unread_question_says_so_and_when_to_ask_again() -> None:
     assert (problem.code, problem.detail) == ("service_unavailable", QuestionUnread.detail)
 
 
-def test_a_question_whose_readings_never_fit_is_not_worth_asking_again(monkeypatch) -> None:
+def test_a_parser_that_is_down_may_read_the_question_later(monkeypatch) -> None:
+    _serve(monkeypatch, httpx.Response(503))
+    with pytest.raises(QuestionUnread):
+        _resolve(llm=_SamplingLLM(_BROKEN, _BROKEN))
+
+
+def test_a_question_whose_readings_never_fit_is_not_worth_asking_again(monkeypatch, caplog) -> None:
     _serve(monkeypatch, url="")
     with pytest.raises(EngineInputError) as caught:
         _resolve(llm=_SamplingLLM(_BROKEN, _BROKEN))
+    assert any(ENGINE_INFRA_ERROR_EVENT in str(vars(record)) for record in caplog.records)
     spec = classify_refusal(caught.value)
     assert spec is not None
     assert (spec.status, spec.code, spec.retryable) == (400, "request_invalid", False)
