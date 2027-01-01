@@ -121,13 +121,20 @@ class CardDescriber:
         return CardFacts(
             severity=self.severity,
             units=_row_units(self.version, rows, names),
-            warnings={each["kind"]: each for each in caveats},
+            warnings=_by_kind(caveats),
             caveat_codes=caveat_codes(
                 record, trace=trace, codes={each["kind"] for each in caveats}
             ),
             unit_faults=list({each["text"]: each for each in faults}.values()),
             zero_years=_zero_years(record, cautions_of(self.version.facts)),
         )
+
+
+def _by_kind(caveats: Sequence[Mapping[str, str]]) -> dict[str, list[Mapping[str, str]]]:
+    held: dict[str, list[Mapping[str, str]]] = {}
+    for each in caveats:
+        held.setdefault(each["kind"], []).append(each)
+    return held
 
 
 def _row_units(

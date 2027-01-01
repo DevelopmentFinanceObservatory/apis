@@ -470,21 +470,25 @@ The identity map sends each version 1 dataset id to its `/v2` id. To build it, e
 
    Exit 1 means a refused mapping: read `conflicting` and `source_missing`. Stop when a `source_missing` id has a stored version.
 
-1. List the datasets that the calculations (`ops_`) read. The log gives them as `parents`, each id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and build its version:
+1. List the datasets that the calculations (`ops_`) read. `parents.json` names them under `parents`, each id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and build its version:
 
    ```sh
-   maintain "admin,prove-ops,$INPUTS,--dry-run"
+   PARENTS="$WORKING/maintenance-inputs/$SET/parents-$(date -u +%Y%m%dT%H%M%SZ).json"
+   maintain "admin,prove-ops,$INPUTS,--dry-run,--out=$PARENTS"
+   gcloud storage cp "$PARENTS" parents.json
    ```
 
 1. Prove and map the calculations:
 
    ```sh
-   maintain "admin,prove-ops,$INPUTS,--map"
+   PROVED="$WORKING/maintenance-inputs/$SET/prove-ops-$(date -u +%Y%m%dT%H%M%SZ).json"
+   maintain "admin,prove-ops,$INPUTS,--map,--out=$PROVED"
+   gcloud storage cp "$PROVED" prove-ops.json
    ```
 
-   It exits 1 while any bare `ops_` id is unproven or held, and its report in the log gives the reason. A recipe whose figures `/v2` changes stays unproven as `rows_differ`. This command needs `DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL` and `ORIGIN_CATALOGUE_URI` as the API has them.
+   It exits 1 while any bare `ops_` id is unproven or held, and `prove-ops.json` gives the reason. It wrote the report if the log has a `datasets_ops_proved` line. Set `PROVED` again before each run, since an object with another report is refused. Without `--out` the report is one line in the log, which Cloud Logging cuts at 256 KB. A recipe whose figures `/v2` changes stays unproven as `rows_differ`. This command needs `DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL` and `ORIGIN_CATALOGUE_URI` as the API has them.
 
-**To load again**, run the rehearsal with `--ops-outcomes` naming the report that `prove-ops` gave for the same snapshot. Otherwise the calculations already proven count as `conflicting`.
+**To load again**, run the rehearsal with `--ops-outcomes prove-ops.json`, the report that `prove-ops` gave for the same snapshot. Otherwise the calculations already proven count as `conflicting`.
 
 In `reported_without_stopping`, run the apis collector again when `gone_objects` is above 0, check that each version under `identity_v2_versions` belongs to its id, find out who made each table under `unlisted`, and expect `uncreated` 0 after the switch. Do not delete the files under `unnamed_frames`, which can be the only copy of a calculation.
 

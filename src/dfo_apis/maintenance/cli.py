@@ -273,7 +273,8 @@ table is outside the `datasets` and `presentation` schemas, a column is not decl
 A failure during the reads prints no database message, which can quote a stored value. It reads the runtime database settings of both
 stores, and its identity needs object read and list on `BUCKET`.
 
-`admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]`
+`admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]
+[--out PATH_OR_GS_URI]`
 runs by hand, reading and refusing the snapshot as `admin load-id-map` does, after `admin load-id-map` and the
 builds of the recipes' root heads. For each `ops_` reference of the snapshot made with no rendering option, it
 proves every stored recipe of the id's frames (`analysis.builds.ops_proof`): the recipe must be
@@ -1470,6 +1471,11 @@ def build_parser() -> argparse.ArgumentParser:
     prove_mode = prove_ops.add_mutually_exclusive_group()
     prove_mode.add_argument("--dry-run", action="store_true")
     prove_mode.add_argument("--map", dest="map_redirects", action="store_true")
+    prove_ops.add_argument(
+        "--out",
+        metavar="PATH_OR_GS_URI",
+        help="write the report to this new local file or new gs://bucket/object in place of stdout",
+    )
     prove_ops.set_defaults(run=prove_ops_command)
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",

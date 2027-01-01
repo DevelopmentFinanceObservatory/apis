@@ -8,9 +8,11 @@ import hashlib
 import json
 import logging
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -34,6 +36,7 @@ from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsSettings
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.maintenance import conversation_export
+from dfo_apis.maintenance.references import GcsObject, references_out, upload_references
 from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.maintenance.way_back import stating_the_way_back
@@ -174,13 +177,43 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
         )
 
 
+def _write(document: Mapping[str, object], out: Path | GcsObject | None) -> None:
+    """Write `document` as one JSON line to the new file or object `out`, or to stdout."""
+    text = json.dumps(document, sort_keys=True) + "\n"
+    if out is None:
+        sys.stdout.write(text)
+    elif isinstance(out, Path):
+        with out.open("x", encoding="utf-8") as file:
+            try:
+                file.write(text)
+                file.flush()
+            except BaseException:
+                out.unlink()
+                raise
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(scratch) / "report"
+            source.write_text(text, encoding="utf-8")
+            upload_references(out, source)
+
+
 def prove_ops_command(
-    *, bucket: str, snapshot: str, snapshot_sha256: str, dry_run: bool, map_redirects: bool = False
+    *,
+    bucket: str,
+    snapshot: str,
+    snapshot_sha256: str,
+    dry_run: bool,
+    map_redirects: bool = False,
+    out: str | None = None,
 ) -> int:
     """A run that is not dry registers each definition it proves. `--map` leaves an earlier redirect
     as it stands, and exits 1 when a write is refused or a bare `ops_` id is left unproven, since
     no later step reads it. `--dry-run` writes nothing
     and prints the definition of each dataset the recipes read. A failed run writes no report.
+
+    What a run prints goes to the new file or `gs://` object `out` when it is given, since Cloud
+    Logging cuts a line at 256 KB. A failed write exits 1 and leaves the proofs and redirects
+    written, which a second run finds.
     """
     try:
         with conversation_export.bucket_reads(bucket) as reads:
@@ -202,7 +235,10 @@ def prove_ops_command(
             if not reference.options and not reference.options_unknown
         ]
         settings = MaintenanceSettings()
-    except (ValueError, ValidationError) as exc:
+        target = None if out is None else references_out(out)
+        if isinstance(target, Path) and target.exists():
+            raise JobRefusal(f"{target} exists; name a new file")
+    except (OSError, ValueError, ValidationError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
@@ -217,7 +253,7 @@ def prove_ops_command(
         if dry_run:
             ids = [reference.spec_id for reference in references]
             read = parents(store, ids, rules=enabled_rules())
-            sys.stdout.write(json.dumps({"parents": read}, sort_keys=True) + "\n")
+            _write({"parents": read}, target)
             emit("datasets_ops_counted", severity="INFO", **count_ops(store, references))
             return 0
         with (
@@ -264,7 +300,17 @@ def prove_ops_command(
     if map_redirects:
         report["redirects"] = {ops_id: str(written) for ops_id, written in redirects.items()}
         report["held_mapped"] = held_mapped
-    sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
+    try:
+        _write(report, target)
+    except Exception as exc:
+        logger.exception("writing the report of the ops_ references failed")
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="prove-ops",
+            error=failure_text(exc),
+        )
+        return 1
     counts: dict[str, int] = {}
     for outcome in outcomes.values():
         key = outcome["status"] if outcome["status"] == "publishable" else outcome["reason"]

@@ -682,6 +682,35 @@ def _resolved_chart_rows(chart: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+_PERCENT = "Percent"
+_RELATIVE_CHANGE = frozenset({"RelativeChange", "Relative change"})
+
+
+def _unit_name(row: Mapping[str, Any]) -> object:
+    cell = row.get(UNIT_COLUMN)
+    return cell.get("ref") if isinstance(cell, Mapping) else cell
+
+
+def _as_percent(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`row` with a relative change, which is stored as a fraction of its start value, in per
+    cent. A difference between two of them is in the unit of the figure."""
+    if _unit_name(row) not in _RELATIVE_CHANGE:
+        return row
+    read = {**row, UNIT_COLUMN: _PERCENT, f"{UNIT_COLUMN}_label": None}
+    if (value := _number(row.get(VALUE_COLUMN))) is not None:
+        read[VALUE_COLUMN] = _hundredfold(value)
+    change = row.get("change") or {}
+    delta = _number(change.get("value"))
+    if delta is not None and change["derivation"] != "percent_change":
+        read["change"] = {**change, "value": _hundredfold(delta)}
+    return read
+
+
+def _hundredfold(value: float) -> float:
+    """`value` times 100 with no digit that the product of two floats adds."""
+    return float(f"{value * 100:.12g}")
+
+
 def _key_number(
     draw: ImageDraw.ImageDraw,
     row: Mapping[str, Any],
@@ -698,7 +727,9 @@ def _key_number(
     draw.text((31, 170), detail, fill=_DARK, font=font)
     change = row.get("change")
     if change and (delta := _number(change.get("value"))) is not None:
-        unit = "%" if change["derivation"] == "percent_change" else ""
+        # A percentage of a total is labelled by it: "Percent of GNI".
+        points = " pts" if str(_unit_name(row)).startswith(_PERCENT) else ""
+        unit = "%" if change["derivation"] == "percent_change" else points
         difference = (
             ("+" if delta > 0 else "") + _display_number(delta, significant_digits=6) + unit
         )
@@ -793,7 +824,7 @@ def component_png(
         point = {**chart, TIME_PERIOD_COLUMN: chart.get("period")} if chart else rows[0]
         # A drawn chart has the label of its figure, and the dataset the parties of its one row.
         of = _figure_of(rows[0]) if len(rows) == 1 or not chart else str(chart.get("label") or "")
-        _key_number(draw, point, text_font, of=of)
+        _key_number(draw, _as_percent(point), text_font, of=of)
     elif kind in {"bar", "line"} and (chart or rows):
         if chart:
             rows = _resolved_chart_rows(chart)

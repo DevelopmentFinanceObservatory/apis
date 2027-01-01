@@ -20,14 +20,14 @@ class UnitWords:
 class CardFacts:
     """What a `/v2` card's description states beside its version's record.
 
-    A record caveat of a warning's kind or code is stated by that warning. `caveat_codes` follows
-    the record's caveat order. `unit_faults` are warnings that the figures are not in the stated
+    A record caveat of a warning's kind or code is stated by every warning under it. `caveat_codes`
+    follows the record's caveat order. `unit_faults` are warnings that the figures are not in the stated
     unit.
     """
 
     severity: Callable[[str], str]
     units: Collection[UnitWords | None] = ()
-    warnings: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    warnings: Mapping[str, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
     caveat_codes: Sequence[str | None] = ()
     unit_faults: Sequence[Mapping[str, Any]] = ()
     zero_years: Collection[str] = ()
