@@ -383,9 +383,9 @@ def test_plans_differing_only_in_party_totals_derive_one_population():
     memo = OptionsPopulationMemo(enabled=True, max_entries=10)
     graph = kenya_reader()
 
-    first = memo.get_or_derive(BaseIdentity.model_validate(kept.query), graph)
+    first = memo.get_or_derive(BaseIdentity.model_validate(kept.query.document), graph)
     calls_after_first = _graph_calls(graph)
-    second = memo.get_or_derive(BaseIdentity.model_validate(left_out.query), graph)
+    second = memo.get_or_derive(BaseIdentity.model_validate(left_out.query.document), graph)
 
     assert second == first
     assert _graph_calls(graph) == calls_after_first
