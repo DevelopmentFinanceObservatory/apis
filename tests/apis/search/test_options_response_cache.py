@@ -36,6 +36,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFac
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, record_un_read_failure
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -448,7 +449,10 @@ class TestCacheKeyMovesWithTheDefinitionPlan:
         """A plan that states neither a family nor a cut keeps the key a spec1 identity has,
         and one that leaves party totals out keys apart."""
         plain = DefinitionPlan(
-            query={}, family=None, composite_datasets=frozenset(), party_totals_left_out=False
+            query=MemberQuery({}),
+            family=None,
+            composite_datasets=frozenset(),
+            party_totals_left_out=False,
         )
         keys = [
             options_response_cache_key(

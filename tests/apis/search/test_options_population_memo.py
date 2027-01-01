@@ -26,6 +26,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WalkPages
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -372,7 +373,7 @@ def test_plans_differing_only_in_party_totals_derive_one_population():
     query = _identity().model_dump(mode="json", exclude_none=True)
     kept, left_out = (
         DefinitionPlan(
-            query=query,
+            query=MemberQuery(query),
             family=None,
             composite_datasets=frozenset(),
             party_totals_left_out=left,
