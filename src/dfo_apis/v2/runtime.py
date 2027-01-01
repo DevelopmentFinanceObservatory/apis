@@ -75,6 +75,10 @@ PAGE_READS_PER_INSTANCE = PAGE_LIMIT
 # The requests that may wait for each build seat of an instance, as many as may wait for each
 # analysis thread (`analysis_routes.RUN_QUEUE_PER_THREAD`).
 SEAT_WAITS_PER_SEAT = 4
+# The CSV streams of chosen columns (`selected_columns`). One that waits on its client or for its
+# turn (`DatasetsRuntime.column_turn`) costs memory alone.
+COLUMN_STREAMS_PER_CALLER = 1
+COLUMN_STREAMS_PER_INSTANCE = 8
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -160,7 +164,8 @@ class OpenWaits:
         self.limit = limit
         self.instance_limit = instance_limit
         self._open: Counter[str] = Counter()
-        self._lock = threading.Lock()
+        # A garbage collection inside `holding` can end another wait on the same thread.
+        self._lock = threading.RLock()
 
     @contextmanager
     def holding(self, caller: str) -> Generator[bool]:
@@ -228,6 +233,10 @@ class DatasetsRuntime:
         default_factory=lambda: OpenWaits(instance_limit=SEAT_WAITS_PER_SEAT * instance_vcpus())
     )
     page_reads: PageReads = field(default_factory=PageReads)
+    column_streams: OpenWaits = field(
+        default_factory=lambda: OpenWaits(COLUMN_STREAMS_PER_CALLER, COLUMN_STREAMS_PER_INSTANCE)
+    )
+    column_turn: asyncio.Lock = field(default_factory=asyncio.Lock)
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
 
     def caller_of(self, request: Request) -> V2Caller:
