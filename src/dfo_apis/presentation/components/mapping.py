@@ -340,6 +340,39 @@ _REVISIONS_OF = """
 its live slots', and the card revisions a saved page pins, which belong to those cards."""
 
 
+def _on_page(tx: Transaction, share_id: str, component_id: str) -> bool:
+    """Whether any revision of the share's page shows the slot's component with the card it has
+    now, and the slot has kept that card since. Slots and pages take the share's revision numbers.
+    Between two live revisions the page shows the saved cards, and the slot stays on the earlier
+    one."""
+    row = tx.fetch_one(
+        """
+        SELECT 1 FROM presentation.v2_component_map m
+        JOIN presentation.v2_page_item i ON i.page_id = m.comp_id
+        JOIN presentation.v2_component c ON c.id = i.item_id
+        JOIN presentation.v2_component_revision held
+          ON held.component_id = c.id AND held.revision = c.current_revision
+        JOIN presentation.v2_component_revision shown
+          ON shown.component_id = c.id AND shown.revision = (
+              SELECT max(r.revision) FROM presentation.v2_component_revision r
+              WHERE r.component_id = c.id AND r.revision <= i.page_revision)
+        WHERE m.old_id = %s AND m.kind = 'share' AND i.item_id = %s
+          AND shown.editing_state->'legacy_component_id' = held.editing_state->'legacy_component_id'
+          AND shown.editing_state->'legacy_revision' = held.editing_state->'legacy_revision'
+          AND NOT EXISTS (
+              SELECT 1 FROM presentation.v2_component_revision other
+              WHERE other.component_id = c.id AND other.revision > shown.revision
+                AND (other.editing_state->'legacy_component_id',
+                     other.editing_state->'legacy_revision')
+                  IS DISTINCT FROM (held.editing_state->'legacy_component_id',
+                                    held.editing_state->'legacy_revision'))
+        LIMIT 1
+        """,
+        (share_id, component_id),
+    )
+    return row is not None
+
+
 def check_follow(
     presentation: DatasetStore, datasets: DatasetStore, follow: Mapping[str, str]
 ) -> None:
@@ -351,29 +384,41 @@ def check_follow(
     """
     for slot, dataset_id in follow.items():
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            held = tx.fetch_one(
-                "SELECT (SELECT c.source_dataset FROM presentation.v2_component_map m "
-                "JOIN presentation.v2_component c ON c.id = m.comp_id "
-                "JOIN presentation.v2_component_revision r "
-                "ON r.component_id = c.id AND r.revision = c.current_revision "
-                "WHERE m.kind = 'slot' AND starts_with(m.old_id, s.id || ':') "
-                "AND c.withdrawn_at IS NULL "
-                # Slots and pages take the share's revision numbers, so the page shows this card.
-                "AND EXISTS (SELECT 1 FROM presentation.v2_page_item i "
-                "WHERE i.item_id = c.id AND i.page_revision >= r.revision) "
-                "AND r.editing_state->>'legacy_component_id' = sl.component_id "
-                "AND r.editing_state->>'legacy_revision' = sl.component_revision::text "
-                "ORDER BY c.updated_at DESC LIMIT 1) AS follows FROM presentation.share_slot sl "
-                "JOIN presentation.share s ON s.id = sl.share_id "
+            shown = tx.fetch_one(
+                "SELECT s.id, sl.component_id, sl.component_revision "
+                "FROM presentation.share_slot sl JOIN presentation.share s ON s.id = sl.share_id "
                 "WHERE s.id || ':' || sl.slot = %s AND s.mode = 'live' "
                 "ORDER BY sl.revision DESC LIMIT 1",
                 (slot,),
             )
-        if held is None:
-            raise JobRefusal(f"no live share has the slot of digest {key_digest('share', slot)}")
-        if held["follows"] not in {None, dataset_id}:
+            if shown is None:
+                raise JobRefusal(
+                    f"no live share has the slot of digest {key_digest('share', slot)}"
+                )
+            share_id = cast(str, shown["id"])
+            # A card taken from a share moves the later ones up a slot.
+            cards = tx.fetch_all(
+                "SELECT c.id, c.source_dataset FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component c ON c.id = m.comp_id "
+                "JOIN presentation.v2_component_revision r "
+                "ON r.component_id = c.id AND r.revision = c.current_revision "
+                "WHERE m.kind = 'slot' AND starts_with(m.old_id, %s) AND c.withdrawn_at IS NULL "
+                "AND r.editing_state->>'legacy_component_id' = %s "
+                "AND r.editing_state->>'legacy_revision' = %s "
+                "ORDER BY m.old_id = %s DESC, c.updated_at DESC",
+                (share_id + ":", shown["component_id"], str(shown["component_revision"]), slot),
+            )
+            follows = next(
+                (
+                    card["source_dataset"]
+                    for card in cards
+                    if _on_page(tx, share_id, cast(str, card["id"]))
+                ),
+                None,
+            )
+        if follows not in {None, dataset_id}:
             raise JobRefusal(
-                f"the slot of digest {key_digest('share', slot)} follows {held['follows']} already"
+                f"the slot of digest {key_digest('share', slot)} follows {follows} already"
             )
         with datasets.transaction(deadline=bounded_deadline(None)) as tx:
             if v2_versions.get_dataset(tx, dataset_id) is None:
@@ -1204,37 +1249,9 @@ class _Mapper:
             return v2_components.page_has_revision(tx, old_slot, revision)
 
     def on_page(self, slot: _Source) -> bool:
-        """Whether any revision of the share's page shows the slot's component with the card it
-        has now, and the slot has kept that card since. Slots and pages take the share's revision
-        numbers. Between two live revisions the page shows the saved cards, and the slot stays on
-        the earlier one."""
+        assert slot.mapped_id is not None
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            row = tx.fetch_one(
-                """
-                SELECT 1 FROM presentation.v2_component_map m
-                JOIN presentation.v2_page_item i ON i.page_id = m.comp_id
-                JOIN presentation.v2_component c ON c.id = i.item_id
-                JOIN presentation.v2_component_revision held
-                  ON held.component_id = c.id AND held.revision = c.current_revision
-                JOIN presentation.v2_component_revision shown
-                  ON shown.component_id = c.id AND shown.revision = (
-                      SELECT max(r.revision) FROM presentation.v2_component_revision r
-                      WHERE r.component_id = c.id AND r.revision <= i.page_revision)
-                WHERE m.old_id = %s AND m.kind = 'share' AND i.item_id = %s
-                  AND shown.editing_state->'legacy_component_id' = held.editing_state->'legacy_component_id'
-                  AND shown.editing_state->'legacy_revision' = held.editing_state->'legacy_revision'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM presentation.v2_component_revision other
-                      WHERE other.component_id = c.id AND other.revision > shown.revision
-                        AND (other.editing_state->'legacy_component_id',
-                             other.editing_state->'legacy_revision')
-                          IS DISTINCT FROM (held.editing_state->'legacy_component_id',
-                                            held.editing_state->'legacy_revision'))
-                LIMIT 1
-                """,
-                (slot.old_id.split(":", 1)[0], slot.mapped_id),
-            )
-        return row is not None
+            return _on_page(tx, slot.old_id.split(":", 1)[0], slot.mapped_id)
 
     def slot(self, old_slot: str, revision: int, card_id: str, card_revision: int, row: Row) -> str:
         frame = _frame(row, prefix="served_") or _frame(row)

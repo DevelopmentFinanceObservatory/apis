@@ -3535,7 +3535,7 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
 @pg
 @pytest.mark.parametrize("grouped", [False, True], ids=["calculation", "grouping"])
 def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
-    presentation, store, copies, grouped
+    presentation, store, copies, grouped, monkeypatch
 ):
     if grouped:
         saved, served = [(_DATASET, "cv_" + digit * 32) for digit in "89"]
@@ -3592,23 +3592,33 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     # The card as it was saved keeps v1's figures, and the share stays moved without the word.
     assert not {"source", "select"} & card["editing_state"].keys()
     assert run() == dict.fromkeys((_CARD, "snapOneA"), "frame_unmapped")
-    with pytest.raises(JobRefusal, match="follows"):
-        mapping.check_follow(presentation, store, {"liveOneA:1": "spec_" + "9" * 32})
+
+    def follows_already():
+        with pytest.raises(JobRefusal, match="follows"):
+            mapping.check_follow(presentation, store, {"liveOneA:1": "spec_" + "9" * 32})
+
+    follows_already()
     # Its page gains an owner, and the share maps again on what its slot stored.
     page = mapping.mapped_component_id(presentation, "liveOneA")
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.share SET owner = 'other' WHERE id = 'liveOneA'")
     assert run(originals=_no_originals)["liveOneA"] == "mapped"
     assert mapping.mapped_component_id(presentation, "liveOneA") == page
+    # A run stores the slot's next revision and stops before the page's.
+    _share(presentation, "liveOneA", revision=2, mode="live", **shown)
+    with _stopping_at_the_page(monkeypatch):
+        assert run(originals=_no_originals)["liveOneA"] == "failed"
+    follows_already()
+    assert run(originals=_no_originals)["liveOneA"] == "mapped"
     # Its card moves to another slot.
     with presentation.transaction() as tx:
         tx.execute(
-            "INSERT INTO presentation.share_revision (share_id, revision) VALUES ('liveOneA', 2)"
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES ('liveOneA', 3)"
         )
         tx.execute(
             "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
             "component_revision, frame_spec_id, frame_content_version) "
-            "VALUES ('liveOneA', 2, 2, %s, 2, %s, %s)",
+            "VALUES ('liveOneA', 3, 2, %s, 2, %s, %s)",
             (_CARD, *saved),
         )
     assert run(originals=_no_originals)["liveOneA"] == "mapped"
@@ -3622,3 +3632,60 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
         insert_withdrawal(tx, version_id=read, withdrawn_by="test", reason="test")
     assert run(follow={"liveTwoA:1": _DATASET})["liveTwoA"] == "version_withdrawn"
     assert not _same_frame(store, selected, record.stored_intent["frame_ref"])
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    second = "spec_" + "7" * 32
+    with store.transaction() as tx:
+        for table, key in (("spec_registry", "spec_id"), ("v2_dataset", "dataset_id")):
+            tx.execute(
+                f"INSERT INTO datasets.{table} SELECT (jsonb_populate_record(row, %s)).* "
+                f"FROM datasets.{table} row",
+                ({key: second},),
+            )
+        tx.execute("UPDATE datasets.v2_version SET dataset_id = %s WHERE id = %s", (second, _OTHER))
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_OTHER, second),
+        )
+    _latest(store, _DERIVED)
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live", kind="canvas")
+    _serve(presentation, "liveOneA", _calculation(store, "1"))
+    with presentation.transaction() as tx:
+        for table, frame in (
+            ("share_slot", (_DATASET, _DERIVED)),
+            ("share_slot_check", _calculation(store, "2")),
+        ):
+            tx.execute(
+                f"INSERT INTO presentation.{table} SELECT (jsonb_populate_record(row, %s)).* "
+                f"FROM presentation.{table} row",
+                ({"slot": 2, "frame_spec_id": frame[0], "frame_content_version": frame[1]},),
+            )
+    follow = {"liveOneA:1": _DATASET, "liveOneA:2": second}
+    values = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
+    assert (
+        _map(presentation, store, copies, originals=lambda _: values, follow=follow).deferred == 0
+    )
+
+    def only_these():
+        mapping.check_follow(presentation, store, follow)
+        for slot, other in (("liveOneA:1", second), ("liveOneA:2", _DATASET)):
+            with pytest.raises(JobRefusal, match="follows"):
+                mapping.check_follow(presentation, store, {slot: other})
+
+    only_these()
+    # Its owner edits a title, which numbers the slot past its page.
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    headers["Content-Type"] = "application/merge-patch+json"
+    client, _ = _writer_client(store, presentation, tmp_path)
+    path = f"/v2/components/{mapping.mapped_component_id(presentation, 'liveOneA:1')}"
+    etag = client.get(path, headers=headers).headers["etag"]
+    edited = client.patch(path, json={"title": "Aid"}, headers={**headers, "If-Match": etag})
+    assert edited.status_code == 200, edited.text
+    only_these()
