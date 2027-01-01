@@ -71,7 +71,7 @@ class _Aid(OwnInputs, StoredVersions):
     definition: Mapping[str, Any] | None = None
     variable: str = _NET
     facts: Mapping[str, Any] | None = None
-    built_under: str | None = "r"
+    of_release: bool = True
     donor: str = "financingProvider"
 
     def version(self, version_id: str) -> Any:
@@ -82,8 +82,10 @@ class _Aid(OwnInputs, StoredVersions):
             inputs={},
             facts=facts_of(**(self.facts or {})),
             manifest={"trace": {"resolved_stat_vars": [ref]}},
-            release=self.built_under,
         )
+
+    def has_rows_of_release(self, version: Any) -> bool:
+        return self.of_release
 
     def rows(self, version: Any) -> int:
         return len(self.rows_held)
@@ -150,7 +152,6 @@ def _source(
             enrichment=cast(Any, None),
             groupby_index=current_release().views.code_index,
             coverage=lambda: index,
-            release="r",
             rows_held=rows,
             definition={key: value for key, value in definition.items() if value != {}},
         ),
@@ -738,7 +739,7 @@ def test_a_step_that_does_more_than_add_keeps_the_years_with_a_row(steps):
     [
         {"facts": {"warnings": [{"code": "deflator_missing_omitted"}]}},
         {"recorded_years": {}},
-        {"built_under": "earlier", "facts": {"coverage": {"to": 2017}}},
+        {"of_release": False, "facts": {"coverage": {"to": 2017}}},
         {"variable": "Count_Person"},
     ],
     ids=["no-deflator", "rebuild-of-an-earlier-version", "newer-coverage", "not-declared"],
@@ -750,12 +751,34 @@ def test_an_input_whose_gaps_may_say_something_else_keeps_the_years_with_a_row(c
 
 
 def test_a_rebuild_repeats_the_years_its_version_read():
-    first, _, read = _run(_source(_ROWS, _REPORTED), _MEAN)
+    """Also where its base has no row in the last year, and was or was not the release's."""
+    rows = [row for row in _ROWS if row[0:2] == (_FRA, _AGO)]
     later = {(_FRA, _NET): [2019]}
+    means = []
+    for of_release in (True, False):
+        kept = {"facts": {"coverage": {"to": 2021}}, "of_release": of_release}
+        first, _, read = _run(_source(rows, _REPORTED, **kept), _MEAN)
+        kept |= {"of_release": not of_release, "recorded_years": read.years_reported}
 
-    again, _, _ = _run(_source(_ROWS, later, recorded_years=read.years_reported), _MEAN)
+        again, _, _ = _run(_source(rows, later, **kept), _MEAN)
 
-    assert again == first
+        assert again == first
+        means.append(first)
+    assert means == [{_AGO: 12 / 5}, {_AGO: 12 / 4}]
+
+
+def test_a_run_asks_once_whether_the_rows_of_a_base_are_those_of_the_release(monkeypatch):
+    """A build of the base that ends within the run could change the answer between two donors."""
+    asked = []
+    monkeypatch.setattr(
+        _Aid, "has_rows_of_release", lambda self, version: bool(asked.append(version))
+    )
+    rows = [*_ROWS, *((_DEU, *row[1:]) for row in _ROWS)]
+    source = _source(rows, _REPORTED, facts={"coverage": {"to": 2021}})
+
+    _run(source, {**_MEAN, "by": ["provider", "recipient"]})
+
+    assert len(asked) == 1
 
 
 def test_two_steps_over_one_base_look_for_its_variables_once(monkeypatch):

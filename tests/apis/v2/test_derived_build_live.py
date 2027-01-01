@@ -2513,6 +2513,55 @@ def _reported_to(year: int, *recipients: str) -> FakeCoverageService:
     )
 
 
+def test_a_release_that_leaves_the_rows_as_they_are_changes_no_year_counted_as_zero(
+    rig, monkeypatch
+):
+    """Germany gives Kenya an amount in 2016 and reports 2017 too. The next release gives the source
+    another revision and the same rows."""
+    monkeypatch.setattr(
+        dependencies,
+        "run_imported_data",
+        lambda *, stat_vars, provenances: current_release().imported_data,
+    )
+    monkeypatch.setattr(absent_years, "reported_with", lambda *_: (_STAT_VAR,))
+    kenya = "country/KEN"
+    _, base = _recipients(rig, {kenya: 10.0})
+    rig.deps = dataclasses.replace(rig.deps, coverage=_reported_to(2017, kenya))
+    until = {"column": "period", "comparison": "<=", "value": 2017}
+    years = {"as": "years", "op": "filter", "input": "aid", "where": until}
+    over_years = {**_SUM, "input": "years", "by": "recipient", "period": "all"}
+    mean, lowest = (
+        _derived(rig, {"inputs": {"aid": base}, "steps": [years, {**over_years, "operation": of}]})
+        for of in ("mean", "min")
+    )
+    first = _build(rig, mean).json()["id"]
+    assert _values_of(rig, first) == [5.0]
+    source, under = _latest(rig, base), current_release()
+    assert under.activation is not None
+    later = release_with(
+        read_timestamp=(release_read_time(under) + timedelta(days=1)).isoformat(),
+        import_execution_id="exec-2",
+        activation=under.activation + 1,
+    )
+
+    with bound_release(later):
+        second = _build(rig, lowest)
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+            "built_at = now() - interval '31 days' WHERE id = %s",
+            first,
+        )
+        rebuilt = _build(rig, mean, rebuild=first)
+
+    assert _sql("SELECT release FROM datasets.v2_version WHERE id = %s", source) == [
+        (under.release_id,)
+    ]
+    assert _latest(rig, base) == source
+    assert second.status_code == 201, second.text
+    assert _values_of(rig, second.json()["id"]) == [0.0]
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
+
+
 def _altered(version: dict[str, Any]) -> list[dict[str, Any]]:
     return copy.deepcopy(
         [each for each in version.get("warnings", ()) if each["code"] == "one_year_members"]

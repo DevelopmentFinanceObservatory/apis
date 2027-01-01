@@ -128,6 +128,7 @@ from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
 from dfo_apis.datasets.render.collapse import (
     member_coverage,
 )
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, rows_of_release
 from dfo_apis.datasets.serving.builds.unstated_parties import (
     unstated_parties,
 )
@@ -179,9 +180,10 @@ class StoredVersions:
     groupby_index: CodeIndex | None = None
     deadline: float | None = None
     # The release's coverage, which says in what years a reporting organisation has data, and the
-    # graph release it is of.
+    # release it is of. A build gives both, and a source without them counts no year but the
+    # recorded ones.
     coverage: Callable[[], CoverageIndex] | None = None
-    release: str | None = None
+    serving: ServingRelease | None = None
     # The years donors reported that a rebuild repeats, `None` for a build that reads the coverage.
     recorded_years: Mapping[str, YearsReported] | None = None
     # What each member that a sum leaves out covered in the version a rebuild repeats, `None` for a
@@ -823,15 +825,27 @@ class StoredVersions:
             return None
         if (years := self._years_of(version)) is None:
             return None
-        to = cast("Mapping[str, Any]", version.facts.get("coverage") or {}).get("to")
         return counted_years(
             read,
             self._definition(version.dataset_id),
             reported=functools.cache(years.reported),
             in_use=functools.cache(years.in_use),
             received=functools.cache(years.received),
-            newest=None if version.release == self.release else int(to or 0),
         )
+
+    def _newest_told(self, version: Version) -> int | None:
+        """The last year that the coverage says anything of for the base `version`: the last it has
+        a row in, where its rows are not known to be the release's, and else any (`None`)."""
+        if self.has_rows_of_release(version):
+            return None
+        return int(cast("Mapping[str, Any]", version.facts.get("coverage") or {}).get("to") or 0)
+
+    def has_rows_of_release(self, version: Version) -> bool:
+        """Whether the rows of `version` are those of the release whose coverage is read."""
+        if self.serving is None:
+            return False
+        with self.stored_inputs.store.transaction(deadline=self.deadline) as tx:
+            return rows_of_release(tx, version, serving=self.serving)
 
     def _years_of(self, version: Version) -> BaseYears | None:
         """The years of the base `version` that a step counts by, as the version being rebuilt
@@ -843,7 +857,12 @@ class StoredVersions:
             refs = resolved_variables(version)
             if self.recorded_years is None:
                 assert self.coverage is not None
-                found = BaseYears.covered(refs, index=self.groupby_index, coverage=self.coverage)
+                found = BaseYears.covered(
+                    refs,
+                    index=self.groupby_index,
+                    coverage=self.coverage,
+                    newest=functools.cache(functools.partial(self._newest_told, version)),
+                )
             elif (record := self.recorded_years.get(version_id)) is not None:
                 found = BaseYears.recorded(refs, index=self.groupby_index, record=record)
             else:

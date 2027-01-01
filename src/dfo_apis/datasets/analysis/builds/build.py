@@ -323,7 +323,7 @@ def build_derived(
         deadline=deps.deadline,
         recorded_years=recorded.years_reported,
         recorded_left_out=recorded.left_out,
-        release=release.release_id,
+        serving=ServingRelease.of(release),
         coverage=deps.coverage.current,
         checks_codes=checks_amounts(definition["steps"]),
         units_as_stated=stored_fault is not None,

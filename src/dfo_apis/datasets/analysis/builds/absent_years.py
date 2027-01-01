@@ -22,7 +22,8 @@ period also covers those next to the years with a row, where every line it adds 
 - A year in which a line has rows of group totals alone, which the read of an input left out.
 - A year for which only a member that a sum below leaves out (`leave_out`) has any of these. The
   donors, recipients and codes are those still in the sum, as after a filter that keeps the others.
-- A year after the last an input has, where a later release than the input's gives the coverage.
+- A year after the last an input has, where its rows are not known to be those of the release that
+  gives the coverage (`staleness.rows_of_release`).
 
 An input counts by this rule where each step between it and the mean, total or change keeps rows or
 adds them within a year. A value that a step chose, divided or compared can be missing for another
@@ -307,10 +308,16 @@ class BaseYears:
 
     @classmethod
     def covered(
-        cls, refs: Collection[str], *, index: CodeIndex, coverage: Callable[[], CoverageIndex]
+        cls,
+        refs: Collection[str],
+        *,
+        index: CodeIndex,
+        coverage: Callable[[], CoverageIndex],
+        newest: Callable[[], int | None] = lambda: None,
     ) -> Self | None:
         """Those of a base version of the variables `refs`, by the release's `coverage`, `None` where
-        `refs` are not declared to read a year without a row as zero (`reported_with`)."""
+        `refs` are not declared to read a year without a row as zero (`reported_with`). `newest`
+        gives the last year of a donor that the coverage may say anything of, `None` for any."""
         variables = reported_with(refs, index)
         if not variables:
             return None
@@ -332,15 +339,13 @@ class BaseYears:
             return coverage().grouped(by=("donor",), variables=variables)["donor"].to_pylist()
 
         def of_donors(among: Among) -> YearRuns:
-            donors = among.refs
+            donors, last = among.refs, newest()
             if among.but and not (donors := frozenset(left(among, every_donor, "origin"))):
                 return ()
-            return runs(
-                coverage().years_held(
-                    variables=variables, bound={"donor": donors} if donors else {}
-                )
-                & coverage().years_held(variables=list(map(bare_dcid, refs)))
-            )
+            held = coverage().years_held(
+                variables=variables, bound={"donor": donors} if donors else {}
+            ) & coverage().years_held(variables=list(map(bare_dcid, refs)))
+            return runs(year for year in held if last is None or year <= last)
 
         @functools.cache
         def spans() -> dict[str, tuple[int, int]]:
@@ -418,7 +423,6 @@ def counted_years(
     reported: Callable[[Among], frozenset[int]],
     in_use: Callable[[Codes, Codes], frozenset[int] | None],
     received: Callable[[Among], tuple[int, int] | None],
-    newest: int | None,
 ) -> ZeroYears | None:
     """The years without a row that a step over years of `read` counts as zero. `None` where the
     input states one year, or its steps keep none of its donors.
@@ -427,7 +431,7 @@ def counted_years(
     years in which any of some donors reported. `in_use` gives those in which any donor has an
     amount under some codes and none of others, `None` where they leave out no variable of the
     base. `received` gives the first and last year in which any of some recipients had aid,
-    `None` where that is not known. `newest` is the last year the coverage may say anything of."""
+    `None` where that is not known."""
     window = definition.get("requested_window") or definition.get("window") or {}
     first, last = (
         window.get("start_year", window.get("from")),
@@ -500,7 +504,6 @@ def counted_years(
             for year in reported(Among(own) if own else pooled_donors)
             if (used is None or year in used)
             and (span is None or span[0] <= year <= span[1])
-            and (newest is None or year <= newest)
             and str(year) not in read.without
             and all(passes(year, each) for each in periods)
         )
