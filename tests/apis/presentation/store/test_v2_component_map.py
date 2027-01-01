@@ -3579,7 +3579,8 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     checked.clear()
     for unknown in ({"snapOneA:1": _DATASET}, {"liveOneA:1": "spec_" + "0" * 32}):
         with pytest.raises(JobRefusal):
-            run(follow=unknown)
+            mapping.check_follow(presentation, store, unknown)
+    mapping.check_follow(presentation, store, follow["follow"])
     assert _states(presentation) == checked == []
 
     assert run(**follow) == unmapped | {"liveOneA": "mapped"}
@@ -3597,6 +3598,18 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
         tx.execute("UPDATE presentation.share SET owner = 'other' WHERE id = 'liveOneA'")
     assert run(originals=_no_originals)["liveOneA"] == "mapped"
     assert mapping.mapped_component_id(presentation, "liveOneA") == page
+    # Its card moves to another slot.
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES ('liveOneA', 2)"
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) "
+            "VALUES ('liveOneA', 2, 2, %s, 2, %s, %s)",
+            (_CARD, *saved),
+        )
+    assert run(originals=_no_originals)["liveOneA"] == "mapped"
 
     _share(presentation, "liveTwoA", mode="live", **shown)
     with presentation.transaction() as tx:

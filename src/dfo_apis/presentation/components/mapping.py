@@ -340,6 +340,29 @@ _REVISIONS_OF = """
 its live slots', and the card revisions a saved page pins, which belong to those cards."""
 
 
+def check_follow(
+    presentation: DatasetStore, datasets: DatasetStore, follow: Mapping[str, str]
+) -> None:
+    """Check the `follow` of a run (`map_components`) before it maps anything.
+
+    Raises:
+        JobRefusal: It names a slot that no live share has, or an unknown dataset.
+    """
+    for slot, dataset_id in follow.items():
+        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            held = tx.fetch_one(
+                "SELECT 1 FROM presentation.share_slot sl "
+                "JOIN presentation.share s ON s.id = sl.share_id "
+                "WHERE s.id || ':' || sl.slot = %s AND s.mode = 'live' LIMIT 1",
+                (slot,),
+            )
+        if held is None:
+            raise JobRefusal(f"no live share has the slot of digest {key_digest('share', slot)}")
+        with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+            if v2_versions.get_dataset(tx, dataset_id) is None:
+                raise JobRefusal(f"no /v2 dataset {dataset_id}")
+
+
 def map_components(
     *,
     presentation: DatasetStore,
@@ -391,7 +414,6 @@ def map_components(
         candidates = _candidates(tx, after=after, limit=limit + 1)
 
     mapper = _Mapper(presentation, datasets, copies, check, originals, follow, dry_run=dry_run)
-    mapper.check_follow()
     outcomes: list[Outcome] = []
     old_id = after
     for row in candidates[:limit]:
@@ -408,6 +430,7 @@ def map_components(
         digest = key_digest(holder, old_id)
         unshown, repaired, undrawn, stated = "", None, None, ()
         mapper.named.clear()
+        mapper.followed_slots.clear()
         try:
             if row["changed"]:
                 if row["kind"] == "component":
@@ -685,34 +708,17 @@ class _Mapper:
     awaited: set[str] = field(default_factory=set)
     # The dataset named for each frame, without a version, of the share at hand (`name_frames`).
     named: dict[Frame, str] = field(default_factory=dict)
+    # The dataset of each slot of that share that follows one by name.
+    followed_slots: dict[str, str] = field(default_factory=dict)
     # The stored revisions, by component and revision, that keep v1's reader after `repair`.
     without_intent: set[tuple[str, int]] = field(default_factory=set)
     # What this run made of each share's arrangement.
     readings: dict[str, Reading | None] = field(default_factory=dict)
 
-    def check_follow(self) -> None:
-        """Raises:
-        JobRefusal: `follow` names a slot that no live share has, or an unknown dataset."""
-        for slot, dataset_id in self.follow.items():
-            with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
-                held = tx.fetch_one(
-                    "SELECT 1 FROM presentation.share_slot sl "
-                    "JOIN presentation.share s ON s.id = sl.share_id "
-                    "WHERE s.id || ':' || sl.slot = %s AND s.mode = 'live' LIMIT 1",
-                    (slot,),
-                )
-            if held is None:
-                raise JobRefusal(
-                    f"no live share has the slot of digest {key_digest('share', slot)}"
-                )
-            with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-                if v2_versions.get_dataset(tx, dataset_id) is None:
-                    raise JobRefusal(f"no /v2 dataset {dataset_id}")
-
     def name_frames(self, source: _Source) -> None:
         """Fill `named` with each frame that a followed slot of the share shows, or that its card was
         made on, where the frame has no version and no proof. A slot is followed when `follow` has
-        it, or when its card already draws on a dataset it was named (`NAMED`).
+        it, or when a slot of the share stored a name with its card (`NAMED`).
 
         Raises:
             MappingDeferred: Two slots name one frame's dataset differently.
@@ -727,12 +733,13 @@ class _Mapper:
                 continue
             card_revision = cast(int, slot["component_revision"])
             old_slot = _slot_id(source, slot)
+            kept = self.kept(old_slot, card_id, card_revision)
             dataset_id = self.follow.get(old_slot)
-            if dataset_id is None:
-                stored = self.stored_drawing(old_slot, "slot", card_id, card_revision)
-                dataset_id = cast(str, stored["dataset"]) if stored and stored["named"] else None
+            if dataset_id is None and kept is not None:
+                dataset_id = cast(str | None, kept["named"])
             if dataset_id is None:
                 continue
+            self.followed_slots[old_slot] = dataset_id
             record, _ = self.saved_card(card_id, card_revision)
             shown = {_frame(slot), _frame(slot, prefix="served_"), _own_frame(record)}
             for frame in filter(None, shown):
@@ -742,6 +749,23 @@ class _Mapper:
                     raise MappingDeferred(
                         "frame_unmapped", f"two datasets are named for {'/'.join(frame)}"
                     )
+
+    def kept(self, old_slot: str, card_id: str, card_revision: int) -> Row | None:
+        """What a slot of the share stored with the card revision: its `NAMED` and its
+        `ORIGINAL_VALUES`. A card taken from a share moves the later ones up a slot."""
+        share_id, _ = old_slot.split(":", 1)
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            return tx.fetch_one(
+                f"SELECT r.editing_state->>'{NAMED}' AS named, "
+                f"r.editing_state->'{ORIGINAL_VALUES}' AS original_values "
+                "FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component_revision r ON r.component_id = m.comp_id "
+                "WHERE m.kind = 'slot' AND starts_with(m.old_id, %s) "
+                "AND r.editing_state->>'legacy_component_id' = %s "
+                "AND r.editing_state->>'legacy_revision' = %s "
+                "ORDER BY m.old_id = %s DESC, r.revision DESC LIMIT 1",
+                (share_id + ":", card_id, str(card_revision), old_slot),
+            )
 
     def needs_name(self, frame: Frame) -> bool:
         """Whether the frame has neither a version nor a proof."""
@@ -899,18 +923,23 @@ class _Mapper:
             record, kind = self.saved_card(
                 cast(str, slot["component_id"]), cast(int, slot["component_revision"])
             )
+            old_slot = _slot_id(source, slot)
+            own = _own_frame(record)
+            # A card the page shows now needs a version, a proof or a name for each of its frames.
+            for frame in filter(None, (saved, own if self.named else None)):
+                if self.needs_name(frame):
+                    self.resolve(frame)
             if version := self.saved_version(saved, keep_calculation=True):
-                self.selection(record, kind, [(saved, version)])
-            target = self.slot_source(_slot_id(source, slot), source.head, served)
+                self.selection(record, kind, [(saved, version)], old_slot=old_slot)
+            target = self.slot_source(old_slot, source.head, served)
             if not target.includes(source.head):
                 self.slot_drawing(target, record, kind, served)
-            own = _own_frame(record)
             if (
                 kind in INTENT_FIELDS
                 and own is not None
                 and (calculation := self.calculation(own))
                 and calculation.named
-                and not self.values_of(target.old_id, record)
+                and not self.values_of(old_slot, record)
             ):
                 # A refresh onto a version that lacks a listed value reads them.
                 raise MappingDeferred(
@@ -924,7 +953,7 @@ class _Mapper:
         """The `original_values` of the card, which the slot keeps once mapped, since v1's frame can
         be gone when it is mapped again."""
         if old_slot is not None:
-            kept = self.stored_drawing(old_slot, "slot", record.component_id, record.revision)
+            kept = self.kept(old_slot, record.component_id, record.revision)
             if kept is not None and kept["original_values"]:
                 return cast(Mapping[str, object], kept["original_values"])
         return self.originals(record)
@@ -1018,7 +1047,10 @@ class _Mapper:
                     )
             elif saved and version is not None:
                 versions.add(version.version_id)
-                compared = self.selection(record, kind, [(saved, version)]) is not None
+                old_slot = _slot_id(source, slot) if live else None
+                compared = (
+                    self.selection(record, kind, [(saved, version)], old_slot=old_slot) is not None
+                )
                 own = _own_frame(record)
                 if (
                     not compared
@@ -1498,10 +1530,8 @@ class _Mapper:
         the component draws now."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             return tx.fetch_one(
-                "SELECT c.id, r.revision, c.drawn_on, r.drawn_version, "
-                "r.editing_state->'source'->>'dataset' AS dataset, "
-                f"r.editing_state ? '{NAMED}' AS named, "
-                f"r.editing_state->'{ORIGINAL_VALUES}' AS original_values FROM presentation.v2_component_map m "
+                "SELECT c.id, r.revision, c.drawn_on, r.drawn_version "
+                "FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id "
                 "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
                 "WHERE m.old_id = %s AND m.kind = %s "
@@ -1567,8 +1597,8 @@ class _Mapper:
             and (values := self.values_of(source.old_id, record))
         ):
             state[ORIGINAL_VALUES] = values
-        if live and frame in self.named:
-            state[NAMED] = True
+        if live and (named := self.followed_slots.get(source.old_id)):
+            state[NAMED] = named
         if resolved:
             state["source"] = (
                 {"dataset": resolved.dataset_id}

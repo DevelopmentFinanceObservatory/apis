@@ -125,6 +125,7 @@ from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
     Outcome,
+    check_follow,
     layout_counts,
     map_components,
     map_scheduled_components,
@@ -909,6 +910,7 @@ def map_components_command(
         followed = {} if follow is None else _followed(follow)
         presentation = LiveDatasetStore(connections=presentation_shared_pool())
         try:
+            check_follow(presentation, store, followed)
             reconciled = 0
             if owners and not dry_run:
                 named = reconcile_owners(presentation, owners)
