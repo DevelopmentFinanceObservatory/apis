@@ -45,8 +45,8 @@ What the rehearsal does not prove:
   the runner is a stub that finishes the row, so no v1 mint runs.
 - Both trees serve one graph release, built once by the previous tree's test support, since
   that support differs between the trees; neither tree's own release builder is checked.
-- The leg 7 seeds are shaped so no approval precondition but the withdrawal's matches (the job
-  finished), so leg 7 shows no other precondition refusal and leg 8 shows the job's.
+- The leg 7 seeds are shaped so no approval precondition but those of a withdrawal and of a
+  deleted account matches (the job finished), so leg 7 shows no other precondition refusal and leg 8 shows the job's.
 - It runs the two source trees with their own locked environments, not the built images.
 - Search is left out of the smoke app, since its startup warms the resolver and calls Gemini.
 - It calls each store's `migrate verify-compatible` itself. The deploy script

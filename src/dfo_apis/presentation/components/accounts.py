@@ -94,10 +94,10 @@ def delete_account(
     *, presentation: DatasetStore, datasets: DatasetStore, user: str
 ) -> AccountDeletion:
     """Close the account (`v2_components.fence_subject`), then delete what it owns
-    (`_delete_owned`). Closing it ends public access, since a component read counts a component of
-    a closed account as withdrawn (`v2_component_reads.withdrawn_or_closed`). So a later failure is
-    logged and left to `finish_deletions`, and the caller may forget the account. A failure to close
-    it is raised."""
+    (`_delete_owned`). Closing it ends public access at the origin, since a component read counts a
+    component of a closed account as withdrawn (`v2_component_reads.withdrawn_or_closed`). So a
+    later failure is logged and left to `finish_deletions`, and the caller may forget the account. A
+    failure to close it is raised."""
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         v2_components.fence_subject(tx, Owner(kind="user", subject=user))
     try:

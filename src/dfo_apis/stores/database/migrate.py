@@ -785,7 +785,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "ON s.owner_kind = c.owner_kind AND s.owner = c.owner "
             "LEFT JOIN presentation.component_subject account "
             "ON account.owner_kind = 'user' AND account.owner = s.moved_to "
-            "WHERE c.withdrawn_at IS NULL AND 'deleted' IN (s.state, account.state)",
+            "WHERE c.published AND c.withdrawn_at IS NULL AND 'deleted' IN (s.state, account.state)",
             created_by="1001_component_write.sql",
         ),
     ),
