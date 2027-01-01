@@ -423,6 +423,23 @@ def _component_withdrawal(tx: Transaction, *, cause: str, mapped: bool = True) -
     )
 
 
+def _closed_account(tx: Transaction, *, moved: bool) -> None:
+    """A deleted account with a component left to withdraw, its own or that of a guest `moved` to
+    it."""
+    _v2_component(tx)
+    owner = ("guest", "visitor") if moved else ("user", "account")
+    tx.execute("UPDATE presentation.v2_component SET owner_kind = %s, owner = %s", owner)
+    tx.execute(
+        "INSERT INTO presentation.component_subject (owner_kind, owner, state) "
+        "VALUES ('user', 'account', 'deleted')"
+    )
+    if moved:
+        tx.execute(
+            "INSERT INTO presentation.component_subject (owner_kind, owner, state, moved_to) "
+            "VALUES ('guest', 'visitor', 'moved', 'account')"
+        )
+
+
 def _withdrawal(tx: Transaction) -> None:
     tx.execute(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
@@ -471,6 +488,7 @@ _SHARES = "withdrawn_versions_in_shares"
 _CARDS = "withdrawn_versions_in_components"
 _ADDRESSES = "withdrawn_inputs_at_computed_addresses"
 _INPUTS = "withdrawn_components_and_inputs_in_shares"
+_CLOSED = "closed_accounts_in_components"
 _API = "dataset_blocks_in_api"
 _ROWS = "withdrawn_rows_in_api"
 _CONTENTS = "withdrawn_contents_in_every_unit"
@@ -537,6 +555,14 @@ def _block(tx: Transaction) -> None:
             partial(_component_withdrawal, cause="admin:wrong figures", mapped=False),
             {"operator_withdrawals_present": _INPUTS},
         ),
+        *(
+            (
+                _PRESENTATION_TABLE,
+                partial(_closed_account, moved=moved),
+                {"closed_account_components_present": _CLOSED},
+            )
+            for moved in (False, True)
+        ),
     ],
     ids=[
         "no-takedown",
@@ -549,6 +575,8 @@ def _block(tx: Transaction) -> None:
         "by-takedown",
         "v1",
         "operator-unmapped",
+        "closed-account",
+        "guest-of-closed-account",
     ],
 )
 def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours_it(
@@ -576,12 +604,12 @@ def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours
         )
         return ran, _lines(capsys)
 
-    protections = (_ADDRESSES, _API, _CARDS, _CONTENTS, _INPUTS, _ROWS, _SHARES)
+    protections = (_ADDRESSES, _API, _CARDS, _CLOSED, _CONTENTS, _INPUTS, _ROWS, _SHARES)
     ran, lines = run(silent)
     if not codes:
         asked = {
             _BOOKKEEPING_TABLE: [_API, _INPUTS, _CONTENTS, _ADDRESSES, _ROWS, _CARDS, _SHARES],
-            _PRESENTATION_TABLE: [_INPUTS, _SHARES],
+            _PRESENTATION_TABLE: [_CLOSED, _INPUTS, _SHARES],
         }
         assert (ran, lines[0]["unstated"]) == (0, asked[table])
         return

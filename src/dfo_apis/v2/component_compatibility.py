@@ -93,7 +93,7 @@ def saved_card_record(
             if revision is None:
                 raise missing()
             behind = tx.fetch_one(
-                f"SELECT c.id, {v2_component_reads.withdrawn('c')} AS withdrawn "
+                f"SELECT c.id, {v2_component_reads.withdrawn_or_closed('c')} AS withdrawn "
                 "FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.old_id = %s",
                 (component_id,),

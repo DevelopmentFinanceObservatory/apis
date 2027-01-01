@@ -13,6 +13,10 @@ from pydantic import BaseModel, ConfigDict
 
 from dfo_apis.stores.database.store import Transaction
 
+# The protection `withdrawn_or_closed` gives. The rollback check (`stores/database/migrate.py`)
+# refuses an image without this line while a closed account has a component left to withdraw.
+HONOURS = "closed_accounts_in_components"
+
 type OwnerKind = Literal["user", "guest", "first_party"]
 type LegacyCard = tuple[str, int]
 """A v1 card and its revision."""
@@ -27,11 +31,12 @@ ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
 """The kinds of a component that draws rows of a dataset version."""
 
 
-def withdrawn(component: str) -> str:
+def withdrawn_or_closed(component: str) -> str:
     """The SQL condition that the `v2_component` row `component` is withdrawn. Closing the account
-    that owns it, or that its guest owner moved to, withdraws it at once (`v2_components.fence_subject`), before
-    its own withdrawal is recorded. The owner is read as a scalar, one index probe a row, since the
-    planner answers an `EXISTS` in a listing with a scan of every subject."""
+    that owns it, or that its guest owner moved to, withdraws it at once
+    (`v2_components.fence_subject`), before its own withdrawal is recorded. The owner is read as a
+    scalar, one index probe a row, since the planner answers an `EXISTS` in a listing with a scan of
+    every subject."""
     return f"""({component}.withdrawn_at IS NOT NULL OR COALESCE((
         SELECT 'deleted' IN (owner.state, COALESCE(account.state, ''))
         FROM presentation.component_subject owner
@@ -60,7 +65,7 @@ class ComponentRevision(BaseModel):
     history: list[dict[str, Any]]
     created_at: datetime
     withdrawn: bool
-    """Whether it is withdrawn, or the account that owns it is closed (`withdrawn`)."""
+    """Whether it is withdrawn, or the account that owns it is closed (`withdrawn_or_closed`)."""
     share_code: str | None = None
     share_code_behind: bool = False
     """Whether the code is the id of a v1 share that changed since the page was made from it, so that
@@ -149,7 +154,7 @@ _SHOWN_PAYLOAD = """(
 # `code_share` is read only for a payload with something that `share_layout.shows_more` counts, on
 # a shown card or a hidden one.
 _PROJECTION = f"""
-SELECT c.*, {withdrawn("c")} AS withdrawn, r.revision, r.editing_state, r.drawn_version,
+SELECT c.*, {withdrawn_or_closed("c")} AS withdrawn, r.revision, r.editing_state, r.drawn_version,
        c.share_code IS NOT NULL AND EXISTS (
            SELECT 1 FROM presentation.v2_component_map m
            JOIN presentation.share s ON s.id = m.old_id
@@ -696,7 +701,7 @@ def list_components(
         for row in tx.fetch_all(
             _PROJECTION + " FROM presentation.v2_component AS c "
             "JOIN presentation.v2_component_revision AS r ON r.component_id = c.id "
-            f"AND r.revision = c.current_revision WHERE NOT {withdrawn('c')} "
+            f"AND r.revision = c.current_revision WHERE NOT {withdrawn_or_closed('c')} "
             f"AND {scope} {cursor}ORDER BY c.created_at DESC, c.id LIMIT %s",
             params,
         )
@@ -736,7 +741,7 @@ def sample_components(
             SELECT array_agg(i.item_id ORDER BY i.position) AS items,
                    bool_or(i.item_revision IS NULL AND m.source_dataset IS NOT NULL
                            AND m.source_version IS NULL) FILTER (
-                       WHERE m.published AND NOT {withdrawn("m")}
+                       WHERE m.published AND NOT {withdrawn_or_closed("m")}
                          AND COALESCE((r.editing_state->>'published')::boolean, true)
                    ) AS live,
                    jsonb_agg(jsonb_build_object(
@@ -745,7 +750,7 @@ def sample_components(
                        'content_version', COALESCE(i.frame_content_version,
                            r.editing_state->>'legacy_frame_content_version')
                    ) ORDER BY i.position) FILTER (
-                       WHERE m.published AND NOT {withdrawn("m")}
+                       WHERE m.published AND NOT {withdrawn_or_closed("m")}
                          AND COALESCE((r.editing_state->>'published')::boolean, true)
                          AND r.editing_state ? 'legacy_frame_spec_id'
                    ) AS frames
@@ -755,7 +760,7 @@ def sample_components(
                 AND r.revision = COALESCE(i.item_revision, m.current_revision)
             WHERE i.page_id = c.id AND i.page_revision = c.current_revision
         ) members
-        WHERE NOT {withdrawn("c")}
+        WHERE NOT {withdrawn_or_closed("c")}
         """,
         (pages_only, created_after, created_after, created_before, created_before, limit),
     )

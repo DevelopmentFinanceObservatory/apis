@@ -152,6 +152,7 @@ STATE_CODES = {
         "component_withdrawals_present": WITHDRAWAL_MIGRATION,
         "slot_withdrawals_present": "withdrawn_versions_in_shares",
         "operator_withdrawals_present": "withdrawn_components_and_inputs_in_shares",
+        "closed_account_components_present": "closed_accounts_in_components",
     },
 }
 """Per store, each v2 state code the head's check must refuse with and its trigger, a

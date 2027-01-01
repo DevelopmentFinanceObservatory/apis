@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.presentation.store.v2_component_reads import withdrawn
+from dfo_apis.presentation.store.v2_component_reads import withdrawn_or_closed
 from dfo_apis.v2.callers import address_caller, v2_caller
 from dfo_apis.v2.component_access import STATE_HEX
 from dfo_apis.v2.component_edits import request_key
@@ -165,7 +165,7 @@ class Store:
                 for key, ceiling in zip(*args, strict=True)
                 for entry in self._entries(key, ceiling)
             ]
-        assert f"NOT {withdrawn('c')}" in sql, sql
+        assert f"NOT {withdrawn_or_closed('c')}" in sql, sql
         if "c.owner_kind = %s" in sql:
             candidates = [key for key, head in self.heads.items() if head["owner"] == args[1]]
         else:

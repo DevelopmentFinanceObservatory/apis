@@ -775,6 +775,19 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "WHERE substr(cause, 1, 6) = 'admin:'",
             created_by="1003_component_withdrawal.sql",
         ),
+        # A deleted account is closed first and its components are withdrawn after. An image that
+        # reads only their own withdrawal shows the rest until `recover` has withdrawn them.
+        StateCheck(
+            "closed_account_components_present",
+            "closed_accounts_in_components",
+            "SELECT count(*) FROM presentation.v2_component c "
+            "JOIN presentation.component_subject s "
+            "ON s.owner_kind = c.owner_kind AND s.owner = c.owner "
+            "LEFT JOIN presentation.component_subject account "
+            "ON account.owner_kind = 'user' AND account.owner = s.moved_to "
+            "WHERE c.withdrawn_at IS NULL AND 'deleted' IN (s.state, account.state)",
+            created_by="1001_component_write.sql",
+        ),
     ),
 }
 
@@ -815,6 +828,7 @@ NEVER_OVERRIDE: dict[str, int] = {
     "api_row_withdrawals_present": 45,
     "withheld_contents_present": 46,
     "withheld_rows_present": 47,
+    "closed_account_components_present": 48,
 }
 """Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
 
