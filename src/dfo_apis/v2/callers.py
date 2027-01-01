@@ -40,8 +40,8 @@ A key's caller is its account, exactly as the account's user token names it, so 
 their components, scopes and, unless the account has raised limits, their counts
 (`limits.ledger.caller_limits`).
 
-A caller's model spend counts under `V2Caller.spend_keys`, which can differ from the keys of its
-other counts. An account's is the `user:` digest a relay names it by, computed here from its id
+A caller's model spend counts under `V2Caller.spend_keys` by day and, for an anonymous caller, under
+`V2Caller.hourly_spend_keys` by clock hour, which can differ from the keys of its other counts. An account's is the `user:` digest a relay names it by, computed here from its id
 with `DFO_CALLER_HMAC_KEY`, so its keys, its website token and the questions Studio relays for it
 share one row. Without that setting the account's id is the key, and relayed questions have a
 row of their own. Conversations that name no end caller share one row (`UNNAMED_CONVERSATIONS`),
@@ -248,9 +248,16 @@ class V2Caller:
 
     @property
     def spend_keys(self) -> tuple[str, ...]:
-        """The distinct keys whose model spend must each admit the request (module docstring)."""
+        """The distinct keys whose model spend in the day must each admit the request (module
+        docstring)."""
         if self.credential is Credential.MCP_ADDRESS:
             return (mcp_address_key(self.key),)
+        return self.hourly_spend_keys
+
+    @property
+    def hourly_spend_keys(self) -> tuple[str, ...]:
+        """The same for the clock hour. An address has one key here whether it asks itself or
+        through the public MCP server, so the two together hold it to one part of the hour."""
         keys = (self.spend_key or self.key, self.address if self.anonymous else None)
         return tuple(dict.fromkeys(key for key in keys if key is not None))
 
@@ -266,8 +273,8 @@ class V2Caller:
 
 
 def mcp_address_key(address: str) -> str:
-    """The key that counts an address's calls through the public MCP server, apart from the
-    visitors who ask there themselves."""
+    """The key that counts an address's calls through the public MCP server in a day, apart from
+    the visitors who ask there themselves."""
     return f"mcp {address}"
 
 

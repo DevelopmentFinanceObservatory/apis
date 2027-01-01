@@ -145,7 +145,7 @@ class SpendSettings(BaseSettings):
     One anonymous or signed-in caller is refused once it has spent `DFO_SPEND_CALLER_FRACTION`
     of its share in a day, so it passes that by at most its last answer. An address that calls
     through the public MCP server has `DFO_SPEND_MCP_ADDRESS_FRACTION` in its place, since the
-    users of an assistant share it. Either kind of anonymous caller also spends at most
+    users of an assistant share it. An address, by both ways of asking together, also spends at most
     `DFO_SPEND_CALLER_HOURLY_FRACTION` of the anonymous hour, so no address takes the hour from
     the others. A fraction of 1 sets no such cap (`ledger.SpendLedger.reserve`).
     """
