@@ -308,15 +308,19 @@ NOT_COMPARED="so the protections it states were not compared with those of $TARG
 
 # Datasets first.
 job_images=()
+job_args=()
 job_commits=()
 for job in "$JOB_DATASETS" "$JOB_PRESENTATION"; do
   before="$(gcloud run jobs describe "$job" \
     --region="$REGION" \
     --project="$PROJECT_ID" \
     --format='value(spec.template.spec.template.spec.containers[0].image)')" || before=""
-  newest=""
+  newest="" before_args=""
+  if [ -n "$before" ] && [ "$MODE" = forward ]; then
+    before_args="$("$here/job_args.sh" "$job")" || before=""
+  fi
   if [ -z "$before" ]; then
-    lost "Could not read the image '$job' runs."
+    lost "Could not read the image and args '$job' runs."
   elif [ -z "${SERVING_IMAGE:-}" ]; then
     newest="$(build_commit "$before")" || newest=""
     if ! in_clone "$newest"; then
@@ -332,6 +336,7 @@ for job in "$JOB_DATASETS" "$JOB_PRESENTATION"; do
     fi
   fi
   job_images+=("$before")
+  job_args+=("$before_args")
   job_commits+=("$newest")
 done
 
@@ -394,18 +399,21 @@ if ! python3 "$here/migration_manifests.py" "$other" "$manifests"; then
   finish
 fi
 
-# On a forward deploy each migration job goes back to its earlier image unless the deploy
+# On a forward deploy each migration job goes back to its earlier image and args unless the deploy
 # proceeds. The trap also runs when the run is cancelled.
 restore=()
+restore_args=()
 keep=false
 # shellcheck disable=SC2329 # the EXIT trap calls it
 restore_jobs() {
   trap '' INT TERM
-  local entry failed=0
+  local entry i failed=0
   [ "$keep" = true ] && return 0
-  for entry in ${restore[@]+"${restore[@]}"}; do
+  for i in ${restore[@]+"${!restore[@]}"}; do
+    entry="${restore[i]}"
     if gcloud run jobs update "${entry%%=*}" \
       --image="${entry#*=}" \
+      --args="${restore_args[i]}" \
       --region="$REGION" \
       --project="$PROJECT_ID" \
       --quiet; then
@@ -446,6 +454,7 @@ for store in datasets presentation; do
   if [ "$MODE" = forward ]; then
     checker="$CHECKER"
     restore+=("$job=$before")
+    restore_args+=("${job_args[checked - 1]}")
     if ! gcloud run jobs update "$job" \
       --image="$checker" \
       --args="-m,$module,up" \
