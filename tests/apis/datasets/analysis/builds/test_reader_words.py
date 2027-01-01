@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Mapping
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -40,6 +39,7 @@ from tests.apis.datasets.analysis.builds.test_tree import (
     load_index,
     v2_identity,  # noqa: F401  (a fixture)
 )
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import schema_errors
 
 _NAMES = ["Kenya", "Ghana", "Togo", "Mali", "Chad", "Niger", "Benin"]
@@ -389,10 +389,10 @@ def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable
     definitions = {"cv_a": aid, "cv_b": people}
     trace = {"resolved_stat_vars": [{"ref": "dcid:Count_Person", "observation_count": 1}]}
     versions = {
-        at: SimpleNamespace(dataset_id=f"spec_{at}", version_id=at, inputs={}, manifest=manifest)
+        at: version_stand_in(dataset_id=f"spec_{at}", version_id=at, inputs={}, manifest=manifest)
         for at, manifest in (("cv_a", None), ("cv_b", {"trace": trace}))
     }
-    versions["cv_t"] = SimpleNamespace(
+    versions["cv_t"] = version_stand_in(
         dataset_id="spec_t", version_id="cv_t", inputs={"x": "cv_a"}, manifest=None
     )
     source.version = lambda version_id: versions[version_id]  # ty: ignore[invalid-assignment]

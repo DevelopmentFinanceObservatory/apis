@@ -21,7 +21,7 @@ the build as v1 describes a version (`facts.describe_build`) and computes the ve
 freed before the reservation's bytes go back to the ledger. Publication then runs on that
 value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
 `publication.publish_version` with the v1 manifest facts the description gives, encoded as
-v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
+v1's version record stores them (`build_record.BuildRecord`), which Presentation's v1
 doors load the version from, and with the version's description record under its `cv_`
 (`BuiltVersion.description`).
 
@@ -150,13 +150,13 @@ from dfo_apis.datasets.versions.manifests.stored_description import StoredDescri
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import SERVED_PERIODS
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
 from dfo_apis.stores.database.withdrawals import block_of_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -697,7 +697,7 @@ def _build_version(
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
         resolved_periods=_resolved_periods(dependencies, fields=fields, left_out=lacking_year),
         inputs=_recorded_inputs(job),
-        manifest=manifest_facts_document(described.facts),
+        manifest=BuildRecord.of(described.facts).document,
         description=(
             None
             if record is None

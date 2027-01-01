@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,6 +21,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _measures_by_place
 from tests.apis.datasets.frames.test_groupby import _profile
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -68,7 +68,7 @@ class _Datasets(OwnInputs, StoredVersions):
         if version_id not in self.stored_inputs.versions:
             base = self.bases_of.get(name)
             self.stored_inputs.versions[version_id] = as_built(
-                SimpleNamespace(
+                version_stand_in(
                     dataset_id=_dataset(name),
                     version_id=version_id,
                     inputs={}

@@ -197,6 +197,7 @@ from dfo_apis.stores.database import (
     withheld_rows,
     write_grants,
 )
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.stored_facts import FindingKind, Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
@@ -238,7 +239,7 @@ class BuiltVersion:
     `resolved_periods` are what a later `rebuild=cv_` reads under. `inputs_built_at` has the
     `built_at` of each version in `inputs`, by its id, as its row had it when the build read it: the
     facts state when the data were built only while the rows still have it. `manifest` is the v1
-    manifest facts the build described (`snapshot.manifest_facts_document`), which
+    manifest facts the build described (`build_record.BuildRecord`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
     `facts` state every caution that the inputs pass on, the repeated ones too, which publication
     leaves out (`repeated_cautions`).
@@ -948,7 +949,7 @@ def _refusal(
     # A component can settle or release the output and its inputs in one transaction.
     # Lock them in the same order before writing the output's version row.
     v2_versions.lock_versions(tx, [built.version_id, *input_ids, *keepable])
-    trace = cast("Mapping[str, object] | None", (built.manifest or {}).get("trace"))
+    trace = BuildRecord(built.manifest or {}).trace
     refusal = build_refusal(
         tx,
         built.dataset_id,

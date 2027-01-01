@@ -3,7 +3,7 @@ version's manifest from its facts at read time.
 
 `assemble_manifest` combines registry records, materialisation results, artefacts, citations,
 warnings, and output options. Matching `record_*_version` functions write version records, whose
-facts `manifest_facts` builds (`dfo_apis.stores.dataset_records.snapshot.ManifestFacts`). Every read of a stored
+facts `manifest_facts` builds (`dfo_apis.stores.database.version_facts.ManifestFacts`). Every read of a stored
 version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
 read-side change.
 
@@ -95,12 +95,12 @@ from dfo_apis.datasets.wire.records.versions import (
 from dfo_apis.datasets.wire.warnings import (
     served_reporter_verdict,
 )
-from dfo_apis.stores.dataset_records.snapshot import (
+from dfo_apis.stores.database.version_facts import (
     FrameLineage,
     ManifestFacts,
-    StoredVersion,
     stored_coverage,
 )
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -709,7 +709,7 @@ def version_body(record: VersionRecord) -> dict[str, object]:
     body = version_document(unlinked_state(record).version)
     body.pop("incomplete_after", None)
     if isinstance(coverage := body.get("coverage"), Mapping):
-        # `missing_year` is stored in its column (`snapshot.stored_coverage`).
+        # `missing_year` is stored in its column (`version_facts.stored_coverage`).
         body["coverage"] = stored_coverage(cast("Mapping[str, object]", coverage))
     facts = record.facts
     if isinstance(facts, FrameLineage):

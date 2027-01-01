@@ -126,9 +126,9 @@ from dfo_apis.presentation.frames.refs import (
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactReferenceWriter,
-    ManifestFacts,
     ServableVersion,
     SnapshotReader,
     StoredArtifactLocation,

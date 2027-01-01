@@ -1,7 +1,7 @@
 """Postgres writers for immutable version records and mutable subject heads.
 
 `LiveVersionRecordWriter` stores a version and its artefact links in one transaction. A version's
-facts go in their columns (`dfo_apis.stores.dataset_records.snapshot.VERSION_FACT_COLUMNS`), and `immutable_body`
+facts go in their columns (`dfo_apis.stores.database.version_facts.VERSION_FACT_COLUMNS`), and `immutable_body`
 has the body those facts encode (`dfo_apis.datasets.versions.manifests.manifest.version_body`). Nothing in this image
 reads the column. The writer keeps filling it for any image that decodes version bodies from it.
 Version inserts use `ON CONFLICT DO NOTHING`, so records are immutable and retries are idempotent.
@@ -163,21 +163,23 @@ from dfo_apis.stores.database import (
 from dfo_apis.stores.database.pinned_map import withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.takedown_causes import pair_name
-from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked, WithheldRows
-from dfo_apis.stores.dataset_records.snapshot import (
-    NO_FACTS,
+from dfo_apis.stores.database.version_facts import (
     VERSION_FACT_COLUMNS,
-    WORKING_TIER_RETENTION,
-    BuildBlocked,
     FrameLineage,
     ManifestFacts,
-    NamedRowsRead,
-    SnapshotRevoked,
     VersionFacts,
-    VersionState,
     own_column_coverage,
     stored_coverage,
     version_fact_values,
+)
+from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked, WithheldRows
+from dfo_apis.stores.dataset_records.snapshot import (
+    NO_FACTS,
+    WORKING_TIER_RETENTION,
+    BuildBlocked,
+    NamedRowsRead,
+    SnapshotRevoked,
+    VersionState,
     version_state_in,
     with_inputs_judged,
 )

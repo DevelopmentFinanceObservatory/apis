@@ -99,8 +99,8 @@ from dfo_apis.datasets.wire.schema import (
 )
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.errors import STORE_FAILURES
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import (
-    ManifestFacts,
     SnapshotNotFound,
     SnapshotRevoked,
     read_servable_version,
@@ -183,7 +183,7 @@ def read_record(*, id: str, content_version: str, deps: Deps) -> DescriptionReco
 @dataclass(frozen=True, slots=True)
 class Described:
     """A servable version's description record, and the `incomplete_after` its version row
-    stores (`dfo_apis.stores.dataset_records.snapshot.ManifestFacts.incomplete_after`), `None` when it stores
+    stores (`dfo_apis.stores.database.version_facts.ManifestFacts.incomplete_after`), `None` when it stores
     none."""
 
     record: DescriptionRecord

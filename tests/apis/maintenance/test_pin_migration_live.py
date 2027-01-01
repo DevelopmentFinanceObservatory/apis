@@ -44,12 +44,9 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_facts import manifest_facts_from_document
 from dfo_apis.stores.database.version_id import base_version_id
-from dfo_apis.stores.dataset_records.snapshot import (
-    NO_FACTS,
-    LiveSnapshotReader,
-    manifest_facts_from_document,
-)
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries

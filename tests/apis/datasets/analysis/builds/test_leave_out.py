@@ -42,6 +42,7 @@ from tests.apis.datasets.analysis.builds.test_build import (
     flow_source,
 )
 from tests.apis.datasets.analysis.runner.test_analysis_leave_out import _index
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 
 _TWO_BODIES = _index(bodies=("UKOfficeA", "UKOfficeB"))
@@ -130,7 +131,7 @@ def _computed_again(
         dataset_id="spec_" + "f" * 32, version_id=_version_id(evaluation, source)
     )
     reading: Any = replace(flow_source(_PROVIDER, _UK_BODIES), groupby_index=_ONE_BODY)
-    row = SimpleNamespace(
+    row = version_stand_in(
         dataset_id=calculated.dataset_id,
         version_id=calculated.version_id,
         inputs={"a": _A.version_id},
@@ -350,7 +351,7 @@ def _over_version(
     calculated = InputVersion(dataset_id="spec_" + "f" * 32, version_id=_version_id(built, read))
     build = BuildFacts(left_out=read.left_out)
     held: Any = flow_source(_PROVIDER, flows)
-    row = SimpleNamespace(
+    row = version_stand_in(
         dataset_id=calculated.dataset_id,
         version_id=calculated.version_id,
         inputs={"a": _A.version_id},

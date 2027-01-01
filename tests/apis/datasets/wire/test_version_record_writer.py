@@ -15,13 +15,12 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionRecord,
     VersionWrite,
 )
-from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
+from dfo_apis.stores.database.version_facts import (
     FrameLineage,
-    LiveSnapshotReader,
     ManifestFacts,
     VersionFactsMissing,
 )
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from tests.apis.datasets._store_fault_doubles import (
     DriverExplodingFakeDatasetStore,
     SqlstateExplodingFakeDatasetStore,

@@ -38,8 +38,8 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.dataset_records.snapshot import (
-    FrameLineage,
     SnapshotReader,
     SnapshotRevoked,
     StoredArtifactLocation,

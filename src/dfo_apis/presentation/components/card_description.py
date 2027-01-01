@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, UNIT_COLUMN, unit_cell_from_json
 from pydantic import MISSING
@@ -106,7 +106,7 @@ class CardDescriber:
             {"kind": each["code"], "text": each["detail"], "severity": each["severity"]}
             for each in self.warnings
         ]
-        trace = cast("Mapping[str, object]", (self.version.manifest or {}).get("trace") or {})
+        trace = self.version.record.trace or {}
         faults = [each for each in caveats if each["kind"] in UNIT_NOT_AS_STATED_CODES]
         return CardFacts(
             severity=self.severity,

@@ -49,12 +49,8 @@ from dfo_apis.stores.database.migrate import (
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import Version, insert_dataset, insert_version
-from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
-    LiveSnapshotReader,
-    ManifestFacts,
-    manifest_facts_document,
-)
+from dfo_apis.stores.database.version_facts import ManifestFacts, manifest_facts_document
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.datasets._composite_doubles import (

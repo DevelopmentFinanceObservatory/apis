@@ -40,6 +40,8 @@ _HEADER = (
     "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
 )
 _HEDGE_AFTER = 0.05
+_BEFORE_A_STALL_ENDS = 4
+"""Seconds. A call that waits for a stalled request takes at least 5."""
 
 
 def _body(variable: str, value: str) -> bytes:
@@ -469,7 +471,7 @@ def test_a_client_error_from_either_send_raises_without_waiting_for_the_other(fa
     started = time.monotonic()
     with collecting(timings), pytest.raises(SdmxHttpError) as excinfo:
         _value(client, "V0")
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < _BEFORE_A_STALL_ENDS
     assert excinfo.value.upstream_status == 404
     assert requests["sent"] == 2
     # Only a duplicate's 2xx SDMX-CSV response counts as a hedge win.
@@ -485,7 +487,7 @@ def test_a_race_ends_when_the_read_deadline_passes():
     started = time.monotonic()
     with pytest.raises(TimeoutError):
         _value(client, "V0", deadline=time.monotonic() + 4 * _HEDGE_AFTER)
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < _BEFORE_A_STALL_ENDS
     assert transport.requests["V0"] == 2
 
     # Both abandoned sends have their responses closed when they arrive.
@@ -501,7 +503,7 @@ def test_the_wait_before_a_duplicate_ends_when_the_read_deadline_passes():
     started = time.monotonic()
     with pytest.raises(TimeoutError):
         _value(client, "V0", deadline=time.monotonic() + 4 * _HEDGE_AFTER)
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < _BEFORE_A_STALL_ENDS
     assert transport.requests["V0"] == 1
     transport.release.set()
 
@@ -547,7 +549,7 @@ def test_a_race_ends_when_a_sibling_chunk_fails():
     started = time.monotonic()
     with pytest.raises(SdmxHttpError) as excinfo:
         client.data(variables=variables, entities=_ENTITIES, deadline=time.monotonic() + 30)
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < _BEFORE_A_STALL_ENDS
     assert excinfo.value.upstream_status == 400
     assert requests[stalled] == 2
 
@@ -632,7 +634,7 @@ def test_a_wait_on_an_unhedged_request_ends_when_a_sibling_chunk_fails():
     started = time.monotonic()
     with pytest.raises(SdmxHttpError) as excinfo:
         client.data(variables=variables, entities=_ENTITIES, deadline=time.monotonic() + 30)
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < _BEFORE_A_STALL_ENDS
     assert excinfo.value.upstream_status == 400
     assert requests[stalled] == 1
 

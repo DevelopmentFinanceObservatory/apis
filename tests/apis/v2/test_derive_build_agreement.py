@@ -44,6 +44,7 @@ from tests.apis.datasets.analysis.builds.test_tree import (
     _recorded,
     _yearly,
 )
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _VERSIONS = {
@@ -1690,7 +1691,7 @@ def test_a_period_that_ends_before_it_starts_is_refused_with_its_years(step, yea
 def test_an_input_is_held_at_one_date_by_what_a_stored_calculation_reads():
     def version(version_id: str, *variables: str, **inputs: str) -> SimpleNamespace:
         trace = {"resolved_stat_vars": [{"ref": f"dcid:{each}"} for each in variables]}
-        return SimpleNamespace(version_id=version_id, inputs=inputs, manifest={"trace": trace})
+        return version_stand_in(version_id=version_id, inputs=inputs, manifest={"trace": trace})
 
     stored = (
         version(_VERSIONS["a"].version_id, "worldBank/NY_GDP_MKTP_CD"),

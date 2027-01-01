@@ -46,10 +46,10 @@ from dfo_apis.stores.database import (
     withdrawals,
 )
 from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
 )

@@ -28,11 +28,8 @@ from dfo_apis.datasets.versions.storage.version_store import (
 )
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
-    FrameLineage,
-    LiveSnapshotReader,
-)
+from dfo_apis.stores.database.version_facts import FrameLineage
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.web.doors import combine_classifiers
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
