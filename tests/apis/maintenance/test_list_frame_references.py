@@ -17,8 +17,8 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord, recipe_hashes
+from dfo_apis.datasets.admission.pricing import MAX_OUTPUT_ROWS
+from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.maintenance import references, upkeep
@@ -41,6 +41,7 @@ from dfo_apis.presentation.store import provider as presentation_provider
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from tests.apis.datasets._analysis_doubles import Stores, source
+from tests.apis.datasets._v1_runs import store_recipe
 from tests.apis.datasets._verdict_cases import CASES, IDS, VerdictCase, hold, routed
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _analysed,
@@ -92,7 +93,7 @@ def _object_gone(stores: Stores, pair: tuple[str, str]) -> None:
 
 
 def _derived(stores: Stores) -> tuple[str, str]:
-    """The pair of a derived frame the analysis route stored, with its version 2 recipe."""
+    """The pair of a derived frame the v1 API stored, with its version 2 recipe."""
     row = _analysed(stores)
     return row["subject_id"], row["content_version"]
 
@@ -304,7 +305,7 @@ def _past_row_bound(stores: Stores, pair: tuple[str, str]) -> None:
         tx.execute(
             "UPDATE datasets.version_record SET coverage = %s "
             "WHERE subject_id = %s AND content_version = %s",
-            (json.dumps({"rows": PUBLISH_MAX_ROWS + 1, "dimensions": []}), *pair),
+            (json.dumps({"rows": MAX_OUTPUT_ROWS + 1, "dimensions": []}), *pair),
         )
 
 
@@ -363,7 +364,6 @@ def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
 @pytest.mark.parametrize(
     ("pair", "expected"),
     [
-        # A publish from the bucket restores an unpublished derived frame with its recipe.
         (_ABSENT, "recipe_missing"),
         ((_DATASET, _DATASET_V), "artifact_missing"),
     ],
@@ -428,7 +428,7 @@ def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
     load refuses its pair, for both kinds, every version state, frame age and recipe verdict,
     the load running whole. A `Settleable` recipe is listed `recipe_unmigrated` whatever its
     frame's age, since the sweep settles it before a refresh can restore the frame, and an
-    unpublished derived pair `recipe_missing`, which a publish restores."""
+    derived pair with no recipe stored `recipe_missing`."""
     stores = Stores()
     frame, body = routed(stores, source(stores))
     derived = (frame.spec_id, frame.content_version)
@@ -453,7 +453,7 @@ def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
 
     refused = _load_refused(stores, pair, now=now)
     if kind == "derived" and version == "absent":
-        # The load refuses an unpublished derived frame until a publish restores it.
+        # The load refuses a derived frame that is not stored.
         assert (disposition, refused) == (FrameReferenceDisposition.RECIPE_MISSING, True)
         return
     settleable = verdict is not None and _VERDICTS[verdict].kind[0] == "settleable"
@@ -1452,8 +1452,8 @@ def test_the_gate_refuses_an_unswept_row_no_card_draws(
 def test_the_gate_refuses_a_version_1_row_the_recipe_store_wrote_as_sent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    """A write the sweep's rewrite cannot bring to version 2 (a scoped root it cannot prove) is
-    stored at version 1 and logged, and that row is one the gate fails on."""
+    """A row at version 1 that the sweep cannot bring to version 2 (a scoped root it cannot
+    prove) is one the gate fails on."""
     stores, presentation, pairs = _rig(current=True)
     pair = pairs["served"]
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pair)]
@@ -1465,17 +1465,13 @@ def test_the_gate_refuses_a_version_1_row_the_recipe_store_wrote_as_sent(
     normal_form_hash, replay_key = recipe_hashes(body)
     _drop_recipe(stores, pair)
 
-    written = stores.recipe_store.write_recipe(
-        RecipeRecord(
-            spec_id=pair[0],
-            content_version=pair[1],
-            normal_form_hash=normal_form_hash,
-            replay_key=replay_key,
-            body={**body, "normal_form_hash": normal_form_hash, "replay_key": replay_key},
-        )
+    store_recipe(
+        stores.store,
+        {**body, "normal_form_hash": normal_form_hash, "replay_key": replay_key},
+        spec_id=pair[0],
+        content_version=pair[1],
     )
 
-    assert written.created
     assert _recipe(stores, pair)["schema_version"] == 1
     assert _gate(monkeypatch, stores, presentation, None) == 1
     *_, gate = _gate_lines(capsys)[1]

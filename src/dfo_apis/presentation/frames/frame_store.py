@@ -39,7 +39,7 @@ recipe fails a load. A frame with no recipe, or a recipe with a null anchor, loa
 With a `description_reader`, `load()` reads the version's description record and attaches it as
 `ResolvedFrame.description_record`. A version with no record yet loads with none, and a load
 `RECHECK` (a minute) or more later reads the record again, as it does for a
-computed version's record with `steps: null`, which a later publish fills. A failed record
+computed version's record with `steps: null`. A failed record
 read raises `DatasetsStoreUnavailable`, as a failed version read does, so no frame loads
 without the record its version has. A stored record that fails validation is logged as an
 error, and its frame loads and is cached with none.
@@ -90,8 +90,8 @@ from dfo_frame_grammar import (
 from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
+from dfo_apis.datasets.admission.pricing import MAX_OUTPUT_ROWS
 from dfo_apis.datasets.analysis.derived import served_run_warnings
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.render.recorded_rendering import RenderingNotRecorded, rendering_of
@@ -216,8 +216,7 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
 
 def _settled(record: DescriptionRecord) -> bool:
     """Whether `record` has every member Datasets fills after the write. A computed record
-    with `steps: null` does not, since a later publish fills its steps
-    (`dfo_apis.datasets.versions.manifests.version_descriptions.PublishDescriber.settle`)."""
+    with `steps: null` does not."""
     return record.computed is None or record.steps is not None
 
 
@@ -317,7 +316,7 @@ class LiveFrameStore:
         now: Clock = utc_now,
         cache_max_bytes: int = FRAME_CACHE_MAX_BYTES,
         read_budget_seconds: float = _READ_BUDGET_SECONDS,
-        frame_max_rows: int = PUBLISH_MAX_ROWS,
+        frame_max_rows: int = MAX_OUTPUT_ROWS,
         frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
         keeping: KeepingDeps | None = None,
     ) -> None:
@@ -925,9 +924,8 @@ class LiveFrameStore:
     ) -> tuple[tuple[DescriptionRecord, ...], bool]:
         """The records of the versions a computed version was computed from, in the order its
         record lists them, read in one batch, and whether that answer is final. An input
-        without an id is left out, finally. An input with no record is left out, not final,
-        since a publish can write one later. An input record that is not settled (`_settled`) is kept for now, since a
-        later publish fills its steps. A stored input record that fails validation is logged as an error and leaves
+        without an id is left out, finally. An input with no record is left out, not final.
+        An input record that is not settled (`_settled`) is kept for now. A stored input record that fails validation is logged as an error and leaves
         none, finally. A failed read raises `DatasetsStoreUnavailable`."""
         versions = input_versions(record)
         if not versions:
@@ -1022,9 +1020,8 @@ class LiveFrameStore:
         The frame `frame_ref` names is what the card draws, so it must pin or the call refuses.
         Its roots pin so the data it was computed from stays fetchable, and the frame is stored
         without them. The recipes are read first, so a refusal over them pins nothing. A
-        derived frame, or a derived root, whose recipe is not written yet refuses
-        `recipe_pending`, since the recipe a publish writes after its frame, or a later recipe
-        write, makes a retry pin the roots. A derived frame with no recipe that a reference
+        derived frame, or a derived root, whose recipe is not stored refuses
+        `recipe_pending`. A derived frame with no recipe that a reference
         already names pins with no roots (`dfo_apis.presentation.frames.pins.recipe_roots`). A store with no recipe reader, and
         a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
         fault no retry clears (`dfo_apis.presentation.wire.refusals`). Then the frame pins,

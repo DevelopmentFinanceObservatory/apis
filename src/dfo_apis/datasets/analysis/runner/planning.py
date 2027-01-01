@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import copy
-import json
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any
 
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, check_steps, steps_bytes
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
@@ -72,11 +71,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     recipe_roots,
 )
 from dfo_apis.datasets.models.recipe import (
-    MAX_RECIPE_LEFT_OUT_SERIES,
     MAX_STEPS,
-    RecipeDroppedSeries,
-    RecipeLeftOut,
-    RecipeStepRef,
 )
 from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX
 from dfo_apis.datasets.versions.manifests.description_facts import MAX_SUMMED_NAMED
@@ -90,7 +85,6 @@ __all__ = [
     "PlannedRoot",
     "column_for",
     "described_steps",
-    "left_out_of",
     "role_columns",
 ]
 
@@ -128,13 +122,8 @@ class Plan:
 
     max_nodes: int
     rolling_tree: bool = False
-    # Whether the run stores its answer, so it expands `Replayable` recipes, and `Settleable`
-    # ones only with `refuse_unmigrated_recipes` off (`recipe_roots`).
-    stores_answer: bool = False
-    # Whether such a run refuses a `Settleable` recipe (`AnalysisBounds`).
-    refuse_unmigrated_recipes: bool = False
-    # Whether a run storing nothing pins each expanded root to the file its record names, as
-    # archived replay reads a recipe (`recipe_roots`).
+    # Whether each expanded root is pinned to the file its record names, as archived replay
+    # reads a recipe (`recipe_roots`).
     pinned_records: bool = False
     # Whether a sum the planner infers reads a selection at all (`AnalysisBounds`).
     sum_selected_codes: bool = False
@@ -148,8 +137,7 @@ class Plan:
     # the tree (`_states_population`).
     stated_population: bool = False
     # The dataset pair of each root an expanded recipe marks `RENDERING_SHARED`, once each in
-    # the order met: roots whose recorded options may be another request's, which only a run
-    # storing nothing reads (`recipe_roots`).
+    # the order met: roots whose recorded options may be another request's.
     shared: dict[tuple[str, str], None] = field(default_factory=dict)
 
     def count(self) -> None:
@@ -355,76 +343,6 @@ def _is_rolling_step(arguments: Mapping[str, Any], *, verb: Verb) -> bool:
     )
 
 
-def _working_rolling(node: Mapping[str, Any]) -> bool:
-    """Whether the derived working node `node`, an expanded op-spec or a request step, has a
-    rolling period."""
-    if "op_spec" in node:
-        return isinstance(node["op_spec"]["parameters"].get(ROLLING), Mapping)
-    step: StepNode = node["step"]
-    return _is_rolling_step(step.arguments, verb=step.verb)
-
-
-def _holds_working_rolling(node: Mapping[str, Any]) -> bool:
-    if "root" in node:
-        return False
-    return _working_rolling(node) or any(
-        _holds_working_rolling(child) for child in node["inputs"].values()
-    )
-
-
-def _unanchored_working(node: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The working node `node` with no `anchor_roots` on it or below it."""
-    if "root" in node:
-        return node
-    out = {key: value for key, value in node.items() if key != ANCHOR_ROOTS}
-    out["inputs"] = {slot: _unanchored_working(child) for slot, child in node["inputs"].items()}
-    return out
-
-
-def _anchors_read(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Mapping[str, Any]:
-    """The working tree `node` keeping the `anchor_roots` the anchor rule reads
-    (`dfo_analysis_engine.spec.rolling.anchor_roots_of`): a top node's roots, else along each
-    rolling path the nearest node's below the top. Every other `anchor_roots` is removed."""
-    if "root" in node:
-        return node
-    stated = node.get(ANCHOR_ROOTS)
-    if stated and (top or rolled or _holds_working_rolling(node)):
-        return {
-            **node,
-            "inputs": {slot: _unanchored_working(child) for slot, child in node["inputs"].items()},
-        }
-    rolled = rolled or _working_rolling(node)
-    out = {key: value for key, value in node.items() if key != ANCHOR_ROOTS}
-    out["inputs"] = {
-        slot: _anchors_read(child, top=False, rolled=rolled)
-        for slot, child in node["inputs"].items()
-    }
-    return out
-
-
-def read_anchors_only(
-    working: dict[str, Any], roots: Sequence[PlannedRoot]
-) -> tuple[dict[str, Any], list[PlannedRoot]]:
-    """`working` keeping only the `anchor_roots` the anchor rule reads (`_anchors_read`), and
-    the planned roots it still reaches, renumbered in their planned order, so a root only a
-    dropped anchor named is never resolved and no run waits on its build."""
-    kept = dict(_anchors_read(working, top=True, rolled=False))
-    reached = sorted(set(roots_under(kept)))
-    if len(reached) == len(roots):
-        return kept, list(roots)
-    renumbered = {old: new for new, old in enumerate(reached)}
-
-    def renumber(node: Mapping[str, Any]) -> dict[str, Any]:
-        if "root" in node:
-            return {**node, "root": renumbered[node["root"]]}
-        out = {**node, "inputs": {slot: renumber(child) for slot, child in node["inputs"].items()}}
-        if ANCHOR_ROOTS in node:
-            out[ANCHOR_ROOTS] = [renumber(anchor) for anchor in node[ANCHOR_ROOTS]]
-        return out
-
-    return renumber(kept), [roots[index] for index in reached]
-
-
 def _states_population(parameters: Mapping[str, Any]) -> bool:
     """Whether `parameters`' rolling overlay states the `population` its latest period is
     counted over, which the runner otherwise fills from the tree (`fill_populations`)."""
@@ -569,13 +487,7 @@ def plan_node(
                     content_version=node.content_version,
                     reason="no recipe is stored for it",
                 )
-            roots = recipe_roots(
-                node,
-                stored,
-                stores_answer=plan.stores_answer,
-                refuse_unmigrated=plan.refuse_unmigrated_recipes,
-                pinned=plan.pinned_records,
-            )
+            roots = recipe_roots(node, stored, pinned=plan.pinned_records)
             # `recipe_roots` read every root record as naming a dataset pair.
             for record in stored["roots"]:
                 if record.get(RENDERING_SHARED) is True:
@@ -735,8 +647,7 @@ def resolved_breakdown_values(step: StepNode, codes: CodeIndex | None) -> StepNo
     all become that code's dcid and, while its label names no other code, that label, so a
     frame with dcid cells and one with label cells both match. A value naming
     no code of the axis stays as given, and does not keep any row the column does not have. The planner
-    resolves values before the request key is taken, so each spelling of one code keys one
-    stored answer, and the engine's filter stays exact.
+    resolves values before the engine reads the step, so the engine's filter stays exact.
 
     Raises:
         AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes.
@@ -789,8 +700,8 @@ def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
     dcid of the one code it names, by dcid, publisher code or label (`_codes_named`), and on any
     other column the bare dcid. Each value stays one name, since each must have a row of its
     own, so a code's label is left to what the name covers (`covering.left_out_covers`). A value
-    naming no code of the axis stays as given, less any `dcid:`. The planner resolves values before the request key
-    is taken, as it does a filter's (`resolved_breakdown_values`).
+    naming no code of the axis stays as given, less any `dcid:`. The planner resolves values as it
+    does a filter's (`resolved_breakdown_values`).
 
     Raises:
         AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes, and
@@ -1243,67 +1154,11 @@ def evaluation_recipe_hashes(
     return {"normal_form_hash": normal_hash, "replay_key": key}
 
 
-# The call's word for each engine side a two-input verb names, where it names no
-# `sides`: `join` and the keyed verbs read `data` on the left or the numerator.
-_CALLER_SIDES: Mapping[str, Literal["data", "other"]] = {
-    "left": "data",
-    "right": "other",
-    "numerator": "data",
-    "denominator": "other",
-}
-
-
-def _caller_side(
-    engine_side: str | None, sides: Mapping[str, str] | None
-) -> Literal["data", "other"]:
-    """The step input, `data` or `other`, that `engine_side` names. A single-input verb's
-    rows come from `data`. `compare` and `sum_of` state which side each input fills."""
-    if engine_side is None:
-        return "data"
-    if sides is not None:
-        return "data" if sides.get("data") == engine_side else "other"
-    return _CALLER_SIDES[engine_side]
-
-
-def compact_bytes(value: object) -> int:
-    """The UTF-8 bytes of `value`'s compact JSON, as `Recipe` measures a recipe."""
-    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-
-
-def left_out_of(evaluation: Evaluation, *, max_bytes: int | None = None) -> RecipeLeftOut:
-    """Every observation group a step of the evaluated tree dropped for a data gap, step by step in
-    `derived_nodes` order, each naming its step, the step input it came from and why, at
-    most `MAX_RECIPE_LEFT_OUT_SERIES` of them, and with `max_bytes` set only those whose
-    compact JSON list fits in it."""
-    series = [
-        RecipeDroppedSeries(
-            coordinates=dict(dropped.coordinates),
-            step=RecipeStepRef(verb=step.verb, node=step.node),
-            side=_caller_side(dropped.side, step.sides),
-            reason=dropped.reason,
-            rows=dropped.rows,
-        )
-        for step in evaluation.steps
-        for dropped in step.dropped
-    ]
-    kept = series[:MAX_RECIPE_LEFT_OUT_SERIES]
-    if max_bytes is not None:
-        room = max_bytes
-        for count, one in enumerate(kept):
-            # Each observation group after the first adds its separating comma.
-            room -= compact_bytes(one.model_dump(mode="json")) + (1 if count else 0)
-            if room < 0:
-                kept = kept[:count]
-                break
-    return RecipeLeftOut(series=kept, complete=len(kept) == len(series))
-
-
 _STEPS: TypeAdapter[list[Step]] = TypeAdapter(list[Step])
 
 
 def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> list[Step] | None:
-    """The step list of `evaluation`'s frame, as `common.steps.assemble_steps` in dfo-ai joins
-    the steps of a frame the MCP published: each root as a `retrieve` step whose input is its
+    """The step list of `evaluation`'s frame: each root as a `retrieve` step whose input is its
     dataset pair and whose `options` are its mint options, and each derived node as its call's
     step (`EvaluatedStep.step`), each once, after the steps of the frames it reads, in the
     order a depth-first walk of the inputs first finishes them. Steps are numbered `s1`,
@@ -1312,17 +1167,15 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     (`dfo_analysis_engine.run.call_steps.shed_coverage`). A step states `reporters_summed` where a
     value of it adds the rows of two or more reporting organisations of an overlapping-accounts
     dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
-    `retrieve` step whose version's sum warns so (`ResolvedRoot.reporters_summed`), the
-    facts `analysis_warnings` reads. No step states `reporters_combined`: a read states it on
+    `retrieve` step whose version's sum warns so (`ResolvedRoot.reporters_summed`). No step states `reporters_combined`: a read states it on
     the top step from the frame's serving run row (`description_record.served_record`). A
     list over `MAX_STEPS`, or still over
     the kit's bounds with no coverage left, or with a step the engine could not build
-    (`EvaluatedStep.step` `None`), is logged and gives `None`, which publishes the frame without
-    steps."""
+    (`EvaluatedStep.step` `None`), is logged and gives `None`."""
     ref = evaluation.ref
     if any(call.step is None for call in evaluation.steps):
         logger.warning(
-            "A step of %s %s could not be built; publishing it without steps",
+            "A step of %s %s could not be built, so its frame has no step list",
             ref.spec_id,
             ref.content_version,
         )
@@ -1395,7 +1248,7 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
         check_steps(steps)
     except (StepsError, ValueError):
         logger.warning(
-            "The steps of %s %s pass the kit's bounds; publishing it without steps",
+            "The steps of %s %s pass the kit's bounds, so its frame has no step list",
             ref.spec_id,
             ref.content_version,
             exc_info=True,

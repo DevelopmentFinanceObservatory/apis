@@ -584,7 +584,7 @@ def series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
 
     A canonical frame orders its rows by `collation_sort_keys` over `stat_var`, the role
     columns, then the rest of its grain (`grammar.derive_columns`), so each group's rows are
-    contiguous. A publish checks that order when it hashes the frame (`frame_sha256`). Groups
+    contiguous. Groups
     contiguous in any order slice alike, and the numbers stay in first-appearance order. A
     frame in which a group appears in more than one run is one slice."""
     table = frame.table

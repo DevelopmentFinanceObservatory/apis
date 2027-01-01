@@ -13,7 +13,7 @@ member only where its `provenance` cell is that dataset (`dfo_data_tools.materia
 so the policy's members appear only on rows of a declaring dataset and the count does not need any gate
 on the datasets a version reads.
 
-`overlap_policy_key` names a policy. A run's answer and its warning row are keyed by it, and a
+`overlap_policy_key` names a policy. A run's stored warning row is keyed by it, and a
 dataset version's row stores the key its reporter verdict was counted under
 (`datasets.version_record.reporter_policy_key`), so a verdict counted under another policy is
 found without reading a frame (`policy_key_of`).
@@ -39,8 +39,8 @@ __all__ = ["FramedReporters", "overlap_policy_key", "overlapping_reporters", "po
 
 def overlap_policy_key(reporters: Iterable[str]) -> str:
     """The key of an overlap policy: the sha256 of the canonical JSON of `reporters` sorted, the
-    `overlapping_reporters` a run evaluates under. A run's answer (`analysis.request_key`) and
-    its warning row (`recipe_store.RunWarnings`) are keyed by it, so the two name one policy."""
+    `overlapping_reporters` a run evaluates under. A run's stored warning row
+    (`recipe_store.RunWarnings`) is keyed by it."""
     return hashlib.sha256(rfc8785.dumps(sorted(reporters))).hexdigest()
 
 

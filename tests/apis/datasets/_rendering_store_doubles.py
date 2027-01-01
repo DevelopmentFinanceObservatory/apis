@@ -7,36 +7,7 @@ import itertools
 from datetime import UTC, datetime, timedelta
 
 from dfo_apis.datasets.wire.records.versions import SubjectHead
-from dfo_apis.stores.artifacts.errors import (
-    ArtifactNotFoundError,
-)
-from dfo_apis.stores.artifacts.inventory import (
-    LiveArtifactInventory,
-)
-from dfo_apis.stores.artifacts.store import (
-    StoredArtifact,
-    Tier,
-)
 from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily
-from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
-
-
-class _RenderableArtifactStore(_InventoryRecordingArtifactStore):
-    """Adds stored frame reads and put counting to the inventory-recording store."""
-
-    def __init__(self, *, inventory: LiveArtifactInventory) -> None:
-        super().__init__(inventory=inventory)
-        self.put_calls = 0
-
-    def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
-        self.put_calls += 1
-        return super().put(data, tier=tier)
-
-    def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
-        key = (artifact_digest, tier.value)
-        if key not in self._objects:
-            raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
-        return self._objects[key]
 
 
 class _FakeHeadStore:

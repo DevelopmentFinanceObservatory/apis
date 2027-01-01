@@ -6,7 +6,6 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import (
@@ -33,7 +32,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 _SPEC_ID = "spec_party_totals"
 _KENYA = "country/KEN"

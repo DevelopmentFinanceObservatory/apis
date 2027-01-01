@@ -3,9 +3,8 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
-from functools import cache, partial
 from itertools import permutations
 from typing import Any, cast, get_args
 
@@ -34,12 +33,9 @@ from dfo_apis.datasets.analysis.recipes.forms import (
     RECIPE_FORM,
     RENDERING_SHARED,
     FormFault,
-    NormalisedRecipe,
-    RecipeRecord,
     canonical_recipe,
     constant_without_basis,
     form_faults,
-    form_refusal,
     merged_recipe,
     recipe_hashes,
     side_without_basis,
@@ -83,7 +79,7 @@ class RecipeSkip(StrEnum):
     # A corrupt recipe (`dfo_analysis_engine.spec.recipe.check_rolling_entries`): a rolling entry
     # or predicate list that does not parse, or a tree node without the object the walk reads.
     ROLLING_ENTRY_INVALID = "rolling_entry_invalid"
-    # The stored hashes differ from those the analysis route computes from the stored recipe,
+    # The stored hashes differ from those the v1 API computed from the stored recipe,
     # as for a tree whose frames different engine builds computed.
     UNREPRODUCIBLE = "unreproducible"
     # A row recorded before the runner first wrote whose roots have no `stat_var_count`: a
@@ -114,15 +110,6 @@ class RecipeSkip(StrEnum):
     REPLAY_KEY_HELD = "replay_key_held"
 
 
-class WriteSkip(StrEnum):
-    """Why a write keeps a body stating version 1 as sent where `normalise-recipes` would bring
-    its row to version 2 only under a flag (`normalised_record`)."""
-
-    # The rewrite's anchor hoist changes the roots its latest period is taken over
-    # (`Plan.periods_moved`), which the run writes only under `--allow-moved-periods`.
-    PERIODS_MOVED = "periods_moved"
-
-
 class RootCause(StrEnum):
     """Why a root whose rewrite needs its version's roles keeps its options
     (`RecipeSkip.ROOT_UNRESOLVED`)."""
@@ -130,7 +117,7 @@ class RootCause(StrEnum):
     # Its version is missing as a mint result, has no facts, or stores coverage that does not
     # validate, so it cannot say the roles its rewritten columns follow.
     ROLES_UNREAD = "roles_unread"
-    # Its options state a member the analysis route's request does not write, or a rendering
+    # Its options state a member the v1 API's request does not write, or a rendering
     # `root_options.RootRendering` refuses (`root_options.canonical_options`).
     RENDERING_UNPARSED = "rendering_unparsed"
 
@@ -238,7 +225,7 @@ def _kind_replaced(options: Mapping[str, Any], *, roles: Collection[str]) -> lis
 def _with_canonical_roots(
     recipe: Mapping[str, Any], *, root_roles: _RootRoles
 ) -> tuple[dict[str, Any] | None, list[tuple[str, RootCause]], int]:
-    """`recipe` with each root's request rewritten as the analysis route writes it today
+    """`recipe` with each root's request rewritten as the v1 API wrote it
     (`root_options.stated_options`), or `None` when every root's already is; the
     `spec_id@content_version` of each root it cannot rewrite, with the cause; and how many
     roots naming no `kind` it widens.
@@ -255,12 +242,12 @@ def _with_canonical_roots(
     and its `scope` stay as stored, since only a mint reads a version again and the normal form
     reads only `spec_id` and `options`, and a root whose `options` it rewrites records the
     options it found in `READ_OPTIONS`, which an archived replay reads its file by
-    (`recipe_replay.StoredRootSource`). Any other root whose options the route's request cannot
+    (`recipe_replay.StoredRootSource`). Any other root whose options the v1 API's request cannot
     say has its columns sorted and listed once and its `groupby.by` sorted, its other members
     as stored (`root_options.sorted_options`). A root whose version cannot say its roles is
     rewritten so when its outcome is the same on every role set it may use (`_reads_roles`).
     A root whose rewrite needs its version's roles when the version cannot say them, or whose
-    upgraded options the route's request cannot say, is not rewritten."""
+    upgraded options the v1 API's request cannot say, is not rewritten."""
     roots: list[Mapping[str, Any]] = []
     unresolved: list[tuple[str, RootCause]] = []
     widened = 0
@@ -324,10 +311,10 @@ class _Anchoring:
 
 
 def _with_anchor_roots(recipe: Mapping[str, Any]) -> _Anchoring:
-    """`recipe` in the canonical form the analysis route stores
+    """`recipe` in the canonical form the v1 API stored
     (`recipe_store.canonical_recipe`): its anchor roots on its top node alone, those of a
     rolling tree naming none derived, those below the top hoisted along each rolling path and
-    removed, and its roots numbered as the route numbers them. With the cause, `recipe` itself
+    removed, and its roots numbered as the v1 API numbered them. With the cause, `recipe` itself
     when the engine refuses to give them."""
     tree = cast(Mapping[str, Any], recipe["tree"])
     try:
@@ -797,69 +784,6 @@ def planned(
     )
 
 
-def normalised_record(
-    record: RecipeRecord, *, snapshots: LiveSnapshotReader, specs: SpecReader
-) -> NormalisedRecipe:
-    """`record` as `normalise-recipes` would write it: a body stating schema version 1 brought
-    to the canonical form `RECIPE_FORM` names by the sweep's rewrite (`planned`), with
-    each rewritten root's former options in `READ_OPTIONS`, its hashes recomputed and version
-    2 stated, reading root versions through `snapshots` and the registered definitions a
-    scoped root's scope is proved against through `specs`. A body stating `RECIPE_FORM` is
-    returned as it is once it passes `form_refusal`.
-
-    A body the sweep would leave at version 1 is returned as sent, with the `RecipeSkip`
-    values that leave it there in `NormalisedRecipe.skipped`, since no flag settles it at
-    write time: the sweep reads its row as one written after `--runner-since`, so a root
-    copied from a mint record must include `stat_var_count`. A body whose rewrite hoists anchor
-    roots that change the roots its latest period is taken over, which the sweep writes only
-    under `--allow-moved-periods`, is returned as sent with `WriteSkip.PERIODS_MOVED`. A later
-    `normalise-recipes` run brings such a row to version 2 once it can settle it.
-
-    Raises:
-        RecipeFormRefused: The body states `RECIPE_FORM` outside the canonical form or under
-            hashes it does not give.
-    """
-    body = cast(Mapping[str, Any], record.body)
-    if form_of(body) == RECIPE_FORM:
-        if (refused := form_refusal(record)) is not None:
-            raise refused
-        return NormalisedRecipe(record=record)
-    row = {
-        "subject_id": record.spec_id,
-        "content_version": record.content_version,
-        "normal_form_hash": record.normal_form_hash,
-        "replay_key": record.replay_key,
-        "recipe": body,
-        "recorded_at": _WRITTEN_NOW,
-    }
-    plan = rolling_entry_invalid(row) or planned(
-        row,
-        runner_since=_WRITTEN_NOW,
-        root_bases=cache(partial(root_deflation_bases, snapshots)),
-        root_roles=cache(partial(root_role_columns, snapshots)),
-        raw_single=cache(partial(raw_single_variable, snapshots)),
-        scope_verified=cache(partial(scope_fixed_point, specs)),
-    )
-    if plan.upgraded is None:
-        return NormalisedRecipe(record=record, skipped=tuple(plan.reasons))
-    if plan.periods_moved:
-        return NormalisedRecipe(record=record, skipped=(WriteSkip.PERIODS_MOVED,))
-    return NormalisedRecipe(
-        record=RecipeRecord(
-            spec_id=record.spec_id,
-            content_version=record.content_version,
-            normal_form_hash=plan.upgraded["normal_form_hash"],
-            replay_key=plan.upgraded["replay_key"],
-            body=plan.upgraded,
-        )
-    )
-
-
-# The time `normalised_record` gives a written recipe's row: any time not before
-# `--runner-since`, so a root copied from a mint record is judged by its `stat_var_count`.
-_WRITTEN_NOW = datetime.min.replace(tzinfo=UTC)
-
-
 def _marked_shared(recipe: Mapping[str, Any], shared: bool) -> Mapping[str, Any]:
     """`recipe` with `RENDERING_SHARED` written as `shared` on each of its roots, as a
     `--shared` gives a `count_unrecorded` row's copies."""
@@ -945,7 +869,7 @@ def normalised_recipe(
     bases: _PinBases | None = None,
 ) -> Normalised:
     """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
-    options as stored, then each root's request rewritten as the analysis route writes it
+    options as stored, then each root's request rewritten as the v1 API wrote it
     (`_with_canonical_roots`), each scope that is a fixed point of its root's spec cleared
     (`_with_cleared_scopes`), the roots that are then one root made one
     (`recipe_store.merged_recipe`), its tree given the canonical form (`_with_anchor_roots`), and

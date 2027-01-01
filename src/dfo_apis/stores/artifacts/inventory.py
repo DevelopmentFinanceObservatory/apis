@@ -83,8 +83,7 @@ class InventoryBatch:
     """The entries for a group of artefact writes in one caller transaction.
 
     `LiveArtifactStore.deferred` adds to it in place of recording, from any thread, and the
-    caller applies `entries` with `write_entry` in a separate transaction
-    (`VersionRecordWriter.write_inventory`) before the transaction that links the artefacts.
+    caller applies `entries` with `write_entry` in a separate transaction before the transaction that links the artefacts.
     """
 
     def __init__(self) -> None:

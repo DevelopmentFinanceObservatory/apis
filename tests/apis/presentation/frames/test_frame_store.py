@@ -38,7 +38,7 @@ from dfo_apis.datasets.admission.retention_admission import (
 )
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RunWarnings
-from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
+from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
@@ -2939,7 +2939,7 @@ def _zambia_growth_store(
 
 def _zambia_root(params: object) -> DescriptionRecord:
     """The root's record, holding a `continue_series` step with `params`, built unvalidated
-    as a record stored before the publish door checked them."""
+    as a record stored before they were checked."""
     root = _input_record(_ZAMBIA_VERSION, variable="GrossSaving", recipient="country/ZMB")
     step = Step.model_validate(
         {"id": "s1", "op": "continue_series", "policy": "continue_with_source_estimates"}
@@ -2991,8 +2991,8 @@ def test_a_derived_frame_over_a_continued_series_groups_it_as_its_root_does(
 @pytest.mark.parametrize(
     ("stored", "steps_late"),
     [
-        # A version published without steps stores the continuations its lineage gives, here
-        # none; the publish filling its steps replaces them with its root's.
+        # A version stored without steps holds the continuations its lineage gives, here
+        # none, and its root's once its steps are filled.
         pytest.param([], True, id="late-steps"),
         # A version recorded before versions stored continuations, whose record is final,
         # holds them as unknown until the backfill fills them.
@@ -3517,7 +3517,7 @@ _SUMMED_GRANTS = tuple(f"dc/summed/grants{n:02d}" for n in range(64))
 
 
 def _joined_sums_steps() -> list[dict[str, object]]:
-    """A join of two summed versions as its publish posts it: each side's sum of 64 members
+    """The steps of a join of two summed versions: each side's sum of 64 members
     (`collapse_steps`) and its retrieve, then the join, so the sums are `s1` and `s3`."""
     steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
     steps = collapse_steps(
@@ -4163,9 +4163,8 @@ _STORED_COMPOSED: list[object] = [
 def test_a_version_with_no_record_names_its_composed_variables_from_its_stored_lineage(
     stored_composed, expected
 ):
-    """A computed version that holds no record yet, as before the backfill describes it or
-    after its publish could not, words its composed variables from the list its stored lineage
-    holds, as its record would. A list that does not read keeps the refs and loads."""
+    """A computed version that holds no record words its composed variables from the list its
+    stored lineage holds, as its record would. A list that does not read keeps the refs and loads."""
     store, frame_ref, _, reader = computed_frame_store(
         rows=COMPOSED_ROWS, stored_composed=stored_composed
     )

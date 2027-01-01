@@ -1,14 +1,12 @@
-"""The `places_or_donors_overlap` warning of an Analysis run that adds or averages two places or
-donors that include the same amounts."""
+"""What the values of an Analysis run count twice (`Evaluation.counted_twice`): two places or
+donors that it adds or averages and that include the same amounts."""
 
 from __future__ import annotations
 
 import dataclasses
-import json
 import random
 import re
 from collections.abc import Iterable
-from datetime import timedelta
 from itertools import product
 from types import SimpleNamespace
 from typing import Any, cast
@@ -22,6 +20,7 @@ from dfo_analysis_engine.kernel.memberships import (
     Checked,
     CountedRows,
     CountedTwice,
+    Cut,
     Divisors,
     Memberships,
     PlaceOverlap,
@@ -30,22 +29,14 @@ from dfo_analysis_engine.kernel.memberships import (
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run import amounts, shared_amounts
 from dfo_analysis_engine.run.amounts import Feed, fed
+from dfo_analysis_engine.run.evaluate import RootFrame
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis import counted_twice, place_overlaps
-from dfo_apis.datasets.analysis.derived import served_run_warnings
-from dfo_apis.datasets.analysis.recipes.store import RunWarnings
-from dfo_apis.datasets.analysis.runner import answers, computing
-from dfo_apis.datasets.analysis.runner.answers import (
-    prepare_analysis,
-    request_key,
-    stored_answered,
-)
+from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
-    ResolvedRoot,
-    StepNode,
 )
-from dfo_apis.datasets.models.manifest import WarningModel
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -53,18 +44,15 @@ from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_me
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._analysis_doubles import (
-    FakeRootSource,
     Stores,
     dataset,
     source,
     step,
 )
-from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.analysis.runner.test_analysis import _stored_frame_of
+from tests.apis.datasets._v1_runs import run_analysis
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
-_CODE = "places_or_donors_overlap"
 _ONE, _OTHER = "spec_" + "1" * 32, "spec_" + "2" * 32
 _V1 = "cv_" + "1" * 32
 _KENYA, _UGANDA, _WORLD = "country/KEN", "country/UGA", "Earth"
@@ -133,18 +121,6 @@ def _flows(
     )
 
 
-class _SummedSource(FakeRootSource):
-    """A source whose roots each summed `variables` when they were read."""
-
-    variables: tuple[str, ...] = ()
-
-    def resolve(self, *args: Any, **kwargs: Any) -> ResolvedRoot:
-        root = super().resolve(*args, **kwargs)
-        return dataclasses.replace(
-            root, stat_vars_summed=self.variables, summed_count=len(self.variables)
-        )
-
-
 class _DownGraph(FakeMintGraphReader):
     """A graph whose reads fail with `error`."""
 
@@ -161,24 +137,6 @@ def _reads(graph: FakeMintGraphReader | None = None) -> EnrichmentLookup:
     return EnrichmentLookup(cast("Any", graph or FakeMintGraphReader(arcs=named)))
 
 
-def _prepared(tree: dict[str, Any], one: Frame, *, stores: Stores, enrichment: Any) -> Any:
-    """The request over `one` as prepared, and the stores it reads."""
-    roots = source(stores, frames={(_ONE, _V1): one}, newest={_ONE: _V1}, code_index=get_index())
-    run = dataclasses.replace(stores.analysis(), enrichment=enrichment)
-    return prepare_analysis(AnalysisRequest.model_validate({"tree": tree}), source=roots), run
-
-
-def _working(node: Any) -> dict[str, Any]:
-    """A request's tree as the runner's working tree, with one root."""
-    if not isinstance(node, StepNode):
-        return {"root": 0}
-    sides = {"data": node.inputs.data, "other": node.inputs.other}
-    return {
-        "step": node,
-        "inputs": {slot: _working(side) for slot, side in sides.items() if side is not None},
-    }
-
-
 def _run(
     tree: dict[str, Any],
     one: Frame,
@@ -187,30 +145,45 @@ def _run(
     enrichment: EnrichmentLookup | None = None,
     variables: tuple[str, ...] = (),
     stores: Stores | None = None,
-) -> tuple[Stores, Any]:
-    stores = stores or Stores()
+) -> Computed[Any]:
+    """Compute `tree` over the frames, the roots of which each summed `variables` when they were
+    read, checking what its values count twice. A derived root is read from `stores`."""
     frames = {(_ONE, _V1): one} | ({} if other is None else {(_OTHER, _V1): other})
     roots = source(
-        stores,
+        stores or Stores(),
         frames=frames,
         newest={spec_id: _V1 for spec_id, _ in frames},
         code_index=get_index(),
     )
-    if variables:
-        roots = _SummedSource(
-            frames=roots.frames,
-            newest=roots.newest,
-            recipes=roots.recipes,
-            code_index=roots.code_index,
-        )
-        roots.variables = variables
-    run = dataclasses.replace(stores.analysis(), enrichment=enrichment or _reads())
+    memberships = counted_twice.run_memberships(
+        codes=get_index(),
+        reads=counted_twice.BuildReads(enrichment=enrichment or _reads()),
+        roots=[SimpleNamespace(stat_vars_summed=variables)] * len(frames),
+        frames={
+            at: RootFrame(ref=FrameRef(spec_id=spec_id, content_version=_V1), frame=frame)
+            for at, ((spec_id, _), frame) in enumerate(frames.items())
+        },
+    )
     request = AnalysisRequest.model_validate({"tree": tree})
-    return stores, run_analysis(request, source=roots, stores=run)
+    return compute_analysis(request, source=roots, memberships=memberships)
 
 
-def _warnings(result: Any) -> list[dict[str, Any]]:
-    return [each for each in result.body()["warnings"] if each["code"] == _CODE]
+def _named(result: Computed[Any]) -> set[str] | None:
+    """The places or parties that the values of `result` count twice: `None` where they count
+    nothing twice, and empty where that could not be checked."""
+    checked = result.evaluation.counted_twice
+    if checked == Checked():
+        return None
+    found = checked.found
+    if found is None:
+        return set()
+    return {*found.refs, *(ref for ref in (found.member, found.in_some_years) if ref)}
+
+
+def _unsure(result: Computed[Any]) -> bool:
+    """Whether the check could not be made, or names two that it cannot tell apart."""
+    checked = result.evaluation.counted_twice
+    return checked != Checked() and (checked.found is None or checked.found.member is None)
 
 
 def _root(spec_id: str = _ONE) -> dict[str, str]:
@@ -226,21 +199,11 @@ def _both(one: Any, other: Any) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("aggregation", ["sum", "mean"])
-def test_a_total_over_a_place_and_one_that_includes_it_warns_and_keeps_its_figure(aggregation):
-    stores, result = _run(_total(_root(), aggregation), _places((_KENYA, 50.0), (_WORLD, 7000.0)))
+def test_a_total_over_a_place_and_one_that_includes_it_is_told_and_keeps_its_figure(aggregation):
+    result = _run(_total(_root(), aggregation), _places((_KENYA, 50.0), (_WORLD, 7000.0)))
 
-    [warning] = _warnings(result)
-    assert warning["severity"] == "warn"
-    assert all(ref in warning["message"] for ref in ("World (Earth)", "Kenya (country/KEN)"))
-    ref = result.evaluation.ref
-    served = served_run_warnings(
-        stores.recipe_store,
-        spec_id=ref.spec_id,
-        content_version=ref.content_version,
-        serving_policy=frozenset({"provenance/Any", "provenance/Other"}),
-    )
-    assert [each["code"] for each in served] == [_CODE]
-    values = _stored_frame_of(stores, ref).table.column("value").to_pylist()
+    assert _named(result) == {_WORLD, _KENYA}
+    values = result.evaluation.frame.table.column("value").to_pylist()
     assert values == [7050.0 if aggregation == "sum" else 3525.0]
 
 
@@ -268,23 +231,20 @@ def test_a_total_over_a_place_and_one_that_includes_it_warns_and_keeps_its_figur
     ],
 )
 @pytest.mark.parametrize("summed_first", [False, True])
-def test_a_sum_of_two_figures_warns_when_one_includes_the_other(left, right, warned, summed_first):
+def test_a_sum_of_two_figures_is_told_when_one_includes_the_other(
+    left, right, warned, summed_first
+):
     sides = [_total(_root(spec)) if summed_first else _root(spec) for spec in (_ONE, _OTHER)]
-    _, result = _run(_both(*sides), left, right)
+    result = _run(_both(*sides), left, right)
 
-    messages = [each["message"] for each in _warnings(result)]
-    if warned is None:
-        assert messages == []
-    else:
-        [message] = messages
-        assert all(ref in message for ref in warned)
+    assert _named(result) == (None if warned is None else set(warned))
 
 
-def test_a_place_in_a_sum_and_added_to_it_again_warns():
+def test_a_place_in_a_sum_and_added_to_it_again_is_told():
     tree = _both(_total(_root()), _root(_OTHER))
-    _, result = _run(tree, _places((_KENYA, 50.0), (_UGANDA, 45.0)), _places((_KENYA, 50.0)))
+    result = _run(tree, _places((_KENYA, 50.0), (_UGANDA, 45.0)), _places((_KENYA, 50.0)))
 
-    assert _KENYA in _warnings(result)[0]["message"]
+    assert _named(result) == {_KENYA}
 
 
 @pytest.mark.parametrize(
@@ -299,26 +259,24 @@ def test_a_difference_counts_what_it_does_not_take_away(added, warned, aggregati
         predicate = {"kind": "category_match", "column": "observationAbout", "values": [place]}
         return _total(step("filter", _root(), predicates=[predicate]), aggregation)
 
-    _, result = _run(_both(step("compare", only(_WORLD), only(_KENYA)), only(added)), data)
+    result = _run(_both(step("compare", only(_WORLD), only(_KENYA)), only(added)), data)
 
-    messages = [each["message"] for each in _warnings(result)]
-    assert len(messages) == (warned is not None)
-    assert all(ref in messages[0] for ref in warned or ())
+    assert _named(result) == (None if warned is None else set(warned))
 
 
 @pytest.mark.parametrize("verb", ["aggregate", "rank"])
 @pytest.mark.parametrize("aggregation", ["max", "min"])
 @pytest.mark.parametrize(
-    ("uganda", "nigeria", "message"),
+    ("uganda", "nigeria", "named"),
     [
         (45.0, 200.0, None),
-        (200.0, 45.0, "Uganda"),
-        (200.0, 200.0, "could not be checked"),
+        (200.0, 45.0, {_UGANDA}),
+        (200.0, 200.0, set()),
     ],
     ids=["of-another", "its-own", "tied"],
 )
 def test_a_largest_or_smallest_value_counts_the_place_it_is_taken_from(
-    uganda, nigeria, message, aggregation, verb
+    uganda, nigeria, named, aggregation, verb
 ):
     """Aid to Uganda, plus the largest or smallest of three countries' aid."""
     sign = 1 if aggregation == "max" else -1
@@ -330,11 +288,9 @@ def test_a_largest_or_smallest_value_counts_the_place_it_is_taken_from(
         else step("rank", _root(), rank_by=by, aggregation=aggregation)
     )
     added = step("aggregate", _root(_OTHER), aggregation="sum", group_by=by)
-    _, result = _run(step("sum_of", end, added, on=by), three, _places((_UGANDA, sign * uganda)))
+    result = _run(step("sum_of", end, added, on=by), three, _places((_UGANDA, sign * uganda)))
 
-    messages = [each["message"] for each in _warnings(result)]
-    assert len(messages) == (message is not None)
-    assert message is None or message in messages[0]
+    assert _named(result) == named
 
 
 @pytest.mark.parametrize(
@@ -342,13 +298,13 @@ def test_a_largest_or_smallest_value_counts_the_place_it_is_taken_from(
 )
 def test_an_amount_that_names_no_reporter_may_be_any_reporters(reporters):
     one, other = (each and f"country/{each}" for each in reporters)
-    _, result = _run(
+    result = _run(
         _both(_total(_root()), _total(_root(_OTHER))),
         _flows((_GERMANY, _KENYA, 5.0), reporter=one),
         _flows((_DAC, _KENYA, 90.0), reporter=other),
     )
 
-    assert bool(_warnings(result)) is (reporters != ("DEU", "FRA"))
+    assert (_named(result) is not None) is (reporters != ("DEU", "FRA"))
 
 
 _SOVIET, _RUSSIA = "country/SUN", "country/RUS"
@@ -365,11 +321,10 @@ _SOVIET, _RUSSIA = "country/SUN", "country/RUS"
 )
 def test_places_of_different_years_count_nothing_twice(rows, period, aggregation):
     tree = step("aggregate", _root(), aggregation=aggregation, group_by=[])
-    _, result = _run(tree, _places(*rows))
+    result = _run(tree, _places(*rows))
 
-    messages = [each["message"] for each in _warnings(result)]
-    assert len(messages) == (period is not None)
-    assert all(period in message for message in messages)
+    found = result.evaluation.counted_twice.found
+    assert (found and found.period) == period
 
 
 @pytest.mark.parametrize(
@@ -405,41 +360,38 @@ def test_figures_over_some_years_are_compared_by_year(rows, warned, verb):
         if verb == "aggregate"
         else step("rank", _root(), rank_by=by, aggregation="sum")
     )
-    _, result = _run(step("aggregate", each, aggregation="sum", group_by=[]), _places(*rows))
+    result = _run(step("aggregate", each, aggregation="sum", group_by=[]), _places(*rows))
 
-    assert bool(_warnings(result)) is warned
+    assert (_named(result) is not None) is warned
 
 
 @pytest.mark.parametrize("aggregation", ["mean", "max"])
 @pytest.mark.parametrize("reporter", [None, _GERMANY])
 def test_a_figure_that_is_no_plain_sum_beside_one_that_is_names_both(aggregation, reporter):
     """The two sides differ in columns too: the second alone names a reporter."""
-    _, result = _run(
+    result = _run(
         _both(_total(_root(), aggregation), _total(_root(_OTHER))),
         _flows((_GERMANY, _KENYA, 5.0)),
         _flows((_DAC, _KENYA, 90.0), reporter=reporter),
     )
 
-    [warning] = _warnings(result)
-    assert _GERMANY in warning["message"] and _DAC in warning["message"]
+    assert _named(result) == {_GERMANY, _DAC}
 
 
 def test_two_shares_of_which_one_was_summed_first_name_both():
     share = step("share_of", _total(_root()), _total(_root()))
     whole = step("share_of", _root(_OTHER), _root(_OTHER))
-    _, result = _run(_both(share, whole), _places((_KENYA, 50.0)), _places((_WORLD, 7000.0)))
+    result = _run(_both(share, whole), _places((_KENYA, 50.0)), _places((_WORLD, 7000.0)))
 
-    [warning] = _warnings(result)
-    assert _KENYA in warning["message"] and _WORLD in warning["message"]
+    assert _named(result) == {_KENYA, _WORLD}
 
 
 @pytest.mark.parametrize("summed_first", [False, True])
 def test_two_inputs_with_equal_figures_are_two_inputs(summed_first):
     sides = [_total(_root(spec)) if summed_first else _root(spec) for spec in (_ONE, _OTHER)]
-    _, result = _run(_both(*sides), _places((_KENYA, 1.0)), _places((_WORLD, 1.0)))
+    result = _run(_both(*sides), _places((_KENYA, 1.0)), _places((_WORLD, 1.0)))
 
-    [warning] = _warnings(result)
-    assert _KENYA in warning["message"] and _WORLD in warning["message"]
+    assert _named(result) == {_KENYA, _WORLD}
 
 
 @pytest.mark.parametrize(("added", "warned"), [(_KENYA, False), (_NIGERIA, True)])
@@ -451,20 +403,22 @@ def test_a_stored_difference_counts_what_it_does_not_take_away(added, warned):
         predicate = {"kind": "category_match", "column": "observationAbout", "values": [place]}
         return _total(step("filter", _root(), predicates=[predicate]))
 
-    stores, less = _run(step("compare", only(_WORLD), only(_KENYA)), data)
-    ref = less.evaluation.ref
+    stores = Stores()
+    less = AnalysisRequest.model_validate({"tree": step("compare", only(_WORLD), only(_KENYA))})
+    roots = source(stores, frames={(_ONE, _V1): data}, newest={_ONE: _V1}, code_index=get_index())
+    ref = run_analysis(less, source=roots, stores=stores).evaluation.ref
     stored = dataset(ref.spec_id, ref.content_version)
-    _, result = _run(_both(stored, only(added)), data, stores=stores)
+    result = _run(_both(stored, only(added)), data, stores=stores)
 
-    messages = [each["message"] for each in _warnings(result)]
-    assert len(messages) == warned
-    assert all(added in message for message in messages)
+    assert _named(result) == ({_NIGERIA, _WORLD} if warned else None)
 
 
 @pytest.mark.parametrize("aggregation", ["sum", "mean", "max"])
 @pytest.mark.parametrize("typed", [False, True])
 @pytest.mark.parametrize("summed_first", [False, True])
-def test_a_rank_that_adds_a_place_and_one_that_includes_it_warns(aggregation, typed, summed_first):
+def test_a_rank_that_adds_a_place_and_one_that_includes_it_is_told(
+    aggregation, typed, summed_first
+):
     data: dict[str, Any] = _root()
     if summed_first:
         by = ["stat_var_gender", "time_period"]
@@ -477,9 +431,9 @@ def test_a_rank_that_adds_a_place_and_one_that_includes_it_warns(aggregation, ty
     else:
         frames = [_places((_KENYA, 50.0), (_WORLD, 7000.0), typed=typed)]
     tree = step("rank", data, rank_by=["stat_var_gender"], aggregation=aggregation)
-    _, result = _run(tree, *frames)
+    result = _run(tree, *frames)
 
-    assert bool(_warnings(result)) is (summed_first or aggregation != "max")
+    assert (_named(result) is not None) is (summed_first or aggregation != "max")
 
 
 @pytest.mark.parametrize(
@@ -487,14 +441,14 @@ def test_a_rank_that_adds_a_place_and_one_that_includes_it_warns(aggregation, ty
 )
 def test_two_datasets_that_summed_a_variable_in_common_are_of_one_measure(one, other, warned):
     """A dataset read summed names its sum by its own ref."""
-    _, result = _run(
+    result = _run(
         _both(_root(), _root(_OTHER)),
         _flows((one, _KENYA, 5.0), stat_var=f"dcid:{_ONE}"),
         _flows((other, _KENYA, 90.0), stat_var=f"dcid:{_OTHER}"),
         variables=("Amount_Grants", "Amount_Loans"),
     )
 
-    assert bool(_warnings(result)) is warned
+    assert (_named(result) is not None) is warned
 
 
 @pytest.mark.parametrize(
@@ -502,13 +456,12 @@ def test_two_datasets_that_summed_a_variable_in_common_are_of_one_measure(one, o
     [((_NO_LIST, _KENYA), None, True), ((_NO_LIST, "geoId/06"), _DownGraph(), False)],
     ids=["no-list", "graph-down"],
 )
-def test_places_whose_overlap_is_not_known_warn_that_it_could_not_be_checked(places, graph, named):
+def test_places_whose_overlap_is_not_known_are_told_as_not_checked(places, graph, named):
     one, other = places
-    _, result = _run(_total(_root()), _places((one, 1.0), (other, 2.0)), enrichment=_reads(graph))
+    result = _run(_total(_root()), _places((one, 1.0), (other, 2.0)), enrichment=_reads(graph))
 
-    [warning] = _warnings(result)
-    assert "could not be checked" in warning["message"]
-    assert [ref in warning["message"] for ref in places] == [named, named]
+    assert _unsure(result)
+    assert _named(result) == (set(places) if named else set())
 
 
 @pytest.mark.parametrize("known", [None, _WORLD])
@@ -524,12 +477,11 @@ def test_many_places_the_graph_does_not_answer_for_are_never_listed_in_pairs(kno
 
     monkeypatch.setattr(counted_twice, "PlaceOverlaps", _Counted)
     rows = [(place, 1.0) for place in (*places, *([known] if known else []))]
-    _, result = _run(_total(_root()), _places(*rows), enrichment=_reads(_DownGraph()))
+    result = _run(_total(_root()), _places(*rows), enrichment=_reads(_DownGraph()))
 
-    [warning] = _warnings(result)
     assert len(asked) <= 5_000
-    assert (_WORLD in warning["message"]) is (known is not None)
-    assert ("could not be checked" in warning["message"]) is (known is None)
+    assert (_WORLD in (_named(result) or ())) is (known is not None)
+    assert _unsure(result) is (known is None)
 
 
 def _added_up(
@@ -543,12 +495,6 @@ def _added_up(
     checked = amounts.counted_twice(fed(sums, [feed]), memberships=memberships)
     assert checked.found is not None or checked.cut is None
     return checked.found
-
-
-def _shared_of(*periods: tuple[str, str], pairs: Any = ()) -> CountedTwice | None:
-    """What one sum over places and periods, each `(place, period)`, counts twice."""
-    frame = _places(*((place, 1.0, period) for place, period in periods))
-    return _added_up(frame, by=[], memberships=dataclasses.replace(_KNOWN, places=lambda _: pairs))
 
 
 @pytest.mark.parametrize("summed_first", [False, True])
@@ -570,176 +516,44 @@ def test_places_of_another_purpose_count_nothing_twice(summed_first):
     )
     by = ["stat_var_purpose", "time_period"]
     data = step("aggregate", _root(), aggregation="sum", group_by=by) if summed_first else _root()
-    _, result = _run(_total(data), frame)
+    result = _run(_total(data), frame)
 
-    assert _warnings(result) == []
-
-
-def _stored(stores: Stores) -> tuple[int, list[str]]:
-    """How many answers the stores have, and the codes of the warnings stored for frames."""
-    with stores.store.transaction() as tx:
-        answers = tx.fetch_all("SELECT request_key FROM datasets.analysis_answer")
-        rows = tx.fetch_all("SELECT warnings FROM datasets.frame_run_warning")
-    return len(answers), [each["code"] for row in rows for each in row["warnings"]]
+    assert _named(result) is None
 
 
-def test_a_sum_of_countries_reads_no_graph_and_is_stored():
+def test_a_sum_of_countries_reads_no_graph():
     graph = _DownGraph()
     data = _places((_KENYA, 50.0), (_UGANDA, 45.0))
-    stores, result = _run(_both(_total(_root()), _total(_root())), data, enrichment=_reads(graph))
+    result = _run(_both(_total(_root()), _total(_root())), data, enrichment=_reads(graph))
 
-    assert (_warnings(result), graph.asked, _stored(stores)) == ([], 0, (1, []))
+    assert (_named(result), graph.asked) == (None, 0)
 
 
-@pytest.mark.parametrize(
-    "error", [GraphReadError("down"), RuntimeError("graph client closed")], ids=["read", "any"]
-)
-def test_a_check_that_failed_warns_in_its_answer_and_the_next_run_corrects_it(error):
+def test_a_check_whose_read_failed_says_so_and_asks_no_more():
     """The places are two states, which overlap in nothing once the graph says what they are."""
     graph = _DownGraph()
-    graph.error = error
     data, tree = _places(("geoId/06", 1.0), ("geoId/48", 2.0)), _total(_root())
     state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": ("country/USA",)}
     states = FakeMintGraphReader(arcs={"geoId/06": state, "geoId/48": state})
 
-    stores, failed = _run(tree, data, enrichment=_reads(graph))
-    assert [each["code"] for each in _warnings(failed)] == [_CODE]
-    # One read fails, and no later step asks again. The warning is in the answer alone.
-    assert (graph.asked, _stored(stores)) == (1, (1, []))
+    failed = _run(tree, data, enrichment=_reads(graph))
+    assert failed.evaluation.counted_twice == Checked(cut=Cut.AGAIN)
+    assert graph.asked == 1
 
-    _, checked = _run(tree, data, enrichment=_reads(states), stores=stores)
+    checked = _run(tree, data, enrichment=_reads(states))
     assert checked.evaluation.ref == failed.evaluation.ref
-    assert (_warnings(checked), _stored(stores)) == ([], (1, []))
-
-    _run(tree, data, enrichment=_reads(graph), stores=stores)
-    assert _stored(stores) == (1, [])
+    assert checked.evaluation.counted_twice == Checked()
 
 
-def test_an_answer_whose_check_failed_is_due_a_new_one_after_a_quarter_of_an_hour():
-    data, tree = _places(("geoId/06", 1.0), ("geoId/48", 2.0)), _total(_root())
-    stores = Stores()
-
-    def served(graph: FakeMintGraphReader | None) -> bool:
-        prepared, run = _prepared(tree, data, stores=stores, enrichment=_reads(graph))
-        answer = stored_answered(prepared, stores=run)
-        assert answer is not None
-        return not answer.recheck
-
-    _run(tree, data, enrichment=_reads(_DownGraph()), stores=stores)
-    assert served(None)
-    stores.now += answers.UNCHECKED_FOR - timedelta(seconds=1)
-    assert served(None)
-    stores.now += timedelta(seconds=1)
-    assert not served(None)
-    _run(tree, data, stores=stores)
-    stores.now += answers.UNCHECKED_FOR
-    assert served(None)
-
-
-def test_a_name_that_cannot_be_read_is_no_failed_check():
-    """The lists say that Kenya is in the World, and only their names are read."""
-    stores, result = _run(
+def test_two_places_the_lists_relate_are_told_though_the_graph_is_down():
+    result = _run(
         _total(_root()),
         _places((_KENYA, 50.0), (_WORLD, 7000.0)),
         enrichment=_reads(_DownGraph()),
     )
 
-    assert _KENYA in _warnings(result)[0]["message"]
-    with stores.store.transaction() as tx:
-        [row] = tx.fetch_all("SELECT facts_basis FROM datasets.analysis_answer")
-    assert answers.OVERLAP_UNCHECKED not in (row["facts_basis"] or {})
-    assert _stored(stores) == (1, [_CODE])
-
-
-def test_a_run_whose_check_failed_keeps_the_warning_a_checked_run_stored():
-    """It writes the row of its overlap policy again, for the reporters it sums."""
-    stores, _ = _run(_total(_root()), _places((_KENYA, 1.0), (_UGANDA, 2.0)))
-    with stores.store.transaction() as tx:
-        [row] = tx.fetch_all("SELECT * FROM datasets.frame_recipe")
-    pair = {key: row[at] for key, at in (("spec_id", "subject_id"), ("cv", "content_version"))}
-    recipe = stores.recipe_store.read_recipe(spec_id=pair["spec_id"], content_version=pair["cv"])
-    assert recipe is not None
-    overlap = {"code": _CODE, "severity": "warn", "message": "Kenya is in the World."}
-    summed = {"code": "reporters_summed", "severity": "warn", "message": "Reporters."}
-    checked = RunWarnings(
-        policy_key="policy",
-        overlapping_reporters=frozenset(),
-        summed_reporters=frozenset(),
-        warnings=(overlap,),
-        settled=frozenset({_CODE}),
-    )
-    failed = dataclasses.replace(
-        checked, warnings=(summed,), settled=frozenset(), undecided=frozenset({_CODE})
-    )
-    for warnings in (checked, failed):
-        stores.recipe_store.write_recipe(recipe, run_warnings=warnings)
-
-    assert _stored(stores)[1] == ["reporters_summed", _CODE]
-
-
-@pytest.mark.parametrize(
-    ("tree", "keyed"),
-    [
-        (_total(_root()), True),
-        (step("filter", _total(_root()), predicates=[]), True),
-        (step("rank", _root(), rank_by=["observationAbout"], aggregation="sum"), True),
-        (step("rank", _root(), rank_by=["observationAbout"]), False),
-        (step("compare", _root(), _root()), False),
-        (step("compare", _root(), step("compare", _root(), _root())), True),
-    ],
-    ids=["aggregate", "below", "rank-sum", "rank", "compare", "difference-of-a-difference"],
-)
-def test_the_check_is_in_the_key_of_a_tree_that_adds_values_alone(tree, keyed, monkeypatch):
-    def key() -> str:
-        working = AnalysisRequest.model_validate({"tree": tree}).tree
-        return request_key(_working(working), (), latest=False, overlapping=frozenset())
-
-    before = key()
-    monkeypatch.setattr(answers, "OVERLAP_CHECK_FORMAT", 0)
-
-    assert (key() != before) is keyed
-
-
-def test_a_run_that_was_checked_leaves_the_other_warnings_of_its_frame():
-    data, tree = _places((_KENYA, 1.0), (_UGANDA, 2.0)), _total(_root())
-    stores, _ = _run(tree, _places((_KENYA, 1.0), (_UGANDA, 2.0)))
-    other = {"code": "reporters_summed", "severity": "warn", "message": "Reporters."}
-    held = [other, {"code": _CODE, "severity": "warn", "message": "Not checked."}]
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.frame_run_warning (subject_id, content_version, policy_key, "
-            "overlapping_reporters, summed_reporters, warnings, recorded_at) "
-            "SELECT subject_id, content_version, 'another policy', %s, %s, %s, recorded_at "
-            "FROM datasets.frame_recipe",
-            ("[]", "[]", json.dumps(held)),
-        )
-        tx.execute("DELETE FROM datasets.analysis_answer", ())
-
-    _run(tree, data, stores=stores)
-
-    assert _stored(stores) == (1, ["reporters_summed"])
-
-
-def test_the_reads_of_one_run_share_the_time_of_its_check(monkeypatch):
-    clock = [100.0]
-    left: list[float] = []
-
-    class _Slow:
-        def lookup(self, refs: Any, *, deadline: float) -> dict[str, dict[str, str]]:
-            left.append(deadline - clock[0])
-            clock[0] += 2.0
-            return {}
-
-    monkeypatch.setattr(counted_twice, "monotonic", lambda: clock[0])
-    reads = counted_twice.OverlapReads(enrichment=cast("Any", _Slow()))
-    reads.lookup(["geoId/06"])
-    clock[0] += 1.0  # Comparing takes of the same time.
-    reads.lookup(["geoId/06"])
-    with pytest.raises(GraphReadError):
-        reads.lookup(["geoId/06"])
-
-    reading = counted_twice.CHECK_BUDGET_S - counted_twice._COMPARING_S
-    assert left == [reading, reading - 3.0]
+    assert _named(result) == {_KENYA, _WORLD}
+    assert result.evaluation.counted_twice.cut is None
 
 
 @pytest.mark.parametrize("divided", [False, True])
@@ -759,15 +573,10 @@ def test_the_time_of_a_check_covers_its_comparisons_and_its_divisors(divided, mo
     tree = _less(_only(*regions, *countries), _only(_WORLD))
     if divided:
         tree = step("share_of", _only(_KENYA, spec_id=_OTHER), tree)
-    stores, result = _run(tree, data, _places((_KENYA, 1.0)))
+    result = _run(tree, data, _places((_KENYA, 1.0)))
 
-    assert "could not be checked" in _warnings(result)[0]["message"]
+    assert result.evaluation.counted_twice == Checked(cut=Cut.AGAIN)
     assert clock[0] < counted_twice.CHECK_BUDGET_S + 1.0
-    # Another run may end in time, so this answer stands for a short while alone.
-    assert _stored(stores) == (1, [])
-    with stores.store.transaction() as tx:
-        [row] = tx.fetch_all("SELECT facts_basis FROM datasets.analysis_answer")
-    assert answers.OVERLAP_UNCHECKED in row["facts_basis"]
 
 
 def test_two_places_are_compared_once_for_all_the_years_of_a_sum(monkeypatch):
@@ -790,8 +599,8 @@ def test_two_places_are_compared_once_for_all_the_years_of_a_sum(monkeypatch):
         asked.clear()
         places = (_WORLD, *regions, *countries)
         rows = [(place, 1.0, f"{1990 + at}") for place in places for at in range(years)]
-        _, result = _run(tree, _places(*rows))
-        assert _warnings(result) == []
+        result = _run(tree, _places(*rows))
+        assert _named(result) is None
         return len(asked)
 
     assert 0 < compared(2) == compared(30)
@@ -859,45 +668,20 @@ def test_the_check_of_a_large_frame_takes_less_memory_than_a_reducer_reserves(mo
     assert _MEASURED.max_memory() < rows * pricing.LOW_CARDINALITY_REDUCER_BYTES_PER_ROW / 2
 
 
-@pytest.mark.parametrize(("spare", "checked"), [(3, True), (2, False)])
-def test_a_run_compares_no_amounts_past_those_its_reservation_holds(spare, checked, monkeypatch):
-    """The two sums read three rows each, and the run counts its root's rows once."""
-    compared = []
-
-    def coded(*args: Any, **kwargs: Any) -> Any:
-        compared.append(1)
-        return shared_amounts_coded(*args, **kwargs)
-
-    shared_amounts_coded = shared_amounts._coded
-    monkeypatch.setattr(shared_amounts, "_coded", coded)
-    monkeypatch.setattr(computing, "UNPRICED_AMOUNT_ROWS", spare)
-    tree = _both(_total(_root()), _total(_root(), "mean"))
-    _, result = _run(tree, _places((_WORLD, 9.0), (_KENYA, 1.0), (_NIGERIA, 2.0)))
-
-    [warning] = _warnings(result)
-    assert (_WORLD in warning["message"], bool(compared)) == (checked, checked)
-
-
 @pytest.mark.parametrize("summed_first", [False, True])
 def test_a_place_that_was_in_a_group_in_some_years_only_may_be_counted_twice(summed_first):
     """Nigeria was a low income country until 2008."""
     group, nigeria = (_LOW_INCOME, 700.0), (_NIGERIA, 200.0)
     if summed_first:
         tree = _both(_total(_root()), _total(_root(_OTHER)))
-        _, result = _run(tree, _places(group), _places(nigeria))
+        result = _run(tree, _places(group), _places(nigeria))
     else:
-        _, result = _run(_total(_root()), _places(group, nigeria))
+        result = _run(_total(_root()), _places(group, nigeria))
 
-    [warning] = _warnings(result)
-    assert f"({_LOW_INCOME}) may include Nigeria ({_NIGERIA})" in warning["message"]
-    assert "are counted twice" not in warning["message"]
-
-
-def test_the_warning_is_a_manifest_warning_within_the_length_a_reader_is_shown():
-    _, result = _run(_total(_root()), _places((_KENYA, 50.0), (_WORLD, 7000.0)))
-
-    [warning] = _warnings(result)
-    assert len(WarningModel.model_validate(warning).message) <= 600
+    found = result.evaluation.counted_twice.found
+    assert found is not None
+    assert (found.member, found.in_some_years) == (_NIGERIA, _LOW_INCOME)
+    assert not found.certain
 
 
 def _only(*places: str, spec_id: str = _ONE) -> dict[str, Any]:
@@ -940,10 +724,9 @@ def test_places_of_one_type_can_include_one_another(places, group_by):
         ],
     )
     tree = step("aggregate", _root(), aggregation="sum", group_by=group_by)
-    _, result = _run(tree, data)
+    result = _run(tree, data)
 
-    [warning] = _warnings(result)
-    assert all(place in warning["message"] for place, _ in places)
+    assert _named(result) == {place for place, _ in places}
 
 
 def test_the_places_of_a_level_inside_countries_are_told_apart_with_no_read():
@@ -962,55 +745,28 @@ def test_the_places_of_a_level_inside_countries_are_told_apart_with_no_read():
             for place in ("geoId/06", "geoId/48")
         ],
     )
-    _, result = _run(_total(_root()), data, enrichment=_reads(graph))
+    result = _run(_total(_root()), data, enrichment=_reads(graph))
 
-    assert (_warnings(result), graph.asked) == ([], 0)
+    assert (_named(result), graph.asked) == (None, 0)
 
 
-def test_a_certain_overlap_is_stored_where_another_could_not_be_checked():
+def test_a_certain_overlap_is_told_where_another_could_not_be_checked():
     """The lists say that the World has every place, and the graph would tell the states apart."""
     tree = _total(_root())
     data = _places((_WORLD, 9.0), ("geoId/06", 1.0), ("geoId/48", 2.0))
     state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": ("country/USA",)}
     states = FakeMintGraphReader(arcs={"geoId/06": state, "geoId/48": state})
 
-    stores, failed = _run(tree, data, enrichment=_reads(_DownGraph()))
-    assert _WORLD in _warnings(failed)[0]["message"]
-    assert _stored(stores) == (1, [_CODE])
-
     for graph in (states, _DownGraph()):
-        _run(tree, data, enrichment=_reads(graph), stores=stores)
-        assert _stored(stores) == (1, [_CODE])
-
-
-@pytest.mark.parametrize("sides", [(_ONE, _OTHER), (_OTHER, _ONE)])
-def test_a_name_that_cannot_be_read_stops_no_other_check(sides):
-    """The overlap of one step is known from the lists, and that of the other from the graph, which
-    fails where it is asked for a name."""
-
-    class _Nameless(FakeMintGraphReader):
-        def node_arcs_many(self, refs: Any, *args: Any, **kwargs: Any) -> Any:
-            if _WORLD in refs:
-                raise GraphReadError("no name")
-            return super().node_arcs_many(refs, *args, **kwargs)
-
-    state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": ("country/USA",)}
-    graph = _Nameless(arcs={"geoId/06": state, "geoId/48": state})
-    stores, result = _run(
-        _both(*(_total(_root(spec_id)) for spec_id in sides)),
-        _places((_KENYA, 50.0), (_WORLD, 7000.0)),
-        _places(("geoId/06", 1.0), ("geoId/48", 2.0), stat_var="dcid:Count_Household"),
-        enrichment=_reads(graph),
-    )
-
-    assert _KENYA in _warnings(result)[0]["message"]
-    with stores.store.transaction() as tx:
-        [row] = tx.fetch_all("SELECT facts_basis FROM datasets.analysis_answer")
-    assert answers.OVERLAP_UNCHECKED not in (row["facts_basis"] or {})
+        result = _run(tree, data, enrichment=_reads(graph))
+        assert _WORLD in (_named(result) or ())
+        assert not _unsure(result)
 
 
 _W, _A, _K, _N = _WORLD, "africa", _KENYA, _NIGERIA
 _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
+# Marks a case whose values take both amounts away, where the others add them.
+_TAKEN_AWAY = "taken away"
 
 
 @pytest.mark.parametrize(
@@ -1040,7 +796,7 @@ _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
         (_less(_both(_only(_W), _only(_K)), _only(_K)), None),
         (_less(_both(_only(_W), _only(_K)), _only(_A)), None),
         (_less(_both(_only(_W), _only(_K)), _only(_N)), (_W, _K)),
-        (_less(_less(_only(_W), _only(_A)), _only(_K)), ("takes away", _A, _K)),
+        (_less(_less(_only(_W), _only(_A)), _only(_K)), (_TAKEN_AWAY, _A, _K)),
         (_less(_only(_N), _less(_only(_K), _only(_W))), (_W, _N)),
         (_both(_only(_K, _N), _only(_K, _N)), None),
         (_both(_only(_K, _N), _only(_K)), (_K,)),
@@ -1082,11 +838,14 @@ def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree
     places = (_W, _A, _K, _N, _EAST, _WEST, _POOR, "country/FRA", "country/ZAR")
     places += ("WorldBankLowAndMiddleIncome", "groups/EEA", "EuropeanUnion")
     data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
-    _, result = _run(tree, data, data)
+    result = _run(tree, data, data)
 
-    messages = [each["message"] for each in _warnings(result)]
-    assert len(messages) == (warned is not None)
-    assert all(part in messages[0] for part in warned or ())
+    named = _named(result)
+    assert (named is None) is (warned is None)
+    assert {*(named or ())} >= {*(warned or ())} - {_TAKEN_AWAY}
+    if warned is not None:
+        found = result.evaluation.counted_twice.found
+        assert found is not None and found.taken_away is (_TAKEN_AWAY in warned)
 
 
 @pytest.mark.parametrize(
@@ -1104,9 +863,9 @@ def test_a_total_taken_away_takes_its_donors_with_it(added, warned):
     for donor in added:
         tree = _both(tree, only(donor))
     donors = (_DAC, "GroupOfSeven", _GERMANY, "country/NLD")
-    _, result = _run(tree, _flows(*((donor, _KENYA, 9.0) for donor in donors)))
+    result = _run(tree, _flows(*((donor, _KENYA, 9.0) for donor in donors)))
 
-    assert bool(_warnings(result)) is warned
+    assert (_named(result) is not None) is warned
 
 
 def _kept(data: Any, column: str, *values: str) -> dict[str, Any]:
@@ -1152,9 +911,9 @@ _YEARS = _places((_WORLD, 9.0, "2020"), (_KENYA, 1.0, "2020"), (_KENYA, 2.0, "20
     ],
 )
 def test_only_what_the_values_of_the_last_step_count_is_checked(tree, warned):
-    _, result = _run(tree, _YEARS)
+    result = _run(tree, _YEARS)
 
-    assert bool(_warnings(result)) is warned
+    assert (_named(result) is not None) is warned
 
 
 @pytest.mark.parametrize(
@@ -1167,30 +926,28 @@ def test_only_what_the_values_of_the_last_step_count_is_checked(tree, warned):
     ids=["countries", "one-in-what-was-taken", "not-in-what-was-taken"],
 )
 def test_two_countries_are_told_apart_though_the_graph_is_down(tree, warned):
-    """A certain finding is one the lists alone give, so it is stored."""
+    """Each finding is one the lists alone give."""
     places = (_W, _A, _K, _N, "country/FRA", "geoId/06")
     data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
-    stores, result = _run(tree, data, enrichment=_reads(_DownGraph()))
+    result = _run(tree, data, enrichment=_reads(_DownGraph()))
 
-    messages = [each["message"] for each in _warnings(result)]
-    assert any(f"({_N})" in message for message in messages) is warned
-    assert not any(f"({_K})" in message for message in messages)
-    assert _stored(stores)[1] == ([_CODE] if warned else [])
+    named = _named(result) or set()
+    assert (_N in named) is warned
+    assert _K not in named
 
 
-def test_an_answer_whose_amounts_could_not_be_read_says_so_once(monkeypatch):
+def test_a_run_whose_amounts_could_not_be_read_says_so(monkeypatch):
     def broken(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("the amounts of a step")
 
     monkeypatch.setattr("dfo_analysis_engine.run.checked_calls.fed", broken)
     tree = _both(_both(_only(_W), _only(_K)), _only(_N))
-    _, result = _run(tree, _places((_W, 9.0), (_K, 1.0), (_N, 2.0)))
+    result = _run(tree, _places((_W, 9.0), (_K, 1.0), (_N, 2.0)))
 
-    [warning] = _warnings(result)
-    assert "could not be checked" in warning["message"]
+    assert _named(result) == set()
 
     adds_nothing = step("compare", _root(), _root(_OTHER))
-    assert _warnings(_run(adds_nothing, _places((_W, 9.0)), _places((_K, 1.0)))[1]) == []
+    assert _named(_run(adds_nothing, _places((_W, 9.0)), _places((_K, 1.0)))) is None
 
 
 class _CountingGraph(FakeMintGraphReader):
@@ -1212,9 +969,9 @@ def test_the_members_two_groups_share_are_read_in_one_batch():
     added = ("SubSaharanAfrica", "WorldBankLowAndMiddleIncome", "country/NER", "country/SDN")
     data = _places(*((ref, 1.0) for ref in (*added, _A, _LOW_INCOME)))
     tree = _less(_less(_only(*added), _only(_A)), _only(_LOW_INCOME))
-    _, result = _run(tree, data, enrichment=_reads(graph))
+    result = _run(tree, data, enrichment=_reads(graph))
 
-    assert _warnings(result) == []
+    assert _named(result) is None
     # The types of the places, the countries in no group taken away, and those in one of the two.
     assert len(graph.asked) == 3
     assert len(graph.asked[-1]) > 1
@@ -1238,16 +995,15 @@ def test_no_read_that_fails_leaves_a_double_untold():
     tree = _less(_both(_only(_W), _only(_A)), _only("WesternAfrica"))
     data = _places((_W, 9.0), (_A, 4.0), ("WesternAfrica", 1.0))
     whole = _CountingGraph()
-    _, result = _run(tree, data, enrichment=_reads(whole))
-    [warning] = _warnings(result)
-    assert "Earth and africa" in warning["message"]
+    result = _run(tree, data, enrichment=_reads(whole))
+    whole_finding = result.evaluation.counted_twice
+    assert _named(result) == {_W, _A}
     assert whole.asked
 
     told = []
     for most in range(len(whole.asked)):
-        _, result = _run(tree, data, enrichment=_reads(_FailingGraph(most)))
-        [each] = _warnings(result)
-        told.append("could not be checked" in each["message"] or each == warning)
+        result = _run(tree, data, enrichment=_reads(_FailingGraph(most)))
+        told.append(_unsure(result) or result.evaluation.counted_twice == whole_finding)
     assert all(told)
 
 
@@ -1255,9 +1011,9 @@ def test_the_world_less_a_group_and_each_of_its_members_over_many_years_is_no_fi
     members = sorted(place_members().regions["africa"] & place_members().countries)
     years = [str(1960 + at) for at in range(60)]
     data = _places(*((place, 1.0, year) for place in (_W, _A, *members) for year in years))
-    _, result = _run(_both(_less(_only(_W), _only(_A)), _only(*members)), data)
+    result = _run(_both(_less(_only(_W), _only(_A)), _only(*members)), data)
 
-    assert _warnings(result) == []
+    assert _named(result) is None
 
 
 _NATO, _FINLAND, _EU, _CROATIA = "groups/NATO", "country/FIN", "EuropeanUnion", "country/HRV"
@@ -1318,17 +1074,17 @@ def test_a_country_is_in_a_group_from_the_year_it_joined(tree, year, member, in_
     state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": (_CROATIA,)}
     graph = FakeMintGraphReader(arcs={"geoId/HRV": state})
     data = _places(*((place, float(at + 1), year) for at, place in enumerate(places)))
-    _, result = _run(tree, data, enrichment=_reads(graph))
+    result = _run(tree, data, enrichment=_reads(graph))
 
     found = result.evaluation.counted_twice.found
     assert (found and (found.member, found.in_some_years)) == (member and (member, in_some_years))
-    assert len(_warnings(result)) == (member is not None)
+    assert (_named(result) is None) is (member is None)
 
 
 def test_the_year_of_a_true_double_is_named_before_one_in_which_none_is_sure():
     data = _places(*((ref, 1.0, year) for ref in (_NATO, _FINLAND) for year in ("2010", "2024")))
     tree = step("aggregate", _root(), aggregation="sum", group_by=[])
-    _, result = _run(tree, data)
+    result = _run(tree, data)
 
     found = result.evaluation.counted_twice.found
     assert (found.period, found.member, found.in_some_years) == ("2024", _FINLAND, None)
@@ -1429,16 +1185,13 @@ def test_two_regions_share_the_one_inside_the_other_in_the_period(
     assert (found.shared, found.in_some_years) == (shared, in_some_years)
 
 
-def test_the_message_names_the_total_that_includes_the_other():
+def test_a_total_inside_another_is_what_the_two_share():
     asia, middle_east = (
         _flows((_GERMANY, ref, value))
         for ref, value in (("DACAsia", 47.0), ("DACMiddleEast", 19.0))
     )
-    _, result = _run(_both(_root(), _root(_OTHER)), asia, middle_east)
+    result = _run(_both(_root(), _root(_OTHER)), asia, middle_east)
 
-    [warning] = _warnings(result)
-    assert "(DACAsia) includes " in warning["message"]
-    assert "both include" not in warning["message"]
     assert result.evaluation.counted_twice.found.member == "DACMiddleEast"
 
 
@@ -1483,7 +1236,7 @@ def test_a_donor_is_surely_in_a_total_of_donors_only_from_a_year_a_source_gives(
 ):
     donors = (_DAC, _NON_DAC, _G7, _GERMANY, _KOREA, _POLAND, _TURKEY, "country/ROU")
     data = _flows(*((donor, _KENYA, 9.0) for donor in donors), period=year)
-    _, result = _run(tree, data)
+    result = _run(tree, data)
 
     found = result.evaluation.counted_twice.found
     assert (found and (found.member, found.in_some_years)) == (member and (member, in_some_years))
@@ -1556,7 +1309,7 @@ def _side(side: _Side, *, role: str) -> Feed:
 def _knowing_series(index: CodeIndex) -> Memberships:
     known = counted_twice.run_memberships(
         codes=index,
-        reads=counted_twice.OverlapReads(enrichment=_reads()),
+        reads=counted_twice.BuildReads(enrichment=_reads()),
         roots=[],
         frames={},
     )

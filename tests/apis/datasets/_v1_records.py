@@ -80,7 +80,6 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredArtifactLocation
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
@@ -94,6 +93,7 @@ from dfo_data_tools.materialise.output.profile import MeasuredProfile
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
+from tests.apis.datasets._snapshot_doubles import link_artifact
 from tests.apis.datasets._v1_serve import (
     ServedDefinition,
     derived_statistics_file,
@@ -252,14 +252,13 @@ def store_head_hit_derived(
     artifact_store: ArtifactStore,
 ) -> PendingDerived:
     """Store the canonical frame and statistics of a head-hit derived version
-    (`render.DerivedVersion`) to `artifact_store`, the render's `deferred` view of the store: a
+    (`render.DerivedVersion`) to `artifact_store`: a
     groupby collapse, a party-totals cut, or a collapse of the cut, rendered from the base
     version `manifest` describes, measure its output profile, and build its response, which
     takes `artifact`, this render's file, and the base's body (`collapsed_head_manifest`), with
     no output options. It returns what `record_head_hit_derived` records, which has no
     frame, and reads no graph and writes no record, so a render under its reservation
-    writes the inventory rows, reads the profile's labels and records after the reservation
-    ends.
+    reads the profile's labels and records after the reservation ends.
 
     The reporter warning describes the derived version: a collapse's verdict on the
     rows it read (`groupby.ReporterCheck`, among `reshape_warnings`) where the rendering
@@ -474,11 +473,11 @@ def _link_head_hit_artifact(
         enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
         move_facts=artifact.stored_move_facts(),
     )
-    deps.version_writer.record_artifact(
+    link_artifact(
+        deps.version_writer,
         subject_id=pending.subject_id,
         content_version=pending.content_version,
         artifact=link,
-        trace_id=trace_id,
     )
     # Keep any stored `series-statistics/1` artefact. This rendering shares its content version.
     rendered_manifest = manifest.model_copy(
@@ -518,9 +517,9 @@ def _render_frame(
     recorded_cut: PartyTotalsCut | None = None,
 ) -> _PendingArtifact | PendingDerived | None:
     """Render a missing request format on a head hit from the stored frame `read` returns, and
-    store it to `artifact_store`, the caller's `deferred` view of the store, returning what
+    store it to `artifact_store`, returning what
     recording it takes, which has no frame, or `None` when `read` returns none. The caller
-    has a ledger reservation from before the read to after this returns, and writes the inventory rows the stores owe and records
+    has a ledger reservation from before the read to after this returns, and records
     the rendering once the reservation has ended (`_link_head_hit_artifact`,
     `record_head_hit_derived`). The frame is bound here alone, so it is freed when this
     returns.
@@ -654,15 +653,12 @@ def _render_read_frame(
     (`_render_frame`). One ledger
     reservation of `charge` covers work from the read to the end of the render's store writes, and
     only `_render_frame` binds the frame, so it is freed before the reservation is given
-    back. The render stores through a `deferred` view of the artefact store, so its writes
-    read no inventory for new bytes. Once the reservation has ended, the inventory rows its
-    stores owe are written in their transaction (`_record_render_inventory`) and the
+    back. Once the reservation has ended, the
     rendering is recorded, a derived version with its profile's labels
     (`_link_head_hit_artifact`, `record_head_hit_derived`), so the holder waits on no graph
     read but the render's label reads and on no record write. A full ledger raises
     retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
     request's bound release (`bounded_materialise_slot`)."""
-    batch = InventoryBatch()
     with bounded_materialise_slot(
         deps.materialise_ledger,
         charge=charge,
@@ -678,37 +674,14 @@ def _render_read_frame(
             deps=deps,
             coverage_index=coverage_index,
             plan=plan,
-            artifact_store=deps.artifact_store.deferred(batch),
+            artifact_store=deps.artifact_store,
             recorded_cut=recorded_cut,
         )
-    _record_render_inventory(
-        batch,
-        subject_id=subject_id,
-        content_version=content_version if rendered is None else rendered.content_version,
-        deps=deps,
-    )
     if isinstance(rendered, PendingDerived):
         return record_head_hit_derived(rendered, deps=deps, trace_id=trace_id)
     if isinstance(rendered, _PendingArtifact):
         return _link_head_hit_artifact(rendered, deps=deps, trace_id=trace_id)
     return None
-
-
-def _record_render_inventory(
-    batch: InventoryBatch, *, subject_id: str, content_version: str, deps: DefinitionDeps
-) -> None:
-    """Write the inventory rows a render's stores owe (`batch`) in their transaction
-    (`VersionRecordWriter.write_inventory`), for the version `subject_id` and
-    `content_version` name, before anything links them. A render that fell back after storing
-    its file still writes them, so its object is inventoried and linked by no version, which
-    the reconciliation sweep counts as neither orphaned nor missing."""
-    entries = batch.entries
-    if not entries:
-        return
-    with phase("record"):
-        deps.version_writer.write_inventory(
-            entries, subject_id=subject_id, content_version=content_version
-        )
 
 
 def render_stored_rendering(

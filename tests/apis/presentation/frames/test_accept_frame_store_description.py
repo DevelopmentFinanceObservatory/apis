@@ -6,8 +6,8 @@
 `LiveDescriptionStore` satisfies. When it loads a frame it reads that version's record once and caches it
 with the frame, as `ResolvedFrame.description_record`. A version whose record is absent loads
 with none and is read again on a load past the recheck wait, without fetching the frame's
-bytes again. So is a computed version's record holding `steps: null`, which a later publish
-fills.
+bytes again. So is a computed version's record holding `steps: null`, until its
+steps are filled.
 """
 
 from __future__ import annotations
@@ -202,8 +202,7 @@ def test_a_store_with_no_description_reader_loads_frames_without_a_record():
 
 
 def test_a_computed_record_without_steps_is_read_again_until_its_steps_arrive():
-    """A publish without steps stores `steps: null`, and a later publish fills them
-    (`PublishDescriber.settle`). The variable a step names takes its name on the load past the
+    """A computed version's record can hold `steps: null` until they are filled. The variable a step names takes its name on the load past the
     recheck wait that reads the filled record, which is then cached."""
     rows: list[list[object]] = [["dcid:ops_per_income", "country/ETH", "2015", 1.0, None, None]]
     steps: list[dict[str, object]] = [

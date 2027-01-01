@@ -681,8 +681,8 @@ _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
 @dataclass
 class _Frames:
-    """`RootSource` over frames by dataset, recording each root's options as the route
-    records a read root's (`mint_options`, its `enrichment` resolved to no columns)."""
+    """`RootSource` over frames by dataset, recording each root's options as
+    the v1 API recorded a read root's (`mint_options`, its `enrichment` resolved to no columns)."""
 
     frames: Mapping[str, Frame]
     reads: list[str] = field(default_factory=list)

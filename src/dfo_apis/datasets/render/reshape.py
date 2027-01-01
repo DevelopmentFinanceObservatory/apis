@@ -1338,7 +1338,7 @@ class RenderReads:
     read fails, `lookup` refuses without reading, so a graph outage costs the render at most
     one read's wait. `read` is whether `lookup` was asked to read, whatever it gave. A party's
     fields come from `parties`, the code index's party rows. `enrichment` is `None` for a render
-    that reads no graph name (`render_and_store_frame_file`), whose `lookup` raises."""
+    that reads no graph name, whose `lookup` raises."""
 
     enrichment: EnrichmentLookup | None
     parties: Mapping[str, PartyRow]

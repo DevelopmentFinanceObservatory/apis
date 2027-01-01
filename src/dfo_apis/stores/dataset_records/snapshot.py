@@ -170,16 +170,14 @@ class ManifestFacts:
 class FrameLineage:
     """The facts a published derived frame stores: the versions it was derived from, the
     composed statistical variables its stored body described, `None` when it described none, and the
-    continuations of its observation groups. A publish stores no composed statistical variables. The description
+    continuations of its observation groups. The description
     record reads the stored entries (`dfo_apis.datasets.versions.manifests.description_steps.composed_variables`).
 
-    `continuations` has the entries the publish derived from the versions the frame was
-    computed from (`dfo_apis.datasets.wire.records.lineage_continuations`), each a
+    `continuations` has the entries derived from the versions the frame was computed from, each a
     `dfo_data_tools.materialise.vocabulary.continued_series.ContinuedSeries.as_entry`, empty when the frame has no
     continued groups, and `None` on a version recorded before versions stored them.
 
-    `incomplete_after` has the entries the publish derived from the same versions for
-    the frame's rows (`dfo_apis.datasets.versions.manifests.lineage_incomplete`), each a
+    `incomplete_after` has the entries derived from the same versions for the frame's rows, each a
     `dfo_apis.datasets.models.manifest.IncompleteAfter`, every cell listed, the complete ones as
     `unmarked`. `None` when an input's record is unknown and on a version recorded before
     versions stored it, which reads as unknown. `incomplete_after_built_at` is the newest
@@ -503,12 +501,6 @@ class SnapshotReader(Protocol):
         frame was computed from withdraws the frame (`ops_proofs.withdrawn_frame`)."""
         ...
 
-    def read_versions_of(self, content_versions: Sequence[str]) -> list[StoredVersion]:
-        """Every version recorded at one of `content_versions`, under any subject, read in one
-        transaction, in no set order. Raise `VersionFactsMissing` for a record with no
-        facts."""
-        ...
-
 
 _LOCATIONS_SQL = (
     "SELECT va.artifact_digest AS artifact_digest, "
@@ -534,7 +526,7 @@ _MOVE_FACTS_SQL = (
     "ORDER BY artifact_digest, stamp, judged"
 )
 # Narrows `_MOVE_FACTS_SQL` to the rows of one facts stamp and of the derived stamps built on it,
-# which extend it after a `+` (`dfo_apis.datasets.analysis.runner.computing.derived_facts_stamp`).
+# which extend it after a `+`.
 _SERVING_STAMP_SQL = " AND (stamp = %s OR substr(stamp, 1, %s) = %s)"
 
 
@@ -733,27 +725,6 @@ class LiveSnapshotReader:
                 (artifact_digest,),
             )
         return row is not None
-
-    def read_versions_of(self, content_versions: Sequence[str]) -> list[StoredVersion]:
-        requested = list(dict.fromkeys(content_versions))
-        if not requested:
-            return []
-        with self._store.transaction() as tx:
-            rows = tx.fetch_all(
-                "SELECT subject_id, content_version, subject_kind, schema_version, "
-                f"base_content_version, frame_sha256, frame_summed, {', '.join(VERSION_FACT_COLUMNS)} "
-                "FROM datasets.version_record "
-                f"WHERE content_version IN ({', '.join(['%s'] * len(requested))})",
-                tuple(requested),
-            )
-        return [
-            _stored_version(
-                row,
-                subject_id=cast(str, row["subject_id"]),
-                content_version=cast(str, row["content_version"]),
-            )
-            for row in rows
-        ]
 
     def read_version_state(
         self, subject_id: str, content_version: str, *, revoked_under: Sequence[str] = ()

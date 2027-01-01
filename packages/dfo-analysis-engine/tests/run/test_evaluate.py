@@ -613,8 +613,7 @@ def test_a_filter_on_the_member_reads_a_subtotal_as_it_shows(
 
 
 def test_a_top_sum_over_overlapping_members_states_its_count_on_its_step() -> None:
-    """The count reaches a reader through the step and the Datasets `reporters_summed`
-    warning built from it (`dfo_apis.datasets.analysis.runner.requests.analysis_warnings`)."""
+    """The count reaches a reader through the step."""
     tree = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["time_period"])
 
     evaluation = evaluate(
@@ -1343,8 +1342,8 @@ def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_sta
 ) -> None:
     """A tree computed under one set of root facts gives the frame it gives under any other,
     and its move facts stand under the other set (`calls.facts_stand` over `carried_through`)
-    exactly when the facts the tree computed under that set states are the same facts, so a
-    stored answer whose facts stand does not need any recompute. The recomputed facts stand under the
+    exactly when the facts the tree computed under that set states are the same facts, so
+    facts that stand need no recompute. The recomputed facts stand under the
     set they were computed under."""
     aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
     income = _reporter_years(

@@ -17,7 +17,6 @@ from dfo_apis.datasets.admission.pricing import class_cap
 from dfo_apis.datasets.analysis.builds.reproduce import Reproduced, reproduce
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
-from dfo_apis.datasets.analysis.runner.recording import held_file
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     DerivedRoot,
@@ -35,6 +34,7 @@ from dfo_apis.datasets.analysis.runner.verification import (
     Verification,
     VerificationCharge,
     VerifyOutcome,
+    held_file,
     verify_analysis,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location

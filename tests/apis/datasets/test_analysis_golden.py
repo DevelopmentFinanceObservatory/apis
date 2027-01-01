@@ -31,8 +31,8 @@ from tests.apis.datasets._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
-from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._frame_doubles import link_frame1_only, spy_on_requests
+from tests.apis.datasets._v1_runs import run_analysis
 
 _CASES = cases(Path(__file__).parents[2] / "fixtures" / "analysis_golden")
 
@@ -73,7 +73,7 @@ def _stored_quotient(stores: Stores) -> FrameRef:
     return run_analysis(
         AnalysisRequest.model_validate({"tree": tree}),
         source=source(stores),
-        stores=stores.analysis(),
+        stores=stores,
     ).evaluation.ref
 
 
@@ -171,7 +171,7 @@ def test_a_recipe_that_does_not_parse_is_skipped_by_its_verdict_and_the_recordin
     corrupt = run_analysis(
         AnalysisRequest.model_validate({"tree": tree}),
         source=source(stores),
-        stores=stores.analysis(),
+        stores=stores,
     ).evaluation.ref
     strip_rolling_rule(stores, spec_id=corrupt.spec_id, content_version=corrupt.content_version)
 

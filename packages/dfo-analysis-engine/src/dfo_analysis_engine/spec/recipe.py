@@ -39,16 +39,12 @@ node that names `anchor_roots`, the roots its tree's latest period is taken over
 (`dfo_analysis_engine.run.evaluate`), keeps them as their roots' normal forms, in order,
 and each is a root of `roots` in the walk order, after the node's inputs.
 
-Three keys name a calculation, each over more than the one before it:
+Two keys name a calculation, the second over more than the first:
 - `normal_form_hash` names the definition: verbs, parameters, the members left out by name,
   and each root's `spec_id` and `options`. A card is drawn by it.
 - `replay_key` names one computation of it: the definition, what each name left out covered
   (`left_out_coverage`), the roots' versions and stamps, and the engine that computed it.
   A frame's `ops_`/`ocv_` pair names the same computation with its input frames' pairs.
-- The request key (`dfo_apis.datasets.analysis.runner.answers.request_key`) names a cached
-  answer: the tree with its coverage, the roots' records, versions and pinned files, the
-  engine, the answer format, whether it reads the latest data, the overlap policy, what may
-  hold a member left out, and the newest years.
 
 `normal_form_hash` is `rnf_` and 32 hex digits of the SHA-256 of the RFC 8785
 form of `{"identity_version": "rnf1", "recipe": <normal form>}`.
@@ -121,7 +117,7 @@ __all__ = [
 ]
 
 RECIPE_SCHEMA_VERSION = 2
-"""The `schema_version` of a recipe in its canonical form, the one apis' analysis route stores.
+"""The `schema_version` of a recipe in its canonical form, the one apis' v1 API stored.
 A stored recipe stating 1 is in the form its writer sent. The two hashes leave the member out,
 so the version names a recipe's form and moves neither."""
 

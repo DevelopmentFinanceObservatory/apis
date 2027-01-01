@@ -105,7 +105,7 @@ def test_run_returns_the_job_result_under_the_callers_context_and_releases_the_p
 
 
 def test_a_job_submitted_straight_to_the_executor_runs_under_the_submitters_context() -> None:
-    """A door that submits to the executor itself, as publish does, keeps the request's bound
+    """A door that submits to the executor itself keeps the request's bound
     state, so no call site has to remember to copy it."""
     class_executor = build_class_executor(1, "exemplar")
     marker = contextvars.ContextVar[str]("marker")

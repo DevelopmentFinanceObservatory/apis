@@ -116,26 +116,6 @@ _wait_limit: ContextVar[tuple[float, float] | None] = ContextVar(
     "datasets_materialise_wait_limit", default=None
 )
 
-_keying: ContextVar[bool] = ContextVar("datasets_materialise_keying", default=False)
-
-
-class SlotWhileKeying(Exception):
-    """A `bounded_materialise_slot` entered while keying (`keying_holds_no_bytes`), raised at
-    once in place of any reservation or wait. A key thread waits on no ledger, so a key that
-    reaches a slot is keyed again where the slot may wait, as a key that needs a render is."""
-
-
-@contextmanager
-def keying_holds_no_bytes() -> Generator[None]:
-    """Make every `bounded_materialise_slot` entered in the block raise `SlotWhileKeying` at
-    once, for keying on the analysis key executor, whose few
-    threads also answer stored answers, so a full ledger never has one."""
-    token = _keying.set(True)
-    try:
-        yield
-    finally:
-        _keying.reset(token)
-
 
 @contextmanager
 def refusing_materialise_waits() -> Generator[None]:
@@ -174,9 +154,7 @@ def bounded_materialise_slot(
 
     `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
     Inside `refusing_materialise_waits` the wait is zero, and `limiting_materialise_waits` shortens
-    it. Inside `keying_holds_no_bytes` the
-    slot raises `SlotWhileKeying` before anything else, a missing ledger included. A missing
-    ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
+    it. A missing ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
     (503), whose `for_swap` says whether a release swap was the cause: the wait's last look at the
     release says so, or, when that look found it served, a read of the ledger and the release as
     the wait ends. A swap that fails in the instant between the end of the wait and that read
@@ -209,8 +187,6 @@ def bounded_materialise_slot(
     gives its bytes back with the frame freed. An error's traceback can keep the frame until the
     door has answered the error, after the bytes are given back.
     """
-    if _keying.get():
-        raise SlotWhileKeying()
     if ledger is None:
         yield None
         return
@@ -676,10 +652,8 @@ def refuse_async_over_ceiling(
 __all__ = [
     "STALE_CHECK_SECONDS",
     "UNCOVERED_MEMBER_CAP",
-    "SlotWhileKeying",
     "bound_release_served",
     "bounded_materialise_slot",
-    "keying_holds_no_bytes",
     "limiting_materialise_waits",
     "refuse_async_over_ceiling",
     "refuse_excel_over_estimate",

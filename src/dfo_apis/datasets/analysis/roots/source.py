@@ -146,7 +146,7 @@ class LiveRootSource:
     reads a root's rendering where its file is stored, and renders one whose file has aged out in
     memory from the version's stored frame (`frame_rendering.render_unstored`), storing nothing,
     so a verification still reads a version whose stored frame is stored. The root-row bound is
-    the caller's (`analysis._bounded`).
+    the caller's (`verification.bounded`).
 
     `resolve` renders nothing and reads no frame. A version whose trace counts no observations and
     whose statistical variables no read recorded raises `StatVarsNeeded`, and a rendering no stored
@@ -427,7 +427,7 @@ class LiveRootSource:
         records with nothing, with the refusals they decide made: the render plan's, the
         decode bound, a charge past the caller's class cap and an expired stored frame. The
         plan includes the stored frame to read and the bytes to reserve in the ledger. The
-        root-row bound is the caller's (`analysis._bounded`).
+        root-row bound is the caller's (`verification.bounded`).
 
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
@@ -582,7 +582,7 @@ class LiveRootSource:
             # The rendering's facts, as a stored root includes its rendering's.
             move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
             # A root rendered in memory is priced by its plan with no groups before it renders
-            # (`analysis._verification_ask`), so it bounds none. A rendering answering the
+            # (`verification._verification_ask`), so it bounds none. A rendering answering the
             # version read keeps the version's `reporters_summed`, as its servable file's
             # root does (`_resolved`).
             reporters_summed=root_reporters_summed(unstored.warnings)

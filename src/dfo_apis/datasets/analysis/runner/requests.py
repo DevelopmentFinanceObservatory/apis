@@ -1,4 +1,4 @@
-"""The analysis runner: a recipe tree in, a stored derived frame and its format 2 ref out.
+"""What the analysis runner computes: a request for a recipe tree, and what its roots resolve to.
 
 A request (`AnalysisRequest`) has a `tree` and a `latest` flag. A step node names a `verb`, its
 `arguments` and its `inputs`: `data`, and for a two-sided verb `other`. A root node is one of:
@@ -18,9 +18,7 @@ totals out of a sum or rank. The rendering is part of the root's identity: its m
 are the root record's `options`, which the recipe's normal form names.
 A Spec or dataset root may pin a file (`artifact_digest`): the frame-layout file the version it
 reads links for the rendering it names. The source refuses a root whose version links another
-file there, or none that is served (`PinnedFileReplaced`), whatever file the run then reads,
-and the pin keys the answer (`request_key`), so a pinned and an unpinned root never share
-one.
+file there, or none that is served (`PinnedFileReplaced`), whatever file the run then reads.
 
 A Spec, dataset or ref root that states no `groupby`, under a step other than `filter`, is
 planned with the column words the steps over it name on its side (`PlannedRoot`, `_path_words`),
@@ -37,8 +35,7 @@ folds read every row, and its folds check only the selected groups, so a root wh
 selection refuses on a group the filters leave out answers. A root a rolling step reads selects
 none where a rolling overlay states its population, which counts every row. A
 `category_match` value on that column may be a code's dcid, its publisher code or a label naming
-one code of the axis. The planner resolves it before the request is keyed
-(`resolved_breakdown_values`), and a label naming several codes refuses
+one code of the axis. The planner resolves it (`resolved_breakdown_values`), and a label naming several codes refuses
 `breakdown_label_ambiguous`. An `aggregate`'s `leave_out`,
 `[{"column": "origin", "values": ["country/GBR"]}]`, sums without the members it names, and lists
 every other member where `group_by` names the column too. A column
@@ -81,8 +78,8 @@ top node alone, placed by one rule (`recipe_store.canonical_tree`,
 `dfo_analysis_engine.spec.rolling.anchor_roots_of`): a request's `anchor_roots` stand; otherwise each
 rolling path takes the anchor roots of the nearest expanded derived root whose recipe named
 them, else its rolling roots, the roots the engine takes the period over in their absence,
-so a request naming no `anchor_roots` is stored under the recipe of a request naming those
-roots. Anchor roots below the top are removed.
+so a request naming no `anchor_roots` has the recipe of a request naming those roots. Anchor
+roots below the top are removed.
 
 A derived root is expanded into its stored recipe, so the runner computes the whole chain from
 its root datasets. An expanded node keeps its stored op-spec, rolling overlay and literal
@@ -92,104 +89,40 @@ follow the larger tree instead: its overlay's `population` is dropped, each lite
 overlay governs is left to fill (`_follow_tree`), and its `anchor_roots` are dropped, so the
 runner fills one population list from the whole tree and every period from its one latest
 period, and the inputs are computed again under that period. A request whose whole `tree` is a
-derived root computes that recipe again under its ids, which is how a client reads a derived
-frame on its datasets' newest versions. A run that stores its answer expands a derived root, at
-any depth, only when its recipe's verdict is `Replayable` (`replay_verdict.replay_verdict`), over
-the roots that verdict names: a version 1 recipe refuses retryable `recipe_not_migrated` (503),
-a root in a rendering the runner does not reproduce `rendering_not_recorded`, naming that root,
-and a recipe the owner accepted as frozen, or whose body is no recipe, `recipe_frozen` (422). A
-version 1 recipe with a root that states a scope refuses `rendering_not_recorded`, naming
-that root, in every run, storing or not, since only `normalise-recipes` clears a scope and a
-row it left `scope_unverified` stays so. A computation that stores nothing reads any other
-recipe whose roots the runner reads (`replay_verdict.recorded_roots`). The refusal of a version 1 recipe in a run that stores its
-answer has only with `AnalysisBounds.refuse_unmigrated_recipes` (setting
-`analysis_refuse_unmigrated_recipes`, off by default). Off, such a run reads a `Settleable`
-recipe as a computation storing nothing reads it, and every other verdict as above.
+derived root computes that recipe again under its ids. The runner reads any recipe whose roots
+it reads and none of whose roots states a scope (`replay_verdict.recorded_roots`). A root in a
+rendering the runner does not reproduce, or one that states a scope, refuses
+`rendering_not_recorded`, naming that root, and a body that is no recipe `recipe_frozen`.
 With `latest` false every root is read at the version it names. With `latest` true a Spec or
 dataset root is read at its dataset's current version of the same rendering, and each rolling
-literal follows the latest period of that data. With `latest` `"stored"` (`STORED`) every Spec
-and dataset root, a derived root's recipe roots and `anchor_roots` included, is read at the
-version its dataset's stored head names, as the rules of the head GET judge the head
-(`analysis_roots.LiveRootSource`), with the head it resolved to on the root
-(`ResolvedRoot.head`, `stored_heads`). The run is then keyed and computed as a `latest` false
-request naming those versions, so the two share one stored answer and one frame, and a
-rolling literal must be the latest period, as a request naming those versions must. All
-three read their roots through one `RootSource`.
+literal follows the latest period of that data. Both read their roots through one `RootSource`.
 
-A run (`prepare_analysis`, then `run_prepared`) resolves every root first, so a root still building answers
-`AnalysisPending` with every rebuild it waits on submitted. It then has one ledger reservation
-while it reads the root frames, evaluates the tree (`dfo_analysis_engine.run.evaluate`), takes the
-output digest (`dfo_apis.datasets.analysis.recipes.output_digest`) and stores the frame as its canonical frame and its
-bare frame-layout Parquet file (`published.store_published_frame`), so every frame it read
-or computed is freed before the reservation is given back. With nothing, it then records the
-frame with the step list its description record names (`described_steps`) and its recipe
-through the recipe store (`published.record_published_frame`), unless the frame file is
-stored and servable already, in which case it writes the recipe alone, and builds its answer
-body (`answer_prepared`). The store keeps the recipe as first written, and the run's `warnings`
-apart from it, under the frame's pair and the run's overlap policy (`overlap_policy_key`,
-`recipe_store.RunWarnings`), when the run raised any. A rerun of one tree on the same roots
-therefore records nothing new and answers the same ref. A tree pinning a unit at constant
-prices that names no deflation basis is refused `op_spec_invalid` before anything is stored
-(`_refuse_pins_without_basis`): the engine matches it only to cells naming no basis, so neither
-the pin as given, outside the recipe store's canonical form, nor a pin naming a basis, which
-would not recompute the frame, can be its recipe. The ref's `artifact.digest` names
-the frame file (`render.FRAME_FILE_OPTIONS`), as a dataset ref names the file it was read as. The
-recipe includes `left_out`, every observation group a step of the tree dropped for a data gap (`left_out_of`), which the derived reads serve
-(`dfo_apis.datasets.analysis.derived`). The 200 body and the run warning row include `warnings`, `reporters_summed` when a
-value adds the rows of two or more reporting organisations of a dataset declaring
-`members_report_overlapping_accounts`, in a step, counting the reporters every step below it
-read (`dfo_analysis_engine.run.evaluate.EvaluatedStep`), or in a root version's sum
-(`analysis_warnings`).
-`compute_analysis` computes a tree as a run does and stores nothing.
-`verify_analysis` computes a `verify` request's tree at the versions its roots name, past any
-stored answer, compares its frame with the frame stored under the tree's pair by `cv_` and by
-output digest, and stores nothing. It names every root it cannot read at its version in its
-answer, and records an engine refusal or a cap the computation meets as its outcome. A match over
-a root an expanded recipe marks `RENDERING_SHARED` answers `rendering_unproven`, never `same`.
-
-A run is prepared (`prepare_analysis`) before any frame is read: its roots resolved and its
-request key (`request_key`) taken, a hash of the working tree as sent, each resolved root's
-record and version (with the base version a sum read), `latest`, the key of the overlapping
-reporters of the datasets its roots read (`request_policy`, `overlap_policy_key`), the engine's
-execution identity and the answer format (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200 body under that
-key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basis
-(`facts_basis`), so a later request with the same key answers the stored body
-(`stored_answer`) while the frame file it names is still served, reading no frame. An answer
-whose check of what its sums count twice failed is stored for 15 minutes (`UNCHECKED_FOR`). The roots'
-move facts decide no number and key nothing. A derived frame's move facts are a record stored
-for its frame file under the derived stamp (`derived_facts_stamp`), one for each stamp, so the
-two stamps a graph-index reload serves at once each keep theirs (`datasets.move_facts`),
-written by the run that computes the frame, whether it published the frame or found it had, and every reader takes
-that record (`manifest_models.derived_frame_facts`). A stored body is a hit only while the record is read under the serving stamp and
-stands against the request's roots (`dfo_analysis_engine.run.calls.facts_stand`): additivity,
-dimensionlessness and the bound its calls end at, read from the roots' facts through the steps
-its basis keeps, each as the record states it. Any other stored body is a miss, and the run
-computes the answer and rewrites the record. The body's
-shape facts (`rows`, `role_keys`, `stat_var_count`, `time`, `execution_identity`)
-are read from the evaluation's typed fields (`AnalysisResult.body`). A taken-down
-output pair refuses `snapshot_revoked` on both paths, a stored answer and a run that would reuse
-the stored frame, as a derived read of the pair does.
+`compute_analysis` resolves every root, then reads the root frames and evaluates the tree
+(`dfo_analysis_engine.run.evaluate`) under one ledger reservation, and stores nothing.
+`verify_analysis` computes the tree of a stored recipe again at the versions its roots name,
+compares its frame with the frame stored under the tree's pair by `cv_` and by output digest, and
+stores nothing. It names every root it cannot read at its version in its answer, and records an
+engine refusal or a cap the computation meets as its outcome. A match over a root an expanded
+recipe marks `RENDERING_SHARED` answers `rendering_unproven`, never `same`.
 
 Bounds: a tree has at most `max_nodes` nodes after expansion, its root frames at most
 `max_root_rows` rows together, and a `join` writes at most `max_join_rows`. Every other verb
 writes no more rows than its `data` side has, so these bound every intermediate frame. The root
 rows are checked against the counts the roots' versions record before any frame is read, and
 against the rows read so far after each read. The computed frame has at most
-`PUBLISH_MAX_ROWS` rows, checked as soon as the tree's top step has computed
-it, before it is digested or stored. Each refuses `too_many_rows`. The door bounds the run's
-time.
+`pricing.MAX_OUTPUT_ROWS` rows, checked as soon as the tree's top step has computed it. Each
+refuses `too_many_rows`.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, field, fields
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field, fields
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, Self, cast
 
-import pyarrow as pa
-from dfo_frame_grammar import Frame, shift_period
+from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 from pydantic import (
     BaseModel,
@@ -206,44 +139,30 @@ from pydantic import (
 from dfo_analysis_engine.identity.execution_identity import (
     ExecutionIdentity,
 )
-from dfo_analysis_engine.kernel.columnar import (
-    distinct_sets,
-    no_sets,
-)
-from dfo_analysis_engine.kernel.memberships import Checked, CountedTwice
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
-from dfo_analysis_engine.run.anchor import ResolvedPeriods
 from dfo_analysis_engine.run.calls import (
     CarriedFacts,
     LeftOutNames,
 )
 from dfo_analysis_engine.run.evaluate import (
-    EvaluatedStep,
     Evaluation,
 )
-from dfo_analysis_engine.run.one_year import OneYearMembers, SummedRows
+from dfo_analysis_engine.run.one_year import SummedRows
 from dfo_analysis_engine.run.policy import CoreContributors, Rules
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
-from dfo_analysis_engine.spec.recipe import (
-    derived_nodes,
-    rolling_literals,
-)
 from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_analysis_engine.verbs.leave_out import Covers
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.analysis.counted_twice import counted_twice_message
 from dfo_apis.datasets.analysis.recipes.forms import (
     RECIPE_FORM,
 )
 from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Frozen,
     FrozenReason,
-    Replayable,
     Settleable,
     recorded_roots,
-    replay_verdict,
 )
 from dfo_apis.datasets.analysis.recipes.root_options import (
     ROOT_MINT_OPTIONS,
@@ -255,10 +174,6 @@ from dfo_apis.datasets.analysis.recipes.store import (
     RecipeStore,
 )
 from dfo_apis.datasets.frames.left_out import policy_members
-from dfo_apis.datasets.models.manifest import (
-    RecordRead,
-    WarningModel,
-)
 from dfo_apis.datasets.models.options import (
     PARTY_TOTALS,
     GroupbyOptions,
@@ -266,16 +181,6 @@ from dfo_apis.datasets.models.options import (
     party_totals_field,
     refuse_unfolded_party_totals,
     without_party_totals_field,
-)
-from dfo_apis.datasets.render.reporter_counts import overlap_policy_key, overlapping_reporters
-from dfo_apis.datasets.wire.records.versions import VersionRecordWriter
-from dfo_apis.datasets.wire.warnings import (
-    DATASETS_WARNING_CATALOGUE,
-    PLACES_OR_DONORS_OVERLAP,
-    REPORTERS_COMBINED,
-    REPORTERS_SUMMED,
-    reporters_combined_message,
-    reporters_summed_message,
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock
@@ -285,8 +190,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, AnyDataset
-from dfo_data_tools.indexes.code_index.views.members import reports_overlapping_accounts
-from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from dfo_data_tools.platform.wire.problem import Refusal
@@ -454,26 +357,20 @@ class StepNode(BaseModel):
 StepInputs.model_rebuild()
 
 
-# How a request reads its roots: `False` at the versions they name, `True` at their datasets'
-# current versions, rebuilt as the definition GET rebuilds a stale head, and `"stored"` at the
-# versions their datasets' stored heads name, read from records alone (`STORED`).
-type Latest = bool | Literal["stored"]
-
-STORED: Literal["stored"] = "stored"
-"""The `latest` that resolves each root to its dataset's stored head (see the module
-docstring)."""
+type Latest = bool
+"""How a request reads its roots: `False` at the versions they name, `True` at their datasets'
+current versions."""
 
 
 class AnalysisRequest(BaseModel):
     """An analysis run: the tree to compute, and how its roots pick their
     versions (`latest`). A `tree` that is a derived root alone computes that frame's stored
-    recipe again, so `latest` reads it on its datasets' newest versions under the recipe's own
-    ids. `rolling` `"tree"` takes the populations and the latest period of every rolling
+    recipe again. `rolling` `"tree"` takes the populations and the latest period of every rolling
     overlay a derived root's recipe holds from the whole tree, so derived rolling inputs are
     computed again under one latest period. Left out, each keeps its stored populations and
     periods.
-    `verify` computes the tree again at the versions it names, past any stored answer, and
-    stores nothing (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`
+    `verify` computes the tree again at the versions it names and compares it with the frame
+    stored under its pair (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`
     and a Spec root, which reads its dataset's newest version."""
 
     model_config = ConfigDict(extra="forbid")
@@ -490,9 +387,7 @@ class AnalysisRequest(BaseModel):
     latest: Latest = Field(
         default=False,
         description="false reads each root at the version it names; true at its dataset's "
-        'current version, rebuilt when its head is stale; "stored" at the version its '
-        "dataset's stored head names, from records alone, answering 202 pending with the "
-        "queued rebuild when the dataset has no servable head",
+        "current version",
     )
     rolling: Literal["tree"] | None = None
     anchor_roots: (
@@ -508,7 +403,7 @@ class AnalysisRequest(BaseModel):
     @field_validator("latest")
     @classmethod
     def _verify_names_no_latest(cls, latest: Latest, info: ValidationInfo) -> Latest:
-        if latest is not False and info.data.get("verify") is True:
+        if latest and info.data.get("verify") is True:
             raise ValueError("verify reads the versions the tree names: send latest=false")
         return latest
 
@@ -713,24 +608,6 @@ class PinnedRootRevoked(SnapshotRevoked):
         return pin_fix(self.id, self.content_version, "newest")
 
 
-class HeadFrameUnreadable(RootExpired):
-    """A newest root's version, the one its dataset's head named, links a servable stored frame
-    whose bytes are missing or corrupt, so the root can neither read nor render it. Only a
-    rebuild stores the bytes again. A caller that cannot rebuild refuses it as `RootExpired`."""
-
-    def __init__(
-        self,
-        *,
-        spec_id: str,
-        content_version: str,
-        artifact_digest: str,
-        reason: str,
-        pin: RootPin | None = None,
-    ) -> None:
-        self.artifact_digest = artifact_digest
-        super().__init__(spec_id=spec_id, content_version=content_version, reason=reason, pin=pin)
-
-
 class RootRecipeMissing(FrameUnavailable):
     """A derived root has no stored recipe to compute it from, at any version of its roots.
     Maps to `recipe_not_found`."""
@@ -758,16 +635,13 @@ it as it was."""
 
 
 class RecipeNotMigrated(Refusal):
-    """A run that stores its answer, with `AnalysisBounds.refuse_unmigrated_recipes` on,
-    expands a derived root, at any depth of its tree, whose stored recipe states a
-    `schema_version` other than `RECIPE_FORM` (`replay_verdict.Settleable`). Such a row's hashes are its writer's, so a bare replay of it
-    would answer another recipe than the recipe stored with its card, and its roots are unrewritten and
-    unjudged, so a recipe the run stores over them would record roots nobody judged. A recipe
-    with a root that states a scope refuses `rendering_not_recorded` instead
-    (`RootRenderingUnreadable`). Maps to retryable `recipe_not_migrated` (503).
-    `maintenance normalise-recipes` settles such a row, and a retry then replays it, or the
-    owner accepts it as frozen (`--accept`), and it then refuses `recipe_frozen`. Its
-    `Retry-After` is `RECIPE_SETTLE_RETRY_AFTER_S`."""
+    """A derived root whose stored recipe states a `schema_version` other than `RECIPE_FORM`
+    (`replay_verdict.Settleable`) and that no run may expand as it is. Maps to retryable
+    `recipe_not_migrated` (503): `maintenance normalise-recipes` settles such a row, and a retry
+    then replays it, or the owner accepts it as frozen (`--accept`), and it then refuses
+    `recipe_frozen`. `replay_verdict.recorded_roots` reads the roots of every such recipe that
+    states no scope, and one that does refuses `rendering_not_recorded`
+    (`RootRenderingUnreadable`)."""
 
     code = "recipe_not_migrated"
     retryable = True
@@ -790,12 +664,10 @@ class RecipeNotMigrated(Refusal):
 
 
 class RecipeFrozen(Refusal):
-    """A run that stores its answer expands a derived root whose stored recipe the runner never
-    computes again: the owner accepted it as frozen (`recipe_store.FROZEN_MARK`), or its body
-    is no recipe the runner reads (`replay_verdict.FrozenReason.BODY_UNREADABLE`), which a run
-    storing nothing refuses the same way, as it does an accepted recipe with a scoped root.
-    Maps to `recipe_frozen` (422), which no retry clears: a card drawn from the frame keeps the
-    frame it last drew."""
+    """A derived root whose stored recipe the runner never computes again: its body is no recipe
+    the runner reads (`replay_verdict.FrozenReason.BODY_UNREADABLE`), or the owner accepted it as
+    frozen (`forms.FROZEN_MARK`) and a root of it states a scope. Maps to `recipe_frozen` (422),
+    which no retry clears: a card drawn from the frame keeps the frame it last drew."""
 
     code = "recipe_frozen"
 
@@ -817,36 +689,23 @@ def recipe_roots(
     node: DerivedRoot,
     stored: Mapping[str, Any],
     *,
-    stores_answer: bool,
-    refuse_unmigrated: bool,
     pinned: bool = False,
 ) -> tuple[DatasetRoot, ...]:
     """The dataset roots the stored recipe `stored` of the derived root `node` is expanded
-    over. A run that stores its answer expands a `Replayable` recipe
-    (`replay_verdict.replay_verdict`), at any depth of its tree, and, unless
-    `refuse_unmigrated`, a `Settleable` one as a run storing nothing reads it. A run storing
-    nothing, as `maintenance diff-recipes` and `verify` compute, reads any recipe whose roots it
-    reads and none of whose roots states a scope (`replay_verdict.recorded_roots`), and refuses
-    any other by its verdict as a storing run does. With `pinned`, as archived replay reads a
-    recipe, a run storing nothing pins each root to the file its record names
-    (`replay_verdict.recorded_roots`), so records of one version and rendering that read two
+    over: those of any recipe whose roots the runner reads and none of whose roots states a scope
+    (`replay_verdict.recorded_roots`). With `pinned`, as archived replay reads a recipe, each root
+    is pinned to the file its record names, so records of one version and rendering that read two
     files are two roots.
 
     Raises:
-        RecipeNotMigrated: The recipe is `Settleable` with no scoped root, under
-            `stores_answer` with `refuse_unmigrated`.
         RootRenderingUnreadable: A root states a rendering the runner does not read, a root of
-            a `Settleable` recipe states a scope, or a root is marked `RENDERING_SHARED` under
-            `stores_answer` or beside a scoped root. It names that root.
+            a `Settleable` recipe states a scope, or a root is marked `RENDERING_SHARED` beside a
+            scoped root. It names that root.
         RecipeFrozen: The body is no recipe the runner reads, or the owner accepted it as
-            frozen under `stores_answer` or beside a scoped root.
+            frozen beside a scoped root.
     """
-    found = replay_verdict(stored) if stores_answer else recorded_roots(stored, pinned=pinned)
-    if isinstance(found, Settleable) and not refuse_unmigrated:
-        found = recorded_roots(stored)
+    found = recorded_roots(stored, pinned=pinned)
     match found:
-        case Replayable(roots=roots):
-            return roots
         case tuple():
             return found
         case Settleable(scoped=int(scoped)):
@@ -912,62 +771,8 @@ _CEILING_NOUNS = {
 }
 
 
-class AnalysisStoreDiverges(Refusal):
-    """The pair a run computed already has a recipe, a replay key or frame bytes that differ
-    from the run's inputs. The pair is minted from those inputs, so this is a fault of the
-    runner or the stores. Maps to non-retryable `internal_error` (500),
-    logged with both identities."""
-
-    code = "internal_error"
-
-    def __init__(self, *, spec_id: str, content_version: str) -> None:
-        self.spec_id = spec_id
-        self.content_version = content_version
-        super().__init__(
-            f"spec_id {spec_id!r} content_version {content_version!r} already holds a stored "
-            "frame or recipe that differs from this run's own"
-        )
-
-
-class AnalysisRecipeInvalid(Refusal):
-    """The recipe store refuses the recipe a run built (`recipe_store.RecipeFormRefused`). The
-    runner writes every recipe in the canonical form, so this is a fault of the runner, never
-    of the request. Maps to non-retryable `internal_error` (500), logged with the faults."""
-
-    code = "internal_error"
-
-    def __init__(self, *, spec_id: str, content_version: str) -> None:
-        self.spec_id = spec_id
-        self.content_version = content_version
-        super().__init__(
-            f"the recipe this run built for spec_id {spec_id!r} content_version "
-            f"{content_version!r} is not in the form the recipe store takes"
-        )
-
-
-class AnalysisPending(Exception):
-    """A root is still building. `operations` are the queued rebuilds, and the caller retries
-    after `retry_after_s`."""
-
-    def __init__(self, *, operations: Sequence[str], retry_after_s: float) -> None:
-        self.operations = tuple(operations)
-        self.retry_after_s = retry_after_s
-        super().__init__(f"the analysis waits on {len(operations)} rebuild(s)")
-
-
-class HeadsUnsettled(Exception):
-    """Newest roots whose dataset versions a source cannot read from records: `heads` maps each such
-    dataset's served id to the id a root posted it under. `resolve_roots` collects them across
-    every root, so a refusal names them all."""
-
-    def __init__(self, heads: Mapping[str, str]) -> None:
-        self.heads = dict(heads)
-        super().__init__(f"{len(self.heads)} dataset head(s) need settling")
-
-
 class RenderNeeded(Exception):
-    """A root whose version, and so its record and the request key, is known only once a
-    rendering is made: a sum or party-totals cut no record names, or whose newest recorded
+    """A root whose version, and so its record, is known only once a rendering is made: a sum or party-totals cut no record names, or whose newest recorded
     version is not served so its render may make another. A verification's source raises it
     for every rendering it makes in memory. A source resolving with renders deferred raises it
     after the refusals the records decide. `rows` is the upper bound recorded by the version
@@ -1026,18 +831,6 @@ verification names each such root (`UnavailableRoot`)."""
 # --- Roots ---------------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, kw_only=True)
-class StoredHead:
-    """The stored head a root resolved to under `latest: "stored"`: its dataset's served
-    `spec_id`, the head's dataset version, and the `freshness` the head GET states for it
-    (`current`, `pending` while its check runs, `stale` when the check could not be
-    submitted)."""
-
-    spec_id: str
-    content_version: str
-    freshness: Literal["current", "pending", "stale"]
-
-
 RoleScope = Mapping[str, frozenset[str] | None]
 """The parties a root's data covers on each flow axis its identity breaks out, by bare dcid:
 `None` for an axis it opens (every party, as "all donors" asks), else the parties it binds."""
@@ -1069,7 +862,6 @@ class ResolvedRoot:
     `summed_count` is how many statistical variables a groupby summed into the frame, 0 where it sums none,
     and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
     a sum the planner implied met, the root then read unsummed (`RootSource.resolve`), and
-    `sum_refused_by` the `by` that sum was implied with, which the line logging it names.
     `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
     as every fact unknown. `reporters_summed` is whether the version's sum warns
@@ -1087,7 +879,7 @@ class ResolvedRoot:
     reporters_summed: bool = False
     base_content_version: str | None = None
     # The datasets the root's version reads rows from (`trace_sources.trace_datasets`), or
-    # `None` where its source does not know them. Keys the overlap policy (`request_policy`).
+    # `None` where its source does not know them.
     datasets: tuple[str, ...] | None = None
     # Each flow axis the root's identity breaks out (`role_scope_of`), or `None` where its
     # identity is unknown. Reads which members of a party total the root's data leaves out
@@ -1096,8 +888,7 @@ class ResolvedRoot:
     # Whether the steps over the root named `stat_var`, which left it unsummed (`_resolve`).
     stat_var_named: bool = False
     # The file the request root pins (`DatasetRoot.artifact_digest`), else `None`. The source
-    # refuses a root whose file is another (`PinnedFileReplaced`), and the pin keys the answer
-    # (`request_key`), so a pinned and an unpinned root never share one.
+    # refuses a root whose file is another (`PinnedFileReplaced`).
     pinned: RootPin | None = None
     # Whether a rolling period taken over another root of this one's dataset
     # (`AnalysisRequest.anchor_roots`) is counted without the code columns that root lacks
@@ -1106,13 +897,7 @@ class ResolvedRoot:
     # Whether only a rolling period reads the root, which counts the lines that have a row in each
     # period and none of their values, so its source may read a sum as those lines alone.
     counted_alone: bool = field(default=False, compare=False)
-    # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
-    # the root's identity, so it never reaches a key.
-    head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
-    # Whether the file its facts are read from has no move facts row under the serving key,
-    # which a refill may yet make a read of facts (`rendering.resolved_root`).
-    facts_unread: bool = field(default=False, compare=False)
     # The most groups the root's version records: its roles' member counts multiplied, times
     # the statistical variables its trace resolved (`recorded_groups`), `None` where it records none. A
     # run's price reads it (`pricing.engine_bytes_per_row`).
@@ -1140,7 +925,6 @@ class ResolvedRoot:
         return {**read, "base_content_version": base}
 
     sum_refused: Mapping[str, str] | None = None
-    sum_refused_by: tuple[str, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1258,8 +1042,7 @@ class RootSource[Known](Protocol):
         path_words: frozenset[str] | None = None,
         codes: Mapping[str, Sequence[str]] | None = None,
     ) -> ResolvedRoot:
-        """The version `root` is read at, as `latest` picks it (`Latest`); under `"stored"` the
-        root names the head it resolved to (`ResolvedRoot.head`). `path_words`, set on a request root that states no
+        """The version `root` is read at, as `latest` picks it. `path_words`, set on a request root that states no
         `groupby`, are the words the steps over it name (`PlannedRoot`): a version whose
         frame has more than one `StatVar` is read summed, keeping the summable axes those
         words name, unless they name `stat_var`. `codes`, set only beside `path_words`, are
@@ -1267,16 +1050,13 @@ class RootSource[Known](Protocol):
         each axis it keeps (`groupby.codes`).
 
         Raises:
-            AnalysisPending: The root's dataset is still building, or under `"stored"` has no
-                servable head and its rebuild is queued.
             FrameUnavailable: The version is missing from storage.
         """
         ...
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         """`root` with what `read` reads located from the records alone, and the refusals they
-        decide made (`locate_roots`). Runs once the run has no stored answer, before it takes
-        its ledger reservation. The decode bound is the reading source's:
+        decide made (`locate_roots`). Runs before the run takes its ledger reservation. The decode bound is the reading source's:
         `analysis_roots.LiveRootSource` and `recipe_replay.StoredRootSource` refuse here a
         frame1 document past `DatasetsBuildSettings.frame1_decode_max_bytes`.
 
@@ -1314,56 +1094,39 @@ class RootSource[Known](Protocol):
 
 @dataclass(frozen=True, kw_only=True)
 class AnalysisStores:
-    """What a run writes to and reads stored frames from."""
+    """What a verification reads stored frames and recipes from."""
 
     snapshot_reader: SnapshotReader
-    version_writer: VersionRecordWriter
     artifact_store: ArtifactStore
     recipe_store: RecipeStore
-    enrichment: EnrichmentLookup
     site: PublicSiteSettings
     now: Clock
-    # The ledger used for a run's reservations, whose class caps its prices are checked
+    # The ledger used for a verification's reservations, whose class caps its prices are checked
     # against (`pricing.class_cap`). `None` where none bounds the process.
     ledger: ByteLedger | None
-    # The stamp a derived frame's move facts record is written and read under
-    # (`derived_facts_stamp`).
-    facts_stamp: str
 
 
 @dataclass(frozen=True, kw_only=True)
 class AnalysisBounds:
-    """A run's bounds; `sum_selected_codes`, whether a sum the planner infers reads the codes
-    the filters over its root keep (`_Plan.planned`, setting `analysis_sum_selected_codes`);
-    and `refuse_unmigrated_recipes`, whether a run that stores its answer refuses a derived root
-    whose recipe is `Settleable` (`recipe_roots`, setting
-    `analysis_refuse_unmigrated_recipes`)."""
+    """A run's bounds, and `sum_selected_codes`, whether a sum the planner infers reads the codes
+    the filters over its root keep (`Plan.planned`, setting `analysis_sum_selected_codes`)."""
 
     max_nodes: int = DEFAULT_MAX_NODES
     max_root_rows: int = DEFAULT_MAX_ROOT_ROWS
     max_join_rows: int = DEFAULT_MAX_JOIN_ROWS
     sum_selected_codes: bool = False
-    refuse_unmigrated_recipes: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class EvaluationFacts:
-    """What a run keeps of the engine's `Evaluation` once its frame is freed: the top node's
-    pair, the tree as computed, its call's result shape (`calls.VerbCall.shape`) and
-    execution identity, the latest
-    period the rolling op-specs count from, `None` for a tree of fixed periods, and its steps
-    (`Evaluation.steps`), which have no frame and state the reporters each step adds
-    (`analysis_warnings`), what its values count twice (`Evaluation.counted_twice`), and the
-    members a change over a sum has for one of its years alone (`Evaluation.one_year_members`)."""
+    """What a verification keeps of the engine's `Evaluation` once its frame is freed: the top
+    node's pair, the tree as computed, and its call's result shape (`calls.VerbCall.shape`) and
+    execution identity."""
 
     ref: FrameRef
     tree: dict[str, Any] = field(repr=False)
     shape: VerbResult = field(repr=False)
     execution_identity: ExecutionIdentity
-    resolved_periods: ResolvedPeriods | None
-    steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
-    counted_twice: Checked[CountedTwice] = field(default_factory=Checked)
-    one_year_members: tuple[OneYearMembers, ...] | None = None
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1372,140 +1135,7 @@ class EvaluationFacts:
             tree=evaluation.tree,
             shape=evaluation.shape,
             execution_identity=evaluation.execution_identity,
-            resolved_periods=evaluation.resolved_periods,
-            steps=tuple(evaluation.steps),
-            counted_twice=evaluation.counted_twice,
-            one_year_members=evaluation.one_year_members,
         )
-
-
-@dataclass(frozen=True, kw_only=True)
-class AnalysisResult:
-    """A run's answer: the stored frame's pair and digests, and the
-    format 2 ref naming it. It has no frame."""
-
-    evaluation: EvaluationFacts
-    frame_content_version: str
-    output_digest: str
-    artifact_digest: str
-    roots: tuple[ResolvedRoot, ...]
-    resolved_periods: tuple[dict[str, Any], ...]
-    created: bool
-    recipe: Mapping[str, str]
-    # The record of the frame's move facts (`_recorded_facts`), `None` for
-    # none this build reads.
-    record: RecordRead | None = None
-
-    def ref(self) -> dict[str, Any]:
-        """The format 2 ref naming the stored frame, with the hashes from its stored recipe."""
-        evaluation = self.evaluation
-        recipe = dict(self.recipe)
-        return {
-            "format_version": 2,
-            "members": [
-                {
-                    "parts": [],
-                    "sentence": _sentence(evaluation),
-                    "spec": {"spec_id": evaluation.ref.spec_id, "recipe": recipe},
-                    "content_version": evaluation.ref.content_version,
-                    "output_digest": self.output_digest,
-                    "roots": _unique(
-                        {
-                            "spec_id": root.dataset.spec_id,
-                            "content_version": root.dataset.content_version,
-                            "rendering": dict(root.rendering),
-                        }
-                        for root in self.roots
-                    ),
-                    "execution_identity": evaluation.execution_identity.canonical_string(),
-                    "resolved_periods": list(self.resolved_periods),
-                    "artifact": {
-                        "digest": self.artifact_digest,
-                        "rendering": {"format": "parquet", "bundle": False, "layout": "frame"},
-                    },
-                }
-            ],
-        }
-
-    def body(self) -> dict[str, Any]:
-        """The body stored for the run's request key: its shape facts are read from the
-        evaluation's typed fields (`Evaluation.shape`)."""
-        evaluation = self.evaluation
-        shape = evaluation.shape.model_dump(
-            mode="json", include={"rows", "role_keys", "stat_var_count", "time"}
-        )
-        return {
-            "status": "ready",
-            "ref": self.ref(),
-            "frame_content_version": self.frame_content_version,
-            "output_digest": self.output_digest,
-            "rows": shape["rows"],
-            "role_keys": shape["role_keys"],
-            "stat_var_count": shape["stat_var_count"],
-            "time": shape["time"],
-            "execution_identity": asdict(evaluation.execution_identity),
-            "resolved_periods": list(self.resolved_periods),
-            "derived_roots": _unique(
-                version
-                for version in (root.version() for root in self.roots)
-                if "base_content_version" in version
-            ),
-            "stat_vars_summed": _unique(
-                {
-                    "spec_id": root.dataset.spec_id,
-                    "content_version": root.dataset.content_version,
-                    "count": root.summed_count,
-                }
-                for root in self.roots
-                if root.summed_count
-            ),
-            "warnings": [
-                warning.model_dump(mode="json")
-                for warning in analysis_warnings(self.evaluation, self.roots)
-            ],
-            **(
-                {}
-                if evaluation.one_year_members is None
-                else {
-                    "one_year_members": [
-                        entry.model_dump(mode="json") for entry in evaluation.one_year_members
-                    ]
-                }
-            ),
-        }
-
-
-def _unique(items: Iterator[dict[str, Any]]) -> list[dict[str, Any]]:
-    kept: list[dict[str, Any]] = []
-    for item in items:
-        if item not in kept:
-            kept.append(item)
-    return kept
-
-
-def _sentence(evaluation: Evaluation | EvaluationFacts) -> str:
-    verbs = [str(node["op_spec"]["verb"]) for node in derived_nodes(evaluation.tree)]
-    return f"Computed by DFO: {', then '.join(reversed(verbs))}."
-
-
-def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) -> frozenset[str]:
-    """The overlapping reporters a request over `resolved` can add: those of the datasets
-    declaring overlapping accounts (`overlapping_reporters`) that some root reads rows from
-    (`ResolvedRoot.datasets`), and all of them when a root does not name its datasets. A
-    value adds only reporters whose rows a root has, so a request reading no declared
-    dataset keys no reporter, and a release changing another dataset's declaration keeps its
-    key (`request_key`)."""
-    if codes is None:
-        return frozenset()
-    if any(root.datasets is None for root in resolved):
-        return overlapping_reporters(codes)
-    read = {dataset for root in resolved for dataset in root.datasets or ()}
-    return frozenset(
-        provenance
-        for dataset in codes.datasets
-        if dataset in read and reports_overlapping_accounts(codes, dataset)
-        for provenance in codes.provenances_of(dataset)
-    )
 
 
 def party_total_members(
@@ -1583,177 +1213,17 @@ def _publishes(index: CodeIndex, party: str, *, axis: RoleAxis | None, root: Res
     return row.publishes(axis, datasets)
 
 
-def analysis_warnings(
-    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
-) -> list[WarningModel]:
-    """The warnings of an evaluated tree: `reporters_summed` when a value of the frame adds the
-    rows of two or more reporting organisations of an overlapping-accounts dataset, in any
-    step (`EvaluatedStep.reporters_summed`, 2 or more) or in a root version's sum
-    (`ResolvedRoot.reporters_summed`). A derived root's steps run again in the tree
-    (`_expand`), so its sums are among the steps'. The warning states
-    `reporting_organisation_count`, the most reporting organisations one value of the top step
-    adds, when that step adds two or more.
-
-    Else `reporters_combined` when the frame's rows set those of two or more reporting
-    organisations side by side, counting them (`framed_reporters`): no step of the tree adds
-    two of them, so the numbers stay those of reporters that must not be added together.
-    `reporters_summed` already says the frame has several, so the tree raises one of the
-    two.
-
-    After either, `places_or_donors_overlap` when a value of the result adds two places or parties
-    that include the same amounts, or may (`_overlap_warnings`)."""
-    return [*_reporter_warnings(evaluation, roots), *_overlap_warnings(evaluation)]
-
-
-def _reporter_warnings(
-    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
-) -> list[WarningModel]:
-    """The one of `reporters_summed` and `reporters_combined` the tree raises, or none."""
-    if not _tree_sums_reporters(evaluation, roots):
-        return _combined_warnings(framed_reporters(evaluation))
-    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
-    top = min(evaluation.steps, key=lambda step: step.node, default=None)
-    count = top.reporters_summed if top is not None and top.reporters_summed >= 2 else None
-    return [
-        WarningModel(
-            code=REPORTERS_SUMMED,
-            severity=severity,
-            message=reporters_summed_message(),
-            reporting_organisation_count=count,
-        )
-    ]
-
-
-def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
-    """One `places_or_donors_overlap` warning for what the values of `evaluation` count twice
-    (`Evaluation.counted_twice`) or for a check that could not be made, none where they count no
-    amount twice."""
-    if (checked := evaluation.counted_twice) == Checked():
-        return []
-    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
-    return [
-        WarningModel(
-            code=PLACES_OR_DONORS_OVERLAP,
-            severity=severity,
-            message=counted_twice_message(checked.found),
-        )
-    ]
-
-
-def _tree_sums_reporters(
-    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
-) -> bool:
-    """Whether a value of `evaluation` adds the rows of two or more reporting organisations, in
-    a step (`EvaluatedStep.reporters_summed`) or a root version's sum
-    (`ResolvedRoot.reporters_summed`)."""
-    return any(step.reporters_summed >= 2 for step in evaluation.steps) or any(
-        root.reporters_summed for root in roots
-    )
-
-
-def framed_reporters(evaluation: Evaluation | EvaluationFacts) -> frozenset[str]:
-    """The overlapping reporters the rows of `evaluation`'s frame set side by side: its top
-    step's (`EvaluatedStep.framed_reporters`), counted over the frame's rows, or over the
-    rows its values read where the frame has no `reporting_organisation` column."""
-    top = min(evaluation.steps, key=lambda step: step.node, default=None)
-    return frozenset() if top is None else top.framed_reporters
-
-
-def _combined_warnings(reporters: frozenset[str]) -> list[WarningModel]:
-    """`reporters_combined` counting `reporters`, or none when they are fewer than two
-    (`analysis_warnings`)."""
-    count = len(reporters)
-    if count < 2:
-        return []
-    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_COMBINED]
-    return [
-        WarningModel(
-            code=REPORTERS_COMBINED,
-            severity=severity,
-            message=reporters_combined_message(count),
-            reporting_organisation_count=count,
-        )
-    ]
-
-
-def summed_evidence(
-    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
-) -> pa.Array:
-    """The overlapping reporters the `reporters_summed` warning of `analysis_warnings` rests
-    on, as distinct sets joined by `REPORTER_SEPARATOR`: none when a root version's sum
-    raises it, since that stored warning reads no policy, else those each value adding two or
-    more adds together, over every summing step (`EvaluatedStep.summed_reporters`). Any policy
-    naming two members of one set warns of that value, so a stored warning row has under it
-    (`derived.frame_warnings`). The row stores them within its budget
-    (`recipe_store.stored_summed_reporters`). A tree raising `reporters_combined` has no step
-    adding two reporters. Its row rests on the reporters its frame's rows set side by side as
-    one set (`_run_warnings`, `framed_reporters`), so it warns under a policy naming two of
-    them and under no policy declaring none."""
-    if any(root.reporters_summed for root in roots):
-        return no_sets()
-    return distinct_sets(
-        *(step.summed_reporters for step in evaluation.steps if step.reporters_summed >= 2)
-    )
-
-
-# --- The plan ------------------------------------------------------------------------------------
-
-
-# --- Caller vocabulary to op-specs ---------------------------------------------------------------
-
-
-def resolved_periods(
-    tree: Mapping[str, Any], *, period: str | None, rule: str | None
-) -> tuple[dict[str, Any], ...]:
-    """Each period the computed recipe `tree` states relative to the latest `period`, once, by
-    offset, under the anchor `rule`; none when the recipe has no rolling anchor (`rule`
-    `None`). A literal the tree leaves out for `latest` to fill
-    (`dfo_analysis_engine.spec.op_spec.latest_fills`) is the latest `period` at its offset."""
-    if rule is None or period is None:
-        return ()
-    periods = {
-        reference.offset: {
-            "anchor": "latest",
-            "offset": reference.offset,
-            "rule": rule,
-            "period": shift_period(period, reference.offset) if literal is None else literal,
-        }
-        for node in derived_nodes(tree)
-        for literal, reference in rolling_literals(node["op_spec"]["parameters"])
-    }
-    return tuple(periods[offset] for offset in sorted(periods))
-
-
-# --- Recipe and persistence ----------------------------------------------------------------------
-
-
-# --- The run -------------------------------------------------------------------------------------
-
-
-# --- Verification --------------------------------------------------------------------------------
-
-
-# --- The anchor ----------------------------------------------------------------------------------
-
-
 __all__ = [
     "PIN_ADVICE",
     "ROOT_MINT_OPTIONS",
     "ROOT_UNAVAILABLE",
-    "STORED",
     "AnalysisBounds",
-    "AnalysisPending",
-    "AnalysisRecipeInvalid",
     "AnalysisRequest",
-    "AnalysisResult",
-    "AnalysisStoreDiverges",
     "AnalysisStores",
     "AnalysisTooLarge",
     "DatasetRoot",
     "DerivedRoot",
     "FrameUnavailable",
-    "HeadFrameUnreadable",
-    "HeadsUnsettled",
     "Latest",
     "LocatedRoot",
     "PinAdvice",
@@ -1775,7 +1245,4 @@ __all__ = [
     "SpecRoot",
     "StatVarsNeeded",
     "StepNode",
-    "StoredHead",
-    "overlap_policy_key",
-    "resolved_periods",
 ]

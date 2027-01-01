@@ -49,13 +49,12 @@ from dfo_apis.datasets.analysis.roots.source import (
     LiveRootSource,
     frame_from_frame_layout,
 )
-from dfo_apis.datasets.analysis.runner import computing, verification
 from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner import verification
 from dfo_apis.datasets.analysis.runner.planning import (
     PlannedRoot,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisPending,
     DatasetRoot,
     RenderNeeded,
     ResolvedRoot,
@@ -63,7 +62,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichment_columns
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.manifest import CoverageModel, WarningModel
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render.render_and_store import render_and_store
@@ -77,7 +75,7 @@ from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import Unwired
 from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
-from tests.apis.datasets._render_inputs import ENRICHMENT, SITE
+from tests.apis.datasets._render_inputs import ENRICHMENT, SITE, serving_facts_stamp
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 _SPEC = "spec_" + "a" * 32
@@ -218,34 +216,6 @@ def test_a_verification_refuses_a_root_that_names_no_version() -> None:
         roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
     with pytest.raises(TypeError):
         roots.resolve(_root(), latest=True, trace_id=None)
-
-
-class _NeedsOrWaits:
-    """A root source whose first root needs a frame read to be keyed and whose second is
-    still building."""
-
-    code_index = None
-
-    def resolve(self, root: Any, **_: object) -> ResolvedRoot:
-        if root.content_version == _CV:
-            raise analysis.RenderNeeded(
-                spec_id=root.spec_id, content_version=_CV, rows=1, options={}
-            )
-        raise AnalysisPending(operations=("op_building",), retry_after_s=2.0)
-
-
-def test_a_root_still_building_answers_pending_before_one_that_needs_a_render() -> None:
-    """A request with one root still building and another that needs a frame read to be keyed
-    answers pending on the rebuild, so no analysis thread renders a root of a run that waits."""
-    planned = [
-        PlannedRoot(root=DatasetRoot(spec_id=_SPEC, content_version=version))
-        for version in (_CV, "cv_" + "2" * 32)
-    ]
-
-    with pytest.raises(AnalysisPending) as pending:
-        computing.resolve_roots(planned, source=_NeedsOrWaits(), latest=False, trace_id=None)
-
-    assert pending.value.operations == ("op_building",)
 
 
 @pytest.mark.parametrize(

@@ -138,9 +138,9 @@ the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabu
 ## Computed frames
 
 A frame the analysis runner computes has no coverage view to estimate against, so it keeps a fixed,
-non-env-tunable row ceiling, `PUBLISH_MAX_ROWS = 250_000`
-(`dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS`). A frame past it refuses `too_many_rows`
-(422) before it is digested or stored.
+non-env-tunable row ceiling, `MAX_OUTPUT_ROWS = 250_000`
+(`dfo_apis.datasets.admission.pricing.MAX_OUTPUT_ROWS`). A frame past it refuses `too_many_rows`
+(422).
 
 ## Writer memory
 

@@ -662,7 +662,7 @@ def dry_copy(tx: Transaction, plans: Sequence[Plan], *, accepts: frozenset[str])
 
 def _copy_holders(tx: Transaction, tables: _SweepTables, replay_key: str) -> None:
     """Copy into a dry run's `tables` the live stored row with `replay_key` when the copy
-    has no row of its pair, so a row the analysis route stores while the dry run reads is met
+    has no row of its pair, so a row the v1 API stored while the dry run reads is met
     as the real run meets it. A real run's `tables` are the stored ones, and do not need any copy."""
     if tables == STORED:
         return
@@ -736,7 +736,7 @@ def upgrade_rows(
             if taker is None:
                 written.append((plan, held is not None))
             else:
-                # A live row the route wrote after the holder check took the key first.
+                # A live row the v1 API wrote after the holder check took the key first.
                 skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=taker.holder))
         else:
             skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holder))
@@ -846,8 +846,8 @@ def write_upgrade(
 
     The pre-image (`datasets.frame_recipe_preimage`) copies the row's old body, hashes and
     `superseded_at` in the database, so `restore-recipes` puts back what the row had, and
-    records what the rewrite writes, so a restore can tell a row changed since. The route keeps
-    writing while the run does, and a row it inserts after the run's holder check, or commits
+    records what the rewrite writes, so a restore can tell a row changed since. A writer may store
+    rows while the run does, and a row it inserts after the run's holder check, or commits
     while the update waits on it, trips the key's unique index. Both statements run under a
     savepoint, so that refusal rolls back this row and its pre-image alone and the run includes
     on.

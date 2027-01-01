@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.admission.pricing import MAX_OUTPUT_ROWS
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
@@ -62,7 +62,7 @@ def frame_refusal(
     size_bytes: int | None = None,
     rows: int | None = None,
     data: bytes | None = None,
-    max_rows: int = PUBLISH_MAX_ROWS,
+    max_rows: int = MAX_OUTPUT_ROWS,
     frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
 ) -> FrameRefusal | None:
     """Why `LiveFrameStore.load` refuses a stored frame of `media_type`, or `None` when it reads

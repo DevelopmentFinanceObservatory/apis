@@ -2,19 +2,13 @@
 
 `run_memberships` gives `dfo_analysis_engine.run.evaluate.Policy.memberships`, by which an evaluation
 states two places or parties that a value of its result adds up although both include the same
-amounts, such as Kenya and the World (`Evaluation.counted_twice`). `runner.requests.analysis_warnings`
-turns the finding into one `places_or_donors_overlap` warning.
+amounts, such as Kenya and the World (`Evaluation.counted_twice`).
 
-Most runs read no graph for this, since the declared lists tell countries apart. The whole check,
-its graph reads and every comparison, has `CHECK_BUDGET_S`, and asks the graph no more after a read
-fails. What a failed read or the end of the time leaves unknown the warning says, and
-`OverlapReads.failed` marks the stored answer, which a request 15 minutes later computes and checks
-again (`runner.answers.UNCHECKED_FOR`). The names of what is found are read last, in the time left
-(`named_overlaps`).
-
-A derived build of `/v2` stores what it finds with the version, for as long as the version lasts, so
-its reads are `BuildReads`: one that fails ends the build for a retry, unless the finding is certain
-without it (`builds.build.build_derived`).
+Most runs read no graph for this, since the declared lists tell countries apart. The comparisons
+have `CHECK_BUDGET_S`, and what the end of the time leaves unknown the finding says. A derived build
+of `/v2` stores what it finds with the version, for as long as the version lasts, so a graph read
+that fails ends the build for a retry, unless the finding is certain without it
+(`builds.build.build_derived`).
 """
 
 from __future__ import annotations
@@ -22,17 +16,15 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from time import monotonic
-from typing import Literal, Protocol
+from typing import Protocol
 
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, parse_time_period
 
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import (
-    Checked,
-    CountedTwice,
     Memberships,
     Pays,
     PlaceOverlap,
@@ -40,7 +32,7 @@ from dfo_analysis_engine.kernel.memberships import (
     SeriesFacts,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells
-from dfo_analysis_engine.run.evaluate import Evaluation, RootFrame
+from dfo_analysis_engine.run.evaluate import RootFrame
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 from dfo_apis.datasets.analysis.place_overlaps import (
     Group,
@@ -52,7 +44,6 @@ from dfo_apis.datasets.analysis.place_overlaps import (
     overlap_from,
     with_the_inner,
 )
-from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import (
     PARTIES_COUNTED_IN_TOTALS,
@@ -85,51 +76,31 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 logger = logging.getLogger(__name__)
 
 CHECK_BUDGET_S = 5.0
-"""The most seconds one run spends on what its sums count twice: the graph reads, every comparison,
-and the names of what is found. Past them an overlap is not known."""
-
-_COMPARING_S = 1.5
-"""The seconds of `CHECK_BUDGET_S` no graph read of the check takes, so that a slow graph leaves time
-to find what the declared lists alone tell."""
+"""The most seconds one run spends comparing what its sums count twice, its graph reads apart. Past
+them an overlap is not known."""
 
 _REF_PREFIX = "dcid:"
 
 _DAY_NOT_KNOWN = "9999-12-31"
 """The day of joining of a member that no source dates, which is after every period."""
 
-type OverlapCheck = Literal["made", "failed"]
-"""Whether a run checked what its sums count twice, or could not for a cause another run may not
-meet. An answer whose check failed stands for a short time only
-(`dfo_apis.datasets.analysis.runner.answers.UNCHECKED_FOR`)."""
-
 
 @dataclass(kw_only=True)
-class OverlapReads:
+class BuildReads:
     """The time of one run's check, `CHECK_BUDGET_S` from the first read or the first question
     whether it is `spent`, and the check's graph reads, `place_overlaps.PlaceReads` over
-    `enrichment`: none after one that fails, and then `names` in the time left. `failed` says that
-    the check could not be made for a cause another run may not meet. A name that could not be read
-    is no such cause."""
+    `enrichment`. Each read has until `deadline`, the run's own, and takes none of
+    `CHECK_BUDGET_S`, so that a slow graph is no reason to leave an overlap unknown. `unread` is the
+    first error of a read, one past its byte cap included, after which the run reads no more."""
 
     enrichment: EnrichmentLookup
-    failed: bool = False
-    _stopped: bool = False
+    deadline: float | None = None
+    unread: GraphReadError | None = None
     _ends_at: float | None = None
 
-    @property
-    def outcome(self) -> OverlapCheck:
-        return "failed" if self.failed else "made"
-
-    def fail(self) -> None:
-        self.failed = True
-
     def spent(self) -> bool:
-        """Whether the time of the check is over, which fails it: a run on a less busy machine may
-        end in time."""
-        if monotonic() < self._end():
-            return False
-        self.failed = True
-        return True
+        """Whether the time of the check is over."""
+        return monotonic() >= self._end()
 
     def _end(self) -> float:
         if self._ends_at is None:
@@ -137,52 +108,13 @@ class OverlapReads:
         return self._ends_at
 
     def lookup(self, refs: Iterable[str]) -> Mapping[str, Mapping[str, str]]:
-        return self._read(lambda deadline: self.enrichment.lookup(refs, deadline=deadline))
+        return self._read(lambda: self.enrichment.lookup(refs, deadline=self.deadline))
 
     def containers(self, refs: Iterable[str]) -> Mapping[str, tuple[str, ...]]:
-        return self._read(lambda deadline: self.enrichment.containers(refs, deadline=deadline))
+        return self._read(lambda: self.enrichment.containers(refs, deadline=self.deadline))
 
-    def names(self, refs: Collection[str]) -> dict[str, str]:
-        """The name of each of `refs` that has one, none where they cannot be read. Reads though an
-        earlier read failed, once, in the time the run has left."""
-        if not refs or monotonic() >= self._end():
-            return {}
-        try:
-            read = self.enrichment.lookup(refs, deadline=self._end())
-            return {ref: name for ref in refs if (name := read[ref].get("label"))}
-        except Exception:
-            logger.warning("The names of some places could not be read", exc_info=True)
-            return {}
-
-    def _read[T](self, read: Callable[[float | None], T]) -> T:
-        """What `read` gives by the deadline it is passed.
-
-        Raises:
-            GraphReadError: An earlier read of the run failed, or its time is spent.
-        """
-        deadline = self._end() - _COMPARING_S
-        if self._stopped or monotonic() >= deadline:
-            raise GraphReadError("the run reads the graph no more for what its sums count twice")
-        try:
-            return read(deadline)
-        except Exception:
-            self._stopped = True
-            raise
-
-
-@dataclass(kw_only=True)
-class BuildReads(OverlapReads):
-    """The check of a run that starts again where the graph fails. Each read has until `deadline`,
-    the run's own, and takes none of `CHECK_BUDGET_S`, so that a slow graph is no reason to leave an
-    overlap unknown. `unread` is the first error of a read, one past its byte cap included, after
-    which the run reads no more. Whether another run may settle a check is for each of them to say
-    (`dfo_analysis_engine.kernel.memberships.Checked.cut`), and `failed` is not read for it."""
-
-    deadline: float | None = None
-    unread: GraphReadError | None = None
-
-    def _read[T](self, read: Callable[[float | None], T]) -> T:
-        """What `read` gives by the run's deadline.
+    def _read[T](self, read: Callable[[], T]) -> T:
+        """What `read` gives.
 
         Raises:
             GraphReadError: This read or an earlier one of the run failed.
@@ -191,7 +123,7 @@ class BuildReads(OverlapReads):
             raise self.unread
         ends_at, started = self._end(), monotonic()
         try:
-            return read(self.deadline)
+            return read()
         except (GraphReadError, GraphCapExceededError) as exc:
             self.unread = GraphReadError(f"what the sums count twice: {exc}")
             raise self.unread from exc
@@ -209,7 +141,7 @@ class ReadRoot(Protocol):
 def run_memberships(
     *,
     codes: CodeIndex,
-    reads: OverlapReads,
+    reads: BuildReads,
     roots: Sequence[ReadRoot],
     frames: Mapping[int, RootFrame],
 ) -> Memberships:
@@ -228,7 +160,7 @@ def run_memberships(
 
     return Memberships(
         parties=functools.partial(total_members, codes),
-        places=functools.partial(_places_overlapping, reads, overlaps),
+        places=functools.partial(_places_overlapping, overlaps),
         shared_in=lambda role, *pair: known(role).shared_in(*pair),
         left_over=lambda role, *pair: known(role).left_over(*pair),
         ahead=lambda role, *pair: overlaps.read_ahead(*pair) if role == PLACE_ROLE else None,
@@ -238,7 +170,6 @@ def run_memberships(
         single=lambda role, ref: is_country(ref) if role == PLACE_ROLE else parties.is_party(ref),
         inside=functools.partial(_inside, codes),
         series=None,
-        failed=reads.fail,
         spent=reads.spent,
     )
 
@@ -286,46 +217,6 @@ def funders_in(provider: str, period: str) -> frozenset[str] | None:
     return frozenset(outside).union(*(members_between(policy, ref, *days) for ref in groups))
 
 
-def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapReads) -> Evaluation:
-    """`evaluation` with the names of the places and parties its values count twice, from `codes`
-    and then the graph. One whose name is not known or cannot be read is given as its ref."""
-    checked = evaluation.counted_twice
-    if (found := checked.found) is None:
-        return evaluation
-    refs = sorted({ref for ref in (*found.refs, found.member) if ref})
-    names = {
-        ref: party.label
-        for ref in refs
-        if (party := codes.parties.get(ref)) is not None and party.label
-    }
-    names |= reads.names([ref for ref in refs if ref not in names])
-    if not names:
-        return evaluation
-    return replace(evaluation, counted_twice=Checked(replace(found, names=names), checked.cut))
-
-
-def counted_twice_message(found: CountedTwice | None) -> str:
-    """The words of the `places_or_donors_overlap` warning of the Datasets catalogue for `found`, or for a check that
-    could not be made where it is `None`, each place or donor by its name with its ref, and by its
-    ref alone where `found` has no name for it. `/v2` has words of its own
-    (`shared_amounts.places_overlap_message`)."""
-
-    if found is None:
-        return places_or_donors_overlap_message([], shared=None, in_some_years=None, period="")
-
-    def shown(ref: str) -> str:
-        name = found.names.get(ref, ref)
-        return f"{name} ({ref})" if name != ref else name
-
-    return places_or_donors_overlap_message(
-        [shown(ref) for ref in found.refs],
-        shared=None if found.member is None else shown(found.member),
-        in_some_years=None if found.in_some_years is None else shown(found.in_some_years),
-        period=found.period,
-        taken_away=found.taken_away,
-    )
-
-
 def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
     """The parties and unallocated residuals the code index and the membership policy declare
     inside the party total `total`, with those `PARTIES_COUNTED_IN_TOTALS` adds, `None` where they
@@ -346,7 +237,7 @@ def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
 
 
 def _places_overlapping(
-    reads: OverlapReads, overlaps: PlaceOverlaps, places: Collection[str]
+    overlaps: PlaceOverlaps, places: Collection[str]
 ) -> Iterator[PlaceOverlap | PlacesNotTold]:
     """The overlaps of `places`, those the lists give and leave open where the graph cannot be
     read."""
@@ -354,7 +245,6 @@ def _places_overlapping(
         yield from overlaps(places)
     except Exception:
         logger.warning("Which places overlap could not be read", exc_info=True)
-        reads.fail()
 
 
 @dataclass(kw_only=True)

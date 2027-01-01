@@ -14,7 +14,6 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.verbs.rank import run_rank
 from dfo_apis.datasets.analysis.roots.source import frame_from_frame_layout
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.render_and_store import render_and_store
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DAC2A, DAC2A_BILATERAL
@@ -24,7 +23,7 @@ from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._render_inputs import ENRICHMENT, SITE
+from tests.apis.datasets._render_inputs import ENRICHMENT, SITE, serving_facts_stamp
 
 _TRUST_FUNDS = "IMFConcessionalTrustFunds"
 _DAC_TOTAL = "DACCountriesTotal"

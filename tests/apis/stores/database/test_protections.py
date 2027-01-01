@@ -146,7 +146,6 @@ of the same name). Any other new read of an older marker goes in
 
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {
-        "datasets/analysis/published.py": {"record_version"},
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
         "datasets/versions/manifests/manifest.py": {"record_version"},
     },
@@ -158,9 +157,8 @@ _BY_STATEMENT = {
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
         "datasets/serving/builds/takedown.py": {"revoke_pairs"},
     },
-    "withdrawn_inputs_at_computed_addresses": {
-        "datasets/analysis/published.py": {"read_version_state"},
-    },
+    # Given inside the store modules (`snapshot.with_inputs_judged`), so no other module reads it.
+    "withdrawn_inputs_at_computed_addresses": {},
     "withdrawn_versions_in_components": {
         "presentation/reads/withdrawn.py": {"withdrawn_frame"},
     },

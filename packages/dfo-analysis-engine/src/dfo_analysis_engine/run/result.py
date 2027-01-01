@@ -10,8 +10,7 @@ Schema, and each verb's declared implementation version.
 `observed_shape` below. `dropped_key_count` and `right_dropped_key_count` are
 the shape facts a frame cannot state, the keys a verb left out of it.
 `StatVarsSummed` is a fact of the roots a call read, which the verb never
-sees, so `VerbResult` has none. The body of an analysis answer states it as
-`stat_vars_summed` (`dfo_apis.datasets.analysis.runner.requests.AnalysisResult.body`).
+sees, so `VerbResult` has none.
 
 Every verb declares version "1" until the toolkit's first release.
 """

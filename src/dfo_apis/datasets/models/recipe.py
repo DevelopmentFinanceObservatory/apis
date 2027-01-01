@@ -33,8 +33,7 @@ MAX_ROWS = 1_000_000
 MAX_RECIPE_BYTES = 1_000_000
 MAX_RECIPE_LEFT_OUT_SERIES = 2_000
 """The most dropped series a recipe lists. The recipe's byte bound, `MAX_RECIPE_BYTES`, cuts
-the list shorter when this many series do not fit (`analysis.left_out_of`)."""
-MAX_ECHO_CHARS = 80
+the list shorter when this many series do not fit."""
 MAX_STEPS = MAX_COMPUTED_STEPS
 
 _NORMAL_FORM_HASH_PATTERN = r"^rnf_[0-9a-f]{32}$"
@@ -160,8 +159,8 @@ class Recipe(BaseModel):
 
     schema_version: Literal[1, 2] = Field(
         description=(
-            "recipe schema version: 2 for a recipe in the canonical form the analysis route "
-            "stores, which the store refuses for any other recipe "
+            "recipe schema version: 2 for a recipe in the canonical form the v1 API "
+            "stored, which the store refuses for any other recipe "
             "(`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
         )
     )
@@ -214,7 +213,7 @@ class Recipe(BaseModel):
         max_length=200,
         description=(
             "on a schema version 1 recipe its owner accepted as never computed again, the "
-            "reason the migration left it at that version; the analysis route then refuses to "
+            "reason the migration left it at that version; the runner then refuses to "
             "compute it again with recipe_frozen. Left out on every other recipe"
         ),
     )

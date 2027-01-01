@@ -67,8 +67,7 @@ The prices:
   (`groupby.recorded_fold_groups`) and one a row where they bound none, and a frame1 document
   at least its decode (`render`). A render whose file's move facts read the frame summed adds
   that fold where the sum fits its caller's class cap (`render_with_facts`).
-- A comparison with a stored frame, by an analysis run or verification for the pair it
-  answers, reads that frame under a separate reservation, with nothing else, priced on its links before it reads any
+- A verification's comparison with the stored frame of the pair it answers reads that frame under a separate reservation, with nothing else, priced on its links before it reads any
   (`stored_frame_compare`).
 - An analysis run reserves `ANALYSIS_BASE_BYTES`, the read of each root (`root_read_bytes`),
   an engine term of its root rows times its operator class's bytes a row, and a join term for
@@ -408,7 +407,7 @@ def stored_frame_read_bytes(location: StoredArtifactLocation, *, rows: int) -> i
 def stored_frame_compare(
     copies: Sequence[StoredArtifactLocation], *, rows: int, ledger: ByteLedger | None
 ) -> Price:
-    """A read of a pair's stored frame to hash it, as an analysis run compares a pair recorded
+    """A read of a pair's stored frame to hash it, as a verification compares a pair recorded
     without a frame hash (`render.linked_stored_frame`), where `copies` are the links the read
     may request: the pair's canonical frames and its frame1 documents within the decode bound.
     It has `STORED_RENDER_BASE_BYTES`, and at most the read of one copy
@@ -733,10 +732,15 @@ DERIVED_RENDER_BYTES_PER_ROW: dict[tuple[str, bool], int] = {
 }
 
 
+MAX_OUTPUT_ROWS = 250_000
+"""The most rows a derived frame has. Coverage cannot estimate the rows a tree computes, so the
+bound is checked once the tree's top step has run (`analysis.runner.computing`)."""
+
+
 def derived_render(*, format: str, bundle: bool, max_rows: int, ledger: ByteLedger | None) -> Price:
     """A derived file render in `format`, alone or in a bundle (`derived.render_derived_file`,
     `derived.restore_frame_file`): the format's bytes a row (`DERIVED_RENDER_BYTES_PER_ROW`) at
-    `max_rows`, the most rows a derived frame has (`published.PUBLISH_MAX_ROWS`), since a
+    `max_rows`, the most rows a derived frame has (`MAX_OUTPUT_ROWS`), since a
     derived version records no row count.
 
     Raises:

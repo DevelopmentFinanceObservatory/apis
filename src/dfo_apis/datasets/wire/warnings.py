@@ -60,8 +60,7 @@ REPORTERS_COMBINED = "reporters_combined"
 """The warning a frame raises when its rows set those of two or more reporting
 organisations of a dataset declaring `members_report_overlapping_accounts` side by side and no
 value adds the rows of two of them, which `REPORTERS_SUMMED` would state
-(`datasets_api.reporter_counts`, `datasets_api.groupby.ReporterCheck`,
-`datasets_api.analysis.framed_reporters`)."""
+(`datasets_api.reporter_counts`, `datasets_api.groupby.ReporterCheck`)."""
 
 
 REPORTER_CODES = frozenset({REPORTERS_SUMMED, REPORTERS_COMBINED})
@@ -172,61 +171,6 @@ def currency_not_yet_shared_message(until: str) -> str:
 PLACES_OR_DONORS_OVERLAP = "places_or_donors_overlap"
 """The warning an Analysis run raises when a sum or a mean adds two places or parties that include
 the same amounts, such as Kenya and the World, or when it could not be checked whether they do."""
-
-
-def places_or_donors_overlap_message(
-    named: Sequence[str],
-    *,
-    shared: str | None,
-    in_some_years: str | None,
-    period: str,
-    taken_away: bool = False,
-) -> str:
-    """The `PLACES_OR_DONORS_OVERLAP` message for the two places or donors `named`, `shared` a place
-    or donor inside both, which is one of the two where the other includes it, and `None` where it
-    is not known whether they share one. `in_some_years` is the one of the two that `shared` was in
-    for some years only, or may have been where no source dates it. `taken_away` says that the
-    figure takes both away, where else it adds them. `named` is empty where the check could not be
-    made."""
-    if not named:
-        return (
-            "It could not be checked whether the places or donors combined here include the same "
-            "amounts, so the figure may count some amounts twice."
-        )
-    one, other = named
-    does = "takes away" if taken_away else "adds up or averages"
-    twice = "take some amounts away" if taken_away else "count some amounts"
-    if shared is None:
-        return (
-            f"A figure here {does} {one} and {other}. It could not be checked whether "
-            f"they include the same amounts, so the figure may {twice} twice."
-        )
-    when = f" for {period}" if period else ""
-    if one == other and taken_away:
-        return (
-            f"A figure here takes {one}{when} away more than once, because two of the figures it "
-            "takes away include it."
-        )
-    if one == other:
-        return (
-            f"A figure here counts {one}{when} more than once, because two of the figures it adds "
-            "up or averages include it."
-        )
-    if in_some_years is not None:
-        return (
-            f"A figure here {does} {one} and {other}{when}. "
-            f"{in_some_years} may include {shared} in some years only, so the figure may {twice} "
-            "twice."
-        )
-    if shared in named:
-        whole = other if shared == one else one
-        inside = f"{whole} includes {shared}"
-    else:
-        inside = f"both include {shared}"
-    return (
-        f"A figure here {does} {one} and {other}{when}. The two overlap: {inside}, so "
-        f"the same amounts are {'taken away' if taken_away else 'counted'} twice."
-    )
 
 
 DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {

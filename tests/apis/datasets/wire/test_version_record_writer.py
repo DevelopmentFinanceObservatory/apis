@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -9,9 +10,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.versions.storage import version_store as version_store_module
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter, rendering_key
 from dfo_apis.datasets.wire.records.versions import (
+    DESCRIPTION_BUILD_FAILED_MARKER,
     ArtifactRecord,
+    VersionDescriber,
     VersionRecord,
     VersionWrite,
 )
@@ -22,10 +26,13 @@ from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     VersionFactsMissing,
 )
+from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._store_fault_doubles import (
     DriverExplodingFakeDatasetStore,
     SqlstateExplodingFakeDatasetStore,
 )
+from tests.apis.datasets._v1_runs import computed_description
 from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 
@@ -284,6 +291,80 @@ def test_live_writer_does_not_rewrite_an_already_recorded_versions_facts(version
     assert record_row["input_content_versions"] == ["cv_first"]
     assert [row["artifact_digest"] for row in artifact_rows] == ["sha256:aaa", "sha256:ccc"]
     assert describer.described == [FrameLineage(input_content_versions=["cv_first"])]
+
+
+class _FailingDescriber(_CapturingDescriber):
+    def describe(self, version: VersionRecord, *, base: object) -> None:
+        raise RuntimeError("a defect in the record builder")
+
+
+_DESCRIBED = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32}
+
+
+def _described_version(describer: VersionDescriber) -> VersionRecord:
+    return VersionRecord(
+        subject_id=_DESCRIBED["spec_id"],
+        subject_kind="spec",
+        content_version=_DESCRIBED["content_version"],
+        schema_version=1,
+        facts=_FACTS,
+        describer=describer,
+    )
+
+
+def _described_rows(store: FakeVersionRecordDatasetStore) -> tuple[int, int]:
+    """The version rows and the description records `store` holds."""
+    with store.transaction() as tx:
+        versions = tx.fetch_all("SELECT subject_id FROM datasets.version_record")
+        records = tx.fetch_all("SELECT subject_id FROM datasets.description_record")
+    return len(versions), len(records)
+
+
+def test_a_describer_that_raises_leaves_the_version_stored_without_a_record(version_store, caplog):
+    """The defect is logged once at error level."""
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    with caplog.at_level(logging.ERROR):
+        assert writer.record_version(_described_version(_FailingDescriber())) is True
+
+    assert _described_rows(version_store) == (1, 0)
+    (failure,) = [r for r in caplog.records if DESCRIPTION_BUILD_FAILED_MARKER in r.getMessage()]
+    assert failure.levelno == logging.ERROR
+    assert f"content_version={_DESCRIBED['content_version']}" in failure.getMessage()
+
+
+class _StatedDescriber(_CapturingDescriber):
+    """Describes a version as `record`."""
+
+    def __init__(self, record: DescriptionRecord) -> None:
+        super().__init__()
+        self._record = record
+
+    def describe(self, version: VersionRecord, *, base: object) -> DescriptionRecord:
+        return self._record
+
+
+def test_a_failed_record_insert_rolls_back_the_version_row(version_store, monkeypatch):
+    """The version row and its description record are written in one transaction."""
+    record = computed_description(
+        build_frame(role_keys=(), rows=[{"stat_var": "dcid:A", "time_period": "2020", "value": 1}]),
+        **_DESCRIBED,
+        inputs=["cv_" + "0" * 32],
+        steps=None,
+    )
+    writer = LiveVersionRecordWriter(store=version_store)
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("record insert failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(version_store_module, "insert_description", refused)
+        with pytest.raises(DatasetsStoreUnavailable):
+            writer.record_version(_described_version(_StatedDescriber(record)))
+    assert _described_rows(version_store) == (0, 0)
+
+    writer.record_version(_described_version(_StatedDescriber(record)))
+    assert _described_rows(version_store) == (1, 1)
 
 
 def _without_resolved_stat_vars(facts: ManifestFacts) -> ManifestFacts:
@@ -652,35 +733,6 @@ def test_two_rendering_option_sets_sharing_one_digest_still_yield_two_rows(versi
     assert len({row["rendering_key"] for row in rows}) == 2
 
 
-def test_record_artifact_adds_a_rendering_to_an_already_recorded_version(version_store):
-    """`record_artifact` adds a rendering idempotently to an existing version."""
-    writer = LiveVersionRecordWriter(
-        store=version_store, now=lambda: datetime(2026, 1, 1, tzinfo=UTC)
-    )
-    writer.record_version(
-        VersionRecord(
-            subject_id="spec_a",
-            subject_kind="spec",
-            content_version="cv1",
-            schema_version=1,
-            facts=_FACTS,
-            artifacts=(_artifact_record("sha256:aaa"),),
-        )
-    )
-    second_artifact = _artifact_record("sha256:bbb")
-
-    writer.record_artifact(subject_id="spec_a", content_version="cv1", artifact=second_artifact)
-    writer.record_artifact(subject_id="spec_a", content_version="cv1", artifact=second_artifact)
-
-    with version_store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT artifact_digest FROM datasets.version_artifact "
-            "WHERE subject_id = %s AND content_version = %s ORDER BY artifact_digest",
-            ("spec_a", "cv1"),
-        )
-    assert [row["artifact_digest"] for row in rows] == ["sha256:aaa", "sha256:bbb"]
-
-
 _LINK_NOW = datetime(2026, 3, 1, tzinfo=UTC)
 
 
@@ -702,8 +754,9 @@ def test_a_rendering_key_keeps_its_link_only_while_the_linked_digest_is_servable
     no servable location, as `select_servable_locations` judges one at the writer's `now`."""
     writer = LiveVersionRecordWriter(store=version_store, now=lambda: _LINK_NOW)
     rendering = {"format": "csv", "bundle": True}
-    writer.record_version(
-        VersionRecord(
+
+    def linking(digest: str) -> VersionRecord:
+        return VersionRecord(
             subject_id="spec_a",
             subject_kind="spec",
             content_version="cv1",
@@ -711,11 +764,12 @@ def test_a_rendering_key_keeps_its_link_only_while_the_linked_digest_is_servable
             facts=_FACTS,
             artifacts=(
                 ArtifactRecord(
-                    artifact_digest="sha256:old", rendering=rendering, media_type="application/zip"
+                    artifact_digest=digest, rendering=rendering, media_type="application/zip"
                 ),
             ),
         )
-    )
+
+    writer.record_version(linking("sha256:old"))
     if tier is not None:
         with version_store.transaction() as tx:
             tx.execute(
@@ -725,13 +779,7 @@ def test_a_rendering_key_keeps_its_link_only_while_the_linked_digest_is_servable
                 ("sha256:old", tier, "bucket", "sha256:old", stored_at),
             )
 
-    writer.record_artifact(
-        subject_id="spec_a",
-        content_version="cv1",
-        artifact=ArtifactRecord(
-            artifact_digest="sha256:new", rendering=rendering, media_type="application/zip"
-        ),
-    )
+    writer.record_version(linking("sha256:new"))
 
     with version_store.transaction() as tx:
         rows = tx.fetch_all(
@@ -740,21 +788,6 @@ def test_a_rendering_key_keeps_its_link_only_while_the_linked_digest_is_servable
             ("spec_a", "cv1"),
         )
     assert [row["artifact_digest"] for row in rows] == [linked]
-
-
-def test_record_artifact_against_a_failing_store_raises_datasets_store_unavailable():
-    store = SqlstateExplodingFakeDatasetStore(sqlstate="23503")
-    writer = LiveVersionRecordWriter(store=store, now=lambda: datetime(2026, 1, 1, tzinfo=UTC))
-
-    with pytest.raises(DatasetsStoreUnavailable) as excinfo:
-        writer.record_artifact(
-            subject_id="spec_a", content_version="cv1", artifact=_artifact_record("sha256:aaa")
-        )
-
-    exc = excinfo.value
-    assert exc.__cause__ is None
-    assert exc.__context__ is None
-    assert exc.sqlstate == "23503"
 
 
 def test_rendering_key_matches_the_key_record_version_stored(version_store):

@@ -144,7 +144,7 @@ class Deps:
 
     def serving(self) -> Deps:
         """This bundle as the request it is read in serves it: its `snapshot_reader` reads the
-        move facts rows of the request's facts stamp alone (`move_facts.serving_facts_stamp`,
+        move facts rows of the request's facts stamp alone (`move_facts.facts_stamp`,
         `dfo_apis.stores.dataset_records.snapshot.stamped_reader`), the stamp of the request's code index and
         bound release. The view is built once per request context and release.
 
@@ -426,7 +426,7 @@ async def open_deps(
             ),
             recipe_store=_given_or(
                 overrides.recipe_store,
-                lambda: LiveRecipeStore(store=_store(), write_fence=settings.recipe_write_fence),
+                lambda: LiveRecipeStore(store=_store()),
             ),
             description_store=_given_or(
                 overrides.description_store,

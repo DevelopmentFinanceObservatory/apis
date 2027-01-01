@@ -3,25 +3,22 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from typing import Any, overload
 
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 
-from dfo_analysis_engine.identity.execution_identity import current_execution_identity
-from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
-from dfo_analysis_engine.run.calls import CarriedFacts, facts_stand
+from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.run.evaluate import (
     Evaluation,
     Policy,
     RootFrame,
     StepCall,
-    carried_through,
     evaluate,
     latest_period_of,
     may_add,
@@ -32,14 +29,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.admission.pricing import Price
-from dfo_apis.datasets.analysis.counted_twice import (
-    OverlapCheck,
-    OverlapReads,
-    named_overlaps,
-    run_memberships,
-)
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.admission.pricing import MAX_OUTPUT_ROWS, Price
 from dfo_apis.datasets.analysis.recipes.forms import (
     ROOT_RECORD_MEMBERS,
     anchors_by_record,
@@ -73,12 +63,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ANCHOR_ROOTS,
     STAT_VAR_WORD,
     AnalysisBounds,
-    AnalysisPending,
     AnalysisRequest,
     AnalysisStores,
     AnalysisTooLarge,
     EvaluationFacts,
-    HeadsUnsettled,
     Latest,
     LocatedRoot,
     RenderNeeded,
@@ -88,14 +76,11 @@ from dfo_apis.datasets.analysis.runner.requests import (
     StepNode,
     party_total_members,
 )
-from dfo_apis.datasets.models.manifest import RecordRead
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 __all__ = [
-    "ANSWER_FORMAT",
     "Computed",
     "compute_analysis",
     "matched_root_variables",
@@ -113,31 +98,23 @@ def plan_roots(
     *,
     source: RootSource,
     bounds: AnalysisBounds,
-    stores_answer: bool = False,
     pinned_records: bool = False,
 ) -> tuple[dict[str, Any], list[PlannedRoot]]:
     """The working tree of `request` and its roots, derived roots expanded, each request root
     that states no `groupby` with the words the steps over it name (`PlannedRoot`).
-    `stores_answer` is whether the run stores its answer (`prepare_analysis`), so it expands a
-    derived root, at any depth, when its recipe is `Replayable`, and when it is `Settleable`
-    only with `bounds.refuse_unmigrated_recipes` off (`_recipe_roots`). A run
-    storing nothing, as `maintenance diff-recipes` and `verify` compute, reads any recipe whose
-    roots it reads and none of whose roots states a scope, and with `pinned_records`, as
-    archived replay reads it, pins each of those roots to the file its record names.
+    A derived root is expanded from any recipe whose roots the runner reads and none of whose
+    roots states a scope (`recipe_roots`), and with `pinned_records`, as archived replay reads
+    it, each of those roots is pinned to the file its record names.
 
     Raises:
         SeveralMembers: A ref input has several members.
         FrameUnavailable: A derived root's recipe is not stored, or reads a root in a rendering
             the runner does not reproduce.
-        RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
+        RecipeFrozen: As `recipe_roots` raises it.
         AnalysisTooLarge: The tree has more than `bounds.max_nodes` nodes.
     """
     tree, plan = planned_request(
-        request,
-        source=source,
-        bounds=bounds,
-        stores_answer=stores_answer,
-        pinned_records=pinned_records,
+        request, source=source, bounds=bounds, pinned_records=pinned_records
     )
     return tree, plan.planned()
 
@@ -147,7 +124,6 @@ def planned_request(
     *,
     source: RootSource,
     bounds: AnalysisBounds,
-    stores_answer: bool,
     pinned_records: bool = False,
 ) -> tuple[dict[str, Any], Plan]:
     """The working tree of `request` and the plan that walked it, as `plan_roots` plans
@@ -155,8 +131,6 @@ def planned_request(
     plan = Plan(
         max_nodes=bounds.max_nodes,
         rolling_tree=request.rolling == "tree",
-        stores_answer=stores_answer,
-        refuse_unmigrated_recipes=bounds.refuse_unmigrated_recipes,
         sum_selected_codes=bounds.sum_selected_codes,
         pinned_records=pinned_records,
     )
@@ -175,41 +149,19 @@ def resolve_roots(
     latest: Latest,
     trace_id: str | None,
 ) -> list[ResolvedRoot]:
-    """Every root at the version it is read at. Every root is resolved before a root that
-    cannot be read yet answers, so each head to settle is named, and each rebuild a run waits
-    on is submitted, at once. Unsettled heads answer first, then the pending ones, then a root
-    needing a frame read, so a run that waits on a rebuild does not take any analysis thread to render;
-    a refusal answers as soon as its root meets it.
+    """Every root at the version it is read at. Every root is resolved before one that needs a
+    frame read answers, so a refusal answers first.
 
     Raises:
-        HeadsUnsettled: Newest roots' heads need settling, every one named.
-        AnalysisPending: A root's dataset is still building.
-        RenderNeeded: A root is keyed only once a frame is read, the first one met.
+        RenderNeeded: A root's version is known only once a frame is read, the first one met.
     """
     resolved: list[ResolvedRoot] = []
-    pending: list[AnalysisPending] = []
-    unsettled: dict[str, str] = {}
     needed: RenderNeeded | None = None
     for planned in roots:
         try:
             resolved.append(resolve(planned, source=source, latest=latest, trace_id=trace_id))
-        except AnalysisPending as waiting:
-            pending.append(waiting)
-        except HeadsUnsettled as heads:
-            for served, posted in heads.heads.items():
-                unsettled.setdefault(served, posted)
         except RenderNeeded as render:
             needed = needed or render
-    if unsettled:
-        raise HeadsUnsettled(unsettled)
-    if pending:
-        raise AnalysisPending(
-            # Roots of one dataset wait on one rebuild, named once.
-            operations=list(
-                dict.fromkeys(operation for waiting in pending for operation in waiting.operations)
-            ),
-            retry_after_s=max(waiting.retry_after_s for waiting in pending),
-        )
     if needed is not None:
         raise needed
     return resolved
@@ -256,11 +208,8 @@ def merged_roots[R: ResolvedRoot](
     sum stated, a stated rendering beside a stored recipe's root, or a Spec root beside the
     version it reads. The recipe, its ids and the rows read are then those of a tree naming
     the root once, however the request spells it. A pinned and an unpinned root of one record
-    stay two, so the pin refuses a replaced file and keys the answer (`request_key`). A
-    merged root keeps the
-    first `sum_refused` among those it merges, with the `by` it is logged with
-    (`sum_refused_by`), the first stored head any of them resolved to (`ResolvedRoot.head`),
-    names `stat_var` when any of them did (`ResolvedRoot.stat_var_named`), and is counted alone when
+    stay two, so the pin refuses a replaced file. A merged root keeps the first `sum_refused`
+    among those it merges, names `stat_var` when any of them did (`ResolvedRoot.stat_var_named`), and is counted alone when
     all of them are (`ResolvedRoot.counted_alone`)."""
     index: dict[int, int] = {}
     kept: list[R] = []
@@ -275,9 +224,7 @@ def merged_roots[R: ResolvedRoot](
             kept[first[key]] = replace(
                 held,
                 sum_refused=held.sum_refused or root.sum_refused,
-                sum_refused_by=held.sum_refused_by or root.sum_refused_by,
                 stat_var_named=held.stat_var_named or root.stat_var_named,
-                head=held.head or root.head,
                 counted_alone=held.counted_alone and root.counted_alone,
             )
         index[at] = first[key]
@@ -299,8 +246,7 @@ def locate_roots(
 ) -> list[LocatedRoot]:
     """`resolved`, each located (`RootSource.locate`), once the rows their versions record
     are summed against `cap`. A run calls this right before it takes its ledger reservation,
-    so the refusals the records decide come before any wait, and a stored answer, keyed
-    before, reads no frame location.
+    so the refusals the records decide come before any wait.
 
     Raises:
         AnalysisTooLarge: The roots' versions record more than `cap` rows.
@@ -389,7 +335,7 @@ def step_call(node: Mapping[str, Any]) -> StepCall | None:
 UNPRICED_AMOUNT_ROWS = pricing.ANALYSIS_BASE_BYTES // pricing.AMOUNT_BYTES_PER_ROW
 """The amounts a run may hold for the check of what its values count twice, beside those its price
 counts (`amount_rows`) and its root rows once, which the engine term covers: 78,033 rows at 1,290
-bytes in the 96 MiB the run reserves to store its output, which the check ends before. Above them
+bytes in the 96 MiB the run reserves beside its frames. Above them
 all the check is not made, and the answer says so."""
 
 
@@ -480,43 +426,32 @@ def with_room(
 
 
 type Permit = Callable[[Price], AbstractContextManager[object]]
-"""What holds a run's ledger reservation of the price it is given while it reads, computes
-and stores (`analysis.runner.runtime.analysis_permit`); `nullcontext` where no ledger bounds it."""
+"""What holds a run's ledger reservation of the price it is given while it reads and computes
+(`analysis.runner.runtime.analysis_permit`); `nullcontext` where no ledger bounds it."""
 
 
 @dataclass(frozen=True, kw_only=True)
 class Computed[Known]:
     """A tree computed and not stored: the engine's evaluation, the roots it read in the
-    recipe's order, the `stat_var` values of each root's frame by its index in the tree, the
-    output digest of its frame, the overlapping reporters the engine's policy read
-    (`overlapping_reporters`), the facts basis its stored answer keeps (`facts_basis`), and
-    whether the check of what its sums count twice was made or failed, `None` where the run makes
-    none (`counted_twice.OverlapReads.outcome`)."""
+    recipe's order, the `stat_var` values of each root's frame by its index in the tree, and the
+    output digest of its frame."""
 
     evaluation: Evaluation[Known]
     roots: tuple[ResolvedRoot, ...]
     root_variables: Mapping[int, frozenset[str]]
     output_digest: str
-    overlapping: frozenset[str]
-    facts_basis: Mapping[str, Any] | None = None
-    overlap_check: OverlapCheck | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class ComputedFacts:
-    """What a run or a verification keeps of a `Computed` once its frame is freed: the facts
-    of its evaluation, its roots without their read handles, the `stat_var` values of each
-    root's frame by its index in the tree, the output digest of its frame, the overlapping
-    reporters the engine's policy read, the facts basis its stored answer keeps
-    (`facts_basis`), and how the check of what its sums count twice went."""
+    """What a verification keeps of a `Computed` once its frame is freed: the facts of its
+    evaluation, its roots without their read handles, the `stat_var` values of each root's
+    frame by its index in the tree, and the output digest of its frame."""
 
     evaluation: EvaluationFacts
     roots: tuple[ResolvedRoot, ...]
     root_variables: Mapping[int, frozenset[str]]
     output_digest: str
-    overlapping: frozenset[str]
-    facts_basis: Mapping[str, Any] | None = None
-    overlap_check: OverlapCheck | None = None
 
     @classmethod
     def of(cls, computed: Computed) -> ComputedFacts:
@@ -525,9 +460,6 @@ class ComputedFacts:
             roots=computed.roots,
             root_variables=computed.root_variables,
             output_digest=computed.output_digest,
-            overlapping=computed.overlapping,
-            facts_basis=computed.facts_basis,
-            overlap_check=computed.overlap_check,
         )
 
     @property
@@ -565,22 +497,16 @@ def evaluated[Known](
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
     priced_amounts: int = 0,
-    enrichment: EnrichmentLookup | None = None,
-    adds_ratios: bool = False,
 ) -> Computed[Known]:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
-    run's ledger reservation. With `enrichment`, the result states the places or parties its
-    values count twice (`counted_twice.run_memberships`), and its figures are as without.
-    `memberships`, for a build of a derived version, decide as well which group totals a sum
-    leaves out, by the `rules` of its source (`dfo_analysis_engine.run.policy.Policy`). Its price counts
-    `priced_amounts` rows for the check (`amount_rows`). A caller gives one of the two or neither.
-    `overlapping` is as `compute_analysis` takes it. With `adds_ratios`, a step may add several
-    years of a ratio, whatever `source` says of ratios (`RootSource.is_ratio`): a stored recipe computed
-    again on newer data keeps the steps it was stored with.
+    run's ledger reservation. `memberships`, for a build of a derived version, decide which group
+    totals a sum leaves out, by the `rules` of its source (`dfo_analysis_engine.run.policy.Policy`),
+    and what its result counts twice. Its price counts `priced_amounts` rows for that check
+    (`amount_rows`). `overlapping` is as `compute_analysis` takes it.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes
-            `PUBLISH_MAX_ROWS` rows, refused before it is digested.
+            `MAX_OUTPUT_ROWS` rows, refused before it is digested.
     """
     frames = read_roots(resolved, source=source, cap=bounds.max_root_rows)
     if memberships is not None:
@@ -596,9 +522,8 @@ def evaluated[Known](
         codes=source.code_index,
         memberships=memberships,
         overlapping=overlapping,
-        enrichment=enrichment,
         rules=source.rules(),
-        is_ratio=None if adds_ratios else source.is_ratio,
+        is_ratio=source.is_ratio,
     )
 
 
@@ -613,18 +538,17 @@ def evaluated_frames[Known](
     rules: SourceRules[Known] | None,
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
-    enrichment: EnrichmentLookup | None = None,
     is_ratio: Callable[[UnitCell], bool] | None = None,
 ) -> Computed[Known]:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
-    (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
+    (`Engine.matched`). `memberships` and `overlapping` are as `evaluated` takes
     them, `rules` are those of the source the frames came from (`RootSource.rules`), and `is_ratio`
     is as `policy.Policy` has it.
     Times under the `evaluate` phase.
 
     Raises:
-        AnalysisTooLarge: The frame passes `PUBLISH_MAX_ROWS` rows, refused before it is digested.
+        AnalysisTooLarge: The frame passes `MAX_OUTPUT_ROWS` rows, refused before it is digested.
     """
     with phase("evaluate"):
         return _evaluated_tree(
@@ -636,7 +560,6 @@ def evaluated_frames[Known](
             codes=codes,
             memberships=memberships,
             overlapping=overlapping,
-            enrichment=enrichment,
             rules=rules,
             is_ratio=is_ratio,
         )
@@ -652,7 +575,6 @@ def _evaluated_tree[Known](
     codes: CodeIndex | None,
     memberships: Memberships | None,
     overlapping: frozenset[str] | None,
-    enrichment: EnrichmentLookup | None,
     rules: SourceRules[Known] | None,
     is_ratio: Callable[[UnitCell], bool] | None,
 ) -> Computed[Known]:
@@ -702,13 +624,6 @@ def _evaluated_tree[Known](
         fill_literals(tree, anchor.period)
     if overlapping is None:
         overlapping = overlapping_reporters(codes)
-    overlap_reads = None
-    if memberships is None and codes is not None and enrichment is not None:
-        overlap_reads = OverlapReads(enrichment=enrichment)
-        memberships = replace(
-            run_memberships(codes=codes, reads=overlap_reads, roots=ordered, frames=inputs),
-            most_rows=most_amount_rows(frames),
-        )
     try:
         evaluation = evaluate(
             tree,
@@ -740,13 +655,9 @@ def _evaluated_tree[Known](
         raise AnalysisRefused(
             named, roots=refused.roots, verb=refused.verb, path=refused.path
         ) from refused
-    if codes is not None and overlap_reads is not None:
-        evaluation = named_overlaps(evaluation, codes=codes, reads=overlap_reads)
     rows = evaluation.frame.num_rows
-    if rows > PUBLISH_MAX_ROWS:
-        raise AnalysisTooLarge(
-            ceiling_kind="analysis_output_rows", count=rows, cap=PUBLISH_MAX_ROWS
-        )
+    if rows > MAX_OUTPUT_ROWS:
+        raise AnalysisTooLarge(ceiling_kind="analysis_output_rows", count=rows, cap=MAX_OUTPUT_ROWS)
     root_variables = {index: stat_vars(root.frame) for index, root in inputs.items()}
     names = minted_variable_names(evaluation.tree, root_variables)
     return Computed(
@@ -758,9 +669,6 @@ def _evaluated_tree[Known](
         ),
         root_variables=root_variables,
         output_digest=output_digest(evaluation.frame, names),
-        facts_basis=facts_basis(evaluation, order),
-        overlapping=overlapping,
-        overlap_check=None if overlap_reads is None else overlap_reads.outcome,
     )
 
 
@@ -774,89 +682,6 @@ def _newest_year(roots: Sequence[ResolvedRoot]) -> Callable[[frozenset[int]], in
         )
 
     return of
-
-
-def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:
-    """What a stored answer keeps to check the record of its frame's move facts against the
-    facts the request's roots include (`record_stands`), `None` when its result states none:
-    `carry`, how the result's facts were read from its roots' (`Evaluation.carry`); `roots`,
-    the position among the request's resolved roots of each root index `carry` names
-    (`order`); and `periods`, the result's distinct periods, which its
-    `periods.complete_through` reads."""
-    if evaluation.shape.move_facts is None:
-        return None
-    return {
-        "carry": evaluation.carry,
-        "roots": list(order),
-        "periods": distinct(evaluation.frame.table, "time_period"),
-    }
-
-
-def derived_facts_stamp(stamp: str) -> str:
-    """The stamp a derived frame's move facts record is written and read under: the serving
-    facts stamp `stamp` (`move_facts.facts_stamp`), the answer format and the engine's
-    execution identity, so a record retires when the code index, the release coverage, the
-    facts' shape or the engine moves."""
-    identity = current_execution_identity().canonical_string()
-    return f"{stamp}+{ANSWER_FORMAT}+{identity}"
-
-
-def record_stands(
-    record: RecordRead, basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
-) -> bool:
-    """Whether `record`, a derived frame's move facts as stored for its frame file, stands against
-    `resolved`, the request's roots: a record of none stands where the answer's basis says its
-    result stated none, and facts stand where they state what the roots' facts give through
-    the steps `basis` keeps (`dfo_analysis_engine.run.calls.facts_stand`), every fact unknown for a
-    root that states none. A record this build cannot read stands, stating none, only where
-    the basis says the run that stored the answer read its record back unreadable
-    (`UNREADABLE_RECORD`, as when the engine writes facts this build's models do not read)
-    and the roots still include what that run's roots copied through the steps, so a repeat
-    over it computes nothing; any other unreadable record, as one damaged since, is a miss
-    that computes once and writes the record again."""
-    if not record.readable:
-        if basis is None or UNREADABLE_RECORD not in basis:
-            return False
-        carried = _carried_result(basis, resolved)
-        return carried is not None and asdict(carried) == basis[UNREADABLE_RECORD]
-    if record.facts is None or basis is None:
-        return record.facts is None and basis is None
-    carried = _carried_result(basis, resolved)
-    return carried is not None and facts_stand(
-        record.facts, carried=carried, periods=basis["periods"]
-    )
-
-
-def miss_reason(record: RecordRead | None, basis: Mapping[str, Any] | None) -> str:
-    """Why a stored answer over `record` missed: `unread` for no record read under the serving
-    stamp. `unreadable` for a record this build cannot read that the answer's run did not
-    read back so (`UNREADABLE_RECORD`). `moved` for one that differs from the
-    roots' facts, an unreadable record its run marked included."""
-    if record is None:
-        return "unread"
-    if not record.readable and (basis is None or UNREADABLE_RECORD not in basis):
-        return "unreadable"
-    return "moved"
-
-
-UNREADABLE_RECORD = "unreadable_record"
-"""The member of an answer's facts basis a run sets when the record it wrote read back as one
-this build cannot read, holding the facts its result carried from its roots
-(`calls.CarriedFacts`), which `record_stands` checks a later request's roots against."""
-
-
-def _carried_result(
-    basis: Mapping[str, Any], resolved: Sequence[ResolvedRoot]
-) -> CarriedFacts | None:
-    """The facts a result includes from `resolved`, roots in the order `basis["roots"]` places
-    them, through the steps `basis` keeps; `None` when a position falls past `resolved`."""
-    if any(position >= len(resolved) for position in basis["roots"]):
-        return None
-    roots = {
-        index: resolved[position].carried or CarriedFacts()
-        for index, position in enumerate(basis["roots"])
-    }
-    return carried_through(basis["carry"], roots)
 
 
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
@@ -988,7 +813,6 @@ def compute_analysis[Known](
 
     Raises:
         AnalysisRefused: The engine refuses the tree.
-        AnalysisPending: A root is still building.
         SeveralMembers, FrameUnavailable, AnalysisTooLarge: As their docstrings say.
     """
     working, roots = plan_roots(request, source=source, bounds=bounds, pinned_records=True)
@@ -998,7 +822,7 @@ def compute_analysis[Known](
         resolved,
         codes=source.code_index,
         rules=source.rules(),
-        moved=() if request.latest is False else moved_roots(roots, resolved),
+        moved=moved_roots(roots, resolved) if request.latest else (),
     )
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
@@ -1014,7 +838,7 @@ def compute_analysis[Known](
             located,
             source=source,
             bounds=bounds,
-            latest=request.latest is True,
+            latest=request.latest,
             memberships=memberships,
             overlapping=overlapping,
             priced_amounts=held,
@@ -1025,49 +849,6 @@ def compute_analysis[Known](
         # Freed before `permit` is given back, which a `return` inside it would not do.
         del computed
     return facts
-
-
-# The format of a stored answer's body (`AnalysisResult.body`), part of every request key, so
-# only a body of this format is answered. Raise it whenever the body changes. Format 4 includes
-# code dcids in `stat_var_<axis>` cells (`dfo_apis.datasets.frames.decode`). Format 5 reads a party's kind
-# on a declared composite's root rows over the composite's component tables
-# (`dfo_data_tools.indexes.code_index.model.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
-# total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
-# beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
-# Format 7 states the summary's move facts in their version 2 shape, the calls the engine
-# checked in place of each role's rank code (`dfo_analysis_engine.run.move_facts`).
-# Format 8 states the summary's engine result bounded, under `bounded` with the caps it is
-# bounded by, in place of the full `result`, so no
-# answer stored with a full summary is served, and states `exclusions` null with
-# `exclusion_counts` beside a summary in its minimal envelope.
-# Format 9 states the unchecked facts of a result past the facts' cell cap or budget
-# (`MoveFacts.checked`), where format 8 stated none. Format 10 states the move facts the record
-# on the frame file's link has (`derived_facts_stamp`), and a stored body is a hit only while
-# that record stands against the request's roots, so every stored answer misses once and its
-# recompute writes the record. Format 11 includes `warnings` (`analysis_warnings`) and keys the
-# overlap policy of the request's roots (`request_policy`). Format 12 states a summed rank's
-# `pooled_parties` (`dfo_analysis_engine.verbs.rank.RankResult`). Format 13 states
-# `reporters_combined` where the frame sets two or more reporting organisations side by side
-# (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
-# partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
-# engine states `entities_summable`, which no answer
-# of format 13 states. Format 15 states `series_points` beside a per-period list's cut.
-# On dev, the build at 64c4ca3 also stored format 14
-# answers that state them, which a build older than it would serve on a rollback. Format 16
-# states `one_year_members` for a change over a sum (`dfo_analysis_engine.run.one_year`).
-# Format 17 leaves out a dimension that follows from another, as a recipient's type does.
-# Format 18 states neither the `summary` nor the `exclusions`. The format is a member of every
-# request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
-# of every verb, misses once and is computed again, and every derived frame's move facts record
-# is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/18"
-
-OVERLAP_CHECK_FORMAT = 2
-"""The format of what an answer states of the amounts its sums count twice
-(`dfo_apis.datasets.analysis.counted_twice`). It is a member of the request key of a tree whose
-values may add two amounts (`dfo_analysis_engine.run.evaluate.may_add`) and of no other, so raising
-it computes those answers again and leaves the rest stored. Format 2 states the amounts taken away
-twice."""
 
 
 def matched_root_variables(
@@ -1085,7 +866,7 @@ def matched_root_variables(
     (`recipe_store.root_merge_key`), else the first read under the members the runner records
     (`recipe_store.ROOT_RECORD_MEMBERS`). Archived replay reads the stored records themselves,
     so each stored root matches the root read under its record, and two copies of one
-    record naming two files each match theirs. A run of the route records only the members
+    record naming two files each match theirs. A run of the v1 API recorded only the members
     the runner writes, so a stored root with the `read_options` the recipe sweep recorded
     (`root_options.READ_OPTIONS`) or a copied `artifact_digest` matches the root read under its
     runner members. Members neither identity has, such as a mint record's `stat_var_count`,

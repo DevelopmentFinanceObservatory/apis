@@ -663,14 +663,13 @@ environment around the data-mcp release that reads a recipe's `schema_version`, 
 `--dry-run` first (`deploy/README.md` gives the order).
 It brings each row of `datasets.frame_recipe` whose recipe states `schema_version` 1, superseded
 or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
-`normal_form_hash` and `replay_key` as the analysis route does, and writes the row with
+`normal_form_hash` and `replay_key` as the v1 API did, and writes the row with
 `schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
 cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
-`recipe.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns have a derived frame's identity:
+`recipe.MAX_RECIPE_BYTES`, the bound every stored recipe keeps (`over_size`). The row's columns have a derived frame's identity:
 card revisions record no
-derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
-request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
-database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
+derived frame's hash. The run writes nothing in the Presentation
+database. `INSTANT` is when the v1 API first wrote a recipe in the environment, with its
 UTC offset. `--survey` reads instead and writes one `datasets_recipes_surveyed` line: the rows
 and those at version 2, the newest `recorded_at` of a row with a root copied from a data-mcp
 mint record (it includes `stat_var_count`), and how many rows with no such root were recorded
@@ -725,28 +724,27 @@ on any other version keeps its columns, `kind` aside, where that replay added th
 its frame cannot have. A root whose version cannot say its roles is rewritten as any other root
 when its rewrite is the same on every role set it may use: no flow side, or any of the flow
 party roles the mint door admits, the axis labels and every graph role the spec kit places on an
-axis. Each root's options are then written as the analysis route writes a request
+axis. Each root's options are then written as the v1 API wrote a request
 (`root_options.stated_options`): the frame-layout file stated where the options, left out,
 `null` or `{}` included, leave a member of it out, columns sorted, listed once and dropped when
-empty, and `groupby.by` sorted, every other member of options the route's request cannot say
+empty, and `groupby.by` sorted, every other member of options the v1 API's request cannot say
 kept as stored.
 
-Roots that are then one root, alike in the members the route records, the options their frames
+Roots that are then one root, alike in the members the v1 API recorded, the options their frames
 were read with and the file a copied root names (`recipe_store.root_merge_key`), so that every
 file a read of either locates is still located, are made one, numbered by the first of them
-(`recipe_store.merged_recipe`), as the analysis route merges them before it numbers a tree
-(`analysis.merged_roots`). The merge moves the replay key, and the normal form too where an
+(`recipe_store.merged_recipe`), as the v1 API merged them before it numbered a tree
+(`computing.merged_roots`). The merge moves the replay key, and the normal form too where an
 anchor root list named two merged roots. A row at schema version 2 that lists one root twice is
-left as it is. A run of its tree writes the merged recipe, which
-`recipe_store.names_same_recipe` reads as the same recipe, so the run answers the stored row.
+left as it is.
 
-Every tree is rewritten to the canonical form the analysis route stores
+Every tree is rewritten to the canonical form the v1 API stored
 (`recipe_store.canonical_recipe`): its `anchor_roots` on its top node alone, each `{"frame",
-"root"}`, and its roots numbered as the route numbers them. A top node naming `anchor_roots`
+"root"}`, and its roots numbered as the v1 API numbered them. A top node naming `anchor_roots`
 keeps them. Otherwise the top node takes, along each rolling path, the anchor roots of the
 nearest node below it that names them, else that path's rolling roots
 (`dfo_analysis_engine.spec.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
-tree over a derived root the route stored with that root's anchor roots on its node is hoisted
+tree over a derived root the v1 API stored with that root's anchor roots on its node is hoisted
 (`anchors_hoisted`), and where the roots its period is taken over change from the union the
 engine read before (`periods_moved`), the stored frame was computed under another period: an
 exact read of it (`latest: false`) refuses `rolling_anchor_unresolved` with detail
@@ -789,7 +787,7 @@ pin's (`basis_not_candidate`), or a `--shared` for a row that is no `count_unrec
 row the run leaves at version 1 it writes the top-level member `frozen`
 (`recipe_store.FROZEN_MARK`), with the row's first skip reason, in the same transaction; the
 hashes read no such member and `schema_version` stays 1, so the row's columns stand. The row's
-verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the analysis route refuses to
+verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the runner refuses to
 compute it again with `recipe_frozen`, and the run's exit status leaves it out. The mark ends
 every later analysis on the cards drawing the row's frame, so the row's skip line names
 `card_heads`, the components whose head revision draws it, and `share_slots`, the slots of live
@@ -812,7 +810,7 @@ another live row has is written beside a holder at version 2 that stores the sam
 gives its hashes, and retired (`superseded_at`), counted as `superseded`; it waits while the
 holder is a version 1 row the run has still to write, and the run passes over the waiting rows
 until a pass changes nothing. A superseded row claims no key, since the key's unique index
-covers live rows alone. Each row is written under a savepoint: a live row the route stores after
+covers live rows alone. Each row is written under a savepoint: a live row the v1 API stored after
 the holder check, taking the same key, trips that index, and the run rolls back that row's write
 alone and lists it as `replay_key_held` naming the row that took the key. A row is left at
 version 1 for each reason that applies (`RecipeSkip`), counted under the first in this order:
@@ -873,8 +871,7 @@ its frame grammar knows no such member. It reads the runtime database settings o
 
 `rekey-left-out-recipes [--dry-run]` runs by hand in each environment once every apis and worker
 instance is on an image whose replay keys hash what each `leave_out` name covered
-(`dfo_analysis_engine.spec.recipe.left_out_coverage`), with `--dry-run` first. A row stored under
-the key without that coverage refuses a repeat write of its pair (`RecipeDiverges`). The task
+(`dfo_analysis_engine.spec.recipe.left_out_coverage`), with `--dry-run` first. The task
 reads every `datasets.frame_recipe` row at `schema_version` 2 and, for each whose tree leaves
 members out, rewrites `replay_key`, in the column and the body, only where the body gives the
 stored `normal_form_hash` and, without the coverage, the stored `replay_key`. A row under its
@@ -907,8 +904,8 @@ It writes one `datasets_recipe_restore_row_refused` line per refused row and one
 `datasets_recipes_restored` line counting `preimages`, `restored`, `forced`, `already_restored`
 and `refused`, and exits 1 when it refuses any row. A run id and pair with no pre-image get
 one `datasets_recipes_restore_no_preimage` line (`preimage_not_held`) and exit 1. It undoes the
-sweep's rewrites and accept marks only: a row the analysis route wrote at version 2 has no
-pre-image and keeps version 2, so once the route has written one, no restore lets data-mcp or
+sweep's rewrites and accept marks only: a row the v1 API wrote at version 2 has no
+pre-image and keeps version 2, so once the v1 API has written one, no restore lets data-mcp or
 the dfo-ai harness roll back below the release that replays version 2. It reads the runtime
 database settings `sweep` reads.
 
@@ -929,7 +926,7 @@ reads a pair's stored frame now is the load's rule
 nothing restores: no version row has a dataset pair, it or its base version is revoked under
 its id or a served id bound to it, its id is quarantined, or the load refuses its frame and its
 recipe is `Frozen`. `recipe_missing` is a derived pair apis has no recipe for, and may have no
-version of, which a publish from the bucket restores both of.
+version of.
 `recipe_frozen` is a derived pair whose frame loads and whose recipe is `Frozen`, so its card
 keeps that frame. `recipe_unmigrated` is a derived pair whose recipe is `Settleable`, which
 `normalise-recipes` may still settle. `artifact_expired` is a pair whose frame the load refuses
@@ -1615,7 +1612,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--runner-since",
         type=runner_since,
         required=True,
-        help="when the analysis route first wrote a recipe here, with its UTC offset",
+        help="when the v1 API first wrote a recipe here, with its UTC offset",
     )
     normalise.add_argument(
         "--basis",

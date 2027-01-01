@@ -1436,8 +1436,8 @@ def test_card_and_version_steps_serve_under_distinct_ids(first: str, second: str
     assert "s2" in [caveat.get("step") for caveat in card["caveats"]]
 
 
-def test_a_computation_at_the_publish_ceiling_serves_a_card_within_the_kits_bound() -> None:
-    """The longest step list the publish door accepts, drawn on by a stat card, serves a step
+def test_a_computation_at_the_step_ceiling_serves_a_card_within_the_kits_bound() -> None:
+    """The longest step list a description record holds, drawn on by a stat card, serves a step
     list the kit's structure rules accept."""
     from dfo_apis.datasets.models.recipe import MAX_STEPS
     from dfo_data_tools.description.text.compose import change_step
