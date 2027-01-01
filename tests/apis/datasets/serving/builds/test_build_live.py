@@ -1506,13 +1506,14 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 @pytest.mark.parametrize(
     ("totals", "left_out", "held_back"),
     [
-        ("kept", [("Italy", 2017), ("EUTotal", 2015)], "2015 to 2017 (latest year of 2 series)"),
+        ("kept", [("Italy", 2017), ("EU total", 2015)], "2015 to 2017 (latest year of 2 series)"),
         ("left_out", [("Italy", 2017)], "2017 (latest year of 1 series)"),
     ],
 )
 def test_a_latest_version_states_the_series_its_year_leaves_out(
     store, jobs, objects, v2_identity, totals, left_out, held_back
 ):
+    """The graph names Italy, and the code index the total that the graph has no name for."""
     dataset = _store_v2(
         store,
         {
@@ -1538,7 +1539,10 @@ def test_a_latest_version_states_the_series_its_year_leaves_out(
         code_index=party_fixture._code_index(
             parties=(
                 PartyRow(
-                    dcid="EUTotal", kind="total", published=((party_fixture._PROVENANCE, "origin"),)
+                    dcid="EUTotal",
+                    kind="total",
+                    label="EU total",
+                    published=((party_fixture._PROVENANCE, "origin"),),
                 ),
             )
         ),

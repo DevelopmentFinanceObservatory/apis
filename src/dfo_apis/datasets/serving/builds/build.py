@@ -587,6 +587,11 @@ def _build_version(
         code_index=deps.code_index,
         totals_left_out=left_out is not None,
     )
+    unlisted = [
+        *lacking,
+        *(ref for refs in lacks.values() for ref in refs),
+        *(ref for series in lacking_year.listed for ref in series.refs),
+    ]
     with phase("labels"):
         fields = read_build_fields(
             deps.enrichment,
@@ -595,12 +600,12 @@ def _build_version(
                 *left_out_refs,
                 *unserved_places(result.warnings),
                 *refused,
-                *names_to_read([*lacking, *(ref for refs in lacks.values() for ref in refs)]),
+                *names_to_read(unlisted),
                 *definition_refs(definition),
-                *(ref for series in lacking_year.listed for ref in series.refs),
             ],
             deadline=deps.deadline,
         )
+    labelled = with_known_names(fields, unlisted, index=deps.code_index) if unlisted else fields
     prices = native_prices(
         job.dataset, identity=query.identity, trace=trace, code_index=deps.code_index
     )
@@ -653,7 +658,7 @@ def _build_version(
         series_count=figures.series,
         span=figures.span,
         preview=preview,
-        fields=fields,
+        fields=labelled,
         files=files,
         release=release.release_id,
         prices=prices,
@@ -673,11 +678,10 @@ def _build_version(
     if (caution := other_amounts_caution(requests, shape)) is not None:
         cautions.append(caution)
     cautions += members_left_out_cautions(
-        lacks, label=lambda ref: fields.get(ref, {}).get("label") or ref
+        lacks, label=lambda ref: labelled.get(ref, {}).get("label") or ref
     )
     cautions += _not_final_cautions(facts, described=described, result=result)
-    places = with_known_names(fields, lacking, index=deps.code_index) if lacking else fields
-    cautions += [newer_year_warning(*each, fields=places) for each in sorted(late)]
+    cautions += [newer_year_warning(*each, fields=labelled) for each in sorted(late)]
     if cautions:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), *cautions]
     record = described.record
@@ -692,7 +696,7 @@ def _build_version(
         facts=facts,
         sources=sources,
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
-        resolved_periods=_resolved_periods(dependencies, fields=fields, left_out=lacking_year),
+        resolved_periods=_resolved_periods(dependencies, fields=labelled, left_out=lacking_year),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
         description=(
