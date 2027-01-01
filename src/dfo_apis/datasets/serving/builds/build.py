@@ -67,7 +67,7 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Se
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import cast, override
+from typing import Protocol, cast, override
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN
 from dfo_frame_grammar.frame import Frame
@@ -192,6 +192,12 @@ logger = logging.getLogger(__name__)
 PROGRESS_WRITE_SECONDS = 1.5
 
 
+class JobDispatch(Protocol):
+    """Creates the task of a `pending` job, to run `delay_seconds` ahead."""
+
+    def __call__(self, job: Job, /, *, delay_seconds: int = 0) -> object: ...
+
+
 @dataclass(frozen=True)
 class BuildServices:
     """What a v2 build writes to besides the build core's reads: the dataset store its
@@ -207,7 +213,7 @@ class BuildServices:
     objects: NamedObjects
     reads: Mapping[Tier, NamedReads] = field(default_factory=dict)
     copies: NamedCopies | None = None
-    dispatch: Callable[[Job], object] | None = None
+    dispatch: JobDispatch | None = None
     site_url: str | None = None
 
 
@@ -1012,6 +1018,7 @@ def _recorded_inputs(job: Job) -> Mapping[str, str]:
 __all__ = [
     "PROGRESS_WRITE_SECONDS",
     "BuildServices",
+    "JobDispatch",
     "JobProgress",
     "build_and_publish",
     "build_charge",

@@ -65,6 +65,7 @@ from tests.apis.datasets.serving.builds._support import (
     LABELS,
     DirectoryCopies,
     DirectoryObjects,
+    DispatchedJobs,
     assert_expiry_within_working_objects,
     build_deps,
     register_definition,
@@ -231,8 +232,8 @@ def _version(store, version_id: str) -> v2.Version:
 
 
 def test_publication_leaves_one_pending_file_job_per_file_outside_the_caps(store, jobs, objects):
-    dispatched: list[Job] = []
-    services = BuildServices(store=store, objects=objects, dispatch=dispatched.append)
+    dispatched = DispatchedJobs()
+    services = BuildServices(store=store, objects=objects, dispatch=dispatched)
 
     dataset, version_id = _published(store, jobs, services)
 
@@ -703,7 +704,7 @@ def test_recover_restarts_a_failed_file_job_only_for_action_retry_under_the_cap(
 def test_a_file_job_that_finds_no_room_goes_back_to_the_queue_until_its_limit(
     store, jobs, objects, services, caplog
 ):
-    dispatched: list[Job] = []
+    dispatched = DispatchedJobs()
     dataset, version_id = _published(store, jobs, services)
     deps = build_deps(store)
     charge = deps.settings.materialise_build_charge_bytes
@@ -722,7 +723,7 @@ def test_a_file_job_that_finds_no_room_goes_back_to_the_queue_until_its_limit(
     holder.join()
     assert held[0] is not None
     job_id = _file_jobs(dataset, version_id)["xlsx"][0]
-    services = replace(services, dispatch=dispatched.append)
+    services = replace(services, dispatch=dispatched)
 
     refused = _run_file(jobs, store, services, job_id, deps=deps)
 
@@ -730,6 +731,7 @@ def test_a_file_job_that_finds_no_room_goes_back_to_the_queue_until_its_limit(
     assert [(job.id, job.submission_count) for job in dispatched] == [
         (job_id, refused.submission_count)
     ]
+    assert dispatched.delays == [v2_jobs.NO_ROOM_WAIT_SECONDS]
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
     events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
     assert [event for event in events if event.get("event") == v2_jobs.LEDGER_REFUSED] == [
@@ -751,8 +753,8 @@ def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_
     store, jobs, services, kind
 ):
     dataset, version_id = _published(store, jobs, services)
-    dispatched: list[Job] = []
-    services = replace(services, dispatch=dispatched.append)
+    dispatched = DispatchedJobs()
+    services = replace(services, dispatch=dispatched)
     deps = build_deps(store)
     ledger = ByteLedger.single(deps.settings.materialise_build_charge_bytes)
     deps = replace(
@@ -769,6 +771,7 @@ def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_
     assert [(job.id, job.submission_count) for job in dispatched] == [
         (job_id, refused.submission_count)
     ]
+    assert dispatched.delays == [0]
 
     # Two deferrals an hour apart do not end the job. The fourth refusal does.
     _sql(_FIRST_DEFERRED_AN_HOUR_AGO, job_id)

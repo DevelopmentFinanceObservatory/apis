@@ -1557,7 +1557,15 @@ class _BackgroundFails(FakeTaskClient):
         self._timing_out = timing_out
         self.failed: list[str] = []
 
-    def enqueue(self, *, operation_id: str, submission_count: int, timeout=10, queue="default"):
+    def enqueue(
+        self,
+        *,
+        operation_id: str,
+        submission_count: int,
+        timeout=10,
+        queue="default",
+        delay_seconds=0,
+    ):
         if queue == "background":
             self._ticks.at += timeout
             self.failed.append(operation_id)
@@ -1569,6 +1577,7 @@ class _BackgroundFails(FakeTaskClient):
             submission_count=submission_count,
             timeout=timeout,
             queue=queue,
+            delay_seconds=delay_seconds,
         )
 
 

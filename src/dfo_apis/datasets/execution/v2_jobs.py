@@ -49,7 +49,7 @@ refuses, for a swap or for want of room, hands its job to the worker and logs
 `LEDGER_HANDED_OFF`. Route 8 gives such an attempt a short wait for its bytes
 (`dfo_apis.v2.builds.INLINE_LEDGER_WAIT_SECONDS`). A worker attempt refused for want
 of room logs `LEDGER_REFUSED`: a build then fails with a retryable `503`, and a file job goes
-back on the queue under the limit for a swap. Work priced past what the ledger ever admits (`ledger.CapacityOverCeiling`)
+back on the queue `NO_ROOM_WAIT_SECONDS` later, under the limit for a swap. Work priced past what the ledger ever admits (`ledger.CapacityOverCeiling`)
 fails at once wherever it runs.
 A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
 and one that moved the head of a dataset that live share slots keep a version of hands it
@@ -280,6 +280,9 @@ SWAP_DEFERRALS_FLAGGED = 3
 swap before it claims, so one or two are ordinary and a third is a swap that does not end."""
 
 SWAP_WAIT_LIMIT = timedelta(hours=1)
+
+# How far ahead a file job that found no room in the ledger is dispatched again.
+NO_ROOM_WAIT_SECONDS = 60
 """How long after its first deferral for a swap a job is deferred again, and past it until it has
 `SWAP_DEFERRALS_FLAGGED` of them, since two swaps far apart refuse a job that ran well between."""
 
@@ -1372,9 +1375,10 @@ def _defer_refused(
     job: Job, exc: MintBackpressure, *, job_store: JobStore, services: BuildServices
 ) -> bool:
     """Put `job`, whose worker attempt was refused its ledger bytes, back on the
-    queue with no attempt used, waiting on no job (`LiveJobStore.defer`), and dispatch it. The
-    worker's delivery waits for a running swap before it claims, so a job that a swap refused meets
-    the release the swap serves. `False`, with the job left running for its caller to fail, once
+    queue with no attempt used, waiting on no job (`LiveJobStore.defer`), and dispatch it, at
+    once after a swap and `NO_ROOM_WAIT_SECONDS` ahead for want of room. The worker's
+    delivery waits for a running swap before it claims, so a job that a swap refused meets the
+    release the swap serves. `False`, with the job left running for its caller to fail, once
     the job has `SWAP_DEFERRALS_FLAGGED` such deferrals and `SWAP_WAIT_LIMIT` has passed since
     the first: each deferral starts the
     operation deadline again, so nothing else ends a job that is refused each time. Only a
@@ -1400,7 +1404,11 @@ def _defer_refused(
         return False
     deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=None, for_swap=True)
     if deferred is not None:
-        _dispatch(deferred, services=services)
+        _dispatch(
+            deferred,
+            services=services,
+            delay_seconds=0 if exc.for_swap else NO_ROOM_WAIT_SECONDS,
+        )
     return True
 
 
@@ -1864,13 +1872,13 @@ def _dispatch_waiters(job_id: str, *, job_store: JobStore, services: BuildServic
     dispatch_waiters(job_id, job_store=job_store, dispatch=services.dispatch)
 
 
-def _dispatch(job: Job, *, services: BuildServices) -> None:
-    """Hand `job` to `BuildServices.dispatch`. A failure is logged and leaves the job to the
-    `recover` task."""
+def _dispatch(job: Job, *, services: BuildServices, delay_seconds: int = 0) -> None:
+    """Hand `job` to `BuildServices.dispatch`, to run `delay_seconds` ahead. A failure is
+    logged and leaves the job to the `recover` task."""
     if services.dispatch is None:
         return
     try:
-        services.dispatch(job)
+        services.dispatch(job, delay_seconds=delay_seconds)
     except Exception:
         logger.warning(
             "Datasets job %r: dispatching the deferred job failed; the recover task dispatches it",
@@ -1942,7 +1950,7 @@ def run_file_job(
     """Prepares and records the file a claimed `xlsx` or `bundle` job asks for, as the
     module docstring describes. A job a release swap refused its bytes goes back on the queue,
     or fails once swaps have refused it for `SWAP_WAIT_LIMIT`. So does one that found no room in
-    the ledger within its wait, which makes each of its attempts at least that long."""
+    the ledger within its wait, which leaves the worker to other jobs for `NO_ROOM_WAIT_SECONDS`."""
     try:
         with _logging_phases(job, inline=False):
             _run_file(job=job, job_store=job_store, deps=deps, services=services)
