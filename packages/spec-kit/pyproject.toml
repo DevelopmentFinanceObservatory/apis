@@ -27,9 +27,7 @@ build-backend = "uv_build"
 exclude-newer = "7 days"
 
 [tool.uv.build-backend]
-# uv_build already ships every non-.py file under the module root by
-# default, so this is belt-and-braces: an explicit pin for the packaged
-# registry mirrors rather than reliance on that default staying unchanged.
+# Pins files that uv_build ships by default.
 source-include = [
     "src/dfo_spec_kit/registry/codes.json",
     "src/dfo_spec_kit/registry/flow-role-axes.json",
@@ -91,18 +89,14 @@ ignore = [
     "ANN401",   # Allow `Any` in typed signatures
 ]
 
-# Allow autofix for all enabled rules
 fixable = ["ALL"]
 unfixable = []
 
 [tool.ruff.lint.per-file-ignores]
-# Tests don't need annotations or pylint-complexity gates.
 "tests/**/*.py" = ["ANN", "PLR2004"]
-# identity/core.py stays logic-identical to the frozen spec1 reference
-# implementation, so it keeps that code's generic-typing and loop idioms
-# rather than being reshaped to satisfy lint rules.
+# identity/core.py stays logic-identical to the frozen spec1 reference implementation, so it keeps
+# that code's idioms.
 "src/dfo_spec_kit/identity/core.py" = ["PERF401", "UP047", "PLW2901"]
-# Notebooks: don't require annotations; allow REPL-style patterns.
 "**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
 
 [tool.ruff.lint.pydocstyle]

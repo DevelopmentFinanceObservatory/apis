@@ -1,82 +1,52 @@
 name: CI
 
 on:
-  # A push runs on dev and v2. Branch protection lets a PR merge without
-  # updating to dev's latest tip, so a merged tree can be one that no pull
-  # request run tested, and the push run tests it. A merged tree that a run
-  # already passed has a record, and the push run skips the suite (see the
-  # `passed-tree` job). The push run is also the run deploy-dev.yml and
-  # deploy-v2.yml wait on. main moves either by fast-forward to a dev commit
-  # that already ran here or through a pull request whose own run tested the
-  # merge, so a push there runs nothing.
+  # A PR can merge without updating to the branch's latest tip, so a push to dev or v2 tests the
+  # merged tree, unless the `passed-tree` job finds a record for it. deploy-dev.yml and
+  # deploy-v2.yml wait on the push run. main only takes commits that ran here or in their PR.
   push:
     branches: [dev, v2]
   pull_request:
-    # The globs cover every branch-type prefix this repository uses, because
-    # stacked PRs take sibling branches as bases and this filter matches the
-    # base, not the head; a PR whose base matches nothing here triggers no run
-    # and reports no checks at all, which reads as "not yet run" rather than as
-    # a failure. Adding a prefix here is part of adopting it for a branch that
-    # anything can stack on.
+    # The filter matches the base branch, and stacked PRs use sibling branches as bases. A PR
+    # whose base matches nothing here reports no checks at all, so add each new branch-type
+    # prefix.
     branches: [dev, v2, v2-both, main, "codex/**", "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
-    # `edited` is deliberately absent, and a stacked PR pays for it: when its
-    # base is retargeted (GitHub does this automatically when the PR it was
-    # stacked on merges and its branch is deleted) the only activity emitted is
-    # `edited`, so if the retarget is what first makes the PR match the
-    # `branches` filter above, its required checks sit "Expected" with no run to
-    # report them until someone presses re-run. That is the cheaper failure.
-    # Including `edited` means every title and body edit starts a run too, and
-    # no guard makes that run harmless: jobs held back by an `if` report as
-    # skipped, GitHub counts a skipped required check as satisfied, and the
-    # concurrency group below cancels the real suite the edit interrupted. The
-    # PR then reads mergeable with nothing tested on its head commit.
-    # A draft PR runs nothing: every job's `if` carries
-    # `github.event.pull_request.draft != true`, which push events (no
-    # pull_request payload) always pass. `ready_for_review` is listed because
-    # marking a draft ready emits only that type. Without it the head commit
-    # keeps the draft run's skipped checks, which GitHub counts as passing
-    # required checks, and nothing tests it.
+    # `edited` is left out on purpose. With it, every title or body edit starts a run whose jobs
+    # skip, GitHub counts skipped required checks as satisfied, and the concurrency group cancels
+    # the real suite, so an untested PR reads as mergeable. The cost is that a stacked PR
+    # retargeted by GitHub may need a manual re-run.
+    #
+    # A draft PR runs nothing. `ready_for_review` is listed because marking a draft ready emits
+    # only that type, and without it the draft run's skipped checks would count as passed.
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 concurrency:
-  # Keyed on the PR number for pull_request events: a run on a closed PR
-  # resolves `github.ref` to the base branch, which would otherwise share a
-  # group with that branch's push runs and cancel them mid-suite.
+  # Keyed on the PR number, because a run on a closed PR resolves `github.ref` to the base branch
+  # and would cancel that branch's push runs.
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
-  # Extras the engine, the eval harness, and the datasets-side packages
-  # (materialise, dataset_store) need; the test suite imports all four.
   UV_SYNC_ARGS: --frozen --extra engine --extra eval --extra datasets --extra graph
-  # Each job's `uv sync` builds the reduced environment that job runs in; a
-  # plain `uv run` would re-sync the default groups over it, so every step
-  # would run with the lint, typecheck and test groups installed.
+  # Each job's `uv sync` builds a reduced environment, and a plain `uv run` would sync the default
+  # groups over it.
   UV_NO_SYNC: "1"
-  # A fetch from GitHub can stall for minutes. Git gives up after 30 seconds below
-  # 1,000 bytes a second, and actions/checkout then tries again, up to three times.
+  # A fetch from GitHub can stall for minutes. Git gives up after 30 seconds below 1,000 bytes a
+  # second, and actions/checkout then tries again, up to three times.
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "30"
 
 jobs:
-  # Looks for a record that the tree under test already passed every job
-  # below (.github/scripts/passed_tree.py). Each of those jobs needs this one
-  # and skips when it reports `passed == 'true'`. GitHub counts a skipped
-  # required check as satisfied, which is the intent here: `lint` and
-  # `docker` skip, and `test` passes on the record. A squash merge of a PR
-  # that was level with dev or v2 has the tree the PR's run tested, so its push
-  # run ends in seconds and the deployment starts on it.
+  # Looks for a record that the tree under test already passed every job below
+  # (.github/scripts/passed_tree.py). Those jobs skip only when it reports `passed == 'true'`, and
+  # GitHub counts a skipped required check as satisfied.
   #
-  # Those jobs skip on this job's `passed` output and nothing else about it,
-  # and only 'true' skips them. A lookup that fails leaves the output empty, and
-  # `!cancelled()` runs them whatever result the failed job reports.
-  # `continue-on-error` keeps a failed lookup from failing a run whose suite
-  # passed, which on dev would hold back the deploy. The steps after the
-  # lookup run whether or not it failed, because every shard needs the
-  # durations artifact they upload.
+  # A failed lookup leaves the output empty, and `!cancelled()` then runs them.
+  # `continue-on-error` keeps a failed lookup from failing a run whose suite passed. The steps
+  # after the lookup run either way, because every shard needs the durations artifact.
   passed-tree:
     # An external bank can change without changing the commit tree.
     env:
@@ -90,7 +60,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # Lists the repository's artifacts.
       actions: read
     outputs:
       tree: ${{ steps.lookup.outputs.tree }}
@@ -100,9 +69,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # A record says nothing of the rollback rehearsal in `live-stores`, which
-      # reads the tip of main too. So a pull request into another branch than
-      # the default one, a release into main among them, looks for no record and
+      # A record says nothing of the rollback rehearsal in `live-stores`, which also reads the tip
+      # of main. So a pull request into any branch but the default one looks for no record and
       # runs every job.
       - name: Look for a record of this tree
         id: lookup
@@ -115,15 +83,10 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: python3 .github/scripts/passed_tree.py lookup
 
-      # Every shard of a run has to split the tests by one durations file, and so
-      # does a shard that "Re-run failed jobs" runs alone hours later. A shard
-      # splitting by a newer file leaves out tests it held the first time, and
-      # no other shard runs them. So this job reads the durations once and hands
-      # them to the shards as an artifact, and a shard fails without it. They
-      # are the newest per-test durations a run of this repository recorded (the
-      # `test` job uploads them), a pull request's run included and a fork's
-      # left out. With none that can be read the shards get empty records and
-      # split without them. They decide which shard runs a test and nothing else.
+      # Every shard must split the tests by one durations file, a shard re-run alone hours later
+      # included, or some tests run on no shard. So this job reads the durations once and hands
+      # them out as an artifact, and a shard fails without it. With none to read, the shards get
+      # empty records.
       - name: Read the recorded test durations
         if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
         env:
@@ -132,8 +95,8 @@ jobs:
           REPO_ID: ${{ github.repository_id }}
         run: python3 .github/scripts/passed_tree.py durations
 
-      # A day covers a re-run of failed jobs. Later, a shard fails on the
-      # missing artifact and "Re-run all jobs" uploads a fresh one.
+      # A day covers a re-run of failed jobs. Later, use "Re-run all jobs" to upload a fresh
+      # artifact.
       - name: Hand the durations to the shards
         if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -147,10 +110,8 @@ jobs:
           retention-days: 1
 
   lint:
-    # Runs ruff and ty together, so branch protection's single `lint` check
-    # still fails on a type error. Installs the lint and typecheck groups
-    # (never test), plus the extras ty needs to resolve every import it
-    # checks.
+    # Branch protection requires the single `lint` check, so ruff and ty run together in it. ty
+    # needs the extras to resolve every import.
     needs: passed-tree
     if: >-
       !cancelled() &&
@@ -189,18 +150,8 @@ jobs:
       - name: Import contracts
         run: uv run lint-imports
 
-  # One shard of the suite per matrix entry, each on its own runner. Splitting
-  # across machines instead of adding cores to one keeps every shard inside a
-  # fresh runner, so one shard's xdist workers never compete with another
-  # shard's for memory. `ubuntu-latest` in a public repository is a 4 vCPU /
-  # 16 GB runner, which gives `-n auto` four workers. The slowest shard sets the
-  # run's wall time, and timing-sensitive tests fail on a long one. Twelve
-  # shards hold about 215 seconds of tests each when balanced. The `test` job's
-  # durations merge counts one file per shard, so its literal 12 changes
-  # with this matrix (tests/ci/test_ci_workflow.py checks the two agree).
-  # `fail-fast: false` because a failing shard should not
-  # cancel the others: one run reporting every failure costs less than two runs
-  # each reporting one.
+  # The `test` job's durations merge counts one file per shard, so its literal 12 changes with
+  # this matrix (tests/ci/test_ci_workflow.py checks that the two agree).
   test-shard:
     needs: passed-tree
     if: >-
@@ -217,8 +168,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # tests/ci/test_rollback_route.py builds manifests from a commit in
-          # the history and skips without it, and any shard can hold that file.
+          # tests/ci/test_rollback_route.py skips without the history, and any shard can have that
+          # file.
           fetch-depth: 0
           persist-credentials: false
 
@@ -232,32 +183,18 @@ jobs:
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test
 
-      # The per-test durations `--shard` weighs each test file by, as
-      # `passed-tree` read them for this run. A file with no recorded test
-      # goes to a shard by a checksum of its path.
       - name: Download the durations this run splits by
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shard-split-durations
 
       - name: Run tests
-        # -n auto lives here rather than in [tool.pytest.ini_options] addopts
-        # so it never applies to a targeted single-test run, where it would
-        # interleave output and break pdb. `--shard` runs this group's test
-        # files and imports no others (tests/file_shards.py), and
-        # `strategy.job-total` is the matrix length above. A file with no test
-        # in the downloaded durations goes by a checksum of its path, so files
-        # added since those were recorded shift the balance only slightly.
-        # `--dist worksteal` lets an idle worker take tests queued behind a
-        # slow one on another worker, which the default `load` leaves waiting.
-        # `--clean-durations` rewrites the file with the timings of this
-        # shard's tests alone, so the `test` job's union of the shards' files
-        # holds every current test and none that was deleted. `tests` is named
-        # because testpaths also lists the engine package's tests, which the
-        # `--shard` hook in tests/conftest.py does not split.
-        # A test that runs for 15 minutes prints every thread's stack and ends its
-        # worker. xdist then names the test, and the other tests still run. The
-        # job's limit is 45.
+        # `-n auto` is here and not in addopts, where it would interleave the output of a
+        # single-test run and break pdb. `--dist worksteal` lets an idle worker take tests queued
+        # behind a slow one. `--clean-durations` keeps deleted tests out of the merged durations.
+        # `tests` is named because testpaths also lists the engine package's tests, which
+        # `--shard` does not split. A test that runs for 15 minutes prints every thread's stack
+        # and ends only its worker, well inside the job's limit of 45.
         run: >-
           uv run pytest -q -n auto --dist worksteal --shard ${{ matrix.group }}/${{ strategy.job-total }}
           --store-durations --clean-durations
@@ -275,11 +212,9 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The suites and checks the shards and `contract-tools` leave out, each run
-  # once. A job of their own keeps them from lengthening one shard. `test` needs
-  # this job and fails unless it succeeded, because branch protection requires
-  # `test` and does not name this job. This job has no matrix, so a step
-  # condition on `matrix.group` would be false and skip the step without failing.
+  # Branch protection requires `test` and does not name this job, so `test` fails unless this job
+  # succeeded. The job has no matrix, so a step condition on `matrix.group` would be false and
+  # skip the step without failing.
   test-extras:
     needs: passed-tree
     if: >-
@@ -292,7 +227,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # validate_all.sh compares the registries with the base commit.
           fetch-depth: 0
           persist-credentials: false
 
@@ -306,7 +240,6 @@ jobs:
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test
 
-      # The whole bank runs here so the normal CI result covers it.
       # Configure the digest only after clearing the archive for PR authors.
       - name: Verify the approved bank before unpacking
         if: vars.SEARCH_BANK_V2_SHA256 != ''
@@ -326,8 +259,7 @@ jobs:
         run: |
           env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank" --api-version 2
 
-      # The analysis engine package keeps its tests beside its source, outside the
-      # `tests/` tree the shards split.
+      # These tests are outside the `tests/` tree the shards split.
       - name: Run the analysis engine tests
         run: uv run pytest -q -n auto packages/dfo-analysis-engine
 
@@ -345,9 +277,8 @@ jobs:
       - name: Check the served schema, mirror and v2 preview
         run: uv run --no-sync bash contract/tools/check_preview.sh
 
-  # The tests of the contract validators, in a job of their own because they take
-  # about as long as the rest of `test-extras`. `test` needs this job and fails
-  # unless it succeeded.
+  # A separate job because these tests take about as long as the rest of `test-extras`. `test`
+  # fails unless it succeeded.
   contract-tools:
     needs: passed-tree
     if: >-
@@ -377,8 +308,7 @@ jobs:
       - name: Run the moved contract validator tests
         run: uv run pytest -q -n auto contract/tools/tests
 
-  # The migration proofs, every test that needs a live Postgres and the rollback
-  # rehearsal. The shards above skip those tests, since they set no store DSN.
+  # The shards skip these tests, since they set no store DSN.
   live-stores:
     needs: passed-tree
     if: >-
@@ -388,16 +318,12 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     uses: ./.github/workflows/migrations.yml # zizmor: ignore[self-repository]
 
-  # Branch protection on dev requires a check named `test`. The shards report as
-  # `test-shard (1)` and so on, so this fan-in holds that name and stays the one
-  # to require. `always()` is load-bearing: without it a failing needed job leaves
-  # this job skipped, and GitHub counts a skipped required check as satisfied.
-  # On a tree `passed-tree` found a record for, the needed jobs skip and this
-  # job passes on the record.
+  # Branch protection on dev requires a check named `test`, and the shards report as `test-shard
+  # (1)` and so on. Without `always()` a failing needed job leaves this job skipped, and GitHub
+  # counts a skipped required check as satisfied.
   test:
-    # A needed job that skipped fails this job unless `passed-tree` found a
-    # record. `always()` runs this job even when those jobs skipped on a draft,
-    # so it repeats their draft clause.
+    # A needed job that skipped fails this job unless `passed-tree` found a record. `always()`
+    # runs it even on a draft, so it repeats the draft clause.
     if: >-
       always() &&
       github.event.pull_request.draft != true &&
@@ -441,8 +367,8 @@ jobs:
           fi
           echo "all test jobs passed"
 
-      # A passing tree records the contents of HEAD, not the registry the
-      # current PR or push must preserve. Recheck that comparison on cache hits.
+      # A record covers the tree at HEAD and not the registry the current PR or push must
+      # preserve, so that comparison runs again.
       - name: Fetch registry history for the cached tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.passed-tree.outputs.passed == 'true'
@@ -454,8 +380,8 @@ jobs:
         if: needs.passed-tree.outputs.passed == 'true'
         with:
           version: "0.13.13"
-      # UV_NO_SYNC holds for this workflow, so `uv run` installs nothing, and the
-      # identity rules check imports the project's packages.
+      # UV_NO_SYNC makes `uv run` install nothing, and the identity rules check imports the
+      # project's packages.
       - name: Install the packages the cached registry check imports
         if: needs.passed-tree.outputs.passed == 'true'
         run: uv sync --frozen --no-default-groups
@@ -465,13 +391,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash contract/tools/validate_all.sh "$BASE" --registry-only
 
-      # A run whose suites passed uploads their timings for later runs to split
-      # by; a run that passed on a record has none. The shards' and the live
-      # stores' timings stay in two files, because a live test also runs in a
-      # shard, where it skips in no time. The counts are test-shard's matrix
-      # length and three suites for each of migrations.yml's shards, written out
-      # because this job cannot read another job's matrix. The timings only
-      # balance shards, so failing to save them fails no run.
+      # The shards' and the live stores' timings stay in two files, because a live test also runs
+      # in a shard, where it skips in no time. The counts are test-shard's matrix length and three
+      # suites for each of migrations.yml's shards, written out because this job cannot read
+      # another job's matrix.
       - name: Download the shards' durations
         if: needs.test-shard.result == 'success'
         continue-on-error: true
@@ -515,9 +438,7 @@ jobs:
           retention-days: 30
 
   install:
-    # Verifies the dependency resolves and installs from a clean environment
-    # (no repo-local uv cache carried over from the other jobs), independent
-    # of whatever the test job's pytest run happens to exercise.
+    # Installs from a clean environment, without the other jobs' uv cache.
     needs: passed-tree
     if: >-
       !cancelled() &&
@@ -546,13 +467,9 @@ jobs:
         run: uv run python -c "import dfo_frame_grammar"
 
   datasets_only_install:
-    # Proves the datasets+graph install is fully self-sufficient: fastapi
-    # lives in the shared `api` extra (pyproject.toml), which `datasets` and
-    # `graph` both pull in transitively, so this job installs without the
-    # `engine` extra and still imports every door those two extras ship,
-    # including dfo_apis.datasets and graph_api's own fastapi-backed modules.
-    # It first syncs `datasets` alone and runs the independence tests, whose
-    # role-bearing mint check needs every package `datasets` must declare.
+    # Proves that the datasets and graph extras install and import without `engine`. It first
+    # syncs `datasets` alone for the independence tests, whose role-bearing mint check needs every
+    # package `datasets` must declare.
     needs: passed-tree
     if: >-
       !cancelled() &&
@@ -584,9 +501,7 @@ jobs:
         run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dfo_apis.stores.database; import dfo_apis.datasets.doors.surface; import dfo_apis.graph.app; print('ok')"
 
   graph_only_install:
-    # Proves the `graph` extra installs on its own: dfo_apis.graph.app imports
-    # everything the Graph surface needs at startup, numpy included, from the
-    # extras `graph` pulls in, with neither `engine` nor `datasets`.
+    # Proves that the `graph` extra installs and starts with neither `engine` nor `datasets`.
     needs: passed-tree
     if: >-
       !cancelled() &&
@@ -612,11 +527,8 @@ jobs:
         run: uv run python -c "import dfo_apis.graph.app; print('ok')"
 
   package-install:
-    # Proves the dfo-data-tools member installs on its own, as the
-    # commit-pinned git dependency with a subdirectory that external
-    # consumers (`ai`) use, into clean environments carrying none of the
-    # other jobs' caches. The script holds every check, and `just smoke` runs
-    # the same one locally.
+    # Proves that the dfo-data-tools member installs on its own, as external consumers (`ai`)
+    # install it. `just smoke` runs the same script.
     needs: passed-tree
     if: >-
       !cancelled() &&
@@ -670,39 +582,18 @@ jobs:
           tags: dfo-apis:ci
           build-args: DFO_BUILD_COMMIT=${{ github.sha }}
           cache-from: type=gha
-          # `ignore-error` keeps a GitHub cache-export hiccup from failing a
-          # build that already succeeded.
+          # `ignore-error` keeps a failed cache export from failing a build that succeeded.
           cache-to: type=gha,mode=max,ignore-error=true
 
-      # Proves the Graph surface's resolvekit cache is actually baked and
-      # takes the cache-hit path: `--read-only` means any cache miss (wrong
-      # key, a file still in WAL, a missing file) crashes the container
-      # before it can bind a port, so a served v2 Graph response here is
-      # itself the proof. Do not weaken this to a writable run -- that would
-      # mask exactly the failure this job exists to catch.
+      # `--read-only` makes any miss of the baked resolvekit cache crash the container before it
+      # binds a port, so a Graph response proves the cache. Do not make this run writable: that
+      # would mask the failure this job exists to catch.
       #
-      # `deployed_surfaces()` mounts Search unconditionally, regardless of
-      # `DFO_GRAPH_SURFACE`, and every surface serves from the graph release
-      # under `GRAPH_RELEASE_URI` (`dfo_data_tools.release.serving.service.get_release_service`),
-      # opening it with its views and origin view before it can answer any
-      # request -- so this container needs a published release to start at
-      # all. The image's own Python, with the checkout's `tests` mounted,
-      # publishes a release whose views build
-      # (`tests.data_tools.release.support.build_view_release`: the packaged code
-      # index and the recorded platform parts) into a runner directory, which
-      # the app's container mounts read-only. Search also loads the origin
-      # catalogue at construction
-      # (`dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service`), so the job mounts
-      # the committed sample build (`tests/fixtures/origin_catalogue`, written
-      # by scripts/record_origin_catalogue_fixture.py) the same way. That
-      # directory holds a format root's contents, so it mounts at the root
-      # name the image reads (`dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT`). Search
-      # refuses to import without SEARCH_GRAPH_BASE, and the source list reads no
-      # graph, so an unroutable host is enough. Search's startup proves
-      # GEMINI_API_KEY with a models.get (`dfo_apis.search.runtime.clients.llm.warm`),
-      # so a stub from the same image (.github/scripts/gemini_stub.py) on a
-      # shared network answers it in Google's place, and the job requires
-      # the stub to have seen that request.
+      # Startup needs a published graph release, an origin catalogue and a working GEMINI_API_KEY.
+      # So the job builds a release from the test fixtures, mounts the sample catalogue at the
+      # format root name the image reads, and answers the key check with a stub
+      # (.github/scripts/gemini_stub.py), which must have seen that request. Search refuses to
+      # import without SEARCH_GRAPH_BASE, and an unroutable host is enough.
       - name: Run the image read-only and confirm the Graph surface starts
         run: |
           format_root="$(docker run --rm dfo-apis:ci \
@@ -752,10 +643,7 @@ jobs:
             sleep 1
           done
 
-          # Once Graph answers, confirm the response carries the commit
-          # this job built the image from, the same value DFO_BUILD_COMMIT
-          # was passed as a build-arg above. This confirms the Dockerfile's
-          # ARG/ENV plumbing reaches a running container's responses.
+          # Confirms that DFO_BUILD_COMMIT reaches a running container's responses.
           commit_ok=""
           if [ -n "$ok" ]; then
             if curl -si --max-time 2 "http://localhost:8080$graph_probe" \
@@ -769,9 +657,8 @@ jobs:
             gemini_ok=1
           fi
 
-          # These are best-effort cleanup and diagnostics. Under `set -e` an
-          # unguarded failure here would exit before the gate below and
-          # replace the real reason with a docker error.
+          # Best effort: under `set -e` an unguarded failure here would exit before the gate below
+          # and replace the real reason with a docker error.
           docker logs dfo-apis-ci || true
           docker logs gemini-stub || true
           docker rm -f dfo-apis-ci gemini-stub > /dev/null || true
@@ -792,10 +679,8 @@ jobs:
             exit 1
           fi
 
-  # actionlint (with shellcheck over every run block) and zizmor read the
-  # files under .github only. The actionlint image is pinned by digest and
-  # zizmor by release, and zizmor runs offline, so the job depends on no
-  # outside data and gives the same answer as `just workflow-lint`.
+  # Versions are pinned and zizmor runs offline, so the job depends on no outside data and gives
+  # the same answer as `just workflow-lint`.
   workflow-lint:
     needs: passed-tree
     if: >-
@@ -816,20 +701,15 @@ jobs:
           rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
           -color
 
-      # Informational findings (template expansion of trusted or step-produced
-      # values in `run:`) are notes. Findings of low severity and above fail the job.
+      # Informational findings (template expansion of trusted or step-produced values in `run:`)
+      # are notes.
       - name: zizmor
         run: pipx run --spec zizmor==1.33.1 zizmor --offline --min-severity low .github
 
-  # The one check the branch rulesets need to require. GitHub counts a
-  # skipped required check as satisfied, so `always()` runs this job whatever
-  # the jobs it needs reported, and it repeats their draft clause. It reads
-  # every needed job's result except `passed-tree`'s, which
-  # `continue-on-error` makes unreliable. Of that job it reads only the
-  # `passed` output. It passes when every job it reads succeeded, or when
-  # `passed-tree` found a record and every job it reads succeeded or skipped
-  # (on a record the suite jobs skip and `test` passes). A failed or
-  # cancelled job fails it. `needs.test-shard.result` covers every shard.
+  # The one check the branch rulesets need to require. GitHub counts a skipped required check as
+  # satisfied, so `always()` runs this job and it repeats the draft clause. Of `passed-tree` it
+  # reads only the `passed` output, since `continue-on-error` makes that job's result unreliable.
+  # Every other job must have succeeded, or skipped on a record.
   ci:
     if: >-
       always() &&
@@ -864,25 +744,17 @@ jobs:
         run: |
           python3 scripts/check_migration_numbers.py "$BASE_SHA"
 
-  # Records that this run's tree passed, for `passed-tree` to find in a later
-  # run: an artifact named for the tree, holding this job's GitHub OIDC token
-  # and the commit it checked out (.github/scripts/passed_tree.py). GitHub
-  # signs the token's claims, which name that commit and the commit this
-  # workflow file came from, so a record vouches only for a tree whose own
-  # ci.yml ran on it. The lookup accepts a token only from a push to the branch
-  # it tests or a pull request into that branch, and pushes run on dev and v2
-  # alone, so a pull request into any other branch writes no record. One into v2
-  # looks for no record, which leaves the lookup's `passed` output empty, so the
-  # `if` asks that it is not 'true'. The `if` names every job's result because
-  # a job that skipped, as each does on a draft, tested nothing. A run that
-  # passed on a record writes none, so every record comes from a run that ran
-  # the suite. A re-run writes none either, and the lookup refuses a token
-  # from one, so seven days bounds how long a record outlives the inputs a tree
-  # leaves unnamed: the runner image, the Debian packages the image build
-  # installs, the PyPI releases package-install resolves without the lock, and
-  # the dependencies pipx resolves for zizmor. The actions, the Docker base
-  # images and the uv release are pinned in the tree. `continue-on-error`
-  # keeps a failed upload from failing a run whose suite passed.
+  # Uploads an artifact named for the tree with this job's GitHub OIDC token, whose signed claims
+  # name the commit and the workflow file's commit, so a record vouches only for a tree whose
+  # ci.yml ran on it (.github/scripts/passed_tree.py).
+  #
+  # The `if` names every job's result because a job that skipped tested nothing. A run that passed
+  # on a record writes none, so every record comes from a run that ran the suite. A PR into v2
+  # looks for no record, which leaves `passed` empty, so the `if` asks that it is not 'true'.
+  #
+  # Seven days bounds how long a record outlives the inputs a tree does not name: the runner
+  # image, the Debian packages, and the unlocked PyPI releases that package-install and pipx
+  # resolve.
   record-passed-tree:
     continue-on-error: true
     needs: [passed-tree, lint, test-shard, test-extras, contract-tools, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
@@ -906,7 +778,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # Requests this job's OIDC token.
+      # To request this job's OIDC token.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

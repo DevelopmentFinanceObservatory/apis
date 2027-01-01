@@ -1,5 +1,12 @@
-"""Origin catalogue doubles. `tests/conftest.py` binds a `FakeCatalogue` for the whole suite; a test
-of admission binds a `restrictive_catalogue` through the `bind_catalogue` fixture.
+"""Origin catalogue doubles for tests.
+
+`FakeCatalogue` admits every provenance and candidate. The suite-wide
+autouse fixture in `tests/conftest.py` binds one, so code that reads the
+request's catalogue behaves as it did before admission existed, and the
+process-wide catalogue service serves one through `fake_catalogue_service`,
+so every surface's request binding does too. A test of admission binds a
+restrictive `CatalogueSnapshot` built with `restrictive_catalogue` through
+the `bind_catalogue` fixture.
 """
 
 from __future__ import annotations
@@ -64,17 +71,17 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
 from dfo_data_tools.platform.publication.jobs import Ingestion
 
 FAKE_BUILT_AT = datetime.now(UTC).replace(microsecond=0) - timedelta(days=1)
-"""A day old, so its walk table is current (`CatalogueSnapshot.walk_current`). A test of staleness
-passes an older `built_at`.
-"""
+"""The build time of a fake catalogue: a day before the test process started, so its walk table
+is current (`CatalogueSnapshot.walk_current`) whenever the suite runs. A test of staleness
+passes its own old `built_at`."""
 
 
 def _fake_build_id(
     stem: str, *, rows: Mapping[str, ProvenanceRow], arcs: ArcTables, un: UnMirror
 ) -> str:
-    """Differs with the rows and tables, so a cache keyed on the build id never serves one fake's
-    tables to another.
-    """
+    """`stem` for a catalogue holding no rows, arc table or UN table, else `stem` and a digest
+    of all three, so a cache keyed on the build id, such as the shared held-family decodes,
+    never serves one fake's tables to another."""
     if not rows and arcs == EMPTY_ARC_TABLES and un == EMPTY_UN_MIRROR:
         return stem
     tables = repr((sorted(rows.items()), arcs, un))
@@ -89,14 +96,31 @@ def _origin_of(dcid: str, dfo: frozenset[str]) -> DataCommons:
 
 @dataclass(frozen=True)
 class FakeCatalogue:
-    """Admits everything but a superseded dcid, whatever is in `provenances`; `scope`, set by
-    `scoped`, admits only its provenances. Origins come from the id: `undata/` is the UN, ids in
-    `dfo_variables` are DFO, the rest base.
-
-    Every table is empty by default, so labels fall back as for an unlisted provenance, UN nodes are
-    read from the UN deployment and ours from our mixer. No place is a scan place, so presence is
-    always read live.
-    """
+    """Admits everything. Origins come from the id: `undata/` is the UN,
+    ids in `dfo_variables` are DFO, the rest base. Its provenance table
+    lists only the rows in `provenances`, none by default, so wire members
+    read from the table (labels, `source`, `data_commons`) stay empty and
+    callers fall back as they do for a provenance the catalogue does not
+    list. Admission stays permissive whatever `provenances` holds. `card_facts`
+    answers `dataset_facts` and `documentation` answers `source_documentation`,
+    both empty by default. Facet reads send no domain
+    filter, and no place is a scan place, so presence is always read live.
+    `un` holds no UN table by default, so every UN node is read from the UN
+    deployment; a UN dcid outside the tables it is given is admitted too.
+    `successors` maps a superseded variable to the UN variable standing for
+    it, empty by default, and names none with the UN origin off.
+    `arcs` holds no arc table by default, so every node of ours is read from
+    our mixer, and it holds no topic table and no walk table. `families` are the family tables
+    of `arcs` and `un`, computed as the catalogue job computes them, and `base_families`
+    the summaries of `arcs.base` alone. Its arcs and families answer as a snapshot's do: the
+    bound graph release's DFO half joined to its own base and UN halves
+    (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.release_held_arcs`, `release_held_family`), so its own DFO
+    rows give way to the release's.
+    `ingestion` is the ingestion the build read, none by default.
+    `superseded` holds the superseded dcids with no successor. A superseded
+    dcid is the one candidate it refuses, as a snapshot withholds it. `scope`, set
+    by `scoped`, admits only the provenances it holds, as a snapshot's does. Left
+    unset, `build_id` names the rows and tables it holds (`_fake_build_id`)."""
 
     build_id: str = ""
     built_at: datetime = FAKE_BUILT_AT
@@ -124,6 +148,8 @@ class FakeCatalogue:
             family_tables(dfo=self.arcs.dfo, base=self.arcs.base, un=self.un.mirror),
         )
         object.__setattr__(self, "base_families", summarise_table(self.arcs.base))
+        # Each set of tables names its own build, as a published catalogue's tables change only
+        # with its build id, so a cache keyed on the build sees the tables it was built from.
         if not self.build_id:
             build_id = _fake_build_id(
                 "fake-catalogue", rows=self.provenances, arcs=self.arcs, un=self.un.mirror
@@ -249,6 +275,8 @@ class FakeCatalogue:
 
 
 def fake_catalogue_service(catalogue: Catalogue | None = None) -> CatalogueService:
+    """A catalogue service serving `catalogue`, a `FakeCatalogue` by default, with no
+    artifact behind it and no recheck."""
     served = catalogue if catalogue is not None else FakeCatalogue()
     return CatalogueService(
         artifact_uri="fake://origin-catalogue", recheck_seconds=0, loader=lambda _uri: served
@@ -256,7 +284,9 @@ def fake_catalogue_service(catalogue: Catalogue | None = None) -> CatalogueServi
 
 
 def spread_provenance_places(base_variables: Mapping[str, BaseVariable]) -> dict[str, int]:
-    """For tables whose test does not say which provenance has a variable where."""
+    """Each provenance's places as the union of the places of the variables
+    naming it, for tables whose test does not say which provenance holds a
+    variable where."""
     places: dict[str, int] = {}
     for entry in base_variables.values():
         for provenance in entry.provenances:
@@ -283,14 +313,19 @@ def restrictive_catalogue(
     built_at: datetime = FAKE_BUILT_AT,
     ingestion: Ingestion | None = None,
 ) -> CatalogueSnapshot:
-    """A real snapshot admitting only what it is given. `base_variables` maps a variable to its
-    admitted base provenances and the scan places holding it. A base candidate it does not list
-    is admitted unless `withheld_variables` names it; a UN candidate only when `un_mirror` has
-    it.
-
-    The `dfo` nodes of `arcs` with arcs must be listed in `dfo_variables`. A `successors` key must
-    be withheld.
-    """
+    """A real snapshot admitting only what it is given. `base_variables`
+    maps a variable to its admitted base provenances and the scan places
+    holding it, and each provenance holds data at every place of every
+    variable naming it. A base candidate it does not list is admitted unless
+    `withheld_variables` names it. A UN candidate is admitted when `un_mirror`
+    holds it. `arcs` are its arc tables, whose `dfo` nodes with arcs must be listed in
+    `dfo_variables`, and its family tables are those of `arcs` and `un_mirror`. `successors` maps a superseded variable, which must be
+    withheld, to the UN variable standing for it, or to `None`. `dataset_facts` defaults to empty facts
+    for every row's entry (`empty_dataset_facts`),
+    `source_documentation` to documentation covering no provenance for each
+    (`empty_source_documentation`), and `build_id` to one naming its rows
+    and tables (`_fake_build_id`). `ingestion` is the ingestion its manifest records. It carries
+    the base summaries `held_family` joins to the bound release's (`CatalogueSnapshot.base_families`)."""
     rows = {row.id: row for row in provenances}
     places = tuple(scan_places)
     index = {place: i for i, place in enumerate(places)}
@@ -351,6 +386,9 @@ def un_variable(
     constraints: Mapping[str, tuple[str, str, str]] | None = None,
     observation_properties: Sequence[str] = (),
 ) -> UnVariable:
+    """A UN variable as the catalogue job copies one: a StatisticalVariable
+    of `series` measuring `value`, named `name`. `constraints` maps each
+    constraint property to its label, its value and the value's label."""
     arcs = [
         *(
             UnArc(property="constraintProperties", dcid=prop, name=label, types=("Property",))
@@ -380,7 +418,9 @@ def un_mirror(
     topics: Mapping[str, Iterable[str]] | None = None,
     superseded_by: str = "provenance/OECDCreditorReportingSystem",
 ) -> UnMirror:
-    """Every excluded series names `superseded_by`."""
+    """UN tables holding `variables`, the `excluded` variables by series and
+    `topics`, counted under one agency. Every excluded series names
+    `superseded_by`."""
     excluded = dict(excluded or {})
     exclusions = dict.fromkeys(excluded.values(), superseded_by)
     return UnMirror(
@@ -401,10 +441,14 @@ def un_mirror(
 
 
 def empty_dataset_facts(rows: Iterable[ProvenanceRow]) -> dict[str, CardFacts]:
+    """Empty `CardFacts` for the entry of every row in `rows`, as
+    `CatalogueTables` requires."""
     return {entry_ref(row): CardFacts() for row in rows}
 
 
 def empty_source_documentation(rows: Iterable[ProvenanceRow]) -> dict[str, SourceDocumentation]:
+    """`SourceDocumentation` covering no provenance for the entry of every row
+    in `rows`, as `CatalogueTables` requires."""
     return {entry_ref(row): SourceDocumentation() for row in rows}
 
 
@@ -417,6 +461,7 @@ def provenance_row(
     dataset: DatasetRef | None = None,
     name: str | None = None,
 ) -> ProvenanceRow:
+    """A provenance row named `name`, else labelled with its own id."""
     ref = source or provenance_id
     return ProvenanceRow(
         id=provenance_id,
@@ -432,6 +477,7 @@ def provenance_row(
 def source_arcs(
     arcs: Mapping[str, Mapping[str, tuple[str, ...]]], nodes: Iterable[str]
 ) -> dict[str, dict[str, dict]]:
+    """The `/v2/node` answer to a `->[source,typeOf]` read of `nodes`."""
     return {
         "data": {
             node: {
@@ -447,7 +493,9 @@ def source_arcs(
 
 
 def listing(names: Mapping[str, str]) -> FakeCatalogue:
-    """As a production catalogue lists every provenance it admits, so naming one reads no node."""
+    """A `FakeCatalogue` listing each provenance in `names` under its name, with the origin its
+    id gives (`_origin_of`), as a production catalogue lists every provenance it admits, so
+    naming one reads no node."""
     return FakeCatalogue(
         provenances={
             dcid: provenance_row(dcid, _origin_of(dcid, frozenset()), name=name)
@@ -459,12 +507,12 @@ def listing(names: Mapping[str, str]) -> FakeCatalogue:
 DEV_PROVENANCE_NODES = (
     Path(__file__).resolve().parents[3] / "fixtures" / "dev_provenance_nodes.json"
 )
-"""CRS, DAC2A, DAC2B and the imputed multilateral sectors state `partialObservationDate` 2025, DAC1
-none.
-"""
+"""The arcs of five DFO Provenance nodes as the dev graph holds them: CRS, DAC2A,
+DAC2B and the imputed multilateral sectors state `partialObservationDate` 2025, DAC1 none."""
 
 
 def dev_provenance_nodes() -> dict[str, dict[str, tuple[str, ...]]]:
+    """`DEV_PROVENANCE_NODES`, each node's arcs by property."""
     nodes = json.loads(DEV_PROVENANCE_NODES.read_text())
     return {
         dcid: {prop: tuple(values) for prop, values in arcs.items()}
@@ -474,6 +522,9 @@ def dev_provenance_nodes() -> dict[str, dict[str, tuple[str, ...]]]:
 
 
 def documenting(nodes: Mapping[str, Mapping[str, tuple[str, ...]]]) -> FakeCatalogue:
+    """A `FakeCatalogue` listing each of `nodes` as an orphan DFO provenance documented from
+    its arcs (`dfo_data_tools.indexes.origin_catalogue.serving.card_facts.source_documentation_of`), as the catalogue job
+    documents it."""
     return FakeCatalogue(
         provenances={dcid: provenance_row(dcid, DFO) for dcid in nodes},
         documentation={

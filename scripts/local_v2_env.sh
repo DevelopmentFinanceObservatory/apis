@@ -1,13 +1,9 @@
-# The settings a local app needs to serve `/v2`, sourced by `just dev` and `just eval-app` from
-# the repository root with SEARCH_GRAPH_BASE set. A name the environment or `.env` sets keeps its
-# value.
+# The settings a local app needs to serve `/v2`, sourced from the repository root with
+# SEARCH_GRAPH_BASE set. A name the environment or `.env` sets keeps its value.
 #
-# The app reads and records definitions in the dataset store. With no store configured it is the
-# Postgres of `just local-stack up`, migrated by that command. A store that `.env` or the
-# environment names is used as it is, so the script prints which one the app writes to. The
-# buckets, the worker and the task queue name nothing that exists, so a build that stores a file
-# fails until `.env` names real ones. A bucket name with a dot has to be a domain its owner
-# proves, and nobody can own one under `.invalid`.
+# With no store configured the app uses the Postgres of `just local-stack up`. The buckets, the
+# worker and the task queue name nothing that exists, so a build that stores a file fails until
+# `.env` names real ones. Nobody can own a bucket under `.invalid`.
 
 in_env_or_dotenv() {
     [ -n "${!1+set}" ] || grep -qsE "^[[:space:]]*$1[[:space:]]*=" .env

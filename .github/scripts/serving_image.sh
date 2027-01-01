@@ -1,26 +1,14 @@
 #!/usr/bin/env bash
-# Prints the image the apis service serves: the image of every revision that
-# `status.traffic` gives more than 0 percent, which Cloud Run records by digest
-# (`<repository>/dfo-apis@sha256:<digest>`). deploy_decide.sh and
-# deploy_reconcile.sh compare it with each scheduled job's image, which the
-# deploy sets to the same digest.
+# Prints the image of the revisions that take traffic, which Cloud Run records by digest
+# (`<repository>/dfo-apis@sha256:<digest>`). Messages go to stderr.
 #
-# Fails with `::error::` when the service or a serving revision can't be read,
-# when its JSON does not parse, and when no revision takes traffic. Exits 1 for
-# each of those. When the revisions taking traffic run different images, no one
-# image serves, and the script exits 3 (SPLIT_EXIT) so a caller can tell that
-# state from a read failure.
+# Exits 1 when the service or a serving revision can't be read or none takes traffic, and 3
+# (SPLIT_EXIT) when the serving revisions run different images.
 #
-# Env:
-#   SERVICE      Cloud Run service name (vars.SERVICE_APIS) -- required
-#   REGION       Cloud Run region (vars.REGION) -- required
-#   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
-#
-# Writes the image, and nothing else, to stdout. Messages go to stderr.
+# Env: SERVICE, REGION and PROJECT_ID, all required.
 
 set -euo pipefail
 
-# Exit status for traffic split across revisions on different images.
 SPLIT_EXIT=3
 
 : "${SERVICE:?SERVICE is required}"
@@ -35,8 +23,7 @@ described="$(gcloud run services describe "$SERVICE" \
   exit 1
 }
 
-# One revision name per line, for each traffic entry above 0 percent, or
-# `-` for an entry that names none.
+# One revision name per line, or `-` for a traffic entry that names none.
 revisions="$(python3 -c '
 import json, sys
 traffic = (json.loads(sys.argv[1]).get("status") or {}).get("traffic") or []

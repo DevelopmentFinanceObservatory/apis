@@ -1,9 +1,7 @@
 name: Deploy v2
 
-# GitHub reads workflow_run listeners from the default branch. The first
-# v2 deployment must work before the gate merge brings this file to dev.
-# A dispatch from v2 rolls back to `target_sha`, an ancestor of the v2 tip,
-# with the tip's deploy scripts (deploy/README.md).
+# A push trigger, because GitHub reads workflow_run listeners from the default branch, which may
+# not have this file.
 on:
   push:
     branches: [v2]
@@ -41,10 +39,8 @@ jobs:
     outputs:
       deploy_attempt: ${{ steps.check.outputs.deploy_attempt }}
     steps:
-      # A dispatch also runs from the v2 tip, whose scripts it deploys with.
-      # A rollback dispatch deploys an older commit, so it waits for no CI on
-      # the tip, which may be the commit it rolls back from. It fails when the
-      # tip has moved, since a later push would deploy over it.
+      # A rollback dispatch waits for no CI on the tip, which may be the commit it rolls back
+      # from. It fails when the tip has moved, since a later push would deploy over it.
       - name: Require successful push CI for the current v2 tip
         id: check
         env:

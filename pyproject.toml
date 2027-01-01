@@ -5,18 +5,13 @@ description = "ONE/DFO Search API: natural-language data requests resolved again
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    # >=2.13 required for pydantic discriminator metadata with union-aliased fields
-    # under `from __future__ import annotations` (pydantic PR #12785).
+    # >=2.13 is required for discriminator metadata with union-aliased fields under `from
+    # __future__ import annotations` (pydantic PR #12785).
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
-    # datasets_api/manifest_models.py's `TraceModel` declares `extra_items` (PEP 728).
+    # For `extra_items` (PEP 728), which `TraceModel` declares.
     "typing-extensions>=4.13",
-    # search/models.py imports WarningSeverity from dfo_data_tools.platform's pure core.
     "dfo-data-tools",
-    # Every generation-keyed cache (search's response/options/SDMX caches,
-    # LiveGraphClient, EntityResolver, Admission) moves its no-expiry LRU to
-    # cachetools.TLRUCache, whose ttu derives an entry's lifetime from the
-    # captured GenerationStamp.
     "cachetools>=8.0.4",
 ]
 
@@ -32,123 +27,65 @@ prepare = "dfo_apis.graph.release_documents:prepare_catalogue"
 [project.optional-dependencies]
 eval = [
     "langfuse>=5.2,<6.0",
-    # The DFO's shared eval library: run records, the Pydantic Evals adapter, the
-    # Langfuse sink and the results page. `langfuse` is the extra the sink needs.
+    # `langfuse` is the extra the Langfuse sink needs.
     "dfo-evals[langfuse]",
-    # search.eval runs the corpus as a Pydantic Evals dataset.
     "pydantic-evals>=2.77.0",
     "httpx",
-    # search.eval.cases parses corpus/*.yaml and corpus/families/*.yaml;
-    # scripts/eval_corpus.py checks them.
     "pyyaml",
     "jsonschema",
-    # search.eval.apis_auth mints Cloud Run ID tokens for a deployed apis service.
     # Impersonated ID token credentials post through google-auth's requests transport.
     "google-auth[requests]>=2.63.1",
 ]
-# Shared ASGI stack for every door that mounts onto dfo_data_tools.platform's app.
-# engine, datasets, and graph all pull this in rather than pinning fastapi
-# themselves, so the whole repo resolves to one fastapi version. 0.139.2 is the
-# first release that locks the route table an included router builds on its first
-# request (tests/data_tools/platform/web/test_route_table_race.py). The upper bound
-# keeps a new minor version a reviewed change.
+# Every surface takes FastAPI from here, so the repo resolves to one version. 0.139.2 is the first
+# release that locks the route table an included router builds on its first request
+# (tests/data_tools/platform/web/test_route_table_race.py). The upper bound keeps a new minor
+# version a reviewed change.
 api = ["fastapi>=0.165.0,<0.166", "pyjwt[crypto]>=2.10.1", "starlette", "uvicorn[standard]"]
-# dfo_data_tools.datacommons.sdmx's and materialise's own dependency (httpx, pyarrow), with none of
-# engine's other dependencies -- sdmx-live.yml syncs with this extra and
-# `coverage` (no `api`/`engine`) so that dfo_data_tools.datacommons.sdmx's and dfo_data_tools.materialise.reads.graph's own
-# imports work without pulling in FastAPI or the Search engine, which
-# tests/data_tools/datacommons/sdmx/test_independence.py asserts stays true.
+# Without FastAPI or the engine, which tests/data_tools/datacommons/sdmx/test_independence.py
+# asserts.
 sdmx = ["dfo-data-tools[sdmx]"]
-# series_coverage's own dependencies (numpy, google-cloud-storage,
-# google-cloud-bigquery, and sdmx's), with no FastAPI. tests/conftest.py
-# binds the session release through dfo_data_tools.release.serving.service, so every job that
-# runs pytest under tests/ needs numpy; engine and datasets carry it already,
-# and sdmx-live.yml syncs this extra.
+# Every job that runs pytest under tests/ needs this numpy, because tests/conftest.py binds the
+# session release.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
     # Search reads and records the lists of places past the size cap in the Datasets database.
     "cloud-sql-python-connector[pg8000]>=1.24.1",
     "pg8000>=1.31.7",
-    # search.engine.entry.entity_guard's edit distance.
     "rapidfuzz>=3.14",
-    # `httpx`: dfo_apis.search.runtime.clients.llm hands google-genai its own httpx.AsyncClient, and
-    # google-genai 3 installs only httpx2 unless this extra is named.
+    # google-genai 3 installs only httpx2 unless `httpx` is named, and
+    # dfo_apis.search.runtime.clients.llm gives it an httpx.AsyncClient.
     "google-genai[httpx]>=3.6.1",
     "httpx>=0.29.0",
-    # runtime/clients/jev_client.py's System One client. Pinned exactly: the SDK's 0.6.0 and 0.7.0
-    # releases broke its API. `zstd` brings backports-zstd, without which the SDK sends
-    # request bodies uncompressed below Python 3.14.
+    # Pinned exactly: the SDK's 0.6.0 and 0.7.0 releases broke its API. `zstd` brings
+    # backports-zstd, without which the SDK sends request bodies uncompressed below Python 3.14.
     "typesafe-sdk[zstd]==0.7.6",
-    # search.engine.resolve_trace sends one trace per resolve. Capped at the major
-    # verified here, as dfo-ai caps it. Brings opentelemetry-sdk, whose TracerProvider
-    # keeps the client's spans off the global provider.
+    # Capped at the major verified here, as dfo-ai caps it.
     "langfuse>=5.2,<6.0",
     "dfo-apis[api]",
     "pydantic>=2.14.4",
-    # `resolve` pulls in entity_resolution's resolvekit dependency -- the
-    # engine builds the shared resolver alongside its other clients.
-    # `coverage` is the series_coverage package's own extra (numpy,
-    # google-cloud-storage) that the release's coverage view, which
-    # search_surface() reads through dfo_data_tools.indexes.series_coverage.shared.get_coverage_service,
-    # needs; same fail-at-startup discipline as dfo_data_tools.indexes.code_index.model.shared.get_index().
-    # `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency (httpx, pyarrow):
-    # search.engine imports both directly (dfo_data_tools.datacommons.sdmx clients, materialise's
-    # bridge/entries).
     "dfo-data-tools[surface,resolve,coverage,sdmx]",
-    # dfo_apis/search/models/spec/spec_id.py's spec1 identity projection and minting -- the
-    # shared, spec-conformant implementation of the identity specification.
     "dfo-spec-kit",
 ]
 datasets = [
     "pillow>=11.3",
-    # datasets_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
-    # unconditionally at module top level.
     "dfo-apis[api]",
-    # dfo_data_tools.materialise.output.formats's spreadsheet/Parquet writers, and the coverage
-    # artifact datasets_surface() loads at construction, used by
-    # datasets_api. `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency
-    # (httpx, pyarrow): datasets_api imports both directly. `graph-release`
-    # is the Spanner client of dfo_data_tools.release.jobs.job, which runs from this image.
-    # `resolve` is resolvekit, whose stores build the membership policy that
-    # dfo_apis.search.models.terms.role_kinds classes a role-bearing mint's entities by.
+    # `graph-release` is for dfo_data_tools.release.jobs.job, which runs from this image.
+    # `resolve` is for the membership policy that classes a role-bearing mint's entities.
     "dfo-data-tools[formats,coverage,sdmx,graph-release,resolve]",
-    # dataset_store's Postgres persistence layer: Cloud SQL Python Connector (PSC
-    # addressing, TLS, IAM/password auth) + pg8000, its pure-Python sync
-    # driver -- plain parameterized SQL, no ORM. IPTypes.PSC needs
-    # >=1.15.
+    # IPTypes.PSC needs >=1.15.
     "cloud-sql-python-connector[pg8000]>=1.24.1",
     "pg8000>=1.31.7",
-    # artifact_store's write-and-sign interface: blob upload with
-    # if_generation_match, and V4 signed URLs via the IAM signBlob API.
     "google-cloud-storage>=3.17.2",
-    # dfo_apis.datasets.serving.operations.task_client.LiveTaskClient enqueues an
-    # over-budget mint/definition request onto the async worker's own
-    # Cloud Tasks queue.
     "google-cloud-tasks>=2.26.0",
-    # dfo_apis.datasets.doors.worker.oidc.LiveOidcVerifier verifies the worker
-    # run route's own bearer OIDC token (audience + email + issuer).
-    # google-auth already ships transitively via google-cloud-storage;
-    # pinned here directly since this surface now imports it by name.
+    # Pinned directly because this package imports it by name.
     "google-auth>=2.63.1",
-    # dfo_apis.maintenance.cli checks a list-frame-references upload by its
-    # CRC32C. google-crc32c already ships transitively via
-    # google-cloud-storage; pinned here directly since this surface now
-    # imports it by name.
+    # Pinned directly because this package imports it by name.
     "google-crc32c>=1.9.0",
-    # dfo_apis.datasets.analysis.runner.requests runs recipe trees through the analysis engine.
     "dfo-analysis-engine",
 ]
 graph = [
-    # graph_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
-    # unconditionally at module top level.
     "dfo-apis[api]",
-    # graph_api's resolve door: offline, deterministic entity matching, via
-    # entity_resolution's resolvekit dependency. The exact pin lives on
-    # dfo-data-tools's `resolve` extra, the one source of truth for it.
-    # `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency (httpx, pyarrow):
-    # graph_api imports both directly. `coverage` carries numpy, which
-    # dfo_apis.graph.app needs through dfo_data_tools.release.serving.service (the served release's
-    # mask words) and dfo_data_tools.indexes.series_coverage.shared (its coverage view).
+    # `coverage` brings the numpy that the served release's mask words need.
     "dfo-data-tools[resolve,sdmx,coverage]",
 ]
 
@@ -161,26 +98,22 @@ lint = [
 ]
 typecheck = [
     "ty>=1.0.0",
-    # ty resolves pyarrow.compute results against these stubs; without them
-    # a compute call's return type is Unknown.
+    # Without these stubs a pyarrow.compute call's return type is Unknown.
     "pyarrow-stubs>=20",
-    # ty resolves the package's own `dfo_analysis_engine.*` imports through the venv.
     "dfo-analysis-engine",
 ]
 test = [
     "pytest>=9.2.0",
-    # tests/data_tools/materialise/download/test_bundle.py round-trips a Frictionless Data Package.
+    # tests/data_tools/materialise/download/test_bundle.py round-trips a Frictionless Data
+    # Package.
     "frictionless>=5.21.0",
     "pytest-xdist>=3.8.0",
     "pytest-split>=0.10.0",
-    # A bare `just test` selects the tests affected by a change; CI never
-    # passes --testmon, so it stays inactive there.
+    # For `just test`. CI never passes --testmon.
     "pytest-testmon>=2.4.1",
     # tests/conftest.py runs the suite on the service's event loop, in every install.
     "uvloop>=0.22.1",
-    # tests/apis/contract/test_shared_contract.py reads the client contract's actions and rules.
     "dfo-spec-kit-client-contract",
-    # packages/dfo-analysis-engine/tests import the package.
     "dfo-analysis-engine",
 ]
 
@@ -189,26 +122,17 @@ requires = ["uv_build>=0.11,<0.12"]
 build-backend = "uv_build"
 
 [tool.uv]
-# A plain `uv sync` (the justfile, `just setup`/`just check`, local
-# development) installs all three groups; each CI job passes
-# `--no-default-groups --group <name>` for the one it runs.
+# Each CI job passes `--no-default-groups --group <name>` for the one it runs.
 default-groups = ["lint", "typecheck", "test"]
-# Release-age gate: resolution ignores any PyPI file uploaded in the last seven
-# days, so a compromised release has a week to be found and yanked before a
-# relock can pick it up. uv.lock records the span (`exclude-newer-span =
-# "P7D"`) and holds a placeholder `exclude-newer` timestamp. uv computes the
-# cutoff from the current time only when it resolves. Locked versions stay put
-# until a resolution moves them (`uv lock --upgrade`, `--upgrade-package`, a
-# new dependency), and `uv lock --check` and `uv sync --frozen` stay stable as
-# time passes. Git sources such as dfo-evals are not subject to the gate.
-# A relative span needs uv 0.9.17 and the `false` exemption below needs 0.10.0,
-# hence `required-version`.
+# Release-age gate: resolution ignores any PyPI file from the last seven days, so a compromised
+# release can be found and yanked before a relock takes it. Git sources are not gated. The
+# relative span and the `false` exemption below need uv 0.10.0.
 #
-# A security fix younger than seven days stays blocked, Dependabot's included.
-# To take it, add the narrowest exemption for that one package and relock:
+# A security fix younger than seven days stays blocked, Dependabot's included. To take it, add an
+# exemption for that one package, relock, and remove the entry once the release is older than the
+# gate:
 #   exclude-newer-package = { <package> = false }
 #   uv lock --upgrade-package <package>
-# and remove the entry once the release is older than the gate.
 exclude-newer = "7 days"
 required-version = ">=0.10.0"
 
@@ -235,60 +159,43 @@ testpaths = ["tests", "packages/dfo-analysis-engine/tests"]
 norecursedirs = ["*.egg", ".*", "_darcs", "CVS", "dist", "node_modules", "venv", "{arch}"]
 filterwarnings = ["ignore::starlette.exceptions.StarletteDeprecationWarning"]
 markers = [
-  # Exempts a test from tests/conftest.py's outbound-HTTP guard, which
-  # otherwise refuses every real httpx transport for the whole suite.
+  # Exempts a test from tests/conftest.py's guard, which refuses every real httpx transport.
   "live: makes real network calls and needs credentials",
-  # Exempts a test from tests/conftest.py's check that fails a passing test
-  # whose run missed a FakeLLM fixture.
+  # Exempts a test from tests/conftest.py's check for a missed FakeLLM fixture.
   "llm_misses_expected: builds a FakeLLM bank that misses on purpose",
-  # tests/apis/search/support/_request_log.py: how the request_log fixture compares a test's graph and
-  # SDMX requests with the stored list.
+  # How the request_log fixture compares a test's graph and SDMX requests with the stored list.
   "unordered_requests: resolves parts concurrently; compare the distinct requests only",
   "unordered_runs(*names): calls of these names run concurrently; compare each run of them in any order",
   "unrecorded_requests: races a cancellation against its reads; leave its requests unchecked",
-  # tests/apis/search/conftest.py: keeps the related-measures reads on their own threads.
   "related_read_threads: runs related-measures reads on their own threads and wall-clock deadline",
   # Runs on CI with the rest of the suite; `-m "not slow"` leaves it out of a local run.
   "slow: takes over 60 seconds; the marker's reason says why",
 ]
 
 [tool.ty.src]
-# Type-check the shipped packages only. The suite leans on mocks, partially
-# populated fixtures, and deliberately ill-typed inputs, so checking it reports
-# noise rather than defects; pytest is what guards the tests.
+# The tests use mocks and deliberately ill-typed inputs, so checking them reports noise.
 include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "packages/spec-kit/src", "packages/frame-grammar/src", "packages/descriptions/src", "packages/provenance-docs/src", "packages/client-contract/src", "packages/dfo-spec-kit-components/src"]
 
 [tool.ty.environment]
-# Resolve imports against the project venv (python 3.12 + engine extras) rather
-# than whatever interpreter ty itself is running under.
+# Without this, ty resolves imports against the interpreter it runs under.
 python = ".venv"
 
 [tool.codespell]
-# caf/nam/som/tha/fro are ISO 3166 country codes, zar is an ISO 4217 currency
-# code, nd is a no-data test fixture name, "retuned" is meant literally
-# (bands get re-tuned), fo is the FacetOptions loop variable, and
-# convertor/convertors is Starlette's own spelling (`starlette.convertors`,
-# `Convertor`), which the code and its prose follow.
-# disjointness is the set-theory term (disjoint ranges), not a typo for
-# "disjointedness". "meaned" is the verb form of "mean" (averaged), used
-# literally in a docstring about averaging three ratios. "dependant" is
-# FastAPI's own attribute name (`APIRoute.dependant`).
-# heading_words_specs.json holds graph labels verbatim ("Assitance" in a UNICEF series).
-# "chanel" is the CHANEL Foundation, a private donor in the code index, and "ans"
-# is French for "years" in the relative-date phrases time_bind reads.
-# "exclues" is French query text in tests/apis/search/reading/matches/test_source_scan.py.
-# geo_names.json is the resolver's export of place names, in several languages.
-# The parser contract's prompt.md and schema.json are search-ft's export, compared byte for
-# byte, and hold query text in several languages. "bloc" is a group of countries.
-# region_names.py holds the names of regions in several languages.
+# Deliberate words: ISO country and currency codes (caf, nam, som, tha, fro, zar), a fixture name
+# (nd), a loop variable (fo), Starlette's `convertor` and FastAPI's `dependant` spellings,
+# "retuned", "disjointness", "meaned" (averaged) and "bloc" in their literal sense, the CHANEL
+# Foundation, and French query text ("ans", "exclues").
+#
+# The skipped files have graph labels verbatim ("Assitance") or names and query text in several
+# languages. The parser contract's files are search-ft's export, compared byte for byte.
 skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json,*/parser_contract/prompt.md,*/parser_contract/schema.json,*/entry/region_names.py"
 ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues,bloc"
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-# isort first-party classification: without this, ruff treats the workspace
-# member's packages as third-party and reclassifies their imports repo-wide.
+# Without this, ruff treats the workspace member's packages as third-party and sorts their imports
+# so.
 src = [".", "src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src"]
 exclude = [
     ".git",
@@ -301,10 +208,10 @@ exclude = [
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "PERF"]
-# SLF001 keeps Search from reading a presence's scopes around `place.ConsultedPresence`,
-# which notes the countries fallbacks a decision consults. It applies to Search alone.
+# SLF001 keeps Search from reading a presence's scopes around `place.ConsultedPresence`, which
+# notes the countries fallbacks a decision consults. It applies to Search alone.
 extend-select = ["SLF001", "TID252"]
-# The formatter owns line length; E501 only ever fires on strings it cannot split.
+# The formatter owns line length, and E501 only fires on strings it cannot split.
 ignore = ["E501"]
 
 [tool.ruff.lint.flake8-tidy-imports]
@@ -314,22 +221,16 @@ ban-relative-imports = "all"
 # These trees still use relative imports, so TID252 is off there.
 "src/search/**" = ["TID252"]
 "!src/{search,dfo_apis/search}/**" = ["SLF001"]
-# These reach a partner object's private state by design: the LLM client's memo and model,
-# the response cache's waiters, and the models' private attributes set at construction.
+# These reach a partner object's private state by design.
 "src/dfo_apis/search/runtime/clients/llm.py" = ["SLF001"]
 "src/dfo_apis/search/runtime/response_cache.py" = ["SLF001"]
 "src/dfo_apis/search/models/**" = ["SLF001"]
-# These modules recognize and normalize non-ASCII lookalike characters (unicode
-# dash variants, curly quotes, fullwidth digits, Cyrillic homoglyphs, the real
-# spelling of "Tongan paʻanga") as data, or match/produce them in prose and
-# regexes describing that same data. RUF001/002/003 would otherwise flag the
-# exact characters these modules and their tests exist to handle.
+# These modules and tests have non-ASCII lookalike characters as data.
 "src/dfo_apis/search/reading/words/entity_text.py" = ["RUF001"]
 "src/dfo_apis/search/reading/words/time_bind.py" = ["RUF001", "RUF002"]
 "src/dfo_apis/search/reading/words/unit_text.py" = ["RUF001"]
 "src/dfo_apis/search/reading/words/unit_lexicon.py" = ["RUF001"]
 "tests/apis/search/reading/words/test_time_bind.py" = ["RUF001"]
 "tests/apis/search/reading/words/test_unit_bind.py" = ["RUF001", "RUF003"]
-# FastAPI's own body-parameter marker, the same idiom as `Depends()`, evaluated
-# once at route-registration time by construction, not a mutable-default bug.
+# FastAPI's body-parameter marker, evaluated once at route registration, is no mutable default.
 "tests/data_tools/platform/wire/test_validation.py" = ["B008"]
