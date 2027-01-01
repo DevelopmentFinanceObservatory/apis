@@ -1,12 +1,9 @@
-"""Builds the membership policy over the groups and the regions.
+"""Builds the membership policy over the groups and regions.
 
-A region's members are those `data/place_members.json` declares for it, after UN M49, and
-resolvekit gives the region its name and class and each member its name. Resolvekit's
-containment is not read for members: it reaches a territory through the state it belongs to, which
-puts New Caledonia in Europe, and it places Kosovo in no region.
-
-The builders read resolvekit's stores, which are thread-affine: run them on the thread that opened
-the resolver they read. The objects they return are immutable snapshots that any thread can read."""
+Region members come from `place_members.json`, since resolvekit containment puts New Caledonia in
+Europe and Kosovo nowhere. The builders read thread-affine stores, so run them on the resolver's
+thread. The results are immutable.
+"""
 
 from __future__ import annotations
 
@@ -36,16 +33,10 @@ if TYPE_CHECKING:
 def build_regions(
     resolver: Resolver, *, sovereignty: Sovereignty
 ) -> tuple[list[Membership], frozenset[str]]:
-    """One membership per continent and UN M49 subregion that maps to a dcid and has a declared
-    list (`place_members`), and the dcids of the regions left out.
+    """One membership per declared continent and subregion, and the dcids left out.
 
-    The World (the policy file's `root`) is no region and is skipped outright. A region with no
-    list (Antarctica) is left out, so a lookup refuses it instead of answering an empty list, and
-    its dcid is returned as omitted (`MembershipPolicy.omitted_regions`). A member resolvekit
-    has no country record for, such as Guam, has no label in `Membership.member_labels`.
-
-    Raises:
-        ValueError: the policy file declares as root a region absent from resolvekit.
+    A region with no list (Antarctica) is omitted, so a lookup refuses it instead of answering an
+    empty list. Raises `ValueError` when the declared root is absent from resolvekit.
     """
     declared = policy_data()
     region_authority = authority(resolver, "UN M49 regions as declared")
@@ -91,15 +82,10 @@ def build_regions(
 
 
 def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPolicy:
-    """The policy over `groups` and the regions, sharing the groups' sovereignty.
+    """A group that `group_ids.json` maps to a region is answered by that region.
 
-    A group whose id `group_ids.json` maps to a region the policy has ("Africa (DAC)" to
-    `africa`) is answered by that region, so the policy has the region alone under the id.
-
-    Raises:
-        ValueError: such a group's members under the default projection differ from the
-            region's, or the group has a place the region lacks. The region may have territories
-            the group's authority leaves out, as the DAC does Réunion.
+    Raises `ValueError` when its default members differ from the region's or it has a place the
+    region lacks. The region may have territories the group leaves out.
     """
     regions, omitted = build_regions(resolver, sovereignty=groups.sovereignty)
     regions_by_ref = {region.ref: region for region in regions}
@@ -116,8 +102,6 @@ def build_policy(resolver: Resolver, *, groups: GroupRegistry) -> MembershipPoli
 
 
 def with_region_places(groups: GroupRegistry, *, policy: MembershipPolicy) -> GroupRegistry:
-    """`groups` with each group a region answers for (`build_policy`) given the region's members.
-    It keeps its name, so "Africa (DAC)" and `africa`, one id, count the same places."""
     return GroupRegistry(
         [
             replace(

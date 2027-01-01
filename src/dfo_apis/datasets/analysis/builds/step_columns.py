@@ -1,13 +1,6 @@
-"""Adds the columns that a step reads and no version stores: the kind, class and whole cells of
-a party, and the types of a place.
-
-The engine leaves a party that totals other parties out of a sum, a rank or a share, and reads
-which parties those are from columns the canonical frame does not store. For the length of a run,
-`with_step_columns` supplies these party columns for the steps that read them (`PARTY_OPS`), the
-place types a rank and a share read (`LEVEL_OPS`), the types of each column a filter keeps a
-level of (`tree.level_columns_read`), and the class and type columns that a step names
-(`tree.attributes_read`). The version stores one that is a key of its lines, and none of the others
-(`version_frames.without_columns`).
+"""Adds, for the length of a run, the columns that a step reads and no version stores: the kind,
+class and whole cells of a party and the types of a place. The engine leaves a party total out of
+a sum, rank or share by them. A version stores one only where it is a key of its lines.
 """
 
 from __future__ import annotations
@@ -55,19 +48,15 @@ from dfo_data_tools.materialise.reads.enrichment import (
 )
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
-# The steps whose verbs leave a party's totals out (`kernel.common.without_party_totals`) and
-# refuse several parties whose kinds the frame lacks. `growth`, `compare` and `join` read no kind,
-# and a `filter` reads it where it keeps a class or type (`tree.attributes_read`).
+# Steps whose verbs leave a party's totals out and refuse several parties whose kinds the frame
+# lacks.
 PARTY_OPS = frozenset({RANK, "aggregate", "share"})
 
 
-# The steps whose verbs refuse places of several levels: a rank of them, and a share whose `of`
-# sums them, which a keyed share does over each column it does not match on.
+# Steps whose verbs refuse places of several levels.
 LEVEL_OPS = frozenset({RANK, "share"})
 
 
-# The party columns those verbs read: a party's kind, and the class and whole cells that decide
-# which totals add up beside other parties.
 PARTY_COLUMNS = (
     (PARTY_KIND_FIELD, kind_column),
     (PARTY_CLASS_FIELD, class_column),
@@ -87,12 +76,9 @@ def with_step_columns(
     temporary: dict[str, bool],
     alone: dict[str, str],
 ) -> Frame:
-    """`frame` with the enrichment `columns` the engine reads: a party column (`PARTY_COLUMNS`)
-    by dataset and year for each flow role with several parties, and the graph types of each role
-    with several places. A type column that `of_one` names is added for a role of one place too,
-    since a `filter` on its level reads it. `attributes` are columns of `ATTRIBUTE_WORDS`, which a
-    role of one member has too, and a frame that stores one keeps its own. In those columns, a place that comes back with no type
-    is asked for again alone (`place_type_cells`, with `alone`)."""
+    """`frame` with the enrichment `columns` the engine reads. A type column in `of_one` is added
+    for a role of one place too, and a frame that stores an attribute column keeps its own.
+    """
     table = frame.table
     roles = frame_entity_columns(frame.columns)
     extra: dict[str, pa.ChunkedArray] = {}
@@ -139,8 +125,6 @@ def with_step_columns(
 def _party_cells(
     table: pa.Table, party_field: str, *, role: str, code_index: CodeIndex
 ) -> pa.ChunkedArray:
-    """The `party_field` cell of each row's `role` party (`row_party_cell`), `UNTYPED` where it
-    has none. Each distinct party, period and dataset is looked up once and taken for its rows."""
     rows = group_codes(table, [role, TIME_PERIOD_COLUMN, PROVENANCE_COLUMN])
     found = [
         row_party_cell(
@@ -166,10 +150,9 @@ def place_type_cells(
     *,
     alone: dict[str, str] | None,
 ) -> pa.ChunkedArray:
-    """Look up each distinct place in bounded batches and expand the types to the rows. A place that
-    comes back with no type is asked for its types alone once more, and `alone` keeps the answer for
-    the run, since a filter on a level leaves such a place out. Where `alone` is `None`, there is
-    no second read."""
+    """A place that comes back with no type is asked for again alone, since a filter on a level
+    would leave it out. `alone` keeps those answers, and `None` skips the second read.
+    """
     refs = pc.unique(places)
     batches: list[pa.Array] = []
     for start in range(0, len(refs), ENRICHMENT_SLICE_ROWS):

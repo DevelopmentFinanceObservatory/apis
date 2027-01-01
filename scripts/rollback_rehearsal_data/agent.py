@@ -1,37 +1,8 @@
-"""One source tree's side of `scripts/rollback_rehearsal.py`.
+"""One source tree's side of `scripts/rollback_rehearsal.py`, run with the tree's interpreter from
+its root.
 
-The rehearsal runs this file with the tree's own interpreter, from the tree's root, with the
-stores' runtime settings in the environment:
-
-    python -B agent.py release <dir>
-    python -B agent.py smoke <state.json> <tree>
-    python -B agent.py seed-v2
-    python -B agent.py queue-v2-job
-    python -B agent.py v2-state
-
-`release` publishes the graph release the tree's test support builds; the rehearsal builds it
-once, with the previous tree, and every smoke serves it.
-
-`smoke` serves the historical requests in `REQUESTS` on images that still contain those
-routes. A stripped image serves native service health and the private share routes, which
-write and read its share. Both use the deployed surfaces' lifespans and the worker app's run
-route.
-
-The worker operation is a v1 move facts sweep row, which serves no version, inserted by SQL
-because only a tree with the v1 runner has a store that writes one. A tree with that runner
-claims each row another round left pending with its own `OperationStore.claim`, finishes it with
-`OperationStore.finish`, as a sweep that selects no file ends, then does the same with a row of
-its own and leaves one more pending for the next tree. A tree without the runner takes the
-delivery of each pending row with a 200 and leaves the row as it was, for an older image to
-finish, and writes no row, since nothing in it creates one. Every tree then reads each row back,
-reads every share another tree wrote, writes its own share, and records all of them in
-`<state.json>`. It prints one JSON object of counts and failures and exits 1 on any failure or
-5xx. Every graph and model read is unreachable (`SEARCH_GRAPH_BASE` names an `.invalid` host),
-so a request that needed one shows as a failure.
-
-`seed-v2` runs in the head tree with the v2 settings on and writes one row of each kind the
-state check of `migrate verify-compatible` names, through the head's own stores where it has
-one, and prints the count per table.
+Subcommands: `release`, `smoke`, `seed-v2`, `queue-v2-job` and `v2-state`. Every graph and model
+read is unreachable, so a request that needs one fails.
 """
 
 from __future__ import annotations
@@ -51,7 +22,7 @@ sys.path.insert(0, os.getcwd())
 
 SURFACES = ("datasets", "presentation")
 CLIENT = "192.0.2.10"
-"""The documentation address every smoke request comes from."""
+"""A documentation address."""
 WORKER_URL = "https://worker.rehearsal.invalid"
 WORKER_INVOKER = "invoker@rehearsal.invalid"
 SHARE_BODY = {
@@ -67,20 +38,15 @@ REQUESTS = (
     ("GET", "/api/presentation/healthz", 200),
     ("GET", "/api/presentation/capabilities", 200),
 )
-"""Requests answered from settings and code alone, with the status each tree must give."""
-
 _PUBLIC_SHARE = "/api/presentation/shares"
 _SHARE_IMPORT = _PUBLIC_SHARE + "/{share_id}/import"
-"""The one public share route an earlier stripped image still mounts."""
 _PRIVATE_SHARE = "/internal/presentation/shares"
 _SHARE_PRINCIPAL = "rehearsal-shares"
-"""The shared secret of the share routes on an earlier stripped image."""
 _LEGACY_ROUTES_MODULE = "dfo_apis.datasets.doors.meta"
 _V1_RUNNER_MODULE = "dfo_apis.datasets.doors.worker.runner"
 
 
 def service_accounts() -> ModuleType:
-    """The rehearsing checkout's test accounts, by path, since another tree can lack them."""
     path = Path(__file__).resolve().parents[2] / "tests" / "service_accounts.py"
     spec = spec_from_file_location("rehearsal_service_accounts", path)
     if spec is None or spec.loader is None:
@@ -91,18 +57,14 @@ def service_accounts() -> ModuleType:
 
 
 def share_proof() -> dict[str, str]:
-    """The headers that open the private share routes of a stripped image: the test account's
-    token, and the secret an earlier one reads."""
     return {**service_accounts().service_headers("refresh"), "x-dfo-principal": _SHARE_PRINCIPAL}
 
 
 def is_stripped_image() -> bool:
-    """Select the smoke from the image's modules, before any HTTP request."""
     return find_spec(_LEGACY_ROUTES_MODULE) is None
 
 
 def runs_v1_operations() -> bool:
-    """Whether the image's worker still runs the operations v1 queued."""
     return find_spec(_V1_RUNNER_MODULE) is not None
 
 
@@ -126,7 +88,6 @@ def _check_stripped_surfaces(surfaces: list[Any]) -> None:
 
 
 def _response_object(response: Any) -> dict[str, Any]:
-    """A positive smoke can only be proved by an object of the expected wire shape."""
     try:
         body = response.json()
     except ValueError:
@@ -136,8 +97,7 @@ def _response_object(response: Any) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def bound_inputs() -> Iterator[None]:
-    """The tree's fake origin catalogue and the graph release `GRAPH_RELEASE_URI` names, bound
-    as the tree's tests bind them."""
+    """Bound as the tree's tests bind them."""
     import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service
     from dfo_data_tools.indexes.binding.release import bound_served_release
     from dfo_data_tools.release.serving.service import get_release_service
@@ -152,7 +112,6 @@ def bound_inputs() -> Iterator[None]:
 
 
 def build_release(directory: Path) -> int:
-    """Publish the session release the tree's test support builds under `directory`."""
     from tests.data_tools.release.support import build_session_release
 
     build_session_release((directory / "releases").as_uri())
@@ -168,8 +127,7 @@ class OperationRow:
 
 
 class OperationRows:
-    """The v1 rows of `datasets.operation`, read and written by SQL, so a tree without the v1
-    operation store has the same view of them as one with it."""
+    """Read and written by SQL, so a tree without the v1 operation store sees them too."""
 
     def __init__(self) -> None:
         from dfo_apis.stores.database.provider import shared_pool
@@ -178,7 +136,6 @@ class OperationRows:
         self.store = LiveDatasetStore(connections=shared_pool())
 
     def create(self, stamp: str) -> str:
-        """A pending move facts sweep under `stamp`."""
         operation_id = f"op_{stamp}"
         with self.store.transaction() as tx:
             tx.execute(
@@ -203,7 +160,7 @@ def operation_rows() -> OperationRows:
 
 
 def finish_sweep(*, operation: Any, operation_store: Any, **_: Any) -> None:
-    """The runner the v1 worker route calls: a sweep that selects no file finishes its row."""
+    """A sweep that selects no file."""
     if operation_store.finish(operation.id, attempt=operation.attempt_count) is None:
         raise RuntimeError(f"operation {operation.id} left running before it finished")
 
@@ -236,7 +193,6 @@ def worker_client(rows: OperationRows) -> Any:
 
 
 def run_operation(worker: Any, rows: OperationRows, operation_id: str) -> dict[str, Any]:
-    """Deliver `operation_id`'s task to the worker route and read the row back."""
     from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH
 
     before = rows.get(operation_id)
@@ -254,8 +210,7 @@ def run_operation(worker: Any, rows: OperationRows, operation_id: str) -> dict[s
 
 
 def offline_task_queue() -> None:
-    """Give the Datasets lifespan the tree's own `FakeTaskClient` for its Cloud Tasks
-    client, so a task it creates is recorded and never sent."""
+    """A task is recorded and never sent."""
     from importlib import import_module
     from importlib.util import find_spec
 
@@ -275,9 +230,7 @@ def offline_task_queue() -> None:
 
 
 def deployed_client(*, stripped: bool = False) -> Any:
-    """The deployed app's Datasets and Presentation surfaces, composed as `create_app` composes
-    them. Search is left out: its lifespan warms the resolver and the model client, which
-    reach the graph and Gemini."""
+    """Without Search, whose lifespan reaches the graph and Gemini."""
     from fastapi.testclient import TestClient
 
     from dfo_apis.app import deployed_surfaces
@@ -307,7 +260,6 @@ def deployed_client(*, stripped: bool = False) -> Any:
         from dfo_apis.datasets.admission.classes import install_class_admission
         from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 
-        # The groups that serve health and stored shares.
         mount_v2(
             app,
             build_v2_app(
@@ -337,8 +289,7 @@ def smoke(state_path: Path, tree: str) -> int:
         "shares_read": 0,
         "shares_of_other_trees": 0,
     }
-    # A leg fails on a zero count, so a tree reports only the operation counts it can reach: a
-    # tree with no v1 runner finishes none, and leaves one only where an older tree wrote it.
+    # A leg fails on a zero count, so report only counts the tree can reach.
     finishes = runs_v1_operations()
     if finishes:
         counts["operations_finished"] = 0
@@ -428,7 +379,6 @@ def smoke(state_path: Path, tree: str) -> int:
                 for method, path, expected in REQUESTS:
                     answered(method, path, client.request(method, path).status_code, expected)
                 for operation_id in state["operations"]:
-                    # A sweep has a stored row, but no public caller can submit one.
                     path = f"/api/datasets/operations/{operation_id}"
                     polled = client.get(path)
                     answered("GET", path, polled.status_code, 404)
@@ -476,7 +426,6 @@ def smoke(state_path: Path, tree: str) -> int:
 
 
 def seed_v2() -> int:
-    """One row of each kind the state check names, written by the head with v2 settings on."""
     from datetime import UTC, datetime, timedelta
 
     from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
@@ -502,8 +451,7 @@ def seed_v2() -> int:
         inline=False,
     )
     with store.transaction() as tx:
-        # A finished job: a queued one also matches the precondition of 1003_v2_jobs.sql,
-        # and the leg asserts the state codes alone.
+        # A finished job, since a queued one also matches 1003_v2_jobs.sql's precondition.
         tx.execute(
             "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error' "
             "WHERE kind IS NOT NULL"
@@ -528,7 +476,6 @@ def seed_v2() -> int:
                 expires_at=now + timedelta(days=30),
             ),
         )
-        # A pin holds a stored file of a version record.
         tx.execute(
             "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
             "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
@@ -544,7 +491,6 @@ def seed_v2() -> int:
             "VALUES (%s, 'sha256:rehearsal', %s, %s, 'pin', now())",
             ("account:rehearsal@proj.iam.gserviceaccount.com", dataset, version),
         )
-        # The block a takedown of an earlier version of the dataset leaves.
         tx.execute(
             "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
             "VALUES (%s, %s, 'version_withdrawn', 'rehearsal')",
@@ -555,8 +501,8 @@ def seed_v2() -> int:
             "VALUES (%s, 'rehearsal', '{}', 'rehearsal')",
             ("cv_" + "e" * 32,),
         )
-        # A takedown of the version, purged: 1017_v2_version_write.sql's precondition matches a
-        # withdrawal with no purge row, and the leg asserts the state codes alone.
+        # A purged takedown, since a withdrawal with no purge row matches
+        # 1017_v2_version_write.sql's precondition.
         tx.execute(
             "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
             "VALUES (%s, %s, now())",
@@ -575,8 +521,7 @@ def seed_v2() -> int:
     presentation = LiveDatasetStore(connections=presentation_pool())
     with presentation.transaction() as tx:
         tx.execute(
-            # A component an operator withdrew, mapped to a v1 card. The approval of
-            # 1003_component_withdrawal.sql refuses it with `precondition_rows`, and that of
+            # The approval of 1003_component_withdrawal.sql refuses this row and that of
             # 1002_v2_component_map.sql allows it.
             "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
             "state_seq, withdrawn_at) VALUES (%s, 'chart', true, 1, 2, now())",
@@ -599,7 +544,6 @@ def seed_v2() -> int:
             "VALUES ('user', 'a', 'deleted')"
         )
         tx.execute(
-            # A component of that closed account, left to withdraw.
             "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
             "state_seq, owner_kind, owner) VALUES (%s, 'chart', true, 1, 1, 'user', 'a')",
             (left,),
@@ -620,9 +564,7 @@ def seed_v2() -> int:
             "VALUES ('cmp_rehearsal', %s, 'component', 1)",
             (component,),
         )
-    # A live share of a v2 answer, stored through the head's share store with the payload
-    # `search_parts.answer_payload` writes for a live part: no version, so only the share
-    # names the answer.
+    # No version, so only the share names the answer.
     LiveShareStore(store=presentation).create_share(
         kind="search",
         mode="live",
@@ -655,7 +597,6 @@ def seed_v2() -> int:
 
 
 def queue_v2_job() -> int:
-    """A queued v2 build job, created by the head's job store and left pending."""
     from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
     from dfo_apis.stores.database.provider import shared_pool
     from dfo_apis.stores.database.store import LiveDatasetStore
@@ -674,8 +615,7 @@ def queue_v2_job() -> int:
 
 
 def v2_state() -> int:
-    """Print the tree's state table, `migrate.V2_STATE`: per store, each code's SQL and the
-    migration or protection whose absence from the other manifest triggers it."""
+    """Per store, each code's SQL and its trigger."""
     from dfo_apis.stores.database.migrate import V2_STATE
 
     table = {

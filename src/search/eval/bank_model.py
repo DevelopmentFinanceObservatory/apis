@@ -1,17 +1,4 @@
-"""Model recorders injected into the app in the eval process.
-
-`BankModel` records and replays every Gemini stage, the parser's Gemini fallback among
-them, and `parser_reads` the parser service's replies. Each recorded sample sits in the
-bank under a key that names its stage and reader:
-
-- ``parser-<model>-<digest>``: a `/parse` reply, keyed on the parser model id
-  (`Settings.parser_service_model`) and a digest of the query and the year.
-- ``fallback-<model>@<prompt digest>-<digest>``: the fallback's raw Gemini sample, keyed on
-  its reader id (`parser_fallback.fallback_reader`) and a digest of its user message, which
-  contains the query and the year, the `Target` schema and the sampling.
-- ``<stage>-<version>-<digest>`` for the other stages, whose version digests the system
-  prompt and schema.
-"""
+"""Model recorders injected into the app in the eval process."""
 
 from __future__ import annotations
 
@@ -81,8 +68,6 @@ def parser_key(*, model: str, query: str, year: int) -> str:
 
 
 def fallback_key(*, message: str, sampling: Mapping[str, object]) -> str:
-    """The bank key of the fallback's Gemini sample for its user `message`
-    (`parser_contract.fallback_message`, the query and the year) under `sampling`."""
     reader = fallback_reader(str(sampling["model"]))
     return f"fallback-{reader}-" + digest([message, schema_digest(Target), dict(sampling)])
 
@@ -107,14 +92,8 @@ def model_key(
 
 
 class BankModel(LLM):
-    """Record raw samples before schema validation, including a refused answer.
-
-    The engine shallow-copies this client for stage thinking and the fallback's model. The
-    copies intentionally share the bank.
-
-    A replayed sample under a metered spend scope reserves and settles as the live call does
-    (`LLM._fetch_text`), its settlement the recorded usage, so a replay of the `/v2` answer
-    route runs its spend scope. A recording reserves in the live call itself.
+    """Records raw samples before validation. A metered replay settles the recorded usage, so that
+    it runs the spend scope.
     """
 
     def __init__(self, bank: Bank) -> None:
@@ -151,26 +130,19 @@ class BankModel(LLM):
         return saved[0], saved[1]
 
 
-# Seconds a recording waits for one parser reply. A recording is not latency bound, and a
-# cold service loads its models first.
+# A recording is not latency bound, and a cold service loads its models first.
 _RECORD_PARSE_SECONDS = 120.0
 
 
 async def fetch_parser_reply(query: str, *, year: int, model: str) -> dict[str, Any]:
-    """The service at `Settings.parser_service_url` reading `query`, asked in `year`, as a
-    bank value: ``{"status": 200, "model", "route", "target"}``, or ``{"status": 422}``
-    for a query the service cannot parse, which the app answers through the fallback.
-
-    Raises:
-        BankError: No service is configured, the call failed, or the reply came from a
-            model other than `model`.
+    """Raises:
+    BankError: no service is configured, the call failed, or another model replied.
     """
     base = settings().parser_service_url.rstrip("/")
     if not base:
         raise BankError("SEARCH_PARSER_SERVICE_URL is not set")
     url = httpx.URL(base + parser_service.PARSE_PATH)
     try:
-        # The app's Cloud Run auth, so a recording reaches a deployed service.
         headers = await parser_service._auth_headers(url, minter=id_token_minter())  # noqa: SLF001
         async with httpx.AsyncClient(timeout=_RECORD_PARSE_SECONDS) as client:
             response = await client.post(url, json={"query": query, "year": year}, headers=headers)
@@ -189,10 +161,8 @@ async def fetch_parser_reply(query: str, *, year: int, model: str) -> dict[str, 
 
 
 def parser_reply(saved: Mapping[str, Any]) -> parser_service.ParserReply:
-    """The client's reading of a banked reply, as `parser_service.parse` returns it.
-
-    Raises:
-        ParserUnavailable: The service answered 422, as the live client raises.
+    """Raises:
+    ParserUnavailable: the service answered 422, as the live client raises.
     """
     if saved["status"] == 422:
         raise parser_service.ParserUnavailable("unparsable", status=422)
@@ -206,9 +176,6 @@ def parser_reply(saved: Mapping[str, Any]) -> parser_service.ParserReply:
 
 @contextmanager
 def parser_reads(bank: Bank) -> Generator[None]:
-    """Serve `parser_service.parse` from the bank, recording a miss from the live service
-    when the bank records."""
-
     async def parse(query: str, *, year: int, **_: object) -> parser_service.ParserReply:
         model = settings().parser_service_model
         saved = await bank.sample(
@@ -223,7 +190,6 @@ def parser_reads(bank: Bank) -> Generator[None]:
 
 @contextmanager
 def decision_reads(bank: Bank) -> Generator[None]:
-    """The house move asks Gemini Decisions outside the structured model client."""
     version = stage_versions()["decision"]
 
     async def read(

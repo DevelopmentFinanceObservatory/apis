@@ -1,24 +1,9 @@
-"""The `cv_` id of a v2 version: `cv_` and the first 32 hex characters of SHA-256 over a JCS
-document whose `identity_version` is `cv3`.
+"""The `cv_` id of a v2 version: `cv_` and 32 hex characters of SHA-256 over a JCS document.
 
-A base version's document is `{"identity_version": "cv3", "dataset": <dataset id>, "rows_sha256":
-<digest>}` (`base_version_id`). A derived version's adds `inputs`, the `cv_` of every input by input
-name, and `resolved_periods`, the `period`, the `rule` and, where a `growth` states no `from`, the
-`from` each such step started at, by step name, or `null` for a tree with no relative period
-(`derived_version_id`). The member sets differ, so a base and a derived document never collide under
-one separator. Where an input's definition leaves a party unstated and was read without the party's
-group totals, the document has `party_totals` `left_out` as well, so the version never shares an id
-with one computed over every row. `left_out` is no member: its labels are graph text, and a renamed
-node would change the id of unchanged rows. Where a sum leaves members out, the document has
-`left_out_members` too, what each member covered for each sum (`stored_facts.LeftOutFacts`).
-
-`rows_sha256` is the SHA-256 of the canonical row bytes, the `frame1` JCS document of the rows
-(`dfo_frame_grammar.stream_frame_sha256`, the digest a materialisation reports as
-`frame_sha256`), nested as a digest as the v1 content version nests it. The dataset id makes a
-`cv_` belong to one dataset. The domain separator `cv3` differs from the v1 family's `cv2`, so a
-v2 id never equals a v1 content version minted from the same rows. The Parquet bytes, labels,
-the release id and the build time are not members. `contract/vectors/version-id/` publishes
-vectors of both forms.
+The document has the dataset id, the canonical rows digest and, for a derived version, its inputs,
+resolved periods and what was left out. Left-out party totals are flagged by name only, since graph
+labels change. The separator `cv3` keeps a v2 id from equalling a v1 one. Bytes, labels, release and
+build time are not members. `contract/vectors/version-id/` publishes vectors.
 """
 
 from __future__ import annotations
@@ -34,7 +19,6 @@ from dfo_data_tools.platform.vocabulary.roles import unstated_party_axes
 
 IDENTITY_VERSION = "cv3"
 
-# The members of a derived version's `resolved_periods` its id hashes.
 HASHED_PERIODS = ("period", "rule", "from")
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -42,9 +26,7 @@ _VERSION = re.compile(r"cv_[0-9a-f]{32}")
 
 
 def base_version_id(*, dataset_id: str, rows_sha256: str) -> str:
-    """The `cv_` of the base version of `dataset_id` whose canonical rows hash to
-    `rows_sha256`. Raises `ValueError` for a digest that is not 64 lowercase hex characters
-    or a dataset id that is not a `spec_` id."""
+    """Raises `ValueError` for a malformed digest or dataset id."""
     return _version_id(_preimage(dataset_id=dataset_id, rows_sha256=rows_sha256))
 
 
@@ -57,12 +39,9 @@ def derived_version_id(
     party_totals_left_out: bool = False,
     left_out: Sequence[Mapping[str, object]] = (),
 ) -> str:
-    """The `cv_` of the derived version of `dataset_id` whose canonical rows hash to
-    `rows_sha256`, built from the input versions `inputs` by input name, with the
-    `HASHED_PERIODS` members of `resolved_periods`, and `party_totals_left_out` where the group
-    totals of a party an input leaves unstated were not read. `left_out` are the documents of what
-    each member that a sum leaves out covered, in the order they are recorded in. Raises `ValueError` as `base_version_id`
-    does, and for an input that is not a `cv_` id."""
+    """`left_out` is in recorded order. Raises `ValueError` as `base_version_id` does, and for a
+    non-`cv_` input.
+    """
     if not inputs or any(not _VERSION.fullmatch(version) for version in inputs.values()):
         raise ValueError(f"inputs must name a cv_ version each, got {dict(inputs)!r}")
     document = _preimage(dataset_id=dataset_id, rows_sha256=rows_sha256)
@@ -80,8 +59,9 @@ def derived_version_id(
 
 
 def party_totals(definition: bytes) -> str | None:
-    """`kept` or `left_out`, what the canonical `definition` does with the totals of the parties it
-    opens or, where it names a variable, leaves unstated. `None` where it has no such party."""
+    """`kept`, `left_out` or None, for the totals of parties the definition opens or leaves
+    unstated.
+    """
     document = json.loads(definition or b"{}")
     if (stated := document.get("party_totals")) is not None:
         return stated
@@ -89,8 +69,7 @@ def party_totals(definition: bytes) -> str | None:
 
 
 def other_party_totals(definition: bytes) -> str | None:
-    """The id of the dataset whose definition differs from the canonical `definition` in its
-    `party_totals` alone, or `None` when it has no party with totals (`party_totals`)."""
+    """The dataset differing in `party_totals` alone, or None."""
     other = {"kept": "left_out", "left_out": "kept"}.get(party_totals(definition) or "")
     if other is None:
         return None

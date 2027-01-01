@@ -6,16 +6,9 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate registries/flow-role-axes.json against
-schemas/registry/flow-role-axis-registry.schema.json.
+"""Check registries/flow-role-axes.json: schema, order, uniqueness and its packaged mirrors.
 
-Run with: uv run contract/tools/validate_flow_role_axes.py
-
-Beyond schema conformance, this checks what the schema cannot express:
-entries are sorted by `role`, each `role` appears once, and the packaged
-mirrors (`packages/spec-kit/src/dfo_spec_kit/registry/flow-role-axes.json` and
-`packages/descriptions/src/dfo_descriptions/registry/flow-role-axes.json`) are
-byte-identical to the canonical file. It does not import `dfo_spec_kit`.
+Usage: `uv run contract/tools/validate_flow_role_axes.py`
 """
 
 from __future__ import annotations
@@ -58,7 +51,6 @@ def check_schema(registry: Any, schema: Any) -> list[str]:
 
 
 def check_entries(registry: dict[str, Any]) -> list[str]:
-    """The rules a schema-valid registry must also meet."""
     roles = [entry["role"] for entry in registry["entries"]]
     problems: list[str] = []
     if roles != sorted(roles):

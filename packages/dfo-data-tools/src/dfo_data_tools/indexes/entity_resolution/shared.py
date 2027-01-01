@@ -1,17 +1,9 @@
-"""Process-wide resolvekit resolver, worker and pack cache shared across surfaces, and the group
-registry and membership policy, which live for the whole process.
+"""Process-wide resolvekit resolver, worker and pack cache, and the group registry and membership
+policy.
 
-The resolver's `dfo_graph` pack has the entity records of a graph release (its `entities`
-part). The shared resolver keeps one pack per part, and a request reads the pack of the release
-bound to it (`SharedResolver.pack`). A release service builds the pack of each release before it
-serves it (`follow_swaps`).
-
-The registry and policy are read once from resolvekit's bundled geo modules
-(`GEO_MODULE_IDS`), through a resolver opened for the read and closed after it, and kept for
-the life of the process. A caller that has no shared resolver (a rendered sentence, an
-options read, a resubmit, a surface built with an injected resolver) reads them without
-building or closing one, and every shared resolver built in the process includes the same
-snapshot."""
+Each release's `entities` part gets one pack, and a request reads the pack of its bound release. The
+registry and policy live for the process, so callers with no resolver can read them.
+"""
 
 from __future__ import annotations
 
@@ -63,8 +55,6 @@ GEO_MODULE_IDS: tuple[str, ...] = (
     "geo.continents",
     "geo.continental_unions",
 )
-"""Resolvekit's bundled geo modules, which hold every group's and region's membership."""
-
 MODULE_IDS: tuple[str, ...] = (*GEO_MODULE_IDS, pack.MODULE_ID)
 
 _CACHE_DIR_ENV = "RESOLVEKIT_CACHE_DIR"
@@ -88,8 +78,7 @@ class _ResolverEnv(BaseSettings):
 
 @dataclass(frozen=True, slots=True)
 class Memberships:
-    """The group registry and the membership policy over it, immutable snapshots any thread
-    can read."""
+    """Immutable snapshots any thread can read."""
 
     groups: GroupRegistry
     policy: MembershipPolicy
@@ -117,8 +106,6 @@ _memberships_lock = threading.Lock()
 
 
 def shared_memberships() -> Memberships:
-    """The process's group registry and membership policy, read on the first call and kept
-    for the life of the process."""
     global memberships
     with _memberships_lock:
         if memberships is None:
@@ -127,14 +114,11 @@ def shared_memberships() -> Memberships:
 
 
 def shared_membership_policy() -> MembershipPolicy:
-    """The process's membership policy (`shared_memberships`), for any caller, including one
-    that has no resolver: a resubmit, an options read, a rendered sentence."""
     return shared_memberships().policy
 
 
 def listed_name(ref: str, *, index: CodeIndex) -> str | None:
-    """The name that the process holds for `ref` without a graph read: that of its code or its party
-    in `index`, else that of its group or region in the membership policy."""
+    """Without a graph read."""
     if (code := index.code_by_dcid(ref)) is not None:
         return code.label
     if (party := index.parties.get(ref)) is not None and party.label:
@@ -145,12 +129,6 @@ def listed_name(ref: str, *, index: CodeIndex) -> str | None:
 
 @dataclass(frozen=True, eq=False)
 class ResolverPack:
-    """The resolver over one `entities` part's `dfo_graph` pack and the geo modules, with the
-    part's digest, the exact index of the pack's names and the wording aliases generated from
-    every group's names. `groups` and `policy` are the process's (`shared_memberships`). A
-    request reads the pack of the release bound to it (`SharedResolver.pack`) and hands it to the
-    jobs it runs on the shared worker."""
-
     digest: str
     resolver: Resolver
     alias_index: AliasIndex
@@ -167,20 +145,12 @@ class ResolverPack:
 
 
 class SharedResolver:
-    """Composed resolvers with a dedicated single-worker executor and their pack cache
-    directory: one `ResolverPack` per graph release `entities` part, so a request resolves names
-    against the records of the release bound to it (`pack`). `groups` and `policy` are the
-    process's (`shared_memberships`).
+    """Resolvers with a single-worker executor and one `ResolverPack` per release `entities` part.
 
-    The first pack has the records of the release bound when the resolver is built.
-    `prepare` builds the pack of a release before a release service serves it
-    (`follow_swaps`), so every request bound to a served release finds its pack built. A
-    request bound to a release no service prepared builds that release's pack when it first
-    asks, and waits for the build. It keeps `PACKS_KEPT` packs. An evicted pack's resolver
-    closes once no request has the pack.
-
-    Resolvekit's query cache requires serial calls. Use `acquire_shared` and `release_shared`
-    for its reference-counted lifecycle."""
+    Release services `prepare` a pack before serving, and a request for an unprepared release waits
+    for the build. An evicted pack closes once no request has it. Resolvekit's query cache needs
+    serial calls. Use `acquire_shared` and `release_shared`.
+    """
 
     def __init__(
         self, *, executor: ThreadPoolExecutor, cache_dir: Path, built: ResolverPack
@@ -193,8 +163,7 @@ class SharedResolver:
         self._build_lock = threading.Lock()
 
     def pack(self) -> ResolverPack:
-        """The pack of the bound release's entity records, built now when no release service
-        prepared it, or the newest pack when no release is bound."""
+        """The newest pack when no release is bound."""
         release = bound_release_or_none()
         if release is None:
             return self._newest
@@ -212,8 +181,6 @@ class SharedResolver:
         return self._ensure(entities, newest=False)
 
     def prepare(self, release: Release) -> None:
-        """Build the pack of `release`'s entity records, unless it is built, and make it the
-        newest. Raises what the build raises."""
         self._ensure(release.views.entities, newest=True)
 
     def _ensure(self, entities: ReleaseEntities, *, newest: bool) -> ResolverPack:
@@ -227,7 +194,7 @@ class SharedResolver:
                 _close_when_dropped(found, self.executor)
             if newest:
                 self._newest = found
-            # The newest pack and the one only asked for stay. The oldest of the rest go.
+            # The newest pack and the one only asked for stay.
             while len(self._packs) > max(PACKS_KEPT, 2 if found is not self._newest else 1):
                 oldest = next(
                     d for d, held in self._packs.items() if held not in (self._newest, found)
@@ -237,17 +204,14 @@ class SharedResolver:
 
     @property
     def resolver(self) -> Resolver:
-        """The resolver of `pack`."""
         return self.pack().resolver
 
     @property
     def alias_index(self) -> AliasIndex:
-        """The alias index of `pack`."""
         return self.pack().alias_index
 
     @property
     def group_wordings(self) -> GroupWordings:
-        """The group wordings of `pack`."""
         return self.pack().group_wordings
 
     @property
@@ -259,7 +223,6 @@ class SharedResolver:
         return shared_memberships().policy
 
     def run(self, fn: Callable[..., T], *args: object) -> Future[T]:
-        """Submit `fn(*args)` to the single worker and return its future."""
         return self.executor.submit(fn, *args)
 
     def close(self) -> None:
@@ -272,9 +235,7 @@ class SharedResolver:
 
 
 def _close_when_dropped(held: ResolverPack, executor: ThreadPoolExecutor) -> None:
-    """Close `held`'s resolver and delete its pack directory on the worker once nothing
-    references the pack, after every job already queued. A closed worker does both on the
-    collecting thread."""
+    """Closes on the worker, after every job already queued, once nothing references the pack."""
     resolver, pack_dir = held.resolver, held.pack_dir
 
     def close() -> None:
@@ -287,15 +248,12 @@ def _close_when_dropped(held: ResolverPack, executor: ThreadPoolExecutor) -> Non
 
 
 def _discard(resolver: Resolver, pack_dir: Path) -> None:
-    """Close `resolver`, then delete `pack_dir`, the pack directory it read."""
     resolver.close()
     shutil.rmtree(pack_dir, ignore_errors=True)
 
 
 def follow_swaps(shared: SharedResolver, service: ReleaseService) -> Callable[[], None]:
-    """Build the pack of each release `service` is about to serve before it serves it
-    (`SharedResolver.prepare`, `ReleaseService.before_serve`). Returns the function that stops
-    following."""
+    """Returns the function that stops following."""
     return service.before_serve(shared.prepare)
 
 
@@ -312,14 +270,10 @@ def _resolve_cache_dir(cache_dir: Path | None) -> Path:
 
 
 cached_wordings: dict[tuple[str, str], GroupWordings] = {}
-"""The last built wordings, keyed by `_wordings_key`. One entry bounds it. Builds run under the
-singleton's lock or the resolver's follow lock, so builds do not race. The process's group
-registry is fixed, so the key leaves it out."""
+"""One entry. Builds run under a lock, and the group registry is fixed, so the key omits it."""
 
 
 def wordings_key(entities: ReleaseEntities) -> tuple[str, str]:
-    """What the wordings derive from: the pack (the entity records, named by their part's
-    digest, and the packaged curated aliases) and the curated query aliases file."""
     digest = hashlib.sha256()
     for path in (pack.curated_path(), pack.query_aliases_path()):
         digest.update(path.read_bytes())
@@ -329,12 +283,6 @@ def wordings_key(entities: ReleaseEntities) -> tuple[str, str]:
 def _build_pack(
     entities: ReleaseEntities, *, executor: ThreadPoolExecutor, source: str
 ) -> ResolverPack:
-    """The pack of `entities` and the curated aliases, a resolver over it and the geo modules,
-    its alias index and the group wordings, built on `executor`'s worker. Logs
-    `entity_pack_curated_unheld` at WARNING for curated aliases whose dcid `entities` lacks,
-    which the pack leaves out. Logs `entity_pack_built` with the milliseconds of each step
-    (`build_ms_by_step`) and the wall and process CPU seconds of the whole build, and what
-    asked for it (`source`: `start`, `before_serve`, `request` or `gate`)."""
     wall_started, cpu_started = time.monotonic(), time.process_time()
     step_ms: dict[str, float] = {}
     step_started = time.perf_counter()
@@ -402,8 +350,7 @@ def _build_pack(
                 finally:
                     wordings_ms = (time.perf_counter() - build_started) * 1000
 
-            # The worker builds them, unless the build runs on the worker already. The queue
-            # time spans submission to the worker's start, so an inline build has none.
+            # Inline when already on the worker, which would otherwise wait on itself.
             on_worker = threading.current_thread().name.startswith(_WORKER_PREFIX)
             if on_worker:
                 group_wordings = build()
@@ -449,10 +396,8 @@ def _build_pack(
 
 
 def _prepare_process(cache_dir: Path | None) -> Path:
-    """Read the memberships and point resolvekit at the cache directory, offline, as a pack
-    build needs. Return the directory."""
     resolved = _resolve_cache_dir(cache_dir)
-    # Read the memberships with the resolver, so no request is the one that reads them.
+    # So no request is the one that reads them.
     shared_memberships()
     os.environ[_OFFLINE_ENV] = "1"
     # Resolvekit reads its bundled modules' composed store from here. Nothing is written to it.
@@ -462,15 +407,13 @@ def _prepare_process(cache_dir: Path | None) -> Path:
 
 
 class PackRefused(Exception):
-    """The pack of a release's entity records, or the resolver over it, does not build."""
+    """The pack or the resolver over it does not build."""
 
 
 def check_pack(entities: ReleaseEntities, *, cache_dir: Path | None = None) -> None:
-    """Build the pack of `entities`, its resolver, alias index and group wordings as a serving
-    process builds them (`acquire_shared`, `SharedResolver.prepare`), then discard them, so the
-    release gate refuses entity records serving cannot load. Raises `PackRefused` when the build
-    fails, and `RuntimeError` when neither `cache_dir` nor `RESOLVEKIT_CACHE_DIR` names a cache
-    directory."""
+    """Builds and discards a pack as a serving process would, so the release gate refuses records
+    serving cannot load. Raises `PackRefused`, and `RuntimeError` with no cache directory.
+    """
     _prepare_process(cache_dir)
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_WORKER_PREFIX)
     try:
@@ -502,14 +445,11 @@ singleton: RefCountedSingleton[SharedResolver] = RefCountedSingleton(
 
 
 def acquire_shared(*, cache_dir: Path | None = None) -> SharedResolver:
-    """Acquire the shared resolver, building it once and releasing it after the last user.
-
-    The first acquire builds the `dfo_graph` pack from the bound release's entity records, so
-    a release must be bound (`dfo_data_tools.indexes.binding.release`). Pass `cache_dir` or set
-    `RESOLVEKIT_CACHE_DIR`. One is required."""
+    """Reference counted. The first acquire needs a release bound, and `cache_dir` or
+    `RESOLVEKIT_CACHE_DIR`.
+    """
     return singleton.acquire(cache_dir)
 
 
 def release_shared(shared: SharedResolver) -> None:
-    """Release one reference. Close and discard the instance when the count reaches zero."""
     singleton.release(shared)

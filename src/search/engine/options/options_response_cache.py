@@ -1,80 +1,13 @@
-"""Cache option sets produced by `options.surface.compute_options`.
+"""Cache the option sets `compute_options` produces.
 
-Keyed by the resolved target after identity and role validation.
-Resolution checks run on every request, including identity validation and role/anchor refusals (`invalid_role_
-ref`, `role_incompatible`, `role_signature_incompatible`, `option_target_
-invalid`), and none of those checks may be skipped because an identical
-target was already answered once. Only the graph/SDMX work in `options.surface.compute_options`
-that turns a resolved target
-into candidates -- is what a hit skips.
+Identity and role validation run on every request, and a hit skips only the graph and SDMX work. The
+key has every input that can change that work's result. Results with a failed or degraded read are
+never stored.
 
-The key includes the caller-supplied
-`build_commit` and `req.schema_version` (so rebuilds and schema changes produce distinct keys),
-`options.population_memo._population_key(target.identity)` (anchors do not change a
-population, and the identity includes the requested flow axis as an open role),
-`req.for_.role` and
-`req.include_coverage`, `target.facets` and `target.requested_window`
-(passed through from the identity, unchanged), and finally one piece that
-depends on which half of `compute_options` will run: for `for.role ==
-"observationAbout"`, the bound anchors' entity_type(s) for a `peers` ask
-(so a Kenya-anchored ask and a Ghana-anchored ask -- both Country -- share
-one entry) or the single bound anchor's dcid for a `children` ask (which
-has no anchor-invariant answer, unlike peers); for a directional role
-(`origin`/`destination`), the coverage roles its read lists under, the
-opposite axis's bound-entity set and any population a composite reads
-(`options.surface._directional_bound`'s return value) -- reused
-rather than re-derived, since it is already the exact fact
-`_directional_options_set`'s coverage lookup filters by.
-
-The caller passes one `CoverageSnapshot` to the cache key and response
-builder. Its cache key (`CoverageSnapshot.cache_key`, the release's content key) ensures a
-release whose views differ cannot reuse results built against earlier provider or recipient
-membership, and a release serving the same views reuses them. The key also has the
-build id and UN System setting of the origin catalogue the request bound, which decide
-what provenances the options admit and which places the UN front door refuses. A
-catalogue reload changes them and not the graph generation. The caller reads the bound
-catalogue once and passes it to the key. `compute_options` reads the same bound snapshot.
-Under a unit bound to each place's national currency the key also has the revision of
-the conversion catalogue the request bound (`ConversionCatalogue.revision`), whose
-currency map decides which facets each place offers (`options.surface._in_national_currency`),
-so a reload that changes the map never serves options built under the old one.
-The key has the read identity of the population's reader too
-(`dfo_data_tools.indexes.binding.read_identity.ReadIdentity`), as the options population memo's key does:
-a release serving the same views from another import keeps the coverage cache key and can
-turn the catalogue's walk table off, which changes the members a walk finds.
-For an identity version 2 definition whose plan states a family or leaves party totals out,
-the key has the plan's `DefinitionPlan.read_key`. That is the digest of every input that changes
-what a read under the plan returns. So options computed with party totals kept never answer
-for a definition that leaves them out. The caller passes the one plan it computes under
-(`compute_options(plan=...)`). A spec1 key, and a version 2 one whose plan states neither,
-keep the bytes they had without it.
-
-The cache stores results whose reads all answered (`is_cacheable`), with their
-warnings. A coverage probe failure, a failed UN System Data Commons read and a UN
-front door refusal of a place outside the origin catalogue build's refused set make a
-result transient and leave it uncached. Places in that set are a fact of the build,
-which the key records, so a result naming only them is stored and a hit
-returns their warning. A compute that noted a degraded read
-(`degraded_reads.note_degraded_read`), such as a place's facet tie left to the unit's
-name because its whole-variable breadth was not read, or a read its fail-open budget
-cut, remains uncached; refusals and infrastructure failures raise and remain uncached. A
-later request retries every uncached result.
-
-Each entry's generation stamp is part of its key and sets its `max_age_s`.
-A coverage republish changes the caller-supplied key. Single-flight starts
-one `asyncio.Task` per key and runs `compute` in `asyncio.to_thread`. The
-flight's deadline, `request_timeout_s` from when it starts, is passed to
-`compute` and bound as the task's request deadline, so no caller's deadline
-bounds the reads `compute` makes. Callers await that task through
-`asyncio.shield`, each with its deadline.
-Timeout or cancellation detaches that caller's wait. The shared task continues.
-Concurrent callers receive the computed result, including a transient one that
-is never stored. Followers wait on the
-event loop and do not occupy worker threads.
-
-Both option caches are injected into `search_surface` and created in its
-lifespan. They remain inactive when the lifespan does not run, so tests that
-use different fake graphs cannot share entries accidentally.
+Single flight per key: callers await a shared task through `asyncio.shield`, so a caller's timeout
+or cancellation detaches only its wait. The flight has a separate deadline, so no caller's deadline
+bounds the shared reads. Both option caches are created in the `search_surface` lifespan, so tests
+with different fake graphs cannot share entries.
 """
 
 from __future__ import annotations
@@ -109,23 +42,11 @@ from search.engine.options.surface import (
     _entities_with_role,
 )
 
-# ---------------------------------------------------------------------------
-# The response cache's key
-# ---------------------------------------------------------------------------
-
 
 def _observation_about_key_component(req: OptionsRequest, target: ResolvedOptionsTarget) -> dict:
-    """The `for.role == "observationAbout"` slice of the cache key: `peers`
-    keys on the bound anchors' entity_type(s) (no anchor at all reads as
-    the identical `_DEFAULT_PEER_TYPE` `options.surface._observation_about_
-    options_set` itself falls back to, so an unbound ask and a
-    `_DEFAULT_PEER_TYPE`-anchored ask share one entry); `children` keys on
-    the bound anchors' dcid(s). Either branch can include more than one
-    distinct value only on a request `compute_options` itself refuses
-    (`mixed_peers_anchor_types`, `children_anchor_ambiguous`) -- never
-    stored either way (see the module docstring), so this need not special-
-    case that shape beyond staying a plain, order-invariant, JSON-safe
-    value.
+    """The key slice for `for.role == "observationAbout"`: the bound anchors' entity types for
+    `peers`, so Kenya and Ghana share an entry, and their dcids for `children`, which depends on
+    the anchor. No anchor reads as `_DEFAULT_PEER_TYPE`, as `compute_options` falls back to it.
     """
     anchors = _entities_with_role(list(target.anchors), "observationAbout")
     scope = req.for_.scope or "peers"
@@ -139,22 +60,8 @@ def _observation_about_key_component(req: OptionsRequest, target: ResolvedOption
 def _directional_key_component(
     target: ResolvedOptionsTarget, *, axis: RoleAxis
 ) -> dict[str, list[str]] | None:
-    """The `origin`/`destination` slice of the cache key: the coverage roles
-    the read lists under, the opposite axis's bound-entity set and any
-    population a composite reads, exactly as `options.surface.
-    _directional_bound` computes it for `_directional_options_set`'s
-    `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.open_axis` lookup -- reused rather
-    than re-derived so this can never drift from what the surface half
-    filters by. Keyed by coverage's `"donor"`/"recipient" label
-    rather than the axis's declared role property name: an internal cache
-    key, not a wire value, so either shape works as long as it stays
-    deterministic and collision-free, and reusing coverage's label
-    keeps this key in agreement with the fact the surface half
-    reads. Every dcid set is sorted here: two requests naming the same
-    opposite-axis dcids in a different order denote the identical filter
-    and must share one key, mirroring the identity core's
-    order-invariant entity buckets. None (no component) when the read lists
-    under no role, matching `_directional_bound`'s empty-mapping case.
+    """The key slice for `origin` and `destination`, taken from `_directional_bound` so it cannot
+    drift from what the surface filters by. Dcid sets are sorted, as their order changes nothing.
     """
     bound = _directional_bound(target, axis=axis)
     if not bound:
@@ -163,9 +70,9 @@ def _directional_key_component(
 
 
 def _national_currency_revision(target: ResolvedOptionsTarget) -> str | None:
-    """The revision of the request's bound conversion catalogue when `target` binds its
-    unit to each place's national currency, else None. None too where none is bound, as
-    `compute_options` then refuses the request and nothing is stored."""
+    """The conversion catalogue's revision when `target` binds its unit to each place's national
+    currency, else None. Its currency map decides which facets each place offers.
+    """
     if not isinstance((target.facets or {}).get("unit"), IdentityFacetValueNationalCurrency):
         return None
     catalogue = current_conversion_catalogue()
@@ -183,22 +90,12 @@ def options_response_cache_key(
     plan: DefinitionPlan | None,
     directional_coverage: bool = False,
 ) -> str:
-    """The `OptionsResponseCache` key for `req`/`target`. See the module
-    docstring for every ingredient and why each is there. `build_commit`,
-    `coverage` and `catalogue` are passed in by the caller (`app.py`'s
-    `list_options`, which takes one `get_coverage_service().snapshot()` read and
-    one `current_catalogue()` read per request and threads them here and into
-    `compute_options`, rather than this function reading either again independently)
-    rather than read here, keeping this function pure -- no I/O, no config import --
-    the same discipline `response_cache_keys.py`'s key builders follow. `read` is the
-    read identity of the reader the population is derived through
-    (`read_identity.reader_identity`), which the caller builds once per request. The one
-    ambient read is the conversion catalogue the request scope bound
-    (`_national_currency_revision`), the same binding `compute_options` reads.
-    `directional_coverage` is `compute_options`'s. The key has it only when set, so a
-    version 1 door's key is the same with or without the parameter. `plan` is the definition
-    plan `compute_options` reads under, `None` for a spec1 identity; the key has its
-    `read_key` only where it states a family or leaves party totals out.
+    """The `OptionsResponseCache` key for `req` and `target`.
+
+    The function is pure: the caller passes the same coverage snapshot, catalogue and plan it
+    computes under. The one ambient read is the request scope's conversion catalogue.
+    `directional_coverage` and `plan.read_key` enter the key only when set, so a version 1 door's
+    key keeps the same bytes without them.
     """
     if req.for_.role == "observationAbout":
         axis_component: object = _observation_about_key_component(req, target)
@@ -243,26 +140,16 @@ def options_response_cache_key(
     return f"opt_{hashlib.sha256(canonical).hexdigest()}"
 
 
-# ---------------------------------------------------------------------------
-# OptionsResponseCache: TTL/LRU, single-flight, keyed by
-# options_response_cache_key
-# ---------------------------------------------------------------------------
-
-
 def is_cacheable(computed: ComputedOptions) -> bool:
-    """Whether `computed` may be stored: no read failed during its compute
-    (`ComputedOptions.transient`) and it noted no degraded read. A stored result keeps its
-    warnings, so a hit returns the UN front door's refusals as the compute did."""
+    """Whether `computed` may be stored: no read failed and none was degraded. A stored result keeps
+    its warnings.
+    """
     return not computed.transient and not computed.degraded
 
 
 def _recording_degraded(
     compute: Callable[[float], ComputedOptions],
 ) -> Callable[[float], ComputedOptions]:
-    """`compute` under its degraded-read record, marking the result `degraded` when the
-    record noted any read, a read its fail-open budget cut among them
-    (`DegradedReads.storable`)."""
-
     def recorded(deadline: float) -> ComputedOptions:
         with recording_degraded_reads() as lost:
             computed = compute(deadline)
@@ -272,12 +159,8 @@ def _recording_degraded(
 
 
 class OptionsResponseCache:
-    """Bounded, generation-keyed, single-flight cache of option results.
-
-    Configuration supplies entry count and enabled state by default.
-    `max_entries` must be at least 1. Disabled mode runs `compute` without
-    caching or single-flight. Each call captures a generation stamp for its
-    key and entry lifetime. `stats()` and `clear()` support provider hooks.
+    """Bounded, generation-keyed, single-flight cache of option results. Disabled mode only
+    computes.
     """
 
     def __init__(
@@ -310,28 +193,19 @@ class OptionsResponseCache:
     ) -> ComputedOptions:
         """Return the cached result or compute it on a miss.
 
-        Exceptions propagate and are not stored. Transient or degraded results are
-        shared with concurrent callers but not cached. `deadline` bounds only
-        this caller's wait. Timeout raises `asyncio.TimeoutError` without
-        cancelling the shared task. `compute` receives the absolute deadline
-        its reads must honour: the flight's, or this caller's when the cache
-        is disabled.
+        Exceptions propagate and are not stored. `deadline` bounds only this caller's wait: timeout
+        raises `asyncio.TimeoutError` and leaves the shared task running. `compute` receives the
+        absolute deadline its reads must honour, the flight's unless the cache is disabled.
         """
         return await self._cache.aget_or_fetch(
             key, _recording_degraded(compute), deadline=deadline, is_cacheable=is_cacheable
         )
 
     def stats(self) -> Mapping[str, int]:
-        """Hit/miss/eviction counters plus the current entry count, for the
-        `dfo_data_tools.platform.generation` provider to read on registration (elsewhere)."""
         return self._cache.stats()
 
     def clear(self) -> None:
-        """Drops every stored entry and every in-flight task's
-        bookkeeping (never the task itself). Called by the `dfo_data_tools.platform.generation`
-        provider on a token change once this cache is registered (elsewhere).
-        A task already running keeps running to completion regardless. It
-        still shields every caller still awaiting it, and its eventual
-        publish is a harmless no-op against an entry this call already
-        dropped."""
+        """Drop every stored entry and in-flight bookkeeping. A running task is not cancelled, and
+        its publish is then a no-op.
+        """
         self._cache.clear()

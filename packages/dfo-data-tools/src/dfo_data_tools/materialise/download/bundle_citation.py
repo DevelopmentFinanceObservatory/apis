@@ -22,18 +22,12 @@ if TYPE_CHECKING:
     from dfo_data_tools.materialise.download.bundle import BundleContext, SourceProvenance
 
 _URL = re.compile(r"^(https|http|ftp|sftp)://\S+$")
-"""The CFF 1.2.0 `url` pattern, with whitespace refused."""
-
 _DATE = re.compile(r"^[0-9]{4}-(0[1-9]|1[012])-(0[1-9]|[12][0-9]|3[01])$")
-"""The CFF 1.2.0 `date` pattern."""
-
 _CFF_UNLISTED_SPDX = frozenset({"CC-BY-3.0-IGO"})
-"""SPDX ids `dfo_data_tools.materialise.download.license_type` maps that the CFF 1.2.0 licence enum (the SPDX list of
-2021-05-14) lacks. Such a licence is cited by its URL."""
+"""The CFF 1.2.0 licence enum (SPDX list of 2021-05-14) lacks these, so they are cited by URL."""
 
 _YAML_UNPRINTABLE = re.compile("[\x7f-\x9f\ud800-\udfff﻿￾￿]")
-"""Characters outside YAML's printable set, plus the byte-order mark, which `json.dumps` with
-`ensure_ascii=False` leaves raw."""
+"""`json.dumps` with `ensure_ascii=False` leaves these raw, though YAML does not allow them."""
 
 
 def build_citation_cff(
@@ -42,10 +36,9 @@ def build_citation_cff(
     context: BundleContext,
     dfo_entity: Mapping[str, str],
 ) -> bytes:
-    """The CFF 1.2.0 citation of the extract, with each of `sources` (the distinct sources
-    across the bundle's members) as a reference. `dfo_entity` is the DFO's entity, its author
-    and contact. The top-level `license` appears only when every source maps to the same SPDX
-    id."""
+    """`sources` are the distinct sources across members. The top-level `license` appears only when
+    every source maps to the same SPDX id.
+    """
     citation: dict[str, object] = {
         "cff-version": "1.2.0",
         "message": "If you use this dataset, please cite it as below.",
@@ -109,8 +102,6 @@ def _scalar(value: str) -> str:
 
 
 def _yaml_lines(value: object, *, indent: int) -> list[str]:
-    """Block YAML for a mapping of strings, lists and mappings. A list item that is a mapping
-    starts on the dash line, and its other keys align under the first."""
     pad = " " * indent
     lines: list[str] = []
     assert isinstance(value, Mapping)

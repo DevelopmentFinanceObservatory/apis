@@ -1,7 +1,4 @@
-"""Shared materialisation call and outcome classification for both region doors.
-
-Each door builds its terminal result from the shared classification.
-"""
+"""Materialisation call and outcome classification shared by both region doors."""
 
 from __future__ import annotations
 
@@ -87,11 +84,7 @@ def run_materialise(
     facet_batch: FacetBatch | None = None,
     within: Mapping[RoleAxis, frozenset[str]] | None,
 ) -> Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft:
-    """Materialise the chosen shape with scope discovery enabled. `default_presence` derives
-    a default place scope in place of `place_dcids` (`standard_resolve`), `open_axes`
-    are the flow axes its places leave open (`place_roles.PlaceRoles.open_axes`),
-    `facet_batch` shares the facet reads of a shape whose place sets are settling, and
-    `within` has the members an open axis is discovered within (`graph_confirm_resolve`)."""
+    """Materialise the chosen shape with scope discovery enabled."""
     return materialise(
         shape_draft,
         bindings,
@@ -113,8 +106,6 @@ def run_materialise(
 
 @dataclass(frozen=True, slots=True)
 class UnsupportedMaterialise:
-    """Scope refusal details for the caller's unsupported terminal."""
-
     code: str
     pointer: str
     detail: str
@@ -122,23 +113,21 @@ class UnsupportedMaterialise:
 
 @dataclass(frozen=True, slots=True)
 class NoDataMaterialise:
-    """A no-data outcome. Each caller decides whether to return or defer it."""
+    """Each caller decides whether to return or defer it."""
 
     reason: NoDataReason
 
 
 type Departed = tuple[Warning, DepartureFact]
-"""A warning and the departure fact it discloses."""
 
 
 def _family_total_absent_message(
     fact: FamilyTotalAbsent, *, label_of: Callable[[Sequence[str]], Sequence[str]]
 ) -> tuple[str, str]:
-    """The warning's message and the label of the member shown. The message identifies the
-    member shown and, when the family has a total, the total that had no data where the
-    read plan read: at the places, and under a year range in the years asked, since the
-    total can contain data there in other years. For a family with no total shown by its one
-    breakdown, the message identifies that breakdown's slots (`breakdown_phrase`)."""
+    """The warning's message and the label of the member shown.
+
+    A total may contain data in years other than those asked.
+    """
     if fact.breakdown:
         (shown,) = label_of([fact.shown])
         return (
@@ -152,8 +141,7 @@ def _family_total_absent_message(
             f"No total for this family of variables was found, so the answer shows {shown}.",
             shown,
         )
-    # The message identifies a lone place and counts any other number, so only a lone place is
-    # labelled. A place-less answer probes up to every country.
+    # A place-less answer probes up to every country, so only a lone place is labelled.
     lone_place = fact.places if len(fact.places) == 1 else ()
     total, shown, *named = label_of([fact.total, fact.shown, *lone_place])
     where = named[0] if named else f"any of the {len(fact.places)} places"
@@ -168,14 +156,11 @@ def lone_breakdown_absent(
     bindings: Sequence[SlotBindingDraft],
     served: Sequence[str],
 ) -> FamilyTotalAbsent | None:
-    """The `family_total_absent` fact of an answer over `shape` that shows a family with no
-    total by a breakdown the request did not name: its one breakdown signature
-    (`standard_members.Narrow.lone_signature`), or the unopened properties of a family whose opened
-    slots no signature matches together (`standard_members.Keep.unopened`) that a `served` member
-    asserts, read over every member `shape` stands for (`shape_population_arcs`). The fact
-    names the labels of those slots that `bindings` bind to no value (`slot_label`), in
-    slot order, shown by `served[0]`, the answer's first member. `None` for any other
-    decision."""
+    """The `family_total_absent` fact of an answer showing a total-less family by an unasked
+    breakdown.
+
+    None for any other decision.
+    """
     if isinstance(decision, Narrow) and decision.lone_signature:
         properties = decision.properties
     elif isinstance(decision, Keep) and decision.unopened:
@@ -206,12 +191,11 @@ def family_total_absent_departure(
     variable_text: str,
     label_of: Callable[[Sequence[str]], Sequence[str]],
 ) -> Departed:
-    """The `family_total_absent` warning for `fact` and its `closest_match` departure
-    (`substituted_measure_fact`), which sets the request's words `variable_text` against the
-    member shown. `spec` is the Spec the part has that shows the member; the warning includes its
-    `spec_id`, so a candidates part, which states only what applies to every reading, leaves
-    the departure out, and the departure names the measure noun of its heading. An answer
-    with no Spec, one for data outside the years asked, names the member by its label."""
+    """The `family_total_absent` warning and its `closest_match` departure.
+
+    The warning takes `spec`'s `spec_id`, so a candidates part, which states only what applies to
+    every reading, leaves the departure out.
+    """
     warning, departure = _family_total_absent(
         fact, spec=spec, variable_text=variable_text, label_of=label_of
     )
@@ -227,8 +211,6 @@ def family_total_absent_departures(
     variable_text: str,
     label_of: Callable[[Sequence[str]], Sequence[str]],
 ) -> list[Departed]:
-    """`family_total_absent_departure` for each Spec in `specs` whose single `StatVar` is not
-    its family's total, reading `facts` by `spec_id`."""
     return [
         family_total_absent_departure(
             facts[spec.spec_id], spec=spec, variable_text=variable_text, label_of=label_of
@@ -244,11 +226,11 @@ def definition_family_total_absent_departure(
     spec: Spec | None,
     label_of: Callable[[Sequence[str]], Sequence[str]],
 ) -> Departed:
-    """The `family_total_absent` warning for `fact` and its `closest_match` departure on a
-    resubmit, whose door has no words for the measure. The departure states only the
-    member shown, by the measure noun of `spec`'s heading, else by its label. The warning
-    has no `spec_id`, and a resubmit stamps its ground warnings once its answer is
-    definite (`_DefinitionState.definite_warnings`)."""
+    """The same warning and departure on a resubmit, which has no words for the measure.
+
+    The warning has no `spec_id`, since a resubmit stamps ground warnings once its answer is
+    definite.
+    """
     return _family_total_absent(fact, spec=spec, variable_text=None, label_of=label_of)
 
 
@@ -259,8 +241,6 @@ def _family_total_absent(
     variable_text: str | None,
     label_of: Callable[[Sequence[str]], Sequence[str]],
 ) -> Departed:
-    """The unstamped `family_total_absent` warning for `fact` and its `closest_match`
-    departure, naming the measure noun of `spec`'s heading, else the member's label."""
     message, shown = _family_total_absent_message(fact, label_of=label_of)
     warning = Warning(code=FAMILY_TOTAL_ABSENT, severity="warn", message=message)
     noun = heading_for(spec).heading.noun.inline_text if spec is not None else shown
@@ -275,15 +255,10 @@ def interpret_materialised(
     warnings: list[Warning],
     unnamed_wholes: Collection[RoleAxis],
 ) -> UnsupportedMaterialise | NoDataMaterialise | None:
-    """Classify unsupported and no-data outcomes, then append carrier warnings.
+    """Classify unsupported and no-data outcomes and append carrier warnings.
 
-    Returns ``UnsupportedMaterialise`` for a scope refusal, ``NoDataMaterialise`` for
-    ``NoDataDraft``, and ``None`` for materialised outcomes. A ``Materialised`` also adds
-    its scope-defaulted warnings, uncounted and on no axis of ``unnamed_wholes``
-    (`grounding.role_scope_defaulted_warnings`), and its role-declaration and membership
-    warnings. Its
-    ``family_total_absent`` fact describes one Spec, so the terminal that has that
-    Spec raises it.
+    Returns None for materialised outcomes. The `family_total_absent` fact describes one Spec, so
+    the terminal that has that Spec raises it.
     """
     if isinstance(mat_result, UnsupportedDraft):
         return UnsupportedMaterialise(mat_result.code, mat_result.pointer, mat_result.detail)
@@ -296,9 +271,7 @@ def interpret_materialised(
                 boundary_roles=boundary_roles,
                 label_of=label_of,
                 unnamed_wholes=unnamed_wholes,
-                # The count is the answer's: its success paths restate the warning with the
-                # members its plan serves (`grounding.restate_role_scope_warnings`), and a
-                # refusal serves none.
+                # Success paths restate the warning with the count of members their plan serves.
                 state_count=False,
             )
         )

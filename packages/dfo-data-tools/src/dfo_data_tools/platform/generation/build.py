@@ -1,8 +1,4 @@
-"""Build `GraphGeneration` from environment settings. Fixed token overrides Cloud Run.
-Every stamp includes the build id of the origin catalogue the calling request is bound to.
-With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE` set, the token follows the process's graph release.
-
-The shared singleton calls this builder. Tests inject a source into `GraphGeneration` directly."""
+"""Build `GraphGeneration` from environment settings. A fixed token overrides Cloud Run."""
 
 from __future__ import annotations
 

@@ -1,22 +1,11 @@
-"""The provider reading of a part that binds a published total with a bilateral source,
-elected before Search reads the part's table.
+"""Elect, before the table read, the provider reading of a part that binds a published total with a
+bilateral source.
 
-DAC2a's total ODA is read at its bilateral destinations alone where the part names none or
-only bilateral ones (`scope.provider.with_bilateral_default`), and that reading reads other
-rows of the table than the total does. `elect_reading` makes the part's provider choice
-from the part's pre-read state: its shape and bindings, the place the read is
-tried at, the scope entries and records its binders retain, the coverage snapshot, and the
-years the read reads (`dates.read_window`). The read can then read the composite's table
-within its population (`ReadingDecision.table`), and the answer's scope applies the same
-choice to the identity minted after the read (`scope_decision.build_part_scope`). What the
-composite's table read binds beyond the part's places, the population's total in place
-of a destination the part leaves out, is bound inside the read alone (`ReadBinding`), so the
-part's place, bindings and minted identity stay as the request named them.
-
-The window belongs to the read. A trailing request settles on a narrower range after the read
-(`trailing.settle_trailing`), always inside the read window (`trailing._assert_inside`), and
-the bilateral option is judged year by year (`provider_options.sibling_option`), so a composite
-elected over the read window covers every range the answer can settle on."""
+The total read at its bilateral destinations reads other rows than the table total, so the read
+needs the choice up front, and the answer's scope applies that same choice. Totals bound on axes the
+part leaves out are bound inside the read only, so the minted identity stays as requested. The
+election uses the read window, which covers every range a trailing request can settle on.
+"""
 
 from __future__ import annotations
 
@@ -109,33 +98,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _ELECTION = "reading election"
-"""The subject an election that raises is logged under (`scope_decision.note_undecided`),
-and the read an election's fault or refusal is noted as (`note_degraded_read`)."""
-
 _OPTION_NOT_COVERED = Withheld(why="option_not_covered")
-"""The reason of a reading the election withheld because the bilateral destinations do not
-cover every year the read reads (`provider.bilateral_default_withheld`)."""
-
 _BILATERAL_CODE_SYSTEMS = frozenset(row.code_system for row in BILATERAL_SOURCES)
 
 _REFUSALS: ContextVar[set[tuple[str | None, str | None, str | None]] | None] = ContextVar(
     "search_refused_composites", default=None
 )
-"""The refusals of composites' table reads met in the bound resolution
-(`noting_refusals_once`), each the composite's ref with the refusal's code and pointer, so
-a refusal is logged and noted once however many places, windows and shapes elect the
-composite. The set is shared by the threads the resolution starts, so `_refusals_lock`
-guards it."""
+"""Composite refusals already reported in the bound resolution, as (ref, code, pointer). Threads
+share the set, so `_refusals_lock` guards it.
+"""
 
 _refusals_lock = threading.Lock()
 
 
 @contextmanager
 def noting_refusals_once() -> Generator[None]:
-    """Bind a fresh record of refused composites for one region's resolution
-    (`pipeline.resolve_variable`), so each composite whose table read refuses is logged at
-    ERROR and noted as a degraded read once there however many of its reads elect it: the
-    answer's, each alternate's, each stand-in's and each nearest-real suggestion's. The region's degraded-read record retains the note for cache admission. Outside a binding every refusal is logged and noted."""
+    """Log and note each composite's refused table read once per region's resolution, however many
+    reads elect it.
+    """
     token = _REFUSALS.set(set())
     try:
         yield
@@ -144,8 +124,6 @@ def noting_refusals_once() -> Generator[None]:
 
 
 def _first_refusal(composite: str | None, refusal: EngineInputError) -> bool:
-    """Whether `refusal` of composite `composite`'s table read is the first such the bound
-    resolution meets, recording it. True outside a binding (`noting_refusals_once`)."""
     refused = _REFUSALS.get()
     if refused is None:
         return True
@@ -159,41 +137,21 @@ def _first_refusal(composite: str | None, refusal: EngineInputError) -> bool:
 
 @dataclasses.dataclass(frozen=True)
 class ReadingDecision:
-    """The provider reading `elect_reading` elects for a part before its read.
-
-    `choice` is the provider choice (`scope_decision.ProviderChoice`): the composite the
-    bilateral default reads or None where the part reads the table, why the default could
-    not apply, the provider record and the selection its scope reads. `table` is what the
-    read reads for the composite the part's scope compiles to
-    (`identity_edit.composite_table_identity`): its table identity, with the populations its
-    roles bind and the sides it reads. None where the part reads no composite."""
+    """The provider reading of a part, elected before its read."""
 
     choice: ProviderChoice
     table: TableRead | None
-    # The entities of `table.identity`, by role key, on each flow axis the part neither
-    # names nor opens: the population's total a component binds in place of a destination
-    # the part leaves out (`RolePopulation.total`). The read binds them as the composite's
-    # table read does (`ReadBinding`), and the part's place and minted identity leave them out.
+    # Population totals a component binds on flow axes the part neither names nor opens, by role
+    # key. Only the read binds them.
     totals: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
-    # Whether the composite the part's scope compiles to refuses its table read
-    # (`identity_edit.composite_table_identity`), so the part reads nothing and answers
-    # no_data, `facet_not_available`: a fresh search does not refuse its scope, and the
-    # whole table's rows would answer under the composite. Its `choice` is then an undecided
-    # reading's (`scope_decision.undecided_choice`), so a flagged match built over the part,
-    # which reads nothing, is the table's Spec and says it reads total ODA.
+    # The composite refuses its table read, so the part answers no_data: the whole table's rows
+    # would answer under the composite's label.
     refused: bool = False
-    # Whether the election raised (`elect_reading`), so it chose nothing and the part reads
-    # the table. The answer's scope then judges over the answer's identity whether the
-    # bilateral default reaches it (`decide_read_scope`, `scope_decision.undecided_choice`).
+    # The election raised and chose nothing, so the part reads the table.
     undecided: bool = False
-    # The window of the document the election read (`_pre_read_identity`): the years the
-    # read reads, which a trailing request's answer narrows (`_window_explains`). None where
-    # the election refused or raised.
+    # The years the election read. None where it refused or raised.
     window: IdentityWindow | None = None
-    # The composite the part's scope compiles to over the document the election read, whose
-    # table `table` reads, and the facts its conversion is read with
-    # (`download.composite_facts`), which every mint of it for this part shares, so each
-    # component is read once (`composite_as_read`, `decide_read_scope`).
+    # Every mint of the composite for this part shares these facts, so each component is read once.
     composite: BaseIdentity | None = None
     composite_facts: ScopeFacts | None = None
 
@@ -206,15 +164,12 @@ def composite_as_read(
     date_request: DateRequest | None,
     coverage: CoverageSnapshot,
 ) -> CompositeMint | None:
-    """The composite a part read under `reading` answers as over the years of `date_request`,
-    converted by `unit_request`, before its Spec is minted (`decide_read_scope`): what a
-    conversion checks its rows and years over, as a posted composite does
-    (`definition_ground._over_conversion_period`). A `latest` request reads the one year the
-    election gave the composite (`provider.elect_latest_window`), or the one a composite that
-    follows the latest year elects (`composite.elected_components`), the year its Spec is minted
-    over. None without a unit request, for a part that reads no composite, or where the
-    composite elects no year or cannot serve those asked, which the scope decision then
-    refuses."""
+    """The composite a part answers as over `date_request`'s years, before its Spec is minted, for a
+    conversion to check rows and years over.
+
+    None without a unit request or a composite, or where the composite cannot serve the years asked,
+    which the scope decision then refuses.
+    """
     # Deferred: resubmit imports the answer phase, which imports this module.
     from search.engine.region.definition_read import composite_mint
 
@@ -253,12 +208,9 @@ def composite_as_read(
 
 
 class ElectionFacts:
-    """The scope facts the elections of one part's reads read (`elect_reading`): the
-        request's `coverage`, the part's `operations`, the member provenances its source mentions
-        exclude (`excluded`) and the dataset the code index elects for each election's
-    document. One `ScopeFacts` is stored per dataset, so the elections of every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
-        relaxations share the family scans and coverage reads it memoises, each keyed by what it
-        reads. The elections run one at a time, as a part's reads do."""
+    """Scope facts shared by all the elections of a part's reads, so family scans and coverage reads
+    are memoised. Elections run one at a time.
+    """
 
     def __init__(
         self,
@@ -275,8 +227,6 @@ class ElectionFacts:
         self._held: dict[str | None, ScopeFacts] = {}
 
     def facts(self, index: CodeIndex, dataset: str | None) -> ScopeFacts:
-        """The facts of a part served from `dataset`, read in `index`; a part serving no
-        dataset yet where it is None."""
         held = self._held.get(dataset)
         if held is None or held.index is not index:
             datasets = () if dataset is None else (dataset,)
@@ -301,30 +251,15 @@ def elect_reading(
     selection: ScopeState,
     facts: ElectionFacts,
 ) -> ReadingDecision | None:
-    """The provider reading of the part read for `shape` under `bindings` at `place`, one
-    settled place the read tries, with the scope entries and records of `selection`, judged
-    in `facts`' coverage over the years the read reads for `date_request`
-    (`dates.read_window`). None where the document the part's pre-read state names
-    (`_pre_read_identity`) counts no published total with a bilateral source, such as
-    DAC2a's aid type 206, by the rule the answer's scope reads after the read
-    (`provider.counted_source`).
+    """The provider reading of the part at one settled `place`, over the years the read reads. None
+    where the document counts no published total with a bilateral source.
 
-    The provider rules read an identity, so the election reads that document. Its choice
-    (`scope_decision.choose_provider`) is built into a scope over that document to name the
-    composite the scope compiles to, whose table read is elected here
-    (`ReadingDecision.table`), with the totals it binds on axes the part leaves out
-    (`ReadingDecision.totals`).
+    An election that raises anywhere is logged and returned as undecided, and the part reads the
+    table as total ODA. A composite that refuses its table read is returned as refused, logged at
+    ERROR and noted as a degraded read so no cache stores the answer.
 
-    An election that raises anywhere, building the document included, is logged as a scope
-    decision is (`scope_decision.note_undecided`) and elected as undecided
-    (`ReadingDecision.undecided`): the part reads the table as total ODA, saying so where the
-    bilateral default reaches the answer's identity (`decide_read_scope`). A composite that
-    refuses its table read is elected as refused, with an undecided reading's
-    choice (`ReadingDecision.refused`), and logged at ERROR and noted as a degraded read, so
-    no cache stores the answer, once per region's resolution (`noting_refusals_once`).
-
-    Raises `EngineInputError` (`request_invalid`) for a reversed window, as the answer's mint
-    refuses it (`grounding.requested_window_from_date_request`)."""
+    Raises `EngineInputError` (`request_invalid`) for a reversed window.
+    """
     if not _declares_bilateral_code_system(shape):
         return None
     identity: BaseIdentity | None = None
@@ -378,7 +313,7 @@ def elect_reading(
         )
     except Exception as exc:
         if identity is None and isinstance(exc, EngineInputError) and exc.code == "request_invalid":
-            # A reversed window, refused building the document (`_read_window`).
+            # A reversed window, refused while building the document.
             raise
         note_undecided(_ELECTION, exc)
         unchosen = ProviderChoice(
@@ -388,10 +323,6 @@ def elect_reading(
 
 
 def _totals(identity: BaseIdentity, table: TableRead) -> dict[str, tuple[str, ...]]:
-    """The entities `table`, the composite's table read for the part of `identity`, binds on
-    a flow axis `identity` neither names nor opens, by role key, left as bound once each
-    population role is open within its members (`identity_edit.open_within`): the
-    population's total a component binds in place of a destination the part leaves out."""
     asked = {role_key_axis(key) for key in identity.entities} | set(identity.open_roles or ())
     opened, _within = open_within(table.identity, table.populations)
     return {
@@ -410,10 +341,9 @@ def elect_at_read(
     selection: ScopeState,
     facts: ElectionFacts,
 ) -> ReadingDecision | None:
-    """The provider reading a read of `shape` under `bindings` at `place` elects
-    (`elect_reading`), as every read of a part elects it: the definite answer's, each
-    alternate's and each stand-in's. A reversed window elects none, so the answer's mint
-    refuses it with `request_invalid`, where a read that reaches the mint refuses it."""
+    """`elect_reading`, but a reversed window elects none, so the answer's mint refuses it with
+    `request_invalid`.
+    """
     try:
         return elect_reading(
             shape, bindings, place, date_request=date_request, selection=selection, facts=facts
@@ -431,24 +361,17 @@ discovers no axis within members."""
 
 @dataclasses.dataclass(frozen=True)
 class ReadBinding:
-    """What a read of a part binds beyond the context it reads in, as the provider reading
-    it elected names it (`read_binding`): `within`, the members each open axis is discovered
-    within (`graph_confirm_resolve`), and `totals`, the population's total a component binds
-    on each flow axis the part leaves out (`ReadingDecision.totals`). A read of a composite
-    binds both, as a resubmit of the composite reads its table; a read of the table binds
-    neither. The totals enter the read's entities alone, so the part's place, bindings and
-    minted identity name what the request named."""
+    """What a read of a part binds beyond its context. A composite read binds both, as a resubmit
+    does. A table read binds neither, and the totals never enter the part's identity.
+    """
 
     within: Within = None
     totals: Mapping[RoleAxis, tuple[str, ...]] = dataclasses.field(default_factory=dict)
 
     def places(self, axis: RoleAxis, dcids: Sequence[str]) -> list[str]:
-        """`dcids`, the places a read binds on `axis`, followed by the totals it binds there."""
         return [*dcids, *(dcid for dcid in self.totals.get(axis, ()) if dcid not in dcids)]
 
     def entities(self, shape: ShapeDraft, place: PlaceContext) -> dict[str, list[str]]:
-        """The entities by role name a read of `shape` at `place` binds: the context's
-        (`PlaceRoles.resolved_entities`) and the totals, each on its axis."""
         entities = place.roles.resolved_entities
         if not self.totals:
             return entities
@@ -460,11 +383,6 @@ class ReadBinding:
 
 
 def read_binding(reading: ReadingDecision | None) -> ReadBinding:
-    """What a read elected as `reading` binds beyond its context (`ReadBinding`): for a
-    composite, each role its table read (`ReadingDecision.table`) binds to a population open
-    within the population's members (`identity_edit.open_within`), and the totals it binds
-    on the axes the part leaves out (`ReadingDecision.totals`). Nothing for any other
-    reading."""
     if reading is None or reading.table is None:
         return ReadBinding()
     _opened, within = open_within(reading.table.identity, reading.table.populations)
@@ -477,9 +395,6 @@ def read_binding(reading: ReadingDecision | None) -> ReadBinding:
 
 
 def read_totals(reading: ReadingDecision | None) -> frozenset[tuple[str, str]]:
-    """Each total the read elected as `reading` binds on an axis the part leaves out
-    (`ReadingDecision.totals`), as a dcid and its role key. The reading's Spec lists them
-    among its entities (`roles_read`), and its identity leaves them out."""
     if reading is None or reading.table is None:
         return frozenset()
     return frozenset((dcid, key) for key, dcids in reading.totals.items() for dcid in dcids)
@@ -489,9 +404,9 @@ def named_entity_data(
     entity_data: Sequence[tuple[EntityRoleKey, GraphRef, GraphRef | None]],
     reading: ReadingDecision | None,
 ) -> list[tuple[EntityRoleKey, GraphRef, GraphRef | None]]:
-    """`entity_data`, a read's grounded entities by role, without the totals the read
-    elected as `reading` binds (`read_totals`): the entities its identity is built from
-    (`grounding.build_identity_entities`), which name what the request named."""
+    """`entity_data` without the totals the read binds, so the identity names only what the request
+    named.
+    """
     totals = read_totals(reading)
     return [entity for entity in entity_data if (entity[1].ref, entity[0]) not in totals]
 
@@ -499,13 +414,11 @@ def named_entity_data(
 def roles_read(
     roles: Sequence[tuple[str, EntityRoleKey]], reading: ReadingDecision | None
 ) -> list[tuple[str, EntityRoleKey]]:
-    """`roles`, a context's wire roles, each kept in order, with each total the read elected
-    as `reading` binds (`read_totals`) that `roles` omits: the entities the
-    reading's Spec lists. A destination total goes before the first origin, as a resubmit of
-    the composite lists the places of its table identity destinations first
-    (`definition_places._posted_place_roles`), and an origin total goes last. A total binds on
-    an axis the part leaves out, so this lists destinations first wherever `roles` includes
-    flow roles alone. Each total binds on a flow axis (`ReadingDecision.totals`)."""
+    """`roles` with each read total it omits, for the reading's Spec.
+
+    A destination total goes before the first origin, as a resubmit of the composite lists
+    destinations first. An origin total goes last.
+    """
     listed = list(roles)
     for dcid, key in sorted(read_totals(reading)):
         axis = role_key_axis(key)
@@ -520,24 +433,14 @@ def roles_read(
 
 
 type WithinRead[T] = Callable[[PlaceContext, FacetBatch | None, ReadBinding], T]
-"""A read of a part at the context it reads in, with its facet batch and what it binds
-beyond that context (`ReadBinding`)."""
 
 
 class ElectedReads[T]:
-    """The read of `shape` under `bindings` at each place a place-set settlement tries
-    (`place_context.settle_sets`), the definite answer's, each alternate's and each
-    nearest-real suggestion's. Each read elects its provider reading first, at the place it
-    tries (`elect_at_read`), with the scope facts the part's elections share (`facts`), and
-    reads within the composite's population that reading names (`read_binding`) through `read`,
-    so a part that settles on a composite is read once, as a resubmit of the composite reads
-    it. A composite that refuses its table read reads nothing and answers no_data,
-    `facet_not_available`.
+    """Read `shape` at each place a place-set settlement tries, electing the provider reading first.
 
-    Each place tried is keyed by identity with its election, so its identity is not reused
-    while the settlement runs, and the place the sets settle on gives its election
-    (`settled`). `bindings` is read at each call, so a caller that edits the list between
-    rounds reads the edited bindings."""
+    Each election is keyed by the place's identity, so that identity is not reused while the
+    settlement runs. `bindings` is read at each call, so a caller's edits between rounds apply.
+    """
 
     def __init__(
         self,
@@ -572,33 +475,25 @@ class ElectedReads[T]:
         return self._read(place, facet_batch, read_binding(reading))
 
     def settled(self, place: PlaceContext) -> ReadingDecision | None:
-        """The reading the read at `place`, a place this settlement tried, elected."""
         return self._tried[id(place)][1]
 
 
 @dataclasses.dataclass(frozen=True)
 class ReadScope:
-    """The identity `build_spec` mints a reading's Spec from (`answer`), the scope decided
-    over it (`decision`), and the composite the Spec is minted as where that scope compiles
-    one (`minted`), as `decide_read_scope` decides them. `decision` is None where the
-    reading was read within a composite's population and no scope minting that composite
-    could be decided, so its rows have no label to stand under, and every producer answers
-    no_data `facet_not_available` in its place (`phase_answer.failed_closed`): the definite
-    answer (`phase_answer._gather_definite_coverage`), each candidate
-    (`candidate_grounding.ground_candidates`) and a flagged match
-    (`phase_shared._elected_flagged_match`)."""
+    """What `build_spec` mints a reading's Spec from, as `decide_read_scope` decides it.
+
+    A None `decision` means the reading was read within a composite's population with no scope to
+    label it, so every producer answers no_data `facet_not_available`.
+    """
 
     answer: AnswerIdentity
     decision: ScopeDecision | None
     minted: MintedComposite | None
 
     def warnings(self, spec: Spec, stated: Sequence[Warning]) -> tuple[Warning, ...]:
-        """The warnings of the reading `spec`, the Spec minted from this scope, shown beside
-        a part's answer, each stamped with `spec`'s spec_id. Where `spec` is minted as a
-        composite, they have each `role_scope_defaulted` warning of `stated`, the warnings the
-        read it was elected at raised, counting the composite's parties
-        (`CompositeMint.role_scope_warnings`). They also have the decision's
-        warnings (`ScopeDecision.warnings`)."""
+        """The warnings shown beside a part's answer, stamped with `spec`'s spec_id. A composite's
+        `role_scope_defaulted` warnings count the composite's parties.
+        """
         scoped: list[Warning] = []
         if self.minted is not None:
             defaulted = [warning for warning in stated if warning.code == ROLE_SCOPE_DEFAULTED]
@@ -619,31 +514,13 @@ def decide_read_scope(
     coverage: CoverageSnapshot,
     catalogue: Catalogue | None,
 ) -> ReadScope:
-    """The scope of the reading `answer` names, whose read elected `reading`
-    (`elect_at_read`), and the composite its Spec is minted as: the definite answer's
-    (`phase_answer._decide_answer_scope`), each candidate's
-    (`candidate_grounding._candidate_answer`), each nearest-real suggestion's
-    (`grounding._relaxed_binding_suggestion`) and a flagged match's
-    (`phase_shared._elected_flagged_match`). `selection` has the part's scope entries and
-    records, `operations` its operations, `excluded` the member provenances its source
-    mentions exclude, and the composite is minted under `catalogue`, else the one in force.
+    """The scope of the reading `answer` names, and the composite its Spec is minted as.
 
-    The scope applies the provider choice `reading` elected (`scope_decision.build_part_scope`)
-    and chooses nothing, so the reading that labels the Spec is the one that read its rows.
-    A reading that elected none applies the choice its identity makes
-    (`_unelected_choice`). A reading whose election raised (`ReadingDecision.undecided`)
-    reads the table as total ODA, saying so where the bilateral default reaches `answer`'s
-    identity (`scope_decision.undecided_choice`). The scope is built over the reading's identity, which names
-    what the request named, and checked against the scope decided over it (`_checked`). A
-    scope that compiles a composite mints the Spec as it (`MintedComposite`), with the
-    identity its rows were read for (`_read_identity`). A decision that raises leaves the reading as a single table that
-    states no scope (`scope_decision.guarded_scope_decision`).
-
-    A read made within a composite's population (`ReadingDecision.table`) has that
-    population's rows alone, so it fails closed: where its scope cannot be decided, the mint
-    raises, or the scope compiles no composite, no table label stands over those rows. It is
-    logged at ERROR, noted as a degraded read so no cache stores it, and the decision is
-    None (`_unminted`)."""
+    The scope applies the choice `reading` elected and chooses nothing, so the label matches the
+    rows read. A decision that raises leaves a single table that states no scope. A read made within
+    a composite's population fails closed: if no composite can be decided and minted, no table label
+    stands over those rows, and `decision` is None.
+    """
     # Deferred: resubmit imports the answer phase, which imports this module.
     from search.engine.region.definition_read import composite_mint
 
@@ -714,11 +591,9 @@ def decide_read_scope(
 
 
 def _unminted(answer: AnswerIdentity, exc: Exception | None) -> ReadScope:
-    """The scope of the reading `answer` names, elected to read within a composite's
-    population, whose scope minting that composite raised `exc` or, with `exc` None,
-    compiled no composite: no decision (`decide_read_scope`). A flagged match whose part read
-    nothing reaches here too and drops the degraded-read note
-    (`phase_shared._flagged_scope`), so the log states the election alone."""
+    """`_unminted` is logged at ERROR and noted as degraded, so no cache stores the answer. A
+    flagged match that read nothing drops that note.
+    """
     logger.error(
         "reading %s was elected within a composite's population, but %s, so it has no label",
         answer.spec_id,
@@ -730,9 +605,7 @@ def _unminted(answer: AnswerIdentity, exc: Exception | None) -> ReadScope:
 
 
 def _read_identity(identity: BaseIdentity, reading: ReadingDecision | None) -> BaseIdentity:
-    """`identity`, the identity minted from the read elected as `reading`, with the totals
-    the read bound on the axes the part leaves out (`ReadingDecision.totals`): the identity
-    its rows were read for, as a resubmit of the composite reads its table identity."""
+    """`identity` with the read's totals, which is what a resubmit of the composite reads."""
     if reading is None or not reading.totals:
         return identity
     document = identity.model_dump(exclude_none=True)
@@ -743,12 +616,9 @@ def _read_identity(identity: BaseIdentity, reading: ReadingDecision | None) -> B
 def _unelected_choice(
     spec_id: str, identity: BaseIdentity, *, selection: ScopeState, facts: ScopeFacts
 ) -> ProviderChoice:
-    """The provider choice of the reading `spec_id` of `identity`, whose read elected no
-    reading: the one `identity` itself makes under `selection`
-    (`scope_decision.choose_provider`). A choice that reads the bilateral default would label
-    rows the read did not read within the composite's population, so it is a fault: it is
-    logged at ERROR, noted as a degraded read so no cache stores the answer, and the reading
-    reads its table as total ODA, saying so (`scope_decision.undecided_choice`)."""
+    """The choice `identity` makes when its read elected none. One that reads the bilateral default
+    would mislabel the rows, so it is logged as a fault and the reading says total ODA.
+    """
     choice = choose_provider(identity, selection, facts)
     if choice.bilateral is None:
         return choice
@@ -770,33 +640,20 @@ def _checked(
     selection: ScopeState,
     facts: ScopeFacts,
 ) -> ScopeDecision:
-    """`decision`, built from the choice `reading` elected before the read, checked against
-    the scope decided over `identity`, the reading's identity, itself under `selection`
-    (`scope_decision.decide_scope`). The check decides nothing the reading states but one
-    thing: the reading was elected over the years the read reads (`dates.read_window`), so
-    where the election kept the table and the range the answer settled on reads a composite,
-    the read window explains it when `identity` over those years chooses as the election
-    chose (`_window_explains`). The answer then reads the table it read. Where the election
-    withheld the composite because it does not cover every year read (`option_not_covered`),
-    its `bilateral_reading_unavailable` warning names `read_window_not_covered`. A part with
-    a provider axis states the composite's years on its bilateral option.
+    """Check the decision from the pre-read election against the scope decided over `identity`.
 
-    Any other difference, or a check that raises, is a fault in the election: it is logged at
-    ERROR and noted as a degraded read, so no cache stores the answer, and the reading keeps
-    the label that matches the rows it read (`_as_read`).
-
-    A refused reading (`ReadingDecision.refused`) or an undecided one
-    (`ReadingDecision.undecided`) is not checked: the election logged its refusal or fault
-    and chose no reading, so its choice differs from the identity's by design."""
+    A narrower settled range can read a composite where the read window kept the table; that is
+    expected (`_window_explains`). Any other difference or a raising check is a fault, logged at
+    ERROR and noted as degraded, and the reading keeps the label that matches the rows read. Refused
+    and undecided readings are not checked.
+    """
     if reading.refused or reading.undecided:
         return decision
     spec_id = decision.spec_id
     read_within = reading.table is not None
     try:
         choice = choose_provider(identity, selection, facts)
-        # `decision` is `build_part_scope` over this identity, spec_id and facts, so where the
-        # identity chooses what the election chose, the scope decided over it is `decision`
-        # by construction and is not built again.
+        # Where the identity chooses as the election did, its scope is `decision` by construction.
         checked = (
             decision
             if choice == reading.choice
@@ -841,10 +698,6 @@ def _checked(
 def _window_explains(
     identity: BaseIdentity, reading: ReadingDecision, *, selection: ScopeState, facts: ScopeFacts
 ) -> bool:
-    """Whether the years the read reads explain why `reading` kept the table where
-    `identity`, the answer's identity over the narrower range it settled on, reads a
-    composite: `identity` over the election's window (`ReadingDecision.window`) withholds
-    what the election withheld and compiles no composite."""
     if reading.window is None:
         return False
     read = identity.model_copy(update={"requested_window": reading.window})
@@ -857,12 +710,9 @@ def _window_explains(
 def _as_read(
     decision: ScopeDecision, identity: BaseIdentity, *, read_within: bool, selection: ScopeState
 ) -> ScopeDecision:
-    """`decision`, the scope of the reading of `identity`, where its label matches the rows
-    read. A decision compiling a composite over rows read without the composite's population
-    (`read_within` false) would state the whole table's rows, total ODA, as the composite's,
-    so the reading reads as the table it read, saying it reads total ODA where the bilateral
-    default reaches it (`scope_decision.undecided_choice`). A read within a population that
-    compiles no composite has no label, which `decide_read_scope` refuses (`_unminted`)."""
+    """`decision` where its label matches the rows read. A composite label over rows read without
+    the composite's population would state total ODA as the composite's, so read as the table.
+    """
     if not decision.composite or read_within:
         return decision
     spec_id, facts = decision.spec_id, decision.facts
@@ -871,7 +721,6 @@ def _as_read(
 
 
 def _composite_of(decision: ScopeDecision) -> str | None:
-    """The composite `decision`'s scope compiles to, None where it compiles none."""
     if not decision.composite or decision.scope is None:
         return None
     return composite_ref(
@@ -880,15 +729,13 @@ def _composite_of(decision: ScopeDecision) -> str | None:
 
 
 def _snapshot(selection: ScopeState) -> ScopeState:
-    """`selection` as it stands, so a record a binder writes after the election leaves the
-    choice's selection as it was elected."""
+    """A copy, so a record a binder writes after the election leaves the choice's selection as
+    elected.
+    """
     return dataclasses.replace(selection, records=dict(selection.records))
 
 
 def _declares_bilateral_code_system(shape: ShapeDraft) -> bool:
-    """Whether `shape` declares a slot on a bilateral source's code system
-    (`BILATERAL_SOURCES`), as every part whose identity can count such a source's total
-    does, bound in its draft or by its dataset's invariants once canonical."""
     return any(slot.property_dcid in _BILATERAL_CODE_SYSTEMS for slot in shape.slot_keys)
 
 
@@ -900,17 +747,10 @@ def _pre_read_identity(
     date_request: DateRequest | None,
     index: CodeIndex,
 ) -> BaseIdentity:
-    """The dense query the legacy resolver needs before the answer is minted:
-    the shape's five-tuple, a slot for each what and how slot key of `shape` bound as its
-    draft in `bindings` binds a value or a set of two or more and unbound otherwise, as the
-    answer's identity states its slots (`spec_build.build_slot`), the entities `place` binds
-    by role key and the axes it leaves open, the read window (`_read_window`), and a
-    provenance pin to the dataset the bindings or the shape name. It is in canonical form
-    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so each slot an invariant of that dataset
-    fixes binds the invariant's value. The later mint applies its identity rules.
-
-    It is no answer identity: the mint after the read settles the window, which does not
-    move the provider choice."""
+    """The dense query the legacy resolver needs before the answer is minted, in canonical form. It
+    is not the answer identity: the later mint settles the window, which does not move the
+    provider choice.
+    """
     drafts = {binding.property_dcid: binding for binding in bindings if binding.property_dcid}
     slots = []
     for key in shape.slot_keys:
@@ -930,7 +770,7 @@ def _pre_read_identity(
         if dcid not in held:
             held.append(dcid)
     document: dict[str, object] = {
-        # This is a dense legacy member query, never the document hashed by Search.
+        # A dense legacy member query, never the document Search hashes.
         "identity_version": IDENTITY_VERSION,
         "shape": identity_shape_for(
             pop_type_dcid=shape.pop_type_dcid,
@@ -953,18 +793,13 @@ def _pre_read_identity(
 
 
 def _read_window(date_request: DateRequest | None) -> dict:
-    """The identity's `requested_window` member for the years the part's read reads
-    (`dates.read_window`): for a trailing span, every range it can settle on; otherwise
-    the window the answer's identity requests (`grounding.requested_window_from_date_request`,
-    which refuses a reversed window), the latest year, or every year."""
+    """A trailing span reads every range it can settle on."""
     if date_request is not None and date_request.trailing is not None:
         return requested_window_member(read_window(date_request))
     return requested_window_member(requested_window_from_date_request(date_request))
 
 
 def _elected_dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:
-    """The dataset the index elects for `identity`'s family, None where it elects none, as
-    the answer's provenance facet names it after the read."""
     try:
         family = index_family(
             index,

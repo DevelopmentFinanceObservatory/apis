@@ -1,16 +1,7 @@
 """The words a description is worded from, and the revision that names them.
 
-`build_vocabulary` joins the code index, the measure index, and the labels and source-document
-facts a caller read into one `Vocabulary`. It reads no graph, store or file beyond the
-packaged `data/publishers.json`. A word the vocabulary lacks reads as `None` and is never an
-empty string, so the composer can mark it as a gap or fall back to the label stored as
-evidence. A word longer than a served label's 512 characters is clipped to them, ending in "…",
-and a definition longer than a served definition's 4096 characters is clipped to those. Code and
-measure words are looked up in the indexes, so building a vocabulary costs the size of the
-caller's inputs.
-
-A description includes the vocabulary's `revision` in `built_from`. The revision hashes the
-inputs that decide the words (`vocabulary_revision`). No snapshot is kept behind it.
+A missing word reads as `None`, never an empty string, so the composer can mark a gap. Building
+reads no graph or store. The revision hashes the inputs; no snapshot is kept.
 """
 
 from __future__ import annotations
@@ -48,26 +39,16 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 COMPOSER_VERSION: Final = "14"
-"""The version of how the composer phrases sentences from the same words. Raising it moves
-every `voc_` revision. An edit to the packaged word tables moves the revision on its own
-(`vocabulary_revision`)."""
+"""Raise when the composer phrases the same words differently. It moves every `voc_` revision."""
 
 _PUBLISHERS_FILE: Final = "publishers.json"
 
 MEASUREMENT_DENOMINATOR: Final = "measurementDenominator"
-"""The shape property naming what a measure is divided by (`VariableFacts.shape`)."""
 
 
 @dataclass(frozen=True, slots=True)
 class SourceDocumentFacts:
-    """What a source's document says about the source today, as the caller read it.
-
-    `publisher` is the dcid of the `Source` that publishes it
-    (`dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd`). A UN agency's provenance is
-    its source (`undata/p/WHO`). `last_downloaded` is the date the DFO pipeline last
-    downloaded the source (`2026-10-08`) and `next_release` the publisher's next release
-    (`2026-09`), each as the document writes it. Each is `None` when the document gives none.
-    """
+    """What a source's document says today. Each field is `None` when the document gives none."""
 
     publisher: str | None = None
     last_downloaded: str | None = None
@@ -76,13 +57,12 @@ class SourceDocumentFacts:
 
 @dataclass(frozen=True, slots=True)
 class MeasureWords:
-    """A definition's measure label, the constraint properties it states, which no other
-    phrase repeats (the measure axes, and the codes an authored label's text names:
-    "imputed multilateral ODA" names `dac2aAidType`), and the measure's authored definition,
-    or `None` where the code index authors none. Where the measure is divided by the total of one
-    party, `amount` is the label without the division and `over` what it is divided by, so that a
-    title says it after the parties: "Net disbursements from Germany to Ukraine, as a share of the
-    recipient's GNI"."""
+    """A definition's measure label, the constraint properties it states, and its authored
+    definition.
+
+    For a measure divided by one party's total, `amount` and `over` split the label so that a title
+    can put the parties between.
+    """
 
     label: str
     stated: frozenset[str]
@@ -93,18 +73,7 @@ class MeasureWords:
 
 @dataclass(frozen=True, slots=True)
 class Vocabulary:
-    """One immutable snapshot of the words a description is worded from.
-
-    `revision` is the `voc_` revision of the inputs (`vocabulary_revision`). `index` and
-    `measure_index` give code and measure-value labels, axis nouns and the measure label's
-    inputs, read through `label`, `axis_name` and `measure`. The remaining mappings are
-    read-only copies of the caller's inputs, limited to non-empty strings. `labels` maps any
-    other dcid (a place, an organisation, a variable, a source) to its current label, and
-    `definitions` maps any other dcid to its current definition, read through `definition`.
-    `role_wording` has the provider and recipient nouns of each flow family.
-    `publishers` maps a `Source` dcid to the short name people cite it by ("OECD"). `sources`
-    maps a source's provenance or dataset dcid to what its document says today.
-    """
+    """One immutable snapshot of the words a description is worded from."""
 
     revision: str
     index: CodeIndex
@@ -116,8 +85,6 @@ class Vocabulary:
     sources: Mapping[str, SourceDocumentFacts]
 
     def label(self, dcid: str) -> str | None:
-        """The current label of `dcid`: a code's index label, then a measure value's, then the
-        caller's, else `None`."""
         if (row := self.index.code_by_dcid(dcid)) is not None:
             return _word(row.label)
         for value in self.measure_index.values:
@@ -126,9 +93,7 @@ class Vocabulary:
         return self.labels.get(dcid)
 
     def definition(self, dcid: str) -> str | None:
-        """The current definition of `dcid`: a code's index definition, then a measure
-        value's, then the caller's, else `None`. A code or measure value whose row includes
-        no definition falls through to the caller's."""
+        """The index's definition of `dcid`, else the caller's."""
         if (row := self.index.code_by_dcid(dcid)) is not None and (
             text := _definition(row.definition)
         ) is not None:
@@ -139,8 +104,6 @@ class Vocabulary:
         return self.definitions.get(dcid)
 
     def axis_name(self, prop: str) -> str | None:
-        """The noun a sentence names a constraint property or measure axis by ("sector" for
-        `crsPurpose`, "flow type" for `financialFlowType`), else `None`."""
         if (declaration := self.index.declarations.get(prop)) is not None:
             return _word(declaration.plain_name)
         for axis in self.measure_index.axes:
@@ -155,28 +118,10 @@ class Vocabulary:
         constraints: Mapping[str, str],
         base_owner: str | None = None,
     ) -> MeasureWords | None:
-        """The measure a definition names, or `None` when no authored label covers it.
+        """The measure a definition names, `None` when no authored label covers it.
 
-        Args:
-            shape: the shape's members by graph property (`populationType`,
-                `measuredProperty`, `statType`, `measurementQualifier`).
-            constraints: the values the definition fixes, by property.
-            base_owner: the noun of the party whose total a ratio of the rows divides by
-                (`ratio_base.ratio_base_owner`), `None` where no one party's is known.
-
-        The measure is the partition label over the measure axes and the codes in `constraints`
-        (`dfo_data_tools.indexes.code_index.views.labels.held_codes`), each axis read from `shape` or `constraints`
-        by its kind as Search keys a partition (`measure_label_for_partition`) and worded by
-        `dfo_data_tools.indexes.code_index.views.labels.compose_measure_label` ("gross disbursements"). A bound code that
-        names the measure renames the partition (`dfo_data_tools.indexes.code_index.views.labels.bound_code_label`,
-        "expenditure" for IATI's type 4). Without a partition label the measure is the
-        measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external debt
-        service"), as the Graph service names a variable's measure. Its definition is the
-        matched label's or noun's.
-
-        A `measurementDenominator` in `shape` that the matched label or noun does not key on
-        divides the measure, which its label then says (`_divided`): "GDP per capita", "net
-        disbursements as a share of the recipient's GNI".
+        `base_owner` is the noun of the party whose total a ratio divides by, `None` where unknown.
+        A partition label, keyed as Search keys a partition, comes first, then a measure noun.
         """
         pairs = [
             (axis.axis, (shape if axis.kind == "shape" else constraints).get(axis.axis))
@@ -227,8 +172,9 @@ class Vocabulary:
         )
 
     def _base(self, shape: Mapping[str, str]) -> str | None:
-        """The noun of what the `shape` divides by, else its label in the middle of a sentence,
-        else its id, so that no ratio reads as the amount it divides."""
+        """The noun of what `shape` divides by, else its label or id, so no ratio reads as its
+        numerator.
+        """
         denominator = shape.get(MEASUREMENT_DENOMINATOR)
         if denominator is None:
             return None
@@ -238,20 +184,13 @@ class Vocabulary:
         return denominator if label is None else f"{label[:1].lower()}{label[1:]}"
 
     def unit_noun(self, unit: str) -> str | None:
-        """The plural currency noun of a unit dcid ("US dollars" for `CurrencyUSD`), or `None`
-        for a unit that is no currency or a currency with no authored noun."""
         currency = classify_unit(unit=unit, denominator=None, currency_units={}).currency
         return CURRENCY_NOUNS.get(currency) if currency is not None else None
 
     def roles(self, family: FlowFamily | None) -> RoleWording:
-        """The nouns of a flow family's two parties, or the generic provider and recipient
-        when the family is unknown."""
         return self.role_wording[family] if family is not None else GENERIC_ROLE_WORDING
 
     def publisher(self, source: str) -> str | None:
-        """The short name of the publisher of a source's provenance or dataset dcid, or `None`
-        when its document names no publisher or the publisher has no short name. The
-        composer then names the publisher by its label."""
         facts = self.sources.get(source)
         if facts is None or facts.publisher is None:
             return None
@@ -259,10 +198,11 @@ class Vocabulary:
 
 
 def named_source(source: str, *names: str | None) -> str | None:
-    """The first of `names` that names `source`, a source's dcid, else `None`. A name equal to
-    the dcid names nothing: an import may give a node its dcid as its name, and a mint
-    stores the dcid where a name is missing. The comparison leaves out a `dcid:` prefix on
-    either side."""
+    """The first of `names` that names `source`, else `None`.
+
+    A name equal to the dcid names nothing, since imports and mints store the dcid for a missing
+    name.
+    """
     bare = source.removeprefix("dcid:")
     return next((name for name in names if name and name.removeprefix("dcid:") != bare), None)
 
@@ -270,18 +210,9 @@ def named_source(source: str, *names: str | None) -> str | None:
 def vocabulary_revision(
     *, index_stamp: str, graph_generation: str | None, catalogue_build: str | None
 ) -> str:
-    """`voc_` and the hex SHA-256, cut to 32 characters, of the inputs that decide the words.
+    """The `voc_` revision of the inputs that decide the words.
 
-    Args:
-        index_stamp: the code index's `IndexStamp.content_hash`.
-        graph_generation: the graph generation token the labels were read at, or `None` when
-            unknown.
-        catalogue_build: the origin catalogue build id joined to the bound release
-            (`dfo_data_tools.indexes.binding.catalogue.current_words_build`), or `None` when none is served.
-
-    The digest of the packaged word tables (`packaged_words_digest`) and `COMPOSER_VERSION`
-    join them, so the same inputs, tables and composer give the same revision, and an edit to
-    any of them moves it.
+    It also covers the packaged word tables and `COMPOSER_VERSION`.
     """
     canonical = json.dumps(
         [index_stamp, graph_generation, catalogue_build, packaged_words_digest(), COMPOSER_VERSION],
@@ -306,19 +237,11 @@ UNIT_PLURALS: Final[Mapping[str, str]] = MappingProxyType(
         "project": "projects",
     }
 )
-"""The countable unit nouns a number pluralises, singular to plural, in lower case."""
 
 
 @cache
 def packaged_words_digest() -> str:
-    """The hex SHA-256 of the canonical JSON of the packaged word tables: the publisher short
-    names (`publisher_names`), the currency nouns (`CURRENCY_NOUNS`) and their singulars
-    (`CURRENCY_SINGULAR_NOUNS`), the plurals of countable unit nouns (`UNIT_PLURALS`), the
-    role wording of each flow family (`ROLE_WORDING`) and of none (`GENERIC_ROLE_WORDING`),
-    the connective before each constraint property's
-    value (`HOW_CONNECTIVES`) and the properties whose values read as a role's entities
-    (`ROLE_CLASS_PROPERTIES`). A code's short name is the code index's, whose stamp joins
-    the revision. Computed once per process."""
+    """A digest of the packaged word tables, which joins the revision. Add a new table here."""
     tables = {
         "publishers": dict(publisher_names()),
         "currency_nouns": dict(CURRENCY_NOUNS),
@@ -335,11 +258,7 @@ def packaged_words_digest() -> str:
 
 @cache
 def publisher_names() -> Mapping[str, str]:
-    """The packaged short names of publishers, by `Source` dcid.
-
-    Only publishers the platform serves and that one short name identifies are listed. A
-    `Source` left out is named by its label.
-    """
+    """Packaged short publisher names, only where one short name identifies the `Source`."""
     raw = (importlib.resources.files(__package__) / "data" / _PUBLISHERS_FILE).read_text("utf-8")
     return MappingProxyType(_words(json.loads(raw)))
 
@@ -356,21 +275,7 @@ def build_vocabulary(
 ) -> Vocabulary:
     """Build the vocabulary from in-memory inputs.
 
-    Args:
-        index: the code index. Its codes give their labels and its declarations their axis
-            nouns, read on lookup, and its stamp joins the revision.
-        measure_index: the measure-axis export. Its axes give their nouns and its values
-            their labels, read on lookup.
-        labels: the labels the caller read for places, organisations, variables and sources,
-            by dcid. A code's or measure value's index label takes precedence (`Vocabulary.label`).
-        sources: each source's document facts, by provenance or dataset dcid.
-        graph_generation: the graph generation token the labels were read at.
-        catalogue_build: the origin catalogue build id joined to the bound release
-            (`dfo_data_tools.indexes.binding.catalogue.current_words_build`).
-        definitions: the definitions the caller read, by dcid. A code's or measure value's
-            index definition takes precedence (`Vocabulary.definition`).
-
-    Empty and blank strings in the inputs count as absent.
+    Index labels and definitions take precedence over the caller's. Blank strings count as absent.
     """
     return Vocabulary(
         revision=vocabulary_revision(
@@ -404,7 +309,6 @@ def build_vocabulary(
 
 
 def _word(text: str | None) -> str | None:
-    """Clip `text` to the label length limit. Return `None` for empty or blank input."""
     return clipped(text) if text is not None and text.strip() else None
 
 
@@ -416,13 +320,10 @@ def _divided(
     base: str | None,
     owner: str | None,
 ) -> MeasureWords | None:
-    """`words` for a measure whose `shape` may name a `measurementDenominator`, which
-    `divides` it when the matched label leaves it unstated (`Vocabulary.measure`). A per-head
-    denominator names it "per capita", or "per head of the recipient's population" where the
-    `owner` of the population is known. Any other with a noun names it "as a share of" the
-    `base`, the `owner`'s where that is known, as Search's family label and headings do, and one
-    without a noun "divided by" its label. A count of persons
-    per head, which is a share of the population, leaves the measure unnamed."""
+    """`words` for a measure whose denominator the matched label leaves unstated.
+
+    A count of persons per head is a share of the population and leaves the measure unnamed.
+    """
     denominator = shape.get(MEASUREMENT_DENOMINATOR)
     if denominator is None or not divides:
         return words
@@ -452,7 +353,6 @@ def _divided(
 
 
 def _over(words: MeasureWords, over: str, definition: str | None) -> MeasureWords:
-    """`words` of an amount divided by the total of one party, which `over` says."""
     return MeasureWords(
         label=f"{words.label} {over}",
         stated=words.stated,
@@ -463,17 +363,14 @@ def _over(words: MeasureWords, over: str, definition: str | None) -> MeasureWord
 
 
 def _per_capita(label: str) -> str:
-    """`label` per capita, with a qualifier after a comma kept at the end: "GNI, PPP" reads
-    "GNI per capita, PPP"."""
+    """A qualifier after a comma stays at the end: "GNI per capita, PPP"."""
     head, comma, qualifier = label.partition(", ")
     return f"{head} per capita{comma}{qualifier}"
 
 
 def _definition(text: str | None) -> str | None:
-    """Clip `text` to `DEFINITION_MAX_LENGTH`. Return `None` for empty or blank input."""
     return clipped(text, limit=DEFINITION_MAX_LENGTH) if text is not None and text.strip() else None
 
 
 def _words(words: Mapping[str, str]) -> dict[str, str]:
-    """`words` without its empty and blank values, each clipped as `_word` clips it."""
     return {key: clipped(text) for key, text in words.items() if text.strip()}

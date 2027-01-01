@@ -6,16 +6,9 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate registries/warning-reasons.json against
-schemas/registry/warning-reason-registry.schema.json.
+"""Check registries/warning-reasons.json: schema, order, warning codes and the packaged mirror.
 
-Run with: uv run contract/tools/validate_warning_reasons.py
-
-Beyond schema conformance, this checks what the schema cannot express:
-entries are sorted by (`code`, `reason`), each (`code`, `reason`) pair appears
-once, every `code` is a warning in registries/codes.json, and the
-packaged mirror (`packages/spec-kit/src/dfo_spec_kit/registry/warning-reasons.json`)
-is byte-identical to the canonical file. It does not import `dfo_spec_kit`.
+Usage: `uv run contract/tools/validate_warning_reasons.py`
 """
 
 from __future__ import annotations
@@ -57,8 +50,6 @@ def check_schema(registry: Any, schema: Any) -> list[str]:
 
 
 def check_entries(registry: dict[str, Any], codes: dict[str, Any]) -> list[str]:
-    """The rules a schema-valid registry must also meet. `codes` is the parsed
-    registries/codes.json."""
     keys = [(entry["code"], entry["reason"]) for entry in registry["entries"]]
     problems: list[str] = []
     if keys != sorted(keys):
@@ -86,7 +77,6 @@ def check_mirror() -> list[str]:
 
 
 def validate() -> tuple[list[str], int]:
-    """The problems found and the number of entries checked."""
     try:
         schema = load_json(SCHEMA_PATH)
         registry = load_json(REGISTRY_PATH)

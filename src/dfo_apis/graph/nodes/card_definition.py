@@ -1,30 +1,7 @@
 """The variable card's `definition`: what a variable measures, part by part.
 
-A definition names the population type, measured property and statistical type, the measure,
-the roles a variable's observations include, the publisher's indicator codes, and its constraints,
-each constraint as a `{property, value}` pair of references, ordered by property dcid. Its
-`definitions` list the prose the graph gives for each part, in order: the variable's definition, then
-the measure's, then each constraint value's. A World Development Indicators variable's prose
-leaves out the indicator code its import appends (`dfo_data_tools.description.words.world_bank`). Each part has a separate entry.
-
-A variable the code index has takes its shape and constraints from its row. Its indicator
-codes come from the node door's arc read, as every variable's do. Any other
-variable, base or UN, takes them from its graph arcs: the node door's arc read gives
-`populationType`, `measuredProperty`, `constraintProperties` and `observationProperties`, and
-one batched read gives `statType`, `measurementQualifier` and each constraint property's value.
-
-The measure is the code index's partition label over the measure axes
-(`dfo_data_tools.indexes.code_index.views.labels.compose_measure_label`), else its measure noun (`MeasureIndex.nouns`). A
-constraint the measure states is left out of `constraints`. No graph node has a measure's
-definition yet, so a measure always includes the gap `stat_var.definition.measure.definition`.
-
-Labels come from the code index first: a code's row, a code system's `plain_name`, a measure
-axis's `MeasureAxis.label` and a measure value's row. A target the index cannot label takes its
-graph `name`. One batched read gives those names and every constraint value's `description`.
-
-A value the builder cannot know is `null`, or a missing `definitions` entry, and its member path
-is in `gaps`. A failed graph read marks the definition `transient`, so the door answers
-`no-store`.
+A value that cannot be known is `null` and named in `gaps`. A failed graph read marks the definition
+`transient`, so the door answers `no-store`.
 """
 
 from __future__ import annotations
@@ -54,8 +31,7 @@ logger = logging.getLogger(__name__)
 _PATH = "stat_var.definition"
 
 MEASURE_DEFINITION_GAP = f"{_PATH}.measure.definition"
-"""The gap every variable with a measure carries, since no graph node holds a measure's
-definition."""
+"""No graph node has a measure's definition."""
 _SHAPE_READ: tuple[str, ...] = ("statType", "measurementQualifier")
 _WORDS_READ: tuple[str, ...] = ("name", "description")
 _SHAPE_MEMBERS = {
@@ -143,9 +119,6 @@ class VariableDefinition(ResponseModel):
 
 @dataclass(frozen=True, slots=True)
 class CardDefinition:
-    """One variable's definition, the member paths it cannot fill, and whether any of them
-    comes from a failed read."""
-
     definition: VariableDefinition
     gaps: tuple[str, ...]
     transient: bool
@@ -153,8 +126,7 @@ class CardDefinition:
 
 @dataclass(frozen=True, slots=True)
 class _Shape:
-    """A variable's shape, roles and constraint values, from its index row or its graph arcs.
-    `constraints` is `None` when the read of its constraint values failed."""
+    """`constraints` is `None` when the read of its constraint values failed."""
 
     population_type: str | None
     measured_property: str | None
@@ -168,7 +140,6 @@ class _Shape:
 class _MeasureMatch:
     label: str
     stated: frozenset[str]
-    """The constraint properties the measure's label states."""
 
 
 @dataclass(slots=True)
@@ -185,24 +156,8 @@ def build_definitions(
     measure_index: MeasureIndex,
     deadline: float,
 ) -> dict[str, CardDefinition]:
-    """Build the definition of every variable in `variables`.
-
-    Makes at most two batched graph reads under `deadline`: the shape arcs and constraint
-    values of the variables the code index does not have, then the names and descriptions of
-    every constraint value and of each property or shape value the indexes cannot label. Each read is skipped
-    when it has no target. Runs synchronously, so the caller runs it on the DCP-read executor.
-
-    Args:
-        variables: each `StatVar` dcid mapped to the arcs the node door read for it. `name`,
-            `description`, `populationType`, `measuredProperty`, `observationProperties`,
-            `constraintProperties` and `sourceIndicatorCode` are read.
-        graph: the reader both reads go through.
-        code_index: the index whose rows, declarations and code labels come first.
-        measure_index: the measure axes, values, partition labels and nouns.
-        deadline: the absolute monotonic deadline both reads share.
-
-    Returns:
-        Each variable's `CardDefinition`, keyed by dcid.
+    """Makes blocking graph reads, so call it on the DCP-read executor. `deadline` is absolute and
+    monotonic.
     """
     gaps = {dcid: _Gaps() for dcid in variables}
     shapes = _shapes(variables, graph=graph, code_index=code_index, gaps=gaps, deadline=deadline)
@@ -250,8 +205,6 @@ def _shapes(
     gaps: Mapping[str, _Gaps],
     deadline: float,
 ) -> dict[str, _Shape]:
-    """Each variable's shape: its index row's, else its graph arcs' and one batched read of
-    their `statType`, `measurementQualifier` and constraint values."""
     shapes: dict[str, _Shape] = {}
     from_graph: list[str] = []
     for dcid in variables:
@@ -310,8 +263,6 @@ def _shapes(
 def _measure(
     shape: _Shape, measure_index: MeasureIndex, code_index: CodeIndex
 ) -> _MeasureMatch | None:
-    """The partition label over the measure axes and the codes the variable contains
-    (`dfo_data_tools.indexes.code_index.views.labels.held_codes`), else the measure noun, or `None`."""
     constraints = shape.constraints or {}
     shape_values = {
         "populationType": shape.population_type,
@@ -360,7 +311,6 @@ def _measure(
 
 
 def _open_constraints(shape: _Shape, measure: _MeasureMatch | None) -> list[tuple[str, str]] | None:
-    """The constraints the measure does not state, ordered by property."""
     if shape.constraints is None:
         return None
     stated = measure.stated if measure is not None else frozenset()
@@ -369,20 +319,16 @@ def _open_constraints(shape: _Shape, measure: _MeasureMatch | None) -> list[tupl
 
 @dataclass(frozen=True, slots=True)
 class _IndexLabels:
-    """The labels the code index and measure index give properties and values."""
-
     code_index: CodeIndex
     measure_index: MeasureIndex
 
     def property(self, prop: str) -> str | None:
-        """A code system's `plain_name`, else a measure axis's `label`."""
         declaration = self.code_index.declarations.get(prop)
         if declaration is not None:
             return declaration.plain_name
         return next((axis.label for axis in self.measure_index.axes if axis.axis == prop), None)
 
     def value(self, prop: str, value: str) -> str | None:
-        """A code row's label, else a measure value row's on the property's axis."""
         row = self.code_index.code_by_dcid(value)
         if row is not None:
             return row.label
@@ -399,8 +345,6 @@ class _IndexLabels:
 def _word_targets(
     shape: _Shape, constraints: list[tuple[str, str]] | None, labels: _IndexLabels
 ) -> list[str]:
-    """The dcids whose graph names or descriptions a definition shows: every constraint value,
-    and each property or shape value the indexes cannot label."""
     targets = [
         ref
         for axis, ref in _shape_refs(shape)
@@ -484,7 +428,6 @@ def _assemble(
 
 
 def _shape_refs(shape: _Shape) -> list[tuple[str, str | None]]:
-    """The shape values a definition names, each beside the measure axis it would sit on."""
     return [
         ("populationType", shape.population_type),
         ("measuredProperty", shape.measured_property),
@@ -496,14 +439,14 @@ def _roles(observation_properties: tuple[str, ...]) -> list[str]:
     try:
         return list(declared_roles(observation_properties))
     except DegenerateObservationProperties:
-        # Report the graph declaration as-is, as the node door does. The mint path rejects it.
+        # Report the graph declaration as it is, as the node door does. The mint path rejects it.
         return list(observation_properties)
 
 
 def _variable_prose(dcid: str, description: str | None) -> str | None:
-    """A variable's prose: a World Development Indicators variable's description without
-    the indicator code its import appends (`world_bank_definition`), any other's as the graph
-    has it."""
+    """A World Development Indicators description ends with the indicator code its import appends,
+    which is cut.
+    """
     if dcid.startswith(WORLD_BANK_NAMESPACE):
         return world_bank_definition(dcid, description)
     return description

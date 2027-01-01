@@ -1,36 +1,10 @@
 """Google-signed ID tokens for requests to Cloud Run services.
 
-A Cloud Run service that refuses unauthenticated calls admits a caller with
-``roles/run.invoker`` whose ID token names the service's origin as its audience. Cloud Run
-reads the token from ``X-Serverless-Authorization: Bearer <token>``, checks it, and strips the
-header, so the service's container never sees it.
-
-``IdTokenMinter`` has one token per audience. ``id_token_minter()`` is the process's one
-minter, shared by ``CloudRunIdTokenAuth`` here and ``search.eval.apis_auth.ApisAuth``. By
-default it mints from Application Default Credentials, by their kind:
-
-- the metadata server (Cloud Run, Compute Engine) answers from its identity endpoint;
-- a service-account key file signs the token request with its key.
-- impersonated-service-account ADC, as ``gcloud auth application-default login
-  --impersonate-service-account=<service account>`` writes it, asks the IAM Credentials API
-  for a token of the impersonated account.
-- any other ADC that names a service account, such as the external-account file
-  ``google-github-actions/auth`` writes for Workload Identity Federation, asks the IAM
-  Credentials API for a token of that account acting on itself, which needs
-  ``roles/iam.serviceAccountOpenIdTokenCreator`` on itself.
-
-User ADC names no service account and cannot mint. A minted token is cached and replaced once
-less than ``REFRESH_MARGIN_S`` of its lifetime remains. A failed mint is remembered for
-``FAILED_MINT_RETRY_S``, so concurrent reads fail at once, and the cached token keeps serving until
-its ``exp`` while minting fails. Each audience mints under its lock.
-
-``CloudRunIdTokenAuth`` adds the header to a request exactly when the request's host ends in
-``.run.app`` (a trailing dot ignored), with ``https://<host>`` as the audience, and refuses
-such a request over plain ``http``. Every other host (base Data Commons, the UN Data Commons,
-localhost, a test transport's placeholder) does not get any header, so the same client reads any of them
-unchanged. A ``.run.app`` request that can do not get any token raises ``CloudRunAuthError`` before it
-is sent. The error is an ``httpx.RequestError`` with the request, so a client retries it
-and maps it to its read error as it does a failed connection.
+The token goes in `X-Serverless-Authorization`, which Cloud Run checks and strips, and is added only
+for `.run.app` hosts over HTTPS, so one client reads every other host unchanged. User ADC names no
+service account and cannot mint. Workload Identity Federation ADC needs
+`roles/iam.serviceAccountOpenIdTokenCreator` on the account itself. A failed mint is remembered
+briefly so concurrent reads fail at once, and the cached token serves until its `exp`.
 """
 
 from __future__ import annotations
@@ -62,28 +36,21 @@ MINTING_ROUTES = (
 )
 
 type TokenFetcher = Callable[[str], str]
-"""Mints a Google-signed ID token for the audience it is given, or raises
-``CloudRunAuthError``."""
+"""Raises `CloudRunAuthError` when it cannot mint."""
 
 
 class CloudRunAuthError(httpx.RequestError):
-    """No ID token could be had for a Cloud Run audience."""
+    """An `httpx.RequestError`, so a client retries it as it does a failed connection."""
 
 
 class IdTokenCredentials(Protocol):
-    """The part of ``google.auth`` ID token credentials the minter uses."""
-
     token: str | None
 
     def refresh(self, request: Request) -> None: ...
 
 
 class IdTokenMinter:
-    """Mints, caches and refreshes one ID token per audience, shared across threads.
-
-    ``fetch_token`` mints a token for an audience and defaults to Application Default
-    Credentials. ``clock`` returns epoch seconds and is compared with a token's ``exp``.
-    """
+    """`clock` returns epoch seconds, compared with a token's `exp`."""
 
     def __init__(
         self,
@@ -99,15 +66,14 @@ class IdTokenMinter:
         self._locks_lock = threading.Lock()
 
     def fresh(self, audience: str) -> str | None:
-        """The cached token for ``audience`` while it does not need any refresh. Never blocks."""
+        """Never blocks."""
         held = self._held.get(audience)
         if held is not None and held[1] - self._clock() > REFRESH_MARGIN_S:
             return held[0]
         return None
 
     def token(self, audience: str, *, request: httpx.Request) -> str:
-        """A token for ``audience``, minted when none is fresh. Raises ``CloudRunAuthError``
-        with ``request`` when none can be had."""
+        """Raises `CloudRunAuthError` with `request` when no token can be had."""
         if (token := self.fresh(audience)) is not None:
             return token
         with self._lock_for(audience):
@@ -137,17 +103,11 @@ class IdTokenMinter:
 
 @functools.cache
 def id_token_minter() -> IdTokenMinter:
-    """The process's one ``IdTokenMinter``, so every auth shares its minted tokens."""
     return IdTokenMinter()
 
 
 class CloudRunIdTokenAuth(httpx.Auth):
-    """Adds ``X-Serverless-Authorization: Bearer <ID token>`` to every request whose host ends in
-    ``.run.app``, and nothing to any other request.
-
-    ``minter`` defaults to the process's one minter. Minting blocks, so an async client using
-    this auth blocks its event loop for the one mint per audience per hour.
-    """
+    """Minting blocks, so an async client blocks its event loop for one mint per audience per hour."""
 
     def __init__(self, *, minter: IdTokenMinter | None = None) -> None:
         self._minter = minter or id_token_minter()
@@ -168,16 +128,13 @@ class CloudRunIdTokenAuth(httpx.Auth):
 
 @functools.cache
 def cloud_run_auth() -> CloudRunIdTokenAuth:
-    """The process's one ``CloudRunIdTokenAuth``."""
     return CloudRunIdTokenAuth()
 
 
 def mint_from_adc(audience: str) -> str:
-    """An ID token for ``audience`` from Application Default Credentials.
-
-    The impersonation route posts to the IAM Credentials API without wrapping a transport
-    failure, and reads a non-JSON error body as JSON, so a ``requests`` error and a
-    ``ValueError`` raise ``CloudRunAuthError`` as a ``GoogleAuthError`` does."""
+    """The impersonation route leaks `requests` errors and `ValueError` for a non-JSON error body,
+    so both raise `CloudRunAuthError` as a `GoogleAuthError` does.
+    """
     import google.auth.exceptions
     import google.auth.transport.requests
     import requests
@@ -200,14 +157,13 @@ def mint_from_adc(audience: str) -> str:
 
 
 def adc_id_token_credentials(audience: str, request: Request) -> IdTokenCredentials:
-    """ID token credentials for ``audience`` that suit the kind of Application Default
-    Credentials found. Raises ``CloudRunAuthError`` when those name no service account."""
+    """Raises `CloudRunAuthError` when the credentials name no service account."""
     import google.auth
     from google.auth import compute_engine, impersonated_credentials
     from google.oauth2 import service_account
 
-    # Unscoped, because impersonation scopes the source itself and a scoped external
-    # account would spend a token on looking up its project here.
+    # Unscoped: impersonation scopes the source itself, and a scoped external account would spend a
+    # token on its project lookup.
     source, _ = google.auth.default(request=request)
     if isinstance(source, compute_engine.Credentials):
         return compute_engine.IDTokenCredentials(
@@ -217,7 +173,7 @@ def adc_id_token_credentials(audience: str, request: Request) -> IdTokenCredenti
         return service_account.IDTokenCredentials(
             signer=source.signer,
             service_account_email=source.service_account_email,
-            # The key file's token endpoint, which the credentials keep only privately.
+            # The key file's token endpoint is only private on the credentials.
             token_uri=source._token_uri,
             target_audience=audience,
         )
@@ -227,7 +183,7 @@ def adc_id_token_credentials(audience: str, request: Request) -> IdTokenCredenti
         target = impersonated_credentials.Credentials(
             source_credentials=source,
             target_principal=email,
-            # The constructor requires scopes. No access token is minted for the target.
+            # The constructor requires scopes.
             target_scopes=[_CLOUD_PLATFORM_SCOPE],
         )
     else:
@@ -241,7 +197,7 @@ def adc_id_token_credentials(audience: str, request: Request) -> IdTokenCredenti
 
 
 def _expiry(token: str, *, audience: str) -> float:
-    """The ``exp`` claim of a JWT, read without verifying its signature."""
+    """Does not verify the signature."""
     try:
         payload = token.split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))

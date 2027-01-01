@@ -25,9 +25,6 @@ from search.engine.region.state import ResolveState
 def _candidate_facet_probe(
     state: ResolveState, grounded: _GroundedCandidates, spec: Spec
 ) -> FacetProbe:
-    """What a surviving candidate's facet options are judged over: its captured statistical variables
-    and probe entities, its plan's years, and its identity's facet pins admitted per `StatVar` by
-    the candidate's elected units."""
     entry = grounded[spec.spec_id]
     return facet_probe(
         entry.sv_dcids,
@@ -39,10 +36,7 @@ def _candidate_facet_probe(
 
 
 def _elected_sibling_warning(*, no_data: list[str], elected: list[str]) -> Warning:
-    """Warn once per election that a sibling reading with data replaced readings without.
-
-    ``no_data`` and ``elected`` are shape labels, each listed once in first-seen order.
-    """
+    """Warn that a sibling reading with data replaced readings without."""
     return Warning(
         code=ELECTED_SHAPE_NO_DATA,
         severity="info",
@@ -75,8 +69,9 @@ def _elected_no_data_warning(state: ResolveState, alternates: list[Spec]) -> War
 
 
 def _elected_no_data_twin_substituted_warning(state: ResolveState, served_label: str) -> Warning:
-    """A registry twin of the elected shape (`EquivalentCluster`) answers in its
-    place. The twin reads the same indicator, so the note is informational."""
+    """A registry twin of the elected shape answers in its place. It reads the same indicator, so
+    the note is informational.
+    """
     _elected_reason = (
         state.mat_result.reason if isinstance(state.mat_result, NoDataDraft) else "no_observations"
     )
@@ -95,8 +90,6 @@ def _elected_no_data_twin_substituted_warning(state: ResolveState, served_label:
 async def _attach_candidate_facet_options(
     state: ResolveState, grounded: _GroundedCandidates, survivors: list[Spec]
 ) -> list[Spec]:
-    """Attach facet options to each surviving spec using its captured entities.
-    Discarded candidates never trigger a read."""
     _results = await asyncio.gather(
         *(
             asyncio.to_thread(
@@ -124,7 +117,6 @@ async def _attach_candidate_facet_options(
 async def _attach_candidate_slot_options(
     state: ResolveState, grounded: _GroundedCandidates, spec: Spec
 ) -> Spec:
-    """Enrich one surviving spec's slot options from its captured probe inputs."""
     entry = grounded[spec.spec_id]
     if not state.include_option_coverage or (inputs := entry.probe_inputs) is None:
         return spec
@@ -155,9 +147,8 @@ async def _attach_candidate_slot_options(
 async def _attach_candidate_entity_options(
     state: ResolveState, grounded: _GroundedCandidates, spec: Spec
 ) -> Spec:
-    """Build entity options for the single surviving Spec, reusing its role-axis facts.
-
-    Membership and counts are unconditional. Labels follow the coverage gate.
+    """Build entity options for the single surviving Spec. Labels follow the coverage gate,
+    membership and counts do not.
     """
     entry = grounded[spec.spec_id]
     if not entry.role_axis_facts:

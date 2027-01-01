@@ -1,5 +1,3 @@
-"""Seed exact corpus resubmit identities into one disposable evaluation database."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -21,7 +19,6 @@ def require_disposable(*, host: str, database: str, instance: str | None) -> Non
 
 
 def seed(requests: Mapping[str, dict[str, Any]], *, registry: Any, reader: Any) -> int:
-    """Register and read back each unchanged resubmit; refuse unsupported edits."""
     seeded = 0
     for case_id, request in requests.items():
         if request["input"]["kind"] != "dataset_resubmit":

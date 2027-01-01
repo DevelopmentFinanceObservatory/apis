@@ -1,18 +1,5 @@
-"""``groundedness``: every graph reference the response makes names a node in the graph.
-
-Grounds the nodes in the parts' names and tokens, the base definitions of the datasets they
-name, and the complete members the records read returns (``ScoreContext.members``).
-Incomplete candidates, unsupported synthetic groups, missing membership evidence, and sets
-beyond the read bounds are unverifiable.
-
-A slot bound to a parent code DFO declares in the slot's code system
-(``dfo_data_tools.indexes.code_index.model.declarations.CodeSystemConfig.declared_parents``) names a code the code index
-writes while the graph has no node of it, so the check takes that value as grounded by its
-declaration and leaves it out of the graph read. The same dcid bound under another property
-is read like any other.
-
-A failed read (``base.READ_ERRORS``) is an infrastructure result (``base.infra_error``). Any
-other error propagates. A response naming no reference is n/a.
+"""`groundedness`: every graph reference in the response names a node. A declared parent code
+counts, since the graph has no node of it.
 """
 
 from __future__ import annotations
@@ -44,7 +31,6 @@ _NATIVE_DATASET_LIMIT = 64
 _NATIVE_REFERENCE_LIMIT = 4096
 _NATIVE_REFERENCE_BATCH = 256
 
-# Each code system's declared parent codes, keyed by the system's property dcid.
 _DECLARED_PARENTS = {
     config.code_system: frozenset(parent.dcid for parent in config.declared_parents)
     for config in CODE_SYSTEMS
@@ -54,12 +40,10 @@ _DECLARED_PARENTS = {
 
 @register("groundedness")
 def groundedness(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """Every graph reference the answer makes exists in ``ctx.graph``."""
     return _native_groundedness(response, ctx)
 
 
 def _native_groundedness(response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """Ground the answer's public nodes, definitions and complete members."""
     if not all(
         ctx.schema.has(path)
         for path in (

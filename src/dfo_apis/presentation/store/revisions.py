@@ -1,32 +1,9 @@
 """`LivePresentationStore` implements `RevisionStore` over the `presentation` database.
-The runtime role's `search_path` omits `presentation`, so every query qualifies the schema.
 
-A `cmp_` or `cps_` id grants read of that draft to anyone with the id, and the store checks no
-caller. An unknown id raises `DraftNotFound`.
-
-`begin_write` revises a stored component in one transaction across composition locking,
-component checks, append, and commit. It locks compositions before components, making
-component and composition writes atomic. Revision-key collisions (SQLSTATE 23505) become
-`EditConflict`. A component whose stored composition row is missing also raises
-`EditConflict`. Other store failures become `PresentationStoreUnavailable`, which records
-whether the driver failure meant a dead connection so the presentation pool discards it.
-
-`LivePresentationStore` reads a card under its own id, so it refuses to read or revise one
-whose mapped v2 component is withdrawn. `SlotRevisionStore` reads the same revisions for a v1
-slot or share that shows one, and refuses a card withdrawn for any cause but a takedown, so a
-revision drawn on an available version stays. `MappedRevisionStore` reads them for a v2
-component copied from a card, whose own withdrawal its callers check.
-
-A store here runs the check its builder passes on each revision it loads
-(`presentation.reads.withdrawn.refusing_withdrawn`), which refuses one drawn on a withdrawn
-version, so no caller can give out its numbers. A caller that can draw the revision on another
-version passes a `SeesWithdrawn` member, which names its reason, and checks the version it draws.
-
-`count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
-normalise-recipes`.
-`described_heads` lists the head revisions that include a description, for
-`datasets-maintenance remint-card-descriptions`, and `frame_heads` the head revisions that draw a
-frame, for `datasets-maintenance list-frame-references`, which reads them in `read_snapshot`.
+The runtime role's `search_path` omits `presentation`, so every query qualifies the schema. A `cmp_`
+or `cps_` id grants read of that draft to anyone with it, and the store checks no caller. Writes
+lock compositions before components. Each store runs a check on every revision loaded, so no caller
+can give out the numbers of a withdrawn version.
 """
 
 from __future__ import annotations
@@ -86,7 +63,6 @@ _REVISION_COLUMNS = (
 def next_composition_blocks(
     prior_blocks: list[dict], *, component_id: str, revision: int
 ) -> list[dict]:
-    """Update an existing component block in place, or append a new block at the end."""
     updated = False
     next_blocks: list[dict] = []
     for block in prior_blocks:
@@ -118,7 +94,6 @@ def _row_to_record(component_id: str, row: Mapping[str, object]) -> RevisionReco
 def read_revision_under(
     tx: Transaction, *, component_id: str, revision: int
 ) -> RevisionRecord | None:
-    """Read an immutable revision alongside a mapped target's visibility."""
     row = tx.fetch_one(
         f"SELECT {_REVISION_COLUMNS} FROM presentation.component_revision "
         "WHERE component_id = %s AND revision = %s",
@@ -128,8 +103,6 @@ def read_revision_under(
 
 
 class FrameCheck(Protocol):
-    """Refuses the first of `frames` that may not be shown."""
-
     def __call__(self, *frames: FrameRef) -> None: ...
 
 
@@ -143,22 +116,17 @@ class SeesWithdrawn(Enum):
 
 
 class LivePresentationStore:
-    """`store` is the presentation database. `check` runs on every revision loaded and
-    raises for one drawn on a withdrawn version, or is the reason this reader loads those."""
+    """`check` runs on every revision loaded, or names why this reader loads withdrawn ones."""
 
     def __init__(self, *, store: DatasetStore, check: FrameCheck | SeesWithdrawn) -> None:
         self._store = store
         self.check = check
 
     def for_shares(self) -> LivePresentationStore:
-        """The reader of the cards a share takes in, over the same database."""
         return LivePresentationStore(store=self._store, check=SeesWithdrawn.SHARE)
 
     def for_slots(self) -> SlotRevisionStore:
-        """The reader of the revisions slots and shares show, over the same database."""
         return SlotRevisionStore(store=self._store, check=SeesWithdrawn.SLOT)
-
-    # -- RevisionStore ----------------------------------------------------
 
     def read_current(self, *, component_id: str) -> RevisionRecord | None:
         return self._read(component_id=component_id, revision=None)
@@ -199,8 +167,6 @@ class LivePresentationStore:
         return result
 
     def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
-        """Refuse the card's own reads once its mapped component is withdrawn, as
-        `_refuse_withdrawn_legacy_card` does."""
         _refuse_withdrawn_legacy_card(tx, component_id=component_id)
 
     def composition_of(self, *, component_id: str) -> CompositionMembership | None:
@@ -239,10 +205,8 @@ class LivePresentationStore:
         *,
         component_id: str,
     ) -> Generator[_LiveWriteContext, None, None]:
-        """Revise `component_id`, which must exist.
-
-        Keep preparation, the caller's append, and commit in one transaction. Wrap failures
-        opening or committing it. Caller-body exceptions propagate after rollback.
+        """`component_id` must exist. Failures opening or committing are wrapped; the caller's
+        exceptions propagate after rollback.
         """
         tx_manager = self._store.transaction()
         entry_failure: PresentationStoreUnavailable | None = None
@@ -290,8 +254,7 @@ class LivePresentationStore:
         guard_legacy_write(tx, component_id)
         _refuse_withdrawn_legacy_card(tx, component_id=component_id)
 
-        # Membership is fixed at create. Revising a component also advances its composition,
-        # which is locked before the component.
+        # Membership is fixed at create. The composition is locked before the component.
         component_row = tx.fetch_one(
             "SELECT composition_id FROM presentation.component WHERE component_id = %s",
             (component_id,),
@@ -323,9 +286,6 @@ class LivePresentationStore:
     def list_orphaned_presentation_references(
         self, *, referenced_component_ids: Sequence[str]
     ) -> tuple[str, ...]:
-        """Compare IDs from dataset references with this database. Return missing components for
-        reconciliation.
-        """
         if not referenced_component_ids:
             return ()
         with self._store.transaction() as tx:
@@ -343,21 +303,16 @@ class LivePresentationStore:
 
 @dataclass(frozen=True)
 class DrawnCards:
-    """The cards drawing one frame: `heads`, the components whose head revision, each
-    component's latest, draws it, and `revisions`, every revision drawing it."""
-
     heads: int
     revisions: int
 
 
 def count_drawing_cards(store: DatasetStore, *, spec_id: str, content_version: str) -> DrawnCards:
-    """The cards drawing the frame `spec_id`, `content_version` (`stored_intent.frame_ref`), for
-    `datasets-maintenance normalise-recipes`. A frame's pair names it, so the revisions'
-    recorded renderings are not read."""
+    """The frame pair names it, so recorded renderings are not read."""
     pair = json.dumps({"spec_id": spec_id, "content_version": content_version})
     with store.transaction() as tx:
-        # The heads are taken among the components some revision of which draws the pair, so
-        # the read stays on that pair's revisions.
+        # Heads are taken only among components that draw the pair, so the read stays on their
+        # revisions.
         row = tx.fetch_one(
             "SELECT (SELECT count(*) FROM presentation.component_revision "
             "WHERE stored_intent -> 'frame_ref' = %s::jsonb) AS revisions, "
@@ -378,16 +333,12 @@ def count_drawing_cards(store: DatasetStore, *, spec_id: str, content_version: s
 
 @dataclass(frozen=True)
 class DescribedHead:
-    """A component's head revision that includes a description and draws a frame."""
-
     component_id: str
     revision: int
 
 
 def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[DescribedHead]:
-    """Each component's head revision that includes a description and draws a frame, in
-    component id order, read `page_size` components to a transaction. A head without a
-    description, such as a note or a card minted before descriptions, is left out."""
+    """A head with no description, such as a note, is left out."""
     for row in _head_rows(store, page_size=page_size):
         if row["described"] and row["frame_ref"] is not None:
             yield DescribedHead(
@@ -397,9 +348,6 @@ def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[De
 
 @dataclass(frozen=True)
 class FrameHead:
-    """A component's head revision, its latest, and the frame it draws (`stored_intent ->
-    'frame_ref'`)."""
-
     component_id: str
     revision: int
     spec_id: str
@@ -408,19 +356,14 @@ class FrameHead:
 
 @contextmanager
 def read_snapshot(store: DatasetStore) -> Generator[Transaction, None, None]:
-    """A read-only transaction at REPEATABLE READ, so every query in it reads the one snapshot
-    its first query takes and no write committed meanwhile reaches it. Paged reads such as
-    `frame_heads` and `dfo_apis.presentation.store.shares.live_share_frames` read one instant in it."""
+    """REPEATABLE READ, so paged reads see one snapshot."""
     with store.transaction() as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         yield tx
 
 
 def frame_heads(tx: Transaction, *, page_size: int = 500) -> Iterator[FrameHead]:
-    """Each component's head revision that draws a frame, in component id order, read
-    `page_size` components to a query, every page in `tx`. A head that draws none, such as a
-    note, is left out, and so is every earlier revision, whatever it draws. A caller that
-    opens `tx` at REPEATABLE READ reads every page from one snapshot."""
+    """Earlier revisions and heads that draw no frame are left out."""
     after = ""
     while True:
         rows = _head_page(tx, after=after, page_size=page_size)
@@ -439,8 +382,6 @@ def frame_heads(tx: Transaction, *, page_size: int = 500) -> Iterator[FrameHead]
 
 
 def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, object]]:
-    """Each component's head revision, in component id order, `page_size` components to a
-    transaction, with its `frame_ref` and whether it includes a description."""
     after = ""
     while True:
         with store.transaction() as tx:
@@ -452,7 +393,6 @@ def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, 
 
 
 def _head_page(tx: Transaction, *, after: str, page_size: int) -> list[Mapping[str, object]]:
-    """The head revisions of the `page_size` components after `after`, in component id order."""
     return tx.fetch_all(
         "SELECT DISTINCT ON (component_id) component_id, revision, "
         "stored_intent -> 'frame_ref' AS frame_ref, "
@@ -466,9 +406,7 @@ def _head_page(tx: Transaction, *, after: str, page_size: int) -> list[Mapping[s
 def _wrap_unavailable[T](
     *, action_detail: str, fn: Callable[[], T], passthrough: tuple[type[Exception], ...] = ()
 ) -> T:
-    """Wrap exceptions from `fn`, except those in `passthrough`, as
-    `PresentationStoreUnavailable` after leaving `except` to keep driver context out.
-    """
+    """Raised after leaving `except`, to keep driver context out."""
     failure: PresentationStoreUnavailable | None = None
     result: T | None = None
     try:
@@ -483,13 +421,8 @@ def _wrap_unavailable[T](
 
 
 class SlotRevisionStore(LivePresentationStore):
-    """Reads the immutable card revisions that v1 slots and shares show.
-
-    The takedown of a version withdraws every card that drew it, and a slot can show a revision
-    drawn on another version, so a card withdrawn for a takedown stays readable here. A card
-    withdrawn for any other cause (`hides_v1_drawing`) is refused. The share routes check the
-    slot's own component (`ShareStore.slot_withdrawals`) and the version drawn. Writes keep the
-    card's refusal.
+    """A slot can show a revision on another version, so a card withdrawn for a takedown stays
+    readable here, and the share routes check what is drawn. Writes still refuse.
     """
 
     @override
@@ -499,8 +432,7 @@ class SlotRevisionStore(LivePresentationStore):
 
 
 class MappedRevisionStore(LivePresentationStore):
-    """Reads the immutable card revision a mapped v2 component copies. The component has its own
-    withdrawal, which its callers check, so the card's does not close the read."""
+    """The component has a separate withdrawal, which callers check."""
 
     @override
     def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
@@ -508,11 +440,9 @@ class MappedRevisionStore(LivePresentationStore):
 
 
 def _refuse_withdrawn_legacy_card(tx: Transaction, *, component_id: str) -> None:
-    """Refuse a card whose mapped component is withdrawn.
-
-    Raises:
-        DraftNotFound: Its owner or an operator withdrew it.
-        FrameUnavailable: A takedown of a version it drew withdrew it (`revoked`).
+    """Raises:
+    DraftNotFound: Its owner or an operator withdrew it.
+    FrameUnavailable: A takedown withdrew it (`revoked`).
     """
     causes = legacy_withdrawals(tx, [component_id])
     if any(map(hides_v1_drawing, causes)):
@@ -525,7 +455,6 @@ def _refuse_withdrawn_legacy_card(tx: Transaction, *, component_id: str) -> None
 
 
 def _require_component(tx: Transaction, *, component_id: str) -> None:
-    """Raise `DraftNotFound` when no component exists at `component_id`."""
     row = tx.fetch_one(
         "SELECT 1 FROM presentation.component WHERE component_id = %s", (component_id,)
     )
@@ -535,10 +464,6 @@ def _require_component(tx: Transaction, *, component_id: str) -> None:
 
 @dataclass
 class _LiveWriteContext:
-    """Write context with resolved IDs. `append()` writes revisions. Forward migrations
-    update stored payloads.
-    """
-
     tx: Transaction
     component_id: str
     composition_id: str | None

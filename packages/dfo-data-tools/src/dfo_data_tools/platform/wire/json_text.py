@@ -22,17 +22,15 @@ from dfo_data_tools.platform.wire.validation import pointer_segment
 
 _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 _UNSTORABLE_WRITTEN = re.compile(rb"\\u(?:0000|[dD][89a-fA-F])")
-"""An unstorable character in JSON text, which takes the zero character only escaped and, in UTF-8,
-a surrogate too. A whole escaped pair matches, and so does the text after an escaped backslash."""
+"""The zero character appears in JSON only escaped, and in UTF-8 so does a surrogate."""
 
 
 class UnstorableTextError(ValueError):
-    """A string or a member name of the parsed JSON holds text the store cannot hold. The message
-    says which: a lone surrogate or the zero character.
+    """Text the store cannot hold: a lone surrogate or the zero character.
 
-    `path` is the member names and list positions that lead to the string in `value`, the whole
-    parsed JSON. For a bad member name, `path` leads to the object that holds it, since a lone
-    surrogate cannot be printed."""
+    For a bad member name, `path` leads to the object holding it, since a lone surrogate cannot be
+    printed.
+    """
 
     def __init__(self, value: object, path: tuple[str | int, ...], *, character: str) -> None:
         held = "the zero character U+0000" if character == "\x00" else "a lone surrogate"
@@ -42,18 +40,15 @@ class UnstorableTextError(ValueError):
 
     @property
     def pointer(self) -> str:
-        """`path` as a JSON Pointer (RFC 6901)."""
         return "".join(f"/{pointer_segment(segment)}" for segment in self.path)
 
 
 def loads(raw: bytes) -> Any:
-    """The value of the JSON `raw`, which is UTF-8, as RFC 8259 asks of JSON sent between systems.
-    A byte order mark is skipped.
+    """The value of the UTF-8 JSON `raw`, skipping a byte order mark.
 
     Raises:
-        UnstorableTextError: a string or a member name of the value holds a lone surrogate or the
-            zero character.
-        ValueError: `raw` is not UTF-8 or not JSON, or it nests deeper than the parser reads.
+        UnstorableTextError: a string or member name has a lone surrogate or the zero character.
+        ValueError: `raw` is not UTF-8 or not JSON, or nests too deeply.
     """
     try:
         value = json.loads(raw.decode("utf-8-sig"))
@@ -65,9 +60,9 @@ def loads(raw: bytes) -> Any:
 
 
 def _refuse_unstorable(value: object) -> None:
-    """Raise for the first unstorable text of `value`, parsed JSON. The parser joins an escaped
-    pair into one character, so a surrogate left in a string is alone. The walk holds one iterator
-    and one name for each level it is in, however many members a level has."""
+    """The parser joins an escaped pair into one character, so a surrogate left in a string is
+    alone. The walk is iterative and keeps one iterator a level.
+    """
     names: list[str | int] = []
     levels: list[Iterator[tuple[str | int, object]]] = [iter((("", value),))]
     while levels:

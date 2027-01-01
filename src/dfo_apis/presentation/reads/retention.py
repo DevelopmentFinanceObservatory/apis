@@ -1,26 +1,9 @@
 """The retention a Presentation reply states for the frame it draws.
 
-A card draws its version's stored frame, so the retention stated is that frame's, read as
-`dfo_apis.presentation.frames.frame_store.LiveFrameStore.load` reads it: one `read_servable_version` transaction,
-which refuses a revoked version or a revoked base version, then the version's servable stored
-frame (`dfo_apis.datasets.render.renditions.servable_frame_location`). A pinned frame states `pinned`. A
-working frame states `held_until`, `WORKING_TIER_RETENTION` after DFO stored it. A frame that
-aged out of the working tier states the `held_until` that has passed, so the reply says when it
-stopped loading. A collapse or cut version states its frame's retention and never its base
-version's, since a card loads only its frame.
-
-A frame v1 does not record, read through a live snapshot reader, states its
-`datasets.v2_version` row's retention (`frame_record.resolve_frame`): a withdrawn version has none, a version with no `expires_at`, kept under a live `hold` row
-or cited, states `pinned`, and any other states `held_until` its `expires_at`.
-
-Retention is advisory on a read, a create, a render and a share history: a reply states `None`
-when the version has no record, is revoked, links no stored frame, or the Datasets store cannot
-answer, and answers the card as stored. A revocation under a served id the frame ref does not
-name is checked through the spec registry, which these doors do not read, so retention states
-such a frame while its load refuses `revoked`.
-
-A share's slot card reads its frame's standing with the same read (`frame_standing`), because the
-card's stored read loads no frame and would otherwise show the values of one taken down.
+It is advisory: a reply states `None` when it cannot be read, and answers the card as stored. A
+collapse or cut states its frame's retention and never its base version's. A revocation under a
+served id the ref does not name needs the spec registry, which these doors do not read, so such a
+frame states retention while its load refuses `revoked`.
 """
 
 from __future__ import annotations
@@ -56,8 +39,7 @@ logger = logging.getLogger(__name__)
 
 
 class RetentionUnreadable(Exception):
-    """A version with no record or no stored frame, or one that was revoked or withdrawn
-    (`taken_down`), so no retention can be stated."""
+    """`taken_down` marks a revoked or withdrawn version."""
 
     def __init__(
         self, *, subject_id: str, content_version: str, reason: str, taken_down: bool = False
@@ -72,12 +54,10 @@ class RetentionUnreadable(Exception):
 def frame_retention(
     frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | None
 ) -> dict[str, object] | None:
-    """The wire retention of the stored frame `frame_ref` names, by the rule the module
-    docstring states, or `None` for a door with no snapshot reader.
+    """`None` for a door with no snapshot reader.
 
     Raises:
-        RetentionUnreadable: The version has no record, is revoked or withdrawn, or links no
-            stored frame.
+        RetentionUnreadable: The version has no record, is revoked or withdrawn, or links no frame.
         V2RecordUnreadable: The keyed v2 read after a v1 miss failed.
     """
     if snapshot_reader is None:
@@ -125,10 +105,8 @@ def frame_retention(
 
 
 def _v2_retention(frame_ref: FrameRef, found: frame_record.V2Frame) -> dict[str, object]:
-    """The wire retention of a v2 version, by the rule the module docstring states.
-
-    Raises:
-        RetentionUnreadable: The version is withdrawn.
+    """Raises:
+    RetentionUnreadable: The version is withdrawn.
     """
     if found.withdrawal is not None:
         raise RetentionUnreadable(
@@ -148,9 +126,7 @@ def _v2_retention(frame_ref: FrameRef, found: frame_record.V2Frame) -> dict[str,
 
 @dataclass(frozen=True, slots=True)
 class FrameStanding:
-    """What a reply states of a frame it draws without loading it: its retention, `None` when it
-    cannot be stated, why the frame was taken down, `None` when it was not, and whether the
-    Datasets store answered."""
+    """`retention` and `taken_down` are `None` when unstated or not taken down."""
 
     retention: dict[str, object] | None
     taken_down: str | None = None
@@ -160,16 +136,14 @@ class FrameStanding:
 def stated_retention(
     frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | None
 ) -> dict[str, object] | None:
-    """`frame_retention`, or `None` when it cannot be read for any reason, for a reply that
-    states a card's frame rather than refusing over it."""
+    """Never refuses, for a reply that states a card's frame."""
     return frame_standing(frame_ref, snapshot_reader=snapshot_reader).retention
 
 
 def _withdrawn_without_record(
     frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | None
 ) -> bool:
-    """Whether a version with no servable record has a withdrawal, which outlives the version's
-    row."""
+    """A withdrawal outlives the version's row."""
     if not isinstance(snapshot_reader, LiveSnapshotReader):
         return False
     with snapshot_reader.store.transaction() as tx:
@@ -177,7 +151,7 @@ def _withdrawn_without_record(
 
 
 def frame_standing(frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | None) -> FrameStanding:
-    """The standing of the stored frame `frame_ref` names, which never raises."""
+    """Never raises."""
     try:
         try:
             retention = frame_retention(frame_ref, snapshot_reader=snapshot_reader)
@@ -189,8 +163,7 @@ def frame_standing(frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | Non
             return FrameStanding(retention=None)
         return FrameStanding(retention=retention, known=retention is not None)
     except Exception:
-        # Retention is advisory, so a Datasets store that cannot answer leaves the card's
-        # reply standing with none, as every other failure to read it does.
+        # Retention is advisory, so a store that cannot answer leaves the reply with none.
         logger.warning(
             "retention of %s at %s could not be read",
             frame_ref.spec_id,

@@ -1,20 +1,7 @@
 """Step records: what an operation did to its inputs, one record per operation.
 
-The models follow dfo-spec-kit's `steps.schema.json` (`dfo_descriptions`) for
-every member this toolkit writes: an id, the operation, its inputs by role, the
-operation's one fixed policy, the caller's choices, what it kept, the data
-gaps it left out by reason, per-period or per-entity coverage, the unit
-it produces, the new variable it writes its rows under, and the entities each
-of its inputs contains. A member the schema makes optional is absent until set,
-and a model dumps only the set members. A unit is `None` only where the data
-declares none and the values are no ratio.
-
-Each verb tool builds its step where its engine result meets its `Trace`,
-naming each input by the frame pair it read (`VersionRef`).
-dfo-ai's `assemble_steps` turns the steps along a frame's ancestry into one
-list whose inputs name earlier steps. The reason names in `left_out` follow the
-engine's exclusion reasons (`dfo_analysis_engine.kernel.common.ExclusionReason`),
-which the kit's operation list uses too.
+The models must match dfo-spec-kit's `steps.schema.json` (`dfo_descriptions`), and the reason names
+in `left_out` the engine's `ExclusionReason`.
 """
 
 from __future__ import annotations
@@ -55,9 +42,6 @@ class _Record(Protocol):
 
 
 class Trace(Protocol):
-    """What `build_step` reads of a result's trace. The tool layer's trace model
-    satisfies it."""
-
     @property
     def op_spec_hash(self) -> str: ...
 
@@ -69,40 +53,23 @@ class Trace(Protocol):
 
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
-"""A lower-snake-case name: an operation, a policy, a role, a reason or a count."""
-
 StepId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
-"""A step's id, unique within its list."""
-
 TEXT_MAX_LENGTH = 512
-"""The most characters a step's text holds, a `Ref`'s `ref` among them (the kit's bound)."""
+"""The kit's bound on a step's text, as are the limits below."""
 
 PERIOD_MAX_LENGTH = 32
-"""The most characters a `PeriodCoverage` period holds (the kit's bound)."""
-
 Text = Annotated[str, StringConstraints(min_length=1, max_length=TEXT_MAX_LENGTH)]
 Count = Annotated[int, Field(ge=0, strict=True)]
 
 RoleName = Annotated[str, StringConstraints(pattern=r"^[a-z][A-Za-z0-9]{0,63}$")]
-"""A role's graph name, the bare lower-camel-case property such as `financingProvider`
-(the kit's `$defs/role` in `steps.schema.json`)."""
-
 ENTITY_COLUMN_MAX_LENGTH = 64
-"""The most characters an entity column in a step's `sides` holds (the kit's bound)."""
-
 SIDE_MAX_COLUMNS = 16
-"""The most entity columns one side in a step's `sides` holds (the kit's bound)."""
-
 EntityColumn = Annotated[str, StringConstraints(min_length=1, max_length=ENTITY_COLUMN_MAX_LENGTH)]
-"""A frame's entity column, such as `financingRecipient` or `donor`."""
-
 EntitiesHeld = Annotated[dict[EntityColumn, Text], Field(max_length=SIDE_MAX_COLUMNS)]
-"""The entities one input holds: each entity column holding one value across
-the input's rows, with that value as the input's rows name it (`dcid:...`)."""
+"""Each entity column with one value across an input's rows, with that value."""
 
 type CountOf = Literal["entities", "periods", "entity_periods", "pooled_entities"]
-"""What a `LeftOut` count counts. `pooled_entities` counts the parties of one
-role, which the step's kept `entities` never include."""
+"""`pooled_entities` counts the parties of one role, which kept `entities` never include."""
 
 _DCID_PREFIX = "dcid:"
 
@@ -129,7 +96,6 @@ class VersionRef(_Step):
 
 
 StepInput = StepId | VersionRef
-"""One input: an earlier step's id, or a version."""
 
 
 class SimpleUnit(_Step):
@@ -172,23 +138,17 @@ class ComposedStepUnit(_Step):
 
 
 StepUnit = SimpleUnit | ComposedStepUnit | None
-"""The unit a step produces; `None` when the data declares none."""
-
 
 WITHOUT_FIGURES_PARAM = "left_out_without_figures"
-"""The parameter of an `aggregate` step that names those of its `leave_out` with no row among the
-rows it reads, in the form of `leave_out`: one name may have a row in one column and none in
-another. A sum with none has no such parameter."""
+"""Those of an `aggregate`'s `leave_out` with no row among the rows it reads."""
 
 CORE_CONTRIBUTORS_PARAM = "core_contributors"
-"""The parameter of an `aggregate` step that names, of its `leave_out`, those whose core
-contributions stay in the sum (`run.evaluate.CoreContributors`). A step's `kept` holds counts
-alone, and a reader needs to know whose money stays."""
+"""Those of an `aggregate`'s `leave_out` whose core contributions stay in the sum, since `kept`
+counts alone and a reader needs to know whose money stays.
+"""
 
 LEFT_OUT_BEFORE_PARAM = "left_out_before"
-"""The parameter of a step whose result drops a column a step before it listed without named
-members, one entry a side with something to state: the `leave_out` names, and of what an
-`aggregate` states beside its own, `kept` and `core_contributors`."""
+"""What a step before listed without named members, for a column this step's result drops."""
 
 
 class LeftOut(_Step):
@@ -245,21 +205,13 @@ class EntityCoverage(_Step):
 
 
 MAX_COVERAGE = 500
-"""The most entries a step's `period_coverage` or `entity_coverage` holds (the
-kit's bound)."""
 
 
 def _representable(names: Sequence[str], *, max_length: int) -> bool:
-    """Whether a coverage list whose entries name `names`, one per entry,
-    fits its step: at most `MAX_COVERAGE` entries, each name at most
-    `max_length` characters."""
     return len(names) <= MAX_COVERAGE and all(len(name) <= max_length for name in names)
 
 
 def _sides_representable(sides: Mapping[str, Mapping[str, str]]) -> bool:
-    """Whether every side of `sides` fits its step: at most `SIDE_MAX_COLUMNS`
-    columns, each named in 1 to `ENTITY_COLUMN_MAX_LENGTH` characters and
-    with a value of 1 to `TEXT_MAX_LENGTH`."""
     return all(
         len(held) <= SIDE_MAX_COLUMNS
         and all(
@@ -271,8 +223,7 @@ def _sides_representable(sides: Mapping[str, Mapping[str, str]]) -> bool:
 
 
 NEW_VARIABLE_OPS = frozenset({"compare", "sum", "quotient", "share"})
-"""The operations that write their rows under a new variable, `dcid:<op_spec_hash>`,
-which their step names in `stat_var` (`new_variable` in the kit's operation list)."""
+"""These operations write their rows under `dcid:<op_spec_hash>`, named in `stat_var`."""
 
 
 class Step(_Step):
@@ -317,7 +268,6 @@ class Step(_Step):
 
 
 def _ranked_roles(step: Step) -> frozenset[str]:
-    """The roles a `rank` step ranks (`params.rank_by`), and none for any other step."""
     rank_by = step.params.get("rank_by") if isinstance(step.params, dict) else None
     if step.op != "rank" or not isinstance(rank_by, list):
         return frozenset()
@@ -346,15 +296,10 @@ def _unit_side(part: UnitPart) -> SimpleUnit | VariableSide:
 
 
 RATIO_UNIT = SimpleUnit(ref="dimensionless")
-"""The unit of a dimensionless ratio whose rows state no unit."""
 
 
 def step_unit(unit: UnitCell | None, *, ratio: bool = False) -> StepUnit:
-    """`unit`, a frame's `unit` cell, as a step names it: a ref by its bare
-    dcid, a converted unit by its currency and price basis, and a composed
-    unit side by side, a side that declares no unit by the variable it
-    counts. No unit is `RATIO_UNIT` when the values are a ratio (`ratio`,
-    the trace's `dimensionless` marker), and `None` otherwise."""
+    """`unit`, a frame's `unit` cell, as a step names it. No unit is `RATIO_UNIT` when `ratio`."""
     if unit is None:
         return RATIO_UNIT if ratio else None
     if isinstance(unit, ComposedUnit):
@@ -367,17 +312,12 @@ def step_unit(unit: UnitCell | None, *, ratio: bool = False) -> StepUnit:
 def shared_step_unit(
     left: UnitCell | None, right: UnitCell | None, *, ratio: tuple[bool, bool]
 ) -> StepUnit | MISSING:
-    """The unit a two-sided verb's step names: each side's `unit` cell as
-    `step_unit` names it under that side's `ratio` flag, when both sides name
-    the same unit, and `MISSING` when they differ."""
+    """The unit of a two-sided step, `MISSING` when the sides' units differ."""
     left_unit = step_unit(left, ratio=ratio[0])
     return left_unit if left_unit == step_unit(right, ratio=ratio[1]) else MISSING
 
 
 def entity_ref(entity_key: Sequence[tuple[str, str]]) -> str:
-    """An entity keyed by `entity_key`, its role columns with their values,
-    as a step's `Ref` names it: one role's value by its bare dcid, and
-    several as `role=value` pairs joined by commas."""
     if len(entity_key) == 1:
         ((_, value),) = entity_key
         return _bare(value)
@@ -388,10 +328,7 @@ _FRAME_SLOT = "frame_ref"
 
 
 def caller_params(canonical_op_spec: str) -> dict[str, JsonValue]:
-    """The parameters the caller set in `canonical_op_spec`, an op-spec's
-    canonical JSON text (`Trace.execution_record.content`): every parameter
-    that is neither null nor empty, less the frame slots a step names as its
-    inputs."""
+    """The parameters the caller set in `canonical_op_spec`, less the frame slots."""
     parameters: dict[str, JsonValue] = json.loads(canonical_op_spec)["parameters"]
     return {
         name: value
@@ -404,8 +341,6 @@ _WINDOW_PARAM_NAMES = {"window_start": "start", "window_end": "end"}
 
 
 def window_params(params: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-    """`params` with a window's bounds under the kit's names, `start` and
-    `end`."""
     return {_WINDOW_PARAM_NAMES.get(name, name): value for name, value in params.items()}
 
 
@@ -422,45 +357,15 @@ def build_step(
     entity_coverage: Iterable[tuple[str, int, int]] | None = None,
     sides: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Step:
-    """The step a verb's operation `op` records on `trace`, the result's
-    trace.
+    """The step the operation `op` records on `trace`. Its id is the `op_spec_hash` until dfo-ai's
+    `assemble_steps` renumbers it.
 
-    The step's id is the result's `op_spec_hash`, until
-    dfo-ai's `assemble_steps` renumbers it. Its policy is the trace's
-    `applied_policy.policy_name`, and its `params` the op-spec parameters
-    the caller set (`caller_params`), unless the verb names them itself. An
-    operation in `NEW_VARIABLE_OPS` names the variable its rows are written
-    under, the bare `op_spec_hash`, in `stat_var`.
+    `sides` over its bounds is written with every side empty, read as entities unknown, since
+    dropping some columns could leave another telling the sides apart. A coverage list over its
+    bounds is left out whole, since a part would not name each entry.
 
-    Args:
-        op: The operation's name in the kit's list (`quotient`, `share`, ...).
-        trace: The result's trace, with its identity and policy set.
-        inputs: Each input role and the frame it read. One role named
-            `input` is the step's single `input`.
-        kept: What the step kept, by count name; a `None` count is left out.
-        left_out: The data gaps the step left out.
-        unit: The unit the step produces, or `MISSING` when its rows have
-            several units or none, so no one unit names it.
-        params: The caller's choices under the names the kit's step vectors
-            give them, for a verb whose op-spec names them otherwise.
-        period_entities: Each result period with how many entities its total
-            covers, for an operation that records coverage.
-        entity_coverage: Each ranked entity's ref (`entity_ref`) with how
-            many of the window's periods are present and the window's period
-            count, for rank.
-        sides: The entities in each input role (`EntitiesHeld`), for
-            compare.
-
-    A `sides` with any side over its bounds (`_sides_representable`) is
-    written with every side empty, which a reader takes as entities unknown,
-    since dropping some columns could leave a different one telling the
-    sides apart.
-
-    A coverage list over `MAX_COVERAGE` entries, or naming a period over
-    `PERIOD_MAX_LENGTH` characters or an entity over `TEXT_MAX_LENGTH`, is
-    left out whole, since a part of it would not name each period or
-    entity, and the step keeps its counts. An entry invalid otherwise
-    raises `ValidationError`.
+    Raises:
+        ValidationError: A coverage entry is invalid in another way.
     """
     refs = {
         role: VersionRef(id=ref.spec_id, content_version=ref.content_version)
@@ -504,32 +409,24 @@ def build_step(
 
 
 def left_out_keys(dropped: Iterable[tuple[ExclusionReason, Sized]]) -> list[LeftOut]:
-    """The numerator keys a two-sided result has no row for, counted as
-    entities: one count for each `(reason, keys)` of `dropped` that has
-    keys, in the order given."""
+    """The numerator keys a two-sided result has no row for, counted as entities."""
     return [
         LeftOut(reason=reason, count=len(keys), of="entities") for reason, keys in dropped if keys
     ]
 
 
-# The reasons that count input rows omitted by the step as
-# data gaps, read from the engine's exclusion records. The caller's
-# selections (`entity_not_selected`, `unit_not_selected`) are parameters.
+# Data gaps only: the caller's selections are parameters.
 _ROW_REASONS: tuple[ExclusionReason, ...] = ("unit_unbound", "period_unmatched")
-# The reasons that leave out flow parties, counted as the distinct parties of each role.
 _PARTY_REASONS: frozenset[ExclusionReason] = frozenset({"party_total", "party_residual"})
 
 
 TotalMembers = Callable[[str, str], Collection[str] | None]
-"""The members of the party total named second, on the flow role named first, that the data
-a tree reads may lack, by bare dcid: those that publish in it and that its scope on that role
-leaves out. `None` where no group is declared for a total the scope does not cover. The caller
-builds it from its code index and the roots' identities, which the engine cannot read."""
+"""The members of the party total named second, on the role named first, that the data a tree reads
+may lack, by bare dcid. `None` where no group is declared.
+"""
 
 
 class UnrankedCounts(NamedTuple):
-    """What a rank's left-out party totals on one role contain beyond its ranking."""
-
     members: int
     """Distinct members of the totals with a declared group that the ranking does not rank."""
     undeclared_totals: int
@@ -542,10 +439,9 @@ def unranked_counts(
     ranked: Mapping[str, Collection[str]],
     total_members: TotalMembers,
 ) -> dict[str, UnrankedCounts]:
-    """For each role of `ranked`, the parties a rank ranks in it, by bare dcid, that has
-    `party_total` exclusions: how many distinct members of the totals left out of it
-    (`total_members`) the rank does not rank there, and how many of those totals declare no
-    group. A member the `limit` leaves out is ranked: `ranked` is the whole ranking."""
+    """For each ranked role with `party_total` exclusions, its `UnrankedCounts`. `ranked` is the
+    whole ranking, before `limit`.
+    """
     totals: dict[str, set[str]] = {}
     for record in exclusions.records:
         if record.reason == "party_total" and record.parties is not None:
@@ -570,12 +466,9 @@ def unranked_counts(
 def left_out_from_exclusions(
     exclusions: Exclusions, *, row_reasons: Iterable[ExclusionReason] = _ROW_REASONS
 ) -> list[LeftOut]:
-    """The data gaps `exclusions` records, in first-seen order: each of
-    `row_reasons` once, as the values it dropped (`entity_periods`, one per
-    row), and `party_total` and `party_residual` each once per role, as the
-    distinct flow parties of that role left out across every input
-    (`pooled_entities`). A total both sides of a share over one frame leave
-    out counts once. Other reasons are not counted here."""
+    """The data gaps `exclusions` records. A total both sides of a share over one frame leave out
+    counts once.
+    """
     counted = set(row_reasons)
     rows: dict[ExclusionReason, int] = {}
     parties: dict[tuple[ExclusionReason, str], set[str]] = {}

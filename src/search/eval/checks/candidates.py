@@ -1,10 +1,4 @@
-"""``candidates``: the offered readings include every expected family, one each.
-
-A family is included when the dataset of a candidate matches its measure form (shape and fixed
-slots, ``measure._native_form``) and its provenance (``provenance.match_native_source``). The
-families pair one to one with distinct candidates, so two families cannot both claim one
-dataset. Reads ``parts[].candidates[].dataset`` and each dataset's stored definition.
-"""
+"""`candidates`: every expected family is offered by a distinct candidate."""
 
 from __future__ import annotations
 
@@ -36,7 +30,6 @@ from search.eval.checks.provenance import match_native_source
 def candidates(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Each expected family pairs with its candidate."""
     if not isinstance(block, CandidatesExpect) or not block.include_families:
         return NA
     if part.status != "candidates":

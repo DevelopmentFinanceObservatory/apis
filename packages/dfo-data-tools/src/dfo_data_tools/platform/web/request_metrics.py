@@ -1,4 +1,4 @@
-"""Emit request metrics after the entire ASGI response, including streamed frames."""
+"""Emit request metrics after the whole ASGI response, streamed frames included."""
 
 import logging
 from time import monotonic

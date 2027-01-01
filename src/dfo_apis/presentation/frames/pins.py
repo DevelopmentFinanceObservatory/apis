@@ -1,28 +1,7 @@
-"""The pins a presentation component's frame takes, and the roots its recipe names, for
-`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`.
+"""The pins a component's frame takes, and the roots its recipe names.
 
-`pin()` records a presentation reference and promotes working artefacts to pinned. A derived
-frame pins with the root versions its recipe names, and theirs in turn, by the rule
-`pin` states: the frame itself must pin, and each root pins while it is still available. A
-derived frame with no recipe that a reference already names pins alone
-(`recipe_roots`).
-Each new pinned copy, the frame's or a root's, is admitted by
-`dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
-copy skipped because its frame is pinned already spends nothing.
-
-A frame ref v1 does not record whose version is a row of `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with
-the `holder` the pin names as its holder: the component by default, or a live share's slot
-(`share_holds.slot_holder`) when the shares door pins a slot the slot pass keeps. A v1 pin is
-always the component's reference. A keep that copies the version's files, a new holder's keep of
-a version with no `kept_at`, spends what a new pinned copy spends
-(`retention_admission.spend_keep_units`) and refuses as `copy_to_pinned` does, and a repeat by the
-same holder, or a keep of a version kept already, spends nothing. A keep writes no presentation reference. A version
-past its expiry, or whose objects have gone, refuses `expired`, and a keep that did not finish
-refuses `io`, which a retry or the `recover` task finishes. Any other version takes the v1 path
-above.
-
-Whether a ref is a v1 or a v2 version is decided by `frame_record.resolve_frame` through
-`locate.resolve`: the v1 records first, then the `datasets.v2_version` row by key.
+A v1 ref is pinned as a presentation reference with its artefacts promoted. A v2 version is kept for
+a holder instead and writes no reference.
 """
 
 from __future__ import annotations
@@ -71,24 +50,15 @@ logger = logging.getLogger(__name__)
 
 
 PRESENTATION_PIN_REFERENCE_KIND = "presentation_draft"
-"""This store's own `reference_kind` for `datasets.artifact_reference`
-(migration `0007_artifact_references.sql`) -- that column is free text (its
-own migration comment: "regardless of which reference_kind"), so this needs
-no datasets-series migration to admit it, unlike the pin door's own `"pin"`
-(`datasets_api.reference_store.PIN_REFERENCE_KIND`), a distinct kind: a
-presentation component referencing a frame is a different fact from a
-first-party principal pinning an artifact for its own retention."""
+"""Distinct from the pin door's `"pin"`: a component referencing a frame is not a principal
+retaining an artefact. The column is free text.
+"""
 
 
 _SHOWN_PRINCIPAL = "maintenance:cited-frames"
 
 PRESENTATION_PRINCIPAL_PREFIX = "presentation:"
-"""`pin()`'s own `datasets.artifact_reference.principal` prefix for a
-`PRESENTATION_PIN_REFERENCE_KIND` reference -- the full principal is
-`f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"`. Named so a reader of
-the reference table (e.g. `LivePresentationStore
-.list_orphaned_presentation_references`'s own caller) can invert it back to
-a `component_id` without duplicating the literal."""
+"""The principal is this prefix then the `component_id`, which readers invert."""
 
 
 def pin(
@@ -99,36 +69,15 @@ def pin(
     caller: Caller | None = None,
     holder: Holder | None = None,
 ) -> bool:
-    """Pin `frame_ref` for `component_id`, and, for a derived frame, each root version its
-    recipe names, through every derived root down to the datasets. Returns whether any
-    reference was created or reactivated. A v2 version is kept for `holder`, the component
-    when `None`.
+    """Pin `frame_ref` for `component_id` and every root a derived recipe names.
 
-    Each frame or root not pinned yet is copied through
-    `retention_admission.copy_to_pinned`, spending the pin budget and, for an open `caller`,
-    the open callers' budget and its `pin` limit. A spent budget or limit refuses
-    the call at the copy it stops, and the copies made before it stand with their units.
-
-    The frame `frame_ref` names is what the card draws, so it must pin or the call refuses.
-    Its roots pin so the data it was computed from stays fetchable, and the frame is stored
-    without them. The recipes are read first, so a refusal over them pins nothing. A
-    derived frame, or a derived root, whose recipe is not stored refuses
-    `recipe_missing`. A derived frame with no recipe that a reference
-    already names pins with no roots (`recipe_roots`). A store with no recipe reader, and
-    a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
-    fault no retry clears (`dfo_apis.presentation.wire.refusals`). Then the frame pins,
-    and a refusal there pins nothing either. Then each root pins while it is still available: a
-    root that aged out of the working tier, was revoked, or cannot be read is left unpinned
-    and logged. A root whose pin fails transiently (`TRANSIENT_FRAME_REASONS`) raises it, and
-    a retry pins what is left.
+    The frame must pin or the call refuses, and recipes are read first so a refusal over them pins
+    nothing. Roots pin while still available; a transient root failure raises and a retry pins the
+    rest. Copies made before a spent budget stand.
 
     Raises:
-        FrameUnavailable: The frame cannot be pinned, its roots cannot be named, or a
-            root's pin failed transiently.
-        PinBudgetExhausted: The day's pin budget is spent.
-        OpenPinBudgetExhausted: The open callers' pin budget is spent.
-        PinUnitHeld: An unfinished keep has the last unit of a limit.
-        AllowanceExhausted: `caller`'s `pin` limit is spent.
+        FrameUnavailable, PinBudgetExhausted, OpenPinBudgetExhausted, PinUnitHeld,
+        AllowanceExhausted
     """
     roots = root_closure(deps, frame_ref)
     changed = pin_frame(deps, frame_ref, component_id=component_id, caller=caller, holder=holder)
@@ -155,8 +104,6 @@ def pin(
 
 
 def root_closure(deps, frame_ref: FrameRef) -> list[FrameRef]:
-    """Every root version below `frame_ref`, through the recipes of its derived roots, each
-    once, in the order they are first named. None for a dataset frame."""
     roots: list[FrameRef] = []
     pending, seen = [frame_ref], {frame_ref}
     while pending:
@@ -169,19 +116,13 @@ def root_closure(deps, frame_ref: FrameRef) -> list[FrameRef]:
 
 
 def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
-    """The root versions a derived frame's recipe names (each root's `dataset`), none for a
-    dataset frame.
+    """The root versions a derived frame's recipe names.
 
-    A derived frame with no recipe that a reference row already names, live or removed
-    (`ArtifactReferenceWriter.holds_reference`), has none either. Every pin reads a derived
-    frame's recipe before it writes a reference, and the datasets pin door names `spec_`
-    ids alone, so only a pin made before recipes were stored references a derived frame
-    with no recipe. A share of it draws the frame's stored rows.
+    A derived frame with no recipe that a reference already names has none: only a pin made before
+    recipes were stored can reference one.
 
     Raises:
-        FrameUnavailable: `recipe_missing` for a derived frame with no recipe, and
-            `recipe_unreadable` for a store with no recipe reader or a root naming no
-            dataset version.
+        FrameUnavailable: `recipe_missing` or `recipe_unreadable`.
     """
     if not frame_ref.spec_id.startswith(DERIVED_SPEC_PREFIX):
         return []
@@ -240,9 +181,6 @@ def pin_frame(
     caller: Caller | None,
     holder: Holder | None = None,
 ) -> bool:
-    """Pin one frame for `component_id`: keep a v2 version for `holder` (the component when
-    `None`), else copy it to pinned and record the component's
-    reference."""
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
     now = deps.now()
@@ -278,8 +216,9 @@ def pin_frame(
 
 
 def keep_shown(deps, frame_ref: FrameRef) -> None:
-    """Pin the v1 frame a live share slot shows, for no component and without its recipe's roots.
-    The reference is written first, so a pinned copy always has one."""
+    """Pins for no component and without roots. The reference is written first, so a pinned copy
+    always has one.
+    """
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
     _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
     deps.reference_writer.claim_reference_unless_revoked(
@@ -295,7 +234,6 @@ def keep_shown(deps, frame_ref: FrameRef) -> None:
 
 
 def _copy(deps, canonical: StoredArtifactLocation, *, caller: Caller | None) -> None:
-    """Copy the frame at `canonical` to pinned, unless it is there."""
     if canonical.tier != Tier.pinned.value:
         try:
             copy_to_pinned(
@@ -322,16 +260,15 @@ def _copy(deps, canonical: StoredArtifactLocation, *, caller: Caller | None) -> 
                 ),
             ) from exc
         except Exception as exc:
-            # Ledger, copy-side write or inventory failure -- see `io_failure`.
             raise io_failure(action="pinning", digest=canonical.artifact_digest, exc=exc) from None
 
 
 def _keep(
     kept: KeepingDeps, frame_ref: FrameRef, *, holder: Holder, deps, caller: Caller | None
 ) -> bool:
-    """Keep the frame's v2 version for `holder`, spending for a keep that copies as
-    `copy_to_pinned` spends in `deps.allowances`, and return whether this call wrote its `hold`
-    row."""
+    """Returns whether this call wrote the `hold` row. A keep that copies spends as a new pinned
+    copy does.
+    """
     try:
         result = keeping.keep(
             kept.store,
@@ -368,7 +305,7 @@ def _keep(
 
 
 def _keeping_failure(frame_ref: FrameRef, exc: Exception) -> FrameUnavailable:
-    """A retryable refusal naming only the exception class, as `io_failure` builds one."""
+    """Names only the exception class."""
     return FrameUnavailable(
         reason="io",
         detail=(

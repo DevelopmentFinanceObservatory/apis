@@ -1,8 +1,4 @@
-"""Typed results and parsers for SDMX-CSV 2.0.0 and SDMX-JSON structure 2.0.0.
-
-Pure parsers accept fetched data. Lazy row and Arrow-batch readers support
-streaming with bounded reads. Result types are frozen Pydantic dataclasses.
-"""
+"""Typed results and parsers for SDMX-CSV 2.0.0 and SDMX-JSON structure 2.0.0."""
 
 from __future__ import annotations
 
@@ -21,11 +17,10 @@ if TYPE_CHECKING:
 
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 
-# Missing dimension cells use this sentinel. Measure and attribute cells use `""`.
+# Marks a missing dimension cell. Measure and attribute cells use `""`.
 _NOT_APPLICABLE = "NotApplicable"
 
-# Headers contain this prefix, dynamic role columns, then named trailing columns.
-# Validation uses column names because deployments may omit trailing `facetId`.
+# Validated by column name, because deployments may omit a trailing `facetId`.
 _HEADER_PREFIX = ("STRUCTURE", "STRUCTURE_ID", "ACTION", "variableMeasured")
 _REQUIRED_TRAILING_COLUMNS = (
     "unit",
@@ -39,32 +34,22 @@ _REQUIRED_TRAILING_COLUMNS = (
 _OPTIONAL_TRAILING_COLUMNS = ("facetId",)
 _TRAILING_COLUMNS = frozenset(_REQUIRED_TRAILING_COLUMNS + _OPTIONAL_TRAILING_COLUMNS)
 
-# Readers and consumers share this all-string observation table contract.
 
-# The observed variable's bare-form dcid. Always present.
 VARIABLE_COLUMN = "variableMeasured"
 
-# Dimension and role columns map `NotApplicable` or an absent column to null. An empty role
-# cell names no entity and maps to null too. Other empty cells remain `""`. Role columns vary
-# by response.
+# `NotApplicable` or an absent column is null, as is an empty role cell. Other empty cells stay
+# `""`.
 DIMENSION_COLUMNS = ("unit", "measurementMethod", "observationPeriod", "provenance", "TIME_PERIOD")
 
-# Raw `OBS_VALUE` string, empty when the row has no observation.
 VALUE_COLUMN = "OBS_VALUE"
 
-# Empty or absent attribute cells map to null.
 ATTRIBUTE_COLUMNS = ("scalingFactor", "facetId")
 
-# The member provenance a row of a declared dataset was reported under, which the read
-# writes once it reads the row's `provenance` as its dataset
-# (`dfo_data_tools.materialise.frames.columnar.dataset_cells`). The wire never includes it, so a parsed row has
-# null here, as a plain table's row does after the read.
+# The wire never sends this column; the dataset read fills it from `provenance`.
 REPORTING_ORGANISATION_COLUMN = "reporting_organisation"
 
 
 def observation_columns(roles: Sequence[str]) -> tuple[str, ...]:
-    """Return `variableMeasured`, roles, the trailing columns in wire order, and
-    `reporting_organisation` last."""
     return (
         VARIABLE_COLUMN,
         *roles,
@@ -75,16 +60,14 @@ def observation_columns(roles: Sequence[str]) -> tuple[str, ...]:
 
 
 def observation_schema(roles: Sequence[str]) -> pa.Schema:
-    """Return the all-string schema for `observation_columns(roles)`."""
     return pa.schema([(name, pa.string()) for name in observation_columns(roles)])
 
 
 def observed_value(cell: str | None) -> float | None:
-    """The observation an `OBS_VALUE` cell has: the float it parses as, or `None` for an
-    absent, empty or unparseable cell, which has none. NaN and the infinities parse, so
-    they are observations. Every reader of a value takes this rule: a row parsed here
-    (`SdmxObservation.value_as_float`), a column of cells
-    (`dfo_data_tools.materialise.frames.columnar.observed_values`) and a parsed point (`is_observed`)."""
+    """The value of an `OBS_VALUE` cell, `None` when absent, empty or unparseable.
+
+    NaN and the infinities parse, so they count as observations. Every reader must use this rule.
+    """
     if not cell:
         return None
     try:
@@ -94,19 +77,12 @@ def observed_value(cell: str | None) -> float | None:
 
 
 def is_observed(value: float | None) -> bool:
-    """Whether `value`, a cell parsed by `observed_value`, has an observation."""
     return value is not None
 
 
 @pydantic.dataclasses.dataclass(frozen=True)
 class SdmxObservation:
-    """One SDMX-CSV data row.
-
-    NA or empty entity-role cells are omitted from `role_values`. Dimension fields are
-    `None` for the wire's NA sentinel or an absent column. Attribute fields
-    are `None` for empty cells or absent columns. `value` keeps raw `OBS_VALUE`.
-    `value_as_float()` parses it when possible.
-    """
+    """One SDMX-CSV data row. Empty role cells are left out of `role_values`."""
 
     variable: str
     role_values: Mapping[str, str]
@@ -120,17 +96,15 @@ class SdmxObservation:
     facet_id: str | None
 
     def value_as_float(self) -> float | None:
-        """The observation `value` has (`observed_value`), or `None` if it has none."""
         return observed_value(self.value)
 
 
 @pydantic.dataclasses.dataclass(frozen=True)
 class SdmxFacetAggregate:
-    """Aggregate for one `facet_id`, independent of any consumer's facet type.
+    """Aggregate for one `facet_id`.
 
-    `periods` contains sorted, non-empty row periods. `row_count` includes
-    rows without a period. For a `LATEST` read, each period is one entity's
-    latest point and `row_count` counts indicator. Full-history reads count observation rows.
+    For a `LATEST` read `row_count` counts series, otherwise observation rows, including rows with
+    no period.
     """
 
     facet_id: str | None
@@ -145,10 +119,10 @@ class SdmxFacetAggregate:
 def aggregate_observations_by_facet(
     rows: Sequence[SdmxObservation],
 ) -> list[SdmxFacetAggregate]:
-    """Group rows by `facet_id` in first-seen order. Rows without an id share a group.
+    """Group rows by `facet_id` in first-seen order.
 
-    Each group must agree on unit, method, provenance, and scaling factor or
-    `_check_facet_consistency` raises `SdmxResponseError`.
+    Raises:
+        SdmxResponseError: a group disagrees on unit, method, provenance or scaling factor.
     """
     by_facet: dict[str | None, list[SdmxObservation]] = {}
     for row in rows:
@@ -173,7 +147,6 @@ def aggregate_observations_by_facet(
 
 
 def _check_facet_consistency(facet_id: str | None, rows: list[SdmxObservation]) -> None:
-    """Raise `SdmxResponseError` if rows sharing a facet disagree on indicator metadata."""
     for field_name in ("unit", "measurement_method", "provenance", "scaling_factor"):
         values = {getattr(row, field_name) for row in rows}
         if len(values) > 1:
@@ -185,44 +158,26 @@ def _check_facet_consistency(facet_id: str | None, rows: list[SdmxObservation]) 
 
 @pydantic.dataclasses.dataclass(frozen=True)
 class SdmxDataResult:
-    """A parsed `/data` response with roles in header order and rows in response order."""
-
     roles: tuple[str, ...]
     rows: tuple[SdmxObservation, ...]
 
 
 @pydantic.dataclasses.dataclass(frozen=True)
 class SdmxAvailabilityResult:
-    """A parsed `/availability` response.
-
-    `components` maps each component id to the first-seen, deduplicated union
-    of member values. No cube regions yields an empty mapping. `raw` has the
-    decoded body for one request and `{}` for merged chunks, which have no
-    single response body.
-    """
+    """A parsed `/availability` response. `raw` is `{}` for merged chunks."""
 
     components: Mapping[str, tuple[str, ...]]
     raw: dict
 
 
 def parse_data_csv(text: str) -> SdmxDataResult:
-    """Parse a full SDMX-CSV `/data` body eagerly into `SdmxDataResult`.
-
-    Raises `SdmxResponseError` for a missing or invalid header, an unknown or
-    missing required column, or a row-width mismatch. Direct parser errors
-    have `upstream_status=None`. `SdmxClient.data()` adds the HTTP status.
-    """
+    """Parse a full SDMX-CSV `/data` body."""
     roles, rows = iter_data_csv_rows(io.StringIO(text))
     return SdmxDataResult(roles=roles, rows=tuple(rows))
 
 
 def iter_data_csv_rows(lines: Iterable[str]) -> tuple[tuple[str, ...], Iterator[SdmxObservation]]:
-    """Validate the header eagerly and return a lazy iterator over parsed rows.
-
-    `lines` must preserve terminators so `csv.reader` can rejoin newlines in
-    quoted fields. `Response.iter_lines()` strips them. Lazy parsing lets a
-    caller stop at a row cap without parsing the rest of the body.
-    """
+    """Validate the header and return a lazy row iterator. `lines` must keep their terminators."""
     reader = csv.reader(lines)
     try:
         header = next(reader)
@@ -239,11 +194,7 @@ def iter_data_csv_rows(lines: Iterable[str]) -> tuple[tuple[str, ...], Iterator[
 
 
 def resolve_data_header(header: Sequence[str]) -> tuple[str, ...]:
-    """Validate the SDMX-CSV header and return entity-role columns in header order.
-
-    Raises `SdmxResponseError` for a missing fixed prefix, unknown trailing
-    column, or missing required trailing column. `facetId` is optional.
-    """
+    """The entity-role columns of a validated header. `facetId` is optional."""
     if tuple(header[: len(_HEADER_PREFIX)]) != _HEADER_PREFIX:
         raise SdmxResponseError(f"unexpected SDMX-CSV header: {header!r}")
 
@@ -265,10 +216,8 @@ def resolve_data_header(header: Sequence[str]) -> tuple[str, ...]:
     return roles
 
 
-# PyArrow's `ArrowInvalid` marker for malformed UTF-8 in a CSV cell.
 _MALFORMED_UTF8_MARKER = "invalid UTF8"
 
-# `open_csv()` uses this marker for an empty stream after the header.
 _EMPTY_CSV_MARKER = "Empty CSV file"
 
 _NOT_APPLICABLE_SCALAR = pa.scalar(_NOT_APPLICABLE, type=pa.string())
@@ -277,11 +226,7 @@ _NULL_STRING_SCALAR = pa.scalar(None, type=pa.string())
 
 
 class _HeaderPeekReader(io.RawIOBase):
-    """Read and validate the header before pyarrow consumes the remaining byte stream.
-
-    `peek_header()` reads through the first newline and buffers any following
-    bytes. `readinto()` replays those bytes before reading from `source`.
-    """
+    """Validate the header before pyarrow consumes the stream, replaying bytes read past it."""
 
     def __init__(self, source: io.BufferedReader) -> None:
         self._source = source
@@ -320,23 +265,11 @@ def iter_data_csv_batches(
 ) -> tuple[tuple[str, ...], Iterator[pa.RecordBatch]]:
     """Validate the header and return a lazy Arrow iterator under `observation_schema(roles)`.
 
-    Wrap `source` in `io.BufferedReader` before passing it to pyarrow. PyArrow
-    accepts short reads as whole blocks without retrying. Buffering ensures
-    each read fills `block_size`, limits pyarrow's read-ahead buffer, and
-    prevents ordinary rows from crossing its two-block limit. `_HeaderPeekReader`
-    validates the header first. Empty
-    input raises `SdmxResponseError`. A header-only body yields no batches.
+    `source` is buffered because pyarrow takes a short read as a whole block, which could push a row
+    over its two-block limit. A header-only body yields no batches.
 
-    Reads use `use_threads=False`, `newlines_in_values=True`, and string
-    columns with null conversion disabled. Batches drop the three structure
-    columns, map role and dimension `NotApplicable`, empty roles and empty attributes to null,
-    preserve `OBS_VALUE`, and fill an absent optional `facetId` and the
-    `reporting_organisation` column with nulls.
-
-    Malformed UTF-8, empty rows, and column-count mismatches raise
-    `SdmxResponseError`. PyArrow's batch-level mismatch message identifies
-    the batch after the number of rows already yielded. Other source errors,
-    including byte-cap errors, propagate unchanged.
+    Raises:
+        SdmxResponseError: empty input, malformed UTF-8, empty rows or wrong column count.
     """
     wrapper = _HeaderPeekReader(io.BufferedReader(source, buffer_size=block_size))
     header_line = wrapper.peek_header()
@@ -352,8 +285,7 @@ def iter_data_csv_batches(
 
     try:
         reader = pacsv.open_csv(
-            # PyArrow reads any source with `readinto`.
-            # Its stub requires an `IO` cast.
+            # PyArrow reads any source with `readinto`, but its stub requires an `IO`.
             cast(IO[bytes], wrapper),
             read_options=pacsv.ReadOptions(
                 column_names=header, use_threads=False, block_size=block_size
@@ -372,7 +304,6 @@ def iter_data_csv_batches(
         # A header-only body has no bytes for `open_csv()` to buffer and yields zero batches.
         if _EMPTY_CSV_MARKER in str(exc):
             return roles, iter(())
-        # Initial read-ahead can raise here. Later malformed rows raise from `read_next_batch()`.
         raise SdmxResponseError(_batch_error_message(str(exc), rows_yielded=0)) from exc
 
     def _batches() -> Iterator[pa.RecordBatch]:
@@ -394,7 +325,6 @@ def iter_data_csv_batches(
 
 
 def _reject_empty_records(batch: pa.RecordBatch, *, rows_yielded: int) -> None:
-    """Reject rows whose raw CSV fields are all empty strings."""
     empty = pc.equal(batch.column(0), _EMPTY_STRING_SCALAR)
     for column in batch.columns[1:]:
         matches = pc.equal(column, _EMPTY_STRING_SCALAR)
@@ -407,11 +337,7 @@ def _reject_empty_records(batch: pa.RecordBatch, *, rows_yielded: int) -> None:
 
 
 def _batch_error_message(message: str, *, rows_yielded: int) -> str:
-    """Map Arrow errors to SDMX parser messages.
-
-    Malformed UTF-8 has its message. Column-count errors name the batch
-    after `rows_yielded` because PyArrow supplies no row number.
-    """
+    """Column-count errors name the batch's start row, since PyArrow gives no row number."""
     if _MALFORMED_UTF8_MARKER in message:
         return f"SDMX /data response body contained malformed UTF-8: {message}"
     return (
@@ -421,9 +347,6 @@ def _batch_error_message(message: str, *, rows_yielded: int) -> str:
 
 
 def _contract_batch(batch: pa.RecordBatch, roles: tuple[str, ...]) -> pa.RecordBatch:
-    """Rebuild one raw pyarrow CSV batch onto `observation_schema(roles)`,
-    applying the table contract's null mapping (see `iter_data_csv_batches`).
-    """
     schema = observation_schema(roles)
     sentinel_mapped = frozenset((*roles, *DIMENSION_COLUMNS))
     empty_mapped = frozenset((*roles, *ATTRIBUTE_COLUMNS))
@@ -459,10 +382,7 @@ def _parse_row(
         raise SdmxResponseError(
             f"SDMX-CSV data row {row_index} has {len(raw_row)} column(s), expected {len(header)}"
         ) from None
-    # A `NotApplicable` or empty role cell names no entity, so the role is absent.
     role_values = {role: row[role] for role in roles if row[role] not in (_NOT_APPLICABLE, "")}
-    # Dimensions map NA or absent columns to `None`.
-    # Attributes map empty or absent cells to `None`.
     dimensions = {name: _none_if_na(row.get(name)) for name in DIMENSION_COLUMNS}
     attributes = {name: row.get(name) or None for name in ATTRIBUTE_COLUMNS}
     return SdmxObservation(
@@ -484,7 +404,6 @@ def _none_if_na(value: str | None) -> str | None:
 
 
 def _as_list(value: object, *, field: str) -> list:
-    """Require a JSON array. Explicit `null` and other present non-arrays are invalid."""
     if not isinstance(value, list):
         raise SdmxResponseError(
             f"SDMX availability response {field!r} is not a JSON array: {value!r}"
@@ -493,7 +412,6 @@ def _as_list(value: object, *, field: str) -> list:
 
 
 def _as_dict(value: object, *, field: str) -> dict:
-    """Validate one array ITEM (a constraint/region/keyValue entry) is a JSON object."""
     if not isinstance(value, dict):
         raise SdmxResponseError(
             f"SDMX availability response {field!r} entry is not a JSON object: {value!r}"
@@ -502,28 +420,20 @@ def _as_dict(value: object, *, field: str) -> dict:
 
 
 def _require_key(container: dict, key: str, *, field: str) -> object:
-    """Require non-optional SDMX-JSON keys `data` and `dataConstraints`.
-
-    Their absence means a malformed response, even when no data is available.
-    Deeper `omitempty` collections may be absent and default to empty lists.
-    """
+    """Absence of a required key means a malformed response, even when there is no data."""
     if key not in container:
         raise SdmxResponseError(f"SDMX availability response is missing required field {field!r}")
     return container[key]
 
 
 def parse_availability_json(body: dict) -> SdmxAvailabilityResult:
-    """Parse an SDMX-JSON structure 2.0.0 `/availability` body.
+    """Parse an SDMX-JSON 2.0.0 `/availability` body.
 
-    Raises `SdmxResponseError` unless the body, required `data` and
-    `dataConstraints` keys, present collections, and array items match the
-    schema. Missing deeper `omitempty` collections mean empty results.
-    Exclusion entries (`include: false`) are unsupported. Absent `include`
-    defaults to true. Empty or missing component ids are skipped, while
-    truthy non-string ids and invalid member values raise.
+    Missing `omitempty` collections mean empty results. Exclusions (`include: false`) are
+    unsupported.
 
-    Direct parser errors have `upstream_status=None`. The client adds the
-    response status.
+    Raises:
+        SdmxResponseError: the body does not match the schema.
     """
     if not isinstance(body, dict):
         raise SdmxResponseError(f"SDMX availability response body is not a JSON object: {body!r}")
@@ -540,7 +450,6 @@ def parse_availability_json(body: dict) -> SdmxAvailabilityResult:
         regions = _as_list(constraint.get("cubeRegions", []), field="cubeRegions")
         for raw_region in regions:
             region = _as_dict(raw_region, field="cubeRegions[]")
-            # Reuse the validated list when reporting excluded component IDs.
             key_values = _as_list(region.get("keyValues", []), field="keyValues")
             if region.get("include", True) is False:
                 excluded_ids = [kv.get("id") for kv in key_values if isinstance(kv, dict)]

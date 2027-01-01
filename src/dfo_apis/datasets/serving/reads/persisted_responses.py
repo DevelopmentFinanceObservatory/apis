@@ -17,28 +17,22 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 logger = logging.getLogger(__name__)
 
 
-# Logs an output profile recorded without its labels because their graph read failed, with the
-# subject, `content_version` and the reason (`LabelsIncomplete`).
 PROFILE_LABELS_INCOMPLETE_MARKER = "profile_labels_incomplete"
 
 
 _RAW_FETCH_GUARD_MARGIN = 1.5
-"""The 1.5 margin covers rows added between the exact coverage snapshot and live SDMX fetch.
-Coverage is exact for covered StatVars and overestimates `latest` windows or `ContainedIn`-bounded
-roles. Admission runs before fetch. The 50% mid-fetch backstop targets genuine response growth.
-"""
+"""Covers rows added between the coverage snapshot and the live fetch."""
 
 
 def raw_fetch_guard(estimate: Estimate, *, floor: int) -> int:
-    """Returns `max(floor, ceil(estimate.rows * _RAW_FETCH_GUARD_MARGIN))` for the materialiser's
-    mid-fetch row guard and post-fetch ceiling. `floor` covers uncovered requests and calls lacking
-    an estimate. A zero estimate can mean missing coverage or a covered request with no data."""
+    """The mid-fetch row guard and post-fetch ceiling. A zero estimate can mean missing coverage, so
+    `floor` applies.
+    """
     return max(floor, math.ceil(estimate.rows * _RAW_FETCH_GUARD_MARGIN))
 
 
 def refs_from_resolved_stat_vars(entries: Iterable[Mapping[str, object]]) -> tuple[str, ...]:
-    """Extracts refs from live or stored `resolved_stat_vars` trace entries. Both materialised and
-    stored-rendering paths use this function."""
+    """Used by both the materialised and the stored-rendering path."""
     return tuple(cast(str, entry["ref"]) for entry in entries)
 
 
@@ -50,17 +44,12 @@ class ServeDeps:
     graph: GraphReader
     materialiser_build: str
     capability_version: str
-    # Default mid-fetch row guard. `raw_fetch_guard` scales it to each coverage estimate.
     ceiling: int
     member_concurrency: int
     enrichment: EnrichmentLookup
-    # The code index this request reads, used by rendering and manifest assembly.
     code_index: CodeIndex
-    # One process-wide rate-table cache shared by materialisations.
     rate_cache: RateTableCache
-    # Absolute monotonic deadline for SDMX fetches and every graph read: the citation read and the
-    # code label read. `None` means no deadline.
+    # Monotonic, bounds SDMX and every graph read. `None` means no deadline.
     deadline: float | None = None
-    # Supplies the capability limits embedded in manifests. The application passes it explicitly.
     # The default serves direct construction.
     settings: DatasetsBuildSettings = field(default_factory=DatasetsBuildSettings.from_env)

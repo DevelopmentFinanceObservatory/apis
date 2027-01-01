@@ -1,7 +1,7 @@
 """The version 1 operations under notice, for the service document's `deprecations`.
 
-`V1_ROUTE_NOTICES` has the value the website reads under that name to send the `Deprecation`
-and `Sunset` headers, so the two announce the same dates.
+The website sends the `Deprecation` and `Sunset` headers from `V1_ROUTE_NOTICES`, so the two
+announce the same dates.
 """
 
 from __future__ import annotations
@@ -47,8 +47,6 @@ def _instant(value: datetime) -> str:
 
 
 def deprecations(notices: dict[str, Notice]) -> list[dict[str, str]]:
-    """An entry for each operation of a group with an end date. `replacement` is present where
-    one `/v2` operation takes its place."""
     entries = []
     for row in route_tombstones()["routes"]:
         notice = notices.get(row["group"])

@@ -1,9 +1,4 @@
-"""The body of `GET /internal/search/catalogue`, projected from a published build.
-
-The unscoped body includes the global counts and every example at its
-default place. The place-scoped body includes the counts at one country and
-the examples whose `StatVar` has data there, filled with its name.
-"""
+"""The body of `GET /internal/search/catalogue`, projected from a published build."""
 
 from __future__ import annotations
 
@@ -37,7 +32,6 @@ class CatalogueResponse(BaseModel):
 
 
 def catalogue_response(artifact: CatalogueArtifact) -> CatalogueResponse:
-    """The unscoped body: global counts and every example at its default place."""
     return CatalogueResponse(
         catalogue_version=artifact.catalogue_version,
         counts=artifact.counts,
@@ -54,8 +48,7 @@ def catalogue_response(artifact: CatalogueArtifact) -> CatalogueResponse:
 
 
 def place_catalogue_response(artifact: CatalogueArtifact, place: str) -> CatalogueResponse | None:
-    """The body scoped to `place`, or `None` when the build counts no such
-    country. A country the graph did not give any name for has no examples."""
+    """None when the build counts no such country. A country the graph gave no name has no examples."""
     entry = artifact.places.get(place)
     if entry is None:
         return None

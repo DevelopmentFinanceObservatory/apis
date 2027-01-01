@@ -1,6 +1,6 @@
-"""The label of each unit of a version's rows, which its build composes and stores and every reader
-prints. The words of a unit that the build could not settle, one whose node had no name yet or a
-quotient that names a variable of a calculation, are composed as it is read (`VersionUnits.words`)."""
+"""The label of each unit of a version's rows, composed once by the build and stored. Words the
+build could not settle are composed as read.
+"""
 
 from __future__ import annotations
 
@@ -21,12 +21,7 @@ from dfo_data_tools.materialise.output.projection import PriceBasis
 
 @dataclass(frozen=True, slots=True)
 class VersionUnits:
-    """The words for the units of a version's rows.
-
-    `stored` has those its build stored, by the bare `stat_var` and the text of the unit
-    (`served_unit_text`). `basis_of` says what is known of a native unit beyond its cell, by the
-    `stat_var` of its row, and `quotient_prices` the prices of the native sides of a quotient. The
-    words of a unit that is not stored are composed from the two."""
+    """The words for the units of a version's rows, `stored` keyed by bare `stat_var` and unit text."""
 
     basis_of: Callable[[object], NativeBasis | None] = lambda _stat_var: None
     quotient_prices: PriceBasis | None = None
@@ -35,8 +30,6 @@ class VersionUnits:
     def words(
         self, stat_var: str, cell: UnitCell | None, name_of: Callable[[str], str | None]
     ) -> UnitWords | None:
-        """The words of the unit `cell` of a row of `stat_var`, `None` where it has none. `name_of`
-        gives the graph's name of a node, which only a unit that is not stored needs."""
         variable = bare_dcid(stat_var)
         found = self.stored.get((variable, served_unit_text(cell)))
         if found is None:
@@ -53,10 +46,7 @@ class VersionUnits:
 
 
 _A_LATER_NAME = "\0"
-"""Stands for the name that the graph may give a node after the build."""
-
 FROM_CELLS = VersionUnits()
-"""The words that the cells alone tell, for rows of which nothing else is known."""
 
 
 def built_units(
@@ -66,10 +56,9 @@ def built_units(
     basis_of: Callable[[object], NativeBasis | None],
     quotient_prices: PriceBasis | None = None,
 ) -> VersionUnits:
-    """The words that a build stores for the units `cells` of its rows, each with its `stat_var`.
-    `fields` has the names of their nodes, and the rest is as `VersionUnits` has it. A unit whose
-    words would be others if a node that has no name yet had one is left out, so that they change
-    once the graph names it."""
+    """The words a build stores. A unit whose words would change once a node gets a name is left
+    out, so that it is composed on read.
+    """
     composed = VersionUnits(basis_of=basis_of, quotient_prices=quotient_prices)
 
     def name_of(ref: str) -> str | None:
@@ -95,8 +84,6 @@ def built_units(
 
 
 def version_units(version: Version | None) -> VersionUnits:
-    """The words for the units of the rows of `version`. Those of a version that stores none are
-    composed from what its build knew of their money, and those of no version from their cells."""
     if version is None:
         return FROM_CELLS
     return VersionUnits(

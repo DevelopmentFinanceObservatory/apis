@@ -1,8 +1,4 @@
-"""Builds grammar-valid frame1 fixtures and matching `ResolvedFrame` objects.
-
-`Frame.build` applies the same NFC, sort-key, and duplicate-grain checks as
-production. `malaria_ethiopia_*` supplies the observations used by the
-catalogue's worked line-chart fixture."""
+"""Grammar-valid frame1 fixtures and matching `ResolvedFrame` objects."""
 
 from __future__ import annotations
 
@@ -27,16 +23,12 @@ __all__ = [
     "with_null_cells",
 ]
 
-# Default `retrieved_on` for fixture frames, from the catalogue bundle's worked example.
 FIXTURE_RETRIEVED_ON = datetime.date(2026, 6, 12)
 
 
 def build_frame_doc(
     *, role_keys: Sequence[str], rows: Iterable[Mapping[str, object]]
 ) -> dict[str, object]:
-    """Builds a grammar-valid frame1 document (`{frame_version, columns,
-    rows}`) from row mappings keyed by column name, through
-    `dfo_frame_grammar.Frame.build` -- so each fixture follows the production grammar."""
     frame = Frame.build(role_keys=role_keys, rows=rows)
     return {
         "frame_version": "frame1",
@@ -55,8 +47,6 @@ def build_resolved_frame(
     retrieved_on: datetime.date = FIXTURE_RETRIEVED_ON,
     input_records: Sequence[DescriptionRecord] = (),
 ) -> ResolvedFrame:
-    """A `ResolvedFrame` of `rows` whose continuation and structural view follow from
-    `manifest`, as `LiveFrameStore.load` derives them."""
     doc = build_frame_doc(role_keys=role_keys, rows=rows)
     manifest = manifest or {"schema_version": 1}
     continuation = frame_continuation(manifest=manifest)
@@ -73,9 +63,10 @@ def build_resolved_frame(
 
 
 def with_null_cells(resolved_frame: ResolvedFrame, *, column: str, value: str) -> ResolvedFrame:
-    """`resolved_frame` with each `column` cell with `value` set to null, its structural
-    view computed again. `Frame.build` refuses a null role cell, which a frame read from a
-    stored table can have."""
+    """`resolved_frame` with each `column` cell of `value` set to null.
+
+    `Frame.build` refuses a null role cell, which a frame read from a stored table can have.
+    """
     frame = resolved_frame.frame
     index = list(cast("Sequence[str]", frame["columns"])).index(column)
     rows = [
@@ -93,8 +84,6 @@ def with_null_cells(resolved_frame: ResolvedFrame, *, column: str, value: str) -
 
 
 def malaria_ethiopia_frame_ref() -> FrameRef:
-    """The `frame_ref` the catalogue bundle's worked line_chart fixture
-    includes (`fixtures/line_chart/intent.json`)."""
     return FrameRef(
         spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
         content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
@@ -102,9 +91,7 @@ def malaria_ethiopia_frame_ref() -> FrameRef:
 
 
 def malaria_ethiopia_rows() -> tuple[dict[str, object], ...]:
-    """Observations for the worked line-chart observation group, excluding 2018.
-
-    Binding derives its `status: "missing"` point from the absent row."""
+    """Observations for the worked line chart, excluding 2018, which binding marks `missing`."""
     values = {
         "2015": 412.3,
         "2016": 455.1,

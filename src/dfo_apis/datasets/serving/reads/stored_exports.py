@@ -52,13 +52,12 @@ def servable_export(
     spec_reader: SpecReader,
     restricted: Container[str],
 ) -> StoredExport | FileRefusal | SavedFrameRefusal | Literal["licence_not_redistributable"]:
-    """The file of the `datasets.export` row `row` (`EXPORT_COLUMNS`), or why it may not be served.
-    `restricted` has the sources whose licence forbids it.
+    """The file of a v1 export row, or why it may not be served.
 
     Raises:
-        SpecNotFound: The id the export was asked under is not registered.
-        IdentityQuarantined: That id, or one it is served under, is quarantined.
-        ValidationError: The row's `body` lacks what a download needs.
+        SpecNotFound: the id the export was asked under is not registered.
+        IdentityQuarantined: that id, or one it is served under, is quarantined.
+        ValidationError: the row's `body` lacks what a download needs.
     """
     body = _Body.model_validate(row["body"])
     subject, asked = cast(str, row["subject_id"]), body.frame.spec_id

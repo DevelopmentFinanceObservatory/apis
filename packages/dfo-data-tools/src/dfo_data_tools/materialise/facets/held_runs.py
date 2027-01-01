@@ -1,33 +1,8 @@
-"""The runs of excluded years, derived from facet metadata. Search and minting report
-the same runs regardless of the read window.
+"""The runs of partial and projected years, which reads exclude unless a window's `include` names
+them.
 
-A read excludes two kinds of years unless its window's `include` names them
-(`dfo_data_tools.indexes.source_facts.held_back`):
-
-- `partial`: a source's partly reported period (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.partial_period_of`). The
-  run starts at that period's year and ends at the newest year of any served actual facet of the source (`Facet.latest_date`).
-  Omit a source whose served facets end before the partial period.
-- `projected`: the years a projection facet (`member_folds.is_projection`) continues a
-  served observation group past its actual years, by the rule the mint continues an observation group by
-  (`facets.continuation`, `facets.continues_series`). The run starts at the earliest year a
-  available from any continuing projection facet after the earliest end year of the
-  continued groups. It ends at the newest year among the continuing facets. A read serving only projection
-  facets, as one binding the projection method, is projected over their years.
-
-A run's source is the dataset a facet's provenance is a member of
-(`dfo_data_tools.indexes.code_index.model.shared.dataset_of`), the provenance itself for a plain table, as a row's
-`provenance` cell has it, and a declared dataset's partial period is the earliest its members
-mark (`member_folds.partial_mark`).
-
-A served facet is one the read dispatches. The read skips excluded projection facets. To calculate projected runs, check
-every facet candidate of the observation group.
-
-A read's runs are `read_runs` over each member's candidates and the facet ids it
-dispatches, merged across places as a mint probes them. The mint states them on its result
-(`generation`), Search on a per-observation group answer (`dfo_apis.search.retrieval.plans.held_back`) and on a
-composite answer from the component plans it settles
-(`search.engine.region.composite_answer.read_composite_plans`), each from the coverage probe
-a mint reads.
+They derive from facet metadata alone, so Search and minting report the same runs whatever the read
+window. Every candidate of an observation group is checked, as the read skips excluded projections.
 """
 
 from __future__ import annotations
@@ -62,8 +37,6 @@ __all__ = [
 
 
 class DatedFacet(Protocol):
-    """The facet metadata a partial run is read from."""
-
     @property
     def provenance_id(self) -> str | None: ...
 
@@ -82,7 +55,6 @@ def _year_of(date: str | None) -> int | None:
 
 
 def _source(facet: DatedFacet) -> str | None:
-    """The source a run of `facet` is stored under: its provenance's dataset (`dataset_of`)."""
     return facet.provenance_id if facet.provenance_id is None else dataset_of(facet.provenance_id)
 
 
@@ -91,8 +63,7 @@ def _is_actual(facet: DatedFacet) -> bool:
 
 
 def _partial_start(catalogue: Catalogue, source: str) -> int | None:
-    """The first year of `source`'s partial period in `catalogue`. Return None when
-    the mark is absent, undocumented, or unreadable."""
+    """`None` when the mark is absent, undocumented or unreadable."""
     try:
         mark = partial_mark(catalogue, source)
     except Undocumented:
@@ -106,8 +77,6 @@ def _partial_start(catalogue: Catalogue, source: str) -> int | None:
 
 
 def partial_runs(served: Iterable[DatedFacet], *, catalogue: Catalogue) -> Iterator[HeldRun]:
-    """A partial run per source of the actual facets of `served` whose newest year reaches
-    the period `catalogue` marks partial, by source."""
     newest: dict[str, int] = {}
     for f in served:
         year, source = _year_of(f.latest_date), _source(f)
@@ -120,16 +89,9 @@ def partial_runs(served: Iterable[DatedFacet], *, catalogue: Catalogue) -> Itera
 
 
 def projected_runs(series: Iterable[tuple[Sequence[Facet], Sequence[Facet]]]) -> Iterator[HeldRun]:
-    """One projected run per source. Each entry in `series` supplies the served
-    facets and candidates of one observation group.
-
-    The mint's continuation rule (`facets.continuation`) selects projection
-    candidates from the first served actual facet's dataset, with a unit from
-    any served actual facet, at the lead facet's cadence. A candidate must
-    continue past the earliest end year (`Facet.earliest_series_end`). A run
-    starts at the earliest qualifying projected year, at least one year after
-    that end. If all served facets are projections, use their dates directly.
-    End the run at the newest year of any qualifying projection facet."""
+    """One projected run per source from the served facets and candidates of each observation group,
+    by the rule the mint continues a group by.
+    """
     start: dict[str, int] = {}
     end: dict[str, int] = {}
 
@@ -174,8 +136,6 @@ def projected_runs(series: Iterable[tuple[Sequence[Facet], Sequence[Facet]]]) ->
 
 
 def merged_runs(runs: Iterable[HeldRun]) -> tuple[HeldRun, ...]:
-    """`runs` merged to one per kind and source, from the earliest start to the newest end,
-    partial runs first, then by source."""
     by_key: dict[tuple[HeldKind, str], HeldRun] = {}
     for run in runs:
         known = by_key.get((run.kind, run.source))
@@ -193,15 +153,10 @@ def merged_runs(runs: Iterable[HeldRun]) -> tuple[HeldRun, ...]:
 
 
 def read_runs(members: Iterable[tuple[Sequence[Facet], Collection[str]]]) -> tuple[HeldRun, ...]:
-    """The runs of partial and projected years the sources of `members`, each its candidates
-    and the dispatched facet ids, contain beyond their served actual years,
-    merged per kind and source (`merged_runs`), each candidate read as its dataset's
-    (`facets.read_as_datasets`). They are read from facet metadata, so a read states them
-    whatever its window and whatever rows it cut.
+    """Partial and projected year runs of `members`, each its candidates and dispatched facet ids.
 
     Raises:
-        CatalogueNotBound: no origin catalogue is bound, so partial marks cannot be read
-            (`held_back.cut_catalogue`).
+        CatalogueNotBound: no origin catalogue is bound, so partial marks cannot be read.
     """
     catalogue = cut_catalogue()
     series: list[tuple[list[Facet], list[Facet]]] = []

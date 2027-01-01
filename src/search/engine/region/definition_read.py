@@ -1,8 +1,4 @@
-"""Entry point for standard identity resubmission.
-
-Reject pinned `StatVar` identities, then delegate to `_read_by_phases`,
-which elects the identity's members and rebuilds the shape from their arcs.
-"""
+"""Entry point for identity resubmission."""
 
 from __future__ import annotations
 
@@ -48,11 +44,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The materialise-to-build_spec chain is synchronous, so callers can run it in `asyncio.to_thread`.
+# The materialise-to-`build_spec` chain is synchronous, so callers can run it in
+# `asyncio.to_thread`.
 
 
 def _nested_identity_pointer(pointer: str | None) -> str | None:
-    """Translate a legacy adapter pointer to the nested request contract."""
     if pointer is None:
         return None
     for part in ("slots", "facets"):
@@ -70,15 +66,9 @@ def composite_mint(
     read_populations: Mapping[str, RolePopulation] | None = None,
     facts: ScopeFacts | None = None,
 ) -> CompositeMint:
-    """What a Spec answering composite `identity` is minted from (`CompositeMint`): its
-    components with the years each serves (`elected_components`), read with facts of the
-    release's code index, `coverage` and the loaded conversion tables alone
-    (`download.composite_facts`), the catalogue bound when it is called,
-    which its provenance facet and download read, and `read`, the identity the answer's
-    rows are read for, with `read_populations`, the roles it binds to a population
-    (`CompositeMint.read`). `facts` are those an earlier mint for the same part read under the
-    same coverage and tables, and are built here without them. A caller builds it before any read narrows the catalogue to a
-    source scope (`definition_request.pinned_provenance_scope`)."""
+    """What a Spec answering composite `identity` is minted from. Build it before any read narrows
+    the catalogue to a source scope.
+    """
     if facts is None:
         facts = composite_facts(
             coverage, identity_version=identity_version, catalogue=current_conversion_catalogue()
@@ -95,16 +85,13 @@ def composite_mint(
 
 
 def _member_query_payload(inp: DefinitionPayload) -> DefinitionPayload:
-    """`inp` reading the member query of its posted identity's definition plan
-    (`stores.specs.definition_plan.DefinitionPlan.query`), with an identity version 2
-    definition kept to mint (`DefinitionPayload.minted_as`). A version 2 definition is
-    validated first, so a malformed one refuses before it is read. A spec1 identity already is
-    a member query, validated by the definition read."""
+    """`inp` reading the member query of its definition plan, keeping a version 2 definition to mint
+    as. A version 2 one is validated first, so a malformed one refuses before it is read.
+    """
     if inp.identity.identity_version != 2:
         return inp
     validate_edited_identity(inp.identity, pointer="/input/identity")
     read = BaseIdentity.model_validate(posted_definition_plan(inp.identity).query.document)
-    # A composite is minted as itself (`composite_mint`).
     minted_as = (
         inp.minted_as if inp.minted_as is not None or inp.composite is not None else inp.identity
     )
@@ -121,50 +108,19 @@ def resolve_definition(
     options: EngineOptions | None = None,
     full_read_deadline: float | None = None,
 ) -> RegionResult:
-    """Resolve an identity without extract, recall, shape, or bind steps.
+    """Resolve an identity with no extract, recall, shape or bind steps.
 
-    Elect the identity's members as the Datasets mint does, re-read their arcs and
-    rebuild the shape. Graph labels replace posted labels. A bound `facets.provenance`
-    scopes every read to its refs before DFO precedence (`pinned_provenance_scope`), and a
-    literal unit, a set of them or the national-currency form has every read of the
-    elected members to that unit (`definition_request.identity_unit_held_reads`), as the
-    Datasets mint reads them. A unit have that empties every place the read resolved raises
-    `facet_not_available` (422) (`definition_request.emptied_unit_refusal`).
-    `full_read_deadline` bounds a member walk's full read of a deep-root family and every
-    phase after it (`_read_by_phases`).
+    A pinned source scopes every read before DFO precedence, and a literal unit holds every read of
+    the members to it. `result.degraded` is set where a read was swallowed. With `inp.composite` the
+    Spec is minted as that composite. Callers post a composite's table identity, never the
+    composite.
 
-    A role `inp.populations` lists is read as the open role the caller posted, within the
-    population's members (`identity_edit.open_within`): the identity the definition read reads opens
-    it, and its role-scope discovery reads only those members
-    (`role_scope.discover_role_scope`).
-
-    The definition read reads the posted identity's definition plan (`posted_definition_plan`), the
-    plan a build of it reads. An identity version 2 definition binds every family property it
-    omits unbound and leaves out every `absent` slot. Every read admits only the facets of the
-    datasets the plan admits (`plan_scoped_reads`), the composite's plan for a composite. Its
-    Spec is minted as the posted definition (`DefinitionPayload.minted_as`). A family the
-    working taxonomy does not state raises `requested_option_unavailable` (422).
-
-    A caller posts a composite's table identity (`identity_edit.composite_table_identity`),
-    never the composite itself, which no table publishes. A pinned `StatVar` identity raises
-    `request_invalid` (400). Missing graph
-    nodes produce `no_data`, except absent observationAbout role refs, which
-    raise `invalid_role_ref` (422). An identity binding more places than a Spec permits
-    raises `request_invalid` (400) in validation. Origin refs require a role-bearing shape.
-    `coverage` and `options` include request-scoped enrichment inputs. `options=None` uses
-    the un-enriched baseline. The result is `degraded` when the definition read swallowed a read
-    (`degraded_reads`). Its members are elected under the identity's window, and its
-    preview reads rows in `options.preview_years` alone, where set
-    (`fetch._build_observations`).
-
-    Where `inp.composite` names the composite `inp.identity` is the table identity of, the
-    Spec is minted as that composite (`composite_mint`), under its spec_id, its warnings
-    keyed to it and its defaulted scope counted over its components
-    (`CompositeMint.role_scope_warnings`).
+    Raises:
+        EngineInputError: the identity cannot be read, including a pinned `StatVar`, a unit that
+            empties every place and a family the taxonomy does not state.
     """
     validate_identity_version(identity_version)
     posted = inp.composite if inp.composite is not None else inp.identity
-    # The identity is validated before its plan is read (`_member_query_payload`).
     inp = _member_query_payload(inp)
     plan = posted_definition_plan(posted) if posted.identity_version == 2 else None
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
@@ -185,9 +141,6 @@ def resolve_definition(
     if opened is not inp.identity:
         inp = dataclasses.replace(inp, identity=opened)
 
-    # `_phase_materialise` checks origins after rebuilding the shape.
-    # Role-bearing shapes bind origins on their origin axis. Standard shapes raise
-    # `role_incompatible`.
     try:
         with (
             place_scope.waiting_once(),
@@ -224,5 +177,5 @@ def resolve_definition(
             raise
         raise exc.at_pointer(pointer) from exc
     result = with_un_unavailable_warning(result, un_blocked)
-    # A read the definition read swallowed marks the part degraded, so no cache stores it.
+    # A swallowed read marks the part degraded, so no cache stores it.
     return stating_lost_reads(result, lost)

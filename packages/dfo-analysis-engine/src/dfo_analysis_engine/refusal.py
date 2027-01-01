@@ -1,41 +1,8 @@
-"""Refusals: the stable code, retry mode, message and `fix` of every call the
-engine declines, and the one mapping from an engine exception to its refusal.
+"""Each refusal's code, retry mode, message and `fix`, and the mapping from engine exceptions.
 
-A refusal is a `Refusal`, built by one of its typed factories, and raised as
-`AnalysisRefused`. `refusal_for_engine_error` maps the typed exceptions a
-verb's `run_<verb>` raises to the refusal that verb gives. An exception outside
-the verb's set is no refusal and propagates. `Refusal.as_json` is the body
-a service returns: `{code, retry_mode, message, fix}`. The messages name the
-call's parameters (`frame_ref`, `group_by`, `get_data`), since the caller that
-reads them states a call in those terms.
-
-Each code has one `RetryMode` (`RETRY_MODE_BY_CODE`). `do_not_retry` codes
-share one shape: nothing about the call's arguments was wrong, so retrying it
-unchanged reaches the same failure. `non_finite_result` names an overflow,
-`mixed_time_grain` a frame whose periods do not change between calls, and
-`rolling_grain_unsupported` root frames whose periods are not calendar years.
-Every other code names something a caller can change: a different
-`frame_ref`, a supported aggregation, a narrower `group_by`, a unit pin.
-
-One frame including more than one unit or facet value refuses
-`unit_heterogeneous` or `facet_heterogeneous`, with the candidates in
-`fix["disambiguation"]`; two sides that each resolve to one value and
-disagree refuse `cross_frame_unit_mismatch`, `cross_frame_unit_unbound` (one
-side declares no unit) or `cross_frame_facet_mismatch` (one `StatVar` from two
-facet selections). A unit refusal's `fix["units"]` lists each candidate in the
-form the pin parameter accepts: a unit ref as its string, a converted unit as
-its request object, a composed unit as its `{numerator, denominator}` object.
-`role_ambiguous` names the calling verb's column parameter in
-`fix["parameter"]`.
-
-`rolling_anchor_unresolved` names, in `fix["detail"]`, the check that left the
-latest period unestablished. `rolling_populations_differ` refuses a recipe
-whose rolling op-specs include more than one population list, which no single
-latest period serves, even when the lists give the same period.
-
-`composite_refusal` turns a `stat_var_unresolved` over the members of a
-composite frame into the refusal naming its components and the `get_data`
-read that sums them.
+An exception outside a verb's set is no refusal and propagates. A `do_not_retry` code means nothing
+in the call's arguments was wrong. Messages name the call's parameters, since the caller states
+calls in those terms.
 """
 
 from __future__ import annotations
@@ -136,33 +103,25 @@ RETRY_MODE_BY_CODE: Mapping[RefusalCode, RetryMode] = {
     for code in RefusalCode
 }
 
-# Caps the candidates a disambiguation payload includes in a refusal's `fix`.
 _DISAMBIGUATION_CANDIDATE_CAP = 10
 
-# The longest label a disambiguation candidate includes.
 MAX_LABEL_CHARS = 200
 
-# How many of each side's sampled keys a key-matching refusal's message lists.
 # `fix` includes the whole sample.
 _KEY_SAMPLE_IN_MESSAGE = 5
 
 
-# The party kinds a filter keeps to compare or rank a flow side's members: private parties
-# are of kind `party` too, told apart by their class.
+# Private parties are of kind `party` too.
 _MEMBER_KINDS: tuple[PartyKind, ...] = ("party",)
-# The kinds a filter keeps to sum the members of a role alone: its parties and the
-# unallocated residuals, which add to a sum though no ranking compares them.
+# Residuals add to a sum though no ranking compares them.
 _POOLED_MEMBER_KINDS: tuple[PartyKind, ...] = ("party", "residual")
 
 
-# How the `filter` refusal over a converted unit indicates a caller to get a
-# frame with one unit.
 _REFETCH_ONE_UNIT = (
     "call get_data again with scope.facets binding a single unit, then retry with the new frame_ref"
 )
 
-# How the same refusal over a composed unit indicates a caller to select one
-# unit: a verb wrote the frame, so no `get_data` call returns it in one unit.
+# A verb wrote the frame, so no `get_data` call returns it in one unit.
 _PIN_ONE_UNIT = (
     "set the unit parameter of the verb that reads this frame_ref to that unit's object, "
     "as a unit_heterogeneous refusal lists it"
@@ -170,18 +129,11 @@ _PIN_ONE_UNIT = (
 
 
 def deflated_apart(left: UnitCell | None, right: UnitCell | None) -> bool:
-    """Whether two converted units share a currency, price basis and base year and state
-    different deflation bases.
+    """Two converted units that differ only in deflation basis (whose prices deflate).
 
-    The basis says whose prices deflate an amount, and it is the whole of the comparison.
-    The deflator table a recipe reads plays no part. A DAC deflator and a WEO deflator of
-    the same provider are that provider's prices from two source tables, as a current-price unit
-    leaves its exchange-rate table out of its identity. A converted cell includes no
-    recipe, so the unit key has none either. Two bases read from one table, such as a
-    debtor's `recipient` and the same country's `national`, refuse here. The
-    refusal message recommends current prices, under which a share of the two
-    amounts is the same.
-    dfo-ai's analysis-mcp (`tool_errors._deflated_apart`) applies the same rule."""
+    The deflator table plays no part. Must match `tool_errors._deflated_apart` in dfo-ai's
+    analysis-mcp.
+    """
     return (
         isinstance(left, UnitRequest)
         and isinstance(right, UnitRequest)
@@ -194,23 +146,16 @@ def deflated_apart(left: UnitCell | None, right: UnitCell | None) -> bool:
 
 
 def _quoted_unit(unit: UnitCell | None) -> str:
-    """`unit` as a message quotes it: the `repr` of its `unit_name`."""
     return "none" if unit is None else repr(unit_name(unit))
 
 
 def _pin_values(units: Sequence[UnitCell]) -> str:
-    """`units` as a message lists them for a retry: each as the JSON value
-    the unit-pin parameter accepts, a ref as a JSON string and a converted
-    or composed unit as its object."""
+    """Each as the JSON value the unit-pin parameter accepts."""
     return ", ".join(json.dumps(unit_json(unit)) for unit in units)
 
 
 def _disambiguation_payload(candidates: Sequence[UnitCell]) -> dict[str, Any] | None:
-    """The candidate set a caller chooses from, or `None` when `candidates` is
-    empty, as a frame whose every declared unit is `None` has none to offer.
-    Each candidate's `id` is the value the pin parameter accepts (a ref as its
-    string, a converted or composed unit as its object) and its label its
-    `unit_name`, cut to `MAX_LABEL_CHARS`."""
+    """None when there is no declared unit to offer. Each `id` is the value the pin accepts."""
     if not candidates:
         return None
     return {
@@ -239,7 +184,6 @@ class Refusal:
         return RETRY_MODE_BY_CODE[self.code]
 
     def as_json(self) -> dict[str, Any]:
-        """`{code, retry_mode, message, fix}`, the refusal body a service returns."""
         return {
             "code": self.code.value,
             "retry_mode": self.retry_mode.value,
@@ -248,7 +192,6 @@ class Refusal:
         }
 
     def lacking_years(self, years: Mapping[str, Sequence[int]]) -> Self:
-        """This refusal of two sides that share no period, with the years each side has no row in."""
         named = " ".join(f"The {side} has no row in {years[side]}." for side in years)
         fix = {**self.fix, "years_missing": dict(years)}
         return replace(self, message=f"{self.message} {named}", fix=fix)
@@ -273,10 +216,9 @@ class Refusal:
     def composite_stat_vars_unsummed(
         cls, *, distinct_stat_vars: list[str], components: list[dict[str, object]]
     ) -> Self:
-        """`stat_var_unresolved` for a composite frame read with one observation group per `StatVar`:
-        `components` names each component's role and member count
-        (`composite_refusal`), and `get_data` the read that adds
-        them into one observation group per party and year."""
+        """`stat_var_unresolved` for a composite frame, naming the `get_data` read that sums its
+        parts.
+        """
         parts = " and ".join(
             f"{component['role']} ({component['stat_vars']} StatVars)" for component in components
         )
@@ -305,14 +247,7 @@ class Refusal:
         available: list[str],
         side: str | None = None,
     ) -> Self:
-        """`parameter` names the calling verb's column-list parameter
-        this refusal is about (`group_by`, `entity_by`, `rank_by`,
-        `join_keys`, `predicates`, `on`, or an `entity` binding such as
-        `left_entity`) -- never hardcoded to one verb's vocabulary,
-        since every verb but `aggregate` reaches this factory too. `side`
-        names the side of a two-sided verb whose frame lacks the columns,
-        where `parameter` reads both sides.
-        """
+        """`parameter` is the calling verb's column parameter, never one verb's vocabulary."""
         frame = "this frame" if side is None else f"the {side} side's frame"
         fix: dict[str, Any] = {"parameter": parameter, "columns": columns, "available": available}
         if side is not None:
@@ -330,10 +265,9 @@ class Refusal:
     def untyped_code_group(
         cls, *, parameter: str, column: str, role: str, places: list[str]
     ) -> Self:
-        """`role_ambiguous` for a verb keyed by `parameter` on `column`, an ISO code column of
-        `role`, whose places with no code read `untyped` and number more than one: the column
-        has no grain that keeps them apart, and keying by `role` beside it, or in its place, is
-        the fix. `places` are the places the `untyped` key has, sorted."""
+        """Several places with no code read `untyped` on the ISO column, which cannot keep them
+        apart.
+        """
         return cls(
             code=RefusalCode.ROLE_AMBIGUOUS,
             message=(
@@ -353,11 +287,7 @@ class Refusal:
     def untyped_code_match(
         cls, *, parameter: str, column: str, role: str, places: list[str]
     ) -> Self:
-        """`role_ambiguous` for a two-input verb keyed by `parameter` on `column`, an ISO code
-        column of `role`, where a key both inputs contain reads `untyped`, the code of a place with
-        none, and the key pairs no `role` column of the two: the match cannot tell which places
-        it equates, even one place with itself, and keying by `role` beside it on both inputs
-        is the fix. `places` are the places the matched key has on either input, sorted."""
+        """A matched `untyped` key with no `role` column paired cannot tell which places it equates."""
         return cls(
             code=RefusalCode.ROLE_AMBIGUOUS,
             message=(
@@ -375,9 +305,9 @@ class Refusal:
 
     @classmethod
     def rank_rows_unreduced(cls, *, rank_by: list[str], available: list[str]) -> Self:
-        """`role_ambiguous` for a `rank` left without `aggregation` whose entities have
-        more than one row in the window. The rows need reducing, which `aggregation` (the
-        SDK's `how`) does, or a longer `rank_by` keeps apart."""
+        """Several rows per entity need reducing by `aggregation` (the SDK's `how`) or a longer
+        `rank_by`.
+        """
         return cls(
             code=RefusalCode.ROLE_AMBIGUOUS,
             message=(
@@ -392,10 +322,7 @@ class Refusal:
     def paired_member_ambiguous(
         cls, *, side: str, members: list[str], entity: list[str], available: list[str]
     ) -> Self:
-        """`role_ambiguous` for a side of a paired `compare` or `sum_of` that has
-        more than one row for one member and period: its `{side}_entity` binding
-        (`entity`, the columns it binds) leaves a role unbound, and binding one more
-        is the fix. `members` are the side's member columns under `on`."""
+        """The side's entity binding leaves a role unbound, so a member has several rows per period."""
         parameter = f"{side}_entity"
         return cls(
             code=RefusalCode.ROLE_AMBIGUOUS,
@@ -423,9 +350,7 @@ class Refusal:
 
     @classmethod
     def frame_too_large_on_write(cls, *, reason: str) -> Self:
-        """`frame_too_large` for this call's result, over the row ceiling
-        it may write, before any frame is built. `reason` states the row count
-        and the ceiling. Narrowing this call's inputs is the fix."""
+        """Refused before any frame is built."""
         return cls(
             code=RefusalCode.FRAME_TOO_LARGE,
             message=(
@@ -438,14 +363,9 @@ class Refusal:
 
     @classmethod
     def unit_heterogeneous(cls, *, parameter: str, units: Sequence[UnitCell]) -> Self:
-        """`parameter` names the calling verb's unit-pin parameter
-        (`unit`, or, for a two-sided verb, both sides' names together,
-        e.g. `"left_unit or right_unit"`), since `compare`/`share_of`/`join`
-        have no single `unit` field.
-
-        `filter` refuses `category_match` on a converted or composed unit,
-        so when `units` has one the message offers only the pin, listing
-        each unit as the JSON value `parameter` accepts.
+        """`parameter` is the verb's unit pin, or both sides' names for a two-sided verb. A
+        converted or composed unit gets only the pin, since `filter` refuses `category_match` on
+        one.
         """
         fix: dict[str, Any] = {"parameter": parameter, "units": [unit_json(u) for u in units]}
         disambiguation = _disambiguation_payload(units)
@@ -474,9 +394,6 @@ class Refusal:
         pinned_unit: UnitCell,
         units: Sequence[UnitCell],
     ) -> Self:
-        """`parameter` names the calling verb's unit-pin parameter that
-        `pinned_unit` was passed to. `unit_heterogeneous` documents the
-        handling of a converted or composed unit in `units`."""
         fix: dict[str, Any] = {
             "parameter": parameter,
             "pinned_unit": unit_json(pinned_unit),
@@ -524,8 +441,7 @@ class Refusal:
         skipped_cell_count: int,
         breakdown_columns: Sequence[str] = (),
     ) -> Self:
-        """`breakdown_columns` are the `stat_var_<axis>` columns the grid counted. When there
-        are any, the message and `fix` name `allow_sparse_breakdowns`, which leaves them out."""
+        """`breakdown_columns` make the message name `allow_sparse_breakdowns`."""
         message = (
             f"Only {realised_coverage_fraction:.1%} of the expected grid is present "
             f"({skipped_cell_count} cell(s) missing), below the {floor:.0%} floor. "
@@ -559,11 +475,7 @@ class Refusal:
 
     @classmethod
     def mixed_time_grain(cls, *, grains: list[str], periods: list[str]) -> Self:
-        """`grains` names every distinct grain the resolved input's
-        `time_period` column includes, in `year`/`month`/`day` order, and
-        `periods` the cells that conflict: one per grain for a grain mix, or
-        the spans and a point beside them for a span mix within one grain.
-        """
+        """`periods` are the conflicting cells."""
         return cls(
             code=RefusalCode.MIXED_TIME_GRAIN,
             message=(
@@ -586,9 +498,6 @@ class Refusal:
         left_label: str = "left",
         right_label: str = "right",
     ) -> Self:
-        """`left_label`/`right_label` name the calling verb's two sides in
-        the message and in `fix`'s keys: `left` and `right` for `compare` and
-        `sum_of`, `numerator` and `denominator` for `quotient_of`."""
         return cls(
             code=RefusalCode.COMPARISON_PERIODS_DISJOINT,
             message=(
@@ -609,23 +518,10 @@ class Refusal:
         right_label: str,
         right_unit: UnitCell | None,
     ) -> Self:
-        """Two independently-resolved sides (`compare`'s left/right,
-        `share_of`'s numerator/denominator) include different units. Distinct
-        from `unit_heterogeneous`, which fires when *one* frame itself
-        includes more than one unit -- here each side resolved to exactly
-        one unit independently, and it's the pairing across sides that's
-        unsafe to combine. When either side is a growth rate (`RelativeChange`),
-        no pin, binding or quotient makes it agree with another unit. The message
-        recommends two sides of one kind, whatever the other side has. Otherwise, when
-        either side has a converted unit, the message requests both sides again in
-        one unit. A composed unit is
-        written by `quotient_of`, so no `get_data` binding and no pin changes
-        it; when either side has one, the message requests sides divided
-        from inputs in matching units. When the two sides are converted to one
-        currency, price basis and base year but on different deflation bases,
-        no unit binding makes them agree, since each dataset's
-        conversion fixes its basis, so the message requests both sides in
-        current prices.
+        """Two sides that each resolved to one unit, and the units differ.
+
+        The advice depends on the units: a growth rate matches nothing, a composed unit has no pin,
+        and different deflation bases need current prices.
         """
         units = (left_unit, right_unit)
         if any(is_relative_change(unit) for unit in units):
@@ -671,12 +567,6 @@ class Refusal:
     def cross_frame_unit_unbound(
         cls, *, unbound_label: str, bound_label: str, bound_unit: UnitCell
     ) -> Self:
-        """One side's rows leave `unit` unbound, while the
-        other resolved to a real declared unit. Distinct from
-        `cross_frame_unit_mismatch`, which fires when both sides resolve to
-        a real, differing unit. Here one side has no declared unit at all,
-        so there is no second unit to compare.
-        """
         return cls(
             code=RefusalCode.CROSS_FRAME_UNIT_UNBOUND,
             message=(
@@ -703,17 +593,8 @@ class Refusal:
         stat_vars: Sequence[str],
         stat_var_count: int | None = None,
     ) -> Self:
-        """Two independently-resolved sides (`compare`'s left/right,
-        `share_of`'s numerator/denominator) have the same `stat_vars` and
-        disagree on one facet axis: one measure from two sources or methods.
-        Distinct from `facet_heterogeneous`, which fires when one side's
-        slice includes more than one declared value. Here each side is
-        internally uniform, and it's the pairing across sides that's unsafe.
-        Sides with different statistical variables never raise it.
-
-        `stat_var_count`, when above `len(stat_vars)`, is the number of shared
-        statistical variables of which `stat_vars` names the first. The message then names
-        those and counts the rest.
+        """One `StatVar` from two facet selections. `stat_var_count` counts those beyond
+        `stat_vars`.
         """
         named = ", ".join(stat_vars)
         if stat_var_count is not None and stat_var_count > len(stat_vars):
@@ -743,10 +624,8 @@ class Refusal:
         suggested_window: list[str],
         suggested_window_entities: int,
     ) -> Self:
-        """No entity has a row in both endpoint years. The counts cover every
-        entity present in the input. `suggested_window` is a window
-        `suggested_window_entities` entities have both ends of, `[]` when no
-        entity has two years inside the requested window.
+        """Counts cover every entity. `suggested_window` is `[]` when none has two years in the
+        window.
         """
         if suggested_window:
             retry = (
@@ -782,9 +661,7 @@ class Refusal:
     def growth_non_finite_result(
         cls, *, entity_count: int, zero_or_sign_crossing_base: int, non_finite: int
     ) -> Self:
-        """Every entity with both endpoints was excluded for a growth value
-        that is undefined or not finite. `non_finite_result`'s code,
-        with growth's per-cause entity counts in place of one group key."""
+        """`non_finite_result` with growth's counts per cause."""
         causes = []
         if zero_or_sign_crossing_base:
             causes.append(
@@ -815,15 +692,9 @@ class Refusal:
         denominator_periods: list[str],
         key: dict[str, str] | None = None,
     ) -> Self:
-        """No numerator key shares a period with its denominator group.
-        share_of divides each key over the periods both sides report and
-        leaves out and names a key sharing none, so this fires only when
-        that does not leave any key at all. `key` names the call's one key when it
-        has exactly one, `{}` (the default) otherwise.
-        """
+        """Fires only when no key shares a period. `key` is set only when the call has exactly one."""
         key = key or {}
-        # Both lists empty is a distinct fault: neither side's entity
-        # binding matched a row, so there are no two period sets to compare.
+        # Both empty means neither side's binding matched a row.
         if not numerator_periods and not denominator_periods:
             message = (
                 "Neither the numerator's nor the denominator's own entity binding matched "
@@ -852,11 +723,7 @@ class Refusal:
 
     @classmethod
     def share_of_zero_denominator(cls, *, time_period: str) -> Self:
-        """A summed-to-exactly-zero denominator is retryable (a different
-        `frame_ref` or entity binding for the denominator can produce a
-        nonzero sum) -- distinct from `non_finite_result`, where retrying
-        the identical call reaches the identical, genuine overflow.
-        """
+        """Retryable, unlike `non_finite_result`: another denominator can give a nonzero sum."""
         return cls(
             code=RefusalCode.SHARE_OF_ZERO_DENOMINATOR,
             message=(
@@ -871,9 +738,6 @@ class Refusal:
     def share_of_key_unknown(
         cls, *, column: str, numerator_by: list[str], denominator_by_keys: list[str]
     ) -> Self:
-        """`denominator_by` is non-empty but leaves `column` (one of
-        `numerator_by`'s columns) out -- a partial mapping has no
-        defined pairing for the column(s) it omits."""
         return cls(
             code=RefusalCode.SHARE_OF_KEY_UNKNOWN,
             message=(
@@ -901,12 +765,6 @@ class Refusal:
         denominator_key_count: int,
         totals_left_out: Sequence[str] = (),
     ) -> Self:
-        """No numerator key has a denominator group. `numerator_keys` and
-        `denominator_keys` are a sorted sample of each side's keys, each a
-        `{column: value}` object under that side's column names, and the
-        two counts are how many keys each side has in all, as
-        `quotient_of_no_key_matched` reports them. `totals_left_out` are the
-        numerator's group totals that the denominator left out."""
         return cls(
             code=RefusalCode.SHARE_OF_KEY_UNMATCHED,
             message=(
@@ -930,10 +788,6 @@ class Refusal:
 
     @classmethod
     def quotient_of_zero_denominator(cls, *, time_periods: list[str], cell_count: int) -> Self:
-        """Every matched (key, period) has a denominator that sums to exactly
-        zero. `cell_count` is how many cells that is and `time_periods` the
-        periods they fall in. A call with some nonzero cell returns those and
-        records the rest, so it never reaches here."""
         return cls(
             code=RefusalCode.QUOTIENT_OF_ZERO_DENOMINATOR,
             message=(
@@ -955,11 +809,6 @@ class Refusal:
         denominator_key_count: int,
         totals_left_out: Sequence[str] = (),
     ) -> Self:
-        """No numerator key has a denominator group. `numerator_keys` and
-        `denominator_keys` are a sorted sample of each side's keys, each a
-        `{column: value}` object under that side's column names, and the
-        two counts are how many keys each side has in all. `totals_left_out` are the
-        numerator's group totals that the denominator left out."""
         return cls(
             code=RefusalCode.QUOTIENT_OF_NO_KEY_MATCHED,
             message=(
@@ -991,12 +840,6 @@ class Refusal:
         left_key_count: int,
         right_key_count: int,
     ) -> Self:
-        """A `compare` or `sum_of` paired by `on` where no member of one side
-        pairs with a member of the other. `left_keys` and `right_keys` are a
-        sorted sample of each side's members, each a `{column: value}` object
-        under that side's column names, and the two counts are how many
-        members each side has in all, as `quotient_of_no_key_matched`
-        reports them."""
         code = (
             RefusalCode.COMPARE_NO_KEY_MATCHED
             if verb == "compare"
@@ -1029,20 +872,9 @@ class Refusal:
         unit: UnitCell | None = None,
         stat_var: str | None = None,
     ) -> Self:
-        """`side` (`numerator` or `denominator`) can be no part of the
-        result's composed unit. `reason` says why and decides the retry:
-
-        - `dimensionless`: the side is a share or a relative growth rate, or
-          a result derived from one. Its values are a ratio already, a per
-          cent of its denominator or a rate of change, not an amount.
-        - `composed`: the side resolved to `unit`, a composed unit, and a
-          composed unit has no composed part.
-        - `operation_stat_var`: the side's rows declare no unit and their
-          stat_var is `stat_var`, a `sum_of` result's ref, which no graph
-          node or stored definition names.
-
-        `fix` includes `unit` for `composed` and `stat_var` for
-        `operation_stat_var`.
+        """`side` can be no part of a composed unit. `reason` decides the retry: `dimensionless`
+        (already a ratio), `composed`, or `operation_stat_var` (unitless `sum_of` result whose
+        ref names nothing).
         """
         fix: dict[str, Any] = {"side": side, "reason": reason}
         if reason == "dimensionless":
@@ -1091,15 +923,10 @@ class Refusal:
         sums_a_cell: bool = False,
         periods: Sequence[str] = (),
     ) -> Self:
-        """`verb` was asked to add values in `unit`, a composed unit. `side`
-        is the side that resolved to it (`left` or `right` for `sum_of`,
-        `numerator` or `denominator` for `share_of`), and `None` for a verb
-        with one input. `fix` includes `side` only when it is set.
-        `sums_a_cell` is whether `side` computes over one row per key and
-        period and refuses only a cell with several, as a `share_of`
-        side does; the message then names the `<side>_entity`,
-        `numerator_by` and `denominator_by` arguments that leave one row.
-        `periods` are the periods that a verb with one input was asked to add."""
+        """`verb` was asked to add values in a composed unit.
+
+        `sums_a_cell` marks a side that refuses only a cell with several rows, as `share_of`'s does.
+        """
         fix: dict[str, Any] = {"verb": verb, "unit": unit_json(unit)}
         if periods:
             return cls(
@@ -1142,8 +969,6 @@ class Refusal:
 
     @classmethod
     def ratios_of_several_wholes(cls, *, verb: str) -> Self:
-        """`verb` was asked to add ratios of different wholes, such as the percentages of several
-        places."""
         return cls(
             code=RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED,
             message=(
@@ -1172,12 +997,6 @@ class Refusal:
     def filter_predicate_value_type_mismatch(
         cls, *, column: str, actual_type: str, expected_type: str
     ) -> Self:
-        """An `ordered_threshold` predicate targeting a legal column, whose
-        `value` includes the wrong operand type for it -- reuses
-        `filter_predicate_type_mismatch`'s code and retry posture: a
-        different operand type for the same column is the same kind of
-        correction a wrong predicate kind or column is.
-        """
         operand_words = {
             "float": "a number",
             "str": "a period string",
@@ -1212,11 +1031,7 @@ class Refusal:
     def filter_unit_conversion_unsupported(
         cls, *, column: str, predicate_kind: str, actual_type: str
     ) -> Self:
-        """`actual_type` names what the frame's `unit` cells have beside
-        refs: `"UnitRequest"`, `"ComposedUnit"`, or both joined by `" | "`.
-        A frame with a composed unit came from a verb, so its retry pins
-        the unit in the verb that reads the frame, where a converted frame's
-        retry fetches one unit."""
+        """A composed-unit frame came from a verb, so its retry pins the unit where it is read."""
         if actual_type == "UnitRequest":
             held = "a converted unit"
             select_one = _REFETCH_ONE_UNIT
@@ -1256,9 +1071,6 @@ class Refusal:
     def join_of_two_omissions(
         cls, *, stat_var: str, left: Collection[str], right: Collection[str]
     ) -> Self:
-        """Both sides of a join give `stat_var`, summed without different members, `left` and
-        `right`."""
-
         def without(names: Collection[str]) -> str:
             shown = sorted(names)[:_DISAMBIGUATION_CANDIDATE_CAP]
             return f"leaves out {', '.join(shown)}" if shown else "leaves out nobody"
@@ -1331,20 +1143,9 @@ class Refusal:
         member_count: int = 0,
         members: Sequence[str] = (),
     ) -> Self:
-        """`types` are the distinct cells of `column`, sorted and capped by
-        the engine that found them, and empty when the frame has no such
-        column. A flow party role's type or kind column (`PARTY_ROLES`) gets a
-        message naming the role and the group-total exclusion, since a
-        `place_level` filter is not what its refusal requests. It names a
-        search naming the population for a total across the whole side, a
-        filter keeping party and residual for a sum of members, and for a
-        comparison of members a filter keeping the kinds a kind column's
-        `fix.member_kinds` lists. `whole_total` names a whole total of
-        `whole_class`, or of no class when None, pooled beside `member_count`
-        members it may contain, of which `members` are examples. The message requests
-        to keep the whole totals alone, by a filter on the role's whole column,
-        or the members alone, by a filter on `column`, and `fix.filters` lists
-        both."""
+        """`types` are empty without the column. A flow party role gets a group-total message, since
+        a `place_level` filter is not its fix.
+        """
         role = enrichment_role(column, roles=PARTY_ROLES)
         if role is not None and whole_total is not None:
             counted = f"{member_count} member{'' if member_count == 1 else 's'}"
@@ -1433,8 +1234,6 @@ class Refusal:
 
     @classmethod
     def left_out_member_absent(cls, members: Sequence[tuple[str, str]]) -> Self:
-        """`leave_out` names `members`, each a `(column, member)`, and nothing any of them covers
-        has a row in the sum. `fix` gives them all, the first as `column` and `member` too."""
         column, member = members[0]
         columns = dict.fromkeys(name for name, _ in members)
         names = " and ".join(
@@ -1462,8 +1261,6 @@ class Refusal:
     def left_out_group_without_members(
         cls, *, column: str, member: str, group: str, earlier: bool = False
     ) -> Self:
-        """`leave_out`, of this step or an `earlier` one, names `member` of `column`, which is or
-        covers `group`, a group whose members are not known."""
         named = f"An earlier step left out {member!r}" if earlier else f"leave_out names {member!r}"
         return cls(
             code=RefusalCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS,
@@ -1479,9 +1276,7 @@ class Refusal:
     def left_out_member_held(
         cls, *, column: str, member: str, held_by: list[str], earlier: bool
     ) -> Self:
-        """`leave_out` names `member`, whose amounts the rows of `held_by`, other cells of
-        `column` in the sum, may include. Where an `earlier` step left it out, the call reads
-        those rows as figures without it, though it may name one of them itself."""
+        """`held_by` are other cells whose rows may include `member`'s amounts."""
         holders = ", ".join(held_by[:_DISAMBIGUATION_CANDIDATE_CAP])
         return cls(
             code=RefusalCode.LEFT_OUT_MEMBER_HELD,
@@ -1507,8 +1302,7 @@ class Refusal:
     def rolling_anchor_unresolved(
         cls, *, detail: str, reason: str, context: Mapping[str, Any] | None = None
     ) -> Self:
-        """`detail` is the machine-readable name of the check that failed and
-        `reason` says it in words. `context` adds the values the check read."""
+        """`detail` is the machine-readable name of the failed check."""
         return cls(
             code=RefusalCode.ROLLING_ANCHOR_UNRESOLVED,
             message=(
@@ -1534,9 +1328,7 @@ class Refusal:
     def rolling_populations_differ(
         cls, *, populations: Sequence[Sequence[Mapping[str, Any]]]
     ) -> Self:
-        """The rolling op-specs of one recipe include `populations`, more than one
-        distinct list. One latest period is taken over one list, so the recipe
-        names no period, whatever each list would give."""
+        """One latest period is taken over one population list, so several lists name no period."""
         return cls(
             code=RefusalCode.ROLLING_POPULATIONS_DIFFER,
             message=(
@@ -1551,10 +1343,7 @@ class Refusal:
     def breakdown_label_ambiguous(
         cls, *, column: str, value: str, candidates: Sequence[Mapping[str, str]]
     ) -> Self:
-        """A filter value on the breakdown column `column` is a label naming several codes of
-        its axis, `candidates` (`{dcid, label}` each). The engine matches values exactly, so the
-        caller that resolves a label to its code before the engine reads it raises this
-        (`dfo_apis.datasets.analysis.runner.planning.resolved_breakdown_values`)."""
+        """A label names several codes, and the engine matches values exactly."""
         named = "; ".join(f"{one['dcid']} ({one['label']})" for one in candidates)
         return cls(
             code=RefusalCode.BREAKDOWN_LABEL_AMBIGUOUS,
@@ -1572,12 +1361,10 @@ class Refusal:
 
 
 class AnalysisRefused(Exception):
-    """The engine declined the call. `refusal` has its code, retry mode,
-    message and `fix`. `roots` names the root indices the refused node of a
-    recipe tree reads, through its inputs and theirs (`evaluate.evaluate`),
-    `None` for a refusal raised outside one node. `verb` is that node's verb, `None` as well
-    outside one. `path` is where the node is: the input slot taken at each node from the top
-    of the tree down to it."""
+    """The engine declined the call.
+
+    `roots`, `verb` and `path` locate the refused node of a recipe tree, and are None outside one.
+    """
 
     def __init__(
         self,
@@ -1599,10 +1386,7 @@ class AnalysisRefused(Exception):
 
 
 class PeriodReversed(AnalysisRefused):
-    """A `growth` or `rank` whose years are known by now, and whose window from `start` to `end`
-    does not run forward. Its refusal is the `op_spec_invalid` of any other argument a verb does
-    not take, and a caller that stated a year against the latest one tells the two apart by this
-    type."""
+    """A window that does not run forward, told apart from other `op_spec_invalid` refusals by type."""
 
     def __init__(
         self,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 if __name__ == "__main__":
-    # The driver is in head even when the app is in base. Never import from head's scripts.
+    # The driver is in head even when the app is in base, so never import from head's scripts.
     sys.path.pop(0)
 
 import argparse
@@ -21,8 +21,7 @@ from starlette.requests import Request
 
 
 def service_accounts() -> ModuleType:
-    """Head's test accounts, by path, since a base checkout can lack them. The module's own
-    imports come from the selected checkout."""
+    """By path, since a base checkout can lack them."""
     path = Path(__file__).resolve().parents[1] / "tests" / "service_accounts.py"
     spec = importlib.util.spec_from_file_location("eval_service_accounts", path)
     if spec is None or spec.loader is None:
@@ -33,8 +32,6 @@ def service_accounts() -> ModuleType:
 
 
 def records_proof() -> dict[str, str]:
-    """The headers that prove the `records` grant to either app: the test account's token, and
-    the shared secret of a base build that reads one."""
     secret = os.environ.get("RECORDS_PRINCIPAL")
     return {
         **service_accounts().service_headers("records"),
@@ -68,8 +65,6 @@ def install_guide_proof(app):
 
 
 def forward_request_ids(app):
-    """Send each question's `x-eval-request` id on to the parser replay, which counts reads
-    by it."""
     from contextvars import ContextVar
 
     from dfo_apis.search.runtime.clients import parser_service
@@ -125,7 +120,7 @@ def check_reads(port: int, *, headers: dict[str, str], client: httpx.Client) -> 
     document = response.json()
     check_native_routes(document)
 
-    # The fixture writer seeds this unchanged resubmit into both evaluation databases.
+    # The fixture writer seeds this resubmit into both evaluation databases.
     control = "spec-std-01"
     with bound_served_release(get_release_service()):
         dataset = unchanged_base(case_requests((control,))[control])
@@ -153,7 +148,6 @@ def replay_v2_app():
 
 
 def check_source(root: Path) -> None:
-    """Refuse to run unless the service modules were imported from the checkout at `root`."""
     import dfo_apis.app as entrypoint
     import dfo_apis.stores.specs.runtime as identity
     import dfo_data_tools

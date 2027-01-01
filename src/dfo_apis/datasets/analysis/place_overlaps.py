@@ -1,31 +1,9 @@
 """Which places of a frame share amounts, so that a sum over them would count some twice.
 
-Two places overlap when a country is inside both, or when one is inside the other:
-
-- A region or a group has the countries its list declares
-  (`dfo_data_tools.indexes.entity_resolution.pack.place_members`), and Earth has every place.
-  Two income groups with no level in common, such as low and high income, share no country, and
-  nor do two parts of one division of the world, such as two WHO regions (`PlaceMembers.apart`).
-- A country is itself. Beside a region or a group that does not list it, it is also inside every
-  place its `containedInPlace` arcs lead to.
-- A place inside a country, such as a province, is inside every place its arcs lead to, up to the
-  country. It is apart from a second place at the level of one of those, such as a county of
-  California from Texas.
-
-A country that has left a group may still be counted in it, since a source can use the group of
-each year, so the two overlap and `PlaceOverlap.in_some_years` names the group. So may one in a year
-before it joined, since a source can use today's members in every year (`PlaceOverlaps.shared_in`).
-A member whose day the membership policy lacks, in a group it has days for, is taken for neither.
-The past members of
-some groups are not all known (`PlaceMembers.may_lack`). Whether such a group overlaps a place its
-lists do not reach is not known, unless the group lies within others that do not reach it either
-(`PlaceMembers.within`).
-
-A place none of these describes has no known members, and nor does a `country/` code no continent
-lists, such as `country/SDN736`. Such a code overlaps every other place, and any other such place overlaps
-each one it shares no level with (`dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`), since
-nothing says otherwise. Two places in one country with no shared level and no arc between them may
-overlap too.
+Regions and groups have the countries their lists declare, and other places are placed by their
+`containedInPlace` arcs. Since a source can use the group of each year or today's members in every
+year, past and later members overlap in some years. Where nothing tells two places apart, they may
+overlap.
 """
 
 from __future__ import annotations
@@ -51,17 +29,17 @@ _BATCH_REFS = 8_000
 """The most places one graph read names."""
 _COUNTRY_PREFIX = "country/"
 _REFS_KEPT = 4_096
-"""The most places the process keeps the declared members of. The lists change with it alone."""
+"""Bounds the process's cache of declared members."""
 
 
 def first_day(period: str) -> str:
-    """The first day of a `time_period` cell, an ISO date, empty where the cell is."""
     return (parse_time_period(period).start + "-01-01")[:10] if period else ""
 
 
 type JoinDays = Mapping[str, str] | None
-"""The day each member joined a group, without those whose day is not known, and `None` for a group
-that has no days, which has its members in every year."""
+"""`None` for a group with no days, which has its members in every year. A member with no known day
+is left out.
+"""
 
 
 def overlap_from(
@@ -72,9 +50,7 @@ def overlap_from(
     start: str,
     shared: str,
 ) -> PlaceOverlap | None:
-    """How two groups, each with its days, overlap from the day `start` on by `both`, the members
-    they share today: by one that is in the two from then on, `shared` before another, else by one
-    that joined either later. `None` where no day tells."""
+    """`None` where no day tells."""
     later: PlaceOverlap | None = None
     places = one[0], other[0]
     for member in sorted(both, key=lambda ref: (ref != shared, ref)):
@@ -90,8 +66,7 @@ def overlap_from(
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Group:
-    """A group `ref`, its members today, the day each joined, and those that have `left`, `None`
-    where others may have. `complete` says that `members` lacks none."""
+    """`left` is `None` where others may have left. `complete` says `members` lacks none."""
 
     ref: str
     members: frozenset[str]
@@ -103,10 +78,9 @@ class Group:
 def with_the_inner(
     overlap: PlaceOverlap | None, *, one: Group, other: Group, start: str
 ) -> PlaceOverlap | None:
-    """`overlap`, a sure one of the two groups, with the one that lies inside the other as what they
-    share: each member it has or had is in the other from the day `start` on. The members of the
-    inner one are all known, while the outer one may have others. `overlap` as it is where neither
-    lies so, or where the outer one's members have changed and no day says when."""
+    """A sure `overlap`, with the inner group as what is shared. The inner one's members must all be
+    known, while the outer one may have others.
+    """
     if overlap is None or overlap.doubt or overlap.shared in overlap.places:
         return overlap
     for inner, outer in ((one, other), (other, one)):
@@ -120,7 +94,6 @@ def with_the_inner(
 
 
 def in_all_from(start: str, members: Iterable[str], *groups: JoinDays) -> set[str]:
-    """Those of `members` that are in each of `groups` from the day `start` on."""
     dated = [days for days in groups if days is not None]
     return {
         ref
@@ -130,13 +103,9 @@ def in_all_from(start: str, members: Iterable[str], *groups: JoinDays) -> set[st
 
 
 _NO_KIND = frozenset({UNTYPED, "Place"})
-"""The type cells that say nothing of what a place is."""
 
 
 class PlaceReads(Protocol):
-    """What the graph says of some places, as
-    `dfo_data_tools.materialise.reads.enrichment.EnrichmentLookup` reads it."""
-
     def lookup(self, refs: Iterable[str]) -> Mapping[str, Mapping[str, str]]: ...
 
     def containers(self, refs: Iterable[str]) -> Mapping[str, tuple[str, ...]]: ...
@@ -144,9 +113,7 @@ class PlaceReads(Protocol):
 
 @dataclass(kw_only=True)
 class PlaceOverlaps:
-    """`dfo_analysis_engine.kernel.memberships.PlacesOverlapping` over the declared lists and the
-    graph `reads`. Countries alone are told apart by the lists, with no read. The types and arcs
-    read are kept for the next call."""
+    """Countries alone are told apart by the lists, with no read."""
 
     reads: PlaceReads
     _types_read: dict[str, str] = field(default_factory=dict, init=False)
@@ -157,12 +124,11 @@ class PlaceOverlaps:
     )
 
     def __call__(self, places: Collection[str]) -> Iterator[PlaceOverlap | PlacesNotTold]:
-        """Every two of `places` known to share a place, those the lists alone give before any
-        read, then the groups of `places` not told apart. Where a read fails, those that the lists
-        leave open are given as not told apart, with no two named, before the error.
+        """Overlaps the lists alone give come before any read. Where a read fails, what the lists
+        leave open is yielded as not told apart before the error.
 
         Raises:
-            GraphReadError: The types or the containing places cannot be read.
+            GraphReadError: The types or containing places cannot be read.
         """
         refs = sorted(set(places))
         if len(refs) < 2:
@@ -205,7 +171,6 @@ class PlaceOverlaps:
     def _by_reads(
         self, refs: list[str], lists: _Lists, holders: Mapping[str, Sequence[str]], new: _New
     ) -> Iterator[PlaceOverlap | PlacesNotTold]:
-        """The overlaps of `refs` that the lists do not settle, `holders` of each country given."""
         types = self._types(refs)
         if not (lists.regions or lists.parts or lists.unlisted) and at_one_level(
             set(types.values()), place_count=lambda: len(refs)
@@ -220,7 +185,7 @@ class PlaceOverlaps:
                 for holder in (*direct, *holders.get(container, ())):
                     if new(holder, ref):
                         yield PlaceOverlap(places=(holder, ref), shared=ref)
-        # A country's own arcs can put it in a group no list has, or one whose list lacks it.
+        # A country's own arcs can put it in a group no list has, or whose list lacks it.
         groups = [ref for ref in rest if not any(map(is_country, containers[ref]))]
         unsure = [
             ref
@@ -242,11 +207,9 @@ class PlaceOverlaps:
         yield from _may_have_had(refs, lists)
 
     def shared_in(self, one: str, other: str, shared: str, period: str) -> PlaceOverlap | None:
-        """`dfo_analysis_engine.kernel.memberships.SharedIn` for two places. The World has every
-        place in every year. A region whose every country is in the other is what the two share
-        (`with_the_inner`). A place inside a country, such as Metropolitan France, is in a group
-        while its country is, and a former state that merged into one, such as East Germany, from
-        the day it did."""
+        """A place inside a country is in a group while its country is, and a former state merged
+        into one from the day it was.
+        """
         if EARTH in (one, other):
             return PlaceOverlap(places=(one, other), shared=shared)
         days = _join_days(one), _join_days(other)
@@ -263,7 +226,6 @@ class PlaceOverlaps:
         )
         if both := _listed(one) & _listed(other):
             return named(found(both, shared=shared))
-        # The graph's arcs put the one in the other.
         above = shared, *_above(shared, self._arcs)
         if any(since > first_day(period) for since in _merged(above)):
             return None
@@ -274,10 +236,8 @@ class PlaceOverlaps:
     def left_over(
         self, one: str, other: str, taken: Collection[str], period: str | None
     ) -> str | None:
-        """A country in both of two places from before `period` on, or in both today with no period
-        named, or that is one of them, and that none of `taken` includes, in any year, or may
-        include: one of the two before another, and `None` where there is none. A region and a
-        former state are no such country themselves.
+        """A country in both places (or one of them) that none of `taken` includes or may include,
+        or `None`.
 
         Raises:
             ReadFailed: The arcs that would tell cannot be read.
@@ -291,8 +251,7 @@ class PlaceOverlaps:
         return min(left, key=lambda ref: (ref not in (one, other), ref), default=None)
 
     def read_ahead(self, one: str, other: str, taken: Collection[str]) -> None:
-        """Read in one batch the containers `left_over` would read for each country in both of two
-        places on its own, beside each of `taken`. One in all of `taken` needs none.
+        """Read in one batch what `left_over` would read one at a time.
 
         Raises:
             ReadFailed: The containers cannot be read.
@@ -307,7 +266,6 @@ class PlaceOverlaps:
             self._containers_of(inside - frozenset.intersection(*reached))
 
     def _outside(self, one: str, other: str, taken: frozenset[str]) -> frozenset[str]:
-        """The countries in both of two places today that no year of `taken` reaches."""
         reached = set[str]()
         for ref in sorted(taken):
             if (held := self._reached_by(ref)) is None:
@@ -322,10 +280,8 @@ class PlaceOverlaps:
     def _containers_of(
         self, refs: Collection[str], parts: Mapping[str, str] = MappingProxyType({})
     ) -> dict[str, frozenset[str]]:
-        """`_containers` for `left_over`.
-
-        Raises:
-            ReadFailed: The graph cannot be read.
+        """Raises:
+        ReadFailed: The graph cannot be read.
         """
         try:
             return self._containers(sorted(refs), parts)
@@ -334,13 +290,12 @@ class PlaceOverlaps:
             raise ReadFailed("what some places are inside could not be read") from exc
 
     def _reached_by(self, ref: str) -> frozenset[str] | None:
-        """`_reach` of `ref`, read once."""
         if ref not in self._reached:
             self._reached[ref] = self._reach(ref)
         return self._reached[ref]
 
     def _reach(self, ref: str) -> frozenset[str] | None:
-        """The countries `ref` includes any of in any year, `None` where it may include others."""
+        """`None` where `ref` may include others."""
         lists = _declared((ref,))
         if ref == EARTH or ref in lists.may_lack or ref in lists.unlisted:
             return None
@@ -359,12 +314,10 @@ class PlaceOverlaps:
         types: Mapping[str, str],
         containers: Mapping[str, frozenset[str]],
     ) -> Iterator[PlacesNotTold]:
-        """The `rest`, places no list declares, with those of `refs` that nothing here tells them
-        apart from. Two at one level are apart, as are two places in countries of one type that
-        names no level, such as two ZIP code areas, and two in different countries. Two regions of
-        one type are not, since one can include the other. So is a place inside another place at
-        the level of the second, such as a county of California and Texas. Places alike in all
-        this are one class, and the classes are compared, however many places they have."""
+        """Two places at one level, or in different countries, are apart. Two regions of one type
+        are not, since one can include the other. Places alike in all this form one class, and
+        classes are compared, however many places they have.
+        """
         above = sorted({one for ref in rest for one in containers[ref] if not is_country(one)})
         types = {**self._types(above), **types}
 
@@ -404,7 +357,6 @@ class PlaceOverlaps:
                 yield PlacesNotTold(frozenset(ones), beside)
 
     def _types(self, refs: list[str]) -> dict[str, str]:
-        """The type cell of each of `refs`, as a `{role}_type` column has it."""
         for batch in _batches([ref for ref in refs if ref not in self._types_read]):
             for ref, fields in self.reads.lookup(batch).items():
                 self._types_read[ref] = fields.get("type") or UNTYPED
@@ -413,8 +365,7 @@ class PlaceOverlaps:
     def _containers(
         self, refs: Iterable[str], parts: Mapping[str, str]
     ) -> dict[str, frozenset[str]]:
-        """Every place each of `refs` is inside, up to its country, Earth left out. Each step up
-        is one read of the places the step before met."""
+        """Each step up is one read of the places the step before met. Earth is left out."""
         self._arcs.update({ref: (parent,) for ref, parent in parts.items()})
         refs = list(refs)
         missing = [ref for ref in refs if ref not in self._arcs]
@@ -442,12 +393,9 @@ class PlaceOverlaps:
 
 @dataclass(frozen=True, slots=True)
 class _Lists:
-    """What the declared lists say of some places: the countries of each region, the places that
-    are countries themselves, the `country/` codes no list has, the place each part of a country
-    is in, empty when the places have no part, and whether two regions are known to share none. A
-    former state is among its own countries, since a group can list it. `past` are the countries
-    that have left each region, `may_lack` is as `PlaceMembers` has it, and `ever` has every country
-    that may have been in a group of `may_lack` that lies within others."""
+    """A former state is among its own countries, since a group can list it. `ever` has every
+    country that may have been in a group of `may_lack` that lies within others.
+    """
 
     regions: Mapping[str, frozenset[str]]
     countries: frozenset[str]
@@ -459,7 +407,6 @@ class _Lists:
     ever: Mapping[str, frozenset[str]]
 
     def outside(self, ref: str, other: str) -> bool:
-        """Whether the countries of `other` are known and none was ever in the group `ref`."""
         held = self.regions.get(other) or {other} & self.countries
         ever = self.ever.get(ref)
         return (
@@ -468,11 +415,9 @@ class _Lists:
 
 
 type _New = Callable[[str, str], bool]
-"""Whether two places differ and their overlap was not found before."""
 
 
 def _those_that_left(refs: Iterable[str], lists: _Lists) -> dict[str, list[str]]:
-    """The groups of `refs` that each country has left."""
     left: dict[str, list[str]] = {}
     for ref in refs:
         for country in sorted(lists.past.get(ref, ())):
@@ -506,8 +451,6 @@ def _may_have_had(refs: Sequence[str], lists: _Lists) -> Iterator[PlacesNotTold]
 
 
 def _not_read(refs: Sequence[str], lists: _Lists) -> Iterator[PlacesNotTold]:
-    """What the lists leave open among `refs` where the graph cannot be read: a place no list has,
-    beside every other, and a country beside a region that does not list it."""
     every = frozenset(refs)
     if rest := every - lists.regions.keys() - lists.countries:
         yield PlacesNotTold(rest, every, named=False)
@@ -525,7 +468,6 @@ def _apart(one: str, other: str) -> bool:
 
 @functools.lru_cache(maxsize=_REFS_KEPT)
 def _countries_in(ref: str) -> frozenset[str]:
-    """The countries in `ref` today, a country in itself, and none in a former state."""
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
 
     known = place_members()
@@ -537,14 +479,12 @@ def _countries_in(ref: str) -> frozenset[str]:
 
 @functools.lru_cache(maxsize=_REFS_KEPT)
 def _listed(ref: str) -> frozenset[str]:
-    """The countries a list has in `ref` today, a country in itself, none for another place."""
     lists = _declared((ref,))
     return lists.regions.get(ref) or lists.countries
 
 
 @functools.lru_cache(maxsize=_REFS_KEPT)
 def _group(ref: str) -> Group:
-    """What the lists say of the countries of `ref`, not complete where none has it."""
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
         all_stated,
         all_that_left,
@@ -569,7 +509,6 @@ def _is_part(ref: str) -> bool:
 
 
 def _merged(refs: Iterable[str]) -> list[str]:
-    """The day each of `refs` that was once apart from its country became part of it."""
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
 
     since = place_members().part_since
@@ -585,7 +524,7 @@ def _join_days(ref: str) -> JoinDays:
 
 
 def _declared(refs: Collection[str]) -> _Lists:
-    """The policy is imported here, since building it loads resolvekit."""
+    """The policy is imported here because building it loads resolvekit."""
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
         declared_countries,
         past_countries,

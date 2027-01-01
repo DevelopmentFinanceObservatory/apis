@@ -48,16 +48,13 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "AnswerDeclined": {"question": "Should Germany give more aid to Kenya?"},
     "AnswerCandidates": {"question": "GDP of Ethiopia"},
 }
-"""The route 4 request body that answers each example."""
 
 
 def _template(path: str) -> str:
-    """`path` with every path parameter written `{}`, so two spellings of a route compare."""
     return re.sub(r"\{[^}]+\}", "{}", path)
 
 
 def contract_route(spec: dict[str, Any], method: str, href: str) -> tuple[str, dict[str, Any]]:
-    """The contract path that `href` matches and its operation for `method`."""
     target = href.split("?", 1)[0]
     for path, item in spec["paths"].items():
         if re.fullmatch(re.sub(r"\{[^}]+\}", "[^/]+", path), target) and method.lower() in item:
@@ -66,7 +63,6 @@ def contract_route(spec: dict[str, Any], method: str, href: str) -> tuple[str, d
 
 
 def mounted(app: Any) -> set[tuple[str, str]]:
-    """Each method and path template the `/v2` app serves (`problems.include_routes`)."""
     return {
         (method, _template(route.path))
         for route in app.state.offered_routes
@@ -75,10 +71,6 @@ def mounted(app: Any) -> set[tuple[str, str]]:
 
 
 def actions(body: object) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Every ready request in `body`, by JSON pointer: each `next` with its `method` and
-    `href`, and each `edit` as the route 5 post it is. A POST without a body is skipped, since
-    its caller writes the body."""
-
     def walk(node: object, pointer: str) -> Iterator[tuple[str, dict[str, Any]]]:
         if isinstance(node, dict):
             if "method" in node and "href" in node and (node["method"] != "POST" or "body" in node):
@@ -96,7 +88,6 @@ def actions(body: object) -> Iterator[tuple[str, dict[str, Any]]]:
 
 
 def missing_routes(spec: dict[str, Any], served: set[tuple[str, str]], requests: list) -> set:
-    """The contract routes among `requests` that the app does not serve."""
     missing = set()
     for method, href in requests:
         path, operation = contract_route(spec, method, href)
@@ -106,8 +97,6 @@ def missing_routes(spec: dict[str, Any], served: set[tuple[str, str]], requests:
 
 
 def documented(spec: dict[str, Any], method: str, href: str) -> dict[int, str]:
-    """The 2xx statuses the contract documents for `method` on `href`, each with its body's
-    schema reference."""
     _, operation = contract_route(spec, method, href)
     return {
         int(status): response["content"]["application/json"]["schema"]["$ref"]
@@ -117,8 +106,6 @@ def documented(spec: dict[str, Any], method: str, href: str) -> dict[int, str]:
 
 
 def check_actions(spec: dict[str, Any], client: Any, name: str, body: object) -> None:
-    """Send every action in `body` to the app, and exit naming the first that answers a status
-    the contract does not document for it, or a body that its schema refuses."""
     registry = Registry().with_resource(
         "urn:dfo",
         Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **spec}),
@@ -136,8 +123,6 @@ def check_actions(spec: dict[str, Any], client: Any, name: str, body: object) ->
 
 
 def answer_and_check(spec: dict[str, Any], client: Any, name: str) -> dict[str, Any]:
-    """The body route 4 answers for example `name`, after every action in it answered a
-    documented status with a valid body."""
     response = client.request(*ANSWER, json=EXAMPLES[name])
     if response.status_code not in documented(spec, *ANSWER):
         raise SystemExit(f"{name}: route 4 answered {response.status_code}: {response.text}")
@@ -147,7 +132,7 @@ def answer_and_check(spec: dict[str, Any], client: Any, name: str) -> dict[str, 
 
 
 def _offline_app() -> Any:
-    # `tests` imports from the repository root, which a script run does not put on the path.
+    # A script run does not put the repository root, which `tests` imports from, on the path.
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     module, _, attribute = OFFLINE_APP.partition(":")
@@ -161,10 +146,10 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
 
-    # The engine's settings need a graph base, which the offline app never reads.
+    # The settings need a graph base, which the offline app never reads.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
     os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
-    # An example holds its related measures however slow the machine is.
+    # So an example includes its related measures however slow the machine is.
     os.environ.setdefault("SEARCH_RELATED_MEASURES_TIMEOUT_S", "30")
     from fastapi.testclient import TestClient
 
@@ -201,8 +186,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _replace_value(text: str, name: str, body: dict[str, Any]) -> str:
-    """`text` with example `name`'s `value` block replaced by `body` as indented JSON, which is
-    YAML."""
     lines = text.splitlines(keepends=True)
     start = lines.index(f"    {name}:\n")
     value = next(i for i in range(start + 1, len(lines)) if lines[i] == "      value:\n")

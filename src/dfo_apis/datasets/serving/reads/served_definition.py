@@ -1,11 +1,5 @@
-"""The served definition of a registered one, and the requests a build reads it with.
-
-A definition is served in canonical form
-(`dfo_data_tools.indexes.code_index.views.members.canonical_identity`): each slot an invariant of
-the dataset the identity names fixes binds the invariant's value, so definitions naming one
-dataset that differ only in whether they bind an invariant or leave it unbound serve and report
-one `spec_id`. An identity that names no dataset keeps the bindings it was posted with. An
-unchanged identity reuses its record.
+"""The served definition of a registered one, in canonical form, and the requests a build reads it
+with. Definitions that differ only in whether they bind an invariant serve one `spec_id`.
 """
 
 from __future__ import annotations
@@ -49,15 +43,13 @@ class DefinitionMemberNotResolvable(Refusal):
 
     @classmethod
     def wrapping(cls, exc: MemberNotResolvable) -> DefinitionMemberNotResolvable:
-        """The retrieval form of the refusal `exc`."""
         return cls(members=exc.members, truncated=exc.truncated, retryable=exc.retryable)
 
 
 def served_identity(
     identity: Mapping[str, object], *, code_index: CodeIndex
 ) -> RecomputedIdentity | None:
-    """The canonical form of `identity`, recomputed. `None` when that is `identity` itself, as it
-    is for an identity of version 2."""
+    """The canonical form of `identity`, `None` when it is unchanged."""
     if identity.get("identity_version") == 2:
         return None
     served = canonical_identity(code_index, identity)
@@ -70,23 +62,14 @@ def resolve_served_definition(
     code_index: CodeIndex,
     registry: SpecRegistry,
 ) -> StoredDefinition:
-    """The served definition of the registered definition `stored`: its canonical form
-    (`served_identity`).
+    """The served definition of `stored`, registered and bound to its id if absent.
 
-    One registry transaction reads the served definition, registers it when absent and binds its
-    id to `stored`'s (`SpecRegistry.register_served_definition`). `stored`'s id stays registered
-    and resolves to the served one through this function. Canonical form is a function of the code
-    index, so the served id of one posted id can change with an index export. Each call resolves
-    the served id under the index it is given, and the bindings keep every served id a posted id
-    has resolved to, which is what a version-addressed read under the posted id reads
-    (`subject_ids.served_subject_ids`). A `stored` that is its served definition is returned with
-    no registry call: the read that produced it (`SpecReader.read_definition`) refuses a
-    quarantined id and a quarantined served id bound to it.
+    The canonical form depends on the code index, so a posted id can resolve to another served id
+    after an export. The registry keeps every binding, which version-addressed reads need.
 
     Raises:
-        IdentityQuarantined: The served id, `stored`'s id or a served id already bound to it is
-            quarantined.
-        IdentityCollision: The registry has other identity bytes under the served id.
+        IdentityQuarantined: an id involved is quarantined.
+        IdentityCollision: other identity bytes are registered under the served id.
     """
     served = served_identity(stored.identity, code_index=code_index)
     if served is None or served.spec_id == stored.spec_id:
@@ -101,10 +84,8 @@ def resolve_served_definition(
 def rehydrate_stored(
     stored: StoredDefinition, *, deps: DefinitionDeps
 ) -> Sequence[MaterialisationRequest]:
-    """Rehydrate a registered spec, its member walk bounded by `member_read_bounds`.
-
-    Raises:
-        DefinitionMemberNotResolvable: A member does not resolve to one registered shape.
+    """Raises:
+    DefinitionMemberNotResolvable: a member does not resolve to one registered shape.
     """
     try:
         _shapes, requests = rehydrate_definition(

@@ -1,15 +1,8 @@
-"""Resolves selectors to frame observation group, enforcing their bindings and the selector and observation group
-limits.
+"""Resolves selectors to frame series, enforcing their bindings and limits.
 
-The window must contain an observation for at least one resolved observation group. Observation group come
-back in selector order, and within a selector in the order its binding lists name the
-values. Observation group the lists leave unordered keep frame row order.
-
-an observation group is the rows sharing a `frame_view.series_keys` key, so the estimates continuing a
-observation group resolve with it, each row keeping its method cell. The frame's continuation is
-`ResolvedFrame.continuation`. A selector that binds `measurementMethod` resolves rows by their
-individual cells, so binding the continuing method draws
-the estimates alone."""
+A series is the rows sharing a `series_keys` key. A selector that binds `measurementMethod` resolves
+by individual cells, so binding the continuing method draws the estimates alone.
+"""
 
 from __future__ import annotations
 
@@ -66,8 +59,6 @@ def _binding_values(binding: Mapping[str, object]) -> Sequence[str]:
 
 @dataclass(frozen=True)
 class ResolvedSeries:
-    """Resolved observation group id, full coordinates, and raw rows keyed by frame column."""
-
     id: str
     coordinates: Coordinates
     rows: tuple[Row, ...]
@@ -82,9 +73,6 @@ def series_limit_exhausted(
     offer: str = "",
     pointer: str = "/select",
 ) -> ResourceExhausted:
-    """`resource_exhausted` at `pointer` naming `limit`. `found` states the observation groups count the
-    select reaches, and the advice that follows says what brings it within `limit.cap`
-    (`multiplying_advice` over `counts` and `kept`). `offer` ends the detail."""
     return ResourceExhausted(
         pointer=pointer,
         limit_name=limit.name,
@@ -104,17 +92,11 @@ def resolve_selectors(
     limit: Limit = COMPONENT_SERIES_LIMIT,
     offer: Callable[[tuple[ResolvedSeries, ...]], str] | None = None,
 ) -> tuple[ResolvedSeries, ...]:
-    """Resolves `selectors` to observation group, each once, in selector order.
+    """Resolves `selectors` to series, each once, in selector order.
 
-    A component is refused when its resolved observation group pass the limit its write enforces:
-    selectors whose observation group number more than `limit.cap` refuse naming `limit`
-    (`check_resolved_series`). `limit` is `MAX_SERIES_PER_COMPONENT`
-    (`COMPONENT_SERIES_LIMIT`) for every write and render but a line chart's write limited to
-    its cap. The observation groups are counted after every binding resolves, so a select binding a
-    value the frame lacks, matching no observation group, or leaving a splitting facet unbound refuses
-    `binding_invalid` first. `offer`, called only on that refusal and only when the window
-    has an observation for one of the observation group, takes the observation group minted as this returns them
-    and ends the refusal's detail."""
+    The limit is checked after every binding resolves, so a bad binding refuses `binding_invalid`
+    first. `offer` is called only on the limit refusal.
+    """
     if len(selectors) > MAX_SELECTORS:
         raise ResourceExhausted(
             pointer="/select",
@@ -137,8 +119,7 @@ def resolve_selectors(
         if continuation is None
         else group_by_coordinate(columns=columns, rows=raw_rows, continuation=None)
     )
-    # Full legal-value sets support membership checks. Display listings expose
-    # only the capped subset.
+    # Membership checks use the full sets, and listings only the capped subset.
     legal_values = {
         column: frozenset(
             value
@@ -177,8 +158,6 @@ def resolve_selectors(
             )
         )
 
-    # Overlapping selectors can resolve a coordinate more than once. Results
-    # include each observation group once.
     unique: dict[Coordinates, tuple[Row, ...]] = {}
     order: list[Coordinates] = []
     for coordinates, rows in resolved:
@@ -205,7 +184,6 @@ def resolve_selectors(
 def _minted(
     *, order: Sequence[Coordinates], rows: Mapping[Coordinates, tuple[Row, ...]]
 ) -> tuple[ResolvedSeries, ...]:
-    """The observation group `order` names, in that order, each with its minted id and its `rows`."""
     ids = mint_series_ids(coordinates_list=order)
     return tuple(
         ResolvedSeries(id=series_id, coordinates=coordinates, rows=rows[coordinates])
@@ -224,12 +202,7 @@ def check_resolved_series(
     limit: Limit,
     offer: Callable[[], str] = _no_offer,
 ) -> None:
-    """Refuses the observation group `selectors` resolve, one per entry of `coordinates`, when they
-    number more than `limit.cap`.
-
-    The detail names the dimensions the observation groups vary on with their counts, a facet only when
-    a selector binds it, and keeps the one dimension the selectors list as the observation group
-    (`series_limit_exhausted`). `offer`, called only on a refusal, ends the detail."""
+    """Refuses more series than `limit.cap`. A facet counts only when a selector binds it."""
     if len(coordinates) <= limit.cap:
         return
     bindings = [
@@ -243,8 +216,7 @@ def check_resolved_series(
     counts: dict[str, set[object]] = {}
     for one in coordinates:
         for name, value in one:
-            # An unbound facet varies only beside another dimension, so it never counts. A facet
-            # a selector binds is an observation group dimension like any other.
+            # An unbound facet varies only beside another dimension, so it never counts.
             if name not in facets or name in bound:
                 counts.setdefault(name, set()).add(value)
     raise series_limit_exhausted(
@@ -262,10 +234,7 @@ def group_by_coordinate(
     rows: Sequence[Sequence[object]],
     continuation: Continuation | None,
 ) -> dict[Coordinates, tuple[Row, ...]]:
-    """Groups rows by their `series_keys` key under `continuation`, rendering structured
-    units for hashing.
-
-    Returned rows retain raw cells so binding preserves the original unit."""
+    """Returned rows keep raw cells, so binding preserves the original unit."""
     groups: dict[Coordinates, list[Row]] = {}
     for coordinates, row in zip(
         series_keys(columns=columns, rows=rows, continuation=continuation), rows, strict=True
@@ -275,20 +244,13 @@ def group_by_coordinate(
 
 
 def _binds_axis(*, selector: Mapping[str, object], continuation: Continuation | None) -> bool:
-    """Whether `selector` binds `measurementMethod` on a frame with a continuation."""
     return continuation is not None and any(
         str(binding["dimension"]) == MEASUREMENT_METHOD_COLUMN for binding in _bindings(selector)
     )
 
 
 def multiplying_advice(counts: Mapping[str, int], *, listed: int, kept: str | None) -> str:
-    """What brings a select within `listed` observation group, given each dimension's count of observation group
-    values (`counts`, those above one multiplying). `kept` is the dimension the select
-    lists, which stays the observation group dimension. Every other multiplying dimension is bound to
-    one value, and `kept` to at most `listed` values when it has more. With no list, two or
-    more multiplying dimensions are told to bind all but one, and a single one is the observation group
-    dimension. With none, as for selectors naming observation group by id, fewer observation groups are named.
-    Dimensions are named with their counts, fewest first."""
+    """What brings a select within `listed` series, naming the dimensions with their counts."""
     multiplying = sorted(
         ((name, count) for name, count in counts.items() if count > 1),
         key=lambda factor: (factor[1], factor[0]),
@@ -312,7 +274,6 @@ def multiplying_advice(counts: Mapping[str, int], *, listed: int, kept: str | No
 
 
 def _and(items: Sequence[str]) -> str:
-    """`items` as an English list: "a", "a and b", "a, b, and c"."""
     if len(items) <= 2:
         return " and ".join(items)
     return f"{', '.join(items[:-1])}, and {items[-1]}"
@@ -321,7 +282,7 @@ def _and(items: Sequence[str]) -> str:
 def _resolve_by_id(
     *, selector_index: int, target_id: str, groups: Mapping[Coordinates, tuple[Row, ...]]
 ) -> tuple[Coordinates, tuple[Row, ...]]:
-    """Matches ids minted for the full candidate set so collision-extended ids resolve correctly."""
+    """Matches ids minted for the full candidate set, so collision-extended ids resolve."""
     order = list(groups)
     ids = mint_series_ids(coordinates_list=order)
     match = next(
@@ -344,9 +305,11 @@ def _resolve_by_id(
 
 
 def _bound_unit_values(values: Sequence[str], *, held: frozenset[str]) -> tuple[str, ...]:
-    """A `unit` binding's values, each read as the frame cell it binds (`bind_unit_key`). A
-    value naming no deflation basis that the frame has under several bases refuses as
-    `BindingInvalid`, listing those cells."""
+    """A `unit` binding's values as the frame cells they bind.
+
+    Raises:
+        BindingInvalid: A value with no deflation basis matches several bases.
+    """
     try:
         return tuple(bind_unit_key(value, held=held) for value in values)
     except UnitKeyAmbiguous as exc:
@@ -360,22 +323,19 @@ def _bound_unit_values(values: Sequence[str], *, held: frozenset[str]) -> tuple[
 
 
 def _cell_levels(dimension: str, cell: str) -> frozenset[str]:
-    """The values a refusal lists for one `dimension` cell: its levels for a
-    `{role}_type` cell (an untyped cell lists itself), else the cell."""
     if not is_type_column(dimension):
         return frozenset({cell})
     return levels_of(cell) or frozenset({cell})
 
 
 def _cell_values(dimension: str, cell: str) -> frozenset[str]:
-    """The values one `dimension` cell answers to: its levels, and the cell itself, since
-    a frame lists a `{role}_type` dimension's joined cells (`Country,Place`) as its values
-    and intents stored before levels matched bind those cells."""
+    """A cell answers to its levels and to itself, since stored intents may bind joined cells such
+    as `Country,Place`.
+    """
     return _cell_levels(dimension, cell) | {cell}
 
 
 def _bound_position(dimension: str, cell: str | None, values: tuple[str, ...]) -> int | None:
-    """The position in `values` of the first value `cell` answers to, or None."""
     if cell is None:
         return None
     answers = _cell_values(dimension, cell)
@@ -446,8 +406,6 @@ def _resolve_by_bindings(
             for dim, values in bound_values.items()
         )
     ]
-    # Observation group follow each value's position in its binding's list, bindings in select
-    # order. The sort is stable, so observation group that tie keep frame order.
     matches.sort(
         key=lambda match: tuple(
             cast("int", _bound_position(dim, dict(match[0])[dim], values))
@@ -482,12 +440,7 @@ def _check_facet_splits(
     structural_view: StructuralView,
     labels: Mapping[str, str],
 ) -> None:
-    """Refuses an unbound facet that splits one observation group.
-
-    Matched groups are keyed on every coordinate except the unbound facets, so bound
-    facets stay in the key. A facet splits an observation group when one key has more than one of
-    its values, a null included. The first such facet in column order is refused, with
-    the bindable values that key has as its legal values."""
+    """Refuses an unbound facet that splits one series."""
     keyed = [
         (tuple(item for item in coordinates if item[0] not in unbound_facets), dict(coordinates))
         for coordinates, _rows in matches

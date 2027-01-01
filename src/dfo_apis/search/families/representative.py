@@ -1,5 +1,3 @@
-"""Select representatives that do not assert unbound disagreement values."""
-
 from __future__ import annotations
 
 from dfo_apis.search.families.series.facts import read_constraints, read_unresolved_constraints
@@ -8,11 +6,9 @@ from dfo_apis.search.families.values.bound_values import shape_population_arcs
 
 
 def shape_disagreement_props(shape_draft: ShapeDraft) -> set[str]:
-    """Return constraint properties with multiple values across all members.
+    """Constraint properties with several values across all members.
 
-    Use every member the shape stands for (`shape_population_arcs`). Place-scoped taxonomy
-    can omit a member that includes a distinct value. Shared single values are fixed facts,
-    while only properties with multiple values are open disagreement axes.
+    Every member counts, since a place-scoped taxonomy can omit one with a distinct value.
     """
     observed: dict[str, set[str]] = {}
     for arcs in shape_population_arcs(shape_draft).values():
@@ -31,12 +27,7 @@ def _is_honest_representative(
     elected_bound_values: dict[str, list[str]],
     unresolved: frozenset[str] = frozenset(),
 ) -> bool:
-    """Allow silence on disagreement axes and bound values that match.
-
-    Any asserted value on an unbound axis is fabricated specificity. An
-    unresolved arc also counts as an assertion, since the member is qualified
-    even though its value has no dcid.
-    """
+    """Any value on an unbound axis is fabricated specificity, and an unresolved arc counts as one."""
     for prop in disagreement_props:
         if prop in unresolved:
             return False
@@ -50,12 +41,7 @@ def _is_honest_representative(
 
 
 def shape_bare_representative(shape_draft: ShapeDraft) -> str | None:
-    """Return an unqualified member, or ``None`` if none exists.
-
-    A member qualifies when silent on every disagreement axis. This is used
-    when no bind call ran for an alternative shape. Empty member groups also
-    return ``None``.
-    """
+    """A member silent on every disagreement axis, or `None`."""
     population = shape_population_arcs(shape_draft)
     if not population:
         return None
@@ -76,14 +62,7 @@ def shape_agreement_representative(
     shape_draft: ShapeDraft,
     elected_bound_values: dict[str, list[str]],
 ) -> str | None:
-    """Choose a member that agrees with the elected shape without adding claims.
-
-    On shared disagreement axes, explicit values must match the elected
-    bindings. Every other disagreement axis must be silent. If no such member
-    exists, or no shared axis is bound, return a bare representative; return
-    ``None`` if the shape has no honest bare member. This also handles sibling
-    shapes whose value domains differ from the elected shape's.
-    """
+    """A member that agrees with the elected bindings and claims nothing more, else a bare one."""
     population = shape_population_arcs(shape_draft)
     if not population:
         return None

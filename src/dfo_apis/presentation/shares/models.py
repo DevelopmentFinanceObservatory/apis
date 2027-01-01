@@ -28,22 +28,21 @@ __all__ = [
 
 
 MAX_LIVE_SHARE_DATA_CARDS = 20
-"""The most data cards, those that draw a frame, a live share holds. It matches the website's
-`LIVE_SHARE_MAX_DATA_CARDS`, since each one's slot checks for newer data on read."""
+"""Matches the website's `LIVE_SHARE_MAX_DATA_CARDS`, since each one's slot checks for newer data on
+read.
+"""
 
 
 _MAX_TITLE_LENGTH = 300
 
 
 MAX_ANSWER_PARTS = 6
-"""The most parts a v2 answer's share names, the most an answer has (the website's
-`SEARCH_SHARE_MAX_PARTS`)."""
+"""The website's `SEARCH_SHARE_MAX_PARTS`."""
 
 
 _MAX_ANSWER_TEXT_LENGTH = 500
 
 
-# How many cards each kind takes, on create and on replace.
 _KIND_CARDS: Mapping[str, tuple[int, int]] = {
     "card": (1, 1),
     "canvas": (0, MAX_SHARE_CARDS),
@@ -53,8 +52,6 @@ _KIND_CARDS: Mapping[str, tuple[int, int]] = {
 
 
 def card_count_refusal(kind: str, count: int) -> str | None:
-    """Why a share of `kind` cannot show `count` cards, or `None` when it can. The create
-    body and a replace both ask it."""
     least, most = _KIND_CARDS[kind]
     if least <= count <= most:
         return None
@@ -68,7 +65,6 @@ def card_count_refusal(kind: str, count: int) -> str | None:
 
 
 def _holds_non_finite(value: JsonValue) -> bool:
-    """Whether `value` has a NaN or an infinite number anywhere."""
     if isinstance(value, float):
         return not math.isfinite(value)
     if isinstance(value, list):
@@ -196,22 +192,20 @@ class CreateShareBody(BaseModel):
 
     @property
     def share_kind(self) -> ShareKind:
-        """The kind the share is made as: `kind`, or with none a canvas for several cards and
-        a card otherwise."""
         if self.kind is not None:
             return self.kind
         return "canvas" if len(self.cards) > 1 else "card"
 
     def card_count_refusal(self) -> str | None:
-        """Why the share's kind cannot show these cards, or `None` when it can. The create
-        asks after it answers an exact retry, so the retry of a card share stored with several
-        cards answers that share."""
+        """Asked after an exact retry is answered, so the retry of an old card share with several
+        cards still answers it.
+        """
         return card_count_refusal(self.share_kind, len(self.cards))
 
     def request_digest(self) -> bytes:
-        """The digest a client's write token keys: the body as sent, less the token, with its
-        defaults filled. An absent `kind` enters as `card`, so the retry of a create that named
-        no kind matches the digest its share was stored with, whatever kind it was made as.
+        """The digest a client's write token keys: the body as sent less the token, defaults filled.
+
+        An absent `kind` enters as `card`, so a retry matches the stored digest.
 
         Raises:
             CreateRequestInvalid: The payload has a value RFC 8785 cannot represent.

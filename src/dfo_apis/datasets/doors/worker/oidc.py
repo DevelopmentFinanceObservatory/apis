@@ -1,4 +1,4 @@
-"""Worker OIDC types now shared with the Datasets admission layer."""
+"""Re-exports the worker OIDC types from the Datasets admission layer."""
 
 from dfo_apis.datasets.admission.oidc import (
     FakeOidcVerifier,

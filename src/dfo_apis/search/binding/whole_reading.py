@@ -1,15 +1,4 @@
-"""Whether a side of a flow reads as its whole population, from the code index alone.
-
-The code index marks a total as whole in a dataset where it has every party of some classes
-on its one axis (`dfo_data_tools.indexes.code_index.model.types.WholeMarker`), over the marker's years. `whole_reading`
-reads one total, or the members of one whole total set, against those markers, and
-`identity_whole_groups` reads each role of an identity over its dataset and window, and
-`whole_groups_over_identity` restricts that reading to the roles a door reads: a first answer
-the roles its request named or was offered a whole population on
-(`spec_build.answer_identity`), a resubmit the roles it posts a whole group or no group on
-(`definition_request.definition_named_groups`). The candidates, departures and warnings built on
-it live in `region.whole_totals`.
-"""
+"""Whether a side of a flow reads as its whole population, from the code index alone."""
 
 from __future__ import annotations
 
@@ -32,24 +21,15 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 
 def total_label(total: str) -> str:
-    """The code index's label for the party `total` (`PartyRow.label`), else its dcid. It
-    names a party's place set and a group bound as the one total party `total`, on a
-    first answer, on a resubmit and on a minted sources row alike, whatever named the
-    group."""
+    """Used on every door, so a group bound as one total party is always named alike."""
     row = get_index().parties.get(total)
     return row.label if row is not None and row.label else total
 
 
 @dataclass(frozen=True, slots=True)
 class WholeReading:
-    """One side of a flow read as its whole population.
-
-    `members` are the parties the side binds: one whole total, or the members of one whole
-    total set. `total` is the one whole total, `None` for a set. `label` names the population:
-    the total's label (`total_label`), or the set's phrase. `whole_of` is the classes of party the
-    population covers, sorted: the total's marker's, or the union of the set members'. A
-    containing total (`region.whole_totals.containing_reading`) covers no class: `whole_of`
-    is empty and `group_id` names the membership registry group represented by that total.
+    """`total` is `None` for a set. A containing total covers no class and `group_id` names its
+    registry group.
     """
 
     axis: RoleAxis
@@ -60,9 +40,7 @@ class WholeReading:
     group_id: str | None = None
 
     def named_group(self) -> NamedGroup:
-        """The group a Spec includes for the side (`spec_build.role_entity_groups`): a single
-        total names itself as the role's total and has no members, so a role
-        binding it is no named set of members. A set's members are the role's entities."""
+        """A single total has no members, so a role binding it is no named set."""
         return NamedGroup(
             label=self.label,
             dcid=None,
@@ -75,11 +53,9 @@ class WholeReading:
 
 @dataclass(frozen=True, slots=True)
 class YearsAsked:
-    """The years a whole-total marker must cover, `first` to `last`. `trailing` is the
-    span counted back from now ("the last N years") whose years are those its newest year may
-    lie in (`dates.DateRequest.judged`), and None for a plain range. `first_read` is the
-    first year such a span's read lists (`scope_window.first_read_year`), where the range it
-    settles on starts at the latest."""
+    """`trailing` is the window a "last N years" span's newest year may lie in. `first_read` is the
+    first year its read lists.
+    """
 
     first: int
     last: int
@@ -88,29 +64,17 @@ class YearsAsked:
 
 
 def identity_years(window: IdentityWindow) -> YearsAsked | None:
-    """The years an identity's window asks for, `None` unless it is a range stating both."""
     if window.kind != "range" or window.start_year is None or window.end_year is None:
         return None
     return YearsAsked(first=window.start_year, last=window.end_year)
 
 
 def _within(marker: WholeMarker, years: YearsAsked | None) -> bool:
-    """Whether `marker` covers every year of `years`. A marker with no window applies in
-    every year. A windowed marker applies only when a request's start and end years both lie
-    inside it: an
-    open end, `latest` or no period at all can reach a year the composition check behind the
-    window never read.
+    """Whether `marker` covers every year of `years`.
 
-    A span counted back from now settles its years only once the answer's observations are read
-    (`region.trailing.settle_trailing`), after the reading has chosen what binds, so its
-    check is provisional: the marker must cover the N years ending at the earlier of the
-    span's last year and the marker's final year, starting no earlier than the first year the read
-    lists (`YearsAsked.first_read`), the range the answer settles on when its data reach the
-    dataset's last published year (`dates.TrailingSpan.settled`, the rule the answer
-    settles by), and that year must lie in the years the span's newest year may lie in. The Spec the answer builds then reads its
-    whole populations again over the range it settled on (`identity_whole_groups`), as a
-    resubmit of it does, so the provisional check decides only whether a side the request
-    leaves unnamed offers the total."""
+    A windowed marker needs both ends inside it, since an open or `latest` end can reach years never
+    checked. A trailing span's check is provisional until its observations are read.
+    """
     if marker.years is None:
         return True
     if years is None:
@@ -125,34 +89,26 @@ def _within(marker: WholeMarker, years: YearsAsked | None) -> bool:
 
 
 def _markers(party: PartyRow, datasets: Sequence[str]) -> list[WholeMarker] | None:
-    """`party`'s marker in each of `datasets`, `None` when one of them marks it not."""
     markers = [marker for dataset in datasets if (marker := party.marker(dataset)) is not None]
     return markers if len(markers) == len(datasets) else None
 
 
 def whole_total_set_of(members: frozenset[str]) -> WholeTotalSet | None:
-    """The whole total set whose members are exactly `members`, or `None`."""
     return next((s for s in get_index().whole_total_sets if frozenset(s.members) == members), None)
 
 
 def whole_reading(
     dcids: Collection[str], *, datasets: Sequence[str], years: YearsAsked | None
 ) -> WholeReading | None:
-    """The whole population `dcids` stand for on their flow axis when read from every one of
-    `datasets` over `years` (`region.whole_totals.requested_years`), or `None`.
+    """The whole population `dcids` stand for in every one of `datasets` over `years`, or `None`.
 
-    One dcid reads whole when every dataset marks it within `years` and the markers agree on
-    what it covers, which includes the `official` class. Several read whole when they are
-    exactly the members of one whole total set and each member reads so in every dataset, its
-    classes then the union of theirs. No dataset reads nothing whole."""
+    One dcid needs agreeing markers, several must be exactly one whole total set.
+    """
     return _reading(dcids, datasets=datasets, within=lambda marker: _within(marker, years))
 
 
 def whole_population(dcids: Collection[str], *, datasets: Sequence[str]) -> WholeReading | None:
-    """The whole population `dcids` stand for in every one of `datasets` over whatever years
-    their markers cover (`whole_reading` with no years check), or `None`: the reading of a side
-    a request names as one whole population alone, which the Spec reads again over the identity's
-    window (`spec_build.answer_identity`)."""
+    """`whole_reading` without the years check. The Spec rechecks over the identity's window."""
     return _reading(dcids, datasets=datasets, within=lambda _marker: True)
 
 
@@ -162,7 +118,6 @@ def _reading(
     datasets: Sequence[str],
     within: Callable[[WholeMarker], bool],
 ) -> WholeReading | None:
-    """`whole_reading` with each marker's years judged by `within`."""
     index = get_index()
     members = frozenset(dcids)
     if not datasets or not members:
@@ -207,19 +162,11 @@ def _reading(
 
 
 def identity_whole_groups(identity: BaseIdentity) -> dict[str, NamedGroup]:
-    """The group of each flow role whose entities the dataset elected for `identity`
-    (`measure_election.identity_dataset`) reads as the whole population of the role's side over
-    the identity's requested window (`whole_reading`), by role key: one whole total ("ODA to
-    Ethiopia" binds `DACOfficialDonors`) or the members of one whole total set. Empty for an
-    identity whose dataset the code index does not elect.
+    """The roles whose entities read as their side's whole population over the identity's window.
 
-    Each door reads it on the roles it picks (`whole_groups_over_identity`): a first answer on
-    the roles its request named or was offered a whole population on, and a resubmit on the
-    roles it posts a whole group or no group on, so both label such a role alike, a span
-    counted back from now included. An identity naming every member of a whole total set
-    reads as that set on a resubmit that posts no group on the role, since the identity does
-    not include the request's words. `"official donors"` beside `"private donors"` answers two
-    named parties, and a resubmit of its identity reads `"all donors including private"`."""
+    An identity naming every member of a whole total set reads as the set on a resubmit posting no
+    group, since it does not include the request's words.
+    """
     dataset = identity_dataset(identity)
     if dataset is None:
         return {}
@@ -233,20 +180,14 @@ def identity_whole_groups(identity: BaseIdentity) -> dict[str, NamedGroup]:
 
 
 def unread_whole_group(group: NamedGroup, dcids: Collection[str]) -> NamedGroup | None:
-    """A whole population (`group.whole_of`) whose identity does not read the role binding
-    `dcids` whole, as both doors state it (`spec_build._restate_whole_groups`, and
-    `definition_request.definition_named_groups` for a posted group): `None` where the group
-    stands for one whole total, which the role then binds as a party, and otherwise the
-    plain named set of the role's parties (`plain_whole_set`)."""
+    """A group whose identity no longer reads the role whole: `None` for one total, else the plain
+    set.
+    """
     return None if group.total is not None else plain_whole_set(dcids)
 
 
 def plain_whole_set(dcids: Collection[str]) -> NamedGroup | None:
-    """The plain named set of a role binding exactly the members of one whole total set,
-    labelled by the set's phrase, with no whole reading (`"all donors including private"` in
-    a year not covered by a member's marker), or `None` for any other parties. It names no
-    graph node and no total, so a resubmit reads a group it is posted back with, which
-    posts neither, through this rule."""
+    """A named set for exactly a whole total set's members, with no whole reading and no graph node."""
     members = frozenset(dcids)
     whole_set = whole_total_set_of(members)
     if whole_set is None:
@@ -257,11 +198,6 @@ def plain_whole_set(dcids: Collection[str]) -> NamedGroup | None:
 def whole_groups_over_identity(
     identity: BaseIdentity, roles: Iterable[str]
 ) -> dict[str, NamedGroup]:
-    """The whole populations `identity_whole_groups` reads over `identity`, on `roles` only,
-    by role key. Both doors read a role whole through it: a first answer on the roles its
-    request named or was offered a whole population on (`spec_build.answer_identity`), and a
-    resubmit on the roles it posts a whole group on or posts no group on
-    (`definition_request.definition_named_groups`). A role outside `roles` gains no whole
-    population."""
+    """A role outside `roles` gains no whole population."""
     asked = set(roles)
     return {role: group for role, group in identity_whole_groups(identity).items() if role in asked}

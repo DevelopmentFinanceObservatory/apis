@@ -1,18 +1,8 @@
-"""The public definition an edit of a stored base dataset starts from, with the edit's scope
-`options` applied.
+"""The public definition an edit of a stored base dataset starts from, with the scope `options`
+applied. It calls no model.
 
-An option id is one declared option of a scope rule (`dfo_apis.search.scope.vocabulary`),
-such as `flow_scope:inclusive`, `measure_basis:gross` or `sector:120+130`.
-`options_definition` compiles the base's stored scope with those options switched on
-(`stored_scope.StoredScope.compile`). Every axis the options do not
-name keeps the option the base has unless that option conflicts with a switched one, and
-then moves as a default does. The identity the scope compiles to is the edited dataset.
-It reads the code index and coverage of the bound release and calls no model.
-
-The result is an identity version 2 public definition at either identity version of the
-base. A spec1 base compiles as spec1 and its result is imported under the cutover taxonomy
-(`import_v1.import_publishable`), the import route 5's import form runs. So a spec1 base and
-its identity version 2 import edit to one dataset.
+A spec1 base compiles as spec1 and is then imported as route 5's import form does, so a spec1 base
+and its identity version 2 import edit to one dataset.
 """
 
 from __future__ import annotations
@@ -40,17 +30,13 @@ from dfo_apis.v2.scope_names import (
 )
 
 MAX_OPTIONS = 6
-"""Options one edit names: at most one per scope axis."""
+"""At most one per scope axis."""
 
 _OPTION_ID = TypeAdapter(Annotated[str, Field(pattern=PUBLIC_OPTION_ID_PATTERN, max_length=128)])
 
 
 def checked_options(options: object) -> list[str]:
-    """The engine's ids of `options` as posted: a list of 1 to `MAX_OPTIONS` option ids.
-
-    Raises:
-        ProblemError: `400 request_invalid` at `/options`, or at the id it refuses.
-    """
+    """Raises `ProblemError` (`400 request_invalid`) for anything but 1 to `MAX_OPTIONS` option ids."""
     if not isinstance(options, list) or not 0 < len(options) <= MAX_OPTIONS:
         raise ProblemError(
             "request_invalid",
@@ -76,19 +62,13 @@ def options_definition(
     base_id: str,
     rules: IdentityRules | None = None,
 ) -> dict[str, Any]:
-    """The identity version 2 public definition of the stored dataset `base_id`, whose scope
-    `stored` is built over (`stored_scope.read_stored_scope`), with the scope `options`
-    applied, imported under `rules`, the enabled identity rules when `None` (`public_v2`).
-    An empty `options` gives the base itself in that form. Call it with the release bound.
+    """The identity version 2 public definition of `base_id` with the scope `options` applied.
+
+    Call it with the release bound.
 
     Raises:
-        ProblemError: `422 requested_option_unavailable` at `/options/<i>` for an option on
-            an axis the base has no choice on, one the axis does not offer, or one that
-            cannot serve. Its `cause` is the option's reason on the release, such as
-            `provider_not_offered` or `option_not_covered`. The same code comes at `/options` with the cause
-            `option_not_applicable` for options whose bindings the base's identity cannot
-            take together. `422 conflicting_requested_options` for two options that
-            conflict, its `cause` the conflict. As `public_v2` raises for the result.
+        ProblemError: `422 requested_option_unavailable` or `conflicting_requested_options`, and
+            as `public_v2` raises.
     """
     entries = [
         Entry(
@@ -115,9 +95,6 @@ def options_definition(
 
 
 def not_applicable(base_id: str, exc: ScopeTableError) -> ProblemError:
-    """`422 requested_option_unavailable` at `/options`, cause `option_not_applicable`, for
-    options whose bindings the identity of the base `base_id` cannot take, as reading its
-    stored scope or compiling options over it raises (`scope.edits.ScopeTableError`)."""
     return ProblemError(
         "requested_option_unavailable",
         detail=f"The options cannot apply to {base_id}: {exc}.",
@@ -127,14 +104,8 @@ def not_applicable(base_id: str, exc: ScopeTableError) -> ProblemError:
 
 
 def public_v2(compiled: BaseIdentity, *, rules: IdentityRules | None = None) -> dict[str, Any]:
-    """The identity version 2 public definition of the engine identity `compiled`, imported
-    under the cutover taxonomy of `rules`, the enabled identity rules when `None`, when it is
-    spec1 (`edits.public_base`).
-
-    Raises:
-        ProblemError: `422` with the importer's reason as the code for a spec1 identity the
-            import refuses, and `422 placement_error` for an identity the identity rules do
-            not read.
+    """Raises `ProblemError` (`422`) for a spec1 identity the import refuses, or `placement_error`
+    for an identity the rules do not read.
     """
     document = compiled.model_dump(mode="json", exclude_none=True)
     try:

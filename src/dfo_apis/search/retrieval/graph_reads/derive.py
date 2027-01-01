@@ -1,24 +1,8 @@
-"""Confirm recall candidates and build one `ShapeDraft` per five-tuple, role class and
-membership authority.
+"""Confirm recall candidates and build one `ShapeDraft` per five-tuple, role class and membership
+authority.
 
-A five-tuple's subject-only members and its role-bearing members are separate shapes,
-since no election orders one against the other. Members whose family the release's code
-index decides and members whose family the graph walk decides are separate shapes too
-(`walked_members.member_family`), so one authority determines membership for each
-shape. Members of distinct index families of one five-tuple, such as CRS and DAC1
-flows, also form separate shapes.
-
-Each shape includes confirmed member arcs and a slot taxonomy sourced from the index, the
-family members in the catalogue's tables, or its recall pool. Binding can proceed without
-further graph reads.
-
-`derive_shapes` marks its stages with `dfo_data_tools.platform.telemetry.timings.phase`: `shape_arcs` (Topic
-expansion and the candidates' arc read), `shape_probe` (the place-availability probe, and
-within it `shape_probe_coverage`, the part coverage answers),
-`shape_labels` (the constraint label read) and `shape_groups` (grouping and building the
-shapes). The marks record onto the collector the caller binds with `dfo_data_tools.platform.telemetry.timings.collecting`
-(`_derive_pool` in `region/phase_intake.py` does so inside its worker closure), and nothing
-when none is bound.
+Subject-only and role-bearing members are separate shapes, since no election orders them, as are
+members of different index families. Binding does not need a further graph read.
 """
 
 from __future__ import annotations
@@ -107,30 +91,19 @@ CONVERSION_TABLE_STAT_VARS: frozenset[str] = frozenset(
     for recipe in RECIPE_BODIES.values()
     for stat_var in (recipe.exchange_rate_variable, recipe.deflator_variable)
 )
-"""The StatVars the conversion tables serve, each recipe's rate and deflator under its
-`table_provenance`. They are conversion inputs, so
-`_rank_candidate_pool` drops them from the pool every recall route feeds."""
+"""Conversion inputs, dropped from every recall route."""
 
-# Margin subtracted from the top real (non-topic) recall score when computing
-# a topic-expansion-only member's expansion rank (see _split_and_expand_topics
-# below). It keeps an expanded member ordered strictly below the best
-# recalled candidate, so a tie-cluster of expanded leaves can never outrank
-# the genuine candidate that set that ceiling in the pool's rank order.
+# Keeps a Topic-expanded member strictly below the best recalled candidate, so tied expanded leaves
+# never outrank the candidate that set that ceiling.
 EXPANSION_RANK_EPSILON = 1e-4
 
-# A group of confirmed members: their five-tuple, whether they are role-bearing, and the
-# properties of the index family they belong to, or None when the graph walk decides it.
+# The family properties are None when the graph walk decides membership.
 type _GroupKey = tuple[FiveTuple, bool, frozenset[str] | None]
 
 
 def upstream_source(variables: Iterable[str]) -> UpstreamSource | None:
-    """The single upstream source of a shape's `variables`, when the bound
-    catalogue admits exactly one (source, Data Commons) pair across all variables,
-    with provenance for every variable and coverage in DFO for none. Otherwise `None`.
-
-    `spec_build.build_shape_model` reads it over the members an answer serves.
-    Search serves a variable from DFO's facet wherever DFO has data, so
-    its base rows name no source the answer comes from.
+    """The single upstream source of `variables` with no DFO coverage for any, else None. Search
+    serves DFO's facet wherever DFO has data, so base rows name no source.
     """
     catalogue = current_catalogue()
     pairs: set[tuple[SourceRef, DataCommons]] = set()
@@ -146,12 +119,7 @@ def upstream_source(variables: Iterable[str]) -> UpstreamSource | None:
 
 
 def _is_role_bearing_candidate(observation_properties: tuple[str, ...]) -> bool:
-    """Whether a candidate's raw `observationProperties` arc declares a role.
-
-    A
-    degenerate arc counts as role-bearing here. `group_roles` later
-    skips the member as unanswerable.
-    """
+    """A degenerate arc counts as role-bearing, and `group_roles` later skips the member."""
     try:
         return declared_roles(observation_properties) != ("observationAbout",)
     except DegenerateObservationProperties:
@@ -160,15 +128,12 @@ def _is_role_bearing_candidate(observation_properties: tuple[str, ...]) -> bool:
 
 @dataclasses.dataclass(frozen=True)
 class _TopicExpansion:
-    """Non-Topic recall candidates and BFS-expanded members with ranking metadata."""
-
     non_topic_svs: list[str]
     recall_svs: set[str]
     expanded_svs: list[str]
     expansion_rank: dict[str, float]
-    # leaf -> the recall score of the topic root that reached it, uncapped.
+    # Uncapped.
     expansion_root_score: dict[str, float]
-    # leaf -> the topic root that reached it.
     expansion_root: dict[str, str]
 
 
@@ -181,22 +146,15 @@ def _split_and_expand_topics(
 ) -> _TopicExpansion:
     """Expand strong Topic candidates into member statistical variables before confirmation.
 
-    Topics lack the five-tuple arcs confirmation needs. Some, such as dev-finance
-    Scheme x Sector rollups, fan out to 1,700 to 5,200+ statistical variables; mixing them into a
-    `node_arcs_batch` with leaf statistical variables can raise latency from ~200 ms to 3-5+ s.
-
-    Expand roots within `topic_expand_margin` of the best pool score, up to
-    `topic_expand_max_roots`; `topic_leaves` limits each root's size. The pool
-    score includes Topics because the answer-bearing Topic can rank below other
-    Topics and the best non-Topic candidate.
+    Topics lack five-tuple arcs, and some fan out to thousands of variables, which in a
+    `node_arcs_batch` with leaves can take seconds, so roots and leaves are limited. The best score
+    includes Topics because the answer-bearing Topic can rank below other candidates.
     """
     topic_svs = [sv for sv in pool if is_topic_candidate(sv, sv_types.get(sv))]
     non_topic_svs = [sv for sv in pool if not is_topic_candidate(sv, sv_types.get(sv))]
 
     expanded_svs: list[str] = []
-    # leaf -> the topic root that reached it, and that leaf's ordering
-    # rank. A member reached by two roots keeps the first (strongest, roots
-    # are score-descending) root's rank.
+    # The first, strongest, root wins.
     expansion_rank: dict[str, float] = {}
     expansion_root_score: dict[str, float] = {}
     expansion_root: dict[str, str] = {}
@@ -215,12 +173,8 @@ def _split_and_expand_topics(
         if qualifying_roots:
             leaf_to_root = topic_leaves(qualifying_roots, graph=graph)
             expanded_svs = list(leaf_to_root)
-            # Expanded members have no measured recall score. Keep them out of
-            # `sv_scores`. `expansion_rank` orders them without affecting confidence.
-            # Cap each root below the best real score, stepping down by epsilon per
-            # root to preserve order. This stops a topic self-match (GDP at 1.0)
-            # displacing a scored `StatVar` (0.9084). Use raw root scores when no
-            # non-Topic candidate exists.
+            # Expanded members have no measured score, so they stay out of `sv_scores`. Capping each
+            # root below the best real score stops a Topic self-match displacing a scored `StatVar`.
             non_topic_scores = [sv_scores.get(sv, 1.0) for sv in non_topic_svs]
             top_real_score = max(non_topic_scores) if non_topic_scores else None
             root_rank: dict[str, float] = {}
@@ -254,11 +208,8 @@ def _rank_candidate_pool(
     sv_scores: dict[str, float],
     expansion_rank: dict[str, float],
 ) -> list[str]:
-    """De-duplicate and rank by recall score or, for expanded members, root rank.
-
-    Conversion-table statistical variables (`CONVERSION_TABLE_STAT_VARS`) leave the pool here.
-    Stable sorting preserves expansion order for ties and unranked members, so
-    ranked expansions survive alongside a wide recall pool.
+    """De-duplicate and rank by score or root rank. The sort is stable, so expansion order survives
+    ties.
     """
     pool_rank = {
         sv: (sv_scores[sv] if sv in sv_scores else expansion_rank.get(sv))
@@ -280,10 +231,9 @@ def stand_pool(
     expansion_root_score: dict[str, float],
     expansion_root: dict[str, str],
 ) -> list[str]:
-    """The ranked pool as the variables its members stand as (`stand_in`), in the pool's
-    order. The score, expansion rank and root score maps and `recall_svs` gain each
-    successor under the best value of the variables standing as it, in place, and
-    `expansion_root` the root of the variable its expansion rank comes from."""
+    """The pool as the variables its members stand as. The score and rank maps gain each successor
+    under the best value, in place.
+    """
     catalogue = current_catalogue()
     standing = {sv: stand_in(sv, catalogue=catalogue) for sv in candidate_pool}
     if all(standing[sv] == sv for sv in candidate_pool):
@@ -305,32 +255,22 @@ def stand_pool(
 def _read_candidate_arcs(
     candidates: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, dict | None], int]:
-    """Every candidate's `->*` arcs in one `node_arcs_batch`, and how many of the
-    candidates the catalogue's tables answered.
-
-    The origin client checks the catalogue's arc tables first, then reads the
-    remaining candidates live in arc batches under the request's deadline."""
+    """Also returns how many candidates the catalogue's tables answered. The rest are read live."""
     catalogue = current_catalogue()
     table_answered = sum(1 for sv in candidates if arcs_mirrored(sv, catalogue=catalogue))
     return graph.node_arcs_batch(candidates), table_answered
 
 
 def held_family(five_tuple: FiveTuple, *, role_bearing: bool) -> FamilySummary | None:
-    """The family of `five_tuple` whose role class is `role_bearing`, as the catalogue's
-    tables contain it (`Catalogue.held_family`), or None when they have no member of it.
-
-    The catalogue job summarised the family when it built the tables, so this reads one
-    row. The caller asks only for a five-tuple the code index does not include, whose members
-    belong to no index family (`member_group_class`)."""
+    """None when the catalogue's tables have no member of the family. Ask only for a five-tuple the
+    code index does not include.
+    """
     return current_catalogue().held_family(FamilyKey.from_shape(five_tuple, role_bearing))
 
 
 def _build_sv_facts(candidates: list[str], arcs_by_dcid: dict[str, dict | None]) -> dict[str, dict]:
-    """Read confirmed arcs, five-tuples, and constraints.
-
-    Five-tuples are partial. WHO GHED statistical variables omit `measuredProperty`.
-    Missing tuple members do not drop an SV. Materialisation's observation
-    probe decides answerability.
+    """Five-tuples may be partial (WHO GHED omits `measuredProperty`), which does not drop a
+    variable.
     """
     sv_facts: dict[str, dict] = {}
     for sv_dcid in candidates:
@@ -348,15 +288,6 @@ def _build_sv_facts(candidates: list[str], arcs_by_dcid: dict[str, dict | None])
 
 @dataclass(frozen=True)
 class _PlaceProbe:
-    """What the availability probe found for the confirmed candidates.
-
-    `units` maps each dcid with observations at a probed place to the units of the facets
-    with data (`ShapeDraft.place_units`). `coverage` maps every probed dcid to the
-    places with observations and the years each facet covers there
-    (`ShapeDraft.member_coverage`). `places` are the places the probe read
-    (`ShapeDraft.availability_places`).
-    """
-
     units: dict[str, frozenset[str | None]]
     coverage: dict[str, ReadingCoverage]
     places: frozenset[str]
@@ -371,22 +302,12 @@ def probe_place_availability(
     deadline: float | None,
     coverage: CoverageIndex | None,
 ) -> _PlaceProbe | None:
-    """Probe all confirmed candidates for observations at `place_dcids`, under the monotonic
-    `deadline` (None for no bound).
+    """Probe confirmed candidates for observations at `place_dcids`, under the monotonic `deadline`.
 
-    Use `coverage` for candidates it lists with both provider and recipient roles
-    (`_two_role_covered`), in one pass timed as `shape_probe_coverage`. Every other candidate is read in one graph batch. The mixer answers a
-    two-role variable's facet read from one observation group alone, while a subject-only or one-role
-    variable has one observation group per place, so the two sources agree there.
-
-    Return `None` when no place is known or the optional graph read fails. Otherwise
-    each dcid's units and per-place year spans (`_PlaceProbe`). A dated request can widen
-    the graph read under `force_full_facets(True)`. Recheck the count it reads against
-    `full_facets_max_candidates` because Topic expansion follows the caller's
-    raw-count check; above the bound, `force_full_facets(False)` keeps this
-    probe from fetching full history. Within the bound, the widened read shares
-    the dated observation request's cache key. Graph errors and a read past `deadline` fail
-    open, and a failed probe is noted as a lost read (`degraded_reads.note_lost_read`).
+    The mixer answers a two-role variable's facet read from one observation group alone, so those
+    use `coverage`. A widened read is rechecked against `full_facets_max_candidates`, since Topic
+    expansion follows the caller's count. None when no place is known or the read fails: graph
+    errors fail open and are noted as a lost read.
     """
     if not place_dcids:
         return None
@@ -448,13 +369,9 @@ def probe_place_availability(
 
 
 def _two_role_covered(sv_facts: Mapping[str, dict], coverage: CoverageIndex) -> list[str]:
-    """Candidates with both a provider and a recipient role in `coverage`,
-    which supplies their place availability.
-
-    A place is bound to the provider role and the recipient stays open, matching the observation group a graph facet read uses. Use every catalogue-admitted coverage facet before
-    applying per-group precedence (`role_bearing_facet_candidates_by_donor`), the closest match
-    to the graph read's every facet. A served-rows read would drop facets and so narrow the
-    units or the availability the probe reports."""
+    """A place is bound to the provider and the recipient stays open, as a graph facet read does.
+    Use every admitted coverage facet, since served rows would narrow units and availability.
+    """
     return [
         sv
         for sv in sv_facts
@@ -472,11 +389,9 @@ def graph_facets_at(
     graph: EngineGraphClient,
     deadline: float | None,
 ) -> dict[str, dict[str, list[Facet]]] | None:
-    """`svs`' facets at `places` in one graph batch, or None when the read fails
-    (`probe_place_availability`). The read fails open, so it runs under `deadline` or the
-    fail-open budget (`fail_open_reads`), whichever ends first. A read past its byte cap
-    leaves availability unknown without noting a lost read, since the same read would hit
-    the cap again."""
+    """None when the read fails open. A read past its byte cap notes no lost read, since it would
+    hit the cap again.
+    """
     narrow_scope: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
     if full_facets_max_candidates is not None and len(svs) > full_facets_max_candidates:
         logger.info(
@@ -516,15 +431,8 @@ def _fetch_constraint_labels(
     families: Iterable[FamilySummary] = (),
     rows: Iterable[StatVarRow] = (),
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Fetch property, value and population-type labels in one graph call, for the
-    confirmed members, the catalogue-backed `families` and the index `rows` of the ratio families
-    groups merged (`walked_members.ratio_twins_of`).
-
-    Return raw graph labels and value labels. For indexed values, use the
-    code-index label without its code-system suffix so ordinary query wording
-    still matches (for example, `standard grant`). A UN System family is
-    labelled by its population type (`_build_group_shape`), and every shape
-    includes its population type's name (`ShapeDraft.pop_type_name`).
+    """Property, value and population-type labels in one graph call. Indexed values use the
+    code-index label without its code-system suffix, so query wording matches.
     """
     families = list(families)
     rows = list(rows)
@@ -552,8 +460,6 @@ def _fetch_constraint_labels(
 
 
 def value_labels_of(values: Iterable[str], labels: Mapping[str, str]) -> dict[str, str]:
-    """A shape's value labels (`ShapeDraft.value_labels`): the graph `labels` of one batched
-    read, with labels for indexed `values` taken from their code rows."""
     code_index = get_index()
     value_labels = dict(labels)
     for value_dcid in values:
@@ -583,11 +489,6 @@ def _shape_draft_for_group(
     group_recalled: bool,
     value_labels: dict[str, str],
 ) -> ShapeDraft:
-    """Build a ShapeDraft from confirmed group facts.
-
-    Index-sourced taxonomies call this before and after merging properties.
-    each call must receive its current properties and labels.
-    """
     return shape_draft_from(
         shape_id=shape_id,
         label=shape_label,
@@ -602,8 +503,7 @@ def _shape_draft_for_group(
         prop_labels=prop_labels,
         prop_observed_values=dict(prop_observed_values),
         sv_arc_facts=group_arc_facts,
-        # The group's recalled and Topic-expanded members, a recall sample by
-        # construction regardless of size. See ShapeDraft.sv_arc_facts_complete.
+        # A recall sample by construction, whatever its size.
         sv_arc_facts_complete=False,
         representative_score=rep_score,
         expansion_rank_score=expansion_rank_score,
@@ -621,12 +521,9 @@ def _shape_draft_for_group(
 def member_group_class(
     dcid: str, five_tuple: FiveTuple, arcs: dict
 ) -> tuple[bool, IndexFamily | None]:
-    """Return member `dcid`'s group class: whether it declares a role, and the release's code
-    index family it belongs to (`walked_members.member_family`), or None when the graph walk
-    decides its family.
-
-    Derive groups members by five-tuple and class, and a resubmit reads the class of the
-    members it re-reads to rebuild their shape's id (`group_shape_id`)."""
+    """Whether the member declares a role, and its index family. A resubmit reads the same to
+    rebuild the shape id.
+    """
     return (
         _is_role_bearing_candidate(tuple(dcids_for(arcs, "observationProperties"))),
         member_family(dcid, five_tuple, dcids_for(arcs, "constraintProperties")),
@@ -634,8 +531,6 @@ def member_group_class(
 
 
 def index_shape_label(family: IndexFamily, *, population_type_label: str) -> str:
-    """Return the label of a shape whose membership index `family` decides
-    (`index_family_label`). Derive and a resubmit label such a shape with this."""
     return index_family_label(
         family,
         index=get_index(),
@@ -648,8 +543,6 @@ def index_shape_label(family: IndexFamily, *, population_type_label: str) -> str
 def _group_roles(
     group_arc_facts: Mapping[str, dict], held_role_arcs: Mapping[str, dict] | None
 ) -> GroupRoles:
-    """Use confirmed and catalogue family members when they yield one axis mapping.
-    Otherwise use confirmed members alone (`facts.group_roles`)."""
     if held_role_arcs:
         with contextlib.suppress(RoleSignatureError, DegenerateObservationProperties):
             return group_roles({**group_arc_facts, **held_role_arcs})
@@ -659,7 +552,6 @@ def _group_roles(
 def _slot_values(
     slot_keys: Sequence[SlotKeyDraft], values: Mapping[str, Sequence[str]]
 ) -> dict[str, list[str]]:
-    """The slot taxonomy of `slot_keys` over each property's `values`, each value once."""
     return {
         f"{slot.axis}:{slot.property_dcid}": list(dict.fromkeys(observed))
         for slot in slot_keys
@@ -686,34 +578,16 @@ def _build_group_shape(
     held_role_arcs: Mapping[str, dict] | None = None,
     ratio: RatioTwins | None = None,
 ) -> tuple[ShapeDraft | None, bool, bool]:
-    """Build one ShapeDraft for a confirmed group: the subject-only or the role-bearing
-    members of one five-tuple that one authority decides the membership of.
+    """Build one `ShapeDraft` for a confirmed group.
 
-    `held` is the group's family as the catalogue's tables contain it (`held_family`), or
-    None when they contain none of its members. Given it, the slot keys, the label and, for a
-    five-tuple the code index does not include, the slot taxonomy read the whole family, the
-    confirmed members' values first. Without it they read every confirmed member. The
-    availability probe narrows neither: it sets `place_available` and `place_units` only.
-    `held_role_arcs` has the arcs of every catalogue member of the role-bearing family that
-    declares a role set: the shape declares the roles of the whole family
-    (`facts.group_roles`), as the role-class election reads it, unless the family's roles
-    have no single axis mapping, when it declares its confirmed members' roles.
-    `ratio` is the ratio family a merged group stands for (`walked_members.ratio_twins_of`):
-    the shape declares the union of its classes' roles, and its slot keys and taxonomy read
-    every row of every class first, so they are the same whatever recall returned.
-
-    Return `(None, unusable_roles, zero_member)` when no single axis mapping
-    covers the members' roles or the tuple has no schema member. Otherwise
-    return the shape with both flags false. Members that declare different
-    roles on distinct axes share one shape including the union of their roles.
-    `family` is the index family that decides the group's membership, or None when the
-    graph walk decides it.
+    With `held`, slot keys and label read the whole family, so they do not depend on recall. The
+    probe narrows neither: availability is evidence the status rule reads. A `ratio` group reads
+    every row of every class first, for the same reason. Returns `(None, unusable_roles,
+    zero_member)` when no single axis mapping covers the roles or the tuple has no schema member.
     """
-    # One confirmed arc map feeds role validation, stamping, and downstream representatives.
     group_arc_facts = {sv: sv_facts[sv]["arcs"] for sv in group_svs}
 
-    # Without a schema field, `identity_shape_for` yields `{"kind": "statvar_schema"}`,
-    # which identity validation rejects.
+    # Without a schema field the identity is `statvar_schema`, which identity validation rejects.
     identity_member = identity_shape_for(
         pop_type_dcid=(five_tuple.population_type or ""),
         meas_prop_dcid=(five_tuple.measured_property or ""),
@@ -730,8 +604,7 @@ def _build_group_shape(
         )
         return None, False, True
 
-    # Members must share one axis mapping. Mismatches are quiet. A degenerate arc
-    # is a graph integrity fault, so log the offending members before skipping.
+    # A mismatch is quiet. A degenerate arc is a graph integrity fault, so log it before skipping.
     try:
         roles = (
             union_roles([c.roles for c in ratio.classes])
@@ -754,8 +627,6 @@ def _build_group_shape(
                 )
         return None, True, False
 
-    # The probe says whether the group has data at the place and in which units. Slot keys
-    # and taxonomy values keep every member: availability is evidence the status rule reads.
     place_units: frozenset[str | None] | None = None
     if place_probe is not None:
         units_by_available_sv = place_probe.units
@@ -764,14 +635,12 @@ def _build_group_shape(
         if group_available:
             place_units = frozenset().union(*(units_by_available_sv[sv] for sv in group_available))
     else:
-        # Unknown means the probe did not establish that the place lacks data.
+        # Unknown means the probe did not show that the place lacks data.
         place_available = None
 
-    # Slot keys use every member, independent of place availability;
-    # otherwise unavailable members could hide a property that should be unbound.
+    # Use every member, or unavailable ones could hide a property that should be unbound.
     prop_observed_values: dict[str, list[str]] = defaultdict(list)
-    # A ratio family's rows are every member of its classes, so they lead and the recalled
-    # members add nothing to their order.
+    # A ratio family's rows lead, so recalled members add nothing to their order.
     ratio_constraints = (
         [row.constraint_properties for c in ratio.classes for row in c.rows]
         if ratio is not None
@@ -794,15 +663,9 @@ def _build_group_shape(
     constraint_props = list(prop_observed_values.keys())
     prop_labels: dict[str, str] = {p: prop_labels_raw.get(p, p) for p in constraint_props}
 
-    # `group_svs` is score-descending. Use its first scored member for rank and its
-    # highest-scoring recalled member for the label, falling back to that representative.
-    # A role-bearing group whose members declare more than one role set takes its
-    # least-constrained recalled member instead, the highest-scoring of a tie. The mint
-    # keeps this label for a family in the catalogue, so it is the answer's name; any
-    # other such shape the mint renames within the role set the bound roles elect
-    # (`bound_values._recalled_role_class_shape`), which gives this name when the query
-    # binds only the recipient side. "Publicly guaranteed debt" recalls the bondholders'
-    # share of IDS debt stocks above the PPG total, and the stock reads as the total.
+    # Rank comes from the first scored member and the label from the best recalled one. Where
+    # members declare several role sets the label comes from the least constrained, so a share
+    # ("publicly guaranteed debt" owed to bondholders) does not read as the total.
     rep_sv_dcid = next((sv for sv in group_svs if sv in sv_scores), group_svs[0])
     named = [sv for sv in group_svs if sv in recall_svs]
     if roles.optional and family is None:
@@ -811,8 +674,6 @@ def _build_group_shape(
     pop_type_name = prop_labels_raw.get(
         (five_tuple.population_type or ""), (five_tuple.population_type or "")
     )
-    # An index family reads as what all its rows share. Any other group reads as its family
-    # does (`walked_family_label`), with preference for the recalled member's name.
     if family is not None:
         shape_label = index_shape_label(family, population_type_label=pop_type_name)
     else:
@@ -829,9 +690,8 @@ def _build_group_shape(
             )
             or STANDARD_SHAPE_LABEL
         )
-    # Topic-only groups have no measured recall score.
     rep_score = sv_scores.get(rep_sv_dcid)
-    # Ordering only for unscored groups. It never substitutes for confidence.
+    # Ordering only, never a substitute for confidence.
     expansion_rank_score = (
         None
         if rep_score is not None
@@ -840,7 +700,6 @@ def _build_group_shape(
             default=None,
         )
     )
-    # The measured evidence an unscored group meets the score floor on.
     group_root_score = (
         None
         if rep_score is not None
@@ -849,7 +708,6 @@ def _build_group_shape(
             default=None,
         )
     )
-    # The root of the leaf an unscored group's rank comes from, its first at that rank.
     group_root = (
         None
         if rep_score is not None
@@ -862,7 +720,7 @@ def _build_group_shape(
             None,
         )
     )
-    # True for non-Topic recall members. False for expansion-only groups.
+    # False for expansion-only groups.
     group_recalled = any(sv in recall_svs for sv in group_svs)
 
     shape = _shape_draft_for_group(
@@ -885,12 +743,9 @@ def _build_group_shape(
         value_labels=value_labels,
     )
 
-    # Read every index row of the five-tuple, across datasets, so the slot keys
-    # stay those of the whole five-tuple. No taxonomy is scoped to the probed place.
+    # Read every index row of the five-tuple, across datasets, unscoped to the place.
     index_family = shape_family(shape)
     if index_family is not None:
-        # The index may add properties missed by the confirm sample. Append them
-        # in index row order.
         new_props = [p for p in index_family.values if p not in prop_observed_values]
         if new_props:
             for prop_dcid in new_props:
@@ -926,8 +781,7 @@ def _build_group_shape(
             slot_keys=shape.slot_keys,
             member_facts={sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in group_arc_facts.items()},
         )
-    # The probe reads facets per place, not per role tuple, so a role-bearing member's
-    # coverage is unknown.
+    # The probe reads facets per place, so a role-bearing member's coverage is unknown.
     member_coverage = (
         {sv: place_probe.coverage.get(sv, {}) for sv in group_svs}
         if place_probe is not None and not is_role_bearing(shape)
@@ -945,9 +799,7 @@ def _build_group_shape(
 
 
 def _held_role_arcs(five_tuple: FiveTuple, role_bearing: bool) -> dict[str, dict] | None:
-    """Arcs of catalogue members whose declared roles were read
-    (`bound_values.held_members`). Read the family once per request. Return None
-    for a subject-only family, where every member declares `observationAbout`."""
+    """None for a subject-only family, where every member declares `observationAbout`."""
     if not role_bearing:
         return None
     held = held_members(FamilyKey.from_shape(five_tuple, role_bearing))
@@ -955,14 +807,10 @@ def _held_role_arcs(five_tuple: FiveTuple, role_bearing: bool) -> dict[str, dict
 
 
 def _ratio_key(five_tuple: FiveTuple, ratio: RatioTwins) -> FiveTuple:
-    """`five_tuple`, a class of `ratio`, over the base class's denominator: the key every
-    class of the family groups on."""
     return dataclasses.replace(five_tuple, measurement_denominator=ratio.base.denominator)
 
 
 def _twin_families(five_tuple: FiveTuple, ratio: RatioTwins) -> tuple[FamilyKey, ...]:
-    """The family keys of `ratio`'s classes other than its base, `five_tuple` being the
-    base's."""
     return tuple(
         FamilyKey.from_shape(
             dataclasses.replace(five_tuple, measurement_denominator=c.denominator), True
@@ -985,62 +833,17 @@ def derive_shapes(
     deadline: float | None = None,
     coverage: CoverageIndex | None = None,
 ) -> list[ShapeDraft]:
-    """Confirm recall candidates and build one shape per five-tuple and role class.
+    """Confirm recall candidates and build one shape per group.
 
-    Topic roots expand first, then every candidate is confirmed in one full-arc read
-    (`_read_candidate_arcs`). Check the catalogue's arc tables before reading the rest
-    live. Index-backed groups add properties beyond the sample. Other groups with
-    catalogue members use the full catalogue family for slot keys, label and taxonomy
-    (`held_family`). Save that family on `ShapeDraft.held_family` for
-    `bound_values.shape_member_facts` to read.
+    A superseded candidate stands as its successor, which takes its best score and rank. A shape of
+    rival rows alone is marked `rival`. `deadline` bounds the availability probe, and `coverage`
+    None makes it read every candidate from the graph.
 
-    `confirmed_svs` and the Topic leaves (`topic_leaves`) enter under their dcids,
-    superseded ones included, and rank under them. Each then stands as what Search reads
-    (`clients.graph.stand_in`): a superseded one as its successor, read once however many
-    candidates stand as it, and one with no successor has none of its arcs or observations
-    read. A successor takes the best score, expansion rank and recall standing of the
-    variables standing as it.
-
-    `rival_svs` are the rows recall added past its cut (`clients.graph.with_rival_families`).
-    They are confirmed with the other candidates, and a shape whose members are all rivals
-    is marked `ShapeDraft.rival`, and `ShapeDraft.closure` when they are all among
-    `closure_svs`, the rows recall added for a query phrase no recalled family reads
-    (`clients.graph.with_reading_families`). `basis_of` maps those of them that measure
-    another convention basis of recalled families to those families, and a shape whose
-    members are all among them takes them as `ShapeDraft.basis_of`.
-
-    `sv_scores` supplies measured recall scores. Expansion-only groups retain
-    no score and include a separate ordering rank. `sv_types` identifies Topic
-    roots. `place_dcids` are the places the availability probe reads. Slot keys and
-    taxonomy values use every group member. `full_facets_max_candidates` is re-checked
-    against the confirmed count, which topic expansion can inflate past the caller's
-    raw-count check. Above it the probe narrows to `needs_dates=False`. `None` leaves the
-    ambient facet scope unchanged. `deadline`, the part's monotonic soft deadline, bounds
-    the availability probe, which reads every confirmed candidate: at most recall's
-    `detect_k` candidates, `topic_expand_max_roots` roots of `topic_expand_max_members`
-    leaves each, and the rival rows. `coverage` is the request's coverage index. The probe
-    uses it for candidates it lists with two roles and reads the rest from the graph (`probe_place_availability`). `None` reads every candidate from the graph.
-
-    Return one shape per group: the members of one five-tuple that are subject-only or
-    role-bearing, and whose family the release's code index decides or does not
-    (`walked_members.member_family`). A role-bearing shape declares every role its
-    members declare (`facts.group_roles`), and marks optional the roles some member does
-    not declare. Its label, slot keys and family all come from that one group.
-
-    A role-bearing member that no index family decides and whose five-tuple is a class of a
-    ratio family (`walked_members.ratio_twins_of`) groups on the base class's five-tuple, so a
-    ratio and its by-creditor twin, whose denominators are a stock and its by-creditor
-    twin, derive one shape with the base's five-tuple, the union of the classes' roles and
-    the extra roles optional, as a stock and its by-creditor twin do. The family alone
-    decides this, so a merged shape's key, roles, slot keys and taxonomy are the same
-    whatever recall returned. Such a shape includes the family keys of the other classes
-    (`ShapeDraft.twin_families`). Ratios the index has no validated family of stay one
-    shape per denominator.
-    Groups without schema fields are skipped. A group whose roles put two names on one
-    flow axis, or have a degenerate arc, is skipped; raise `RoleSignatureError` only when
-    every group with a schema field has unusable roles.
+    A ratio and its by-creditor twin group on the base class's five-tuple, decided by the family
+    alone so it does not depend on recall. Groups with unusable roles are skipped.
+    `RoleSignatureError` is raised only when every group with a schema field is unusable.
     """
-    # Do not mutate a score map the caller may reuse across variables.
+    # Do not mutate a score map the caller may reuse.
     sv_scores = dict(sv_scores) if sv_scores else {}
     sv_types = sv_types or {}
 
@@ -1067,8 +870,7 @@ def derive_shapes(
             expansion_root=topic_expansion.expansion_root,
         )
 
-        # Full arcs supply five-tuples, constraints, and member facts. The roles-only read
-        # is insufficient.
+        # The roles-only read is not enough for five-tuples and constraints.
         arcs_by_dcid, table_answered = _read_candidate_arcs(candidate_pool, graph=graph)
 
         sv_facts = _build_sv_facts(candidate_pool, arcs_by_dcid)
@@ -1086,10 +888,7 @@ def derive_shapes(
         )
 
     with phase("shape_groups"):
-        # A degenerate arc reads as role-bearing, and `group_roles` refuses its group.
-        # A role-bearing member of a ratio family's class groups on the base class's
-        # five-tuple, so a ratio and its by-creditor twin, which divides by the by-creditor
-        # denominator, are one shape, as a stock and its by-creditor twin are.
+        # A ratio and its by-creditor twin are one shape.
         groups: dict[_GroupKey, list[str]] = defaultdict(list)
         group_families: dict[_GroupKey, IndexFamily | None] = {}
         ratios: dict[_GroupKey, RatioTwins] = {}
@@ -1104,7 +903,6 @@ def derive_shapes(
             groups[key].append(sv_dcid)
             group_families[key] = family
 
-        # A five-tuple the code index includes reads its slot values from the index.
         walked = [key for key in groups if key[2] is None and not five_tuple_families(key[0])]
         held_families: dict[_GroupKey, FamilySummary] = {}
         for key in walked:

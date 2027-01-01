@@ -1,20 +1,10 @@
-"""One tokeniser for code labels and query text, and the token-sequence lookup built on it.
+"""One tokeniser for code labels and query text, and the token-sequence lookup on it.
 
-A text is a sequence of word and separator tokens with their offsets in the text.
-Whitespace is no token. A word is a run of letters and digits, joined across single
-inner hyphens and apostrophes ("non-concessional", "d'Ivoire") and across a decimal point
-between two digits ("2.15"). Every other visible character is itself a separator token: "HIV/AIDS" is the word "HIV", the separator "/" and the word "AIDS", and "$2.15" is
-the separator "$" and the word "2.15". A token's text writes a typographic apostrophe as a straight
-one (U+2019 as U+0027), so the two spellings of "d'Ivoire" are one word.
-
-A label matches a query span when their words are equal, casefolded, and each gap
-between two words agrees. A gap is the separators between two words. A query gap with
-no separator matches any label gap, so "population policy programme" reads the label
-"population policy, programme". A query gap containing separators matches only the label
-gap with the same ones, so "health. Education" never reads the label "health
-education". An "&" between two words is the word "and", so "Transport & Storage" reads the
-label "transport and storage". Separators before a label's first word and after its last
-match nothing.
+A word is letters and digits, joined across inner hyphens, apostrophes and decimal points. Every
+other visible character is a separator token. A label matches a query span when the words are equal,
+casefolded, and each gap agrees: a query gap with no separator matches any label gap, and one with
+separators only the same ones, so "health. Education" never reads "health education". "&" between
+words is "and".
 """
 
 from __future__ import annotations
@@ -34,8 +24,6 @@ _TOKEN_RE = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class Token:
-    """One word or separator of a text, with its character offsets in that text."""
-
     text: str
     kind: TokenKind
     start: int
@@ -46,17 +34,12 @@ def _token_text(match: re.Match[str]) -> str:
     return match.group().replace("\u2019", "'")
 
 
-# The longest text `tokenize` keeps, in characters. It covers variable phrases, labels and
-# synonyms, and with `_KEPT_TEXTS` it bounds the memo: a text of this length has at most this
-# many tokens, under 25 kB, and an ordinary label takes about 2 kB.
+# Longest text `tokenize` memoises. With `_KEPT_TEXTS` it bounds the memo's memory.
 _KEPT_CHARS = 128
 _KEPT_TEXTS = 4_096
 
 
 def tokenize(text: str) -> tuple[Token, ...]:
-    """Every word and separator token of `text`, in text order. A text of at most
-    `_KEPT_CHARS` characters is split once and kept, since one search reads the same
-    phrases, labels and synonyms many times."""
     return _kept_tokens(text) if len(text) <= _KEPT_CHARS else _split(text)
 
 
@@ -76,19 +59,16 @@ _kept_tokens = functools.lru_cache(maxsize=_KEPT_TEXTS)(_split)
 
 
 def word_tokens(text: str) -> tuple[Token, ...]:
-    """The word tokens of `text`, in text order."""
     return tuple(token for token in tokenize(text) if token.kind == "word")
 
 
 def words_of(text: str) -> list[str]:
-    """The texts of `word_tokens`, for a caller that keeps the result and does not
-    read offsets. It skips building tokens and leaves the memo of `tokenize` alone."""
+    """Skips building tokens and leaves the memo of `tokenize` alone."""
     return [_token_text(match) for match in _TOKEN_RE.finditer(text) if match.lastgroup == "word"]
 
 
 def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:
-    """`span` less one trailing "s" on its last token, the one plural limit the
-    matcher makes, or `None` when that token is a lone character or ends otherwise."""
+    """The one plural limit the matcher makes. `None` for a lone character or another ending."""
     if not span:
         return None
     last = span[-1]
@@ -102,15 +82,11 @@ def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:
 
 @dataclass(frozen=True, slots=True)
 class _Key:
-    """A token sequence's casefolded words, an "&" between two of them as "and", and the
-    other separator texts of each gap. Edge separators are dropped."""
-
     words: tuple[str, ...]
     gaps: tuple[tuple[str, ...], ...]
 
 
 def _key(tokens: Sequence[Token]) -> _Key | None:
-    """The key of `tokens`, or `None` when they have no word."""
     words: list[str] = []
     gaps: list[tuple[str, ...]] = []
     pending: list[str] = []
@@ -135,7 +111,6 @@ def _key(tokens: Sequence[Token]) -> _Key | None:
 def _gaps_admit(
     label_gaps: tuple[tuple[str, ...], ...], query_gaps: tuple[tuple[str, ...], ...]
 ) -> bool:
-    """Whether each query gap matches its label gap, for two keys of equal words."""
     return all(
         not query_gap or query_gap == label_gap
         for label_gap, query_gap in zip(label_gaps, query_gaps, strict=True)
@@ -143,7 +118,6 @@ def _gaps_admit(
 
 
 def text_matches(label: str, tokens: Sequence[Token]) -> bool:
-    """Whether the text `label` matches the query span `tokens`."""
     label_key, query_key = _key(tokenize(label)), _key(tokens)
     return (
         label_key is not None
@@ -154,11 +128,7 @@ def text_matches(label: str, tokens: Sequence[Token]) -> bool:
 
 
 class TokenLookup[T]:
-    """Items found by the texts they include, matched against query token sequences.
-
-    `entries` pairs each text with its item. `get` returns every item one of whose texts
-    matches the query span, once each, in the order of their first matching entry.
-    """
+    """`get` returns each matching item once, in the order of its first matching entry."""
 
     __slots__ = ("_by_words",)
 
@@ -171,7 +141,6 @@ class TokenLookup[T]:
         self._by_words = by_words
 
     def get(self, tokens: Sequence[Token]) -> tuple[T, ...]:
-        """Every item with a text matching the query span `tokens`."""
         query = _key(tokens)
         if query is None:
             return ()

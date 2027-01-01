@@ -1,57 +1,9 @@
 """Builds a skills index from graph `AgentSkill` nodes and their attachments.
 
-The roster is capped at `SKILLS_ROSTER_MAX_RESULTS`. A dcid that is not `skill/`
-plus a valid skill id is left out. Skill nodes are read in response-sized
-chunks. A failed chunk leaves its skills unknown with `skill_build_unconfirmed`,
-while failure of every chunk aborts the build. A skill enters the catalogue
-when its `text` is present, decodes, fits `SKILL_BODY_MAX_BYTES`, and opens
-with front matter whose `name` is the skill id and whose `description` is a
-string. A skill failing any of these is left out with the code of the rule it
-broke. Every graph read goes through `DecodedTextGraph`, so bodies,
-references, and their byte limits measure decoded Markdown. Only chunk sizing
-and the pre-decode ceiling count stored characters: a stored body or reference
-longer than `JSON_ESCAPE_EXPANSION_FACTOR` times its decoded limit is refused
-before decoding, with the same issue an oversized decoded one gets. A skill
-attaches through two arcs: `skillAppliesTo` to ontology nodes and
-`skillAppliesToProvenance` to Provenance nodes. Missing either is valid. A skill
-declaring more than `SKILLS_APPLIES_TO_MAX_TARGETS` targets across both is
-excluded before attachment reads.
-
-The corpus budget applies per skill in roster order and bounds retained
-bytes. A skill reached after the budget is spent is left out with
-`skills_corpus_budget_exhausted`, and its reference dcids are withheld from
-every reference read. A skill's `agentSkillReferences` list is capped at
-`SKILL_REFERENCES_MAX_ENTRIES`. Reference bytes count against the same budget.
-A reference dcid outside the skill's `skill/<id>/` prefix, an invalid or
-duplicated `name` path, missing or undecodable content, an oversized
-reference, and a failed chunk produce `skill_resource_rejected`. Failure of
-every reference chunk aborts.
-
-Each skill's manifest lists `SKILL.md` and its references with the size and
-digest of their decoded bytes, and its content version digests the manifest.
-
-A `skillAppliesToProvenance` target is a `ProvenanceAttachment` by its arc. It
-does not need any read, reaches only itself at hop 0, and does not add any statistical variables to the count.
-For `skillAppliesTo` targets, six attachment properties are probed in batches.
-Unresolved targets use a type-then-range lookup. Incomplete pages yield
-`UnconfirmedAttachment`. Unsafe graph property names are rejected. Attachments
-sharing a counting property expand together. `StatVar` counts are deduplicated and
-capped at `SKILLS_BREADTH_COUNT_MAX_RESULTS`. `max_nodes` bounds the total across
-all counting-property groups and provenance attachments. Constraint-property
-attachments count through their admissible values. A classification read that
-raises fails every target in its batch, and a reach or `StatVar` count read that
-raises fails its skill. Each such skill stays served with
-`skill_build_unconfirmed`, an excluded empty reach, and a count of 0. The build
-aborts when every classification read raises, or when reach and count reads
-were made and every one raised, so a graph outage leaves the previous
-generation serving. A skill whose reach does not need any read, such as a
-provenance-only skill, neither masks nor causes an abort.
-
-The index is incomplete, and search warns `skills_index_incomplete`, when
-`index_may_omit_published_skills` is true: an issue code in
-`INDEX_INCOMPLETE_CODES` marks a skill left out or partial because a read or
-the corpus stopped at a budget or a read did not confirm, and a capped
-hierarchy read marks a served reach understated.
+A skill that breaks a rule or does not fit a budget is left out with an issue code; one whose reads
+fail stays served with `skill_build_unconfirmed` and an empty reach. Total read failure aborts the
+build, so a graph outage leaves the previous generation serving. Every read goes through
+`DecodedTextGraph`, so byte limits measure decoded Markdown.
 """
 
 from __future__ import annotations
@@ -142,28 +94,24 @@ logger = logging.getLogger(__name__)
 CLASSIFICATION_PROBE_PROPERTIES: tuple[str, ...] = tuple(
     sorted(TUPLE_PROPERTIES | {CONSTRAINT_PROPERTIES_ARC})
 )
-# One confirmed subject establishes an incoming arc, regardless of count.
+# One confirmed subject establishes an incoming arc.
 _CLASSIFICATION_PROBE_MAX_RESULTS = 1
 
-# Mixer reads fail above roughly 32 MiB. Chunk sizing stays below this cap
-# with headroom for keys, other arcs, and JSON framing.
+# Mixer reads fail above roughly 32 MiB.
 MIXER_RESPONSE_CAP_BYTES = 32 * 1024 * 1024
 
-# Half the response cap and the 6x JSON escape factor leave headroom for
-# node keys, other arcs, and response framing.
+# Half the response cap and the 6x JSON escape factor leave headroom for framing and other arcs.
 FRONT_MATTER_CHUNK_SIZE = (MIXER_RESPONSE_CAP_BYTES // 2) // (
     SKILL_BODY_MAX_BYTES * JSON_ESCAPE_EXPANSION_FACTOR
 )
 
-# Reference chunks use the same half-cap and 6x JSON escape headroom as
-# front-matter chunks.
+# The same headroom as front-matter chunks.
 REFERENCE_CHUNK_SIZE = (MIXER_RESPONSE_CAP_BYTES // 2) // (
     SKILL_REFERENCE_MAX_BYTES * JSON_ESCAPE_EXPANSION_FACTOR
 )
 
 _REACH_WORKERS = 8
-"""Skills whose reach and StatVar count `_assemble_skills` reads at once. Each skill makes
-one graph read at a time, so this bounds the reads the build has in flight."""
+"""Each skill makes one graph read at a time, so this bounds reads in flight."""
 
 _BUDGET_WHY = (
     "the build spent its corpus-wide budget for retained skill content before this "
@@ -174,27 +122,20 @@ _BUDGET_WHY = (
 
 @dataclass(frozen=True, slots=True)
 class _SkillText:
-    """A skill's decoded `SKILL.md` text and the front matter parsed from it."""
-
     text: str
     front_matter: ParsedFrontMatter
 
 
 @dataclass
 class _IndexBuildState:
-    """Mutable state for one `build_index` call."""
-
     issues: list[SkillIssue] = field(default_factory=list)
-    # Ids of the skills still headed for the catalogue, in roster order. Every
-    # per-skill map below is keyed by id.
+    # Skills still headed for the catalogue, in roster order.
     skill_ids: tuple[str, ...] = ()
     arcs_by_skill: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     text_by_skill: dict[str, _SkillText] = field(default_factory=dict)
     budget_baseline_by_skill: dict[str, int] = field(default_factory=dict)
     retained_content_bytes: int = 0
-    # `skillAppliesTo` targets, classified by `_classify_targets`.
     targets_by_skill: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    # `skillAppliesToProvenance` targets, which do not need any classification.
     provenance_targets_by_skill: dict[str, tuple[str, ...]] = field(default_factory=dict)
     reference_dcids_by_skill: dict[str, tuple[str, ...]] = field(default_factory=dict)
     all_targets: set[str] = field(default_factory=set)
@@ -204,10 +145,8 @@ class _IndexBuildState:
 
 
 def _leave_out(state: _IndexBuildState, skill_id: str, *, code: SkillIssueCode, why: str) -> None:
-    """Records that `skill_id` stays out of the catalogue, under its roster dcid.
-
-    Issues already recorded under its id are dropped, since no entry will include
-    them. The caller removes the id from `state.skill_ids`.
+    """Drops issues already recorded under the id, since no entry will include them. The caller
+    removes the id from `state.skill_ids`.
     """
     dcid = f"{SKILL_DCID_PREFIX}{skill_id}"
     state.issues = [issue for issue in state.issues if issue.skill_id != skill_id]
@@ -221,10 +160,6 @@ def _leave_out(state: _IndexBuildState, skill_id: str, *, code: SkillIssueCode, 
 
 
 def _read_roster(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
-    """Reads the capped `AgentSkill` roster and keeps dcids that include a valid id.
-
-    Records roster truncation and each rejected dcid in `state.issues`.
-    """
     roster_page = graph.node_subjects_many(
         (SKILL_TYPE,), property="typeOf", max_results=SKILLS_ROSTER_MAX_RESULTS
     )[SKILL_TYPE]
@@ -262,7 +197,6 @@ def _read_roster(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
 def _read_skill_arcs(
     skill_ids: Sequence[str], *, graph: SkillsGraph
 ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-    """Reads the `SKILL_NODE_ARCS` of skills named by id, keyed by id."""
     arcs = graph.node_arcs_many(
         [f"{SKILL_DCID_PREFIX}{skill_id}" for skill_id in skill_ids],
         properties=SKILL_NODE_ARCS,
@@ -275,13 +209,8 @@ def _read_skill_arcs(
 
 
 def read_skill_front_matter(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
-    """Reads skill nodes in response-sized chunks and admits each skill's text.
-
-    A skill whose text `_judge_skill_text` refuses is left out with that code.
-    A skill reached once retained bytes pass the corpus budget is left out with
-    `skills_corpus_budget_exhausted`. A failed chunk adds
-    `skill_build_unconfirmed` for each of its skills, which stay unknown to this
-    generation. Failure of every chunk propagates.
+    """Reads skill nodes in chunks and admits each skill's text. A failed chunk leaves its skills
+    unknown; failure of every chunk raises.
     """
     chunk_count = 0
     failed_chunk_count = 0
@@ -292,7 +221,7 @@ def read_skill_front_matter(state: _IndexBuildState, *, graph: SkillsGraph) -> N
         try:
             chunk_arcs = _read_skill_arcs(chunk, graph=graph)
         except Exception as exc:
-            # Retain the error so all-failed builds can re-raise it.
+            # Kept so an all-failed build can re-raise it.
             failed_chunk_count += 1
             last_chunk_failure = exc
             state.issues.extend(
@@ -331,8 +260,6 @@ def read_skill_front_matter(state: _IndexBuildState, *, graph: SkillsGraph) -> N
 
 @dataclass(frozen=True, slots=True)
 class _SkillTextRefused:
-    """Why `_judge_skill_text` refuses a skill's text, and the code it is left out under."""
-
     code: SkillIssueCode
     why: str
 
@@ -340,11 +267,6 @@ class _SkillTextRefused:
 def _judge_skill_text(
     skill_id: str, node_arcs: dict[str, tuple[str, ...]]
 ) -> _SkillText | _SkillTextRefused:
-    """Returns the skill's text and front matter, or the first rule it breaks.
-
-    Checks a `text` value refused as undecodable or oversized before decoding, a
-    missing value, the decoded byte limit, then the front matter.
-    """
     if undecodable := node_arcs.get(UNDECODABLE_CONTENT_ARC):
         return _SkillTextRefused(
             code="skill_content_undecodable",
@@ -375,7 +297,6 @@ def _judge_skill_text(
 
 
 def _admit_skill_references(state: _IndexBuildState) -> None:
-    """Queues each admitted skill's reference dcids for `_read_references`."""
     for skill_id in state.skill_ids:
         state.reference_dcids_by_skill[skill_id] = _admit_reference_dcids(
             state, skill_id, state.arcs_by_skill[skill_id].get(SKILL_REFERENCES_ARC, ())
@@ -383,12 +304,7 @@ def _admit_skill_references(state: _IndexBuildState) -> None:
 
 
 def _extract_targets(state: _IndexBuildState) -> None:
-    """Records each catalogued skill's targets on both attachment arcs.
-
-    Targets past `SKILLS_APPLIES_TO_MAX_TARGETS` across both arcs are refused
-    before any attachment read, and their skill is excluded. Only
-    `skillAppliesTo` targets are queued for classification.
-    """
+    """Targets past `SKILLS_APPLIES_TO_MAX_TARGETS` exclude the skill before any attachment read."""
     for skill_id in state.skill_ids:
         arcs = state.arcs_by_skill[skill_id]
         targets = arcs.get(SKILL_APPLIES_TO_ARC, ())
@@ -416,12 +332,8 @@ def _extract_targets(state: _IndexBuildState) -> None:
 def _admit_reference_dcids(
     state: _IndexBuildState, skill_id: str, declared: Sequence[str]
 ) -> tuple[str, ...]:
-    """Returns the declared reference dcids to read for `skill_id`.
-
-    A dcid outside `skill/<id>/` is rejected without a read, since the dcid is
-    what places a node under its skill. A repeated dcid counts once. The first
-    `SKILL_REFERENCES_MAX_ENTRIES` are kept and the rest rejected. Each kept dcid
-    is recorded as owned by the skill.
+    """A dcid outside `skill/<id>/` is rejected unread, since the dcid is what places a node under
+    its skill.
     """
     prefix = f"{SKILL_DCID_PREFIX}{skill_id}/"
     placed = tuple(dict.fromkeys(dcid for dcid in declared if dcid.startswith(prefix)))
@@ -451,27 +363,11 @@ def _admit_reference_dcids(
 
 
 def _read_references(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
-    """Reads reference content in chunks. Each budget check uses the skill's
-    front-matter baseline plus references retained for earlier skills, before
-    queuing any of its reference dcids. An over-budget skill is left out of the
-    catalogue with `skills_corpus_budget_exhausted`, and none of its references
-    is read. Later skills also exceed the shared budget. A check that would fail
-    while references of admitted skills are still pending first reads them all
-    and checks again, since a pending reference can drop a counted one that
-    shares its path. After that read, every admitted skill's list is judged in
-    full, so the check sees exactly the bytes that will be served.
+    """Reads reference content in chunks, charging it against the corpus budget.
 
-    Each read reference passes through its skill's `_SkillReferences`, which
-    has only the content of a path exactly one retained reference includes
-    and returns the change in stored bytes. That change is charged at once, so
-    counted reference bytes equal stored reference bytes at every budget check.
-    Peak retained bytes are bounded by the corpus budget, one admitted reference
-    list (`SKILL_REFERENCES_MAX_ENTRIES * SKILL_REFERENCE_MAX_BYTES`), and the
-    arcs of the one chunk being judged, fewer than `REFERENCE_CHUNK_SIZE`
-    references.
-
-    Partial chunk failures reject those references. Failure of every chunk
-    propagates.
+    A budget check that would fail first reads all pending references and checks again, since a
+    pending one can drop a counted one that shares its path. Counted bytes therefore equal stored
+    bytes at every check. Failure of every chunk raises.
     """
     reference_chunk_count = 0
     failed_reference_chunk_count = 0
@@ -547,14 +443,11 @@ def assemble_skills(
 ) -> tuple[dict[str, SkillEntry], dict[str, list[SkillMatch]]]:
     """Builds each `SkillEntry` and the inverse node-to-skills map.
 
-    A skill with a target whose classification read raised, or whose reach or
-    `StatVar` count read raised, stays served with `skill_build_unconfirmed`, an
-    excluded empty reach, and a count of 0. When reach and count reads were made
-    and every one raised, the last error propagates.
+    Raises the last error when reach and count reads were made and every one failed.
     """
     skills: dict[str, SkillEntry] = {}
     node_to_skills: dict[str, list[SkillMatch]] = {}
-    # `graph` reads through the build's counter, which already tries each read again.
+    # `graph` already retries through the build's counter.
     reach_graph = _ReadCountingGraph(graph, attempts=1, retry_initial_s=0.0, sleep=pause)
     attachments_by_skill = {
         skill_id: _skill_attachments(state, classified, skill_id) for skill_id in state.skill_ids
@@ -588,7 +481,7 @@ def assemble_skills(
         except Exception as exc:
             return exc
 
-    # Each skill's reads chain hop by hop, but skills do not share any state, so they run side by side.
+    # Skills share no state, so they run side by side.
     outcomes = dict(
         zip(
             expanded,
@@ -705,21 +598,14 @@ class _ReachPlan(StrEnum):
     """How `assemble_skills` settles one skill's reach."""
 
     unconfirmed = "unconfirmed"
-    """A target's classification read raised, so the skill is excluded, with
-    `skill_build_unconfirmed`."""
     oversized = "oversized"
-    """It declares more targets than `SKILLS_APPLIES_TO_MAX_TARGETS`, so it is excluded."""
     empty = "empty"
-    """No attachment reaches anything, so the skill is served with an empty reach."""
     expand = "expand"
-    """Its reach and StatVar count are read from the graph."""
 
 
 def _reach_plan(
     attachments: Sequence[Attachment], *, failed_targets: Sequence[str], oversized: bool
 ) -> _ReachPlan:
-    """The plan for a skill with these attachments, failed classification targets and
-    `skillAppliesTo` size."""
     if failed_targets:
         return _ReachPlan.unconfirmed
     if oversized:
@@ -732,7 +618,6 @@ def _reach_plan(
 def _skill_attachments(
     state: _IndexBuildState, classified: _ClassifiedTargets, skill_id: str
 ) -> tuple[Attachment, ...]:
-    """The skill's classified targets, then its provenance targets."""
     return tuple(
         Attachment(dcid=target, kind=classified.kind_by_target[target])
         for target in state.targets_by_skill[skill_id]
@@ -743,9 +628,9 @@ def _skill_attachments(
 
 
 def _failed_targets(attachments: Sequence[Attachment], classified: _ClassifiedTargets) -> list[str]:
-    """The attachments whose classification read raised. A provenance attachment does not need a
-    classification read, so another skill's failed read of the same dcid says nothing
-    about it."""
+    """A provenance attachment does not need a classification read, so another skill's failed read
+    of the same dcid says nothing about it.
+    """
     return [
         attachment.dcid
         for attachment in attachments
@@ -755,14 +640,11 @@ def _failed_targets(attachments: Sequence[Attachment], classified: _ClassifiedTa
 
 
 def pause(seconds: float) -> None:
-    """Waits between tries of a graph read that raised (`_ReadCountingGraph`)."""
     time.sleep(seconds)
 
 
 def _may_clear_on_retry(exc: Exception) -> bool:
-    """Whether a later try of the read that raised `exc` could succeed: a timeout, a
-    transport error, or an HTTP 5xx or 429 answer. A 4xx answer, a malformed or non-JSON
-    body, and a page that stops advancing fail the same way again."""
+    """A 4xx, a malformed body and a stuck page fail the same way again."""
     if not isinstance(exc, GraphReadError):
         return False
     if isinstance(exc, GraphDeadlineExceededError):
@@ -774,19 +656,11 @@ def _may_clear_on_retry(exc: Exception) -> bool:
 
 
 class _ReadCountingGraph:
-    """A `SkillsGraph` that counts the reads that return and those that raise, and keeps
-    the last error raised, so the build can tell a graph outage from a failure confined
-    to some reads. Safe to read through from several threads: a read asked for while an
-    identical one is in flight waits for that read and takes its result or error, so the
-    pair is one read and counts once.
+    """A `SkillsGraph` that retries and counts reads, to tell a graph outage from a partial failure.
 
-    A read that raises for a cause a later try could clear (`_may_clear_on_retry`) is tried
-    again, up to `attempts` tries in all, waiting `retry_initial_s` and then twice as long
-    before each further try (`sleep`). The waits and further tries end within
-    `retry_budget_s` of the first failed try, read on `clock`: a try starts only when its
-    wait ends inside the budget, and runs under a request deadline at the budget's end. Only
-    a read whose last try raised counts as failed and raises. A read that succeeds after a
-    failed try logs a warning naming the read and the try."""
+    Identical in-flight reads count once. Safe across threads. Retries start only if their wait ends
+    within `retry_budget_s` of the first failure, and run under a deadline at that point.
+    """
 
     def __init__(
         self,
@@ -833,8 +707,6 @@ class _ReadCountingGraph:
         return result
 
     def _retried[T](self, label: str, read: Callable[[], T]) -> T:
-        """`read()`, tried again while its error may clear, tries remain and the next wait
-        ends inside the retry budget. Tries after the first run under the budget's deadline."""
         delay = self._retry_initial_s
         budget_end: float | None = None
         attempt = 1
@@ -893,7 +765,6 @@ class _ReadCountingGraph:
 
 
 def _unconfirmed_issue(skill_id: str, what_failed: str, exc: Exception) -> SkillIssue:
-    """Returns the `skill_build_unconfirmed` issue for a skill whose read raised."""
     return SkillIssue(
         skill_id=skill_id,
         code="skill_build_unconfirmed",
@@ -910,7 +781,6 @@ def _reach_and_breadth(
     max_nodes: int,
     max_results_per_lead: int,
 ) -> tuple[SkillReach, list[SkillIssue], int, bool]:
-    """Returns a skill's reach, its issues, and its `StatVar` count and truncation."""
     reach, issues, groups, constraint_properties = _expand_by_counting_property(
         skill_id,
         attachments,
@@ -964,14 +834,8 @@ def build_index(
 ) -> SkillsIndex:
     """Reads the `AgentSkill` roster and builds its `SkillsIndex`.
 
-    Expansion uses the supplied depth, node, and per-lead result limits. A graph read that
-    raises for a cause a later try could clear is tried again, `read_attempts` tries in all,
-    waiting `read_retry_initial_s` and then twice as long before each further try, within
-    `SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS` of its first failed try (`_ReadCountingGraph`).
-    The index counts the graph reads whose last try raised (`SkillsIndex.failed_reads`).
-    `read_attempts` is `SKILLS_GRAPH_READ_ATTEMPTS` when `None`, `sleep` waits between tries,
-    `pause` when `None`, and `clock` times the retry budget in the graph client's
-    `time.monotonic` units.
+    `clock` is in the graph client's `time.monotonic` units. Raises when the graph reads fail
+    wholesale.
     """
     reads = _ReadCountingGraph(
         graph,
@@ -1018,37 +882,24 @@ def build_index(
 
 @dataclass(frozen=True, slots=True)
 class _ReferenceRetained:
-    """A reference node `_judge_reference` keeps. `path` is the bundle-relative
-    path read from the node's `name`, and `content` its decoded text."""
-
     path: str
     content: str
 
 
 @dataclass(frozen=True, slots=True)
 class _ReferenceRejected:
-    """A reference node `_judge_reference` drops. `reason` is the exact message
-    its `skill_resource_rejected` issue includes."""
+    """`reason` is the exact message of the `skill_resource_rejected` issue."""
 
     reason: str
 
 
 type _ReferenceVerdict = _ReferenceRetained | _ReferenceRejected
-"""The one verdict `_judge_reference` computes for a reference dcid, recorded by
-its skill's `_SkillReferences` as the chunk is read. It depends on the node's
-own arcs, since a dcid placed under a skill's prefix has exactly one owner."""
 
 
 def _judge_reference(
     reference_dcid: str, node_arcs: dict[str, tuple[str, ...]] | None
 ) -> _ReferenceVerdict:
-    """Returns the first rejection or the retained path for one reference node.
-
-    Checks the `name` path, a content arc refused as undecodable or oversized
-    before decoding, a missing content arc, the reference type, then the byte
-    limit on decoded content. Uniqueness of the path within the skill is checked
-    by `_SkillReferences.record`.
-    """
+    """Path uniqueness within the skill is checked by `_SkillReferences.record`."""
     names = node_arcs.get(REFERENCE_PATH_ARC, ()) if node_arcs else ()
     if len(names) != 1:
         return _ReferenceRejected(
@@ -1099,13 +950,8 @@ def _judge_reference(
 
 @dataclass(slots=True)
 class _SkillReferences:
-    """One skill's references as their chunks are read.
-
-    `rejections` has each rejected reference's issue message in declaration
-    order. `dcids_by_path` lists every retained reference by path. A path included
-    by more than one names no single file, so every reference including it is
-    dropped. `content_by_path` has the content of each path exactly one
-    retained reference includes, the only reference bytes the build keeps.
+    """One skill's references. A path shared by several references names no single file, so all of
+    them are dropped.
     """
 
     rejections: list[str] = field(default_factory=list)
@@ -1113,11 +959,7 @@ class _SkillReferences:
     content_by_path: dict[str, str] = field(default_factory=dict)
 
     def record(self, reference_dcid: str, verdict: _ReferenceVerdict) -> int:
-        """Records one reference's verdict and returns the change in stored bytes.
-
-        A first reference at a path adds its content. A second drops the first's,
-        and any later one at that path adds nothing.
-        """
+        """Returns the change in stored bytes."""
         match verdict:
             case _ReferenceRejected(reason=reason):
                 self.rejections.append(reason)
@@ -1161,9 +1003,7 @@ def _first_or_none(values: Sequence[str]) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class _ClassifiedTargets:
-    """Each target's attachment kind, and the error of the batched read that
-    failed for each target whose classification read raised. A failed target's
-    kind is `UnconfirmedAttachment`."""
+    """A failed target's kind is `UnconfirmedAttachment`."""
 
     kind_by_target: dict[str, AttachmentKind]
     failure_by_target: dict[str, Exception]
@@ -1172,13 +1012,8 @@ class _ClassifiedTargets:
 def _classify_targets(
     targets: Sequence[str], *, graph: SkillsGraph, max_results_per_lead: int
 ) -> _ClassifiedTargets:
-    """Classifies targets from batched property probes, then type/range lookups.
-
-    Incomplete pages yield `UnconfirmedAttachment`. Complete coverage confirms
-    absence on an empty page. Complete evidence with an unsafe
-    graph-sourced property yields `RejectedAttachment`. Tuple properties come
-    from a fixed safe vocabulary. A batched read that raises marks every target
-    in its batch failed. Failure of every batched read propagates.
+    """Classifies targets from batched property probes, then type and range lookups. Failure of
+    every batched read raises.
     """
     if not targets:
         return _ClassifiedTargets(kind_by_target={}, failure_by_target={})
@@ -1253,9 +1088,7 @@ def _classify_targets(
     for target, props in observed.items():
         kind = classify_attachment(frozenset(props))
         if target in probe_exhausted or target in failure_by_target:
-            # Incomplete pages can make a target appear ambiguous or
-            # unsupported. Resolve coverage before trusting its kind or
-            # checking a graph-sourced property token.
+            # Incomplete pages can make a target look ambiguous or unsupported.
             kind = UnconfirmedAttachment()
         elif isinstance(kind, ConstraintPropertyAttachment):
             kind = _reject_if_unsafe_property_token(target, kind)
@@ -1265,9 +1098,8 @@ def _classify_targets(
     return _ClassifiedTargets(kind_by_target=kind_by_target, failure_by_target=failure_by_target)
 
 
-# Graph-sourced property names must be bare identifiers. The shared validator
-# permits operators used by literal expressions, so this stricter allowlist
-# applies only where graph names enter inline arc expressions.
+# Graph names enter inline arc expressions, so they must be bare identifiers: the shared validator
+# also permits operators.
 _GRAPH_PROPERTY_NAME_RE = re.compile(r"[A-Za-z0-9_.\-]+")
 
 
@@ -1276,11 +1108,7 @@ def _is_safe_graph_property_name(token: str) -> bool:
 
 
 def _reject_if_unsafe_property_token(token: str, kind: AttachmentKind) -> AttachmentKind:
-    """Returns `kind` for a safe graph property, otherwise a rejection.
-
-    Graph names must be bare identifiers and pass the inline-expression
-    validator. Unsafe names would broaden a read or raise `ValueError`.
-    """
+    """An unsafe name would broaden a read or raise `ValueError`."""
     if not _is_safe_graph_property_name(token):
         return RejectedAttachment(
             reason=f"{token!r} is not a valid graph property name and cannot be counted through"
@@ -1293,17 +1121,13 @@ def _reject_if_unsafe_property_token(token: str, kind: AttachmentKind) -> Attach
 
 
 def _reaches(attachment: Attachment) -> bool:
-    """Whether the attachment contributes nodes to its skill's reach."""
     return isinstance(attachment.kind, ProvenanceAttachment) or (
         _counting_property(attachment) is not None
     )
 
 
 def _counting_property(attachment: Attachment) -> str | None:
-    """Returns the `StatVar` counting property. Rejected, unconfirmed, and
-    provenance attachments map to `None`. Constraint-property attachments count
-    through their admissible values.
-    """
+    """Constraint properties count through their admissible values."""
     match attachment.kind:
         case TupleMemberAttachment(tuple_property=tuple_property):
             return tuple_property
@@ -1328,14 +1152,10 @@ def _expand_by_counting_property(
     max_nodes: int,
     max_results_per_lead: int,
 ) -> tuple[SkillReach, list[SkillIssue], dict[str, tuple[str, ...]], frozenset[str]]:
-    """Expands attachments grouped by counting property and combines their reach.
+    """Expands attachments by counting property and combines their reach.
 
-    Provenance attachments enter the reach first, at hop 0, without expansion.
-    `max_nodes` bounds the deduplicated total across groups. Groups run in
-    sorted order. Exceeding the bound excludes the skill before another
-    group starts. Each `expand_skill` call may itself read past the combined
-    bound, which is checked between calls. The returned groups feed `StatVar`
-    counting. Constraint properties count through admissible values.
+    `max_nodes` bounds the total across groups and is checked between `expand_skill` calls, so one
+    call may read past it.
     """
     dcids_by_property: dict[str, list[str]] = {}
     constraint_properties: set[str] = set()
@@ -1407,11 +1227,7 @@ def _combined_reach_too_large(skill_id: str, total: int, max_nodes: int) -> Skil
 def _admissible_values(
     property_dcid: str, *, graph: SkillsGraph, max_results_per_lead: int
 ) -> tuple[tuple[str, ...], bool]:
-    """Returns values admitted by `property_dcid`'s `rangeIncludes` types.
-
-    `rangeIncludes` arcs are complete. The `typeOf` subject read may be
-    truncated. The boolean reports whether returned values are only a floor.
-    """
+    """The boolean says the values are only a floor, since the `typeOf` read may be truncated."""
     property_arcs = graph.node_arcs_many((property_dcid,), properties=("rangeIncludes",))
     admissible_types = sorted((property_arcs.get(property_dcid) or {}).get("rangeIncludes", ()))
     if not admissible_types:
@@ -1435,13 +1251,7 @@ def _count_statvars(
     graph: SkillsGraph,
     max_results_per_lead: int,
 ) -> tuple[int, bool]:
-    """Counts the deduplicated statistical variables reached through each counting property.
-
-    Counts stop once they exceed `SKILLS_BREADTH_WARN_STATVARS`. Incomplete
-    pages mark the result truncated. Constraint properties count through
-    `_admissible_values`. statistical variables point to property values, so counting
-    traverses those values.
-    """
+    """Deduplicated count, stopping once past `SKILLS_BREADTH_WARN_STATVARS`."""
     statvars: set[str] = set()
     truncated = False
     for counting_property, dcids in groups.items():

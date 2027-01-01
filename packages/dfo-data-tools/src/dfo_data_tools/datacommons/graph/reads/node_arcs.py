@@ -62,32 +62,24 @@ _OBS_PROPERTIES_FOLLOWER_TIMEOUT_DETAIL = (
 _NAME_PROPERTIES: Final[tuple[str, str]] = ("name", "alternateName")
 
 
-# Paging limits raise on exhaustion, preserving complete reads.
+# Paging limits raise on exhaustion, so a read is never silently partial.
 NODE_ARCS_MANY_MAX_PAGES = 200
 
 
 _OBSERVATION_PROPERTIES_FLIGHT_WORKERS: Final[int] = 32
-"""Threads that run shared observation-property reads, process-wide, one per concurrent read.
-Each holds its thread mostly waiting on chunk POSTs, which the
-node-arc semaphore bounds."""
-
 
 _OBSERVATION_PROPERTIES_FLIGHTS: Final = ThreadPoolExecutor(
     max_workers=_OBSERVATION_PROPERTIES_FLIGHT_WORKERS, thread_name_prefix="obs-properties"
 )
-"""Runs every client's shared observation-property reads. No caller of them runs on it."""
+"""Runs every client's shared observation-property reads. No caller of them may run on it."""
 
 
 _PROBE_WORKERS: Final[int] = 16
-"""Threads that run single-dcid confirmation probes, process-wide, across every client and
-call. On the dev mixer 16 probes in flight read 41 absent ids in 0.55 to 0.59 s, and per-probe
-latency rose by 40 to 100 ms at 41 in flight. One pool keeps the thread count at 16 however many
-reads confirm empty answers at once."""
+"""One process-wide pool bounds the probe threads however many reads confirm empties at once."""
 
 
 _PROBES: Final = ThreadPoolExecutor(max_workers=_PROBE_WORKERS, thread_name_prefix="graph-probe")
-"""Runs every client's confirmation probes (`NodeArcReads._probe_alone`). A probe sends one
-paged read and submits nothing to this pool, so its workers cannot wait on each other."""
+"""A probe submits nothing to this pool, so its workers cannot wait on each other."""
 
 
 declared_role_refresh_deadline_var: contextvars.ContextVar[float | None] = contextvars.ContextVar(
@@ -97,9 +89,9 @@ declared_role_refresh_deadline_var: contextvars.ContextVar[float | None] = conte
 
 @contextlib.contextmanager
 def declared_role_refresh_deadline(deadline: float | None):
-    """Bound how long `node_observation_properties_batch` waits, by an absolute monotonic
-    deadline. Expiry raises `TimeoutError` in this caller only. The shared read runs on under its
-    deadline and publishes. `None` means no deadline beyond the bound request deadline.
+    """Bound how long `node_observation_properties_batch` waits, by a monotonic deadline.
+
+    Expiry raises `TimeoutError` in this caller only; the shared read runs on and publishes.
     """
     token = declared_role_refresh_deadline_var.set(deadline)
     try:
@@ -109,18 +101,13 @@ def declared_role_refresh_deadline(deadline: float | None):
 
 
 class _ChunkDeadlineExpired(Exception):
-    """Internal signal when a chunk's semaphore wait reaches or outlasts its deadline.
-    `node_observation_properties_batch` converts it to `TimeoutError`, and `node_arcs_batch`
-    to the configured deadline error.
-    """
+    """A chunk's semaphore wait reached its deadline. Callers convert it."""
 
 
 class NodeArcReads:
-    """Outgoing arcs of named nodes, by both read strategies: chunks halved on a continuation
-    (`node_arcs_batch`, the label, type and observation-property batches) and continuations
-    followed with empty answers confirmed (`node_arcs_many` and its kin). It holds their caches,
-    the two node-arc semaphores and the shared observation-property read. `cache_lock` is the
-    client's one cache lock."""
+    """Outgoing arcs of named nodes, by two strategies: halving chunks on a continuation, or
+    following it and confirming empty answers. `cache_lock` is the client's one cache lock.
+    """
 
     def __init__(
         self,
@@ -160,7 +147,6 @@ class NodeArcReads:
             label_cache_size, timer
         )
         self._label_counters = CacheCounters()
-        # `node_arc_targets_many` answers, sized as the label cache, since they name nodes.
         self._arc_targets_cache: (
             cachetools.TLRUCache[tuple[str, str, tuple[str, ...]], dict[str, tuple[ArcTarget, ...]]]
             | None
@@ -187,28 +173,18 @@ class NodeArcReads:
         )
 
     def node_label(self, dcid: str) -> str | None:
-        """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node, or
-        for one the graph leaves out of the read and its retry. It reads through
-        `node_labels_batch` and shares its cache.
-        """
+        """The node's `label_or_self_name`, `None` when absent, unnamed or left out by the graph."""
         return self.node_labels_batch([dcid]).get(dcid)
 
     def node_type(self, dcid: str) -> str | None:
-        """Return the first `->typeOf` dcid, or `None`. It reads through `node_types_batch` and
-        shares its cache, which has every type.
-        """
         types = self.node_types_batch([dcid]).get(dcid)
         return types[0] if types else None
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        """Fetch each node's `label_or_self_name` with `->[name]`, in chunks of at most
-        `single_arc_batch_chunk_size`, halving a chunk that reports a continuation. Results
-        share `node_label`'s cache, and omit dcids with no name.
+        """Each node's `label_or_self_name`, omitting those without one.
 
-        A dcid the graph leaves out of the read is read once more with the others it left out.
-        One it leaves out again is logged and omitted, uncached. Inside
-        `dfo_data_tools.datacommons.graph.presence.presence_checked()` it raises the configured read error, after the
-        dcids read correctly are cached. A failed request raises the read error.
+        A dcid the graph leaves out twice is logged and omitted, uncached, or raises the read error
+        inside `presence_checked()`.
         """
         return self._single_arc_batch(
             dcids,
@@ -220,12 +196,8 @@ class NodeArcReads:
         )
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Fetch every distinct `->typeOf` dcid, in the graph's order, with `->[typeOf]`, in
-        chunks of at most `single_arc_batch_chunk_size`, halving a chunk that reports a
-        continuation. Results share `node_type`'s cache, and omit nodes with no type.
-
-        A dcid the graph leaves out is retried, logged and omitted, or raises inside
-        `presence_checked()`, as in `node_labels_batch`. A failed request raises the read error.
+        """Every `->typeOf` dcid of each node, omitting untyped ones. Omissions are treated as in
+        `node_labels_batch`.
         """
         return self._single_arc_batch(
             dcids,
@@ -246,11 +218,9 @@ class NodeArcReads:
         counters: CacheCounters,
         pick: Callable[[list[str], str], T | None],
     ) -> dict[str, T]:
-        """Fetch uncached dcids' `arc_name` arc in chunks and merge hits with results in
-        first-occurrence input order. `cache=None` treats every dcid as a miss.
+        """Fetch uncached dcids' `arc_name` arc in chunks, merged with hits in input order.
 
-        The read sends the bracketed `->[arc_name]` (`arc_spec`). An empty entry is an absent
-        node and caches as `None`, alone or in a group. Omitted dcids follow `node_labels_batch`.
+        An empty entry is an absent node and caches as `None`.
         """
         if not dcids:
             return {}
@@ -323,17 +293,11 @@ class NodeArcReads:
         deadline: float | None = None,
         max_bytes: int | None = None,
     ) -> dict:
-        """Read one `/v2/node` page. This mixer repeats continuation tokens for this request shape,
-        so discard the whole response and halve the dcid chunk into fresh requests. A front-door
-        refusal halves the chunk the same way (`read_refused_halves`). A continuation for one
-        dcid is followed page by page when `max_bytes` caps the read, every page counting
-        against that one cap (`_page_single_arc`), and raises the read error otherwise.
+        """Read one `/v2/node` page, halving the chunk on a continuation or a front-door refusal.
 
-        Acquire `semaphore` for this POST and release it before recursive retries. `deadline`
-        bounds the wait and raises `_ChunkDeadlineExpired` when time expires. A bound request
-        deadline (`dfo_data_tools.platform.runtime.request_deadline`) also bounds the wait and raises the configured
-        deadline error when it is the one that expires. `max_bytes` caps each decoded response
-        (`post_node`).
+        This mixer repeats continuation tokens for this request shape, so the response is discarded.
+        A continuation for one dcid is followed only when `max_bytes` caps the read, else it raises.
+        The `semaphore` is released before the recursive retries.
         """
         body, read = self._post_node_in_slot(
             {"nodes": dcids, "property": property_arc},
@@ -388,9 +352,7 @@ class NodeArcReads:
         return {**left, **right}
 
     def _checked_node_page(self, body: dict, dcids: Sequence[str]) -> dict:
-        """The `data` mapping of a `/v2/node` arc page naming `dcids`, after checking that it,
-        each named node's data, that node's `arcs` and each arc are mappings, and that an arc's
-        `nodes` is a list. A malformed page raises the read error."""
+        """The `data` mapping of a `/v2/node` arc page. A malformed page raises the read error."""
         if not isinstance(body, dict):
             raise self._read_error_cls("graph /v2/node returned a malformed response body")
         data = body.get("data", {})
@@ -421,9 +383,6 @@ class NodeArcReads:
         max_bytes: int | None,
         already_read: int = 0,
     ) -> tuple[dict | None, int]:
-        """`post_node_counted` with a `semaphore` slot for the POST when one is given.
-        `deadline` bounds the wait and raises `_ChunkDeadlineExpired` when time expires. A bound
-        request deadline that expires first raises the configured deadline error."""
         count = len(payload["nodes"])
         detail = (
             f"deadline elapsed before {count} dcid(s) reached the front of "
@@ -459,12 +418,7 @@ class NodeArcReads:
         deadline: float | None,
         max_bytes: int,
     ) -> dict:
-        """Follow the continuation of `first`, the answer for `dcid` read alone, page by page,
-        and merge every page's arcs in page order. The pages share one `max_bytes` cap,
-        `first_bytes` of it spent on `first`, so the read raises the cap error once their sum
-        passes it. A repeated token or a continuation on page `NODE_ARCS_MANY_MAX_PAGES` raises
-        the read error from `GraphNotAdvancingError` without sending another page. A refused or
-        malformed page raises the read error. Each page has a `semaphore` slot."""
+        """Follow the continuation of `first` and merge the pages, which share one `max_bytes` cap."""
         merged: dict[str, dict] = {}
         body = first
         read = first_bytes
@@ -517,11 +471,7 @@ class NodeArcReads:
         deadline: float | None = None,
         max_bytes: int | None = None,
     ) -> dict:
-        """Fetch `property_arc` in chunks of at most `chunk_size`. Multiple chunks run in a
-        per-call pool sized by `node_arc_call_concurrency`, each with a `semaphore` slot for
-        its POST when one is given. A failure cancels pending futures. One absolute `deadline`
-        bounds every chunk's semaphore wait and request, and `max_bytes` caps each response.
-        """
+        """Fetch `property_arc` in chunks. A failure cancels pending chunks."""
         chunks = list(_chunked(dcids, chunk_size))
         if len(chunks) <= 1:
             return self._fetch_single_arc_chunk(
@@ -556,25 +506,15 @@ class NodeArcReads:
         return merged
 
     def node_arcs(self, dcid: str) -> dict | None:
-        """Return the full `->*` arcs dict, or `None` for an absent node. Delegates to
-        `node_arcs_batch`, so both entry points share one code path and cache.
-        """
         return self.node_arcs_batch([dcid]).get(dcid)
 
     def node_arcs_batch(
         self, dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, dict | None]:
-        """Fetch each dcid's `->*` arcs in chunks of `node_arc_batch_chunk_size`. This mixer repeats
-        continuation tokens for this shape, so chunks halve on continuation. An absent or empty
-        result is retried once as a group, except for a single-dcid request. Missing retry results
-        raise the configured read error. A node the graph answered with empty arcs when read alone
-        (a single-dcid request or a single-suspect retry) caches as `None` under the stamp. An empty
-        answer from a multi-dcid group retry is returned uncached, because a `->*` batch can empty
-        an entry depending on which other dcids share it. A dcid the response omitted caches
-        nothing. Results are deduplicated in
-        first-occurrence order. They share the optional cache with `node_arcs`. One absolute
-        `deadline` bounds every request and semaphore wait. Past it the configured deadline error
-        raises.
+        """Each dcid's `->*` arcs, `None` for a node confirmed empty when read alone.
+
+        An empty answer from a group retry is returned uncached, because a `->*` batch can empty an
+        entry depending on which other dcids share it. Omitted dcids are not cached.
         """
         if not dcids:
             return {}
@@ -629,15 +569,13 @@ class NodeArcReads:
                     else {}
                 )
                 result[dcid] = arcs or None
-                # A group retry can empty several suspects together for the same composition
-                # reason as the first batch, so only a dcid read alone is trusted empty.
+                # A group retry can empty suspects too, so only a dcid read alone is trusted empty.
                 if arcs or read_alone:
                     self._remember_arcs(stamp, dcid, result[dcid])
 
         return result
 
     def _remember_arcs(self, stamp: GenerationStamp, dcid: str, arcs: dict | None) -> None:
-        """Cache a read the graph answered: the arcs, or `None` for a node it confirmed empty."""
         if self._arcs_cache is not None:
             with self._cache_lock:
                 self._arcs_cache[(stamp.key, dcid)] = arcs
@@ -658,13 +596,11 @@ class NodeArcReads:
             raise self._deadline_error_cls(f"{DEADLINE_EXCEEDED_DETAIL}: {exc}") from exc
 
     def exists(self, dcid: str) -> bool:
-        """`True` if the node has any arcs. Duck-types `search.eval.graph.
-        GraphClient`."""
         return self.node_arcs(dcid) is not None
 
     def exists_batch(self, dcids: list[str]) -> set[str]:
-        """Return dcids with arc evidence. Batch-fetch labels first, then probe unlabeled nodes with
-        `->*` before classifying them as absent.
+        """Dcids with arc evidence. An unlabelled node is probed with `->*` before counting as
+        absent.
         """
         unique_dcids = list(dict.fromkeys(dcids))
         if not unique_dcids:
@@ -678,10 +614,7 @@ class NodeArcReads:
     def node_arc_values(
         self, dcid: str, *, properties: Sequence[str]
     ) -> dict[str, tuple[str, ...]]:
-        """Read every requested property in one `/v2/node` call. Return distinct values in
-        first-occurrence order and `()` for an absent arc. Empty `properties` returns `{}`. This
-        caller-specified single-node read is uncached.
-        """
+        """Read the requested properties of one node, uncached, with `()` for an absent arc."""
         if not properties:
             return {}
         body = self._transport.post(NODE_PATH, {"nodes": [dcid], "property": arc_spec(properties)})
@@ -697,30 +630,13 @@ class NodeArcReads:
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Return every requested dcid. Missing graph nodes map to `None`. Present nodes map each
-        property to distinct values in first-occurrence order, using `()` for an absent arc.
+        """Every requested dcid's `properties`, `None` for a node the graph does not have. Uncached.
 
-        The mixer caps rows globally and paginates with top-level `nextToken`. Pages merge by dcid
-        and property. Repeated tokens or a token beyond `NODE_ARCS_MANY_MAX_PAGES` raise the read
-        error, except that a continued initial read of `typeOf` alone for more than
-        `node_arc_chunk_size` dcids is read again in halves (`_post_node_arcs`). Initial reads use
-        `node_arc_chunk_size`, or `type_arc_chunk_size` for `typeOf` alone, with `node_arc_call_concurrency` and `node_arc_many_total_concurrency`.
-
-        An empty result from a multi-dcid batch is read again alone (a probe). With
-        `individual_probe_budget=None` every such dcid is probed. A positive budget first reads
-        the empties again as a group and probes those still empty up to the budget, which covers
-        the whole call; a group retry of one dcid reads that dcid alone, so it is itself the
-        dcid's probe, sent once and counted as one on the bound read tally (`note_probe`). A
-        budget of 0 sends neither: the first read's answer stands, and a dcid it omits maps to
-        `None`. Probes run on the process-wide probe pool, 16 at a time across all calls, each
-        with a `node_arc_many_total_concurrency` slot. Missing retry or probe entries raise the read
-        error, and a failed probe raises after cancelling the probes not yet sent. Unprobed
-        entries map to `None` and are counted in one log message and, with a budget of 0's
-        unconfirmed `None` entries, recorded as unread on the bound read tally (`note_unread`). A
-        single-dcid empty result is trusted.
-
-        One absolute `deadline` bounds every request. An entry without `dcid` or `value` contributes
-        `UNRESOLVED_NODE`, distinct from an absent arc. This method is uncached.
+        The mixer caps rows globally and paginates. An empty answer from a batch is read again alone
+        (a probe). `individual_probe_budget` `None` probes all; a positive one retries the empties
+        as a group, then probes up to the budget; `0` sends neither, and those `None` answers are
+        unconfirmed (`note_unread`). A missing retry or probe entry raises the read error. An entry
+        without `dcid` or `value` is `UNRESOLVED_NODE`, distinct from an absent arc.
         """
         if not dcids:
             return {}
@@ -741,19 +657,12 @@ class NodeArcReads:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """Each distinct dcid's `properties` with their targets (`parse_arc_targets`), so a
-        target's name and types do not need any separate read, or `None` for a node the graph
-        answers with none of them. The dcids are read as `node_arcs_many` reads them, in its
-        chunks and pages bounded by `deadline`, and `individual_probe_budget` has its meaning
-        there. The default 0 returns the first read's answer, an empty one included. `None`
-        reads each empty answer again alone, so `None` for a dcid is the graph's answer for that
-        dcid read alone.
+        """Each dcid's `properties` with their targets' names and types, `None` when it has none.
 
-        With `cached`, the cache (sized `label_cache_size`) answers the cached dcids under the
-        generation stamp, and a node answered with arcs joins it. An empty answer does not,
-        since a batch can empty an entry depending on which other dcids share it. A caller
-        whose reads no other caller repeats passes `cached=False`, which leaves the cache
-        untouched. `max_bytes` caps each decoded response."""
+        `individual_probe_budget` is as in `node_arcs_many`; only `None` confirms every empty
+        answer. Empty answers are never cached, since a batch can empty an entry. A caller whose
+        reads no other caller repeats passes `cached=False`.
+        """
         if not dcids:
             return {}
         cache = self._arc_targets_cache if cached else None
@@ -796,14 +705,10 @@ class NodeArcReads:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """Each distinct dcid's every outgoing property (`->*`) with its targets
-        (`parse_arc_targets`, an unresolvable target marked `UNRESOLVED_NODE`), or `None` for a
-        node the graph answers with no arc. The dcids are read as `node_arcs_batch` reads them,
-        in its chunks, each halved when the mixer answers a continuation, and an empty answer
-        is confirmed as `node_arc_targets_many` confirms it with `individual_probe_budget=None`:
-        read again alone, so `None` for a dcid is the graph's answer for that dcid read alone.
-        A property every entry of which `dfo_visible` hides is left out. Uncached. One absolute
-        `deadline` bounds every request, and `max_bytes` caps each decoded response."""
+        """Every outgoing property of each dcid with its targets, `None` for a node with no arc.
+
+        Each empty answer is confirmed alone. Properties that `dfo_visible` hides are left out.
+        """
         if not dcids:
             return {}
         unique = list(dict.fromkeys(dcids))
@@ -828,10 +733,7 @@ class NodeArcReads:
     def node_names_many(
         self, dcids: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, tuple[str, ...]]:
-        """Return deduplicated `name` then `alternateName` values in first-occurrence order. Missing
-        nodes and nodes without either arc map to `()`. Filter `UNRESOLVED_NODE`. `deadline` follows
-        `node_arcs_many`.
-        """
+        """`name` then `alternateName` values of each node, `()` when it has neither."""
         if not dcids:
             return {}
         arcs = self.node_arcs_many(dcids, properties=_NAME_PROPERTIES, deadline=deadline)
@@ -875,9 +777,6 @@ class NodeArcReads:
         deadline: float | None,
         max_bytes: int | None = None,
     ) -> dict[str, dict | None]:
-        """`_confirmed_arcs` over `properties`, the dcids read in `_post_node_arcs_chunked`'s
-        chunks and each retry and probe in one paged `_post_node_arcs`, each response capped at
-        `max_bytes`."""
         return self._confirmed_arcs(
             dcids,
             read_all=lambda part: self._post_node_arcs_chunked(
@@ -899,20 +798,11 @@ class NodeArcReads:
         individual_probe_budget: int | None,
         deadline: float | None,
     ) -> dict[str, dict | None]:
-        """Each of `dcids`' wire `arcs`, `None` for none. `read_all` reads the dcids, and
-        `read_again` each retry and probe. An empty answer from a batch of several dcids is
-        read again alone (a probe). With `individual_probe_budget=None` every such dcid is
-        probed. With a budget, the empties are first read again as a group, and each still
-        empty is probed up to the budget. A group of one is that read alone. Probes run on the
-        process-wide probe pool. Only an empty answer for a dcid read alone is
-        kept as `None`, beside the unprobed ones, which one log message counts and the bound
-        read tally records as unread (`note_unread`). A dcid a retry
-        or probe omits raises the read error, and a failed probe raises its error after
-        cancelling the probes not yet sent. A budget of 0 does not send any retry or probe and returns
-        the first read's answers, `None` for a dcid it omits, each `None` but a single dcid's
-        empty answer recorded as unread. Each read includes the caller's
-        deadline, and the wait for the probes ends at it (`_probe_alone`), so a read past it
-        raises and stops the probes."""
+        """Each dcid's wire `arcs`, `None` for none.
+
+        Only an empty answer for a dcid read alone is kept as a confirmed `None`. Unconfirmed ones
+        are recorded as unread. A dcid that a retry or probe omits raises the read error.
+        """
         data = read_all(dcids)
         if individual_probe_budget == 0:
             answered = {dcid: (data.get(dcid) or {}).get("arcs") or None for dcid in dcids}
@@ -945,7 +835,6 @@ class NodeArcReads:
             return result
 
         if len(suspects) == 1:
-            # A group retry of one dcid reads it alone, as a probe does.
             note_probe()
         retry_data = read_again(suspects)
         still_missing = [dcid for dcid in suspects if dcid not in retry_data]
@@ -962,7 +851,6 @@ class NodeArcReads:
             if retry_arcs:
                 result[dcid] = retry_arcs
             elif len(suspects) == 1:
-                # The group retry read this dcid alone, as a probe would.
                 result[dcid] = None
             else:
                 still_empty.append(dcid)
@@ -989,13 +877,11 @@ class NodeArcReads:
         result: dict[str, dict | None],
         deadline: float | None,
     ) -> None:
-        """Read each of `dcids` alone, on the process-wide probe pool, into `result`:
-        its arcs, or `None` when the read answers it empty. A read that omits its dcid raises
-        the read error. The first failure cancels the reads not yet sent and raises. The wait
-        ends at `deadline`, narrowed by a bound request deadline, whether the probes still
-        queue behind other callers' or are in flight: it cancels the probes not yet sent and
-        raises the deadline error. Each probe's read includes the same deadline and counts on
-        the bound read tally (`note_probe`)."""
+        """Read each of `dcids` alone on the probe pool, into `result`.
+
+        The first failure, or the deadline passing while probes queue or run, cancels those not yet
+        sent and raises.
+        """
 
         def probe(dcid: str) -> dict | None:
             note_probe()
@@ -1090,14 +976,12 @@ class NodeArcReads:
         max_bytes: int | None = None,
         halve_continued: bool = False,
     ) -> dict:
-        """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. The mixer
-        can repeat its continuation token for a page of types alone, so under `halve_continued` a
-        continuation for more than `node_arc_chunk_size` dcids discards the reply and reads the
-        dcids again as two halves. A
-        front-door refusal on any page reads the dcids again as two halves
-        (`read_refused_halves`), and a malformed page raises the read error
-        (`_checked_node_page`). A dcid with an arc is recorded as a node of the graph once every
-        page is read (`note_presence`), so a read a malformed page ends records none."""
+        """Page the arcs of `dcids` until exhaustion.
+
+        Under `halve_continued` a continuation for a large batch discards the reply and reads two
+        halves, because the mixer can repeat its token for a page of types alone. Presence is noted
+        only once every page is read.
+        """
         merged: dict[str, dict] = {}
         token: str | None = None
         for _ in range(NODE_ARCS_MANY_MAX_PAGES):
@@ -1157,8 +1041,6 @@ class NodeArcReads:
         raise self._read_error_cls(str(capped)) from capped
 
     def _acquire_node_arc_slot(self, deadline: float | None) -> None:
-        """Acquire a `node_arcs_many` slot, with `deadline` and a bound request deadline
-        (`dfo_data_tools.platform.runtime.request_deadline`) bounding the wait."""
         deadline = bounded_deadline(deadline)
         if deadline is None:
             self._node_arc_many_semaphore.acquire()
@@ -1168,21 +1050,14 @@ class NodeArcReads:
             raise self._deadline_error_cls(DEADLINE_EXCEEDED_DETAIL)
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Fetch `->observationProperties` in chunks of `node_arc_batch_chunk_size`, halving on
-        continuation. Return distinct targets in first-occurrence order. Absent arcs and nodes map
-        to `()`. An empty response is trusted, while an omitted dcid gets one retry.
+        """Each node's `->observationProperties`, `()` when absent.
 
-        A `SingleFlightCache` stores results with capacity at least 1 and coalesces same-generation
-        requests. Misses are read in a shared flight whose deadline is
-        `observation_properties_flight_timeout_s` from when it starts, whichever caller started
-        it. The flight stops scheduling chunks at that deadline and raises `TimeoutError` to every
-        caller still waiting. An in-flight chunk finishes and its result is dropped.
+        Requests of one generation coalesce into a shared flight with a separate deadline, whoever
+        started it. A caller stops waiting at its refresh or request deadline while the flight runs
+        on and publishes. Its errors reach every waiter.
 
-        Each caller, the one that started the flight included, stops waiting at the earlier of
-        its `declared_role_refresh_deadline` and its bound request deadline, while the flight runs
-        on and publishes. A passed refresh deadline raises `TimeoutError`. Otherwise the passed
-        request deadline raises the configured deadline error, as every other read does. An error
-        the flight raises reaches every waiter unchanged.
+        Raises:
+            TimeoutError: the refresh deadline or the flight deadline passed.
         """
         if not dcids:
             return {}
@@ -1201,9 +1076,6 @@ class NodeArcReads:
     def _fetch_observation_properties_many(
         self, dcids: list[str], deadline: float
     ) -> dict[str, tuple[str, ...]]:
-        """Fetch owned misses by the flight's `deadline` and parse target tuples. Raise the read
-        error for dcids missing from both the batch and the single-dcid retry.
-        """
         data = self._fetch_observation_property_chunks(dcids, deadline=deadline)
         absent = [dcid for dcid in dcids if dcid not in data]
         if absent:
@@ -1307,10 +1179,6 @@ class NodeArcReads:
         return merged
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
-        """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc, read
-        from its `->*` arcs through `node_arcs` and its cache (`declared_facet_policy`). An axis
-        without an arc reads nothing. `stat_var` may include the `dcid:` prefix materialise
-        requests use."""
         arc = DEFAULT_FACET_ARCS.get(axis)
         if arc is None:
             return None
@@ -1321,15 +1189,11 @@ class NodeArcReads:
     def default_facet_policies(
         self, stat_vars: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
-        """The defaults each of `stat_vars`, bare dcids, declares (`declared_facet_policies`),
-        read in one `node_arcs_batch` by `deadline`, which shares its cache with
-        `default_facet_policy`."""
         dcids = list(dict.fromkeys(stat_vars))
         return declared_facet_policies(self.node_arcs_batch(dcids, deadline=deadline))
 
     def cache_stats(self) -> dict[str, int]:
-        """The label, arc-target, type and arc caches' counters and entry counts. The caller holds
-        the cache lock."""
+        """The caller has the cache lock."""
         return {
             "label_hits": self._label_counters.hits,
             "label_misses": self._label_counters.misses,
@@ -1348,8 +1212,6 @@ class NodeArcReads:
         }
 
     def flight_stats(self) -> dict[str, int]:
-        """The shared observation-property read's counters, entry count and reads in flight. The
-        flight guards these with its own lock."""
         obs_properties_stats = self._observation_properties_flight.stats()
         return {
             "observation_properties_hits": obs_properties_stats["hits"],
@@ -1361,7 +1223,7 @@ class NodeArcReads:
         }
 
     def clear_caches(self) -> None:
-        """Empty the label, arc-target, type and arc caches. The caller holds the cache lock."""
+        """The caller has the cache lock."""
         if self._label_cache is not None:
             self._label_cache.clear()
         if self._arc_targets_cache is not None:
@@ -1372,7 +1234,6 @@ class NodeArcReads:
             self._arcs_cache.clear()
 
     def clear_flight(self) -> None:
-        """Forget the shared observation-property read's entries and in-flight bookkeeping."""
         self._observation_properties_flight.clear()
 
 

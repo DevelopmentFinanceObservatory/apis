@@ -1,5 +1,3 @@
-"""Read exact dataset members from the protected v2 evaluation capability."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -15,11 +13,7 @@ from search.eval.runner import EVAL_HEADERS
 def members_reader(
     url: str, *, headers: Mapping[str, str] | None = None, client: httpx.Client | None = None
 ) -> MembersReader:
-    """Read each dataset once, refusing partial, malformed, or inaccessible results.
-
-    The caller needs the ``records`` grant. ``apis_auth`` proves it to a deployed service, and
-    ``headers`` to a test app.
-    """
+    """Refuses partial, malformed or inaccessible results. The caller needs the `records` grant."""
     sent = {**(headers or {}), **EVAL_HEADERS}
     cached: dict[str, list[str]] = {}
 

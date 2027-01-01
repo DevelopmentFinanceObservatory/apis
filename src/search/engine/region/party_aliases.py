@@ -1,9 +1,8 @@
 """The stretches of a phrase that name a party the part binds, by a name Search reads it by.
 
-Intake reads them in the variable phrase once (`ResolveState.party_alias_spans`). The
-coverage rule, the nomination of unread words and the candidate menu count them as read;
-the phrase a model reads is unchanged. The names come from a committed export
-(`pack.geo_names`), so no resolver or graph read is made."""
+The coverage rule, nomination and candidate menu count them as read, while the phrase a model reads
+is unchanged.
+"""
 
 from __future__ import annotations
 
@@ -34,16 +33,13 @@ from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Re
 type CharSpan = tuple[int, int]
 
 _WORD_RE: Final = re.compile(r"\w+")
-# The currency symbols the unit binder reads (`unit.lexicon.CURRENCY_ALIASES`), which a
-# country's code can prefix ("US$").
+# A country's code can prefix these ("US$").
 _CURRENCY_SYMBOLS: Final = frozenset(key for key in CURRENCY_ALIASES if len(key) == 1)
-# The ending a name may take inside its token: "UK's" has the name "UK".
+# The ending a name may take inside its token ("UK's").
 _POSSESSIVE_RE: Final = re.compile(r"['\u2019]s?", re.IGNORECASE)
 
 
 def _bound_dcids(resolution: Resolution) -> tuple[str, ...]:
-    """The dcids a resolution of one of the part's entities binds: a resolved entity's node,
-    or a group's registry dcid and its node."""
     if isinstance(resolution, Resolved):
         return (resolution.entity.dcid,)
     if isinstance(resolution, Group):
@@ -53,26 +49,13 @@ def _bound_dcids(resolution: Resolution) -> tuple[str, ...]:
 
 
 def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[CharSpan, ...]:
-    """The character range of each stretch of `text` that names a party one of `resolutions`
-    binds by a name Search reads it by (`pack.geo_names`): "US" in "total US ODA" beside the
-    provider United States, "G7" in "G7 ODA" beside the Group of Seven. The readers that count
-    them as read (`ResolveState.party_alias_spans`) count exactly these ranges, so another
-    copy of the same words ("Africa" in "Africa Finance Corporation") stays the phrase's
-    alone.
+    """The character ranges of `text` naming a party one of `resolutions` binds.
 
-    A stretch is a whole-word occurrence, casing aside (`normalise.span_occurrences`), that
-    starts and ends where a token of `text` does (`dfo_data_tools.indexes.code_index.tokens.tokenize`), so "US" in
-    "US-funded" is no stretch, and that may end before a possessive ending its token contains
-    ("UK's"), which the range then takes. It writes as the name does each word the name
-    writes in capitals, and writes a name of two letters or fewer, a code, in capitals
-    (`_written_as`), so the pronoun "us" or the words "eu" and "au" never read as the United
-    States, the European Union or the African Union. Longer names take their stretch first.
-    A name that is a function word is never read. A stretch inside a longer stretch that
-    names something else is not read as the party: an organisation or aggregate the entity
-    pack stores (`pack.stored_name_forms`: "Africa Finance Corporation") or another country,
-    region or group (`pack.geo_name_forms`: "South Africa"), written as that name is, or a
-    code, measure or currency phrase the indexes read (`_inside_a_read_phrase`: "constant US
-    dollars", "US$")."""
+    Only these ranges count as read, so another copy of the same words in a longer name stays the
+    phrase's alone. Matches are whole tokens, keep the name's capitals (so "us" or "au" never read
+    as a party), and are rejected inside a longer name or a phrase the indexes read ("South Africa",
+    "US$").
+    """
     names = {
         name
         for resolution in resolutions
@@ -107,8 +90,6 @@ def bound_party_spans(text: str, resolutions: Iterable[Resolution]) -> tuple[Cha
 
 
 def _on_token_bounds(tokens: Sequence[Token], start: int, end: int) -> CharSpan | None:
-    """`start:end` when a token starts at `start` and one ends at `end`, the range to its
-    token's end when only a possessive ending follows `end` there ("UK's"), else `None`."""
     if not any(token.start == start for token in tokens):
         return None
     for token in tokens:
@@ -121,9 +102,6 @@ def _on_token_bounds(tokens: Sequence[Token], start: int, end: int) -> CharSpan 
 
 
 def _read_phrases(text: str) -> list[CharSpan]:
-    """The ranges of `text` each code or measure term the indexes read in it covers
-    (`qualifier_match.read_qualifiers`): "constant US dollars" in "ODA in constant US
-    dollars"."""
     matches, ties = read_qualifiers(text, get_index(), get_measure_index())
     phrases = {match.matched_text for match in (*matches, *ties)}
     return [
@@ -138,10 +116,6 @@ def _inside_a_read_phrase(
     start: int,
     end: int,
 ) -> bool:
-    """Whether the stretch `start:end` of `text` lies inside a longer phrase the indexes read
-    (`read_phrases`), is followed straight by a currency symbol ("US$"), or lies inside a
-    longer stretch of words the unit binder reads as a currency ("US dollars",
-    `unit.lexicon.CURRENCY_ALIASES`)."""
     if any(
         phrase_start <= start and end <= phrase_end and (phrase_start, phrase_end) != (start, end)
         for phrase_start, phrase_end in read_phrases
@@ -164,10 +138,9 @@ def _inside_a_read_phrase(
 
 
 def _written_as(name: str, stretch: str) -> bool:
-    """Whether `stretch`, an occurrence of `name` casing aside, writes each word `name`
-    writes in capitals with no lowercase letter ("USA", "ASEAN", "G7") exactly as `name`
-    does, and writes every letter of a name of two letters or fewer, a code, in capitals:
-    "EU" reads as the European Union. `stretch` has the words of `name`, casing aside."""
+    """Whether `stretch` keeps the capitals of `name`, and writes a code of two letters or fewer in
+    capitals.
+    """
     if sum(char.isalpha() for char in name) <= 2 and any(char.islower() for char in stretch):
         return False
     name_words, written = _WORD_RE.findall(name), _WORD_RE.findall(stretch)
@@ -179,11 +152,7 @@ def _written_as(name: str, stretch: str) -> bool:
 
 
 def _inside_another_name(text: str, words: Sequence[re.Match[str]], start: int, end: int) -> bool:
-    """Whether the stretch `start:end` of `text` lies inside a longer stretch of its words
-    that the entity pack stores as a name (`pack.stored_name_forms`) or that names a country,
-    region or group (`pack.geo_name_forms`), written as that name is: the name's words, casing
-    aside (`_same_words`), with its capitals kept (`_written_as`). "Africa finance flows" does not contain a stored name, though the pack's normal form of "Africa Finance Corporation" drops its
-    last word."""
+    """Whether the stretch lies inside a longer stored or geographic name, written as that name is."""
     inside = [index for index, word in enumerate(words) if start <= word.start() < end]
     if not inside:
         return False
@@ -201,7 +170,6 @@ def _inside_another_name(text: str, words: Sequence[re.Match[str]], start: int, 
 
 
 def _same_words(name: str, stretch: str) -> bool:
-    """Whether `stretch` has the words of `name`, casing aside."""
     return [word.casefold() for word in _WORD_RE.findall(name)] == [
         word.casefold() for word in _WORD_RE.findall(stretch)
     ]

@@ -1,8 +1,7 @@
 """Reference-counted process-wide `GraphGeneration`.
 
-The first acquire reads the source synchronously. Lifespan callers use `asyncio.to_thread`.
-Unconfigured or unreachable sources already degrade to unknown. The last release closes the
-provider, which ends its subscription to the graph release."""
+The first acquire reads the source synchronously, so async callers use `asyncio.to_thread`.
+"""
 
 from __future__ import annotations
 
@@ -49,14 +48,7 @@ def acquire_shared(
     transport: httpx.BaseTransport | None = None,
     credentials_factory: Callable[[], Credentials] | None = None,
 ) -> GraphGeneration:
-    """Acquire the process-wide provider, building it from the environment on first use.
-
-    `catalogue` is the origin catalogue the process serves: every stamp includes the build id of
-    the catalogue the calling request is bound to, and a change of the loaded build clears
-    registered caches by default. `release` is the graph release the process serves, which the
-    token follows under `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE`. Only the first caller's injected arguments apply.
-    Reference counting closes it after the last release. Build `GraphGeneration` directly for
-    test-specific inputs."""
+    """Only the first caller's arguments apply."""
     return singleton.acquire(
         catalogue=catalogue,
         release=release,
@@ -67,7 +59,5 @@ def acquire_shared(
 
 
 def release_shared(shared: GraphGeneration) -> None:
-    """Release a reference and discard the instance at zero.
-
-    Raise `RuntimeError` for stale or extra releases."""
+    """Raises `RuntimeError` for a stale or extra release."""
     singleton.release(shared)

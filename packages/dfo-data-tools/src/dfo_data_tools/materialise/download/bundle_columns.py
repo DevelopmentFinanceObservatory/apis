@@ -1,25 +1,8 @@
 """Column meanings, the codes table and coverage facts for a bundle's data files.
 
-`TableScan` reads a rendered table chunk by chunk as its writer streams it, keeping the row
-count, which columns have any cell, each coded column's distinct cells and the years
-`time_period` spans. From one scan per data file:
-
-- `column_docs` gives each column a title and a description, naming roles and reserved columns
-  with the nouns of `dfo_data_tools.platform.vocabulary.columns` (a role's camelCase graph name stays out of prose).
-- `bundle_codes` builds the codes table: every distinct cell of every coded column, and each
-  heading of a pivot that spread a coded column, labelled.
-- `summary_line` and `year_window` give the coverage facts a bundle heads with.
-
-A column is coded when it is the variable, a role, a decoded axis's code column (`<code_system>` in
-long output, `stat_var_<code_system>` in pivot output), the unit, the measurement method or the
-provenance, has at least one cell, and every cell is a string a spreadsheet would not read as a
-formula. Such a cell is written to the data file
-unchanged, so the codes table can key it by the exact cell text, `dcid:` prefix included, and the
-bundle's foreign keys remain valid. The name columns beside the codes (`<role>_label`,
-`<code_system>_label`, `unit_label` and the rest) contain words and stay out of the coded set.
-
-Nothing here reads the graph. `bundle_codes` takes the label read as a callable, so the caller
-decides its client and deadline, and reports whether that read completed.
+A coded cell must reach the data file unchanged, `dcid:` prefix included, so that the codes table
+can key it and the foreign keys stay valid. Nothing here reads the graph: the caller passes the
+label read in.
 """
 
 from __future__ import annotations
@@ -71,14 +54,11 @@ METHOD_KIND = "method"
 SOURCE_KIND = "source"
 
 _ENTITY_KIND = "entity"
-"""The kind of a role column's code until its graph types resolve it to `place` or
-`organisation`; it stays when `bundle_codes` reads no types or the read fails."""
+"""Stays when a role code's graph types are not read."""
 
 _ORGANISATION_TYPE = "Organization"
 
 _UNIT_REQUEST = object()
-"""Marks a Frame's converted-unit cell, which holds no code."""
-
 _COLUMN_KINDS: Mapping[str, str] = {
     STAT_VAR_COLUMN: VARIABLE_KIND,
     UNIT_COLUMN: UNIT_KIND,
@@ -147,7 +127,7 @@ _CODE_COLUMNS: Mapping[str, tuple[str, str]] = {
     ),
     "_code": ("published code", "The code the publisher or ISO 3166 gives the {noun}."),
 }
-"""The columns with a standard code of a node, by suffix, the longer one first."""
+"""Ordered with the longer suffix first."""
 
 _AXIS_COLUMNS: Mapping[str, tuple[str, str]] = {
     _LABEL_SUFFIX: ("name", "The {noun} of the variable, in words."),
@@ -189,10 +169,6 @@ _KIND_DESCRIPTION = (
     "figures no other {noun} holds. Leaving totals out does not make every sum exact: two "
     "{plural} can report the same money, such as a fund and the organisation that runs it."
 )
-"""The description of a long layout's `<role>_kind` column
-(`dfo_data_tools.materialise.output.projection.long_kind_cell`), with `{party}` filled by what a party reads on the
-role's axis (`_KIND_PARTY`)."""
-
 _KIND_PARTY: Mapping[str, str] = {
     "origin": "`official` or `private` for a country, territory or organisation, by whose "
     "money it reports",
@@ -205,16 +181,9 @@ _MIDDLE_DOT = "\u00b7"
 class TableScan:
     """Facts about one rendered table, gathered from each chunk as the writer streams it.
 
-    Has one set of distinct cells per candidate code column and a year window, so its size
-    follows the data's distinct values.
-
-    `axis_kinds` maps each axis code column the table may include (`<code_system>` in long output,
-    `stat_var_<code_system>` in pivot output) to the kind its codes take in the codes table, the
-    code system's plain name, such as `sector`.
-
-    `pivot_index` and `pivot_columns` name the pivot that shaped the table, if any: the table is
-    then its `pivot_index` column followed by one column per distinct value of `pivot_columns`,
-    each headed by that value."""
+    `axis_kinds` maps each axis code column the table may include to the kind of its codes.
+    `pivot_index` and `pivot_columns` name the pivot that shaped the table, if any.
+    """
 
     def __init__(
         self,
@@ -240,9 +209,9 @@ class TableScan:
         self._end_year: int | None = None
 
     def record(self) -> dict[str, object]:
-        """What the scan found, as a JSON object `from_record` reads back into an equal scan,
-        so a renderer can document a table without reading its rows again. Lists are sorted,
-        so the same scan gives the same record."""
+        """JSON that `from_record` reads back into an equal scan. Lists are sorted to be
+        deterministic.
+        """
         return {
             "role_columns": list(self.role_columns),
             "axis_kinds": dict(sorted(self.axis_kinds.items())),
@@ -258,7 +227,6 @@ class TableScan:
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> TableScan:
-        """The scan whose `record` is `record`."""
         scan = cls(
             role_columns=record["role_columns"],
             axis_kinds=record["axis_kinds"],
@@ -275,14 +243,11 @@ class TableScan:
         return scan
 
     def observe(self, chunks: Iterable[Table]) -> Iterator[Table]:
-        """Yields `chunks` unchanged, scanning each before it passes on."""
         for chunk in chunks:
             self._scan(chunk)
             yield chunk
 
     def add(self, column: str, codes: Collection[str]) -> None:
-        """State that the file has the further coded `column`, or that the codes of one scanned are
-        `codes`, where the file has other cells than the scanned table."""
         if column not in self.columns:
             self.columns += (column,)
         self._candidates |= {column}
@@ -292,22 +257,17 @@ class TableScan:
             self._values[column] = set(codes)
 
     def empty(self, column: str) -> bool:
-        """Whether every cell of `column` is null or an empty string."""
         return column not in self._filled
 
     def coded(self, column: str) -> bool:
-        """Whether `column`'s cells are codes the codes table names."""
         return column in self._candidates and column in self._filled and column not in self._uncoded
 
     def codes(self, column: str) -> frozenset[str]:
-        """The distinct cells of a coded column, empty for any other column."""
         return frozenset(self._values.get(column, ())) if self.coded(column) else frozenset()
 
     @property
     def heading_kind(self) -> str | None:
-        """The code kind of the pivot's headings. Set when the pivot spread a coded column (a
-        role, the variable, a decoded axis, the unit, the measurement method or the provenance)
-        and every heading could key the codes table, `None` otherwise."""
+        """`None` unless the pivot spread a coded column and every heading can key the codes table."""
         if self.pivot_columns is None:
             return None
         if self.pivot_columns in self.role_columns:
@@ -321,14 +281,12 @@ class TableScan:
 
     @property
     def headings(self) -> tuple[str, ...]:
-        """The columns a pivot spread its values into, in file order; empty without a pivot."""
         if self.pivot_columns is None:
             return ()
         return tuple(column for column in self.columns if column != self.pivot_index)
 
     @property
     def year_window(self) -> tuple[int, int] | None:
-        """The first and last year `time_period` names, `None` when it names none."""
         if self._start_year is None or self._end_year is None:
             return None
         return self._start_year, self._end_year
@@ -372,15 +330,12 @@ class TableScan:
 
 
 def _codable(text: str) -> bool:
-    """Whether `text` can key the codes table: the CSV writer leaves it unchanged, since it
-    escapes any cell a spreadsheet would read as a formula."""
+    """The CSV writer escapes a cell a spreadsheet would read as a formula, so it cannot be a key."""
     return spreadsheet_safe(text) == text
 
 
 def _frame_distinct(table: pa.Table, column: str) -> list[object]:
-    """A Frame column's distinct cells. The grammar stores `unit` as a struct with a unit
-    `ref`, a conversion `request`, or a `composed` unit; its refs are its codes, and a request
-    or a composed unit, which has no code, stands in as one non-string marker."""
+    """`unit` is a struct. A conversion request or composed unit has no code and becomes a marker."""
     values = table.column(column)
     if not pa.types.is_struct(values.type):
         return pc.unique(values).to_pylist()
@@ -402,19 +357,13 @@ def column_docs(
     columns: Sequence[str] | None = None,
     empty: Collection[str] = (),
 ) -> tuple[ColumnDoc, ...]:
-    """One `ColumnDoc` per column of the scanned table, in file order, named by the header
-    `formats.written_header` gives it under `rendering`, the one the data file was written with,
-    so a pivot heading such as `-5 to 0` is documented as the escaped `'-5 to 0` it heads.
-    `columns` are those of a file with more columns than the scanned table, and `empty` those of
-    them known to have no value.
+    """One `ColumnDoc` per column of the file, in file order.
 
-    `code_system_names` maps a code system to its plain name (`CodeSystemDeclaration.plain_name`,
-    such as `sector` for `crsPurpose`), which names the decoded axis columns: the long layout's
-    `<code system>` code and `<code system>_label` name, and the `stat_var_<code system>` code
-    column a pivot writes. Each pivot heading has the values for the entry its heading
-    names. Descriptions leave out "Names are in the codes table" and "Empty", which the README adds
-    from `coded` and `empty`. A heading that is a code has no foreign key, because the code is the
-    heading and no cell has it, so its description points to the codes table itself."""
+    `rendering` must be the one the data file was written with, as it decides the headers. `columns`
+    are those of a file with more columns than the scanned table, and `empty` those of them known to
+    have no value. The README adds the notes on the codes table and on empty columns, so
+    descriptions leave them out.
+    """
     headings = frozenset(scan.headings)
     docs: list[ColumnDoc] = []
     for column in scan.columns if columns is None else columns:
@@ -498,15 +447,10 @@ def _pivot_noun(column: str, *, role_columns: Sequence[str]) -> str:
 
 @dataclass(frozen=True)
 class BundleCodes:
-    """A bundle's codes table and whether the graph label read behind it completed."""
-
     entries: tuple[CodeEntry, ...]
-    """One entry per code, sorted by code."""
     label_read_complete: bool
-    """`True` when every label `bundle_codes` asked the graph for was answered, including codes
-    the graph holds no name for, or when nothing was read. `False` when the read raised a
-    `GraphReadError`, which leaves codes labelled with themselves and role codes with the kind
-    `entity`, so the entries differ from a later render's."""
+    """`False` when the read raised a `GraphReadError`, so the entries differ from a later render's.
+    """
 
 
 def bundle_codes(
@@ -515,22 +459,13 @@ def bundle_codes(
     known_labels: Mapping[str, str],
     lookup: Callable[[Sequence[str]], Mapping[str, Mapping[str, str]]] | None,
 ) -> BundleCodes:
-    """The codes table for the scanned data files: one entry per distinct cell of every coded
-    column and per heading of a pivot that spread a coded column, sorted by code.
+    """The codes table of the scanned files, sorted by code.
 
-    A code takes its label from `known_labels` first (a source's cited name, a collapsed
-    family's label), else from `lookup`, which maps graph dcids to the fields
-    `EnrichmentLookup.lookup` returns (`label`, `type`); a `dcid:` prefix is stripped for the
-    read. A role column's code is an `organisation` when its graph types include
-    Organization, else a `place`. With `lookup` `None` nothing is read, so codes take
-    `known_labels` alone and a role column's code keeps the kind `entity`, since nothing tells
-    a place from an organisation. A code neither labels is labelled with itself, so every
-    foreign key has. The function logs how many.
-
-    A `GraphReadError` from `lookup`, deadline expiry included, is logged and leaves every read
-    code labelled with itself and every role code with the kind `entity`, and the result's
-    `label_read_complete` is `False`. Any other error, `GraphCapExceededError` among them,
-    propagates. A code seen in two columns keeps the kind of the first."""
+    `known_labels` wins over `lookup`, and an unlabelled code is labelled with itself. With no
+    `lookup`, or after a `GraphReadError` (deadline expiry included), role codes keep the kind
+    `entity`. Any other error, `GraphCapExceededError` among them, propagates. A code seen in two
+    columns keeps the kind of the first.
+    """
     kinds = _code_kinds(scans)
     if not kinds:
         return BundleCodes(entries=(), label_read_complete=True)
@@ -589,7 +524,6 @@ def _code_kinds(scans: Sequence[TableScan]) -> dict[str, str]:
 
 
 def year_window(scans: Sequence[TableScan]) -> tuple[int, int] | None:
-    """The first and last year across the scanned files, `None` when none names a year."""
     windows = [window for scan in scans if (window := scan.year_window) is not None]
     if not windows:
         return None

@@ -1,9 +1,5 @@
-"""What a derived build says where the base year of the series it combines cannot be checked.
-
-At some places nothing served tells whether two series in constant local currency are at the prices
-of one year (`series_prices.base_year_not_checked`). A step that combines them there is computed, and
-its version has one caution, which names every such place of its own steps and of the calculations it
-reads (`findings.BaseYearNotChecked`).
+"""The caution for a build that combines series whose base year cannot be checked at some places
+(`series_prices.base_year_not_checked`). It is still computed.
 """
 
 from __future__ import annotations
@@ -20,9 +16,7 @@ from dfo_apis.stores.database.v2_versions import Version
 def places_unchecked(
     evaluation: Evaluation, *, inputs: Iterable[Version], each_place_alone: bool
 ) -> list[str]:
-    """The places at which `evaluation`, or a calculation among its `inputs`, combines series whose
-    base year cannot be checked. Where a row rests on the figures of its own place alone
-    (`each_place_alone`) and names it, those are the places that have rows."""
+    """With `each_place_alone`, the places are those that have rows."""
     found = frozenset[str]().union(
         *(step.unsure_at for step in evaluation.steps),
         *(each.finding.places for version in inputs for each in cautions_of(version.facts)),

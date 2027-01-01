@@ -1,7 +1,6 @@
-"""Compare fresh-process peak RSS for the Arrow and compatibility builders,
-and for hashing a built frame with `frame_sha256` (streamed) against one
-whole-table JCS document, the form `canonical_frame_bytes` took before it
-streamed."""
+"""Compare fresh-process peak RSS of the Arrow and compatibility builders, and of streamed against
+whole-document frame hashing.
+"""
 
 from __future__ import annotations
 
@@ -34,7 +33,6 @@ MODES = (
 
 
 def _table() -> pa.Table:
-    """Build a deterministic, nullable-string table split across 44 chunks."""
     rows_per_chunk, remainder = divmod(ROW_COUNT, CHUNK_COUNT)
     chunks: dict[str, list[pa.Array]] = {
         "stat_var": [],

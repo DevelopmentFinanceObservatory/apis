@@ -22,8 +22,11 @@ def signed_download_url(
     file_name: str,
     artifact_store: ArtifactStore,
 ) -> str:
-    """A URL signed for `DOWNLOAD_SIGNED_URL_TTL` over a location the caller has, naming the
-    download `file_name`. Raises `SnapshotSigningFailed` when signing fails."""
+    """A signed URL over a location the caller has already authorised.
+
+    Raises:
+        SnapshotSigningFailed: signing failed.
+    """
     try:
         with phase("sign"):
             url = artifact_store.signed_location_url(
@@ -36,8 +39,7 @@ def signed_download_url(
                 response_disposition=artifact_content_disposition(file_name),
             )
     except ArtifactSigningError as exc:
-        # Copy safe fields here, then raise outside the handler so Python leaves
-        # `__context__` unset.
+        # Raise outside the handler, so that `__context__` stays unset.
         failure = (exc.error_class_name, exc.status_code)
     else:
         return url
@@ -51,7 +53,6 @@ def signed_download_url(
 
 
 def artifact_file_name(location: StoredArtifactLocation, *, stored: ServableVersion) -> str:
-    """The download name of the version's file at `location`, as the mint names it."""
     facts = stored_manifest_facts(stored.version)
     return stored_artifact_file_name(
         location,

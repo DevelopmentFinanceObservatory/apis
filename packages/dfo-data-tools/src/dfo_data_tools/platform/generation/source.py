@@ -1,6 +1,4 @@
-"""Generation-token sources for Cloud Run and fixed local values.
-
-Cloud Run reads use ADC bearer tokens. Inject a transport and credentials factory for tests."""
+"""Generation-token sources for Cloud Run and fixed local values."""
 
 from __future__ import annotations
 
@@ -16,22 +14,17 @@ from dfo_data_tools.platform.generation.serving_revision import (
     ServingRevisionError,
 )
 
-# Bound a hung Admin API read on the refresh thread.
+# Bounds a hung Admin API read on the refresh thread.
 _DEFAULT_TIMEOUT_SECONDS = 5.0
 
 
 class GenerationSourceError(Exception):
-    """Raised for HTTP, timeout, JSON, response-field, or ADC failures.
-
-    `GraphGeneration` logs read failures and retains the last successful stamp."""
+    """An HTTP, timeout, response or ADC failure."""
 
 
 @dataclass(frozen=True, slots=True)
 class GenerationReadResult:
-    """A generation token and optional serving URLs for logs and host checks.
-
-    Fixed sources return an empty URL tuple. URLs support logs and host checks. Revisions
-    determine the token."""
+    """The token comes from revisions; `urls` only serve logs and host checks."""
 
     token: str
     urls: tuple[str, ...] = ()
@@ -39,15 +32,11 @@ class GenerationReadResult:
 
 class GenerationSource(Protocol):
     def read(self) -> GenerationReadResult:
-        """Returns the current generation read, or raises
-        `GenerationSourceError`.
-        """
+        """Raises `GenerationSourceError`."""
         ...
 
 
 class FixedGenerationSource:
-    """Read the fixed `DFO_GRAPH_GENERATION` token without an HTTP request."""
-
     def __init__(self, *, token: str) -> None:
         self._token = token
 
@@ -56,11 +45,7 @@ class FixedGenerationSource:
 
 
 class CloudRunGenerationSource:
-    """Read a Cloud Run v2 service and derive its serving-revision token through
-    `dfo_data_tools.platform.generation.serving_revision.CloudRunAdmin`.
-
-    Join sorted revisions with `percent > 0` using `+`. If `trafficStatuses` is absent, use the
-    final path segment of `latestReadyRevision`. Invalid responses raise `GenerationSourceError`."""
+    """The token is the serving revisions; invalid responses raise `GenerationSourceError`."""
 
     def __init__(
         self,

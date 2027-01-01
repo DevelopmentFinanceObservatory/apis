@@ -1,7 +1,7 @@
 """Merge the Datasets refusal codes by door family.
 
-`request_invalid`, `unsupported_schema_version`, `service_unavailable`, and `code_not_found` use
-platform entries. Redeclaring them would raise `CodeCollision` in `merge_catalogues`.
+A code that has a platform entry is not redeclared, since `merge_catalogues` would raise
+`CodeCollision`.
 """
 
 from __future__ import annotations
@@ -25,18 +25,11 @@ DATASETS_CODE_CATALOGUE: dict[str, tuple[str, str]] = merge_catalogues(
     EXPORTS_DOOR_CODE_CATALOGUE,
 )
 
-# Include platform codes handled by this surface's classifiers.
 CODE_CATALOG: dict[str, tuple[str, str]] = merge_catalogues(
     PLATFORM_CODE_CATALOGUE, DATASETS_CODE_CATALOGUE
 )
 
-# Platform codes this surface returns for request, upstream, capacity, timeout, store, lookup,
-# facet, role, capability, and upstream-version refusals.
-# `recipe_not_declared` and `rate_coverage_gap` are raised by `dfo_data_tools.materialise.rates.recipes` during
-# currency conversion and classified by the mint doors (`doors/conversion_errors.py`).
-# `allowance_exhausted` is the pin door's refusal of an open caller
-# that has spent its daily pin limit, and the exports door's too. `not_found` is the export
-# link's refusal of an unknown export id. Registry-binding tests use this served-code set.
+# Platform codes this surface returns. Registry-binding tests use this set.
 SHARED_PLATFORM_CODES: frozenset[str] = frozenset(
     {
         "request_invalid",

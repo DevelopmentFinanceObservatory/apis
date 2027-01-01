@@ -1,25 +1,8 @@
 """Compose the `/v2` routes and the surfaces behind them onto `dfo_data_tools.platform`.
 
-A surface loads the stores, clients and caches the `/v2` routes read, and serves no route.
-Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
-and `DFO_PRESENTATION_SURFACE` gate the other surfaces, and with them the `/v2` route groups that
-read them (`v2_route_groups`). The service group mounts on every API app. The
-search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
-`build_presentation_surface` builds the Presentation surface for any app that composes it.
-Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
-`GRAPH_DCP_BASE_URL`. Presentation requires its runtime database user and
-the datasets runtime user.
-Gated packages load only when their flags enable them, keeping optional dependencies such
-as the Datasets `pg8000` driver out of engine-only installs.
-
-When Datasets and Presentation both mount, they share a `DatasetsLink`: the Datasets dependency
-cell, so a share write's pass job is created on Datasets' task client (`DatasetsLink.dispatch_pass`).
-
-`all_surfaces()` includes every surface for platform conformance tests.
-`deployed_surfaces()` returns live mounts. `DFO_WORKER_SURFACE` bypasses
-this composition and serves the worker's `/internal/` route from a separate
-ASGI app. The API app serves `GET /internal/refresh` beside its surfaces
-(`dfo_apis.serving_refresh`).
+A surface loads what the routes read and serves no route. Gated packages are imported only when
+their flags enable them, which keeps optional dependencies such as `pg8000` out of engine-only
+installs.
 """
 
 from __future__ import annotations
@@ -97,8 +80,9 @@ class _SurfaceFlags(BaseSettings):
     @field_validator("public_edge", mode="before")
     @classmethod
     def _parse_public_edge(cls, value: object) -> object:
-        """Refuse a value that is neither on nor off. Read as off, a misspelt one would leave a
-        service that anyone can reach without its checks."""
+        """Refuse an unknown value: read as off, a misspelt one would leave a public service
+        unchecked.
+        """
         if isinstance(value, str) and value.strip().lower() not in _TRUTHY_VALUES | _FALSY_VALUES:
             raise ValueError("DFO_PUBLIC_EDGE is true or false")
         return cls._parse_flag(value)
@@ -106,20 +90,14 @@ class _SurfaceFlags(BaseSettings):
 
 @dataclass(frozen=True, slots=True)
 class DatasetsLink:
-    """What a mounted Datasets surface shares with Presentation's live share slots: its
-    dependency cell."""
-
     cell: DepsCell
 
     def dispatch_pass(self, job: Job) -> object:
-        """Create the task of the pass job `job` a share write's settle inserted, on the
-        Datasets surface's task client, and record it through its store
-        (`dispatch.dispatch_job_if_due`). Returns the job as it now stands.
+        """Dispatch the pass job a share write's settle inserted, on the Datasets task client.
 
         Raises:
-            DepsNotStarted: The Datasets surface's lifespan has not started.
-            RuntimeError: The Datasets surface has no keeping deps, since its store or artefact
-                store is not live.
+            DepsNotStarted: The Datasets lifespan has not started.
+            RuntimeError: The Datasets surface has no live store or artefact store.
         """
         from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
         from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
@@ -135,8 +113,6 @@ class DatasetsLink:
 
 
 def datasets_link() -> DatasetsLink:
-    """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
-    it."""
     from dfo_apis.datasets.execution.deps import DepsCell
 
     return DatasetsLink(cell=DepsCell())
@@ -144,10 +120,7 @@ def datasets_link() -> DatasetsLink:
 
 @dataclass(frozen=True, slots=True)
 class _Shared:
-    """What the gated surfaces of one app share: Search's rate cache, and the `DatasetsLink`
-    when the Datasets surface mounts. `datasets_settings` is the Datasets surface's settings
-    when the app reads them first, `None` to have the surface read them. `task_client` is the
-    Datasets surface's, `None` to have the surface build the live one."""
+    """What the gated surfaces of one app share. A `None` field is built by the Datasets surface."""
 
     rate_cache: RateTableCache
     datasets: DatasetsLink | None
@@ -189,12 +162,9 @@ def build_presentation_surface(
     *,
     datasets: DatasetsLink | None = None,
 ) -> Surface:
-    """Build the Presentation surface `create_app` mounts under `DFO_PRESENTATION_SURFACE`.
-    `datasets` is the mounted Datasets surface's link, which dispatches the pass job a share
-    write's settle inserts (`DatasetsLink.dispatch_pass`). Without one such a pass job waits for
-    the `recover` task.
-    Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
-    factory signature."""
+    """Without `datasets`, a share write's pass job waits for the `recover` task. `rate_cache` is
+    unused and only fits the factory signature.
+    """
     from dfo_apis.presentation.app import presentation_surface
 
     return presentation_surface(
@@ -211,8 +181,6 @@ def _presentation_factory(shared: _Shared) -> Surface:
 
 @dataclass(frozen=True, slots=True)
 class _GatedSurface:
-    """Map a `_SurfaceFlags` field to a lazily imported surface factory."""
-
     flag: str
     factory: Callable[[_Shared], Surface]
 
@@ -232,13 +200,10 @@ _V2_GROUP_SURFACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("graph", ("graph_surface",)),
     ("components", ("datasets_surface", "presentation_surface")),
 )
-"""The `/v2` route groups in mount order, each with the surfaces whose dependencies it reads.
-The search group stores definitions and checks edits through the Datasets surface."""
+"""The order is the mount order. The search group needs Datasets to store and check definitions."""
 
 
 def v2_route_groups() -> tuple[str, ...]:
-    """The `/v2` route groups (`dfo_apis.v2.mount.RouteGroup` values) whose surfaces are all on,
-    in mount order."""
     flags = _SurfaceFlags()
     return tuple(
         group
@@ -248,9 +213,7 @@ def v2_route_groups() -> tuple[str, ...]:
 
 
 def all_surfaces() -> list[Surface]:
-    """Build every surface for platform conformance tests, regardless of deployment flags."""
-    # One process-wide RateTableCache, shared by Search and the Datasets
-    # surface's mint door below, so neither loads the same tables twice.
+    # Shared, so Search and the mint door do not load the same tables twice.
     rate_cache = RateTableCache()
     shared = _Shared(rate_cache=rate_cache, datasets=datasets_link())
     return [
@@ -267,10 +230,6 @@ def deployed_surfaces(
     graph_deps: GraphDepsCell | None = None,
     task_client: TaskClient | None = None,
 ) -> list[Surface]:
-    """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
-    surface runs under `datasets_settings`, read from the environment when omitted, and shares
-    `datasets`, a new link when omitted. The Search surface's lifespan fills `search_deps`.
-    `task_client` replaces the Datasets surface's live one."""
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
     # Reserve the last minute of the startup probe for provisioning and required surfaces.
@@ -290,8 +249,8 @@ def deployed_surfaces(
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
-            # Cloud Run sets `K_SERVICE` on every service. Local runs, the gates and Cloud Run
-            # jobs have none, so they ask no search of their own.
+            # Cloud Run sets `K_SERVICE` on services only, so local runs and jobs ask no search of
+            # their own.
             first_search=bool(os.environ.get("K_SERVICE")),
             deps_cell=search_deps,
         )
@@ -323,7 +282,6 @@ def _timed(surface: Surface) -> Surface:
 
 
 def _install_readiness(app: FastAPI) -> None:
-    """Admit probes only inside the fully entered platform lifespan."""
     platform_lifespan = app.router.lifespan_context
     ready = False
 
@@ -345,24 +303,11 @@ def _install_readiness(app: FastAPI) -> None:
 
 
 def create_v2_app(*, task_client: TaskClient | None = None) -> FastAPI:
-    """Zero-argument server factory the container runs. `task_client` is `create_app`'s."""
     return create_app(task_client=task_client)
 
 
 def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
-    """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
-    `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
-    for v1 slots and v2 components. Enabled API surfaces
-    share the platform's RFC 9457 envelope, code registry, and trace id, and the API app serves
-    `GET /internal/refresh` (`install_serving_refresh`). When Datasets mounts,
-    the platform names each request's delivery identity under the caller settings the Datasets
-    surface resolves callers under, read once. The service app bounds its concurrent work by
-    class (`install_class_admission`). `task_client` replaces the live one the Datasets surface
-    creates tasks with.
-
-    Logs `apis_startup_begin` as the process starts building the app and `apis_app_built`
-    with the build's duration. The surfaces' startup loads take most of that time.
-    """
+    """Build the service app, or the worker app when `DFO_WORKER_SURFACE` is set."""
     started = time.monotonic()
     log_event(logger, logging.INFO, "apis_startup_begin")
     flags = _SurfaceFlags()
@@ -372,8 +317,7 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
         from dfo_apis.presentation.components.component_pass import LiveComponentPass
         from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 
-        # The slot pass draws cards and writes slot checks in Presentation's database, which
-        # the Datasets worker cannot import, so the composed app adds its entry point.
+        # Added here because the Datasets worker cannot import Presentation's database code.
         slot_pass = LiveSlotPass()
         component_pass = LiveComponentPass()
 
@@ -414,8 +358,8 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
 
             settings = DatasetsBuildSettings.from_env()
         grant_settings = settings if settings is not None else PrincipalSettings()
-        # Cloud Run sets `K_SERVICE` on every service. One that admits no first-party caller
-        # refuses its own website and `ai`, so it does not start.
+        # A Cloud Run service that admits no first-party caller would refuse its own website and
+        # `ai`.
         if os.environ.get("K_SERVICE"):
             check_first_party_callers(grant_settings, needed_by="The API service")
         if flags.public_edge:
@@ -426,8 +370,6 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
             check_settings(principals=grant_settings, caller=edge_caller)
         if flags.datasets_surface:
             link = datasets_link()
-        # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
-        # Search's `SearchDeps`, and every `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.
         v2 = build_v2_app(
             [RouteGroup(group) for group in groups],
             datasets_deps=link.cell if link is not None else None,
@@ -462,13 +404,11 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
                 task_client=task_client,
             ),
             caller_settings=settings.caller if settings is not None else None,
-            # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),
             cors_methods=cors_methods,
             cors_headers=cors_headers,
-            # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
-            # OpenAPI documents included, allows any origin, and browser scripts read the
-            # `/v2` rate headers and the wait a refusal states.
+            # The CORS layer runs outside `/v2`: browser scripts on any origin may read the rate and
+            # wait headers.
             cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
             public_paths=public_read_paths(v2),
             public_read_headers=read_headers,

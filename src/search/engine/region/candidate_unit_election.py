@@ -1,11 +1,7 @@
 """Elect and memoise each candidate's bound unit for the also-plausible fan-out.
 
-Every candidate is one Spec and decides through `convertibility.decide_spec_unit`, the
-decision a resubmit of it runs: one group across its members, over its read plan's
-probes. The fan-out can include ``max_candidates - 1``
-alternates, so shared decisions avoid repeating probes. ``state.unit_elected_selections`` is
-not filled yet when the fan-out runs, so this module keeps its memo. ``bound_facets``
-stays empty, as in the elected-shape path.
+Each candidate decides through `convertibility.decide_spec_unit`, as a resubmit of it does. The memo
+saves repeated probes across candidates.
 """
 
 from __future__ import annotations
@@ -41,24 +37,15 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.region.convertibility import decide_spec_unit, unit_request_for_materialise
 from search.engine.region.phase_shared import UNIT_CONVERSION_REFUSALS
 
-# A candidate refused for one of these reasons cannot serve the unit, so the
-# fan-out omits its members and keeps the refusal for the no-survivor answer. Every other
-# `MaterialisationError` (an upstream version change, a ceiling that stops the member count,
-# members the deployment does not contain, a dataset disagreement) propagates, as it does on the
-# elected shape's `decide_spec_unit`. The caller drops an alternate whose election raises a
-# dataset disagreement (`candidate_grounding._prepare_candidate_context`).
+# A candidate refused for one of these cannot serve the unit. Every other `MaterialisationError`
+# propagates, as on the elected shape.
 _DEFINITE_UNIT_REFUSALS = (
     FacetNotAvailableError,
     DefaultFacetUndefinedError,
     *UNIT_CONVERSION_REFUSALS,
 )
 
-# Key by what one candidate's election reads: its members, their role/DCID bindings, declared
-# roles, the window its years read (`plan_window`), unit request, each member's elected
-# dataset, and each member's probe with the probe's observation group counts under that window
-# (`_probe_key`). The value is the election or the refusal that ended it. Role/DCID pairs
-# distinguish candidates that share entities on different axes. The probes distinguish
-# candidates whose read plans give a member different facets.
+# The key has everything one candidate's election reads.
 type _ProbeKey = tuple[
     tuple[Facet, ...],
     frozenset[tuple[str, frozenset[str]]] | CoverageAdmission,
@@ -84,9 +71,6 @@ _CandidateUnitElectionMemo = dict[
 
 @dataclass(frozen=True)
 class CandidateUnitElections:
-    """One candidate's elections, keyed by the members its group serves, and its refusal,
-    keyed by every member, each in member order."""
-
     elected: dict[str, tuple[Mapping[str, FacetSelection], ...]]
     refusals: dict[str, MaterialisationError]
 
@@ -106,18 +90,11 @@ def _candidate_unit_elections(
     deadline: float | None,
     datasets: ElectedDatasets = NO_DATASETS,
 ) -> CandidateUnitElections:
-    """Elect one group across the candidate's members, `sv_dcids`: one selection tuple for
-    each member the group serves, and, when the election proves the candidate cannot serve
-    the unit, its refusal under each member.
+    """Elect one group across `sv_dcids`: the selections for the members it serves, or a refusal
+    under every member.
 
-    Empty ``role_bindings`` elects nothing. A memo hit skips the decision. The candidate
-    decides through ``decide_spec_unit`` over ``probes``, the candidate's read plan probes,
-    each member within its elected dataset in ``datasets``. A member the group leaves out is
-    absent from ``elected`` and from ``refusals``: the candidate stays, serving the rest. A
-    definite refusal (``_DEFINITE_UNIT_REFUSALS``) elects nothing, records the refusal under
-    every member and memoises it. Any other ``MaterialisationError`` propagates and memoises
-    nothing. The caller passes the request's single coverage index unchanged to every
-    decision.
+    A definite refusal is memoised. Any other `MaterialisationError` propagates and memoises
+    nothing. A member the group leaves out appears in neither, and the candidate serves the rest.
     """
     if not role_bindings or not sv_dcids:
         return CandidateUnitElections(elected={}, refusals={})
@@ -157,9 +134,7 @@ def _candidate_unit_elections(
 
 
 def _probe_key(probe: MemberProbe | None, window: RequestedWindow) -> _ProbeKey | None:
-    """`probe` as the election reads it, hashable: its candidates, admission, places, observation group
-    counts under `window`, and places across the whole variable, or the `PendingBreadth` that
-    reads them, which keys without reading and is one object per variable per request."""
+    """`probe` as the election reads it, hashable. A `PendingBreadth` keys without reading."""
     if probe is None:
         return None
     admission = probe.admission

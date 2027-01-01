@@ -1,72 +1,13 @@
-"""Share records over `presentation.share`, `share_revision` and `share_slot` (migration 0012),
-the frames each slot served (`served_frame`), and each live slot's newest-data check
-(`share_slot_check`, migrations 0013 and 0014).
+"""Share records, the frames each slot served and each live slot's newest-data check.
 
-A share publishes cards under one `/s/<id>` id. Each revision lists the share's slots, numbered
-from 1, and a slot has one card revision or none. A create writes revision 1 with one slot per
-card. A stored share can have later live revisions with other cards, each with every slot the
-share has had, so a slot such a revision left empty keeps its URL. Revision rows are append-only.
-A delete sets `deleted_at`, after which every read and write answers `ShareNotFound`. A `card`
-share fills at most one slot in each revision: migration 0020's trigger makes a card share a
-`canvas` share in the transaction that writes a revision with several cards. A canvas share stays
-one.
+Revision rows are append-only, and a slot a later revision leaves empty keeps its number, so its URL
+survives. A `card` share fills at most one slot per revision (a trigger makes it a `canvas` share
+otherwise). A snapshot share's slots keep their frames for good.
 
-A snapshot conversion (`snapshot_share`) writes the next revision with the frame each slot
-serves and sets the share's mode to `snapshot`, so its slots keep those frames for good. It locks
-the share row and refuses a share whose revision moved since the caller read it.
-
-A live slot keeps one `SlotCheck` per slot and card revision: the frame the slot serves, its
-freshness, when it was checked and when the next check is due. The slot pass stores it for the
-slots it keeps, and reads those checks due by no time. A slot that still shows a v1 version keeps
-the check its last read stored before reads stopped checking for newer data.
-
-The slot pass (`dfo_apis.presentation.shares.slot_pass`) writes a slot's check through two
-conditional writes, each of which writes only while the stored check is on the frame the caller
-read, or absent when it read none. `set_slot_check` writes a check. `switch_slot_check` locks the
-share row `FOR NO KEY UPDATE`, requires the share live and not taken down and the slot of its
-latest revision to show the card the caller read, then writes the check `current` on the new
-frame and records the frame in `served_frame`, in one transaction.
-
-`served_frame` (migrations 0012 and 0017) is a timeline of what each slot showed. An entry is
-recorded only when it differs from the slot's newest entry, so a slot that goes back to an
-earlier frame records it again and repeated reads record nothing new. A create or
-snapshot conversion records what each slot of its revision shows in the transaction that writes
-the revision, dated with the revision's `created_at`: a slot with no card, or whose card draws no
-frame, records no card, and a data card records the frame the slot serves, which for a live slot
-whose card kept its place is its last check's frame. The revision's `clock_timestamp()` is read
-while the write has the share row lock, so entries and revisions of one share are dated in
-commit order, and a write that cannot record its entries commits nothing. `record_served`
-records the frame a slot read serves. It reads the slot's newest entry first and, only when it
-shows something else, locks the share row, checks that the revision the read served is still the
-latest, and checks the newest entry again under the lock, so concurrent reads of one slot record
-one entry, a read of an unchanged slot does not take any lock, and a read that served a revision a
-snapshot conversion has since moved past records nothing. `slot_served` answers whether a
-slot's timeline has a card on a frame and whether that entry is the slot's newest. It runs one
-statement over one slot's entries through migration 0017's `served_frame_slot_newest_idx`. A slot
-records an entry only when what it shows changes, so that is a few rows.
-`served_frames` reads the timeline a page at a time, newest first by `first_served_at` and then
-`id`, by keyset from a `ServedPosition` (migration 0018's index), reading one row past the page
-to learn whether another follows.
-
-`create_share` mints the id (`ids.mint_share_id`) and inserts it with `ON CONFLICT DO NOTHING`,
-minting again while the id is taken, by a share made here or one imported from the website earlier,
-up to `MINT_ATTEMPTS` times before `GeneratedIdCollision`. A caller that needs the id before the
-share commits mints it with `mint_share_id` and passes it as `share_id`. That create inserts it
-once and raises `ShareIdTaken` when it is taken, for the caller to mint again. The store keeps
-the write token digest it is given, and `read_share` returns it for the caller to compare. No
-two shares have one token digest (migration 0015). A create given a digest another share uses,
-taken down or not, raises `ShareWriteTokenInUse`, and `prior_create` finds that share with the
-digest of the create request that stored it, so a create keyed by a client's token can answer
-its retry with the first share. Driver failures become `PresentationStoreUnavailable` with the
-failure's SQLSTATE.
-
-`MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which a share create applies
-through `payload_refusal`. The bound counts numbers at their stored
-length: `jsonb` keeps every number as a plain decimal, without an exponent.
-
-`live_share_frames` lists the slots of each live share's latest revision that name a frame, for
-`datasets-maintenance normalise-recipes --accept`, which counts the live slots drawing each
-accepted frame, and for `datasets-maintenance list-frame-references`.
+A slot's check is written only while the stored check is on the frame the caller read, so concurrent
+passes cannot overwrite each other. `served_frame` records an entry only when it differs from the
+slot's newest, under the share row lock, so entries are dated in commit order. A write that cannot
+record its entries commits nothing.
 """
 
 from __future__ import annotations
@@ -137,17 +78,14 @@ __all__ = [
 type ShareKind = Literal["card", "canvas", "search", "conversation"]
 type ShareMode = Literal["live", "snapshot"]
 type Freshness = Literal["current", "stale", "pending", "ended"]
-"""`ended`, which no stored check has, is a live slot that nothing updates any more."""
+"""`ended` is never stored: it is a live slot that nothing updates any more."""
 type SlotStanding = Literal["newest", "earlier"]
-"""Where a slot's entry stands in its timeline (`ShareStore.slot_served`)."""
 type CardRevision = tuple[str, int | None]
 """A component id and one of its revisions, or `None` for every revision."""
 type Renderings = Mapping[tuple[str, int], Mapping[str, object] | None]
-"""The rendering each card revision recorded, by component id and revision. A write records
-what its slots show with these; a card revision absent from it records no rendering."""
+"""The rendering each card revision recorded. A card revision absent from it records none."""
 
-# The chance that one minted id is taken is the stored share count over 62**8, about 2.2e14, so
-# five tries in a row fail only on a broken minter.
+# Ids are random over 62**8, so five collisions in a row mean a broken minter.
 MINT_ATTEMPTS = 5
 
 _SHARE_COLUMNS = "id, kind, mode, title, write_token_sha256, owner, payload, created_at"
@@ -155,23 +93,19 @@ _SHARE_COLUMNS = "id, kind, mode, title, write_token_sha256, owner, payload, cre
 _SHARE_WRITE_TOKEN_INDEX = "share_write_token_sha256_key"
 
 MAX_SHARE_CARDS = 24
-"""The most cards one create takes, and so the most slots a write adds."""
-
 
 MAX_SHARE_PAYLOAD_BYTES = 10 * 1024 * 1024
-"""The largest `payload` a share stores, as compact UTF-8 JSON with its numbers at their stored
-length (10 MiB, the website's limit)."""
+"""The website's limit (10 MiB), counted as compact UTF-8 JSON with numbers at their stored length.
+"""
 
-# A string, or a number with an exponent as `json.dumps` writes one: one digit, its fraction and
-# the exponent. The string alternative keeps text that looks like a number from matching.
+# The string alternative keeps number-like text inside a string from matching.
 _STRING_OR_EXPONENT = re.compile(
     r'"[^"\\]*+(?:\\.[^"\\]*+)*+"|[0-9](?:\.([0-9]++))?+e([+-][0-9]++)'
 )
 
 
 def _written_out(text: str) -> int:
-    """How many characters the numbers of `text`, which `json.dumps` wrote, gain when each is
-    written as `jsonb` returns it: a plain decimal. A number without an exponent gains none."""
+    """The characters `jsonb` adds to `text`, since it writes every number without an exponent."""
     gained = 0
     for match in _STRING_OR_EXPONENT.finditer(text):
         if match[2] is None:
@@ -187,9 +121,6 @@ def _written_out(text: str) -> int:
 
 
 def payload_refusal(payload: object) -> str | None:
-    """Why a share cannot store `payload`, or `None` when it can. A share refuses a payload
-    whose compact UTF-8 JSON, each number counted at its stored length, is over
-    `MAX_SHARE_PAYLOAD_BYTES`."""
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     size = len(text.encode()) + _written_out(text)
     if size <= MAX_SHARE_PAYLOAD_BYTES:
@@ -222,8 +153,7 @@ class ShareIdTaken(Exception):
 
 @dataclass(frozen=True)
 class ShareCard:
-    """One card revision a slot shows, and the frame it draws (`None` for a note, or for an
-    imported slot whose frame the export did not name)."""
+    """`frame` is `None` for a note, and for an imported slot whose export named no frame."""
 
     component_id: str
     revision: int
@@ -232,9 +162,6 @@ class ShareCard:
 
 @dataclass(frozen=True)
 class HeldCard:
-    """A card revision slot `slot` was given at some revision of its share, the references
-    `recorded` of the frame it recorded then, none when it recorded none, and the card's `title`."""
-
     slot: int
     card: CardRevision
     recorded: Set[VersionReference] = frozenset()
@@ -243,25 +170,19 @@ class HeldCard:
 
 @dataclass(frozen=True)
 class SlotCards:
-    """Every card the slots of a share were ever `held`, with the slots an operator `removed`
-    (`v2_components.slots_removed_by_operator`)."""
-
     held: Sequence[HeldCard] = ()
     removed: Set[int] = frozenset()
 
 
 @dataclass(frozen=True)
 class ShareSlot:
-    """Slot `slot` (from 1) of a share revision, with `card` or nothing."""
-
     slot: int
     card: ShareCard | None
 
 
 @dataclass(frozen=True)
 class ShareRecord:
-    """A share at its latest revision. `write_token_sha256` is `None` for a share that no token
-    can change."""
+    """`write_token_sha256` is `None` for a share that no token can change."""
 
     id: str
     kind: ShareKind
@@ -278,8 +199,7 @@ class ShareRecord:
 
 @dataclass(frozen=True)
 class PriorShareCreate:
-    """The share a write token digest names, taken down or not, and the digest of the create
-    request that stored it (`None` for a share created without one)."""
+    """The share a write token digest names, taken down or not."""
 
     share_id: str
     create_request_sha256: bytes | None
@@ -287,9 +207,7 @@ class PriorShareCreate:
 
 @dataclass(frozen=True)
 class SlotCheck:
-    """A live slot's newest-data check: the frame the slot serves until the next check, its
-    freshness, when the check ran (`None` while the slot's first check runs), and when the next
-    one is due."""
+    """`checked_at` is `None` while the slot's first check runs."""
 
     frame: FrameRef
     freshness: Freshness
@@ -299,10 +217,7 @@ class SlotCheck:
 
 @dataclass(frozen=True)
 class ServedFrame:
-    """One entry of what a share's slot showed: the card revision, the frame, the rendering the
-    card revision recorded (`None` when unrecorded), and when the slot began to show it. An
-    entry for a slot left with no card has `component_id`, `revision`, `frame` and `rendering`
-    all `None`."""
+    """For a slot left with no card, every field about the card is `None`."""
 
     slot: int
     component_id: str | None
@@ -314,8 +229,7 @@ class ServedFrame:
 
 @dataclass(frozen=True)
 class ServedPosition:
-    """Where an entry sits in a share's timeline: newest first by `first_served_at`, then by
-    the entry's `id`, which orders entries recorded at one instant."""
+    """Newest first by `first_served_at`, then `id` to order entries recorded at one instant."""
 
     first_served_at: datetime
     id: int
@@ -323,9 +237,6 @@ class ServedPosition:
 
 @dataclass(frozen=True)
 class ServedPage:
-    """One page of a share's timeline, newest first, and the position of its last entry when
-    older entries follow (`None` on the last page)."""
-
     entries: tuple[ServedFrame, ...]
     next: ServedPosition | None
 
@@ -344,47 +255,26 @@ class ShareStore(Protocol):
         create_request_sha256: bytes | None = None,
         share_id: str | None = None,
     ) -> ShareRecord:
-        """Store a new share at revision 1, one slot per card in order, under a minted id, or
-        under `share_id` when given, and record what each slot shows. `payload` is stored as
-        given. `None` stores none. `create_request_sha256` is the digest of the create request a
-        client's write token keys, which `prior_create` returns.
+        """Store a new share at revision 1, one slot per card, and record what each slot shows.
 
         Raises:
-            ShareWriteTokenInUse: Another share has `write_token_sha256`.
-            ShareIdTaken: `share_id` is given and identifies a share already.
-            GeneratedIdCollision: `share_id` is `None` and every minted id was taken.
+            ShareWriteTokenInUse: Another share has `write_token_sha256`, even one taken down.
+            ShareIdTaken: The given `share_id` is taken; mint again.
+            GeneratedIdCollision: Every minted id was taken.
             PresentationStoreUnavailable: The store failed.
         """
         ...
 
-    def mint_share_id(self) -> str:
-        """A fresh share id for `create_share`'s `share_id`, which that create checks."""
-        ...
+    def mint_share_id(self) -> str: ...
 
-    def prior_create(self, *, write_token_sha256: bytes) -> PriorShareCreate | None:
-        """The share with `write_token_sha256`, taken down or not, or `None` when none does.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
+    def prior_create(self, *, write_token_sha256: bytes) -> PriorShareCreate | None: ...
 
     def read_share(self, *, share_id: str) -> ShareRecord:
-        """Read a share at its latest revision.
-
-        Raises:
-            ShareNotFound: No share exists at `share_id`, or it was taken down.
-            PresentationStoreUnavailable: The store failed.
-        """
+        """Raises `ShareNotFound` when no share exists at `share_id` or it was taken down."""
         ...
 
     def delete_share(self, *, share_id: str) -> None:
-        """Take a share down.
-
-        Raises:
-            ShareNotFound: No share exists at `share_id`, or it was taken down already.
-            PresentationStoreUnavailable: The store failed.
-        """
+        """Take a share down. Raises `ShareNotFound` when it does not exist or is down already."""
         ...
 
     def snapshot_share(
@@ -395,9 +285,8 @@ class ShareStore(Protocol):
         frames: Mapping[int, FrameRef],
         renderings: Renderings,
     ) -> ShareRecord:
-        """Turn a live share at `revision` into a snapshot: write its next revision with the
-        same cards, each slot in `frames` drawing that frame, set its mode, and record what each
-        slot shows. A snapshot is returned as it is.
+        """Turn a live share at `revision` into a snapshot of `frames`. A snapshot is returned as
+        is.
 
         Raises:
             ShareNotFound: No share exists at `share_id`, or it was taken down.
@@ -407,21 +296,10 @@ class ShareStore(Protocol):
         ...
 
     def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
-        """The causes for which the v2 components of `card` and of `slot` were withdrawn
-        (`v2_components.legacy_withdrawals`), empty when neither was.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
+        """The causes for which the v2 components of `card` or `slot` were withdrawn."""
         ...
 
-    def slot_check(self, *, share_id: str, slot: int, card: ShareCard) -> SlotCheck | None:
-        """The latest newest-data check of `card` in `slot`, or `None` before the first.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
+    def slot_check(self, *, share_id: str, slot: int, card: ShareCard) -> SlotCheck | None: ...
 
     def set_slot_check(
         self,
@@ -432,11 +310,8 @@ class ShareStore(Protocol):
         check: SlotCheck,
         read: FrameRef | None,
     ) -> bool:
-        """Store `check` as the check of `card` in `slot` while the stored check is on `read`,
-        or while none is stored when `read` is `None`. Returns whether it did.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
+        """Store `check` while the stored check is on `read` (none stored when `None`). Returns
+        whether it did.
         """
         ...
 
@@ -450,13 +325,11 @@ class ShareStore(Protocol):
         check: SlotCheck,
         rendering: Mapping[str, object] | None,
     ) -> bool:
-        """In one transaction that locks the share row, store `check` as the check of `card`
-        in `slot` and record that the slot shows `check.frame` from now, while the share is
-        live and not taken down, the slot of its latest revision shows `card`, and the stored
-        check is on `read`, or none is stored when `read` is `None`. Returns whether it did.
+        """`set_slot_check` plus a `served_frame` entry, in one transaction under the share row
+        lock.
 
-        Raises:
-            PresentationStoreUnavailable: The store failed.
+        Also requires a live share whose latest revision shows `card` in `slot`. Returns whether it
+        wrote.
         """
         ...
 
@@ -470,78 +343,43 @@ class ShareStore(Protocol):
         frame: FrameRef,
         rendering: Mapping[str, object] | None,
     ) -> None:
-        """Record that `slot` of the share at `revision` shows `frame` for `card` from now,
-        unless the slot's newest entry already shows it or `revision` differs from the share's
+        """Record that the slot shows `frame`, unless its newest entry does or `revision` is not
         latest.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
         """
         ...
 
     def slot_served(
         self, *, share_id: str, slot: int, card: ShareCard, frame: FrameRef
     ) -> SlotStanding | None:
-        """Where the newest entry of `slot` showing `card` on `frame` stands in the share's
-        timeline: `newest` when it is the slot's newest entry, `earlier` when the slot has
-        recorded another since, and `None` when the timeline has no such entry.
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
+        """`newest`, `earlier`, or `None` when the slot's timeline has no entry for `card` on
+        `frame`.
         """
         ...
 
     def card_versions(
         self, cards: Sequence[CardRevision]
-    ) -> dict[CardRevision, set[VersionReference]]:
-        """The versions each component revision in `cards` drew (`card_versions`).
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
+    ) -> dict[CardRevision, set[VersionReference]]: ...
 
     def removed_components(self, component_ids: Set[str]) -> set[str]:
-        """The `component_ids` an operator withdrew (`v2_components.removed_by_operator`).
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
+        """The `component_ids` an operator withdrew."""
         ...
 
     def slot_cards(self, *, share_id: str) -> SlotCards:
-        """The cards the share's slots were given at every revision (`slot_cards`).
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
+        """The cards the share's slots were given at every revision."""
         ...
 
     def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
-        """The versions each of `slots` has shown since the share was made (`slot_versions`).
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
+        """The versions each of `slots` has shown since the share was made."""
         ...
 
     def served_frames(
         self, *, share_id: str, limit: int, before: ServedPosition | None = None
     ) -> ServedPage:
-        """Up to `limit` entries of what the share's slots showed, newest first, starting after
-        `before` (from the newest entry when `None`).
-
-        Raises:
-            ShareNotFound: No share exists at `share_id`, or it was taken down.
-            PresentationStoreUnavailable: The store failed.
-        """
+        """Raises `ShareNotFound` when no share exists at `share_id` or it was taken down."""
         ...
 
 
 class LiveShareStore:
-    """`ShareStore` over the `presentation` database. `mint_id` defaults to
-    `ids.mint_share_id`."""
-
     def __init__(self, *, store: DatasetStore, mint_id: Callable[[], str] = mint_share_id) -> None:
         self._store = store
         self._mint_id = mint_id
@@ -837,7 +675,6 @@ class LiveShareStore:
         )
 
     def snapshot_times(self, share: ShareRecord) -> dict[int, datetime]:
-        """When each snapshot slot last began showing its frame, if recorded."""
         if share.mode != "snapshot" or not share.slots:
             return {}
 
@@ -904,10 +741,7 @@ class LiveShareStore:
         payload: object,
         share_id: str | None,
     ) -> str:
-        """Insert the share row under `share_id`, raising `ShareIdTaken` when it is taken, or,
-        with `None`, under the first available minted id. A unique violation on the write token
-        index raises `ShareWriteTokenInUse`, after Postgres had the insert until the transaction
-        with the digest ended."""
+        """A token index violation raises only after the transaction holding that digest has ended."""
         for _ in range(1 if share_id is not None else MINT_ATTEMPTS):
             candidate = share_id if share_id is not None else self._mint_id()
             if share_code_taken(tx, candidate):
@@ -944,10 +778,9 @@ class LiveShareStore:
         raise GeneratedIdCollision(subject_kind="share")
 
     def _in_transaction[T](self, action: str, work: Callable[[Transaction], T]) -> T:
-        """Run `work` in one transaction. `ShareNotFound`, `ShareIdTaken`,
-        `ShareWriteTokenInUse`, `EditConflict` and `GeneratedIdCollision` pass through, and any other failure becomes
-        `PresentationStoreUnavailable`, raised after leaving `except` so driver context stays
-        off it."""
+        """Domain errors pass through. Any other failure becomes `PresentationStoreUnavailable`,
+        raised after leaving `except` so driver context stays off it.
+        """
         failure: PresentationStoreUnavailable | None = None
         result: T | None = None
         try:
@@ -971,8 +804,7 @@ class LiveShareStore:
 def card_versions(
     tx: Transaction, cards: Sequence[CardRevision]
 ) -> dict[CardRevision, set[VersionReference]]:
-    """The versions each component revision in `cards` drew: the frame a v1 revision records,
-    and every version indexed for a v2 revision. A revision with none is left out."""
+    """The versions each component revision drew. A revision with none is left out."""
     if not cards:
         return {}
     ids, revisions = [card[0] for card in cards], [card[1] for card in cards]
@@ -999,7 +831,7 @@ def card_versions(
         if version is None:
             continue
         named = drawn.setdefault((cast(str, row["id"]), cast("int | None", row["revision"])), set())
-        # A v2 version is its own reference. A v1 version is one only beside its dataset.
+        # A v1 version is a reference only beside its dataset.
         named.add(version)
         if dataset is not None:
             named.add((dataset, version))
@@ -1007,16 +839,12 @@ def card_versions(
 
 
 def frame_references(dataset: object, version: object) -> set[VersionReference]:
-    """The references of the frame a slot records: the version alone, as a v2 one is named, and
-    the pair."""
     if not isinstance(dataset, str) or not isinstance(version, str):
         return set()
     return {version, (dataset, version)}
 
 
 def slot_cards(tx: Transaction, share_ids: Set[str]) -> dict[str, SlotCards]:
-    """Every card the slots of each share were given at any revision, and the slots an operator
-    withdrew."""
     rows = tx.fetch_all(
         "SELECT DISTINCT share_id, slot, component_id, component_revision, "
         "frame_spec_id AS dataset, "
@@ -1045,7 +873,6 @@ def slot_cards(tx: Transaction, share_ids: Set[str]) -> dict[str, SlotCards]:
 def slot_versions(
     tx: Transaction, slots: Mapping[str, Set[int]]
 ) -> dict[str, dict[int, set[VersionReference]]]:
-    """The versions each of the `slots` of each share has recorded or served, at any revision."""
     places = sorted((share_id, slot) for share_id, numbers in slots.items() for slot in numbers)
     rows = tx.fetch_all(
         "WITH place AS (SELECT * FROM unnest(%s::text[], %s::int[]) AS place(share_id, slot)) "
@@ -1065,10 +892,7 @@ def slot_versions(
 
 @dataclass(frozen=True)
 class LiveShareFrame:
-    """Slot `slot` of revision `revision`, the latest, of the live share `share_id`: the card
-    stored revision, the frame `share_slot` records it drawing, and the frame its newest-data
-    check for that card revision serves (`SlotCheck.frame`), `None` before the slot's first
-    read claims a check."""
+    """`checked_frame` is `None` before the slot's first read claims a check."""
 
     share_id: str
     revision: int
@@ -1080,10 +904,8 @@ class LiveShareFrame:
     checked: FrameRef | None = None
 
 
-# One page of live shares that are not taken down, in id order, each with the slots of its
-# latest revision that name a frame and the check each slot has for its card revision, of
-# which the key allows one. The left joins keep a share with no such slot as one row of NULLs,
-# so a page has every share it read and the next page starts after the last.
+# The left joins keep a share with no such slot as a row of NULLs, so paging by the last share id
+# read stays correct.
 _LIVE_SHARE_FRAMES_SELECT = (
     "SELECT s.id, r.revision, sl.slot, sl.component_id, sl.component_revision, "
     "sl.frame_spec_id, sl.frame_content_version, c.frame_spec_id AS check_spec_id, "
@@ -1099,12 +921,10 @@ _LIVE_SHARE_FRAMES_SELECT = (
 
 
 def live_share_frames(tx: Transaction, *, page_size: int = 500) -> Iterator[LiveShareFrame]:
-    """The slots of each live share's latest revision that name a frame, each with the frame its
-    check serves, in share id and then slot order, read `page_size` shares to a query, every
-    page in `tx`. A snapshot share, a
-    share taken down, an earlier revision, and a slot with no card or a card that draws no
-    frame are left out. A caller that opens `tx` at REPEATABLE READ reads every page from one
-    snapshot."""
+    """The slots of each live share's latest revision that name a frame, in share and slot order.
+
+    Open `tx` at REPEATABLE READ to read every page from one snapshot.
+    """
     after = ""
     while True:
         rows = tx.fetch_all(_LIVE_SHARE_FRAMES_SELECT, (after, page_size))
@@ -1135,8 +955,7 @@ def live_share_frames(tx: Transaction, *, page_size: int = 500) -> Iterator[Live
 
 
 def _json_param(value: object) -> str | None:
-    """`value` as JSON text for a jsonb column, since the driver binds a bare list as an array.
-    `None` binds SQL NULL."""
+    """The driver binds a bare list as an array, so JSON is passed as text."""
     return json.dumps(value) if value is not None else None
 
 
@@ -1147,9 +966,9 @@ def _insert_revision(
     revision: int,
     slots: Sequence[ShareSlot],
 ) -> datetime:
-    """Insert one revision and its slots, and return the revision's `created_at`. It
-    is `clock_timestamp()`, read after any share row lock the caller waited on, where the
-    column default `now()` would be the transaction's start."""
+    """`created_at` is `clock_timestamp()`, read after any row lock wait, where `now()` would be the
+    transaction's start.
+    """
     row = tx.fetch_one(
         "INSERT INTO presentation.share_revision (share_id, revision, created_at) "
         "VALUES (%s, %s, clock_timestamp()) RETURNING created_at",
@@ -1177,8 +996,7 @@ def _insert_revision(
 
 
 def _read(tx: Transaction, *, share_id: str, for_update: bool) -> ShareRecord:
-    """Read the share, its latest revision and that revision's slots. `for_update` locks the
-    share row, so concurrent writes of one share write consecutive revisions."""
+    """`for_update` locks the share row, so concurrent writes make consecutive revisions."""
     share = tx.fetch_one(
         f"SELECT {_SHARE_COLUMNS} FROM presentation.share "
         "WHERE id = %s AND deleted_at IS NULL" + (" FOR UPDATE" if for_update else ""),
@@ -1192,7 +1010,6 @@ def _read(tx: Transaction, *, share_id: str, for_update: bool) -> ShareRecord:
         (share_id,),
     )
     if revision is None:
-        # Every write inserts the share and its first revision in one transaction.
         raise PresentationStoreUnavailable(f"share {key_digest('share', share_id)} has no revision")
     number = cast(int, revision["revision"])
     slot_rows = tx.fetch_all(
@@ -1247,7 +1064,6 @@ def _set_check(
     check: SlotCheck,
     read: FrameRef | None,
 ) -> bool:
-    """`ShareStore.set_slot_check` within `tx`."""
     values = (
         check.frame.spec_id,
         check.frame.content_version,
@@ -1292,8 +1108,7 @@ def _record_revision(
     renderings: Renderings,
     at: datetime,
 ) -> None:
-    """Record what each slot of a revision written at `at` shows, for a share in `mode` after
-    the write. The caller has the share row lock, or inserted the row."""
+    """The caller has the share row lock, or inserted the row."""
     for slot in slots:
         card = slot.card
         if card is None or card.frame is None:
@@ -1326,10 +1141,10 @@ def _record_shown(
     rendering: Mapping[str, object] | None,
     at: datetime | None,
 ) -> None:
-    """Record that `slot` shows `shown` (component id, component revision, frame spec id, frame
-    content version, all `None` for no card) from `at`, or from `clock_timestamp()` when `at` is
-    `None`, unless the slot's newest entry already shows it. The caller has the share row
-    lock, so the check and the insert are serialised across writers and readers of one share."""
+    """Record `shown` unless the slot's newest entry already shows it. `at=None` is the clock time.
+
+    The caller has the share row lock, which serialises the check and the insert.
+    """
     tx.execute(
         "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
         "component_revision, frame_spec_id, frame_content_version, rendering, first_served_at) "

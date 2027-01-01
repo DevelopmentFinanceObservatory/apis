@@ -1,48 +1,11 @@
-"""Bounded, generation-keyed cache that coalesces concurrent fetches per key.
+"""Bounded cache keyed by generation stamp that coalesces concurrent fetches per key.
 
-Each call captures one generation stamp before lookup and keys entries by `(stamp.key, key)`.
-The default TTL is `stamp.max_age_s`. A `get_or_fetch_many` caller that starts a flight may
-pass `value_ttl`, which stores a value it names a lifetime for under the lesser of that
-lifetime and the TTL. `maxsize` bounds the LRU store's entries, and a cache given `weigh` and
-`max_weight` also bounds total stored weight. Evict least recently used entries until both
-limits are met. Skip values individually heavier than `max_weight`. One lock
-protects O(1) bookkeeping and is released before fetches or awaits.
-
-A miss starts a flight, which belongs to no caller. Its deadline is `flight_timeout_s` from the
-moment it starts, queue time included. Its fetch receives that deadline as an argument and runs
-in `detached_context(deadline=...)`, so the deadline also bounds every read that narrows through
-`bounded_deadline`, and no caller's request deadline reaches it.
-
-The flight deadline bounds every wait on the flight, whether or not its fetch ever got a worker.
-At that deadline the flight expires: its unresolved waiters get `TimeoutError` with the
-flight-expired message, its keys leave the in-flight registry, and a job still queued is
-cancelled. A caller that finds an expired flight in the registry starts a new one. A fetch that
-starts after the deadline fails without fetching, and one that ends after it publishes nothing,
-because its key may already belong to a newer flight whose value must not be overwritten.
-
-Sync flights run on the `executor` the cache is given, which must be a pool no caller of the
-cache runs on. The caller that starts a flight waits for it as every joining caller does, until
-the earlier of the flight deadline and its deadline narrowed by its bound request deadline
-(`bounded_deadline`). A wait that reaches the caller's deadline first raises `WaitTimeout`,
-a `TimeoutError`, while the flight runs on and publishes. Expiry does not need any timer: the first waiter,
-joining caller, or job completion to see the deadline pass expires the flight, once, under the
-lock. Every end of a flight resolves its waiters: a value, a fetch error, a submission the
-executor refuses, a queued job a shutdown cancels, or the flight deadline.
-
-`aget_or_fetch_many` claims and starts sync flights as `get_or_fetch_many` does, sharing them
-with sync callers, and awaits each on the event loop: a slot's resolution wakes the loop
-(`_SyncSlot.wakers`), so the wait has no thread.
-
-Async callers of `aget_or_fetch` share a cache-owned task created in the flight's context,
-which runs the fetch on the cache's `executor`, or the event loop's default executor when it has none, under
-`asyncio.timeout` set to the flight deadline. At that deadline the task ends with the
-flight-expired `TimeoutError` and leaves the registry, which cancels a job still queued; a thread
-that already started finishes independently. Each caller awaits the task through `asyncio.shield` until its deadline,
-so a timeout or cancellation detaches only that caller.
-
-Failures reach every caller waiting and are never stored. The sync flights and the tasks of
-`aget_or_fetch` are registered apart and never join one another. Deadlines use real
-`time.monotonic()`. The injectable `clock` controls TTL only.
+A flight belongs to no caller: it has its deadline, queue time included, and runs in
+`detached_context`, so no caller's request deadline reaches it. Each caller waits until the earlier
+of the flight's deadline and its own. The executor for sync flights must be a pool no caller of the
+cache runs on. A fetch ending after its deadline publishes nothing, as its key may belong to a newer
+flight. Failures reach every waiter and are never stored. Sync flights and `aget_or_fetch` tasks
+never join each other.
 """
 
 from __future__ import annotations
@@ -88,17 +51,12 @@ def _default_ttl_for_stamp(stamp: GenerationStamp) -> float:
 
 
 class WaitTimeout(TimeoutError):
-    """A sync caller's wait reached its deadline before the flight ended. The flight runs on.
-    A `TimeoutError` the flight itself raises, including its expiry, reaches its waiters as that
-    error, so an owner can tell the two apart."""
+    """The flight runs on. A `TimeoutError` from the flight, expiry included, is not this type."""
 
 
 @dataclass(eq=False)
 class _SyncFlight[K, V]:
-    """One sync flight: its deadline, the TTL its values store under, which values it stores
-    (`is_cacheable`, every value when `None`), the shorter lifetime `value_ttl` names for a
-    value, the slots it owns, and its executor job once submitted. A flight is filled under the
-    lock by the caller that starts it and never gains slots afterwards."""
+    """Filled under the lock by its starter and never gains slots afterwards."""
 
     deadline: float
     ttl: float
@@ -110,10 +68,8 @@ class _SyncFlight[K, V]:
 
 @dataclass(eq=False)
 class _SyncSlot[K, V]:
-    """One in-flight key's event and result.
-    `ready` is set, under the lock, once the slot is resolved with a value or error; a resolved
-    slot is never written again. `_MISS` distinguishes a stored `None` from an unset slot.
-    `wakers` are the async waiters' callbacks, called under the lock as the slot resolves.
+    """A resolved slot is never written again. `_MISS` tells a stored `None` from unset. `wakers`
+    are called under the lock.
     """
 
     flight: _SyncFlight[K, V]
@@ -124,31 +80,20 @@ class _SyncSlot[K, V]:
 
 
 def _cancel_job[K, V](flight: _SyncFlight[K, V]) -> None:
-    """Cancel an expired flight's job if it is still queued. Called without the lock, since a
-    successful cancel runs the job's done callback, which takes it. A job not yet recorded is
-    left to `_raise_if_flight_expired`, which stops it before it fetches."""
+    """Called without the lock, since a successful cancel runs the done callback, which takes it."""
     if flight.job is not None:
         flight.job.cancel()
 
 
 def _retrieve_exception[V](task: asyncio.Task[V]) -> None:
-    """Consume a failed task's exception to suppress asyncio's warning if all callers detach.
-
-    Later awaits raise the exception normally. Cancelled tasks have no unhandled exception warning.
-    """
+    """Stops asyncio's warning when every caller has detached."""
     if not task.cancelled():
         task.exception()
 
 
 class SingleFlightCache[K, V]:
-    """Bounded per-key cache. `maxsize=0` calls `fetch` directly on the caller's thread, without
-    lookup or coalescing, under the caller's deadline or else `flight_timeout_s` from now.
-
-    `flight_timeout_s` sets each flight's deadline, which bounds every wait on the flight.
-    `executor` runs sync flights and is required by `get_or_fetch` and `get_or_fetch_many` on an
-    enabled cache. Async flights run on `executor` when it is given, else on the event loop's
-    default executor. `weigh` gives a value's weight, such as its encoded bytes, and
-    `max_weight` the most the stored values may weigh together. Give both or neither.
+    """`maxsize=0` calls `fetch` directly on the caller's thread. `executor` is required for sync
+    fetches on an enabled cache. Give both `weigh` and `max_weight` or neither.
     """
 
     def __init__(
@@ -182,7 +127,7 @@ class SingleFlightCache[K, V]:
         self._lock = threading.Lock()
         self._store: OrderedDict[tuple[str, K], tuple[float, V]] = OrderedDict()
         self._sync_inflight: dict[tuple[str, K], _SyncSlot[K, V]] = {}
-        # Each async flight's task and deadline, so a caller never joins an expired flight.
+        # The deadline stops a caller joining an expired flight.
         self._async_inflight: dict[tuple[str, K], tuple[asyncio.Task[V], float]] = {}
         self._hits = 0
         self._misses = 0
@@ -193,16 +138,13 @@ class SingleFlightCache[K, V]:
         return self._maxsize > 0
 
     def _direct_deadline(self, deadline: float | None) -> float:
-        """The deadline a disabled cache passes to `fetch`: the caller's, else a flight's."""
         bound = bounded_deadline(deadline)
         return bound if bound is not None else time.monotonic() + self._flight_timeout_s
 
     def _new_flight_deadline(self) -> float:
         return time.monotonic() + self._flight_timeout_s
 
-    # -------------------------------------------------------------------
-    # Sync entry points
-    # -------------------------------------------------------------------
+    # Sync entry points.
 
     def get_or_fetch(
         self,
@@ -211,10 +153,8 @@ class SingleFlightCache[K, V]:
         *,
         deadline: float | None = None,
     ) -> V:
-        """Return a cached value or fetch it once in a flight. `fetch` receives the flight's
-        deadline. Every caller, starter or joiner alike, waits until the earlier of the flight
-        deadline, which raises the flight's `TimeoutError`, and `deadline`, which raises
-        `WaitTimeout` without stopping the flight.
+        """The flight's deadline raises its `TimeoutError`; `deadline` raises `WaitTimeout` and
+        leaves the flight.
         """
         if not self.enabled:
             return fetch(self._direct_deadline(deadline))
@@ -244,20 +184,11 @@ class SingleFlightCache[K, V]:
         flight_per_key: bool = False,
         on_error: Callable[[K, Exception], V] | None = None,
     ) -> dict[K, V]:
-        """Resolve unique keys in input order. Misses outside existing flights start one flight,
-        or with `flight_per_key` one flight each, whose `fetch` receives its keys and its
-        deadline. Fetch failures reach every caller waiting on the flight. The cache stores
-        successful fetches only. A fetched value `is_cacheable` rejects reaches the flight's
-        callers and leaves the store unchanged, while the flight's other values store. A value for
-        which `value_ttl` returns a lifetime in seconds stores for the lesser of it and the TTL,
-        by the cache's `clock`. One it returns `None` for stores for the TTL. The caller that
-        starts a flight decides its `is_cacheable` and `value_ttl`. A caller that joins a live
-        flight has its ignored. Each wait
-        ends at the earlier of its flight's deadline and `deadline`, as in `get_or_fetch`. The
-        first key whose flight fails or whose wait ends raises that error, unless `on_error` is
-        given: then such a key resolves to `on_error(key, error)`, which is not stored, and the
-        other keys resolve independently. `copy_result`, when given, copies hits and fetched
-        values.
+        """Resolve unique keys in input order, sharing and starting flights.
+
+        `value_ttl` can only shorten the TTL, and it and `is_cacheable` come from the flight's
+        starter. With `on_error`, a failing key resolves to its result, unstored, and the rest
+        resolve independently. `copy_result` copies hits and fetched values.
         """
         unique_keys = list(dict.fromkeys(keys))
         if not self.enabled:
@@ -291,9 +222,9 @@ class SingleFlightCache[K, V]:
         flight_per_key: bool = False,
         on_error: Callable[[K, Exception], V] | None = None,
     ) -> dict[K, V]:
-        """`get_or_fetch_many` awaited on the event loop. It joins and starts the same sync
-        flights, on the cache's executor, and each wait has no thread. A disabled cache runs
-        `fetch` in `asyncio.to_thread`."""
+        """Joins and starts the same sync flights. A disabled cache runs `fetch` in
+        `asyncio.to_thread`.
+        """
         unique_keys = list(dict.fromkeys(keys))
         if not self.enabled:
             return await asyncio.to_thread(fetch, unique_keys, self._direct_deadline(deadline))
@@ -323,9 +254,6 @@ class SingleFlightCache[K, V]:
         value_ttl: Callable[[V], float | None] | None,
         flight_per_key: bool,
     ) -> tuple[dict[K, V], list[tuple[K, _SyncSlot[K, V]]]]:
-        """The hits among `unique_keys`, and the slot each miss waits on: a live flight's, or
-        one of the new flights for the remaining misses, one over them
-        all or, with `flight_per_key`, one each."""
         stamp = self._generation.stamp()
         ttl = self._ttl_for_stamp(stamp)
 
@@ -363,9 +291,7 @@ class SingleFlightCache[K, V]:
         return hits, waiting
 
     def cached_many(self, keys: Sequence[K]) -> dict[K, V]:
-        """The live stored values of `keys`, in input order, without fetching or joining a
-        flight. Each value found counts a hit. A key not found counts nothing, since a caller
-        that wants it fetches it next and counts the miss there."""
+        """A miss counts nothing, since a caller that fetches it next counts it there."""
         if not self.enabled:
             return {}
         stamp = self._generation.stamp()
@@ -383,15 +309,12 @@ class SingleFlightCache[K, V]:
         return found
 
     def stamp_key(self) -> str:
-        """The current generation stamp's key, for a caller to pass back to `offer`."""
         return self._generation.stamp().key
 
     def offer(self, key: K, value: V, *, stamp_key: str) -> bool:
-        """Store `value` under `key` without fetching, joining or waiting on a flight.
-
-        Stores only when the generation stamp's key is still `stamp_key`, read by the caller
-        before it computed `value`, and no live entry has `key`. Return whether it stored.
-        Counts no hit or miss."""
+        """Stores only if the stamp key is still `stamp_key`, read before `value` was computed, and
+        no live entry has `key`.
+        """
         if not self.enabled:
             return False
         stamp = self._generation.stamp()
@@ -409,10 +332,7 @@ class SingleFlightCache[K, V]:
     def _claim_sync(
         self, key: K, full_key: tuple[str, K], *, ttl: float
     ) -> tuple[bool, _SyncSlot[K, V] | None, V | _Miss]:
-        """Under the lock, return `(False, None, value)` for a hit, `(False, slot, _MISS)` to join
-        a live flight, or `(True, slot, _MISS)` for the owner of a new flight. An expired flight
-        found here is expired and replaced. `_MISS` distinguishes cached `None`.
-        """
+        """`(False, None, value)` for a hit, else the slot and whether the caller owns a new flight."""
         expired: list[_SyncFlight[K, V]] = []
         with self._lock:
             now = self._clock()
@@ -433,9 +353,9 @@ class SingleFlightCache[K, V]:
     def _live_slot_locked(
         self, full_key: tuple[str, K], *, expired: list[_SyncFlight[K, V]]
     ) -> _SyncSlot[K, V] | None:
-        """The registry's slot for `full_key` if its flight is still live. A flight past its
-        deadline is expired here and appended to `expired`, whose jobs the caller cancels once it
-        releases the lock."""
+        """Appends an expired flight to `expired`, whose jobs the caller cancels after releasing the
+        lock.
+        """
         slot = self._sync_inflight.get(full_key)
         if slot is None:
             return None
@@ -458,9 +378,7 @@ class SingleFlightCache[K, V]:
         flight: _SyncFlight[K, V],
         fetch: Callable[[list[K], float], dict[K, V]],
     ) -> None:
-        """Submit `flight` to the executor, in a context that binds its deadline. The job's done
-        callback resolves every slot still unresolved, whatever ended the job. The caller has
-        no lock, so an executor that runs the job inline cannot deadlock on it."""
+        """Called without the lock, so an executor that runs the job inline cannot deadlock."""
         keys = list(flight.owned)
         context = detached_context(deadline=flight.deadline)
 
@@ -482,9 +400,9 @@ class SingleFlightCache[K, V]:
         job.add_done_callback(lambda done: self._settle_sync_flight(flight, done))
 
     def _settle_sync_flight(self, flight: _SyncFlight[K, V], done: Future[dict[K, V]]) -> None:
-        """Resolve the flight's unresolved slots from `done`. A failure while settling resolves
-        the slots still unresolved with that error, because a done callback that raises is only
-        logged and would strand the waiters."""
+        """A done callback that raises is only logged, so a failure here resolves the slots with
+        that error.
+        """
         try:
             fetched, error = self._job_outcome(flight, done)
             self._resolve_sync_flight(flight, fetched, error)
@@ -495,8 +413,7 @@ class SingleFlightCache[K, V]:
     def _job_outcome(
         flight: _SyncFlight[K, V], done: Future[dict[K, V]]
     ) -> tuple[Mapping[K, V], BaseException | None]:
-        """What `done` resolves the flight's slots with. A job that ends at or after the flight
-        deadline expires the flight, whatever its outcome."""
+        """A job ending at or after the deadline expires the flight, whatever its outcome."""
         if time.monotonic() >= flight.deadline:
             return {}, _flight_expired()
         if done.cancelled():
@@ -528,11 +445,7 @@ class SingleFlightCache[K, V]:
         fetched: Mapping[K, V],
         error: BaseException | None,
     ) -> None:
-        """Publish `fetched` or record `error` in every unresolved slot of `flight`, then wake its
-        waiters. A resolved slot is skipped, so whichever end of the flight comes first wins and
-        a later one changes nothing, and a value publishes only with its slot. Only a registry
-        entry that is still this slot is removed, because `clear()` or a newer flight can have
-        replaced it."""
+        """The first end of a flight wins. Removes only a registry entry that is still this slot."""
         now = self._clock()
         for key, (full_key, slot) in flight.owned.items():
             if slot.ready.is_set():
@@ -557,22 +470,17 @@ class SingleFlightCache[K, V]:
             slot.wakers.clear()
 
     def _slot_result(self, slot: _SyncSlot[K, V], *, deadline: float | None) -> V:
-        """Wait for `slot` until the earlier of its flight's deadline and `deadline` narrowed by
-        the bound request deadline, then return its value or raise its error. A wait that reaches
-        the caller's deadline first raises `WaitTimeout`. One that reaches the flight deadline
-        expires the flight and raises its `TimeoutError`."""
         bound, wait_until = _wait_bounds(slot, deadline)
         ready = slot.ready.wait(timeout=max(0.0, wait_until - time.monotonic()))
         return self._slot_outcome(slot, ready=ready, bound=bound)
 
     async def _aslot_result(self, slot: _SyncSlot[K, V], *, deadline: float | None) -> V:
-        """`_slot_result` awaited on the running loop, which the slot's resolution wakes."""
         bound, wait_until = _wait_bounds(slot, deadline)
         loop = asyncio.get_running_loop()
         woken: asyncio.Future[None] = loop.create_future()
 
         def wake() -> None:
-            # A loop closed while its waiter detached has no one left to wake.
+            # A closed loop has no one left to wake.
             with contextlib.suppress(RuntimeError):
                 loop.call_soon_threadsafe(_set_done, woken)
 
@@ -593,7 +501,6 @@ class SingleFlightCache[K, V]:
         return self._slot_outcome(slot, ready=ready, bound=bound)
 
     def _slot_outcome(self, slot: _SyncSlot[K, V], *, ready: bool, bound: float | None) -> V:
-        """`slot`'s value or error once a wait on it ends, `ready` or not by its end."""
         if not ready:
             if bound is not None and bound < slot.flight.deadline:
                 raise WaitTimeout(self._timeout_message)
@@ -603,9 +510,7 @@ class SingleFlightCache[K, V]:
         assert not isinstance(slot.value, _Miss)  # a slot with no error always has a value
         return slot.value
 
-    # -------------------------------------------------------------------
-    # Async entry point
-    # -------------------------------------------------------------------
+    # Async entry point.
 
     async def aget_or_fetch(
         self,
@@ -615,11 +520,7 @@ class SingleFlightCache[K, V]:
         deadline: float,
         is_cacheable: Callable[[V], bool] | None = None,
     ) -> V:
-        """Resolve on the event loop, running blocking `fetch` in a worker thread with the
-        flight's deadline. Callers share one shielded task, which ends with `TimeoutError` at the
-        flight deadline, so their cancellation or deadline detaches only their await. A value
-        rejected by `is_cacheable` reaches current callers and leaves the store unchanged.
-        """
+        """Callers share one shielded task, so a cancellation or deadline detaches only that caller."""
         if not self.enabled:
             return await self._await_bounded(
                 self._off_loop(fetch, self._direct_deadline(deadline)), deadline=deadline
@@ -636,7 +537,6 @@ class SingleFlightCache[K, V]:
         return await self._await_bounded(self._await_shielded(task), deadline=deadline)
 
     def _off_loop[*Ts](self, fn: Callable[[*Ts], V], /, *args: *Ts) -> Coroutine[object, object, V]:
-        """Run `fn` on the cache's executor, or in `asyncio.to_thread` when it has none."""
         if self._executor is None:
             return asyncio.to_thread(fn, *args)
         return run_in_executor_with_context(self._executor, fn, *args)
@@ -646,7 +546,6 @@ class SingleFlightCache[K, V]:
         return await asyncio.shield(task)
 
     async def _await_bounded(self, coro: Coroutine[object, object, V], *, deadline: float) -> V:
-        """Await `coro` until `deadline` narrowed by the bound request deadline."""
         bound = bounded_deadline(deadline)
         assert bound is not None  # `deadline` is set, so the narrowed bound is too
         remaining = bound - time.monotonic()
@@ -663,10 +562,7 @@ class SingleFlightCache[K, V]:
         ttl: float,
         is_cacheable: Callable[[V], bool] | None,
     ) -> tuple[asyncio.Task[V] | None, V | _Miss]:
-        """Under the lock, return `(None, value)` for a hit or `(task, _MISS)` for the leader or a
-        follower. `_MISS` distinguishes cached `None`. A task past its flight deadline is never
-        joined; it is replaced by a new task, which runs in its flight's context.
-        """
+        """A task past its flight deadline is replaced, never joined."""
         with self._lock:
             now = self._clock()
             value = self._lookup_locked(full_key, now=now)
@@ -695,9 +591,7 @@ class SingleFlightCache[K, V]:
         ttl: float,
         is_cacheable: Callable[[V], bool] | None,
     ) -> V:
-        """Run `fetch` in a worker thread until the flight deadline. At the deadline the await is
-        cancelled, which cancels a job still queued on the executor, and the task raises the
-        flight-expired `TimeoutError`. A thread already running finishes independently."""
+        """A thread already running at the deadline finishes independently."""
         this_task = asyncio.current_task()
 
         def fetch_unless_expired() -> V:
@@ -729,14 +623,9 @@ class SingleFlightCache[K, V]:
         if entry is not None and entry[0] is task:
             del self._async_inflight[full_key]
 
-    # -------------------------------------------------------------------
-    # Shared store (always accessed under `self._lock`)
-    # -------------------------------------------------------------------
+    # Shared store, accessed under `self._lock`.
 
     def _lookup_locked(self, full_key: tuple[str, K], *, now: float) -> V | _Miss:
-        """A live hit moves `full_key` to most-recently-used, counts a hit,
-        and returns its value. Anything else (absent, or expired, dropped
-        here) counts a miss and returns the `_MISS` sentinel."""
         entry = self._store.get(full_key)
         if entry is not None:
             expires_at, value = entry
@@ -769,13 +658,9 @@ class SingleFlightCache[K, V]:
             self._weight -= self._weights.pop(evicted, 0)
             self._evictions += 1
 
-    # -------------------------------------------------------------------
-    # Observability
-    # -------------------------------------------------------------------
+    # Observability.
 
     def stats(self) -> Mapping[str, int]:
-        """Hit, miss and eviction counters plus the current entry count, and on a cache given
-        `weigh` the stored values' total `weight`."""
         with self._lock:
             counts = {
                 "hits": self._hits,
@@ -788,7 +673,7 @@ class SingleFlightCache[K, V]:
             return counts
 
     def clear(self) -> None:
-        """Clear entries and in-flight bookkeeping. Active flights continue to completion."""
+        """Active flights run to completion."""
         with self._lock:
             self._store.clear()
             self._weights.clear()
@@ -806,8 +691,6 @@ def _ordered[K, V](
 
 
 def _wait_bounds[K, V](slot: _SyncSlot[K, V], deadline: float | None) -> tuple[float | None, float]:
-    """`deadline` narrowed by the bound request deadline, and when a wait on `slot` ends: the
-    earlier of that and the flight's deadline."""
     bound = bounded_deadline(deadline)
     flight_deadline = slot.flight.deadline
     return bound, flight_deadline if bound is None else min(bound, flight_deadline)
@@ -819,8 +702,7 @@ def _set_done(future: asyncio.Future[None]) -> None:
 
 
 class _Miss:
-    """The sentinel `_lookup_locked` returns on a miss, distinct from any
-    real `V` (including `None`, a legitimate cached value)."""
+    """Distinct from `None`, a legitimate cached value."""
 
 
 _MISS = _Miss()

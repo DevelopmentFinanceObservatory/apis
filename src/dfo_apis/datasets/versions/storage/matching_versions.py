@@ -1,33 +1,8 @@
-"""The stored versions that have a source row an operator withdraws (`stores.database.withheld_rows`).
+"""The stored versions that have a source row an operator withdraws.
 
-A build compares the rows it read with the withdrawn ones (`frames.withheld`). `find_matches` makes
-the same comparison over what is stored, so a takedown reaches the row whatever dataset, year or
-unit it is stored under. It reads the versions stored with rows:
-
-- a v2 version with no inputs, and one whose input has no row any more
-- a v1 version that groups or cuts no other, and one whose base has no record
-
-A sum hides the rows it was made from, so one whose input or base is gone is `unread` unless its rows
-match. An expired version is read when public content still shows it, a version is made from it, or a live
-hold can keep it.
-
-What is made from one of those is found by its record (`serving.builds.takedown`). A version is
-read when the record lists a variable of the rows, or does not say which variables it has.
-
-A version whose rows cannot be read proves nothing. It is `unread`, for an operator to settle. Any
-other error of the bucket or the database is raised, since the search would not be whole.
-
-The search takes no lock. The two tables are read in pages of `PAGE` ids, each in a short transaction
-of its own, and the files of one page are compared before the next page is read. A search that passes
-its time limit raises `SearchCutShort`. What is published while it runs was compared with the rows,
-except a v1 version that a command copies to v2. The v1 table is read first, so that such a version is
-read there or, once it is bound, in v2.
-
-A v2 version whose inputs are all stored is left out, since it is closed with the one it was made from.
-An input can be deleted while the search runs, so after the walk each version left out is looked up
-again, and one that has lost an input is compared itself. The others are `Matches.left_out`. The
-takedown looks them up once more after it closed the matches (`takedown.finish_search`), so a
-deletion later in the run is found too.
+A version that cannot be compared is `unread`, and other bucket or database errors are raised. The
+search takes no lock and reads the v1 table first, so that a version copied to v2 during the run is
+seen.
 """
 
 from __future__ import annotations
@@ -78,28 +53,22 @@ FILE_BYTES = 32 * 1024 * 1024
 """The largest v1 file that is read whole. A larger frame1 document is `unread`."""
 
 READERS = 4
-"""How many files are read at once."""
-
 LARGE_FILE_BYTES = 8 * 1024 * 1024
 """A v1 file is decoded whole, into many times its size, so one larger than this is read alone."""
 
 PAGE = 200
-"""How many ids a statement reads."""
-
 SEARCH_TIME_LIMIT = timedelta(minutes=45)
-"""How long a search may take unless its caller gives another limit. The maintenance job ends a run
-after an hour, so the search is cut, and says so, before that."""
+"""The maintenance job ends a run after an hour, so the search is cut, and says so, before that."""
 
 REPLACEMENT_ROWS = 100_000
-"""How many rows of a replacement are held to compare their values. One with more is not compared."""
+"""A replacement with more rows than this is not compared."""
 
 _SAME_VALUE = 1e-9
-"""The relative difference below which two values are one figure, computed twice."""
+"""Closer than this, two values are one figure computed twice."""
 
-# How long the statements of one page may take. It is shorter than the 30 s a store waits for a reply.
+# Shorter than the 30 s a store waits for a reply.
 _PAGE_TIME_LIMIT = timedelta(seconds=25)
 
-# The SQLSTATE of a statement past `statement_timeout`.
 _QUERY_CANCELED = "57014"
 
 
@@ -108,16 +77,11 @@ class SearchCutShort(Exception):
 
 
 class Answer(NamedTuple):
-    """What a version says of rows: the first one that a stored row of it `matched`, or why its rows were
-    `not_checked`. With neither, all of its rows were compared and none matches."""
-
     matched: WithheldRows | None = None
     not_checked: str | None = None
 
 
 class Artifacts(Protocol):
-    """The reads of `LiveArtifactStore` a search makes."""
-
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes: ...
 
     def named_objects(self, tier: Tier) -> NamedReads: ...
@@ -125,11 +89,7 @@ class Artifacts(Protocol):
 
 @dataclass(frozen=True)
 class Matches:
-    """The versions with a withdrawn row, each with the first one it `found`, and those whose rows
-    could not be read, each with why. `compared` is how many were read. `closed` are the v1 versions
-    revoked before that have one of the rows, and `closed_unread` those revoked before whose rows
-    could not be read. Neither is public. `left_out` are the versions not read because
-    all they were made from is stored."""
+    """`closed` versions were revoked before, and are not public."""
 
     found: Mapping[VersionReference, WithheldRows]
     unread: Mapping[VersionReference, str]
@@ -145,8 +105,9 @@ class _Unread(Exception):
 
 @contextmanager
 def _reading_file() -> Generator[None]:
-    """Raises `_Unread` for an error that the file of a version explains. Any other is raised as it is:
-    a bucket that does not answer says nothing about the version."""
+    """Raises `_Unread` only for an error that the version's file explains. A bucket that does not
+    answer says nothing about the version.
+    """
     try:
         yield
     except ObjectMissing as exc:
@@ -158,14 +119,13 @@ def _reading_file() -> Generator[None]:
     except (ValueError, KeyError, StoredFrameUnreadable, pa.ArrowException) as exc:
         raise _Unread(_DAMAGED) from exc
     except OSError as exc:
-        # A damaged Parquet file raises a bare one, and a failed connection a subclass.
+        # A damaged Parquet file raises a bare `OSError`, and a failed connection a subclass.
         if type(exc) is not OSError:
             raise
         raise _Unread(_DAMAGED) from exc
 
 
 def _answer(read: Callable[[], WithheldRows | None]) -> Answer:
-    """The answer of `read`, which compares stored rows."""
     try:
         with _reading_file():
             return Answer(read())
@@ -181,10 +141,6 @@ def _of_version(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> Answer:
-    """What the stored rows of `base`, a v1 version with the files `copies` or a v2 one, say of `rows`.
-    No file is read when the record of the version shows that no row can be of its variables and
-    sources."""
-
     def read() -> WithheldRows | None:
         if base.v1 is not None:
             return refused_rows(
@@ -210,8 +166,6 @@ _NO_INPUT = "what it was made from is no longer stored"
 
 
 class _Copy(NamedTuple):
-    """One stored frame file of a v1 version."""
-
     digest: str
     tier: str
     media_type: str
@@ -221,9 +175,6 @@ class _Copy(NamedTuple):
 
 @dataclass(frozen=True)
 class _Stored:
-    """A version to compare. `made` says that it groups, cuts or computes others, which are gone.
-    `copies` are the frame files of a v1 one, the canonical ones first."""
-
     reference: VersionReference
     base: BaseVersion
     copies: tuple[_Copy, ...] = ()
@@ -242,13 +193,8 @@ def find_matches(
     until: datetime | None = None,
     time_limit: timedelta = SEARCH_TIME_LIMIT,
 ) -> Matches:
-    """The versions, none of `without`, that are neither withdrawn nor revoked and have one of
-    `rows`. `index` tells which tables a declared dataset is made of (`composites.can_be_from`).
-    `shown` has each version that public content shows, with the ids that show it. An expired one is
-    read, and one with no record is `unread`. An analysis, an `ocv_`, stands for the versions it was
-    computed from. With `until`, when a block was lifted, a version whose source was read since, or
-    that was issued again since, is left out. One imported since has the time its old frame was
-    read, so it is compared.
+    """`shown` maps each publicly shown version to the ids that show it. With `until`, when a block
+    was lifted, versions read or issued since are left out.
 
     Raises:
         SearchCutShort: The search took longer than `time_limit`.
@@ -314,7 +260,7 @@ def find_matches(
                 orphans = _stored_v2(tx, without_an_input(tx, ids))
             compare(orphans)
             left_out -= {cast(str, each.reference) for each in orphans}
-    # A version whose record went while the search ran can have gone before its page was read.
+    # A version whose record went during the search can have gone before its page was read.
     with _page_transaction(store, ends) as tx:
         lost |= _without_record(tx, shown)
     for each in sorted(lost - judged):
@@ -330,10 +276,8 @@ def _time_left(ends: float) -> timedelta:
 
 @contextmanager
 def _page_transaction(store: DatasetStore, ends: float) -> Generator[Transaction]:
-    """A transaction for the statements of one page of a search that `ends` at a `time.monotonic`.
-
-    Raises:
-        SearchCutShort: The time of the search or of the page passed.
+    """Raises:
+    SearchCutShort: The time of the search or of the page passed.
     """
     limit = min(_PAGE_TIME_LIMIT, _time_left(ends))
     try:
@@ -354,8 +298,7 @@ def rows_checked(
     *,
     index: CodeIndex | None,
 ) -> dict[WithheldRows, Answer]:
-    """What the stored rows of `bases` say of each of `rows`, read from the files that a search reads.
-    One that no row matches is `not_checked` when a base that can have it could not be read."""
+    """A row that nothing matches is `not_checked` when a base that can have it could not be read."""
     with store.transaction() as tx:
         copies = _copies_of(tx, {each.v1 for each in bases if each.v1 is not None})
     reads = {tier: artifacts.named_objects(tier) for tier in Tier}
@@ -374,10 +317,6 @@ def rows_checked(
 
 @dataclass(frozen=True)
 class ReplacementRows:
-    """What the values of a replacement say of the rows a takedown withdraws. `same` is the first of
-    its rows that has the value of the version withdrawn, in words. `not_compared` is why some of its
-    rows could not be compared. With neither, it has none of the rows, or has another value in each."""
-
     same: str | None = None
     not_compared: str | None = None
 
@@ -390,11 +329,7 @@ def replacement_rows(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> ReplacementRows:
-    """Compare each row of `better` that `rows` withdraw with the row of `version` that has the same
-    variable, places, period, unit and facets.
-
-    A `better` whose rows cannot be read has none here: the search names it.
-    """
+    """Compare the values of the rows of `better` that `rows` withdraw with those of `version`."""
     try:
         with _reading_file():
             theirs: dict[tuple[str, ...], object] = {}
@@ -437,7 +372,6 @@ def _figures(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> Iterator[tuple[tuple[str, ...], object]]:
-    """Each stored row of `version` that `rows` withdraw, as what it is a figure of and its value."""
     base = v2_base(version)
     if base.file is None:
         raise _Unread(_NO_FILE)
@@ -466,8 +400,6 @@ _ONE_LARGE_FILE = Lock()
 def _v1_tables(
     copies: Sequence[_Copy], artifacts: Artifacts, reads: Mapping[Tier, NamedReads]
 ) -> Iterator[pa.Table]:
-    """The rows of a v1 version, from the first of its files that a bucket still has. A canonical file
-    that is too large to be read whole is read in batches."""
     why = _NO_FILE
     for digest, tier, media_type, size, object_name in copies:
         if size > FILE_BYTES and media_type == CANONICAL_FRAME_MEDIA_TYPE:
@@ -493,9 +425,9 @@ _NAMED_VARIABLES = "'$.resolved_stat_vars[*].ref'"
 
 
 def _may_have(trace: str, profile: str) -> str:
-    """SQL for whether a version with the JSON `trace` and `profile` can have a row for one of a
-    list of variables, its one parameter: the trace has one, or it does not list every variable
-    of the rows (`BaseVersion.variables`). A record with no trace lists none."""
+    """A version can have a row when its trace names one of the variables, or does not list all of
+    them.
+    """
     return (
         f"COALESCE((COALESCE({profile} ->> 'stat_vars_within_trace', '') <> 'true' "
         f"OR NOT jsonb_path_exists({trace}, {_NAMED_VARIABLES}) "
@@ -505,7 +437,6 @@ def _may_have(trace: str, profile: str) -> str:
 
 
 def _forms(rows: Collection[WithheldRows]) -> list[str]:
-    """The two forms a record can give each variable in, with the prefix and without."""
     return [
         form for each in sorted({row.stat_var for row in rows}) for form in (each, f"dcid:{each}")
     ]
@@ -514,8 +445,6 @@ def _forms(rows: Collection[WithheldRows]) -> list[str]:
 def _with_inputs(
     tx: Transaction, shown: Mapping[str, Collection[str]]
 ) -> dict[str, Collection[str]]:
-    """`shown` with the versions that its analyses were computed from, at any depth, each with the
-    ids that show the analysis."""
     analyses = sorted(each for each in shown if each.startswith("ocv_"))
     if not analyses:
         return dict(shown)
@@ -535,7 +464,6 @@ def _with_inputs(
 
 
 def _without_record(tx: Transaction, shown: Collection[str]) -> set[str]:
-    """Those of the `cv_` ids `shown` that no store has a version or a withdrawal of."""
     return {
         cast(str, row["id"])
         for ids in batched(sorted(shown), PAGE)
@@ -553,7 +481,6 @@ def _without_record(tx: Transaction, shown: Collection[str]) -> set[str]:
 
 
 def _issued_since(name: str) -> str:
-    """SQL for whether the version `name` was issued again since an instant, its one parameter."""
     return (
         "EXISTS (SELECT 1 FROM datasets.withdrawal_ended e "
         f"WHERE e.closed = {name} AND e.ended_at >= %s::timestamptz)"
@@ -561,16 +488,15 @@ def _issued_since(name: str) -> str:
 
 
 class _Page(NamedTuple):
-    """The versions to compare of one page of ids, and its last id, `None` when no page follows. An
-    id whose version is not compared is still read, so that no statement looks for a match past the
-    page. `left_out` are the v2 versions that are not compared because all their inputs are stored."""
+    """An id that is not compared is still read, so that no statement looks for a match past the
+    page.
+    """
 
     stored: list[_Stored]
     after: tuple[str, ...] | None
     left_out: frozenset[str] = frozenset()
 
 
-# Whether an input of the v2 version `v` has no row.
 _LOST_AN_INPUT = (
     "EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i "
     "LEFT JOIN datasets.v2_version b ON b.id = i.value WHERE b.id IS NULL)"
@@ -578,7 +504,6 @@ _LOST_AN_INPUT = (
 
 
 def without_an_input(tx: Transaction, ids: Sequence[str]) -> list[str]:
-    """Those of the v2 versions `ids` that have lost an input and are not withdrawn."""
     rows = tx.fetch_all(
         f"SELECT v.id FROM datasets.v2_version v WHERE v.id = ANY(%s) AND {_LOST_AN_INPUT} "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)",
@@ -607,7 +532,7 @@ def _v2_page(
         "FROM datasets.v2_version WHERE id > %s ORDER BY id LIMIT %s) "
         "SELECT v.id, wanted.* FROM page v LEFT JOIN LATERAL ("
         # An expired version answers nobody, unless one is made from it, a share has its values
-        # (`shown`), or a keep that has not ended can bring it back.
+        # (`shown`), or a keep that has not ended can restore it.
         "SELECT v.expires_at IS NULL OR v.expires_at > %s::timestamptz OR EXISTS ("
         "SELECT 1 FROM datasets.v2_version d "
         "WHERE jsonb_path_query_array(d.inputs, '$.*') ? v.id) OR EXISTS ("
@@ -631,7 +556,6 @@ def _v2_page(
 def _copies_of(
     tx: Transaction, pairs: Collection[tuple[str, str]]
 ) -> dict[tuple[str, str], tuple[_Copy, ...]]:
-    """The stored frame files of each v1 version of `pairs`, the canonical ones first."""
     if not pairs:
         return {}
     datasets, versions = zip(*sorted(pairs), strict=True)
@@ -670,9 +594,9 @@ def _v1_page(
     until: datetime | None,
     began: datetime,
 ) -> _Page:
-    """A version that the map binds to a v2 one that is read is left out, a revoked one too: the v2
-    one has its rows, and closes it. An analysis is judged by what it was computed from when it is read
-    (`ops_proofs.trace_frames`). A v1 version does not expire, so `shown` adds none."""
+    """A version that the map binds to a v2 one is left out, revoked ones too, since the v2 one has
+    its rows and closes it. A v1 version does not expire, so `shown` adds none.
+    """
     page = tx.fetch_all(
         "WITH page AS MATERIALIZED (SELECT subject_id, content_version, base_content_version, "
         "trace, output_profile FROM datasets.version_record "
@@ -702,7 +626,6 @@ def _v1_page(
         ),
     )
     names = [(cast(str, row["subject_id"]), cast(str, row["content_version"])) for row in page]
-    # `made` is null for a version that is left out.
     wanted = {name for name, row in zip(names, page, strict=True) if row["made"] is not None}
     copies = _copies_of(tx, wanted)
     stored = [

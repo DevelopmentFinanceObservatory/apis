@@ -1,15 +1,6 @@
-"""The ``binder_part`` line: one per bind call, naming the binder the
-request was routed to, the one that served the call, why it fell back when it did, and the
-Jev request's time, questions, chunks and tokens when one was sent. A Jev bind also states
-the questions of its span round (``span_questions``, ``-`` when none ran) and the values the
-span rule left unbound (``inferred``, ``property=value`` pairs joined by commas, ``-`` for
-none). A Jev request rating a pass's words again once its values are bound
-(`JevBinder.restated`) logs ``call=stated``, so those lines give its share of bind calls and
-its latency; one that failed falls back on nothing, and logs ``served_by=-`` and
-``fallback=-`` with its ``jev_error``. A part's later calls after a fallback log
-``fallback=inherited`` with no ``jev_error`` and no Jev counts, so the lines that include
-``jev_error`` count the Jev requests that failed, each once. Fallback share, 402 and 429 counts and Jev latency are
-log-based metrics on this line.
+"""The `binder_part` log line, one per bind call.
+
+Log-based metrics read it, and `jev_error` counts each failed Jev request once.
 """
 
 from __future__ import annotations
@@ -36,7 +27,6 @@ type Call = Literal["bind", "stated"]
 
 
 def elapsed_ms(started: float) -> int:
-    """Milliseconds since `started` (`time.perf_counter`)."""
     return round((time.perf_counter() - started) * 1000)
 
 
@@ -50,11 +40,7 @@ def log_binder_part(
     failure: JevFailure | None = None,
     inherited: bool = False,
 ) -> None:
-    """Log one ``binder_part`` line. `binder` is the binder the request was routed to and
-    `served_by` the one whose answer the part reads; `jev` is the Jev request that answered,
-    and `failure` the one that did not. `inherited` marks a call that did not send any request
-    because an earlier call of its part had failed: it logs ``fallback=inherited``, no
-    ``jev_error`` and no Jev counts, which the failed request's line already includes."""
+    """`inherited` marks a call that sent no request because an earlier one of its part failed."""
     sent = None if inherited else failure.call if failure is not None else jev
     counts = (
         ("-",) * 6
@@ -72,7 +58,6 @@ def log_binder_part(
         )
     )
     inferred = ",".join(sent.inferred) if sent is not None and sent.inferred else "-"
-    # A failed ``stated`` request falls back on nothing (`FallbackBinder.rate_words_stated`).
     fell_back = failure is not None and call != "stated"
     fallback = "inherited" if inherited else failure.reason if fell_back else "-"
     logger.info(
@@ -91,8 +76,6 @@ def log_binder_part(
 
 
 class DirectBinder:
-    """`binder` serving every call itself, with its ``binder_part`` line."""
-
     def __init__(self, binder: Binder) -> None:
         self.binder = binder
 

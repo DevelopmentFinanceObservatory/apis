@@ -1,7 +1,4 @@
-"""Shared refusal renderers for assembler errors and FastAPI request validation.
-Request validation runs before route handlers, so the surface composes its classifier outside
-any individual door.
-"""
+"""Refusal renderers for assembler errors and request validation."""
 
 from __future__ import annotations
 
@@ -57,7 +54,6 @@ SHARE_STATUSES: Mapping[str, int] = MappingProxyType(
         "write_token_required": 403,
     }
 )
-"""The status of each code a share operation refuses with."""
 
 
 def refused(
@@ -76,11 +72,7 @@ def refused(
     log: str | None = None,
     log_level: int = logging.ERROR,
 ) -> ProblemSpec:
-    """`code`'s problem at its status in `SHARE_STATUSES`.
-
-    Raises:
-        LookupError: The table names no status for `code`.
-    """
+    """Raises `LookupError` when `SHARE_STATUSES` names no status for `code`."""
     return ProblemSpec(
         status=SHARE_STATUSES[code],
         code=code,
@@ -100,9 +92,6 @@ def refused(
 
 
 def binding_invalid_spec(exc: BindingInvalid) -> ProblemSpec:
-    """Render legal values as alternatives, using labels when available. A structural facet
-    failure adds one issue per dimension.
-    """
     issues = None
     if exc.structural_view is not None:
         issues = [
@@ -130,9 +119,7 @@ def binding_invalid_spec(exc: BindingInvalid) -> ProblemSpec:
     )
 
 
-# The reasons that name a fault to look into: every one that is no frame state but `busy`, which
-# is ordinary load, and a stored artefact failing its digest. The frame store logs
-# `missing_rendering` where bytes do not decode.
+# The reasons that name a fault to look into. `busy` is ordinary load.
 _LOGGED_REASONS: frozenset[str] = (
     frozenset(
         reason
@@ -143,8 +130,6 @@ _LOGGED_REASONS: frozenset[str] = (
 ) | {"digest_mismatch"}
 
 
-# An expired frame aged out of the working tier. A card made on it draws again from current
-# data, which a fetch of its ref with latest=True returns.
 EXPIRED_FRAME_FIX = (
     "the frame aged out of the 30-day working tier; fetch its ref with latest=True, as "
     "dfo.fetch(..., latest=True) does, to draw from current data"
@@ -152,8 +137,9 @@ EXPIRED_FRAME_FIX = (
 
 
 def frame_unavailable_spec(exc: FrameUnavailable) -> ProblemSpec:
-    """The refusal `FRAME_UNAVAILABLE_OUTCOME` gives `exc.reason`, with the reason as
-    `cause.code`, so a client tells a frame it can rebuild from one taken down. An expired frame's detail ends with `EXPIRED_FRAME_FIX`."""
+    """The reason is sent as `cause.code`, so a client tells a frame it can rebuild from one taken
+    down.
+    """
     code, retryable, _ = FRAME_UNAVAILABLE_OUTCOME[exc.reason]
     detail = f"{exc.detail}; {EXPIRED_FRAME_FIX}" if exc.reason == "expired" else exc.detail
     return refused(
@@ -175,8 +161,6 @@ def retry_after_headers(seconds: float) -> dict[str, str]:
 
 
 def request_validation_spec(exc: BaseException) -> ProblemSpec | None:
-    """Return the platform validation spec, or `None` for other exceptions. Malformed requests
-    inherit `retryable=False`."""
     if not isinstance(exc, RequestValidationError):
         return None
     return validation_problem(exc)

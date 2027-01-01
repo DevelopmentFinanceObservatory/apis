@@ -1,4 +1,4 @@
-"""Classify failures when a stored share checks a new drawing."""
+"""Classify failures of a new drawing."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 
 class PresentationBackpressure(Exception):
-    """Raised when the shared components semaphore is full."""
+    """The shared components semaphore is full."""
 
 
 def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
@@ -160,7 +160,6 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
             retryable=False,
         )
     if isinstance(exc, CallerUnresolved):
-        # The one Presentation mapping. The shares classifier falls through to this one.
         return refused(
             exc.code,
             log=f"Presentation cannot name a caller: {exc}",
@@ -185,10 +184,8 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
 
 
 def _schema_invalid_spec(exc: SchemaInvalid) -> ProblemSpec:
-    """`minimal_intent` and `legal_fields` are mutually exclusive. Minimal intents go in
-    `detail`, and legal fields become `alternatives`. A missing field is fixed by changing the
-    request, so `retryable` comes from `retryable_for`, as for every other refusal. An illegal
-    field is never retryable.
+    """`minimal_intent` and `legal_fields` are mutually exclusive. An illegal field is never
+    retryable.
     """
     if exc.minimal_intent is not None:
         detail = (
@@ -211,9 +208,9 @@ def _schema_invalid_spec(exc: SchemaInvalid) -> ProblemSpec:
 
 
 def drawing_refusal(exc: Exception) -> ProblemSpec | None:
-    """The refusal `exc` a draw raised, as the components door classifies it, or None for a
-    failure no refusal names. A classifier that raises is logged and reads as None, so the
-    slot still serves a stale frame."""
+    """`None` for a failure no refusal names, including when a classifier raises, so the slot still
+    serves a stale frame.
+    """
     try:
         return classify_components_exception(exc)
     except Exception:
@@ -222,9 +219,6 @@ def drawing_refusal(exc: Exception) -> ProblemSpec | None:
 
 
 def drawing_refusal_fields(exc: Exception) -> dict[str, str]:
-    """The log fields naming the refusal a draw of a card raised (`exc`), as the components
-    door classifies it: `code`, and `constraint_id` where the refusal has one. Empty for a
-    failure no refusal names."""
     return refusal_fields(drawing_refusal(exc))
 
 

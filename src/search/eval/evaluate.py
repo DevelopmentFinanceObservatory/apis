@@ -1,10 +1,5 @@
-"""Evaluate the corpus dataset, stopping at the first crash.
-
-Pydantic Evals records a task that raises as one case's failure and runs every other case,
-and records an evaluator that raises the same way. For single mode and the nightly an
-exception there is a fault in the driver, not a verdict, so running on would spend the
-whole run's traffic and keep nothing. ``evaluate_or_raise`` cancels the evaluation at the
-first task that raises and raises that exception with its traceback.
+"""Evaluate the corpus dataset, stopping at the first crash, which is a fault in the driver and not
+a verdict.
 """
 
 from __future__ import annotations
@@ -25,26 +20,14 @@ async def evaluate_or_raise[InputsT, OutputT, MetadataT](
     name: str,
     max_concurrency: int,
 ) -> EvaluationReport[InputsT, OutputT, MetadataT]:
-    """Evaluate ``dataset`` with ``task``, raising at the first case whose task raises.
-
-    Args:
-        dataset: The dataset, with its evaluators.
-        task: Runs one case.
-        name: The evaluation's name.
-        max_concurrency: Cases run at once.
-
-    Returns:
-        The report, when no task and no evaluator raised.
-
-    Raises:
-        Exception: The first exception a task raised. The other cases are cancelled.
-        RuntimeError: An evaluator raised. Each failure's traceback is printed first.
+    """Raises:
+    Exception: the first exception a task raised.
+    RuntimeError: an evaluator raised.
     """
     first: list[BaseException] = []
     evaluation: asyncio.Future[Any] | None = None
 
     async def guarded(inputs: InputsT) -> OutputT:
-        """Run ``task``, cancelling the evaluation the first time a task raises."""
         try:
             return await task(inputs)
         except Exception as exc:

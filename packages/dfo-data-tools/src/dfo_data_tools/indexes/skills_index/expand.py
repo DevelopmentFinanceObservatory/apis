@@ -1,6 +1,5 @@
-"""Expand skill attachments breadth-first through graph hierarchy arcs.
-
-Depth or node-limit breaches exclude the whole skill, never a partial reach.
+"""Expand skill attachments breadth-first through graph hierarchy arcs. Depth or node-limit breaches
+exclude the whole skill, never a partial reach.
 """
 
 from __future__ import annotations
@@ -27,15 +26,10 @@ def expand_skill(
     max_nodes: int = DEFAULT_MAX_NODES,
     max_results_per_lead: int = DEFAULT_MAX_RESULTS_PER_LEAD,
 ) -> tuple[SkillReach, tuple[SkillIssue, ...]]:
-    """Expand one skill's attachments and return its reach and issues.
+    """One skill's reach and issues. `max_nodes` includes attachments.
 
-    Duplicate dcids appear once. Sorted hierarchy properties determine the first
-    `via_property`.
-
-    `max_nodes` includes attachments. `max_depth` probes one level past its limit.
-    Either breach returns an empty reach with a rejection issue. Capped pages warn
-    with the lead and property and mark the reach `capped`, but keep the skill. Budget-exhausted pages exclude
-    the skill because their dcids are only a lower bound.
+    A capped page warns and keeps the skill; a budget-exhausted one excludes it, since its dcids are
+    only a lower bound.
     """
     issues: list[SkillIssue] = []
     capped = False

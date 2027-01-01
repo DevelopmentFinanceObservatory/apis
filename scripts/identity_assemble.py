@@ -127,11 +127,8 @@ _MINTING = ("groupby", "without_party_totals")
 """The options that make another dataset version."""
 _DEFINITION_SOURCES = ("spec_definition", "definition_row")
 _RECORDING_SOURCES = frozenset({"spec_registry", "definition_row", "version_records", "v2_version"})
-"""The sources of the Datasets database that record an id when apis defines or builds it."""
 _RENDERING_SOURCES = ("rendering_name", "version_records", "v2_version", "mint_records")
-"""The sources that say what a pair is rendered as, in the order they are asked. A later one is
-asked when the earlier ones do not name the pair or do not know its options. The computed names of
-files (`Part.rendered`) come after the versions."""
+"""In the order asked: a later source is asked when earlier ones do not know the options."""
 
 
 def assemble(
@@ -147,11 +144,8 @@ def assemble(
     accept_ungranted: Collection[str] = (),
     accept_stores: Collection[str] = (),
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The snapshot document of `parts` and a summary of what it holds. The taxonomies are in the
-    packaged files' form.
-
-    Raises:
-        PartRefused: The parts do not make one snapshot (module docstring).
+    """Raises:
+    PartRefused: The parts do not make one snapshot.
     """
     release = _one_release(parts, taxonomy["release"])
     _check_sources(parts)
@@ -208,7 +202,7 @@ def assemble(
         if line.source == "version_records" and line.options is None
     }
     for line in lines:
-        # A grouped or cut version whose own files record no option is what its named rendering is.
+        # A grouped or cut version whose files record no option is what its named rendering is.
         pair = (line.spec_id, line.dataset_version)
         if pair in derived and renderings.get(pair) is None and line.options:
             minting = {name: line.options[name] for name in _MINTING if name in line.options}
@@ -321,8 +315,6 @@ def assemble(
 def _grouped_versions(
     lines: Sequence[ReferenceLine], references: Sequence[dict[str, Any]]
 ) -> dict[str, Any]:
-    """How many distinct versions the grouped `references` of `lines` name, each with its
-    dataset, and how many those of each source name."""
     named: dict[str, set[tuple[str, str]]] = {}
     for line, reference in zip(lines, references, strict=True):
         if "groupby" in reference["options"] and line.content_version is not None:
@@ -335,7 +327,6 @@ def _grouped_versions(
 
 
 def _defines(line: ReferenceLine) -> bool:
-    """Whether the definition on `line` is its id's own."""
     if line.definition is None:
         return False
     try:
@@ -347,7 +338,6 @@ def _defines(line: ReferenceLine) -> bool:
 def _outside_registry(
     lines: Sequence[ReferenceLine], definitions: Collection[str], registered: Collection[str]
 ) -> dict[str, Any]:
-    """The ids whose only definition is outside the registry, by where it is."""
     rows = {line.spec_id for line in lines if line.source == "definition_row"}
     ids = ({line.spec_id for line in lines} & set(definitions)) - set(registered)
     return {
@@ -364,7 +354,7 @@ def _reference(
 ) -> dict[str, Any]:
     options = line.options
     if not options and line.content_version is not None:
-        # A line that states a plain pair yields to what apis knows the pair by.
+        # A line stating a plain pair yields to what apis knows the pair by.
         options = renderings.get((line.spec_id, line.content_version), options)
     elif options is None and not line.version_dropped:
         options = {}
@@ -396,7 +386,6 @@ def _check_sources(parts: Sequence[Part]) -> None:
 def _check_unextracted(
     parts: Sequence[Part], *, named: Collection[str], accepted: Collection[str]
 ) -> dict[str, list[str]]:
-    """The columns each accepted id was found in, by id."""
     unnamed: dict[str, list[str]] = {}
     for part in parts:
         for column, ids in part.trailer.text_ids.items():
@@ -410,7 +399,6 @@ def _check_unextracted(
 
 
 def _named_versions(lines: Iterable[ReferenceLine]) -> set[str]:
-    """Each version a line names, alone and as `<id>@<version>`."""
     return {
         entry
         for line in lines
@@ -427,9 +415,7 @@ def _check_versions(
     identity_v2: Collection[str],
     accepted: Collection[str],
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Where each accepted version was found, by its entry, and the same of each version that
-    passes because its id or the version itself is of identity version 2. A place is a store and
-    its column, or the store alone when its part does not state the columns."""
+    """A place is a store and column, or the store alone when columns are unstated."""
     unnamed: dict[str, list[str]] = {}
     passed: dict[str, list[str]] = {}
     for part in parts:
@@ -459,8 +445,6 @@ def _listed(ids: Iterable[str], versions: Iterable[str]) -> dict[str, Any]:
 def _unnamed_frames(
     parts: Sequence[Part], *, named: Collection[str], identity_v2: Collection[str]
 ) -> dict[str, Any]:
-    """The ids and versions of the frame objects no part names, but for the frames of an identity
-    version 2 dataset."""
     frames = [part.trailer.unnamed_frames for part in parts if part.trailer.unnamed_frames]
     versions = {version for stated in frames for version in stated.versions} - set(named)
     return _listed(
@@ -470,7 +454,6 @@ def _unnamed_frames(
 
 
 def _usage_log(parts: Sequence[Part], *, named: Collection[str]) -> dict[str, Any]:
-    """The ids and versions of the usage log that no part names, and all the ids it holds."""
     logs = [usage for part in parts for usage in part.trailer.usage_log.values()]
     return {
         "references": sum(usage.references for usage in logs),
@@ -484,15 +467,13 @@ def _usage_log(parts: Sequence[Part], *, named: Collection[str]) -> dict[str, An
 def _withheld(
     parts: Sequence[Part], definitions: Collection[str], *, identity_v2: Collection[str]
 ) -> dict[str, Any]:
-    """The version 1 ids whose definition a collector withheld, and those of them no part defines.
-    A collector withholds every identity version 2 definition, which needs no import."""
+    """A collector withholds every identity version 2 definition, which needs no import."""
     ids = {spec_id for part in parts for spec_id in part.trailer.definitions_withheld}
     ids -= set(identity_v2)
     return {"count": len(ids), "ids": sorted(ids), "undefined": sorted(ids - set(definitions))}
 
 
 def _computed_frames(parts: Sequence[Part]) -> dict[str, Any]:
-    """How many digests of computed frames the collectors left out of their search."""
     columns = {
         f"{part.header.store}: {column}": count
         for part in parts
@@ -502,8 +483,6 @@ def _computed_frames(parts: Sequence[Part]) -> dict[str, Any]:
 
 
 def _gone_objects(parts: Sequence[Part]) -> dict[str, Any]:
-    """How many bucket objects were gone before their read, and the ids and versions in their
-    names."""
     objects = [stated for part in parts for stated in part.trailer.objects.values()]
     return {
         "count": sum(stated.gone for stated in objects),
@@ -513,7 +492,6 @@ def _gone_objects(parts: Sequence[Part]) -> dict[str, Any]:
 
 
 def _absent(parts: Sequence[Part]) -> dict[str, Any]:
-    """The absent sources, each with the reason `CAN_BE_ABSENT` knows."""
     absent = sorted(source for part in parts for source in part.trailer.absent)
     return {
         "count": len(absent),
@@ -522,24 +500,19 @@ def _absent(parts: Sequence[Part]) -> dict[str, Any]:
 
 
 def _uncreated(parts: Sequence[Part]) -> dict[str, Any]:
-    """The tables no migration has created yet, each with the reason."""
     tables = sorted(table for part in parts for table in part.trailer.uncreated)
     return {"count": len(tables), "tables": {table: uncreated_reason(table) for table in tables}}
 
 
 def _unlisted(parts: Sequence[Part]) -> dict[str, Any]:
-    """The tables no migration leaves in the databases that have them."""
     tables = sorted(table for part in parts for table in part.trailer.unlisted)
     return {"count": len(tables), "tables": tables}
 
 
 def store_shares(parts: Sequence[Part]) -> dict[str, dict[str, int]]:
-    """How many of the distinct dataset ids of each database or bucket, as `store.database`, the
-    Datasets database has recorded (`known`), and how many there are (`ids`).
-
-    An id recorded at identity version 2 counts as known, since the version of an unrecorded id
-    cannot be told. An `ops_` id counts only where a store has no `spec_` id, since apis can
-    lack a record of a derived frame that `ai` holds."""
+    """An id recorded at identity version 2 counts as known. An `ops_` id counts only where a store
+    has no `spec_` id.
+    """
     recorded = {
         line.spec_id
         for part in parts
@@ -559,7 +532,6 @@ def store_shares(parts: Sequence[Part]) -> dict[str, dict[str, int]]:
 
 
 def _databases(part: Part) -> dict[str, set[str]]:
-    """The sources read from each database or bucket of `part`."""
     databases: dict[str, set[str]] = {}
     for column, stated in part.trailer.columns.items():
         if stated.sources:
@@ -572,9 +544,9 @@ def _share(stated: Mapping[str, int]) -> str:
 
 
 def unmatched_stores(parts: Sequence[Part]) -> dict[str, str]:
-    """Why each database or bucket of the parts, as `store.database`, could be the wrong one: no
-    reference comes from it, or the Datasets database has recorded fewer than half of its ids.
-    The Datasets database is what the others are compared with, so its own share refuses nothing."""
+    """A store is suspect when it has no reference or the Datasets database knows under half of its
+    ids.
+    """
     recording = {
         f"{part.header.store}.{database}"
         for part in parts
@@ -591,7 +563,6 @@ def unmatched_stores(parts: Sequence[Part]) -> dict[str, str]:
 
 
 def _check_stores(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
-    """The accepted databases and buckets, each with what made it need an acceptance."""
     unmatched = unmatched_stores(parts)
     if left := {name: unmatched[name] for name in unmatched if name not in accepted}:
         raise PartRefused(
@@ -604,7 +575,6 @@ def _check_stores(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[s
 
 
 def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
-    """The reason of each column a collector's role could not read, as `store.column`."""
     reasons = {
         f"{part.header.store}.{column}": stated.reason or ""
         for part in parts
@@ -622,8 +592,6 @@ def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dic
 
 
 def _cached_only(parts: Sequence[Part], *, known: Collection[str]) -> dict[str, Any]:
-    """The ids and versions that cached answers alone hold, and when the last of the answers
-    expires."""
     held = [
         (ids.latest_expiry, left)
         for part in parts
@@ -655,7 +623,6 @@ _IN_WORDS = {
 
 
 def _reported(classes: Mapping[str, Mapping[str, Any]]) -> list[str]:
-    """A line for each class of `reported_without_stopping`."""
     return [
         f"did not stop the run: {stated['count']} {_IN_WORDS[name]} ({name})"
         for name, stated in classes.items()
@@ -663,7 +630,6 @@ def _reported(classes: Mapping[str, Mapping[str, Any]]) -> list[str]:
 
 
 def _no_bare_reference(references: Iterable[dict[str, Any]]) -> list[str]:
-    """The ids that get no mapping because no reference names them bare."""
     checked = [Reference.model_validate(reference) for reference in references]
     bare = {reference.spec_id for reference in checked if names_bare_id(reference)}
     return sorted({reference.spec_id for reference in checked} - bare)

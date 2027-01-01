@@ -1,10 +1,8 @@
-"""Artifact errors include only the object name and digest, never driver messages, URLs, or query
-strings.
+"""Artifact errors include only the object name and digest.
 
-Driver errors can include signed URLs and credentials, and the platform logs
-exception chains. Wrap sites raise typed errors after leaving `except`
-blocks. `raise ... from None` leaves `__context__` set. Starlette middleware
-can restore it as a cause.
+Driver errors can include signed URLs and credentials, and the platform logs exception chains. So
+wrap sites raise after leaving the `except` block: `raise ... from None` leaves `__context__` set,
+which Starlette middleware can restore as a cause.
 """
 
 from __future__ import annotations
@@ -15,18 +13,19 @@ if TYPE_CHECKING:
     from dfo_apis.stores.artifacts.store import Tier
 
 
-# Alerts and reconciliation use this marker for writes whose bytes landed but
-# whose inventory row failed. Keep the marker stable.
+# Alerts and reconciliation match this marker, for bytes that landed with no inventory row. Keep it
+# stable.
 ARTIFACT_INVENTORY_WRITE_FAILED_MARKER = "artifact_inventory_write_failed"
 
 
 class ArtifactStoreError(Exception):
-    """Base for every artifact_store exception."""
+    """Base for every artifact store exception."""
 
 
 class StorageEmulatorRefused(ArtifactStoreError):
     """`STORAGE_EMULATOR_HOST` is set outside the local stack, where it would hand out unsigned
-    links. The local stack sets `DFO_LOCAL_STACK=1` beside it."""
+    links.
+    """
 
     def __init__(self) -> None:
         super().__init__(
@@ -37,7 +36,7 @@ class StorageEmulatorRefused(ArtifactStoreError):
 
 
 class ArtifactWriteError(ArtifactStoreError):
-    """A `put()` failure other than an if-generation-match deduplication race."""
+    """A `put()` failure other than a deduplication race."""
 
     def __init__(self, *, object_name: str, digest: str) -> None:
         self.object_name = object_name
@@ -48,8 +47,7 @@ class ArtifactWriteError(ArtifactStoreError):
 class ArtifactSigningError(ArtifactStoreError):
     """V4 URL signing failed.
 
-    Stores only the underlying exception's class and, for `google.api_core`
-    errors, HTTP status. Driver messages can expose the string-to-sign or URL.
+    Keeps only the exception's class and HTTP status, since driver messages can expose the URL.
     """
 
     def __init__(
@@ -78,10 +76,7 @@ class ArtifactSigningError(ArtifactStoreError):
 
 
 class ArtifactInventoryError(ArtifactStoreError):
-    """Inventory recording or lookup failed.
-
-    Location fields are `None` when unknown.
-    """
+    """Inventory recording or lookup failed."""
 
     def __init__(
         self,
@@ -106,12 +101,7 @@ class ArtifactInventoryError(ArtifactStoreError):
 
 
 class ArtifactRecordConflictError(ArtifactStoreError):
-    """A record's bucket, object name, or size differs from the stored row.
-
-    Identical retries succeed. A bucket change can leave the fresh object
-    outside the recorded location. `stored_*` and `incoming_*` identify both.
-    Callers may attach `subject_id` and `content_version`. Both default to `None`.
-    """
+    """A record's bucket, object name or size differs from the stored row."""
 
     subject_id: str | None = None
     content_version: str | None = None
@@ -145,9 +135,8 @@ class ArtifactRecordConflictError(ArtifactStoreError):
 
 
 class ArtifactLocationDriftError(ArtifactStoreError):
-    """The recorded bucket differs from tier configuration.
-
-    Signing or reading a location in another bucket could reach the wrong object.
+    """The recorded bucket differs from tier configuration, so reading it could reach the wrong
+    object.
     """
 
     def __init__(
@@ -165,9 +154,8 @@ class ArtifactLocationDriftError(ArtifactStoreError):
 
 
 class ArtifactNotFoundError(ArtifactStoreError):
-    """Missing inventory location for (`digest`, `tier`), or a bucket 404.
-
-    Tier retention can delete an object while its location row persists.
+    """No inventory location, or a bucket 404. Retention can delete an object while its row
+    persists.
     """
 
     def __init__(self, *, digest: str, tier: Tier) -> None:
@@ -177,11 +165,7 @@ class ArtifactNotFoundError(ArtifactStoreError):
 
 
 class ArtifactIntegrityError(ArtifactStoreError):
-    """Fetched bytes hash to a different digest, indicating corruption or overwrite.
-
-    `computed_digest` is the observed SHA-256. `ArtifactNotFoundError`
-    covers missing objects.
-    """
+    """Fetched bytes hash to a different digest."""
 
     def __init__(self, *, digest: str, tier: Tier, computed_digest: str) -> None:
         self.digest = digest
@@ -194,9 +178,7 @@ class ArtifactIntegrityError(ArtifactStoreError):
 
 
 class ArtifactCopyMismatchError(ArtifactStoreError):
-    """A server-side renewal (`RenewingArtifactStore.renew`) found the source object's size
-    unlike its recorded size, or the object it wrote includes other GCS checksums (CRC32C, and
-    MD5 where both have one) than its source. `object_name` is the object that disagrees."""
+    """A server-side renewal found the source's size or the copy's checksums wrong."""
 
     def __init__(self, *, digest: str, tier: Tier, object_name: str) -> None:
         self.digest = digest

@@ -1,17 +1,8 @@
 """Content-addressed GCS storage for artefacts.
 
-The digest is the identity, and the inventory location names the object. An
-object's name is its digest until the working tier renews it as
-`<digest>#r<renewal>`. Writes use `if_generation_match=0`, so a 412 means the
-name already has the same bytes. A write tries the bare digest first and
-reads the inventory location only when that name is taken, so storing new
-bytes reads no inventory. `get()` rehashes bytes before returning them. Async
-callers use `asyncio.to_thread()`.
-
-A store records each write's inventory row in its transaction. A view from
-`deferred(batch)` adds the row to an `InventoryBatch` instead, for the caller to
-write in a separate transaction before it links the artefact. A signing that misses the URL
-cache adds one to the call's `sign_blob_calls` count (`dfo_data_tools.platform.telemetry.timings`).
+The digest is the identity and the inventory location names the object: the digest, or
+`<digest>#r<renewal>`. Writes are create-only, so a 412 means the name has the same bytes. `get()`
+rehashes before returning. Synchronous: async callers use `asyncio.to_thread()`.
 """
 
 from __future__ import annotations
@@ -63,34 +54,18 @@ if TYPE_CHECKING:
     from dfo_apis.stores.artifacts.inventory import ArtifactInventory
 
 _CACHE_CONTROL = "private, max-age=31536000, immutable"
-"""The one cache-control value this store ever sets, on any object it
-uploads under its own name -- content-addressed, so the bytes behind a name
-never change, renewal names included. Set on a staging blob too, before its `open()` call, since a
-same-bucket `copy_blob` carries metadata across without re-setting it."""
+"""Safe since the bytes behind a name never change. Set on staging blobs too, as a copy keeps it."""
 
 SPILL_THRESHOLD_BYTES = 16 * 1024 * 1024
-"""`ArtifactSink`'s in-memory buffer limit, and the chunk size its staged
-resumable upload uses once crossed (a multiple of GCS's required 256 KiB,
-per `google.cloud.storage.fileio.BlobWriter`'s own `_chunk_size` check).
-Almost every write stays under this -- the synchronous mint budget is
-100,000 rows -- so most `open_put` calls stay on the single-request
-`upload_from_string` path and never open a staging upload at all."""
+"""Buffer limit and resumable chunk size, a multiple of the required 256 KiB."""
 
 _RENEWAL_ATTEMPTS = 3
-"""Successive renewal names one write tries before `ArtifactWriteError`. A
-taken renewal name holds a concurrent renewer's bytes or those of a renewal
-whose location move failed. The write adopts it when its creation time is
-within working-tier retention and moves on to the next name when it is not,
-so only renewal names past retention use up attempts."""
+"""A taken renewal name past retention uses up one attempt; one within it is adopted."""
 
 _STAGING_PREFIX = "staging/"
-"""Every staged object's name starts with this. `LiveArtifactStore.list`
-excludes it (`match_glob="sha256:*"` never crosses the `/`), so a
-reconciliation sweep over `list()` never sees an in-flight or
-soon-to-expire staging object as an orphan. The working bucket's own
-1-day age-based lifecycle rule on this prefix is what actually deletes a
-staged object afterward -- neither this module nor the runtime identity it
-executes under holds a delete grant on either bucket."""
+"""Runtime identities cannot delete, so the working bucket's 1-day lifecycle rule removes staged
+objects. `list` excludes them.
+"""
 
 
 class Tier(StrEnum):
@@ -106,12 +81,7 @@ class Tier(StrEnum):
 
 @dataclass(frozen=True)
 class StoredArtifact:
-    """Result of `put()`. `digest` is the SHA-256 of the bytes.
-
-    `deduplicated` marks bytes another write already stored. `bucket`,
-    `object_name` and `size_bytes` describe the stored object, whichever
-    writer landed it.
-    """
+    """`deduplicated` marks bytes another write already stored."""
 
     digest: str
     tier: Tier
@@ -122,14 +92,7 @@ class StoredArtifact:
 
 
 class ArtifactSink(Protocol):
-    """Write target yielded by `open_put()`.
-
-    `write()` accepts chunks. `tell()` counts accepted bytes, regardless of upload progress.
-    `flush()` does nothing. `closed` becomes true at context exit.
-    TextIOWrapper, ParquetWriter, and ZipFile query `readable()`, `writable()`,
-    and `seekable()` on wrapped buffers. Call `result()` after successful exit.
-    Earlier calls raise `RuntimeError`.
-    """
+    """Write target of `open_put()`. `result()` raises `RuntimeError` before a successful exit."""
 
     def write(self, data: bytes, /) -> int: ...
 
@@ -149,19 +112,14 @@ class ArtifactSink(Protocol):
     def result(self) -> StoredArtifact: ...
 
 
-# `ArtifactStore.exists` makes 5 s attempts, retried within 5 s, so one 503 does not lose the
-# answer and a bucket that is down answers in about 10 s, inside a work permit.
+# So one 503 does not lose the answer and a down bucket answers in about 10 s, inside a work permit.
 _EXISTS_ATTEMPT_SECONDS = 5.0
 _EXISTS_DEADLINE_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
 class CopyBounds:
-    """`copy_blob`'s `timeout=(connect, read)` and retry deadline, in seconds. The read timeout
-    bounds each gap between bytes on the socket, not the whole request. Both tiers' buckets sit in
-    one region in the default storage class, so a copy between them rewrites metadata only and
-    answers in one short response whatever its size, `dfo_data_tools.materialise.output.formats.PARQUET_MAX_BYTES`
-    (256 MiB) included."""
+    """`copy_blob`'s `timeout` and retry deadline. A copy between the tiers rewrites metadata only."""
 
     connect: float = 10.0
     read: float = 30.0
@@ -173,43 +131,26 @@ DEFAULT_COPY_BOUNDS = CopyBounds()
 
 class ArtifactStore(Protocol):
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
-        """Write under the location's object name, or the digest when the tier has none.
+        """Write `data`, deduplicating and renewing past retention.
 
-        An identical write returns `deduplicated=True`. A working location past
-        retention renews: the bytes upload again under `<digest>#r<renewal>`
-        and the location moves to that name with a fresh `stored_at`, or, when
-        the name is taken by bytes within retention, adopts it at their creation
-        time and returns `deduplicated=True`.
-        Raises `ArtifactWriteError` on write failure, `ArtifactInventoryError`
-        if the inventory read or record fails, or `ArtifactRecordConflictError`
-        if the stored bucket, object name, or size differs.
+        Raises `ArtifactWriteError`, `ArtifactInventoryError` or `ArtifactRecordConflictError`.
         """
         ...
 
     def open_put(self, *, tier: Tier) -> AbstractContextManager[ArtifactSink]:
-        """Stream into an `ArtifactSink`. The digest is known at context exit.
-
-        Writes below `SPILL_THRESHOLD_BYTES` use one request. Larger writes
-        use a staging upload, then a server-side copy to the object name.
-        Deduplication, renewal and errors match `put()`. Call `result()` after a
-        successful exit. A failing block cancels any active staging session and propagates its exception.
-        """
+        """Stream into a sink, with `put()`'s deduplication and errors. Call `result()` after exit."""
         ...
 
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
-        """Fetch the object the inventory location names and verify the bytes hash to the digest.
-
-        Raises `ArtifactNotFoundError` if the location or object is missing,
-        `ArtifactLocationDriftError` if the location's bucket is not the
-        tier's, or `ArtifactIntegrityError` if the bytes hash to another digest.
+        """Fetch and verify. Raises `ArtifactNotFoundError`, `ArtifactLocationDriftError` or
+        `ArtifactIntegrityError`.
         """
         ...
 
     def location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
-        """The location the inventory records for `digest` at `tier`, or `None` when it records
-        none. Tier retention can delete an object while its location row persists.
+        """The inventory's location, or None. The object may already be deleted by retention.
 
-        Raises `ArtifactInventoryError` if the read fails.
+        Raises `ArtifactInventoryError`.
         """
         ...
 
@@ -225,17 +166,15 @@ class ArtifactStore(Protocol):
         response_disposition: str,
         method: SignedMethod = "GET",
     ) -> str:
-        """Sign a URL for a `method` request of a location the caller already read, with the response headers.
+        """Sign a URL for a location the caller read.
 
-        Raises `ArtifactLocationDriftError` when `bucket` is not the tier's,
-        `ArtifactSigningError` on signing failure, or `ValueError` outside
-        the signing TTL bounds. Tier retention can expire an object while its
-        location row persists.
+        Raises `ArtifactLocationDriftError`, `ArtifactSigningError`, or `ValueError` outside the TTL
+        bounds.
         """
         ...
 
     def exists(self, digest: str, *, tier: Tier) -> bool:
-        """Whether the tier's bucket has the object of `digest`, whatever the inventory says."""
+        """Reads the bucket, not the inventory."""
         ...
 
     def copy(
@@ -246,77 +185,44 @@ class ArtifactStore(Protocol):
         to_tier: Tier,
         source: tuple[str, str] | None = None,
     ) -> StoredArtifact:
-        """Copy to the destination bucket. An existing digest is a deduplication. `source` is
-        the bucket and object name of the source a caller has, else the copy reads them from
-        the inventory.
-
-        Raises `ArtifactNotFoundError` if the source location or its object is absent, or
-        `ArtifactWriteError` for another copy failure.
-        """
+        """Raises `ArtifactNotFoundError` for an absent source, else `ArtifactWriteError`."""
         ...
 
     def list(self, *, tier: Tier) -> frozenset[str]:
-        """Return the bucket's object names, digests and renewal names, excluding staging objects.
-
-        This is a raw GCS bucket listing, independent of inventory rows.
-        """
+        """Object names from the bucket itself, excluding staging."""
         ...
 
     def deferred(self, batch: InventoryBatch) -> ArtifactStore:
-        """A view of this store whose `put`, `open_put` and `copy` add the inventory row each
-        write owes to `batch` in place of recording it. Reads, signing and the URL cache are
-        this store's. The caller writes `batch.entries` in its transaction
-        (`inventory.write_entry`). Until then the bytes are stored but not inventoried.
+        """A view whose writes add their inventory rows to `batch`.
+
+        Until the caller writes them, the bytes are stored but not inventoried.
         """
         ...
 
 
 @runtime_checkable
 class RenewingArtifactStore(Protocol):
-    """A store that can renew a working-tier object, past or near the end of its retention,
-    without reading its bytes. A store that cannot copy an object server-side is not one, so a
-    caller renews nothing through it."""
+    """A store that can renew a working-tier object server-side."""
 
     def renew(
         self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
     ) -> StoredArtifact:
-        """Renew the working-tier location of `digest` by a server-side copy of the object it
-        names, so no byte of the object passes through this process. The copy lands as `put`
-        of the same bytes would, judging retention `within` ahead of the store's clock: under
-        the next renewal name `<digest>#r<n>` with a fresh `stored_at` when the location ends
-        retention within that time, else as a deduplication that moves nothing.
+        """Renew the working location by a server-side copy, if it ends retention within `within`.
 
-        `size_bytes` is the object's recorded size. The source object must have that many
-        bytes, and the copy must include the source's GCS checksums, or the renewal refuses with
-        the location unmoved.
-
-        Raises:
-            ArtifactNotFoundError: The location or its object is gone.
-            ArtifactLocationDriftError: The location's bucket is not the working tier's.
-            ArtifactCopyMismatchError: The source's size or the copy's checksums disagree.
-            ArtifactWriteError, ArtifactInventoryError: The copy or its record failed.
+        Raises `ArtifactNotFoundError`, `ArtifactLocationDriftError`, `ArtifactCopyMismatchError`,
+        `ArtifactWriteError` or `ArtifactInventoryError`.
         """
         ...
 
     def renewing(self, *, within: timedelta) -> ArtifactStore:
-        """A view of this store whose working-tier writes treat bytes as past retention
-        `within` before they are, so `put` of bytes whose location ends retention within that
-        time renews them under the next renewal name with a fresh `stored_at`, and the object
-        that location then names starts its lifecycle age again."""
+        """A view that treats working-tier bytes as past retention `within` early."""
         ...
 
 
 class _HashingSink(io.RawIOBase):
-    """`open_put()` sink that hashes writes and spills at `SPILL_THRESHOLD_BYTES`.
+    """Hashes writes and spills past `SPILL_THRESHOLD_BYTES` to a staging upload.
 
-    Smaller writes upload once at commit. Larger writes use a resumable
-    upload under `_STAGING_PREFIX` in the working bucket, then copy to the
-    target tier's object name. Staging stays in working storage to avoid
-    the pinned tier's 90-day soft delete. The working bucket's 1-day lifecycle
-    rule removes staged objects. Runtime grants omit delete access.
-    `_Landing.land()` chooses the object name and decides between deduplication and
-    renewal, and owes each landing's inventory row to `inventory` or, when set, to
-    `batch`. `_abort()` cancels an open upload when the caller's block raises.
+    Staging stays in the working bucket to avoid the pinned tier's 90-day soft delete.
     """
 
     def __init__(
@@ -350,7 +256,7 @@ class _HashingSink(io.RawIOBase):
 
     def write(self, data: ReadableBuffer, /) -> int:
         self._checkClosed()
-        # A memoryview supports hashing and upload, and supplies len() absent from ReadableBuffer.
+        # A memoryview supplies `len()`, which `ReadableBuffer` lacks.
         view = memoryview(data)
         self._hasher.update(view)
         length = len(view)
@@ -382,7 +288,7 @@ class _HashingSink(io.RawIOBase):
     def _spill(self) -> None:
         self._staging_object_name = _STAGING_PREFIX + str(uuid.uuid4())
         blob = self._client.bucket(self._staging_bucket_name).blob(self._staging_object_name)
-        # Set before open(). The copy transfers staging metadata to the final object.
+        # Set before `open()`: the copy transfers staging metadata to the final object.
         blob.cache_control = _CACHE_CONTROL
         self._staging_writer = blob.open(
             "wb",
@@ -398,7 +304,7 @@ class _HashingSink(io.RawIOBase):
 
     def _abort(self) -> None:
         if self._staging_writer is not None:
-            # Cleanup failures leave the caller's exception as the raised error.
+            # Cleanup failures leave the caller's exception as the raised one.
             with contextlib.suppress(Exception):
                 self._staging_writer.__exit__(*sys.exc_info())
         self.close()
@@ -465,9 +371,7 @@ class _HashingSink(io.RawIOBase):
 
 @dataclass(frozen=True)
 class _Landing:
-    """The landing of `size_bytes` bytes of one digest in `tier`'s bucket and the inventory row
-    it owes, to `inventory` or, when set, to `batch`. `_HashingSink` lands an upload through it
-    and `LiveArtifactStore.renew` a server-side copy, so both follow one rule (`land`)."""
+    """One rule for landing bytes, for uploads and server-side renewals."""
 
     client: storage.Client
     bucket_name: str
@@ -478,23 +382,11 @@ class _Landing:
     size_bytes: int
 
     def land(self, digest: str, write: Callable[[str], None]) -> StoredArtifact:
-        """Write under the bare digest, or, when that name is taken, under the location's object
-        name, and record the landing.
+        """Write under the digest, else the location's name, and record the landing.
 
-        Only a taken bare name reads the inventory location, so new bytes land with no read.
-        A precondition failure under the location's name deduplicates, unless the bytes are
-        past working-tier retention: the location's `stored_at`, or, with no working location
-        row, the existing object's creation time, since such an orphan of a failed inventory
-        write ages under the lifecycle rule from its creation. A deduplication records that time
-        as `stored_at`. A pinned deduplication without a row reads no object metadata, since
-        pinned bytes never expire. Bytes past retention upload again under the next renewal
-        name, and the location moves to it only after that upload returns. A renewal name that
-        is already taken is adopted by the same creation-time rule: within retention, the
-        location moves to it with that time as `stored_at` and the write deduplicates. Past
-        retention, the write tries the next name. Only this store writes `<digest>#r<n>`, after
-        hashing the bytes or as a server-side copy of a staged copy of an object of the digest
-        whose checksums matched it (`LiveArtifactStore.renew`), so an existing renewal name refers to
-        this digest's bytes, and `get()` rehashes them on read. A deduplication against expired bytes is never recorded, so it
+        Bytes past working-tier retention upload again under a renewal name, and the location moves
+        only after that upload returns. With no location row, age counts from the object's creation,
+        as the lifecycle rule does. A deduplication against expired bytes is never recorded, so it
         never becomes servable.
         """
         if self._write(write, digest, digest=digest):
@@ -521,10 +413,7 @@ class _Landing:
         raise ArtifactWriteError(object_name=object_name, digest=digest)
 
     def _created_at(self, object_name: str, *, digest: str) -> datetime:
-        """The creation time of the object a precondition failure found, by a metadata read.
-
-        An object deleted since that failure raises `ArtifactWriteError`, as does a failed read.
-        """
+        """Raises `ArtifactWriteError` when the object has gone or the read fails."""
         created: datetime | None = None
         try:
             blob = self.client.bucket(self.bucket_name).get_blob(object_name)
@@ -540,7 +429,7 @@ class _Landing:
 
     @staticmethod
     def _write(write: Callable[[str], None], object_name: str, *, digest: str) -> bool:
-        """Whether `write` landed the bytes. False when the name already has an object."""
+        """False when the name already has an object."""
         landed = False
         write_failed = False
         try:
@@ -580,8 +469,6 @@ class _Landing:
     def _renew(
         self, digest: str, object_name: str, *, renewal: int, stored_at: datetime | None
     ) -> StoredArtifact:
-        """Owe the location's move to a renewal name this write uploaded, or adopted at
-        `stored_at`."""
         self._owe(
             InventoryEntry(
                 digest=digest,
@@ -597,7 +484,6 @@ class _Landing:
         return self._stored(object_name, digest=digest, deduplicated=stored_at is not None)
 
     def _owe(self, entry: InventoryEntry) -> None:
-        """Record `entry` now, or add it to the batch the caller writes."""
         if self.batch is not None:
             self.batch.add(entry)
         elif entry.renewal is not None:
@@ -635,28 +521,16 @@ class _Landing:
 def file_location(
     version: v2_versions.Version, format_: v2_versions.FileFormat
 ) -> tuple[Tier, str]:
-    """The bucket tier and object name to read the version's `format_` file from: the pinned
-    bucket for a kept version, else the working bucket, under the name `files` records.
-
-    Raises:
-        KeyError: The version has no `format_` file.
-    """
+    """Kept versions read from the pinned bucket. Raises `KeyError` for a format the version lacks."""
     tier = Tier.pinned if version.kept_at is not None else Tier.working
     return tier, version.files[format_].object_name
 
 
 class LiveArtifactStore:
-    """GCS-backed `ArtifactStore`. `buckets` must map both tiers.
+    """GCS-backed `ArtifactStore`.
 
-    `inventory.record()` runs after a fresh upload or confirmed duplicate, and
-    `inventory.renew()` after a renewal upload, unless the store is a `deferred`
-    view, which adds those rows to its batch. `now` is the wall clock the
-    working tier's retention is judged against.
-    Signed URLs are cached per instance for `SIGNED_URL_REUSE_WINDOW`, keyed
-    by tier, digest, bucket, object name, TTL, response type, and disposition,
-    so subjects sharing bytes cannot share the wrong headers and a renewed
-    location never reuses a URL signed for its old object name. Cache age
-    starts before signing. Cached URLs keep their original expiry.
+    Signed URLs are cached by tier, object, TTL and headers, so subjects sharing bytes cannot share
+    the wrong headers.
     """
 
     def __init__(
@@ -675,7 +549,7 @@ class LiveArtifactStore:
                 f"buckets is missing an entry for tier(s): "
                 f"{[tier.value for tier in missing_tiers]!r}"
             )
-        # Refuse an emulator outside the local stack at start-up, before any link goes out.
+        # Refuses an emulator outside the local stack at start-up.
         emulator_host()
         self._buckets = dict(buckets)
         self._inventory = inventory
@@ -690,21 +564,14 @@ class LiveArtifactStore:
         self._batch: InventoryBatch | None = None
 
     def deferred(self, batch: InventoryBatch) -> LiveArtifactStore:
-        """A view sharing this store's client, buckets and URL cache whose writes add their
-        inventory rows to `batch`."""
         view = copy.copy(self)
         view._batch = batch
         return view
 
     def named_objects(self, tier: Tier) -> GcsNamedObjects:
-        """Create-only writes under caller-chosen names to `tier`'s bucket, through this
-        store's client, with no content-addressed name and no inventory row
-        (`named.GcsNamedObjects`)."""
         return GcsNamedObjects(client=self._client, bucket=self._buckets[tier], tier=tier.value)
 
     def named_copies(self, *, source: Tier, target: Tier) -> GcsNamedCopies:
-        """Create-only copies under the same name from `source`'s bucket to `target`'s,
-        through this store's client, with no inventory row (`named.GcsNamedCopies`)."""
         return GcsNamedCopies(
             client=self._client,
             source=self._buckets[source],
@@ -713,12 +580,6 @@ class LiveArtifactStore:
         )
 
     def renewing(self, *, within: timedelta) -> LiveArtifactStore:
-        """A view sharing this store's client, buckets, inventory and URL cache that judges
-        working-tier retention `within` ahead of its clock, so a write of bytes whose location
-        ends retention within `within` uploads them again under the next renewal name
-        (`<digest>#r<n>`), a new object whose lifecycle age starts now, and moves the location
-        there with a fresh `stored_at`. Bytes further from the end of retention deduplicate as
-        on this store. The inventory stamps `stored_at` by its clock."""
         view = copy.copy(self)
         now = self._now
         view._now = lambda: now() + within
@@ -727,29 +588,12 @@ class LiveArtifactStore:
     def renew(
         self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
     ) -> StoredArtifact:
-        """Renew the working location of `digest` by rewriting its object server-side
-        (`Blob.rewrite`, looping on the rewrite token), through the landing rule `put` follows
-        (`_Landing.land`), so the bytes never enter this process. One metadata read gives the
-        source's generation, size, checksums, content type, cache control and custom metadata.
-        Every rewrite reads the generation its source names (the client sends it as
-        `sourceGeneration`, so a source deleted since answers 404), writes under
-        `if_generation_match=0` and sets the same content type, cache control and metadata on
-        the new object, and the new object's CRC32C, and MD5 where both have one, must equal
-        its source's.
+        """Renew by rewriting the object server-side, so no bytes enter this process.
 
-        The copy lands under a staging name first (`_STAGING_PREFIX`), and only a staged copy
-        whose checksums match the source's is copied to the names `land` tries. GCS creates an
-        object whole or not at all, so a renewal name only ever has bytes checked against
-        the source, and `land` never adopts a copy that failed its check. A copy that fails
-        stays under its staging name, which `list` never shows and the working bucket's
-        lifecycle rule deletes. One staged copy serves every name `land` tries.
-
-        `get` rehashes the bytes it reads, and a renewal reads none. It trusts the source as a
-        signed link to it does, which serves the object unread: only this store writes a
-        digest's names, each once under `if_generation_match=0`, after hashing the bytes or as
-        a copy checked here, so the named object contains the bytes for the digest, and the recorded
-        size and the checksums GCS keeps check that it is whole. Equal checksums have the copy
-        to that source."""
+        The copy lands under staging first and is copied on only when its checksums match, so a
+        renewal name never has unchecked bytes. The source is not rehashed: each name is written
+        once, after hashing or a checked copy.
+        """
         if within:
             return self.renewing(within=within).renew(digest, size_bytes=size_bytes)
         tier = Tier.working
@@ -803,15 +647,7 @@ class LiveArtifactStore:
     def _rewrite(
         self, source: storage.Blob, target: storage.Blob, *, digest: str, object_name: str
     ) -> None:
-        """Rewrite `source` into the new object `target`, named `object_name`, with its
-        content type, cache control and custom metadata, and check that `target` has its
-        checksums.
-
-        Raises:
-            PreconditionFailed: `target` already exists.
-            ArtifactNotFoundError: The source generation is gone.
-            ArtifactCopyMismatchError: `target`'s checksums differ from `source`'s.
-        """
+        """Raises `PreconditionFailed`, `ArtifactNotFoundError` or `ArtifactCopyMismatchError`."""
         target.content_type = source.content_type
         target.cache_control = source.cache_control
         if source.metadata:
@@ -839,17 +675,12 @@ class LiveArtifactStore:
             )
 
     def put(self, data: bytes, *, tier: Tier) -> StoredArtifact:
-        """Write under the content digest. Data below `SPILL_THRESHOLD_BYTES` uses one request.
-
-        Inherits `open_put()`'s deduplication and error behaviour.
-        """
         with self.open_put(tier=tier) as sink:
             sink.write(data)
         return sink.result()
 
     @contextmanager
     def open_put(self, *, tier: Tier) -> Generator[ArtifactSink, None, None]:
-        """Yield a hashing sink. Commit on clean exit and abort if the block raises."""
         sink = _HashingSink(
             client=self._client,
             staging_bucket_name=self._buckets[Tier.working],
@@ -868,7 +699,6 @@ class LiveArtifactStore:
             sink._commit()
 
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
-        """Read the object the location names and verify the returned bytes' hash."""
         location = self._inventory.get_location(artifact_digest, tier=tier)
         if location is None:
             raise ArtifactNotFoundError(digest=artifact_digest, tier=tier)
@@ -904,7 +734,6 @@ class LiveArtifactStore:
         response_disposition: str,
         method: SignedMethod = "GET",
     ) -> str:
-        """Return a valid cache hit for this location and these headers, or sign them."""
         cache_key = (
             tier,
             digest,
@@ -918,8 +747,7 @@ class LiveArtifactStore:
         cached = self._cached_url(cache_key)
         if cached is not None:
             return cached.url
-        # Start cache age before signing. V4 expiry starts at sign time, so the stored age is
-        # conservative.
+        # Start cache age before signing, since expiry starts at sign time.
         signed_at = self._clock()
         self._check_bucket(bucket, object_name=object_name, digest=digest, tier=tier)
         count("sign_blob_calls")
@@ -951,8 +779,6 @@ class LiveArtifactStore:
         return cached
 
     def _check_bucket(self, bucket: str, *, object_name: str, digest: str, tier: Tier) -> None:
-        """Refuse a location outside the tier's configured bucket, which signals drift or
-        corruption."""
         if bucket != self._buckets[tier]:
             raise ArtifactLocationDriftError(
                 digest=digest, tier=tier, stored_bucket=bucket, stored_object_name=object_name
@@ -975,11 +801,9 @@ class LiveArtifactStore:
         to_tier: Tier,
         source: tuple[str, str] | None = None,
     ) -> StoredArtifact:
-        """Copy from the recorded source location. Record the destination after success. A
-        source object the lifecycle rule deleted raises `ArtifactNotFoundError`. GCS also
-        answers 404 for a missing destination bucket, so a `NotFound` raises
-        `ArtifactNotFoundError` only when the source object is absent and
-        `ArtifactWriteError` otherwise."""
+        """GCS also answers 404 for a missing destination bucket, so `ArtifactNotFoundError` is
+        raised only when the source object is absent.
+        """
         if source is None:
             location = self._inventory.get_location(digest, tier=from_tier)
             if location is None:
@@ -1063,7 +887,6 @@ class LiveArtifactStore:
         )
 
     def list(self, *, tier: Tier) -> frozenset[str]:
-        """List object names. GCS's `sha256:*` glob excludes staged objects containing `/`."""
         return frozenset(
             blob.name
             for blob in self._client.list_blobs(self._buckets[tier], match_glob="sha256:*")
@@ -1076,13 +899,12 @@ class _CachedUrl:
     url: str
 
 
-# Tier, digest, bucket, object name, TTL seconds, response type, response disposition.
+# Tier, digest, bucket, object name, TTL seconds, response type, disposition, method.
 type _UrlCacheKey = tuple[Tier, str, str, str, float, str, str, SignedMethod]
 
 
 def _same_checksums(source: storage.Blob, copy: storage.Blob) -> bool:
-    """Whether `copy` includes `source`'s CRC32C, and its MD5 where both have one. A composite
-    object has no MD5, so CRC32C alone decides for it."""
+    """A composite object has no MD5, so CRC32C alone decides for it."""
     if source.crc32c is None or copy.crc32c != source.crc32c:
         return False
     return source.md5_hash is None or copy.md5_hash is None or copy.md5_hash == source.md5_hash

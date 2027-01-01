@@ -1,15 +1,7 @@
-"""Says what the values of a frame are, what a step may do with them, and what a step makes of
-them.
+"""What the values of a frame are, what a step may do with them and what it makes of them.
 
-`Values` names the kinds, `_MAY` has what each may be used for, and `result` gives the kind that a
-step's result has. Whether the ratios that a step adds are of one whole depends on the columns it
-adds over, which `lines.Lines.wholes` has. A check of a definition reads them for the kinds that
-`lines.step_lines` carries through its steps (`makes`, `uses`), and a build for the calls the engine
-ran (`call_makes`).
-
-`None` in place of a kind is of values whose definition does not say what they are. No rule here
-bars their use, and the build checks the units of their rows. The engine keeps a record of its own
-of the frames of one run (`dfo_analysis_engine.run.calls.DerivedMarker`).
+A kind of None means the definition does not say: no rule here bars a use, and the build checks the
+units of the rows.
 """
 
 from __future__ import annotations
@@ -26,26 +18,18 @@ class Values(StrEnum):
     """What values are, in the words of `as_input.values` of a dataset."""
 
     AMOUNTS = "figures"
-    """Amounts and counts, and a percentage that a source publishes with no denominator."""
     SHARES = "shares"
-    """Parts of a whole, in per cent of it (a `share`)."""
     RATES = "rates"
-    """One measure per another (a `quotient`)."""
     RELATIVE_CHANGES = "relative_changes"
-    """Changes in proportion to the first value (a relative `growth`), each of a whole of its own."""
     POSITIONS = "positions"
-    """Places in a ranking, 1 being first (a `rank` with `output: "position"`)."""
     POSITION_CHANGES = "position_changes"
-    """Differences of places in a ranking."""
 
     def may(self, use: Use) -> bool:
-        """Whether a step may use these values so. A build can still refuse what this allows, for
-        the units of the rows."""
+        """A build can still refuse what this allows, for the units of the rows."""
         return use in _MAY[self]
 
     @property
     def ordinal(self) -> bool:
-        """Whether the values are places in a ranking or changes of those, which are no amounts."""
         return not _MAY[self]
 
 
@@ -56,7 +40,7 @@ class Use(Enum):
     ADD_YEARS = auto()
     ADD_MEMBERS = auto()
     ADD_WHOLES = auto()
-    """Add ratios of different wholes. No kind may be, and `lines.barred` says which steps do."""
+    """No kind may. `lines.barred` says which steps do."""
     DIVIDE = auto()
     RANK = auto()
     RELATIVE_CHANGE = auto()
@@ -95,8 +79,7 @@ _GIVES: Mapping[Makes, Values] = {
 
 
 def result(makes: Makes, values: Values | None) -> Values | None:
-    """The kind that a step gives where it `makes` this of `values`. Places in a ranking have no
-    sum and no rank, so the kind of either is `None`."""
+    """Places in a ranking have no sum and no rank, so the kind of either is None."""
     if (given := _GIVES.get(makes)) is not None:
         return given
     if values is None or not values.ordinal:
@@ -110,8 +93,7 @@ def result(makes: Makes, values: Values | None) -> Values | None:
 
 
 def of_two_sides(one: Values | None, other: Values | None) -> Values | None:
-    """The kind of the values of two sides that a step subtracts or adds up. The two are in one
-    unit, so where one side is known to be no amount, both are of its kind."""
+    """The two sides are in one unit, so where one is known to be no amount, both are."""
     for values in (
         Values.POSITION_CHANGES,
         Values.POSITIONS,
@@ -126,15 +108,13 @@ def of_two_sides(one: Values | None, other: Values | None) -> Values | None:
 
 
 def of_joined(one: Values | None, other: Values | None) -> Values | None:
-    """The kind of the values of a join, whose rows are those of both sides. Where either side has
-    an `ordinal` kind, the join has it. `None` where the sides are of two other kinds."""
+    """Where either side is ordinal so is the join; two other differing kinds give None."""
     if one == other:
         return one
     return next((each for each in (one, other) if each is not None and each.ordinal), None)
 
 
 def makes(step: Mapping[str, Any]) -> Makes:
-    """What the canonical `step` of a definition makes."""
     match step["op"], step.get("operation"):
         case "share", "quotient":
             return Makes.QUOTIENT
@@ -152,7 +132,6 @@ def makes(step: Mapping[str, Any]) -> Makes:
 
 
 def call_makes(op_spec: Any) -> Makes:
-    """What the engine's call `op_spec` makes."""
     match op_spec.verb:
         case Verb.SHARE_OF:
             return Makes.SHARE
@@ -171,7 +150,6 @@ def call_makes(op_spec: Any) -> Makes:
 
 
 def uses(step: Mapping[str, Any]) -> frozenset[Use]:
-    """What the canonical `step` does with the values it reads."""
     adds_years = {Use.ADD_YEARS} if years_operation(step) == "sum" else set[Use]()
     match step["op"], step.get("operation"):
         case "share", _:

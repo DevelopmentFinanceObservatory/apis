@@ -1,10 +1,4 @@
-"""``entry_path``: a raw question runs the parser, and a parsed or dataset_resubmit one does not.
-
-Reads the parser's own count of the request (``ScoreContext.parser_calls``): at least one call
-for a raw question, none for a parsed one. A problem document (``base.problem_code``) is n/a.
-A run with no parser observer, such as one against a deployed app, cannot ask the question and
-reads n/a. One whose observer has no count for the request is unverifiable.
-"""
+"""`entry_path`: the parser runs for a raw question only. n/a where no parser observer exists."""
 
 from __future__ import annotations
 
@@ -26,7 +20,6 @@ from search.eval.checks.base import (
 
 @register("entry_path")
 def entry_path(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """The parser ran for a raw question alone."""
     if problem_code(response) is not None:
         return NA
     if ctx.parser_observer is None:

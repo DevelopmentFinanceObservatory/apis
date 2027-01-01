@@ -18,8 +18,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT
 
 
 def stage_fixture(fixture_dir: Path, root: Path) -> str:
-    """Links `fixture_dir` as `root`'s format root and returns `root`'s URI.
-    Reads and writes under that URI land in `fixture_dir`."""
+    """Reads and writes under the returned URI land in `fixture_dir`."""
     root.mkdir(parents=True, exist_ok=True)
     (root / FORMAT_ROOT).symlink_to(fixture_dir.resolve(strict=True), target_is_directory=True)
     return root.resolve().as_uri()

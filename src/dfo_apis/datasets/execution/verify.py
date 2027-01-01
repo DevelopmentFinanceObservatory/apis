@@ -62,7 +62,6 @@ class VerificationRecordWithdrawn(Exception):
 
 
 def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationCharge:
-    """Price under the bound caller's class and reserve through the shared ledger."""
     ledger = current.materialise_ledger
     if ledger is None:
         return UNPRICED
@@ -72,7 +71,6 @@ def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationChar
 def _verify_request(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> Verification:
-    """Replay an archived analysis with no stored writes or latest roots."""
     return verify_analysis(
         body,
         source=LiveRootSource(deps=deps, recipes=current.recipe_store),
@@ -92,10 +90,8 @@ def verify_record(
     content_version: str,
     trace_id: str | None,
 ) -> Verification:
-    """Verify the named legacy or native pair, reading its stored inputs at their exact versions.
-
-    The caller admits the verification to the analysis executor. Each phase reserves immediately
-    as outside traffic. A failed reservation propagates as `MintBackpressure`.
+    """The caller admits the verification to the analysis executor. A failed reservation propagates
+    as `MintBackpressure`.
     """
     try:
         pair = FrameRef(spec_id=spec_id, content_version=content_version)
@@ -103,8 +99,7 @@ def verify_record(
         raise VerificationRecordMissing from None
     with admitting_as(CallerClass.outside), refusing_materialise_waits():
         if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-            # Check the exact archived record before evaluating its recipe. `held_file` also
-            # refuses withdrawn legacy versions before any of their inputs are read.
+            # Also refuses withdrawn legacy versions before any of their inputs are read.
             if held_file(analysis_stores(current, deps=deps), pair) is None:
                 raise VerificationRecordMissing
             request = AnalysisRequest(verify=True, tree=DerivedRoot(**pair.model_dump()))

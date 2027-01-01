@@ -1,9 +1,7 @@
-"""Whether a calculation reads a source row that an operator named as wrong (`frames.withheld`).
+"""Whether a calculation reads a source row that an operator named as wrong.
 
-A stored version can have such a row: it was built before an operator named it, and only the
-versions a takedown lists are taken down. So an analysis or a grouping
-compares the rows of each base version under it, read in batches from its canonical Parquet file,
-before it publishes.
+A version built before the row was named can still have it, so an analysis or a grouping compares
+the rows of each base version under it before it publishes.
 """
 
 from __future__ import annotations
@@ -33,9 +31,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class BaseVersion:
-    """A version whose rows were read from a source: the `trace` and output `profile` it records,
-    and the tier and the name of its canonical Parquet `file`. Each is empty where the store has
-    none, as for an input with no record at all. `v1` is the dataset and the version of a v1 one."""
+    """A version whose rows were read from a source."""
 
     trace: Mapping[str, object] = field(default_factory=dict)
     profile: Mapping[str, object] = field(default_factory=dict)
@@ -44,8 +40,7 @@ class BaseVersion:
 
     @property
     def variables(self) -> frozenset[str] | None:
-        """The variables of its rows, `None` unless its profile says that the trace names every one
-        (`OutputProfile.stat_vars_within_trace`)."""
+        """`None` unless the profile says that the trace names every variable."""
         if self.profile.get("stat_vars_within_trace") is not True:
             return None
         return frozenset(variable for variable, _ in resolved_variables(self.trace)) or None
@@ -58,9 +53,9 @@ def refused_input(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> WithheldRows | None:
-    """The first of `entries` that a stored row of `bases` matches. Where the rows of one cannot be
-    read, any entry that can be of it counts, since nothing shows that it is sound, and a warning
-    says so."""
+    """The first of `entries` that a stored row matches. A base that cannot be read counts as a
+    match.
+    """
     for base in bases if entries else ():
         variables = base.variables
         try:
@@ -91,8 +86,6 @@ def stored_row(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> WithheldRows | None:
-    """The first of `entries` that a stored row of `base` matches. What the read of its file raises
-    is raised."""
     return refused_rows(
         stored_rows(base, reads),
         entries,
@@ -109,8 +102,6 @@ def stored_matches(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> Iterator[pa.Table]:
-    """The stored rows of `base` that one of `entries` matches, in batches, each with every column.
-    What the read of its file raises is raised."""
     for table in stored_rows(base, reads, values=True):
         yield matching_rows(table, entries, trace=base.trace, index=index)
 
@@ -118,8 +109,7 @@ def stored_matches(
 def stored_rows(
     base: BaseVersion, reads: Mapping[Tier, NamedReads], *, values: bool = False
 ) -> Iterator[pa.Table]:
-    """The rows of `base` in batches, without its values unless `values`. A `KeyError` says that it
-    has no file, or that `reads` lacks its tier."""
+    """A `KeyError` says that `base` has no file, or that `reads` lacks its tier."""
     if base.file is None:
         raise KeyError("parquet")
     tier, name = base.file
@@ -133,7 +123,6 @@ def stored_rows(
 
 
 def v2_base(version: v2_versions.Version) -> BaseVersion:
-    """The v2 `version` as a `BaseVersion`."""
     return BaseVersion(
         trace=version.record.trace or {},
         profile=version.record.profile or {},
@@ -142,11 +131,11 @@ def v2_base(version: v2_versions.Version) -> BaseVersion:
 
 
 def bases_under(tx: Transaction, content_versions: Iterable[str]) -> list[BaseVersion]:
-    """The base versions that `content_versions` are, group or cut, or were computed from at any
-    depth, of either API. Two datasets with one `cv_` have the same rows, so a version is read
-    under each dataset that records it. One with no record is a `BaseVersion` with nothing, and what
-    was made from it comes last, since its own rows are all that is left of them. Each level of
-    inputs is read in one pass."""
+    """The base versions under `content_versions`, at any depth and of either API.
+
+    One `cv_` is read under each dataset that records it. What was made from a version with no
+    record comes last.
+    """
     bases: list[BaseVersion] = []
     made: list[tuple[BaseVersion, set[str]]] = []
     gone: set[str] = set()
@@ -187,8 +176,6 @@ def bases_under(tx: Transaction, content_versions: Iterable[str]) -> list[BaseVe
     ]
 
 
-# Each `/api` version of a set, with the versions it groups, cuts or was computed from, which its
-# record or its recipe names, and its canonical frame file, the pinned copy before the working one.
 _RECORDS_SQL = """
     SELECT v.subject_id, v.content_version, v.trace, v.output_profile, file.tier, file.object_name,
         ARRAY(

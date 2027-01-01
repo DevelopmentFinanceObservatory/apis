@@ -1,10 +1,7 @@
-"""What each word of a question says: `question_words`.
+"""What each word of a question says.
 
-`QuestionWords` is the one record of a question that the corrections of its reading share
-(`corrections`). It is built once for a text and holds what the text alone says: its words, and
-where they name sectors, places, currencies, numbers and things left out. What a word is to a
-reading depends on the parts, which the corrections change, so a method answers it for the parts
-it is given (`claimed`, `entity_places`, `sector_names`).
+`QuestionWords` is built once per text and holds only what the text alone says. What a word is to a
+reading depends on the parts, which the corrections change, so methods take the parts.
 """
 
 from __future__ import annotations
@@ -39,13 +36,10 @@ from search.engine.entry.entity_guard import WrittenPlace, written_places
 from search.engine.entry.parsed_fields import PURPOSE_SYSTEM, code_numbers
 from search.engine.purpose_words import purpose_only_words
 
-# The official flows CRS records by sector: ODA, and other official flows.
 AID_FLOWS = ("CRSTypeOfFlow10", "CRSTypeOfFlow21")
 
-# Words that name nothing a sector could be.
 PLAIN_WORDS = FUNCTION_WORDS | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | ASKING_WORDS | TIME_WORDS
 
-# Words that join two clauses, or two places of one list.
 CONJUNCTIONS = COMPARISON_CONNECTIVES | {
     "and", "or", "plus", "while", "whereas", "but", "than", "with", "against", "as",
 }  # fmt: skip
@@ -63,12 +57,12 @@ _IN_CODE_BEFORE = re.compile(r"\w[._]\Z|_\Z")
 _IN_CODE_AFTER = re.compile(r"\$|_|\.\w")
 
 type Run = tuple[int, int]
-"""The position of a run's first word, and the one after its last."""
 
 
 class SectorName(NamedTuple):
-    """The run of a whole purpose name, and the codes it names. Beside the parts, it is `placed`
-    where a sector stands, and `leads` directly before a measure."""
+    """The run of a whole purpose name and its codes. `placed` where a sector stands, `leads`
+    directly before a measure.
+    """
 
     start: int
     end: int
@@ -87,14 +81,11 @@ def _records(index: CodeIndex) -> Callable[[str], QuestionWords]:
 
 
 def question_words(query: str) -> QuestionWords:
-    """The record of `query`, or of another text whose words are read alike, as a measure's."""
     return _records(get_index())(query)
 
 
 @dataclass(frozen=True)
 class QuestionWords:
-    """The words of `query`, by their position, and what they say without its parts."""
-
     query: str
     index: CodeIndex
 
@@ -112,19 +103,17 @@ class QuestionWords:
 
     @cached_property
     def numbers(self) -> frozenset[int]:
-        """The whole numbers it writes, the years among them."""
         return frozenset(int(number) for number in re.findall(r"\d+", self.query))
 
     @cached_property
     def places(self) -> list[WrittenPlace]:
-        """The countries and regions it writes, less the words that only look like one: a
-        currency ("US dollars", "US$"), a piece of a code ("DT.TDS.PROP.PS.CD") or of a word
-        ("Inter-American"), and "AND", which is also Andorra's code."""
+        """The countries and regions written, less words that only look like one: a currency, a
+        piece of a code or word, and "AND", which is also Andorra's code.
+        """
         query, places = self.query, written_places(self.query)
         edges = {edge for place in places for edge in (place.start, place.end)}
 
         def in_a_word(place: WrittenPlace) -> bool:
-            """Whether a hyphen joins the place to what is no place, as "Kenya-Uganda" does not."""
             before = _HYPHEN_BEFORE.search(query, 0, place.start) and place.start - 1 not in edges
             after = _HYPHEN_AFTER.match(query, place.end) and place.end + 1 not in edges
             return bool(before or after)
@@ -142,37 +131,29 @@ class QuestionWords:
         ]
 
     def left_out_by(self, start: int) -> re.Match[str] | None:
-        """The cue that leaves out what stands at character `start`: "excluding"."""
         return NEGATION_CUE.match(self.query, negation_start(self.query, start), start)
 
     def code_spans(self, code: str) -> list[Run]:
-        """The characters of each place where it writes the purpose `code` as a number."""
         return [*code_numbers(self.query, code, self.index)]
 
     def text(self, start: int, end: int) -> str:
-        """The words as the question writes them, "&" as "and", which the code names write."""
         written = self.query[self.tokens[start].start : self.tokens[end - 1].end]
         closed = f"{written})" if written.count("(") > written.count(")") else written
         return " ".join(closed.replace("&", " and ").split())
 
     def runs(self, words: Sequence[str]) -> list[Run]:
-        """Each run that is `words`."""
         return [(at, at + len(words)) for at in run_starts(self.folded, words)]
 
     @cached_property
     def as_well_as(self) -> frozenset[int]:
-        """The positions of "as well as", which joins two items as "and" does."""
         return frozenset(at for run in self.runs(["as", "well", "as"]) for at in range(*run))
 
     def between(self, position: int) -> frozenset[str]:
-        """The signs between the word before `position` and the word at it."""
         between = self.query[self.tokens[position - 1].end : self.tokens[position].start]
         return frozenset(between) - {" ", "\t", "\n"}
 
     def claimed(self, parts: Iterable[ParsedPart], *, entities: bool = True) -> list[str]:
-        """The texts `parts` hold, whose words are spoken for: each measure, entity (with
-        `entities`), source mention, code, qualifier, breakdown, purpose code, operation phrase,
-        time and unit text, and each year a date gives."""
+        """The texts `parts` hold, whose words are claimed."""
         return [
             text
             for part in parts
@@ -197,9 +178,9 @@ class QuestionWords:
         ]
 
     def entity_places(self, parts: Iterable[ParsedPart]) -> list[Run]:
-        """Each run that writes an entity of `parts`: its whole text, or where it is nowhere
-        whole, two or more of its words, "World Health" of "World Health Organisation" for "World
-        Health Organization"."""
+        """Each run that writes an entity of `parts`: its whole text, or failing that two or more of
+        its words.
+        """
         places: list[Run] = []
         for entity in (folded_words(e.text) for part in parts for e in part.entities or ()):
             if whole := self.runs(entity):
@@ -215,7 +196,6 @@ class QuestionWords:
         return places
 
     def names_outside(self, places: Sequence[Run]) -> list[SectorName]:
-        """Every whole purpose name, the longest first, but those within one of `places`."""
         placed = {at for place in places for at in range(*place)}
         return [
             name
@@ -225,7 +205,6 @@ class QuestionWords:
         ]
 
     def sector_names(self, parts: Iterable[ParsedPart] = ()) -> list[SectorName]:
-        """The purpose names outside the entities of `parts`, in order."""
         return widest(
             self.names_outside(self.entity_places(parts)),
             lambda name: not PLAIN_WORDS.issuperset(self.folded[name.start : name.end]),
@@ -233,19 +212,15 @@ class QuestionWords:
 
     @cached_property
     def codes(self) -> frozenset[str]:
-        """The codes of its `sector_names`."""
         return frozenset(code for name in self.sector_names() for code in name.codes)
 
     @cached_property
     def flows(self) -> list[str]:
-        """The names of the official flows, "aid" among them."""
         rows = [row for code in AID_FLOWS if (row := self.index.code_by_dcid(code)) is not None]
         return ["aid", "aids", *(text for row in rows for text in (row.label, *row.synonyms))]
 
     @cached_property
     def _names(self) -> list[tuple[SectorName, frozenset[int]]]:
-        """Every whole purpose name, the longest first, with the words that must be a place's for
-        it to be one (`_short_name`). A number is no name, though "330" is a synonym of 331."""
         longest = _longest_name(self.index)
         found = []
         for start in range(len(self.tokens)):
@@ -264,16 +239,16 @@ class QuestionWords:
         return frozenset(row.code for row in rows if row.code_system == PURPOSE_SYSTEM and row.code)
 
     def short_name(self, at: int, placed: Iterable[int] = ()) -> frozenset[str]:
-        """The one purpose code the word at `at` is a name of once "sector" follows it: 311 for
-        "agricultural", 210 for "transport". Empty for a word that names a code alone, one that
-        names of other code systems hold ("financial"), and one beside another word that could be
-        part of its name ("capacity building", "trade balance"), but for a word of a place
-        (`placed`)."""
+        """The one purpose code the word at `at` names once "sector" follows it ("agricultural").
+
+        Empty for a word that names a code alone, one that names of other code systems hold
+        ("financial"), and one beside a word that could be part of its name unless that word is of a
+        place (`placed`).
+        """
         codes, beside = self._short_name(at)
         return codes if beside.issubset(placed) else frozenset()
 
     def _short_name(self, at: int) -> tuple[frozenset[str], frozenset[int]]:
-        """The code of `short_name`, and the words beside it that could be part of its name."""
         text = self.text(at, at + 1)
         if fold_word(self.folded[at]) not in purpose_only_words(self.index) or self._named(text):
             return frozenset(), frozenset()
@@ -289,15 +264,15 @@ class QuestionWords:
         return codes if len(codes) == 1 else frozenset(), beside
 
     def _ends(self, start: int, longest: int) -> Iterator[int]:
-        """The ends of the runs from `start` that one name could cover, the longest first."""
         stop = min(len(self.tokens), start + longest)
         cut = (end for end in range(start + 1, stop) if not self.between(end) <= _NAME_SEPARATORS)
         return iter(range(next(cut, stop), start, -1))
 
 
 def widest(names: Iterable[SectorName], counts: Callable[[SectorName], bool]) -> list[SectorName]:
-    """The `names`, given the longest first, that `counts` admits, in order. Of names that share a
-    word the longest stands: "water supply and sanitation" over "rural water supply"."""
+    """The `names`, given the longest first, that `counts` admits. Of names sharing a word the
+    longest stands.
+    """
     chosen: list[SectorName] = []
     for name in names:
         if counts(name) and all(name.end <= o.start or o.end <= name.start for o in chosen):
@@ -307,13 +282,11 @@ def widest(names: Iterable[SectorName], counts: Callable[[SectorName], bool]) ->
 
 @per_index
 def _longest_name(index: CodeIndex) -> int:
-    """The words of the longest name of a purpose, past which no run of a question is one."""
     return max((len(name) for name in purpose_names(index)), default=0)
 
 
 @per_index
 def purpose_names(index: CodeIndex) -> tuple[tuple[str, ...], ...]:
-    """The words of each name of a purpose."""
     return tuple(
         tuple(token.text.casefold() for token in word_tokens(text))
         for row in index.codes
@@ -324,7 +297,6 @@ def purpose_names(index: CodeIndex) -> tuple[tuple[str, ...], ...]:
 
 @cache
 def _currency_words() -> frozenset[str]:
-    """The last word of each currency's name: "shillings"."""
     return frozenset(
         word
         for names in (CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS)

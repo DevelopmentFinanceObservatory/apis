@@ -1,18 +1,8 @@
-"""The default enrichment of a dataset version: the enrichment columns a client's frame of it
-contains, chosen from the roles the version's frame has.
+"""The enrichment columns a client's frame of a version has by default, chosen from its roles.
 
-A version's roles are its coverage dimensions less the years (`coverage_roles`), since
-`dfo_data_tools.materialise.frames.columnar.coverage` counts one dimension per role the frame declares.
-`enrichment_columns` gives the type column of each typed role among them (`observationAbout`,
-`financingProvider`, `financingRecipient`), and the party kind, class and whole columns when one
-is a flow party role. The identity is not read: a flow identity that binds and opens no role, a
-total over a role's members, has its flow roles all the same.
-
-`MintOptions.enrichment = "default"` asks a mint for those columns once the version is known
-(`resolve_enrichment`): they are added to the requested `columns`, or are the `columns` when it
-names none, and the option is dropped, so the rendering, its key and the frame it names are those
-of a request naming the resolved columns. The analysis runner's roots (`analysis_roots`) and the
-exports (`exports`) read a version's default enrichment through the same rule.
+`enrichment = "default"` is resolved into `columns` and dropped, so the rendering, its key and the
+frame name are those of a request naming the columns. The flow identity is not read: a total over a
+role's members binds no role yet still has its flow roles.
 """
 
 from __future__ import annotations
@@ -33,21 +23,16 @@ __all__ = [
 ]
 
 KIND_COLUMNS: tuple[str, ...] = ("party_kind", "party_class", "party_whole")
-"""The party cells a frame of a flow party role is enriched with."""
 
 
 def coverage_roles(coverage: CoverageModel) -> tuple[str, ...]:
-    """The role columns of a version's frame: its coverage dimensions, which count each role
-    the frame declares (`dfo_data_tools.materialise.frames.columnar.coverage`), less the years."""
+    """The coverage dimensions, one per role the frame declares, less the years."""
     return tuple(
         dimension.label for dimension in coverage.dimensions if dimension.label != YEARS_DIMENSION
     )
 
 
 def enrichment_columns(roles: Collection[str]) -> tuple[str, ...]:
-    """The enrichment columns a frame with `roles` is read with by default, sorted: the type
-    column of each typed role among them, and the party kind, class and whole columns when one
-    is a flow party role."""
     typed = {type_column(role) for role in roles if role in TYPED_ROLES}
     kinds = KIND_COLUMNS if not PARTY_ROLES.isdisjoint(roles) else ()
     return tuple(sorted({*typed, *kinds}))
@@ -56,8 +41,7 @@ def enrichment_columns(roles: Collection[str]) -> tuple[str, ...]:
 def with_default_enrichment(
     columns: Sequence[str] | None, *, roles: Collection[str]
 ) -> list[str] | None:
-    """`columns` with the default enrichment of `roles` it does not name added after them, or
-    that enrichment alone when `columns` is `None`. `None` when both are empty."""
+    """`None` when both are empty."""
     added = [column for column in enrichment_columns(roles) if column not in (columns or ())]
     if columns is None:
         return added or None
@@ -65,9 +49,6 @@ def with_default_enrichment(
 
 
 def resolve_enrichment(options: MintOptions, *, coverage: CoverageModel) -> MintOptions:
-    """`options` with `enrichment = "default"` resolved against a version of `coverage`: its
-    columns are `with_default_enrichment` of the version's roles, and the option is dropped.
-    Options with no `enrichment` are returned as they are."""
     if options.enrichment is None:
         return options
     columns = with_default_enrichment(options.columns, roles=coverage_roles(coverage))

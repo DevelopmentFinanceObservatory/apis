@@ -1,4 +1,4 @@
-"""The description of a `/v2` card, composed when the card is drawn from what its version stores."""
+"""Compose a `/v2` card's description when it is drawn, from what its version stores."""
 
 from __future__ import annotations
 
@@ -40,9 +40,9 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class CardDescriber:
-    """Describes the card `component_id` at `revision`, drawn from `version`, whose `warnings` are
-    those the component states. `severity` is that of a kind of caveat. `frame` reads the rows of
-    the version, which only one that stores no description needs."""
+    """`warnings` are those the component states. Only a version that stores no description needs
+    `frame`.
+    """
 
     reads: DescriptionReads
     component_id: str
@@ -61,10 +61,7 @@ class CardDescriber:
         rows: Sequence[Mapping[str, object]],
         graph_names: Mapping[str, str],
     ) -> Mapping[str, object] | None:
-        """The description of `candidate`, which draws the `rows` of `frame`, whose variables have
-        the `names` the card states and whose units have those of `graph_names`. `None` where
-        its version has none, or where it cannot be composed, which is logged: a card is
-        drawn without it. The component and the sources of `candidate` stay as they are."""
+        """`None` where the version has no description or it cannot be composed, which is logged."""
         version_id = frame.frame_ref.content_version
         try:
             held = self.reads.read([version_id], frame=self.frame).get(version_id)
@@ -98,9 +95,9 @@ class CardDescriber:
             return None
 
     def _known(self, held: StoredDescription, *, labels: Mapping[str, str]) -> dict[str, str]:
-        """The names that the code index and the membership policy have for what the records of
-        `held` name and neither they nor the frame's `labels` do. An earlier build stored the
-        graph's names alone, and a sentence states no id."""
+        """An earlier build stored the graph's names alone, and a sentence states no id, so missing
+        names come from the code index and membership policy.
+        """
         refs = [
             ref
             for record in (*held.inputs, held.record)
@@ -115,7 +112,6 @@ class CardDescriber:
         rows: Sequence[Mapping[str, object]],
         names: Mapping[str, str],
     ) -> CardFacts:
-        """What the version of `record` states beside it, for a card that draws `rows`."""
         caveats = [
             {"kind": each["code"], "text": each["detail"], "severity": each["severity"]}
             for each in self.warnings
@@ -137,8 +133,6 @@ class CardDescriber:
 def _row_units(
     version: Version, rows: Sequence[Mapping[str, object]], names: Mapping[str, str]
 ) -> set[UnitWords | None]:
-    """The words of each unit that `rows` of `version` are in, as the component's rows label it
-    (`version_units.version_units`), with `names` the graph's names."""
     stored = version_units(version)
     cells = {
         (hashable_cell(row[UNIT_COLUMN]), row[STAT_VAR_COLUMN]): row[UNIT_COLUMN] for row in rows
@@ -160,9 +154,9 @@ def _row_units(
 
 
 def _zero_years(record: DescriptionRecord, cautions: Sequence[Caution]) -> set[str]:
-    """The steps of `record` that count a year without a figure as zero, by what the `cautions` of
-    the version found: its averages and totals, and, unless only one year of a step counts so, each
-    share and quotient, which has a value where one side has no figure."""
+    """A share or quotient counts a missing year as zero only when more than one year of a step
+    does, since it has a value where one side has no figure.
+    """
     zeros = [each.finding.as_zero for each in cautions if each.finding.as_zero is not None]
     if not zeros:
         return set()
@@ -175,8 +169,6 @@ def _zero_years(record: DescriptionRecord, cautions: Sequence[Caution]) -> set[s
 
 
 def _titled(record: DescriptionRecord, names: Mapping[str, str]) -> DescriptionRecord:
-    """`record` with the title that a calculation has where its steps do not name it: the name of
-    the one variable that the card draws."""
     if record.computed is None:
         return record
     words = set(names.values())
@@ -187,7 +179,6 @@ def _titled(record: DescriptionRecord, names: Mapping[str, str]) -> DescriptionR
 
 
 def _stored_names(held: StoredDescription) -> dict[str, str]:
-    """The words the build of the version read for what its records name, by dcid."""
     return {
         label.ref: label.label
         for record in (*held.inputs, held.record)
@@ -196,7 +187,6 @@ def _stored_names(held: StoredDescription) -> dict[str, str]:
 
 
 def _dataset_names(held: StoredDescription) -> dict[str, str]:
-    """What the steps call each dataset, by its id, or, where they are unknown, its stored title."""
     names = {ref: name for ref, name in _stored_names(held).items() if ref.startswith("spec_")}
     for step in held.record.steps or ():
         read = step.input

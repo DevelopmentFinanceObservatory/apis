@@ -1,8 +1,5 @@
-"""The keys version 1's files are linked under, and the lock a pin of one takes.
-
-`rendering_key` hashes sorted JSON options, so equivalent mappings have one key. A reader selects
-a stored file by it (`render.renditions`), and a recipe replay by the keys of earlier formats
-(`rendering_key_under`). Version 1 wrote the links. Nothing here writes one.
+"""The keys version 1's files are linked under, and the lock a pin of one takes. Version 1 wrote the
+links, and nothing here writes one.
 """
 
 from __future__ import annotations
@@ -24,10 +21,9 @@ from dfo_apis.stores.database.store import Transaction
 
 
 def rendering_key(rendering: Mapping[str, object]) -> str:
-    """The key a file of `rendering` is linked under: the SHA-256 of its sorted JSON, with a
-    frame-layout file's keyed beside `RENDER_FORMAT` (`holds_frame_cells`) and a summing
-    rendering's beside `SUM_RULE` (`sums`), so a file whose cells an earlier format wrote, or
-    whose sums an earlier rule added, matches no request."""
+    """The key a file of `rendering` is linked under. The frame format and the sum rule are part of
+    it, so a file that an earlier format or rule wrote matches no request.
+    """
     return rendering_key_under(
         rendering,
         None,
@@ -43,15 +39,7 @@ def json_key(keyed: Mapping[str, object]) -> str:
 
 
 def enriched_rendering_key(rendering: Mapping[str, object], enrichment_digest: str | None) -> str:
-    """The key a file of `rendering` is linked under when it was rendered under
-    `enrichment_digest`.
-
-    A rendering that `carries_party_kind` is keyed by the rendering and the digest, so a change
-    to a party's kind or whole markers leaves its old link matching no request, and the next
-    request re-renders. Any other rendering, and any call with no digest, keys as
-    `rendering_key` does. The digest salts the key only. `rendering` itself, which a caller
-    selects an artefact by, never has it.
-    """
+    """`rendering_key`, salted with `enrichment_digest` where a changed party kind must re-render."""
     return rendering_key_under(
         rendering,
         enrichment_digest,
@@ -69,14 +57,9 @@ def rendering_key_under(
     sum_rule: str | None,
     party_roles: Sequence[str] | None,
 ) -> str:
-    """The key a file of `rendering` rendered under `enrichment_digest` is linked under when
-    frame-layout files are written in `render_format` (`versions.RENDER_FORMAT`), sums are
-    added by `sum_rule` (`versions.SUM_RULE`) and the flow's party roles are `party_roles`
-    (`versions.party_role_names`), as `enriched_rendering_key` keys it. `None` for any of them
-    is the key a file had before keys included it: no `render_format`, `sum_rule` or
-    `party_roles` member. Only a frame-layout file's key (`holds_frame_cells`) depends on
-    `render_format`, only a summing rendering's (`sums`) on `sum_rule`, and only a key salted
-    with `NO_PARTY_ROLE` on `party_roles`."""
+    """The key under earlier formats. `None` for an argument gives the key from before keys included
+    it.
+    """
     salted: dict[str, object] = {"rendering": dict(rendering)}
     if enrichment_digest is not None and carries_party_kind(rendering):
         salted["enrichment_digest"] = enrichment_digest
@@ -94,28 +77,23 @@ def rendering_key_under(
 def current_rendering_keys(
     rendering: Mapping[str, object], enrichment_digest: str | None
 ) -> tuple[str, ...]:
-    """The keys a current file of `rendering` can be linked under while the code index has
-    `enrichment_digest`: salted with the digest for a frame with a party role, and with
-    `NO_PARTY_ROLE` for one without. A lookup does not need any fact about the frame, since a file is
-    linked under one of the two only. A rendering `carries_party_kind` rejects, and a call
-    with no digest, have the one unsalted key."""
+    """The keys a current file can be linked under, salted with the digest or `NO_PARTY_ROLE`."""
     key = enriched_rendering_key(rendering, enrichment_digest)
     if enrichment_digest is None or not carries_party_kind(rendering):
         return (key,)
     return (key, enriched_rendering_key(rendering, NO_PARTY_ROLE))
 
 
-# Two-key advisory locks live apart from the classes `definition_rows` and `v2_versions` use.
+# Two-key advisory locks are kept apart from the classes that `definition_rows` and `v2_versions`
+# use.
 _VERSION_LINK_LOCK_CLASS = 0x4446_4F4C  # "DFOL" packed into an int4
 
 
 def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str) -> None:
-    """Serialise this transaction with every other pin reference write for one version, until it
-    ends.
+    """Serialise this transaction with every other pin reference write for one version.
 
-    Run the advisory lock in a separate statement before the guarded write. Under READ COMMITTED the next
-    statement then takes its snapshot after the lock, so it sees every row a previous holder
-    committed.
+    Take the lock in a separate statement before the guarded write. Under READ COMMITTED the next
+    statement then sees every row that a previous holder committed.
     """
     tx.execute(
         "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
@@ -123,6 +101,6 @@ def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str
     )
 
 
-# The protection `verify-compatible` asks an image for before a rollback to it: no `/api`
-# write of it passes the block a takedown puts on a dataset. This image has no `/api` writes.
+# The protection that `verify-compatible` asks of an image before a rollback to it: no `/api` write
+# of it passes a takedown's block on a dataset. This image has no `/api` writes.
 HONOURS = "dataset_blocks_in_api"

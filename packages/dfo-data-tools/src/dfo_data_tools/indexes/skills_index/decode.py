@@ -29,13 +29,8 @@ from dfo_data_tools.indexes.skills_index.graph import SkillsGraph, SubjectsPage
 def _decode_content_arc(
     node_arcs: dict[str, tuple[str, ...]], *, max_decoded_bytes: int
 ) -> dict[str, tuple[str, ...]]:
-    """Returns `node_arcs` with its `text` values decoded.
-
-    A stored value longer than the escaped form of `max_decoded_bytes` leaves
-    `text` empty and records why under `OVERSIZED_CONTENT_ARC`, without
-    decoding any value. A value that does not decode leaves `text` empty and
-    records the decoder's explanation under `UNDECODABLE_CONTENT_ARC`, so the
-    build tells an oversized or undecodable node from one that has no text.
+    """`node_arcs` with `text` decoded. An oversized or undecodable value leaves `text` empty and
+    records why, so the build tells it from a node with no text.
     """
     values = node_arcs.get(CONTENT_ARC, ())
     max_stored_chars = JSON_ESCAPE_EXPANSION_FACTOR * max_decoded_bytes
@@ -53,12 +48,7 @@ def _decode_content_arc(
 
 
 class DecodedTextGraph:
-    """A `SkillsGraph` that decodes the `text` arc of every `node_arcs_many` read.
-
-    `max_decoded_bytes` is the decoded limit of the text this graph reads,
-    `SKILL_BODY_MAX_BYTES` for bodies or `SKILL_REFERENCE_MAX_BYTES` for
-    references. It sets the stored-length ceiling checked before decoding.
-    """
+    """A `SkillsGraph` that decodes the `text` arc of every `node_arcs_many` read."""
 
     def __init__(self, graph: SkillsGraph, *, max_decoded_bytes: int) -> None:
         self._graph = graph

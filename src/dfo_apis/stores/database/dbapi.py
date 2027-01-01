@@ -1,5 +1,3 @@
-"""DB-API protocols implemented by pg8000 and sqlite3 connections and cursors."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence

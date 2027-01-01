@@ -1,79 +1,11 @@
-"""The `filter` engine applies row-value predicate filtering over one
-frame's Arrow table, using `dfo_analysis_engine.spec.op_spec.FilterOpSpec`'s closed
-predicate vocabulary (`OrderedThresholdPredicate`, `CategoryMatchPredicate`,
-`PlaceLevelPredicate`), each evaluated as a mask over its column. It
-keeps a row only if the row satisfies every predicate (conjunction).
+"""The `filter` engine: keeps the rows of a frame that satisfy every predicate.
 
-Each mask reproduces the Python comparison it stands for. An
-`ordered_threshold` compares a float64 `value` with a float operand, or a
-`time_period` string with a string operand, and Arrow's comparison kernels
-follow IEEE 754 for floats and compare strings by UTF-8 bytes, which is the
-code-point order of Python's `str`. Neither column has a null, and the
-op-spec and frame grammar keep every number finite. A `category_match` is
-`is_in`, under which a null cell matches none of the predicate's strings,
-as `None in values` does. On the type of a party or place it matches each cell that lists one of
-them (`_type_mask`). A `place_level` reads each distinct cell of a
-place-type column with `dfo_analysis_engine.vocabulary.place_type.levels_of` and keeps the rows
-whose place sits at its level. A strict one refuses a place with no known
-level among the rows every other predicate keeps (`_keep_mask`).
+Each mask reproduces the Python comparison it stands for, and a null matches no `category_match`.
+Predicate kinds and operands are validated before any row is read, so a mistyped predicate cannot
+look like one that matched nothing. Filter preserves values, so it checks no unit or facet.
 
-A `category_match` on the class or type of a party (`ATTRIBUTE_WORDS`) tells the parties of a cell
-apart as an `aggregate` by it does, so with the `members` of each total it leaves out the same
-totals (`_totals_beside`), and a sum of the rows kept equals that aggregate's line.
-
-Apart from those totals, filter inspects rows independently. It preserves their values, so it skips the
-unit and facet checks reducing verbs enforce in `narrow_and_resolve`. Use a
-`CategoryMatchPredicate` on `unit` to narrow a frame with mixed units to one unit.
-
-A `unit` cell that is not a ref has an object: a `grammar.UnitRequest` in
-a *converted* frame, a `grammar.ComposedUnit` in the output of a verb that
-divides one frame by another (see `_unit_object_types`). A `category_match`
-on `unit` refuses (`FilterUnitConversionUnsupportedError`) if the frame contains
-either type, since the predicate's values are unit strings. Every other
-predicate filters such a frame like any other, and a kept row includes its
-unit object into the output unchanged.
-
-The `dfo_frame_grammar.frame.Frame.build` docstring specifies that "an empty `rows` iterable
-produces a valid, columns-only empty frame," so `run_filter` returns one when no row matches.
-
-A frame whose `time_period` cells are one span (`"2018/2022"`, the label an
-`aggregate` or `rank` over several years writes) refuses an `ordered_threshold`
-on `time_period`, since a lexical comparison against the span's string says
-nothing about the periods it covers. The refusal is a type mismatch with `actual_type`
-`"interval"`. A `category_match` on the span string keeps its rows. For the
-same reason an `ordered_threshold` on `time_period` takes a point operand, and
-an interval operand refuses as a value type mismatch with `actual_type`
-`"interval"` and `expected_type` `"point"`.
-
-A predicate's `kind` is checked against its column's cell type once,
-over every predicate, before any row is inspected for matching. For every
-column except `unit`, this is a *declared*, schema-level check: `value` is
-numeric, `time_period` is an ordered string (`"ordered_str"`:
-`YYYY`/`YYYY-MM`/`YYYY-MM-DD`, zero-padded, comparing lexically across every
-grain), `stat_var`/every role column is a non-null plain `str`, a facet axis
-and `reporting_organisation` are `str | None`, and `status` is always `None`. The frame grammar pins
-each of these domains at construction (`Frame.build`'s normalisation),
-so the type is knowable without looking at a single cell, the same way
-`AGGREGATIONS` is a closed set checked without looking at data.
-
-`unit` is the one exception. Its declared type is
-`dfo_frame_grammar.grammar.UnitCell | None` (a `unit` cell can include a
-`UnitRequest` or `ComposedUnit` object, per the
-`_DISALLOWED_GROUP_BY_COLUMNS` comment in `engine/aggregate.py`), so a
-`category_match` predicate on `unit` is checked against what this
-particular frame's rows include rather than against a schema-level
-type (see `_unit_object_types`).
-
-Checking once, up front, means a `None` cell on a nullable column (`unit`,
-a facet axis) is treated as a valid value at match time rather than as a
-type error. It fails to match a `category_match`'s closed set of
-string values, the same as any other non-matching value.
-
-An `ordered_threshold` predicate also includes an operand-pairing check. Its
-`value` must be a number against `value` and a period string against
-`time_period`, checked once alongside the column-type check
-(`FilterPredicateValueTypeMismatchError`), so a swapped operand type refuses
-before any row is inspected, the same as a swapped column or kind does.
+A `category_match` on a party's class or type leaves out the same totals as an `aggregate` by it, so
+the kept rows sum to that aggregate's line.
 """
 
 from __future__ import annotations
@@ -131,8 +63,6 @@ if TYPE_CHECKING:
 
 
 class FilterUnknownColumnError(Exception):
-    """One or more predicates name a column this frame does not declare."""
-
     def __init__(self, columns: Sequence[str], *, available: Sequence[str]) -> None:
         self.columns = tuple(columns)
         self.available = tuple(available)
@@ -140,21 +70,7 @@ class FilterUnknownColumnError(Exception):
 
 
 class FilterPredicateTypeMismatchError(Exception):
-    """A predicate's target column exists but its declared cell type
-    does not match that predicate kind -- an `ordered_threshold` against a
-    plain-string-typed column, or either kind against `status` (always
-    `None`). A retry naming a different predicate kind or column can fix
-    this. See `FilterPredicateValueTypeMismatchError` for the case where the
-    column is right and only the operand's type is wrong, and
-    `FilterUnitConversionUnsupportedError` for the one `unit` case where no
-    retry succeeds.
-
-    Checking every predicate's declared type once, before any row inspection,
-    prevents silent failures: a mistyped predicate would either silently drop
-    every row (indistinguishable from "this predicate matched zero rows
-    legitimately") or fail inconsistently depending on predicate order or row
-    presence. `_validate_predicate_types` catches these cases upfront.
-    """
+    """The column exists but its cell type does not take this predicate kind."""
 
     def __init__(self, *, column: str, predicate_kind: str, actual_type: str) -> None:
         self.column = column
@@ -167,14 +83,7 @@ class FilterPredicateTypeMismatchError(Exception):
 
 
 class FilterPredicateValueTypeMismatchError(Exception):
-    """An `ordered_threshold` predicate's `column` is a legal target for
-    that kind, but `value`'s type is wrong for it: a string operand
-    against `value` (numeric), or a numeric operand against `time_period`
-    (an ordered string). Distinct from `FilterPredicateTypeMismatchError`,
-    which fires when the column cannot take this predicate kind at all.
-    Here the column is right, so retrying with the type required by the
-    predicate can fix it.
-    """
+    """The column takes this kind, but `value` has the wrong type for it."""
 
     def __init__(self, *, column: str, actual_type: str, expected_type: str) -> None:
         self.column = column
@@ -188,10 +97,9 @@ class FilterPredicateValueTypeMismatchError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class UnmatchedBreakdownValues:
-    """Describe a `category_match` with no matches on a populated `stat_var_<axis>`
-    column, such as code `12220` used where a summable groupby gives labels.
-    `labels` contains the first distinct values in sort order. `labels_truncated`
-    means more labels are available. The predicate does not keep any rows."""
+    """A `category_match` that matched nothing on a populated `stat_var_<axis>` column, such as a
+    code given where a summable groupby gives labels.
+    """
 
     column: str
     values: tuple[str, ...]
@@ -200,8 +108,6 @@ class UnmatchedBreakdownValues:
 
 
 class FilterPlaceLevelUnknownError(Exception):
-    """A strict place-level predicate found entities with unknown typing."""
-
     def __init__(self, *, column: str) -> None:
         self.column = column
         super().__init__(
@@ -211,8 +117,7 @@ class FilterPlaceLevelUnknownError(Exception):
 
 
 class FilterValuesAbsentError(Exception):
-    """A `category_match` names classes or types of a party or place, `values`, that no row of the
-    frame has. `held` are those that rows have."""
+    """`values` are classes or types no row has. `held` are those rows have."""
 
     def __init__(self, *, column: str, values: Sequence[str], held: Sequence[str]) -> None:
         self.column = column
@@ -222,18 +127,8 @@ class FilterValuesAbsentError(Exception):
 
 
 class FilterUnitConversionUnsupportedError(Exception):
-    """A `category_match` predicate targets `unit`, and this particular
-    frame's `unit` cells include a `grammar.UnitRequest` or
-    `grammar.ComposedUnit` object rather than a plain string or `None` (see
-    the module docstring's note on this limit, and
-    `_unit_object_types`). `actual_type` names the object types the cells
-    include, joined by `" | "`.
-
-    Distinct from `FilterPredicateTypeMismatchError`, which names the wrong
-    predicate kind or column. Here the kind and column are legal, but
-    `category_match`'s `values` is a closed set of plain strings, which never
-    matches a unit object. Predicates on every other column still apply to
-    this frame.
+    """A `category_match` on `unit` where cells include a unit object, which a string would silently
+    never match.
     """
 
     def __init__(self, *, column: str, predicate_kind: str, actual_type: str) -> None:
@@ -248,12 +143,6 @@ class FilterUnitConversionUnsupportedError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class FilterRowSummary:
-    """One surviving row's identity and value, for the digest's capped
-    preview -- addressed by its grain, never by position in
-    `FilterResult.frame` (the same "never trust row order" discipline every
-    other engine result here follows).
-    """
-
     row_key: tuple[tuple[str, str], ...]
     value: float
     unit: UnitCell | None
@@ -261,18 +150,7 @@ class FilterRowSummary:
 
 @dataclass(frozen=True, kw_only=True)
 class FilterResult:
-    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the store,
-    and render the digest -- the frame is here for the store write and
-    replay; the digest itself renders from `kept_row_summaries`, never
-    `frame.rows`. `units` is every distinct unit the kept rows declare, with
-    `None` for rows that declare none. `unmatched_breakdown_values` names each
-    predicate on a breakdown column that matched no row, a fact only when there
-    is one (`FACT_WHEN_SET`). `reporter_cells` contains one reporter cell per row of `frame`, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows. `keys_of_unknown_level` names each place
-    that a `place_level` predicate alone dropped because its type cell names no level, and
-    `keys_of_unknown_class` each party or place that one on its class or type alone dropped because
-    it is not known, or the line of them where the frame has no column of the parties."""
+    """What `call_verb` needs of a `filter`."""
 
     frame: Frame
     total_row_count: int
@@ -298,7 +176,6 @@ def _predicate_columns(predicates: Sequence[Predicate]) -> tuple[str, ...]:
     return tuple(predicate.column for predicate in predicates)
 
 
-# The Arrow comparison kernel for each `ordered_threshold` op.
 _THRESHOLD_KERNELS = {
     "gt": "greater",
     "gte": "greater_equal",
@@ -310,11 +187,6 @@ _THRESHOLD_KERNELS = {
 
 
 def _declared_cell_type(column: str) -> str:
-    """`column`'s declared cell type. Accurate for every column
-    including `unit` (`str | UnitRequest | ComposedUnit | None`), but for
-    `unit` this is only a *legality* check. Whether a `category_match`
-    predicate on `unit` is valid for this frame depends on the cell values
-    (`_unit_object_types`)."""
     if column == VALUE_COLUMN:
         return "float"
     if column == STATUS_COLUMN:
@@ -329,15 +201,7 @@ def _declared_cell_type(column: str) -> str:
 
 
 def _predicate_kind_matches_column_type(*, column: str, kind: str) -> bool:
-    """Whether `kind` is a legal predicate kind for `column`'s declared
-    cell type: `ordered_threshold` only for `value` (numeric) and
-    `time_period` (ordered string). `category_match` for every string-typed
-    column, nullable or not, `time_period` included; `place_level` for a
-    non-null plain-text column (`stat_var` or a role); no kind for
-    `status` (always `None`, so no predicate can legitimately touch it). For
-    `unit`, this is necessary but not sufficient. See
-    `_validate_predicate_types`, which additionally checks `unit`'s actual
-    cells before admitting a `category_match` predicate on it."""
+    """For `unit` this is necessary but not sufficient, as its cells are checked too."""
     if column == STATUS_COLUMN:
         return False
     if kind == "ordered_threshold":
@@ -348,13 +212,7 @@ def _predicate_kind_matches_column_type(*, column: str, kind: str) -> bool:
 
 
 def _unit_object_types(table: pa.Table) -> str | None:
-    """The object types `table`'s `unit` cells include beside refs and nulls,
-    joined by `" | "`: `"UnitRequest"` for a cell whose struct has a
-    `request`, `"ComposedUnit"` for any other cell with no `ref`. `None`
-    when every cell is a ref or null. The filter refuses `category_match` on
-    `unit` when any row has a unit object, since its string values would silently exclude
-    every such row (`FilterUnitConversionUnsupportedError`).
-    """
+    """The unit object types in `table`'s `unit` cells, `None` when every cell is a ref or null."""
     column = table.column(UNIT_COLUMN).combine_chunks()
     is_request = array_kernel("is_valid", array_kernel("struct_field", column, "request"))
     is_object = array_kernel(
@@ -374,24 +232,10 @@ def _unit_object_types(table: pa.Table) -> str | None:
 def _validate_predicate_types(
     predicates: Sequence[Predicate], frame: Frame, *, span: str | None
 ) -> None:
-    """Validate every predicate's `kind` against its column's cell
-    type, once, before any row is inspected for matching. See the module
-    docstring for why this replaces a per-cell check inside the row loop,
-    and for why `unit` alone is checked against its actual cells rather
-    than its declared type. A `category_match` on `unit` that is legal at
-    the schema level can still refuse (`FilterUnitConversionUnsupportedError`,
-    not `FilterPredicateTypeMismatchError`) once this frame's cells are
-    checked. See that exception's docstring for why it is a distinct
-    condition rather than another declared-type mismatch. An
-    `ordered_threshold` predicate whose column is legal for that kind still
-    needs its operand checked against that column
-    (`FilterPredicateValueTypeMismatchError`). `value` takes a numeric
-    operand and `time_period` takes a period-string operand, and the two
-    cannot be swapped. A `time_period` operand must be a point: an interval
-    such as `"2018/2022"` would compare as a string, so `gte "2018/2022"`
-    would drop 2018 and keep every later year. When `span` is set, an
-    `ordered_threshold` on `time_period` refuses as an `"interval"` type
-    mismatch.
+    """Check every predicate against its column's cell type before any row is read.
+
+    A `time_period` operand must be a point, and a frame of one span (`span`) takes no threshold on
+    it: `"2018/2022"` compares as a string, so `gte` would drop 2018 and keep later years.
     """
     unit_checked = False
     for predicate in predicates:
@@ -436,9 +280,7 @@ def _validate_predicate_types(
 def unmatched_breakdown_values(
     predicates: Sequence[Predicate], frame: Frame
 ) -> tuple[UnmatchedBreakdownValues, ...]:
-    """Each `category_match` on a `stat_var_<axis>` column whose values no row
-    of `frame` has, with the labels the column has, so a code given for a
-    label is told apart from a value the data lacks."""
+    """Tells a code given for a label apart from a value the data lacks."""
     unmatched: list[UnmatchedBreakdownValues] = []
     for predicate in predicates:
         if predicate.kind != "category_match" or not predicate.column.startswith(BREAKDOWN_PREFIX):
@@ -458,13 +300,7 @@ def unmatched_breakdown_values(
 
 
 def _predicate_mask(table: pa.Table, predicate: Predicate) -> pa.Array:
-    """Whether each row of `table` satisfies `predicate`, with no nulls.
-    Types are already validated by `_validate_predicate_types` before any
-    row is reached, so an `ordered_threshold` predicate's operand
-    already matches its column's type (`float` against `value`, `str`
-    against `time_period`). A `category_match` on `unit` reads the ref of
-    each cell, since every cell is a ref or null by then.
-    """
+    """Whether each row satisfies `predicate`, with no nulls."""
     column = table.column(predicate.column).combine_chunks()
     if predicate.kind == "ordered_threshold":
         return array_kernel(
@@ -480,7 +316,6 @@ def _predicate_mask(table: pa.Table, predicate: Predicate) -> pa.Array:
 
 
 def _mask_by_cell(column: pa.Array, matches: Callable[[str], bool]) -> pa.Array:
-    """Whether each cell of `column` `matches`, decided once per distinct cell."""
     encoded = array_kernel("dictionary_encode", column)
     assert isinstance(encoded, pa.DictionaryArray)
     cells = cast("list[str]", encoded.dictionary.to_pylist())
@@ -496,22 +331,16 @@ def _type_mask(column: pa.Array, values: Sequence[str]) -> pa.Array:
 
 
 def _level_mask(column: pa.Array, level: str | None) -> pa.Array:
-    """Whether each place-type cell of `column` describes a place at `level`
-    (`dfo_analysis_engine.vocabulary.place_type.levels_of`), decided once per distinct cell. A cell
-    with no known level matches no level, and `level=None` asks instead
-    whether a cell has no known level."""
+    """A cell with no known level matches no level. `level=None` asks which cells have none."""
     return _mask_by_cell(
         column, lambda cell: not levels_of(cell) if level is None else level in levels_of(cell)
     )
 
 
 def _keep_mask(table: pa.Table, predicates: Sequence[Predicate]) -> pa.Array:
-    """Whether each row of `table` satisfies every predicate. A strict
-    `place_level` predicate refuses (`FilterPlaceLevelUnknownError`) when one
-    of its cells with no known level sits in a row that every non-strict
-    predicate keeps and that every other strict predicate keeps or cannot
-    classify. Predicate order changes neither the rows kept nor whether the
-    call refuses."""
+    """Whether each row satisfies every predicate. Predicate order changes neither the rows kept nor
+    whether a strict `place_level` refuses.
+    """
     masks = [_predicate_mask(table, predicate) for predicate in predicates]
     unknown = {
         index: _level_mask(table.column(predicate.column).combine_chunks(), None)
@@ -538,9 +367,6 @@ def _keep_mask(table: pa.Table, predicates: Sequence[Predicate]) -> pa.Array:
 def _unknown_keys(
     table: pa.Table, predicates: Sequence[Predicate], *, kind: str
 ) -> tuple[KeyPairs, ...]:
-    """The members that a predicate of `kind`, a `place_level` or a `category_match` on a class or
-    type, leaves out because their cell states none, in the rows of `table` that every other
-    predicate keeps."""
     found: dict[KeyPairs, None] = {}
     for index, predicate in enumerate(predicates):
         if predicate.kind != kind:
@@ -559,7 +385,6 @@ def _unknown_keys(
             continue
         for other in (*predicates[:index], *predicates[index + 1 :]):
             unknown = array_kernel("and", unknown, _predicate_mask(table, other))
-        # A role column has no null.
         places = cast("list[str]", table.column(role).filter(unknown).unique().to_pylist())
         found.update({((role, place),): None for place in sorted(places)})
     return tuple(found)
@@ -572,9 +397,7 @@ def _untyped(cells: pa.Array) -> pa.Array:
 def _totals_beside(
     table: pa.Table, predicates: Sequence[Predicate], *, members: PartyMembers | None
 ) -> tuple[pa.Array, Exclusions]:
-    """Which rows of `table` are totals that an `aggregate` by the class or type a `category_match`
-    reads leaves out (`party_totals.totals_left_out`), of the rows that the predicates on other
-    columns keep. The record counts those of a class or type asked for, or of none known."""
+    """Which rows are totals that an `aggregate` by the same class or type leaves out."""
     beside = pa.repeat(pa.scalar(False), table.num_rows)
     exclusions = Exclusions()
     by_role: dict[str, list[Predicate]] = {}
@@ -640,8 +463,6 @@ def _refuse_absent_values(predicates: Sequence[Predicate], frame: Frame) -> None
 
 
 def _key_pairs(table: pa.Table, column: str) -> list[tuple[str, str]]:
-    """`(column, cell)` for each row of `table`, one tuple per distinct cell,
-    shared by every row that has it. The column has no null."""
     encoded = array_kernel("dictionary_encode", table.column(column).combine_chunks())
     assert isinstance(encoded, pa.DictionaryArray)
     cells = cast("list[str]", encoded.dictionary.to_pylist())
@@ -653,9 +474,6 @@ def _key_pairs(table: pa.Table, column: str) -> list[tuple[str, str]]:
 def _kept_row_summaries(
     output: pa.Table, *, roles: Sequence[str], units: Units
 ) -> tuple[FilterRowSummary, ...]:
-    """One `FilterRowSummary` per row of `output`, in row order. Each key pair
-    and unit is built once per distinct cell and reused across rows that contain
-    it. Each row needs only one key tuple and one summary."""
     row_keys = zip(
         *(_key_pairs(output, column) for column in (STAT_VAR_COLUMN, *roles, TIME_PERIOD_COLUMN)),
         strict=True,
@@ -675,23 +493,11 @@ def run_filter(
     span: str | None = None,
     members: PartyMembers | None = None,
 ) -> FilterResult:
-    """Keep only the rows of `frame` satisfying every predicate in
-    `predicates` (conjunction. An empty `predicates` keeps every row). `span`
-    is the one span `frame`'s periods form (`AdmittedFrame.span`), or `None` for
-    points, and makes an `ordered_threshold` on `time_period` refuse. `members` are those of each
-    party total, without which no total is left out (`_totals_beside`). See
-    the module docstring for why this engine resolves no unit/facet and
-    refuses on no empty-result condition; see `FilterUnknownColumnError`'s,
-    `FilterPredicateTypeMismatchError`'s, `FilterPredicateValueTypeMismatchError`'s,
-    and `FilterUnitConversionUnsupportedError`'s docstrings for their
-    refusal conditions.
-    """
+    """Keep the rows of `frame` satisfying every predicate. Without `members`, no total is left out."""
     invalid = [column for column in _predicate_columns(predicates) if column not in frame.columns]
     if invalid:
         raise FilterUnknownColumnError(invalid, available=list(frame.columns))
 
-    # A predicate reads the frame as it shows (`columnar.reported`), and the kept rows keep
-    # their reporter cells.
     shown, _ = reported(frame)
     _validate_predicate_types(predicates, shown, span=span)
     _refuse_absent_values(predicates, shown)

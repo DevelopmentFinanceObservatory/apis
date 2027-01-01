@@ -8,16 +8,12 @@ from collections.abc import Hashable
 
 
 class LruMemo[K: Hashable, V]:
-    """At most `size` entries, the most recently read or kept. Reading an entry makes it
-    the most recently read. Keeping one past `size` drops the least recently read."""
-
     def __init__(self, size: int) -> None:
         self._size = size
         self._entries: OrderedDict[K, V] = OrderedDict()
         self._lock = threading.Lock()
 
     def get(self, key: K) -> V | None:
-        """The entry under `key`, now the most recently read, or None."""
         with self._lock:
             found = self._entries.get(key)
             if found is not None:
@@ -25,7 +21,6 @@ class LruMemo[K: Hashable, V]:
             return found
 
     def put(self, key: K, value: V) -> None:
-        """Keep `value` under `key` as the most recently read entry."""
         with self._lock:
             self._entries[key] = value
             self._entries.move_to_end(key)

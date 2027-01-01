@@ -1,29 +1,8 @@
-"""Lazy, bounded DB-API pool with connection checks for Cloud Run freeze/thaw.
+"""Lazy, bounded DB-API pool with connection checks for Cloud Run freeze and thaw.
 
-The dataset pool is shared across surfaces. The separate presentation pool
-is lazy. Their defaults are 10 and 2, so an apis instance has at most 12
-connections. A Datasets request has one connection at a time, so the pool
-bounds the store transactions an instance runs at once.
-
-Every service sharing the Postgres instance sizes against one budget:
-
-    sum(pool x max instances) + reserve <= max_connections
-
-With the `infra` repository's caps (`infra/stacks/apis`, `infra/stacks/website`,
-`infra/stacks/ai`) and the pool sizes its `infra/stacks/platform` comment
-records, that is 12 x 5 (apis) + 10 x 4 (datasets worker) + 5 x 5 (website)
-+ 10 x 2 (ai) + 10 (migrations and built-in users) = 155, against
-`max_connections` 200 in dev and 300 in prod. Raising an instance cap or a
-pool size raises the left side, and `max_connections` moves with it.
-
-Borrowing waits 30 seconds by default, then raises `PoolTimeoutError`, which doors answer as a
-retryable 503. A borrow whose `deadline` passes first raises `DeadlinePassed`. Connections idle
-over 300 seconds are reopened. Those idle over 60 seconds receive a `SELECT 1` check.
-
-A borrow records its slot wait as the `db_pool_wait` phase, a new connection's
-dial (including the Cloud SQL Connector dial) as `db_connect`, and the idle
-check as `db_ping`. These nest inside the caller's phase, such as
-`head_read` or `operation`, so they break that phase down rather than add to it.
+Every service on the Postgres instance shares one budget: the sum of pool size times max instances,
+plus a reserve, must stay within `max_connections`. Raising a pool size or an instance cap in
+`infra` moves `max_connections` with it.
 """
 
 from __future__ import annotations
@@ -42,12 +21,8 @@ from dfo_data_tools.platform.telemetry.timings import phase
 
 
 class ConnectionPool:
-    """Connect lazily, with at most `size` idle or borrowed connections.
-
-    `is_broken` decides whether an exception discards a borrowed connection.
-    It defaults to `connection.default_is_broken`. `connect_timeout` is the bound `connect`
-    dials and reads under (`ConnectionSettings.connect_timeout`). `connect` takes a shorter
-    `timeout` where a borrow is given a `deadline`.
+    """Connect lazily, with at most `size` idle or borrowed connections. `is_broken` decides which
+    exceptions discard one.
     """
 
     def __init__(
@@ -75,12 +50,9 @@ class ConnectionPool:
     def borrow(
         self, *, timeout: float | None = 30.0, deadline: float | None = None
     ) -> Generator[DBAPIConnection, None, None]:
-        """`timeout` bounds slot wait. Dialling and query I/O use the connection timeout, or what
-        `deadline`, a `time.monotonic` instant, leaves of it when it starts.
+        """`timeout` bounds the slot wait, `deadline` (`time.monotonic`) the dial and query I/O.
 
-        Raises:
-            PoolTimeoutError: no connection freed up within `timeout`.
-            DeadlinePassed: `deadline` passed before the connection was ready.
+        Raises `PoolTimeoutError` or `DeadlinePassed`.
         """
         with phase("db_pool_wait"):
             acquired = self._semaphore.acquire(timeout=timeout)
@@ -120,7 +92,7 @@ class ConnectionPool:
             self._semaphore.release()
 
     def close_all(self) -> None:
-        """Close idle connections. Borrowed connections close on return. Safe to repeat."""
+        """Borrowed connections close on return. Safe to repeat."""
         while True:
             try:
                 conn, _ = self._idle.get_nowait()
@@ -137,7 +109,7 @@ class ConnectionPool:
     def _take_or_create(self, deadline: float | None) -> DBAPIConnection:
         while True:
             if deadline is not None:
-                # Checked with no connection in hand, so a slow ping costs its own alone.
+                # Checked with no connection in hand, so a slow ping costs only its connection.
                 self._left(deadline)
             try:
                 conn, returned_at = self._idle.get_nowait()
@@ -166,8 +138,8 @@ class ConnectionPool:
                     cursor.fetchall()
                 finally:
                     cursor.close()
-                # The driver opened a transaction for the ping; end it, so the borrower's first
-                # statement opens a new transaction, as `SET TRANSACTION ISOLATION LEVEL` requires.
+                # The ping opened a transaction. End it, or `SET TRANSACTION ISOLATION LEVEL` fails
+                # in the borrower.
                 conn.rollback()
                 return True
             except Exception:

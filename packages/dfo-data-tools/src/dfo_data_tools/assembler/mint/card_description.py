@@ -1,48 +1,8 @@
-"""Composes a card revision's description from the record of the version it draws.
+"""Compose a card revision's description from the record of the version it draws.
 
-A card over a frame whose version has a description record includes a `card_revision`
-description. A line chart, bar chart, table or stat card takes it from `describe_card`, over
-that record, the card's selection facts (`dfo_data_tools.assembler.mint.selection.selection_facts`) and today's
-words. A stat card's change is the step after its selection. A source card takes it from
-`describe_source_card`, over the documents of the sources it lists.
-
-A card with a description keeps lineage alone in provenance (`lineage_only`), and names each
-source by its dcid, a `description.sources[].ref` (`dfo_data_tools.assembler.mint.source_refs`). an observation group of a
-computed version whose rows name no source was computed from the inputs its variable was
-computed from (`dfo_data_tools.description.text.blocks.drawn_inputs`): the card's description lists the sources
-those inputs' records credit (`ResolvedFrame.input_records`) and then those inputs as sources,
-its citation line names those sources, and the observation group names the first input whose id
-appears in the record. The version's caveats reach it through its record, and the manifest warnings the record does
-not state become caveats of their own (`warning_caveats`). The card adds other caveats only for
-facts about its selection: the observation group a rolling card leaves out make `coverage_gap` caveats on its
-`select` step, at the period they have no value at, one per set of entities they are about,
-naming those entities and the variables left out for them, which the composer words. A caveat
-leaves its variables unnamed when they are every variable the card draws. an observation group known by
-facet values alone, such as a unit the frame has no row in, is named by those values. A stat
-card that leaves out the change its intent asks for (`MintedComponent.change_left_out`) makes a
-`change_left_out` caveat naming the one or two basis periods it concerns and its reason.
-
-A card over a version with no record, a card naming a source with no dcid and no input to
-name in its place, a source card listing no source and a note narration have no description.
-Nor does a card whose observation group names no source when the record has no input id, as on an
-`ops_` version published without steps, or where another observation group names the source the frame
-cites first, which provenance names those observation groups by (`dfo_data_tools.assembler.mint.provenance`); its
-provenance lists every source the frame cites.
-A source card lists the sources of the frame's rows, so one over a computed version whose rows
-name none has no description.
-
-The words are the `VocabularySource`'s, with the frame's labels filling what they lack: the
-labels the frame store resolved for the frame's refs, under a variable's bare dcid, the label
-and publisher of each source the frame's manifest cites, and what each source's document says,
-its last download and next release, as the frame store read it
-(`ResolvedFrame.source_documents`), and the title of each version a computed version was
-computed from, worded from the input records the frame store read
-(`ResolvedFrame.input_records`). They do not add any read, and are clipped and blank-filtered as
-the Datasets description door's are (`build_vocabulary`). The description's vocabulary
-revision hashes the source's code index with the graph generation and
-catalogue build the frame store read the frame under (`ResolvedFrame.graph_generation`,
-`ResolvedFrame.catalogue_build`), so a frame read at another generation or under another build
-moves it.
+A card with a description keeps lineage alone in provenance and names sources by dcid. A card has
+none when its version has no record, or a source has no dcid and no computation input to name in its
+place. The words are read from the frame, with no further reads.
 """
 
 from __future__ import annotations
@@ -94,12 +54,10 @@ __all__ = ["DescribedRevision", "with_card_description"]
 class DescribedRevision:
     """The card revision a description describes, and where its words come from.
 
-    `live` marks a render, whose description includes `rendering: "live"` and the frame it drew
-    on, and is stored nowhere. `card` is what a card of `/v2` knows of its version
-    (`describe_card`), `None` for one of `/api`. `names` are the words the version's build
-    gave the datasets its steps name, by id, which a calculation's steps read in place of
-    any other: two datasets of one title are told apart in them. `stored_names` are those it
-    read for anything else, by dcid, which name what has no name today, marked `at_mint`."""
+    `live` marks a render, which is stored nowhere. `card` is `None` for an `/api` card. `names` are
+    the version build's names, which tell two datasets of one title apart. `stored_names` name what
+    has no name today.
+    """
 
     vocabulary_source: VocabularySource
     component_id: str
@@ -121,11 +79,10 @@ def with_card_description(
     described: DescribedRevision,
     left_out: LeftOut | None = None,
 ) -> MintedComponent:
-    """`minted` with its description, its sources named by dcid and lineage-only provenance,
-    or `minted` unchanged when the card has no description.
+    """`minted` with its description, or unchanged when the card has none.
 
-    `merged_intent` is the intent the card is minted from, its relative periods resolved.
-    `left_out` names the observation group a rolling card leaves out."""
+    `merged_intent` must have its relative periods resolved.
+    """
     record = resolved_frame.description_record if resolved_frame is not None else None
     if record is None:
         return minted
@@ -144,9 +101,8 @@ def with_card_description(
     names = source_dcids(minted.provenance)
     unattributed = minted.source_ids.get(None)
     if unattributed is not None:
-        # A row naming no source shares the id of the first source its frame cites
-        # (`dfo_data_tools.assembler.mint.provenance`), and the description names it by the first input it
-        # lists.
+        # A row naming no source shares the id of the first source its frame cites, so the
+        # description names it by the first computation input.
         computed_from = _computed_from(record, selection) if member != "source_card" else None
         if computed_from is None or any(
             minted.source_ids[ref] == unattributed
@@ -181,10 +137,10 @@ def with_card_description(
         if described.live
         else None
     )
-    # The entries of the version's record a row the card draws reaches, which the dropped
-    # `provenance.freshness.partial_period` judged, so the description states them.
+    # The description states these, since `lineage_only` drops
+    # `provenance.freshness.partial_period`.
     marked = drawn_partial_entries(resolved_frame=resolved_frame, rows=minted.drawn)
-    # A card of `/api` keeps the date that the description of its version gives.
+    # An `/api` card keeps the date its version's description gives.
     retrieved = record.evidence.prepared if described.card is None else resolved_frame.retrieved_on
     if member == "source_card":
         sources = cast("Sequence[str]", component["source_refs"])
@@ -241,7 +197,6 @@ def with_card_description(
 
 
 def _marked_at_mint(served: Any, stored: Mapping[str, str]) -> Any:
-    """`served` with `at_mint` on each reference that has its name from `stored`."""
     if isinstance(served, list):
         return [_marked_at_mint(each, stored) for each in served]
     if not isinstance(served, dict):
@@ -254,9 +209,10 @@ def _marked_at_mint(served: Any, stored: Mapping[str, str]) -> Any:
 
 
 def lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset[str]]:
-    """The periods each observation group's lead is chosen from: the periods the card draws, and for a stat
-    card the headline period alone, so the lead states the headline figure or none and never a
-    change's basis period."""
+    """The periods each observation group's lead is chosen from.
+
+    A stat card uses its headline period alone, so the lead never states a change's basis figure.
+    """
     if member != "stat_card":
         return dict(minted.drawn_periods)
     headline = cast("str", minted.component["period"])
@@ -264,10 +220,7 @@ def lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset
 
 
 def _computed_from(record: DescriptionRecord, selection: SelectionFacts | None) -> str | None:
-    """Return the first eligible input ID for the card. With a selection, use only inputs
-    from drawn groups without a source (`dfo_data_tools.description.text.blocks.drawn_inputs`). Without a
-    selection, use the version's input list. Return `None` for a dataset version or when
-    no eligible input has an ID."""
+    """The first computation input of a drawn group that names no source, if any has an id."""
     if record.computed is None:
         return None
     inputs = record.computed.inputs if selection is None else drawn_inputs(record, selection)
@@ -275,12 +228,9 @@ def _computed_from(record: DescriptionRecord, selection: SelectionFacts | None) 
 
 
 def _left_out_caveats(left_out: LeftOut, *, drawn_variables: Set[str]) -> list[CaveatFact]:
-    """Return `coverage_gap` caveats for groups left out at `left_out.period`. Group by
-    omitted variables, using bare dcids, and list the affected entities in encounter order.
-
-    Entity values come from dimensions other than the variable and facets. Omit variable
-    names when a group names none or when the entity is missing from every drawn variable.
-    For a group with neither variable nor entity, name its facet values."""
+    """`coverage_gap` caveats for groups left out at `left_out.period`, grouped by omitted
+    variables.
+    """
     facets = facet_dimension_names()
     variables_by_entities: dict[tuple[str, ...], list[str | None]] = {}
     for one in left_out.series:
@@ -318,8 +268,6 @@ def _left_out_caveats(left_out: LeftOut, *, drawn_variables: Set[str]) -> list[C
 
 
 def _change_left_out_caveats(minted: MintedComponent) -> list[CaveatFact]:
-    """The `change_left_out` caveat naming the basis periods of the change a stat card leaves
-    out, or none when it draws its change or asks for none."""
     change = minted.change_left_out
     if change is None:
         return []
@@ -332,16 +280,11 @@ def _card_vocabulary(
     resolved_frame: ResolvedFrame,
     names: Mapping[str, str] = MappingProxyType({}),
 ) -> Vocabulary:
-    """`vocabulary` with the frame's labels, its variables' descriptions
-    (`ResolvedFrame.descriptions`) and its cited sources' document facts added where it names
-    none, built through `build_vocabulary` under the graph generation and catalogue build the
-    frame was read at. A cited source's facts are the frame's
-    (`ResolvedFrame.source_documents`), with the publisher its citation names and the last
-    update its cited documentation records filling what those lack. Each input record the
-    frame has (`ResolvedFrame.input_records`) is labelled by its title in those words
-    (`version_title`), as the Datasets description door labels it. Where the frame labels a
-    variable under its `dcid:` ref and its bare dcid, the bare one is the variable's own name, and
-    the other says what the rows have of it, such as ranks. `names` go before every other label."""
+    """`vocabulary` with the frame's labels and source facts filling the names it lacks.
+
+    It adds no read. A variable's bare dcid label wins over its `dcid:` one, which may describe the
+    rows (such as ranks). `names` go before every other label.
+    """
     given = resolved_frame.labels
     labels = {ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in given.items()} | {
         ref: label for ref, label in given.items() if not ref.startswith(STAT_VAR_REF_PREFIX)

@@ -127,7 +127,7 @@ if TYPE_CHECKING:
 
 
 def _grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
-    """Use dcids as labels. Identity hashes read only `.ref`."""
+    """Dcids serve as labels, since identity hashes read only `.ref`."""
     if binding is None or binding.kind not in ("value", "set"):
         return []
     return [GraphRef(ref=d, label=d) for d in binding.value_dcids]
@@ -139,13 +139,11 @@ def _unsupported_definition(
     *,
     candidate: _Candidate | None = None,
 ) -> dict[str, object]:
-    """Build the unsupported definition with the identity's shape, bindings, roles, and window.
+    """The unsupported definition for `candidate`, else the elected shape.
 
-    The shape, bindings and roles are `candidate`'s when given, else the elected shape's.
-    No election confirms an open axis, so the definition keeps the axes the part leaves
-    open (`PlaceRoles.open_axes`), as the resubmit door's keeps the posted `open_roles`.
-    Graph reads add display labels, which identity hashing ignores. Preserve `facets` so an
-    unsupported pointer can resolve against a completed facet request."""
+    Open axes stay as the part leaves them, as on the resubmit door. `facets` is kept so an
+    unsupported pointer can resolve against it.
+    """
     if candidate is None:
         shape, bindings, place_roles = state.shape_draft, state.bindings, state.place.roles
     else:
@@ -196,9 +194,6 @@ def _unsupported(
     cause: Cause | None = None,
     candidate: _Candidate | None = None,
 ) -> RegionResult:
-    """`cause` passes through to `Unsupported.cause` unchanged (populated
-    only for code=="recipe_not_declared"). The definition describes `candidate` when given,
-    else the elected shape."""
     return RegionResult(
         variable_text=state.variable,
         status="unsupported",
@@ -226,10 +221,9 @@ def _unsupported(
 def code_unit_unservable(
     state: ResolveState, plan: ReadPlan | None
 ) -> FacetBindingUnsupportedError | None:
-    """The refusal of a part whose publisher code pins each place's currency
-    (`ResolveState.code_unit`) and whose read plan that binding cannot serve
-    (`facets.national_currency_unservable`). None for any other part or plan. The reads
-    already bind each place to its currency (`pipeline._unit_hold`)."""
+    """The refusal of a part whose publisher code pins each place's currency and whose read plan
+    that cannot serve.
+    """
     if not isinstance(state.code_unit, IdentityFacetValueNationalCurrency):
         return None
     return national_currency_unservable(plan)
@@ -241,10 +235,6 @@ def national_currency_refusal(
     *,
     candidate: _Candidate | None = None,
 ) -> RegionResult:
-    """The answer of a part whose facet filtering refused (`facets.filter_answer`,
-    `code_unit_unservable`): `facet_not_available` when no facet serves,
-    `facet_binding_unsupported` for an answer a national-currency binding cannot serve
-    place by place."""
     if isinstance(exc, FacetNotAvailableError):
         return state.no_data("facet_not_available", llm_usage=state.var_usage, candidate=candidate)
     return _unsupported(
@@ -258,29 +248,24 @@ def national_currency_refusal(
     )
 
 
-# Unit elections refused because the data cannot be converted to the requested unit. Each maps
-# to its answer code in `unit_conversion_refusal`.
+# Unit elections refused because the data cannot be converted to the requested unit.
 UNIT_CONVERSION_REFUSALS = (NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError)
 type UnitConversionRefusal = NonCurrencyUnitError | RateCoverageGapError | RecipeNotDeclaredError
 
 
 def unit_request_of(outcome: BoundUnitRequest) -> IdentityUnitRequest:
-    """The identity's unit request `outcome` completes."""
     return IdentityUnitRequest(
         currency=outcome.currency, prices=outcome.prices, base_year=outcome.base_year
     )
 
 
 def bind_unit_request(state: ResolveState, outcome: BoundUnitRequest) -> None:
-    """Bind the part's unit facet to the completed request `outcome`: the identity's request,
-    the filter its display facets and coverage read, and the basis of each member."""
     request = unit_request_of(outcome)
     state.unit_request = request
     state.bound_unit_outcome = outcome
     state.unit_request_basis = outcome.request_basis
-    # The literal predicate serves display facets and coverage. Observation fetches use the
-    # request-aware election so converted native facets remain eligible. The predicate holds
-    # the graph client and the deadline and not the state, which holds the predicate.
+    # Observation fetches use the request-aware election, so converted native facets stay eligible.
+    # The predicate must not hold the state, which holds the predicate.
     graph, deadline = state.graph, state.deadline
     state.unit_facet_filter = {
         "unit": FacetAxisFilter(
@@ -296,14 +281,10 @@ def own_base_year(
     mat: Materialised,
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
 ) -> BoundUnitRequest | None:
-    """The part's constant-price request at the base year `mat`, read under its `elected`
-    units, converts at (`conversion.settled_base_year`), where the part's words name none and
-    `mat` does not convert at the year the request completed to.
+    """The constant-price request at the base year `mat` converts at, where the words name none.
 
-    None where the request stays as it is: without `AnswerProfile.base_years_settled`, where that year
-    converts or the source publishes the rows so, and where no base year does, which
-    refuses. The caller elects units again under the request returned, since a unit the
-    source publishes at that base year serves it unconverted."""
+    `None` when the request stays as it is. The caller elects units again under the result.
+    """
     outcome = state.bound_unit_outcome
     if (
         outcome is None
@@ -319,17 +300,13 @@ def own_base_year(
 
 
 def candidate_unit(state: ResolveState, cand: _Candidate) -> IdentityUnitRequest | None:
-    """The unit request `cand` is served under: its own where it takes another base year than
-    the part's (`own_base_year`), else the part's. None for one declared in the unit asked for,
-    which answers as it is (`asks_for_declared_unit`)."""
+    """The unit request `cand` is served under; `None` for one declared in the unit asked for."""
     if cand.as_declared:
         return None
     return state.unit_request if cand.unit is None else unit_request_of(cand.unit)
 
 
 def candidate_unit_bound(state: ResolveState, cand: _Candidate) -> BoundUnitRequest | None:
-    """The part's bound unit, `None` for a candidate that answers without it
-    (`_Candidate.as_declared`)."""
     return None if cand.as_declared else state.bound_unit_outcome
 
 
@@ -340,14 +317,10 @@ def unit_conversion_refusal(
     unit_request: IdentityUnitRequest,
     candidate: _Candidate | None = None,
 ) -> RegionResult:
-    """Answer a unit election refused for conversion, on the single-shape and candidates doors.
+    """Answer a unit election refused for conversion.
 
-    `RecipeNotDeclaredError` answers `recipe_not_declared` with its cause,
-    `RateCoverageGapError` answers no-data `rate_coverage_gap` with its cause, and
-    `NonCurrencyUnitError` answers `facet_binding_unsupported`. Every shape-derived field
-    describes the shape that refused: `candidate` when the candidates door answers with a
-    candidate's refusal, else the elected shape. An unsupported definition includes the unit
-    request on that shape's identity, so resubmitting it meets the same refusal.
+    Shape-derived fields describe the refusing shape, and an unsupported definition includes the
+    unit request, so a resubmit meets the same refusal.
     """
     if isinstance(exc, RateCoverageGapError):
         mat = candidate.mat if candidate is not None else state.mat_result
@@ -391,9 +364,9 @@ def unit_conversion_refusal(
 
 
 def asks_for_declared_unit(state: ResolveState, shape: ShapeDraft) -> bool:
-    """Whether the leg asks for the unit that the series of `shape` is declared in
-    (`declared_unit`), so that the series answers as it is. Where the words name no base year, any
-    declared one is what they ask for. On route 4 of `/v2` alone, as `own_base_year` is."""
+    """Whether the leg asks for the series' declared unit, so it answers as it is. Route 4 of `/v2`
+    only.
+    """
     unit = state.unit_request
     if unit is None or not answer_profile.current().base_years_settled:
         return False
@@ -409,11 +382,11 @@ def asks_for_declared_unit(state: ResolveState, shape: ShapeDraft) -> bool:
 def renamed_by_unit(
     state: ResolveState, shape: ShapeDraft, stat_vars: Sequence[str]
 ) -> OtherAmounts | None:
-    """What the figures of `stat_vars`, the members of `shape`, are in where the leg's unit would
-    only rename them (`other_amounts`): GDP at purchasing-power parity in current US dollars, whose
-    graph unit is the US dollar. A definition that asks for it is refused, so no answer has it. None where the
-    unit renames nothing or is the one the series is declared in (`asks_for_declared_unit`), and on
-    every door but route 4 of `/v2`."""
+    """What the figures are in where the leg's unit would only rename them, else `None`.
+
+    The graph unit of GDP at purchasing-power parity is the US dollar, so a request for current US
+    dollars is refused.
+    """
     if state.unit_request is None or not answer_profile.current().base_years_settled:
         return None
     if asks_for_declared_unit(state, shape):
@@ -426,7 +399,6 @@ def renamed_by_unit(
 
 
 def drop_unit_request(state: ResolveState) -> None:
-    """Have the leg read as if no unit were asked."""
     state.unit_request = None
     state.bound_unit_outcome = None
     state.unit_facet_filter = None
@@ -438,18 +410,12 @@ def drop_unit_request(state: ResolveState) -> None:
 def withdraw_typed_unit(
     state: ResolveState, exc: UnitConversionRefusal, *, shown: str | None = None
 ) -> bool:
-    """Whether the leg answers without its unit request instead of refusing it, for a unit
-    election refused for conversion (`UNIT_CONVERSION_REFUSALS`).
+    """Whether the leg drops its unit request instead of refusing, for a conversion refusal.
 
-    The raw-text door's typed unit phrase is best effort (`ResolveState.unit_text_best_effort`):
-    the leg drops the request, reads as if no unit were asked, and departs
-    `measure_not_applied` for the phrase, unless the answer already is what the phrase asks
-    (`_answer_states_unit_text`). Currency data that cannot convert states its unit on
-    the byline, whose token clears the departure (`price_basis_not_applied`); data in no
-    currency (`NonCurrencyUnitError`) has no unit token, so no one slot clears it. Any other
-    unit request (the parsed door's, a resubmit's) is explicit, returns False, and refuses
-    through `unit_conversion_refusal`. `shown` is what the figures are in where the graph's own
-    unit does not say it (`renamed_by_unit`)."""
+    Only the raw-text door's typed phrase is best effort; an explicit request refuses. Currency data
+    states its unit on the byline, which clears the departure; data in no currency has no such
+    token.
+    """
     if not state.unit_text_best_effort or state.unit_text is None:
         return False
     stated = _answer_states_unit_text(state)
@@ -471,13 +437,9 @@ def withdraw_typed_unit(
 
 
 def _answer_states_unit_text(state: ResolveState) -> bool:
-    """Whether the elected answer already has every member its typed unit phrase names
-    (`ResolveState.unit_request_basis`), so the conversion it was refused is not needed: a
-    price basis its shape includes (`qualifier_readings.shape_carries_measure_match`, which
-    reads a UN indicator's declared basis, so UNIDO's GDP at constant 2015 prices in US dollars
-    is "in constant US dollars"), and a currency every facet it serves is denominated
-    in. A named base year is not checked against the shape, so a phrase naming one always
-    reports dropped."""
+    """Whether the answer already has every member the typed unit phrase names. A named base year
+    cannot be checked, so it counts as dropped.
+    """
     basis, request, shape = state.unit_request_basis, state.unit_request, state.shape_draft
     if basis is None or request is None or shape is None:
         return False
@@ -507,25 +469,21 @@ def _answer_states_unit_text(state: ResolveState) -> bool:
 
 
 def _unit_currency(unit: str | None) -> str | None:
-    """The ISO 4217 code facet unit `unit` is denominated in, as the unit registry reads it
-    (`unit_class.classify_unit`): a currency node's, or a US-dollar unit no graph node types,
-    such as the UN System Data Commons' `undata/UNIT_MEASURE-CR_USD_K`."""
+    """The ISO 4217 code of facet unit `unit`, including untyped US-dollar units."""
     return classify_unit(unit=unit, denominator=None, currency_units={}).currency
 
 
 @dataclasses.dataclass(frozen=True)
 class FlaggedMatch:
-    """A flagged match built by `_elected_flagged_match`, with its Spec and the composite
-    it is minted as (`MintedComposite`), None where it is minted as none. A refusal passes that
-    composite to `ResolveState.no_data` as `matched`, so `ResolveState.minted` has the
-    part's answer's composite alone."""
+    """A flagged match, its Spec and the composite it is minted as. Pass that composite to
+    `ResolveState.no_data` as `matched`.
+    """
 
     spec: Spec
     minted: MintedComposite | None
 
     @property
     def matched(self) -> tuple[MintedComposite, ...]:
-        """The composite the match is minted as, as `ResolveState.no_data` takes it."""
         return () if self.minted is None else (self.minted,)
 
 
@@ -535,42 +493,17 @@ async def _elected_flagged_match(
     members: Sequence[str] | None = None,
     open_roles: Collection[RoleAxis] = (),
 ) -> FlaggedMatch | RegionResult:
-    """Build the elected shape's flagged identity without probing availability, for a
-    refusal that judges the shape itself: role incompatibility, or a quantity form or
-    denominator the shape does not serve. The identity names `members`, the statistical variables
-    materialise elected, else every confirmed member of the shape, and states `open_roles`
-    as its open axes: those materialise confirmed the elected members declare
-    (`Materialised.open_axes`) on a quantity refusal, none on a role refusal, where no
-    member serving the bound roles is elected (`phase_election._query_role_keys`). The
-    refusal's departures and its trace derive from one judgement of the elected answer
-    (`requirements.settle_flagged`): the trace records the query terms it leaves unmet,
-    which the refusal does not name, and each of them departs.
+    """Build the elected shape's flagged identity without probing availability.
 
-    The judgement reads stated-word coverage, judged first where the pass has not judged
-    it (`phase_election.judge_coverage`), on the members the read served or, on a refusal
-    before the read, on the shape's names.
-
-    Preserve an established entity mapping on materialise-stage refusals so the where slot,
-    entities, trace, and identity agree. Early refusals have no mapping to retain.
-
-    A match whose part read rows within a composite's population (`ResolveState.reading`)
-    that no scope minting the composite states has no label for those rows to stand under,
-    so it fails closed as the definite answer does (`reading.ReadScope`): the result
-    returned is no_data `facet_not_available` (`phase_answer.failed_closed`), which the
-    caller returns in place of its refusal, with what the match raised dropped. A match
-    whose part read nothing labels no rows, so where its composite cannot be minted it is
-    minted as none and the caller's refusal stands (`_flagged_scope`).
-
-    A refusal before the role-class election, which resolves a shape spanning the classes of
-    a ratio family (`walked_members.spans_ratio_twins`), flags the shape on the family's base
-    class (`bound_values.on_ratio_class`), the aggregate, so its identity names one
-    denominator."""
+    A match whose part read rows within a composite that cannot be minted fails closed: the
+    `RegionResult` returned replaces the caller's refusal. A refusal before the role election flags
+    a ratio family on its base class, so the identity names one denominator.
+    """
     if spans_ratio_twins(state.shape_draft):
         ratio = shape_ratio_twins(state.shape_draft)
         state.shape_draft = on_ratio_class(state.shape_draft, ratio.base)
     await read_held_families((state.shape_draft,))
     await judge_coverage(state)
-    # Everything the match raises from here belongs to it (`ResolveState.mark_answer`).
     mark = state.mark_answer()
     sv_dcids = list(members) if members else list(state.shape_draft.sv_arc_facts or ())
     (
@@ -597,9 +530,7 @@ async def _elected_flagged_match(
     )
     state.warnings.extend(grounding_warnings)
 
-    # A ShapeDraft's members were confirmed before bind. Preserve every one
-    # even if its display label is missing, matching the _elected_stat_vars result
-    # dcid-label fallback for no-data outcomes.
+    # Keep every confirmed member even if its display label is missing.
     labels_by_dcid = {ref.ref: ref for ref in labelled_sv_refs}
     sv_refs = [labels_by_dcid.get(dcid, GraphRef(ref=dcid, label=dcid)) for dcid in sv_dcids]
     shape = build_shape_model(
@@ -639,11 +570,8 @@ async def _elected_flagged_match(
         pin_scope=None,
         named_groups=named_groups,
     )
-    # The election and the scope read coverage and scan families, so they run off the
-    # event loop.
     scoped = await asyncio.to_thread(_flagged_scope, state, answer)
     if scoped.decision is None and state.reading is not None:
-        # Deferred: the answer phase imports this module.
         from search.engine.region.phase_answer import failed_closed
 
         return failed_closed(state, mark)
@@ -671,16 +599,10 @@ async def _elected_flagged_match(
         requested_window=requested_window,
         identity_entities=identity_entities,
         open_roles=open_roles,
-        # state.bindings (fed to slots above via slot_expansions) is the same
-        # bindings list _phase_settle may have forced a qualifier-match
-        # value onto. Every caller runs after that phase, so the forced set is final.
+        # Every caller runs after `_phase_settle`, so the forced set is final.
         text_recognized_properties=state.text_recognized_properties,
         grouped_properties=state.grouped_properties,
-        # Every caller runs from _phase_place_bindings or later (the role refusals and
-        # the materialise quantity gate), and all of those phases run after
-        # _phase_settle's measure-election splice, so
-        # state.measure_elected_properties already includes any forced
-        # pairs, as on the definite path below.
+        # Every caller also runs after the measure-election splice, so forced pairs are included.
         measure_elected_properties=state.measure_elected_properties,
         defaulted_properties=state.defaulted_properties,
         named_groups=named_groups,
@@ -693,17 +615,11 @@ async def _elected_flagged_match(
 
 
 def _flagged_scope(state: ResolveState, answer: AnswerIdentity) -> ReadScope:
-    """The scope of a flagged match of the elected shape whose identity is `answer`
-    (`reading.decide_read_scope`), under the reading its read elected (`_flagged_reading`).
-    A composite that refused its table read elected an undecided reading's choice
-    (`ReadingDecision.refused`), so the match is the table's Spec and says it reads total
-    ODA.
+    """The read scope of a flagged match.
 
-    Where the part read nothing (`ResolveState.reading` is None), the reading is elected for
-    the match alone and labels no rows. A composite it names that cannot be minted leaves
-    the scope without a decision, as for rows read within the population, but the match is
-    then minted as none and its scope's degraded-read note is dropped: no rows went
-    unlabelled and no answer stands on the lost mint."""
+    When the part read nothing, the reading is elected for the match alone, and a composite that
+    cannot be minted is minted as none with its degraded-read note dropped.
+    """
 
     def decide(reading: ReadingDecision | None) -> ReadScope:
         return decide_read_scope(
@@ -729,11 +645,9 @@ def _flagged_scope(state: ResolveState, answer: AnswerIdentity) -> ReadScope:
 def _key_reading_warnings(
     state: ResolveState, scoped: ReadScope, spec: Spec, *, minted: MintedComposite | None
 ) -> None:
-    """Add the warnings of `spec`, a flagged match decided as `scoped`, to the part's, each
-    keyed to its spec_id (`ReadScope.warnings`). A match minted as a composite counts the
-    part's `role_scope_defaulted` warnings, those of the read it was elected at, over
-    the composite's parties, so those warnings speak for it alone and leave the part's
-    unkeyed list."""
+    """A minted composite takes the part's `role_scope_defaulted` warnings over its parties, so they
+    leave the unkeyed list.
+    """
     own = [
         warning
         for warning in state.warnings
@@ -747,9 +661,6 @@ def _key_reading_warnings(
 
 
 def _flagged_reading(state: ResolveState) -> ReadingDecision | None:
-    """The provider reading a flagged match of the elected shape is minted under. That is the
-    one its read elected (`ResolveState.reading`), else the one electing at the part's place
-    (`reading.elect_at_read`) where no read has been made."""
     if state.reading is not None:
         return state.reading
     return elect_at_read(
@@ -768,24 +679,11 @@ def _flagged_reading(state: ResolveState) -> ReadingDecision | None:
 
 
 async def settle_unjudged_refusal(state: ResolveState, result: RegionResult) -> RegionResult:
-    """Settle `result`, a no-data or unsupported terminal returned once the part's bindings
-    are final that judged no answer, on the answer it is about: the candidate it was
-    raised for (`RegionResult.refused_answer`), else the elected answer, `state.shape_draft`
-    read under `state.bindings`.
+    """Settle a terminal that judged no answer on the answer it is about.
 
-    When the elected answer leaves terms unmet, `qualifier_not_bound` is a reason the part
-    could also give, and the part reports the one `elect_no_data_reason` elects from the
-    two. Where that is `qualifier_not_bound`, the part refuses naming the terms, with the
-    elected answer as its flagged match (`_elected_flagged_match`), whose trace records
-    them, as `_declined_refusal` refuses on a declined reading. The refusal keeps the
-    nearest readings with data the original found (`nearest_real`). `state.no_data`
-    states the open role axis an empty discovery leaves (`no_data_role_axis`) from the
-    materialised result whatever the reason, and the years fact (`window_gap_fact`)
-    belongs to `no_observations` alone. Otherwise `result` stands, names no term, and each
-    requirement its answer does not meet departs (`settle_flagged`). No refusal raised
-    for a candidate gives a reason ranked after `qualifier_not_bound`, so a candidate's
-    refusal always stands. Either way every requirement is named, departs or is met,
-    once."""
+    Where the elected answer leaves terms unmet, the part may refuse `qualifier_not_bound` instead,
+    keeping `nearest_real`. Every requirement ends up named, departed or met, exactly once.
+    """
     if result.refused_answer is not None:
         shape, bindings, uncovered = result.refused_answer
         settle_flagged(state, shape, bindings, uncovered=uncovered)
@@ -815,7 +713,6 @@ async def settle_unjudged_refusal(state: ResolveState, result: RegionResult) -> 
 
 
 async def _role_incompatible_no_data(state: ResolveState) -> RegionResult:
-    """Return the common role-incompatibility outcome without a new probe."""
     flagged = await _elected_flagged_match(state)
     if isinstance(flagged, RegionResult):
         return flagged
@@ -828,16 +725,12 @@ async def _role_incompatible_no_data(state: ResolveState) -> RegionResult:
 
 
 async def _role_not_resolved_no_data(state: ResolveState, *, offer: bool = True) -> RegionResult:
-    """Return `role_not_resolved` when place roles cannot be mapped.
+    """Return `role_not_resolved` when place roles cannot be mapped, with no `flagged_match` since
+    there is no role map.
 
-    This covers multiple places without resolvable axes, a solitary place without an axis, or
-    wording that contradicts a supplied axis. A `flagged_match` requires a resolved role map,
-    which this refusal lacks. The names whose direction it could not tell
-    (`untold_direction_names`) ride as the result's `unresolved_entity_names`, grouped by
-    place (`untold_direction_groups`) as its `untold_groups` with each place's graph label
-    (`untold_direction_labels`) as its `untold_labels`, and the readings of their
-    directions (`direction_readings`) as its `role_assignments`. The readings are left out
-    when `offer` is false, because every reading was read and none contains data."""
+    Direction readings are offered only when `offer` is true, which is false once every reading was
+    found empty.
+    """
     return state.no_data(
         "role_not_resolved",
         llm_usage=state.var_usage,

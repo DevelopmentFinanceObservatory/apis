@@ -1,9 +1,4 @@
-"""``warnings``: the warning codes the part must include, and those it must not.
-
-Extra warnings pass. A code listed under ``warnings_absent`` fails the check when the part
-or the request has it. Reads ``parts[].warnings[].code`` and the request-level
-``warnings[].code``.
-"""
+"""`warnings`: extra warnings pass. An absent code must be on neither the part nor the request."""
 
 from __future__ import annotations
 
@@ -33,7 +28,6 @@ def _codes(warnings: list[Mapping[str, Any]] | None, at: str, ctx: ScoreContext)
 def warnings(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Every required code is on the part or on the request, and no absent code is."""
     required, absent = block.warnings, block.warnings_absent
     if required is None and absent is None:
         return NA

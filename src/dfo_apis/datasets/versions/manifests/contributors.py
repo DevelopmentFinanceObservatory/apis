@@ -13,8 +13,7 @@ def counts_recorded(trace: Mapping[str, Any]) -> bool:
 
 
 def recorded_contributors(trace: Mapping[str, Any]) -> list[str] | None:
-    """The statistical variables with data in a dataset version whose trace is `trace`, as bare dcids, when
-    the trace counts the observations of every `StatVar` it resolved (`summed_refs`), else
-    `None`: a version minted before traces counted them names its contributors only in its
-    stored frame."""
+    """The `StatVar`s with data in a version, `None` for one minted before traces counted
+    observations.
+    """
     return summed_refs(trace) if counts_recorded(trace) else None

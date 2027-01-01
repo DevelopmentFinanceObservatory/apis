@@ -63,41 +63,27 @@ class FrameReferenceDisposition(StrEnum):
     settleable one."""
 
     ARTIFACT_MISSING = "artifact_missing"
-    """The pair cannot be drawn and nothing restores it: no version row holds a dataset pair,
-    it or its base version is revoked under its id or a served id bound to it, its id is
-    quarantined, its stored frame passes the card load's admission bounds
-    (`frame_store.frame_refusal`), which a refresh of the same rows meets again, or it is a
-    derived pair whose stored frame the card load refuses and whose recipe is `Frozen`
-    (`replay_verdict`)."""
+    """The pair cannot be drawn and nothing restores it."""
     RECIPE_MISSING = "recipe_missing"
-    """A derived pair (`ops_`) apis holds no recipe for, and may hold no version of. The card
-    load refuses one with no version as `ops_unsupported`."""
+    """A derived pair (`ops_`) apis has no recipe for, and may have no version of."""
     RECIPE_FROZEN = "recipe_frozen"
-    """A derived pair whose recipe the runner never computes again (`replay_verdict.Frozen`),
-    so its card keeps the frame it loads."""
+    """The runner never computes it again, so its card keeps the frame it loads."""
     RECIPE_UNMIGRATED = "recipe_unmigrated"
-    """A derived pair whose recipe `normalise-recipes` may still bring to the canonical form
-    (`replay_verdict.Settleable`)."""
+    """`normalise-recipes` may still bring the recipe to the canonical form."""
     ARTIFACT_EXPIRED = "artifact_expired"
-    """A pair whose stored frame the card load refuses now (`frame_store.drawable_frame`), such
-    as one past working retention, or a derived pair apis holds no version of whose recipe the
-    runner replays, and that a refresh restores: a dataset refresh renders or builds it again,
-    and a derived replay computes it again."""
+    """The card load refuses the stored frame now, and a refresh restores it."""
     SERVED = "served"
-    """Every other pair: a dataset pair whose stored frame loads, or a derived pair whose
-    stored frame loads and whose recipe the runner replays (`replay_verdict.Replayable`)."""
 
 
 _DERIVED_SPEC_PREFIX = "ops_"
 
 
 type ObjectHeld = Callable[[str, str], bool]
-"""Whether a bucket, the first argument, holds the object the second names."""
+"""Arguments are the bucket and the object name."""
 
 
 def gcs_object_held(client: Any) -> ObjectHeld:
-    """`ObjectHeld` read from Cloud Storage with `client`, one metadata read per call, which
-    downloads nothing. A failed read raises."""
+    """One metadata read per call, which downloads nothing. A failed read raises."""
 
     def held(bucket: str, object_name: str) -> bool:
         return client.bucket(bucket).get_blob(object_name) is not None
@@ -107,9 +93,6 @@ def gcs_object_held(client: Any) -> ObjectHeld:
 
 @dataclass(frozen=True)
 class ObjectCheck:
-    """A pair whose disposition waits on one metadata read: `held` when the bucket `bucket`
-    has `object_name`, else `gone`."""
-
     bucket: str
     object_name: str
     held: FrameReferenceDisposition
@@ -126,26 +109,10 @@ def frame_disposition(
 ) -> FrameReferenceDisposition:
     """The first `FrameReferenceDisposition` that applies to the pair at `now`.
 
-    The version is read as every read of a pair reads it (`read_servable_version`), under the ids
-    whose revocation withdraws it (`revoking_ids`), so a revoked version or base version cannot be
-    drawn. A derived pair apis has no version of is judged by its recipe row alone, as a pair
-    whose frame the load refuses, so it is `recipe_missing` when apis has no recipe for it
-    either. A stored frame
-    is judged by the card load's
-    rule (`dfo_apis.presentation.frames.locate.drawable_frame`), for a dataset and a derived pair alike,
-    and is `artifact_missing` when the load's admission check refuses it
-    (`dfo_apis.presentation.frames.admission.frame_refusal`) on its recorded size or the rows its version
-    records. A published frame records no rows, and the analysis runner bounds its rows as the
-    load does.
-    A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
-    stored recipe is judged by the runner's rule (`replay_verdict`), which reads any body and
-    raises nothing. A recipe the sweep can still settle (`Settleable`) reads `recipe_unmigrated`
-    whatever its frame's age, since the sweep settles it first; after the sweep it reads
-    `artifact_expired` when its frame has aged out. A frame the rule finds is read as the load
-    fetches it only once `object_held` finds its object in its bucket, a metadata read, so a
-    link whose object the bucket deleted loads nothing, as at the load. No read is made when
-    the disposition is the same either way. A superseded recipe row still has its pair's
-    recipe.
+    It judges the pair as the card load does, with revoked base versions included. A settleable
+    recipe reads `recipe_unmigrated` whatever its frame's age, since the sweep settles it first.
+    `object_held` is asked before a frame counts as drawable, because the bucket can delete an
+    object its link still names.
     """
     judged = stored_disposition(datasets, spec_id=spec_id, content_version=content_version, now=now)
     if isinstance(judged, ObjectCheck):
@@ -154,8 +121,6 @@ def frame_disposition(
 
 
 def _refused_on_admission(stored, location) -> bool:
-    """Whether the card load's admission check refuses the frame at `location` on its
-    recorded size or the rows its version records."""
     from dfo_apis.presentation.frames.admission import frame_refusal, recorded_frame_rows
 
     return (
@@ -172,12 +137,7 @@ def _refused_on_admission(stored, location) -> bool:
 def _v2_disposition(
     frame_ref: FrameRef, found: V2Frame, *, now: datetime
 ) -> FrameReferenceDisposition | ObjectCheck:
-    """The disposition of a pair whose frame `datasets.v2_version` records (`found`), judged as
-    the card load judges it (`dfo_apis.presentation.frames.locate.v2_location`): a withdrawn
-    or replaced version, or one with no manifest or Parquet, is `artifact_missing`, an unkept
-    version past its `expires_at` is `artifact_expired`, and any other waits on the object at
-    the tier `keeping.file_location` gives, `served` when the bucket has it, else
-    `artifact_expired`. The bucket names come from `MaintenanceSettings`."""
+    """Judge a `datasets.v2_version` pair as the card load does."""
     from dfo_apis.presentation.frames.locate import v2_location
     from dfo_data_tools.assembler.core.ports import FrameUnavailable
 
@@ -210,14 +170,10 @@ def _v2_disposition(
 def stored_disposition(
     datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
 ) -> FrameReferenceDisposition | ObjectCheck:
-    """`frame_disposition` read from the dataset store alone: the disposition, or the object
-    read it waits on and the disposition each answer gives.
+    """`frame_disposition` without the object read: the disposition, or the check it waits on.
 
-    The pair's record is found as the card load finds it (`frame_record.resolve_frame`): the
-    v1 record first, and the `datasets.v2_version` row only on a v1 miss, so a pair both stores
-    record is judged by its v1 record, as cards serve it. The read is strict: a failed keyed read
-    stops the run naming the version whatever the v2 settings say, since a pair judged a v1 miss
-    may be a v2 version.
+    The v1 record is read first and `v2_version` only on a miss, as cards serve it. A failed keyed
+    read stops the run whatever the v2 settings say, since a pair judged a v1 miss may be v2.
 
     Raises:
         V2RecordUnreadable: The keyed read failed.
@@ -285,7 +241,7 @@ def stored_disposition(
 
 
 type FramePair = tuple[str, str]
-"""A frame pair, `(spec_id, content_version)`."""
+"""`(spec_id, content_version)`."""
 
 
 _ACCEPTED_SPEC_ID = re.compile(VERSION_ID_PATTERN)
@@ -295,15 +251,11 @@ _ACCEPTED_CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
 
 
 def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition]:
-    """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
-    and the one disposition the owner accepted it in. The spec id and content version follow
-    the stored description's grammar (`dfo_data_tools.description.records.stored.VERSION_ID_PATTERN` and
-    `CONTENT_VERSION_PATTERN`) and belong to one family (`same_version_family`), so a flag
-    form, a comment or a second entry run into this one is refused.
+    """Parse `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION`. Both ids follow the stored grammar and
+    one family, so a second entry run into this one is refused.
 
     Raises:
-        ValueError: `value` names no pair in that grammar, a pair of two families, or a
-            disposition that is not one or is `served`.
+        ValueError: `value` names no valid pair, or its disposition is unknown or `served`.
     """
     pair, _, named = value.rpartition("=")
     spec_id, _, content_version = pair.partition("@")
@@ -327,10 +279,8 @@ def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition
 
 
 def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReferenceDisposition]:
-    """The `--accept` flags of `list-frame-references`, by pair (`accepted_reference`).
-
-    Raises:
-        ValueError: A flag is malformed, or two name one pair.
+    """Raises:
+    ValueError: A flag is malformed, or two name one pair.
     """
     accepted: dict[FramePair, FrameReferenceDisposition] = {}
     for value in values:
@@ -342,16 +292,13 @@ def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReference
 
 
 REFERENCE_GATE_ACCEPTS = "REFERENCE_GATE_ACCEPTS"
-"""The environment variable `reference-gate` reads its exceptions from, which the job's own
-definition sets, in the text form `reference_gate_accepts` reads."""
+"""Set by the job's definition."""
 
 
 REFERENCE_GATE_ACCEPTS_URI = "REFERENCE_GATE_ACCEPTS_URI"
-"""The environment variable naming the object `reference-gate` also reads its exceptions from,
-for a list past Cloud Run's 32 KiB cap on one variable's value, as
-`gs://bucket/object#GENERATION`. The generation pins the bytes, so the list changes only when
-the job's definition names another. The object holds the text form `reference_gate_accepts`
-reads, in UTF-8."""
+"""`gs://bucket/object#GENERATION`, for a list past Cloud Run's 32 KiB cap on one variable. The
+generation pins the bytes, so the list changes only when the job's definition does.
+"""
 
 
 def _refuse_unsafe_characters(text: str) -> None:
@@ -398,15 +345,11 @@ def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposit
 
 
 class ReferenceGateAcceptsUnreadable(Exception):
-    """The object `REFERENCE_GATE_ACCEPTS_URI` names could not be read as UTF-8 text."""
-
     def __init__(self, uri: str, cause: Exception) -> None:
         super().__init__(f"{uri} could not be read: {failure_text(cause)}")
 
 
 class AcceptsObject(NamedTuple):
-    """The exceptions a pinned object has, with the generation read and its bytes' SHA-256."""
-
     accepts: dict[FramePair, FrameReferenceDisposition]
     generation: int
     sha256: str
@@ -416,15 +359,11 @@ _GENERATION = re.compile(r"[1-9][0-9]*")
 
 
 def reference_gate_accepts_object(uri: str) -> AcceptsObject:
-    """The exceptions listed in the object generation pinned by `uri`, as
-    `gs://bucket/object#GENERATION` (`reference_gate_accepts`), read with the runtime
-    identity's default credentials. A later generation of the object is never read.
+    """The exceptions in the object generation `uri` pins. A later generation is never read.
 
     Raises:
-        ValueError: `uri` pins no generation or names no `gs://bucket/object`, or the text is
-            malformed. The message names `uri`.
-        ReferenceGateAcceptsUnreadable: The read fails, as when the pinned generation is gone,
-            or the bytes are not UTF-8.
+        ValueError: `uri` names no pinned object, or the text is malformed.
+        ReferenceGateAcceptsUnreadable: The read fails or the bytes are not UTF-8.
     """
     location, marker, generation = uri.rpartition("#")
     if not marker or not _GENERATION.fullmatch(generation):
@@ -475,34 +414,13 @@ def run_list_frame_references(
     page_size: int = 500,
     object_checks: int = DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS,
 ) -> int:
-    """Write one JSON line to `out` per live reference to a frame pair, then one line of
-    totals, and return 1 when a reference is neither `served` nor accepted, else 0.
+    """Write one JSON line per live reference to a frame pair, then totals.
 
-    The references are each card's latest revision drawing a frame
-    (`dfo_apis.presentation.store.revisions.frame_heads`), then each slot naming a frame in the latest
-    revision of each live share not taken down (`dfo_apis.presentation.store.shares.live_share_frames`):
-    the frame the slot's newest-data check serves now, else the frame its revision records, then
-    the recorded frame when the check serves another, since the slot falls back to it when a
-    check fails, so such a slot takes two lines, the served frame first. Every page of both is
-    read in one Presentation snapshot (`dfo_apis.presentation.store.revisions.read_snapshot`), so the list is
-    the references of one instant and a write landing during the read changes none of it.
-
-    The run writes each reference to a scratch file as it reads it and closes the snapshot
-    before it judges a pair, so the transaction waits on no dataset store or Cloud Storage
-    read. It then judges each distinct pair once (`frame_disposition`), at one instant, reading
-    the dataset store a pair at a time and each distinct object once with `object_held`, at
-    most `object_checks` reads at a time. Once every pair is judged it writes each line to
-    `out` in the order it read the references, so no line reaches `out` before the snapshot
-    closes, and the run has the distinct pairs and objects, never the list. A caller that
-    writes the list elsewhere passes a scratch file and copies it once the run returns.
-
-    A card line contains exactly `kind` (`card`), `id`, `revision`, `spec_id`,
-    `content_version` and `disposition`; a share line adds `slot`, with `id` and `revision` the
-    share's. The closing line is `{"totals": {disposition: count, ...}, "references": count}`,
-    with every disposition listed. A reference is accepted when `accept`
-    has its pair with the disposition it takes now, so a pair accepted in one disposition
-    fails the run once it takes another. One `datasets_frame_references_listed` summary line
-    goes to stderr."""
+    Returns 1 when a reference is neither `served` nor accepted in the disposition it takes now.
+    References are read in one Presentation snapshot, which closes before any pair is judged, so the
+    list is of one instant and no transaction waits on a store or Cloud Storage read. A slot whose
+    check serves another frame than its revision records takes two lines, served first.
+    """
     with tempfile.TemporaryFile("w+", encoding="utf-8") as scratch:
         pairs = _scan_references(presentation, scratch=scratch, page_size=page_size)
         dispositions = _judge_pairs(
@@ -563,9 +481,6 @@ def _scan_references(
     scratch: TextIO,
     page_size: int,
 ) -> dict[FramePair, None]:
-    """Write each reference `run_list_frame_references` lists to `scratch` as one JSON line
-    without its disposition, read in one Presentation snapshot, and return the distinct pairs
-    in the order first read."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store.revisions import frame_heads, read_snapshot
     from dfo_apis.presentation.store.shares import live_share_frames
@@ -612,20 +527,13 @@ def reference_citers(
     presentation: DatasetStore, datasets: DatasetStore, *, page_size: int = 500
 ) -> list[CitingReference]:
     """The live references the cited-frames gate and backfill read, one per distinct pair and
-    holder, with the holder that owns the reference's `hold` row, in the order first read. The
-    rows are read in one Presentation snapshot, which closes before `datasets` is read.
+    holder.
 
-    - A card's latest revision drawing a frame cites it under the card's `component` holder.
-    - A live share slot cites the frame it serves: its check's, else the frame its card
-      revision records. The slot's holder (`share_holds.slot_holder`) owns that `hold` row
-      only while the slot pass keeps the slot (`share_holds.slot_pass_keeps` over the card's
-      frame, the predicate `slot_pass.settle_slot` keeps by); otherwise a settle ends every
-      `hold` row of that holder, so the reference names no holder and needs
-      `CITED_FRAMES_HOLDER`. Either way it is `CitingReference.shown`.
-    - A slot whose served frame is not the frame its card revision records also cites the
-      recorded frame, under the card's `component` holder: a read draws it `stale` when the
-      served frame cannot be drawn (`slots._serve_live`), and the share's write pinned it for
-      the component."""
+    A slot's holder owns the `hold` row only while the slot pass keeps the slot, since a settle
+    otherwise ends that holder's rows; such a reference names no holder and needs
+    `CITED_FRAMES_HOLDER`. A slot serving another frame than its revision records also cites the
+    recorded one, which a read draws `stale` when the served one cannot be drawn.
+    """
     # The cited-frames gate and backfill read these alone, so their modules load here.
     from dfo_apis.datasets.serving.builds.keeping import Holder
     from dfo_apis.datasets.serving.builds.share_holds import slot_holder, slot_pass_keeps
@@ -664,9 +572,7 @@ def _judge_pairs(
     object_held: ObjectHeld,
     object_checks: int,
 ) -> dict[FramePair, FrameReferenceDisposition]:
-    """The disposition of each of `pairs` at `now`, as `frame_disposition` judges it, with each
-    distinct object read once and at most `object_checks` reads in flight. A failed read
-    raises and cancels the reads not yet started."""
+    """A failed object read raises and cancels the reads not yet started."""
     stored = {
         pair: stored_disposition(datasets, spec_id=pair[0], content_version=pair[1], now=now)
         for pair in pairs
@@ -694,11 +600,9 @@ def _judge_pairs(
 
 
 def unswept_recipes(datasets: DatasetStore, *, page_size: int = 500) -> list[FramePair]:
-    """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
-    verdict is `replay_verdict.Settleable`, oldest first, whether or not a card draws them now:
-    a derived root nested in another recipe is read only through that recipe. Such a row is one
-    the sweep left or one `restore-recipes` put back. The rows are read `page_size` to a transaction, so the run has one page of
-    bodies, never the table."""
+    """Every stored recipe row that `normalise-recipes` may still settle, drawn by a card or not,
+    since a derived root nested in another recipe is read only through it.
+    """
     form = json.dumps(RECIPE_FORM)
     unswept: list[FramePair] = []
     after: tuple[object, str, str] | None = None
@@ -737,16 +641,11 @@ def run_reference_gate(
     now: Clock = utc_now,
     object_checks: int = DEFAULT_FRAME_REFERENCE_OBJECT_CHECKS,
 ) -> int:
-    """The check a deploy that turns on strict recipe reads waits on: return 0 when
-    `run_list_frame_references` with `accept` passes and every unswept recipe row
-    (`unswept_recipes`) is one `accept` names as `recipe_unmigrated`, else 1.
+    """Return 0 when the reference listing passes and every unswept recipe row is accepted as
+    `recipe_unmigrated`, else 1.
 
-    The listing writes its lines to `out` and its summary line to stderr. Each unswept row
-    `accept` does not name gets one `datasets_reference_gate_unswept` line on stderr, then one
-    `datasets_reference_gate` line counts the rows (`unswept`), those accepted
-    (`unswept_accepted`) and those refused (`unswept_refused`), and states whether the listing
-    passed (`references_passed`). An unswept row is a version 1 row that no sweep has reached,
-    so a pass means none was written after the last sweep it saw."""
+    A deploy that turns on strict recipe reads waits on this.
+    """
     listed = run_list_frame_references(
         datasets=datasets,
         presentation=presentation,
@@ -782,8 +681,6 @@ def run_reference_gate(
 
 @dataclass(frozen=True)
 class GcsObject:
-    """A `gs://bucket/object` URI, split."""
-
     bucket: str
     name: str
 
@@ -795,11 +692,8 @@ FRAME_REFERENCES_MEDIA_TYPE = "application/x-ndjson"
 
 
 def references_out(value: str) -> Path | GcsObject:
-    """The `--out` of `list-frame-references`: a `gs://bucket/object` URI naming both parts,
-    else a local path.
-
-    Raises:
-        ValueError: A `gs://` URI names no bucket or no object.
+    """Raises:
+    ValueError: A `gs://` URI names no bucket or no object.
     """
     if not value.startswith(_GCS_SCHEME):
         return Path(value)
@@ -807,10 +701,8 @@ def references_out(value: str) -> Path | GcsObject:
 
 
 def _gcs_object(value: str) -> GcsObject:
-    """The bucket and object a `gs://bucket/object` URI names.
-
-    Raises:
-        ValueError: `value` is no `gs://` URI, or names no bucket or no object.
+    """Raises:
+    ValueError: `value` is no `gs://` URI, or names no bucket or no object.
     """
     bucket, _, name = value.removeprefix(_GCS_SCHEME).partition("/")
     if not value.startswith(_GCS_SCHEME) or not bucket or not name or name.endswith("/"):
@@ -819,29 +711,21 @@ def _gcs_object(value: str) -> GcsObject:
 
 
 def storage_client() -> Any:
-    """The Cloud Storage client the task writes a `gs://` `--out` and reads the gate's
-    exceptions object with, on the runtime identity's default credentials."""
     from google.cloud import storage
 
     return storage.Client()
 
 
 def artifact_objects() -> ObjectHeld:
-    """The `ObjectHeld` the task reads each drawable frame's object with, on the runtime
-    identity's default credentials."""
     return gcs_object_held(storage_client())
 
 
 def list_frame_references(accept: Sequence[str], out: str | None) -> int:
-    """Run `run_list_frame_references` over both runtime databases into a scratch file, then
-    copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
-    names (`upload_references`). A local `out` naming an existing file fails before the run
-    reads anything. Every target is written once the run has read every reference, so a failed
-    read writes nothing, a failed copy deletes the local file it began, and the copy streams, so
-    memory does not grow with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
-    no `gs://` object or an existing file, a missing setting, a store, object read or upload
-    failure, or a defect, exits 2 with one `datasets_maintenance_failed` line on stderr with
-    the exception class and traceback."""
+    """List frame references to stdout, a new local file or a new `gs://` object.
+
+    Every target is written only after every reference is read, so a failed read writes nothing and
+    a failed copy deletes the local file it began. Any failure exits 2.
+    """
     return _listed(
         task="list-frame-references",
         accepted=lambda: accepted_references(accept),
@@ -851,11 +735,10 @@ def list_frame_references(accept: Sequence[str], out: str | None) -> int:
 
 
 def reference_gate() -> int:
-    """Run `run_reference_gate` over both databases the job's settings name, with the exceptions
-    `_reference_gate_accepted` reads, the listing going to stdout once every reference is read.
-    It does not take any argument, so an execution can run nothing else, and it writes to no store and no
-    bucket. Any failure, a malformed exception or an object it cannot read among them, exits 2
-    as `list-frame-references` does, before it judges anything."""
+    """`run_reference_gate` from the job's settings. It takes no argument, so an execution can run
+    nothing else, and it writes to no store or bucket. Any failure exits 2 before judging
+    anything.
+    """
     return _listed(
         task="reference-gate",
         accepted=_reference_gate_accepted,
@@ -865,16 +748,11 @@ def reference_gate() -> int:
 
 
 def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
-    """The exceptions listed in `REFERENCE_GATE_ACCEPTS` together with those of the object
-    `REFERENCE_GATE_ACCEPTS_URI` names (`reference_gate_accepts_object`). A pair both name
-    must take one disposition in both. With the URI set it writes one
-    `datasets_reference_gate_accepts` line counting the exceptions each source lists and
-    naming the object's generation and SHA-256. Unset or
-    blank, it reads no object and writes no line.
+    """The exceptions of both the variable and the object. A pair both name must take one
+    disposition.
 
     Raises:
-        ValueError: An entry is malformed, or names a pair another names, in its source or
-            in another disposition in the other.
+        ValueError: An entry is malformed or names a pair twice or in two dispositions.
         ReferenceGateAcceptsUnreadable: The object cannot be read.
     """
     try:
@@ -911,9 +789,6 @@ def _listed(
     out: str | None,
     run: Callable[..., int],
 ) -> int:
-    """The body `list_frame_references` and `reference_gate` share: `run` over both
-    databases, with the exceptions `accepted` reads, into a scratch file copied to `out` once
-    the run returns."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
 
@@ -969,7 +844,7 @@ def _listed(
 
 
 class ReferencesObjectTaken(Exception):
-    """The `gs://` object `list-frame-references` writes already contains other bytes."""
+    """The `gs://` object already exists with other bytes."""
 
     def __init__(self, target: GcsObject) -> None:
         super().__init__(
@@ -978,15 +853,14 @@ class ReferencesObjectTaken(Exception):
 
 
 _UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
-"""The resumable upload's chunk, a multiple of 256 KiB, so an upload holds one chunk of the
-list in memory, not the whole list."""
+"""A multiple of 256 KiB, as resumable uploads require; one chunk is in memory at a time."""
 
 
 def upload_references(target: GcsObject, source: Path) -> None:
-    """Create the object `target` with the bytes of the file `source`, streamed a chunk at a
-    time, only when no object has its name (`if_generation_match=0`). When one does, the
-    write stands only if that object's CRC32C is the file's: the client retries an upload whose
-    first attempt may have landed, and the retry then finds the object the first attempt wrote.
+    """Create `target` from `source`, only when no object has its name.
+
+    An existing object is accepted when its CRC32C matches, since the client retries an upload whose
+    first attempt may have landed.
 
     Raises:
         ReferencesObjectTaken: The object has other bytes.
@@ -1016,7 +890,7 @@ def upload_references(target: GcsObject, source: Path) -> None:
 
 
 def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
-    """Take the share `share_id` down as its owner's delete does, and log whether one was up."""
+    """Take the share down as its owner's delete does."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store.shares import ShareNotFound
 
@@ -1029,7 +903,6 @@ def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
 
 
 def _take_down_mapped_share(presentation: DatasetStore, share_id: str) -> None:
-    """Retire the public link after edit authority has moved to a page or slot."""
     from dfo_apis.presentation.components.withdraw import release_withdrawal
     from dfo_apis.presentation.store import v2_components
 
@@ -1060,7 +933,7 @@ def _take_down_mapped_share(presentation: DatasetStore, share_id: str) -> None:
                 by="operator",
                 tags=(share_id, component_id),
             )
-    # A retry must finish releasing holds even if the withdrawal already committed.
+    # A retry must finish releasing `hold` rows even if the withdrawal already committed.
     try:
         release_withdrawal(
             presentation=presentation,
@@ -1122,8 +995,7 @@ _TEXT_LEFT = """
 
 
 def erase_taken_down_shares(apply: bool) -> int:
-    """Erase the text of the shares taken down before the store's triggers did
-    (`1012_erase_taken_down_text.sql`), by firing those triggers, or count them."""
+    """Erase the text of shares taken down before the store's triggers did, or count them."""
     from dfo_apis.presentation.store import provider as presentation_provider
 
     presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())

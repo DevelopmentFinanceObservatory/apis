@@ -1,5 +1,3 @@
-"""Build canonical Arrow-backed frames from Arrow tables and CSV data."""
-
 from __future__ import annotations
 
 import io
@@ -30,7 +28,6 @@ __all__ = ["build_frame_from_arrow", "read_frame_csv"]
 
 
 def _normalize_schema_names(table: pa.Table) -> dict[str, str]:
-    """Return NFC-normalised source names, refusing collisions."""
     raw_by_norm: dict[str, str] = {}
     for raw_name in table.schema.names:
         norm = (
@@ -75,7 +72,6 @@ def _normalise_text(
     allow_null: bool,
     validate: Callable[[str], None] | None = None,
 ) -> pa.Array:
-    """Validate distinct text values once, then take them through Arrow."""
     if pa.types.is_null(array.type):
         if allow_null:
             return pa.nulls(len(array), type=pa.string())
@@ -158,16 +154,12 @@ def _normalise_value(array: pa.ChunkedArray) -> pa.Array:
     )
 
 
-# The tagged spellings of the `unit` struct: the canonical three-member
-# layout and the two-member layout, which lacks a composed unit. A struct
-# with any other member names is a bare unit request.
+# The tagged spellings of the `unit` struct. Any other member names mean a bare unit request.
 _TAGGED_UNIT_MEMBERS = (["ref", "request"], ["ref", "request", "composed"])
 
 
 def _refuse_untyped_composed(data_type: pa.StructType) -> None:
-    """Refuse a three-member tagged struct whose `composed` member is not
-    text by its Arrow type, so the column refuses whatever rows it contains.
-    A null-typed member lacks a composed unit and passes."""
+    """Refused by Arrow type, whatever the rows contain. A null-typed member passes."""
     if data_type.names != _TAGGED_UNIT_MEMBERS[1]:
         return
     composed = data_type.field("composed").type
@@ -179,9 +171,6 @@ def _refuse_untyped_composed(data_type: pa.StructType) -> None:
 
 
 def _normalise_unit(array: pa.ChunkedArray) -> pa.Array:
-    """The `unit` column in the layout its cells need: with the `recipe`
-    and `deflation_basis` children of `request` only when some cell contains
-    either."""
     unit_type = _unit_type(recipe=False)
     if pa.types.is_null(array.type):
         return pa.nulls(len(array), type=unit_type)
@@ -218,11 +207,8 @@ def _normalise_unit(array: pa.ChunkedArray) -> pa.Array:
 
 
 def build_frame_from_arrow(table: pa.Table, *, role_keys: Iterable[str]) -> Frame:
-    """Validate a table directly into the canonical physical frame table.
-
-    The frame includes the `reporting_organisation` column exactly when
-    `table` has one, so a table without it builds the frame it built before
-    the column existed. Its cells are null or non-empty strings.
+    """The frame has `reporting_organisation` only when `table` does, so other tables build the same
+    bytes as before.
     """
     role_keys = tuple(role_keys)
     role_columns = grammar.normalize_role_keys(role_keys)
@@ -309,7 +295,6 @@ def build_frame_from_arrow(table: pa.Table, *, role_keys: Iterable[str]) -> Fram
 
 
 def read_frame_csv(csv_bytes: bytes, *, role_keys: Iterable[str]) -> pa.Table:
-    """Read grammar-shaped CSV data into a table for frame construction."""
     role_columns = grammar.normalize_role_keys(tuple(role_keys))
     string_columns = (
         grammar.STAT_VAR_COLUMN,

@@ -1,26 +1,9 @@
-"""The kinds of entity each flow role takes, and the check that refuses an entity of another kind.
+"""The kinds of entity each flow role takes, and the check that refuses any other kind.
 
-A flow role takes the kinds of the parties the code index lists on its axis (`CodeIndex.parties`,
-`PartyRow.published`), so no table names them and a party kind the index adds on an axis is taken
-there. A `party` row brings the kinds the index's party types give a party
-(`CodeIndex.party_types`: `Country` a country, `Organization` an organisation), a `total` or
-`residual` row brings `aggregate`, and a total that has a group (`PartyRow.totals`) brings the
-group's kind under the membership policy: a continent, a subregion, or a group. The party types
-are declared for the index as a whole, so both axes take a country and an organisation once each
-lists a party. An axis the index does not list any party on has no kinds to judge by, so the check passes
-its entities unread and unjudged: the rule refuses only what the catalogue's parties rule out.
-
-A posted entity takes the kind resolve and the Graph API's node route serve
-(`dfo_data_tools.indexes.entity_resolution.kinds.classify`), over its graph types. Search's role routes and the
-Datasets mint both run `check_role_kinds` on the entities a role-bearing request binds, before
-anything is built, and both refuse a `RoleKindRefused` as `invalid_role_ref`. An entity unlisted
-by both the graph and membership policy is refused too. A first answer binds a place's node
-on a flow role only where `role_takes` says the role takes it, the same rule, so it never binds
-a node its resubmit refuses (`place_roles.set_choices`).
-
-The membership policy is built from resolvekit's stores, so the `datasets` extra installs
-dfo-data-tools's `resolve` extra (`tests/apis/datasets/test_independence.py`). `dfo_data_tools.indexes.entity_resolution`
-is imported where it is used, so importing `datasets_api` loads no resolvekit.
+Kinds derive from the code index's parties, so no table names them and an axis with no parties is
+not judged. Search and the Datasets mint both run `check_role_kinds` before building, and a first
+answer binds a place only where `role_takes` allows it, so it never binds what a resubmit refuses.
+Import `entity_resolution` where used, so importing `datasets_api` loads no resolvekit.
 """
 
 from __future__ import annotations
@@ -43,7 +26,6 @@ if TYPE_CHECKING:
 
 TYPE_OF = "typeOf"
 
-# How a refusal identifies an entity of each kind, in the order it lists the kinds a role takes.
 _KIND_PHRASES: Mapping[Kind, str] = {
     "country": "a country",
     "organisation": "an organisation",
@@ -65,21 +47,16 @@ _KIND_PHRASES: Mapping[Kind, str] = {
 
 
 type TypesRead = Callable[[list[str]], Mapping[str, Sequence[str] | None]]
-"""The graph types of each of some dcids, `None` for a node the graph does not hold."""
+"""`None` means the graph has no such node."""
 
 
 class TypeReader(Protocol):
-    """The graph read `graph_types` makes, which both Search's graph client and the Datasets
-    graph reader implement."""
-
     def node_arcs_many(
         self, dcids: Sequence[str], *, properties: Sequence[str]
     ) -> Mapping[str, Mapping[str, tuple[str, ...]] | None]: ...
 
 
 def graph_types(graph: TypeReader) -> TypesRead:
-    """The `TypesRead` of one `typeOf` read of `graph` per call."""
-
     def read(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
         arcs = graph.node_arcs_many(dcids, properties=[TYPE_OF])
         return {dcid: types_of(arcs.get(dcid)) for dcid in dcids}
@@ -88,15 +65,14 @@ def graph_types(graph: TypeReader) -> TypesRead:
 
 
 def types_of(node: Mapping[str, tuple[str, ...]] | None) -> Sequence[str] | None:
-    """The `typeOf` values of one node `node_arcs_many` answered, `None` for no node."""
     return None if node is None else node.get(TYPE_OF, ())
 
 
 class RoleKindRefused(Exception):
-    """An entity posted under the flow role `role` whose kind the role does not take
-    (`role_kinds`). `kind` is `None` for an entity unlisted by both the graph and membership policy. `allowed` are the kinds the role takes, in the order the message lists them. The
-    message identifies the role by the wording of the indicator's flow `family`
-    (`dfo_data_tools.platform.vocabulary.roles.role_wording`): a creditor in a debt family, a provider in aid."""
+    """An entity whose kind the flow role `role` does not take.
+
+    `kind` is None when neither the graph nor the membership policy lists the entity.
+    """
 
     def __init__(
         self,
@@ -123,7 +99,6 @@ class RoleKindRefused(Exception):
 
 
 def _either(phrases: Sequence[str]) -> str:
-    """`phrases` joined as alternatives: "a", "a or b", "a, b, or c"."""
     if len(phrases) <= 2:
         return " or ".join(phrases)
     return f"{', '.join(phrases[:-1])}, or {phrases[-1]}"
@@ -131,7 +106,6 @@ def _either(phrases: Sequence[str]) -> str:
 
 @per_index
 def role_kinds(code_index: CodeIndex) -> Mapping[RoleAxis, frozenset[Kind]]:
-    """The kinds each flow axis takes, by the module's rule over `dfo_data_tools.indexes.code_index`'s parties."""
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
     from dfo_data_tools.indexes.entity_resolution.types import entity_kind
 
@@ -156,9 +130,9 @@ def role_kinds(code_index: CodeIndex) -> Mapping[RoleAxis, frozenset[Kind]]:
 
 
 def kinds_to_read(entities: Mapping[str, Sequence[str]], *, code_index: CodeIndex) -> list[str]:
-    """The entities of `entities`, by role key, whose types `check_role_kinds` reads, each
-    once: those on a flow role the rule checks that neither the index lists on the role's
-    axis nor the membership policy recognises."""
+    """Only entities that neither the index lists on the role's axis nor the membership policy
+    recognises need their types read.
+    """
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     policy = shared_membership_policy()
@@ -174,7 +148,6 @@ def kinds_to_read(entities: Mapping[str, Sequence[str]], *, code_index: CodeInde
 def _checked_entities(
     entities: Mapping[str, Sequence[str]], *, code_index: CodeIndex
 ) -> list[tuple[str, RoleAxis, str]]:
-    """Each entity of `entities` the role rule judges, with its role key and the role's axis."""
     allowed_by_axis = role_kinds(code_index)
     return [
         (role, axis, dcid)
@@ -192,16 +165,11 @@ def check_role_kinds(
     code_index: CodeIndex,
     family: FlowFamily | None,
 ) -> None:
-    """Refuse the first entity in `entities`, by role key, whose kind its flow role does not
-    take (`role_kinds`), raising `RoleKindRefused`, which names the role in the wording of
-    the indicator's flow `family` (`None` for the generic wording). A key naming no flow axis, as the subject
-    role `observationAbout`, is not checked, nor is a role whose axis has no entry in `role_kinds`, so a refusal always lists at least one
-    kind.
+    """Raise `RoleKindRefused` for the first entity whose kind its flow role does not take.
 
-    A party the index lists on the role's axis takes one of the axis's kinds, since they are
-    derived from it, and a group or region recognised by the membership policy takes the policy's kind
-    whatever its types (`classify`), so neither is read. One call of `read_types` types the
-    rest, and none runs when nothing is left (`kinds_to_read`)."""
+    Keys naming no flow axis and axes with no known kinds are not checked, so a refusal always lists
+    a kind. At most one `read_types` call.
+    """
     allowed_by_axis = role_kinds(code_index)
     unread = kinds_to_read(entities, code_index=code_index)
     types = read_types(unread) if unread else {}
@@ -225,17 +193,12 @@ def check_role_kinds(
 
 
 def role_takes(dcid: str, kind: Kind | None, axis: RoleAxis, *, code_index: CodeIndex) -> bool:
-    """Whether the flow role on `axis` takes the entity `dcid` of kind `kind`
-    (`entity_kind_of`, `None` for an entity unlisted by both the graph and the membership policy): the index lists it as a party on `axis`, the axis has no kinds to judge by, or
-    `kind` is one the axis takes. `check_role_kinds` refuses by it, and a first answer binds
-    a place's node by it (`place_roles.set_choices`)."""
+    """The one rule both `check_role_kinds` and a first answer's place binding follow."""
     allowed = role_kinds(code_index)[axis]
     return not allowed or _listed_on(code_index, dcid, axis) or kind in allowed
 
 
 def entity_kind_of(dcid: str, types: Sequence[str], *, code_index: CodeIndex) -> Kind:
-    """The kind of the entity `dcid` over all its graph types `types` (`classify`), under the
-    shared membership policy, as the resolver classes a confirmed node (`Entity.kind`)."""
     from dfo_data_tools.indexes.entity_resolution.kinds import classify
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
@@ -245,6 +208,5 @@ def entity_kind_of(dcid: str, types: Sequence[str], *, code_index: CodeIndex) ->
 
 
 def _listed_on(code_index: CodeIndex, dcid: str, axis: RoleAxis) -> bool:
-    """Whether the index lists `dcid` as a party on `axis`."""
     party = code_index.parties.get(dcid)
     return party is not None and party.publishes(axis, ANY_DATASET)

@@ -1,7 +1,4 @@
-"""Compose FastAPI surfaces with shared problem responses, code registry, and trace IDs.
-
-Surface routers include full paths. `prefix` selects exception and admission handling.
-"""
+"""Compose FastAPI surfaces with shared problem responses, code registry and trace ids."""
 
 from __future__ import annotations
 
@@ -97,50 +94,21 @@ logger = logging.getLogger(__name__)
 
 
 def _classify_nothing(_exc: BaseException) -> ProblemSpec | None:
-    """Default classifier. `None` delegates to the platform."""
+    """`None` delegates to the platform."""
     return None
 
 
 @dataclass(frozen=True)
 class Surface:
-    """One router and its exception, admission, and lifespan rules for the composed app.
+    """One router and its exception, admission and lifespan rules for the composed app.
 
-    `prefix` selects dispatch for the router's full paths. It must be a
-    canonical `/api/<segment>` path and disjoint from other surfaces. Platform
-    routes and generated docs use paths outside `/api/`.
-
-    `classify` synchronously maps recognised exceptions to `ProblemSpec` or
-    returns `None` for the platform default. Its `isinstance` order controls
-    specificity. `exception_types` registers handled types with
-    `ExceptionMiddleware`. Omitted types render through the catch-all, then
-    Starlette re-raises them. `exception_exemplars` supplies one real
-    input per declared type.
-
-    `middleware` contains synchronous admission checks that return a
-    `ProblemSpec` or `None`. Checks run in order before dependency resolution
-    or body parsing. The first spec returns through this surface's envelope
-    before `call_next`. Returning a spec as data avoids the
-    `ServerErrorMiddleware` re-raise caused by exceptions in this layer.
-
-    `request_scope` returns a context manager entered around each request the
-    surface serves, after its admission checks and before dependencies run. It
-    binds per-request context variables, such as the origin catalogue, which
-    handlers, dependencies and `asyncio.to_thread` hops then read.
-
-    A surface lifespan runs beside the others. The app installs one shared
-    default executor and probes its ownership after startup and shutdown.
-    Surfaces pass private pools to `run_in_executor`. Changing the loop's
-    default executor is rejected. The guard covers the serving loop. Separate
-    loops in other threads keep their executors.
-
-    `public_paths` names the route paths any origin may read with `GET`. The CORS layer gives
-    every `GET` reply on one `Access-Control-Allow-Origin: *`, a refusal sent before routing
-    included, and its preflights allow any origin and `If-None-Match` whatever `cors_origins`
-    lists (`dfo_data_tools.platform.web.cors`).
-
-    `description` is the one line the OpenAPI document gives the surface's tag. Every
-    route the surface serves includes that one tag, `name` capitalised, and the operation
-    id `{name}_{handler}`, so a new route leaves every other route's id as it was.
+    `prefix` is `/api/<segment>`, disjoint from other surfaces. `classify`'s `isinstance` order sets
+    specificity. `exception_types` go to `ExceptionMiddleware`; omitted types render in the
+    catch-all and Starlette re-raises them. `middleware` checks return a `ProblemSpec` as data, as
+    raising there would hit the `ServerErrorMiddleware` re-raise. `request_scope` wraps each request
+    after admission. A surface may not replace the loop's default executor. `public_paths` are
+    readable by any origin with `GET`. Operation ids are `{name}_{handler}`, so a new route leaves
+    other ids unchanged.
     """
 
     name: str
@@ -159,7 +127,6 @@ class Surface:
 
     @property
     def tag(self) -> str:
-        """The OpenAPI tag every route of this surface includes."""
         return self.name.capitalize()
 
 
@@ -168,8 +135,6 @@ _CODE_EXAMPLE = openapi_example("The refusal of a malformed request", "request_i
 
 
 def _surface_operation_id(surface_name: str) -> Callable[[APIRoute], str]:
-    """Name each of a surface's operations `{surface}_{handler}`."""
-
     def operation_id(route: APIRoute) -> str:
         return f"{surface_name}_{route.name}"
 
@@ -177,41 +142,29 @@ def _surface_operation_id(surface_name: str) -> Callable[[APIRoute], str]:
 
 
 class SurfaceConfigurationError(Exception):
-    """Raised when a surface or composed app violates a configuration invariant.
-
-    Composition rejects empty surface lists, invalid or nested prefixes,
-    duplicate names, and routes outside their prefix.
-
-    Also raised when a surface replaces the event loop's default executor
-    or the startup ownership probe times out or fails. The shutdown probe
-    logs executor failures because the app is already tearing down.
-    """
+    """A surface or composed app violates a configuration invariant."""
 
 
 _API_NAMESPACE = "/api/"
 
-# Startup fails closed if the executor probe does not answer within this bound.
+# Startup fails closed past this.
 _OWNERSHIP_PROBE_TIMEOUT_S = 10.0
 
-# Shutdown probes are diagnostic and use a shorter bound so pool cleanup can proceed.
+# Shutdown probes are diagnostic, so shorter.
 _SHUTDOWN_OWNERSHIP_PROBE_TIMEOUT_S = 2.0
 
-# Log each route with an unusable body annotation once. Worker threads share this set.
+# Log each such route once. Shared by worker threads.
 _unusable_body_model_paths: set[str] = set()
 _unusable_body_model_lock = threading.Lock()
 
 
 def within_prefix(path: str, prefix: str) -> bool:
-    """Match `prefix` on path-segment boundaries."""
     stripped = prefix.rstrip("/")
     return path == stripped or path.startswith(stripped + "/")
 
 
 def _validate_prefix_shape(surface: Surface) -> None:
-    """Require a canonical `/api/<segment>` prefix with no trailing or empty segments.
-
-    The platform reserves `/codes/{code}` and FastAPI's documentation paths.
-    """
+    """The platform reserves `/codes/{code}` and FastAPI's documentation paths."""
     prefix = surface.prefix
     if not prefix.startswith(_API_NAMESPACE):
         reason = f"does not start with {_API_NAMESPACE!r}"
@@ -233,13 +186,7 @@ def _validate_prefix_shape(surface: Surface) -> None:
 
 
 def _validate_surfaces(surfaces: Sequence[Surface]) -> None:
-    """Validate surface names, prefixes, and routes before composing the app.
-
-    Prefixes must be canonical, unique, and non-nested. Each route must lie
-    under its surface prefix. Shape checks run first so malformed prefixes
-    get a direct error. Disjoint prefixes keep route registration and
-    exception ownership aligned and protect platform routes.
-    """
+    """Shape checks run first so a malformed prefix gets a direct error."""
     seen_names: set[str] = set()
     seen_prefixes: dict[str, str] = {}
     for surface in surfaces:
@@ -299,10 +246,7 @@ def _validate_surfaces(surfaces: Sequence[Surface]) -> None:
 
 
 def matching_surface(path: str, surfaces: Sequence[Surface]) -> Surface | None:
-    """The surface whose `prefix` is the longest match for `path` (by
-    `within_prefix`, on path-segment boundaries), or None when no surface's
-    prefix matches at all.
-    """
+    """Longest prefix match, on path-segment boundaries."""
     best: Surface | None = None
     best_len = -1
     for surface in surfaces:
@@ -318,7 +262,6 @@ _OPENAPI_HTTP_METHODS = frozenset(
 
 
 def _openapi_operations(schema: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """Yield HTTP operation objects, skipping non-method Path Item keys."""
     for path_item in schema.get("paths", {}).values():
         for method, operation in path_item.items():
             if method in _OPENAPI_HTTP_METHODS:
@@ -326,7 +269,6 @@ def _openapi_operations(schema: dict[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def _openapi_refs(node: object) -> Iterator[str]:
-    """Every `$ref` string reachable from `node`, walking dicts and lists."""
     if isinstance(node, dict):
         ref = node.get("$ref")
         if isinstance(ref, str):
@@ -339,10 +281,6 @@ def _openapi_refs(node: object) -> Iterator[str]:
 
 
 def _normalize_component_refs(node: object) -> object:
-    """Return `node` with internal `$ref` prefixes reduced to component names.
-
-    Recurse through dictionaries and lists. Preserve all other values.
-    """
     if isinstance(node, dict):
         normalized = {key: _normalize_component_refs(value) for key, value in node.items()}
         ref = normalized.get("$ref")
@@ -355,16 +293,11 @@ def _normalize_component_refs(node: object) -> object:
 
 
 def _same_component_schema(existing: Any, injected: Any) -> bool:
-    """Compare schema shapes after normalising internal `$ref` formats."""
     return _normalize_component_refs(existing) == _normalize_component_refs(injected)
 
 
 def _strip_stock_validation_error_schema(schema: dict[str, Any]) -> None:
-    """Remove FastAPI's stock 422 schemas after checking for surviving references.
-
-    Raises `AssertionError` if another operation references either removed
-    component, which would leave a dangling `$ref`.
-    """
+    """Raises `AssertionError` if another operation references a removed component."""
     stock_names = ("HTTPValidationError", "ValidationError")
     stock_refs = {f"#/components/schemas/{name}" for name in stock_names}
 
@@ -390,7 +323,6 @@ def _strip_stock_validation_error_schema(schema: dict[str, Any]) -> None:
 
 
 def problem_details_component_schemas() -> dict[str, Any]:
-    """Return the ProblemDetails and nested schemas with OpenAPI component references."""
     raw = ProblemDetails.model_json_schema(ref_template="#/components/schemas/{model}")
     nested = raw.pop("$defs", {})
     return {"ProblemDetails": raw, **nested}
@@ -406,16 +338,9 @@ def _problem_details_response(description: str) -> dict[str, Any]:
 
 
 def install_problem_details_openapi(app: FastAPI) -> None:
-    """Document the responses this app emits in its OpenAPI schema.
-
-    Every operation gets a default RFC 9457 `ProblemDetails` response.
-    Operations with request bodies or parameters also get `400` validation
-    responses. FastAPI's stock `HTTPValidationError`/422 schema is removed.
-    Registered refusal codes use the default response.
-    """
+    """Document the responses this app emits: RFC 9457 problems in place of FastAPI's 422."""
 
     def _openapi() -> dict[str, Any]:
-        # Match FastAPI's private route-version cache invalidation check.
         routes_version = app.router._get_routes_version()
         if app.openapi_schema and app._openapi_routes_version == routes_version:
             return app.openapi_schema
@@ -472,14 +397,9 @@ def install_problem_details_openapi(app: FastAPI) -> None:
 
 
 def _install_cors_outermost_middleware_stack(app: FastAPI, *, cors_kwargs: dict[str, Any]) -> None:
-    """Put CORS outside the full Starlette stack, including `ServerErrorMiddleware`.
+    """Put CORS outside `ServerErrorMiddleware`, so browsers can read catch-all 500s.
 
-    This lets browser clients read catch-all 500 responses. `app.add_middleware`
-    places CORS inside the error layer, where those responses bypass its
-    send wrapper. Install before the first request, while FastAPI's
-    middleware stack is lazy. CORS exceptions bypass the problem
-    envelope. Its settings come from trusted app configuration. The trace-ID
-    layer wraps this stack outside CORS.
+    `app.add_middleware` would place it inside. Install before the first request.
     """
     base_build_middleware_stack = app.build_middleware_stack
 
@@ -492,14 +412,10 @@ def _install_cors_outermost_middleware_stack(app: FastAPI, *, cors_kwargs: dict[
 def _install_trace_id_outermost_middleware_stack(
     app: FastAPI, *, commit: str, caller: CallerSettings
 ) -> None:
-    """Wrap CORS with trace-ID middleware so preflight responses are stamped.
+    """Wrap CORS with the trace-id layer, so preflight responses are stamped too.
 
-    CORS returns preflight responses before entering its inner stack. An
-    outer trace layer sees those responses and all other paths. `commit` is
-    bound once from `build_commit()`. `caller` names each request's delivery
-    identity. `InFlightMiddleware` wraps the trace layer, so a request counts in flight
-    for its whole ASGI call. Install the override before the first request, while
-    FastAPI's middleware stack remains lazy.
+    `InFlightMiddleware` wraps that, counting a request for its whole ASGI call. Install before the
+    first request.
     """
     base_build_middleware_stack = app.build_middleware_stack
     dispatch = functools.partial(trace_id_dispatch, commit=commit, caller=caller)
@@ -513,62 +429,35 @@ def _install_trace_id_outermost_middleware_stack(
 
 
 def _is_shared_cacheable(response: Response) -> bool:
-    """Return whether a `Cache-Control` token equals `public`, case-insensitively.
-
-    Tokens are comma-delimited.
-    """
     cache_control = ", ".join(response.headers.getlist("cache-control"))
     tokens = (token.strip().lower() for token in cache_control.split(","))
     return "public" in tokens
 
 
 def _is_event_stream(response: Response) -> bool:
-    """Return whether the response media type is `text/event-stream`, ignoring parameters."""
     content_type = response.headers.get("content-type", "")
     return content_type.split(";", 1)[0].strip().lower() == "text/event-stream"
 
 
 HSTS_HEADER = "Strict-Transport-Security"
 HSTS_VALUE = "max-age=31536000; includeSubDomains"
-"""`includeSubDomains` is inert on this service's own `*.run.app` host,
-since an API service runs only on a subdomain, so it costs nothing to
-carry. `preload` requires a list submission the operator makes to the
-browser vendors' own preload list. A header value alone does not register
-it, and the browser ignores an unsubmitted `preload` flag, so it stays
-off."""
+"""`preload` stays off: it does nothing without a submission to the browser vendors' list."""
 
 COMMIT_HEADER = "x-dfo-commit"
-"""Response header carrying the running image's own build commit (see
-`dfo_data_tools.platform.runtime.build.build_commit`), on every response including one marked
-shared-cacheable. The value is constant for the process's whole lifetime,
-so a cache replaying it to a later request still replays the correct
-value, the same reasoning `HSTS_HEADER` above carries."""
+"""On every response, shared-cacheable ones too, as it is constant for the process."""
 
 SERVER_TIMING_HEADER = "Server-Timing"
-"""Response header this middleware stamps with a `total;dur=<ms>` metric
-(one decimal place) whenever the response carries no `Server-Timing`
-header of its own, measured around `call_next`. A surface that writes its
-own richer `Server-Timing` header (e.g. datasets' `PhaseTimings`, which
-puts `total` first) is left untouched. `total` is present on every
-response regardless of whether the surface that produced it wrote its own
-timing. Skipped on a `Cache-Control: public` response (the value would be
-replayed by a cache to every later request that response serves,
-misreporting that request's own timing) and on a `text/event-stream`
-response (`BaseHTTPMiddleware`'s own `call_next` returns at response
-start, so the elapsed time would be time-to-headers on a stream, not the
-whole response)."""
+"""Stamped only when a surface sets none. Skipped on `Cache-Control: public`, which a cache would
+replay, and on event streams, where it would time only the headers.
+"""
 
 
 in_flight = 0
-"""HTTP requests in this process that `InFlightMiddleware` has taken and whose ASGI call
-has not returned. Only the event loop updates it, so it takes no lock."""
+"""Only the event loop updates it, so it takes no lock."""
 
 
 class InFlightMiddleware:
-    """Count each HTTP request in `in_flight` from the moment it enters the app until its
-    ASGI call returns or raises, so the count covers a streamed body's terminal send and
-    a send that fails when the client has gone. It wraps the trace-ID layer, which logs
-    the count on arrival."""
+    """Counts a streamed body's final send and a send that fails when the client has gone."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -588,27 +477,10 @@ class InFlightMiddleware:
 async def trace_id_dispatch(
     request: Request, call_next: RequestResponseEndpoint, *, commit: str, caller: CallerSettings
 ) -> Response:
-    """Bind one trace ID to the request context and stamp response headers.
+    """Bind the request's trace ids and delivery identity, stamp headers and log the request.
 
-    Also binds the Cloud Trace ID parsed from the request's trace headers,
-    which `dfo_data_tools.platform.telemetry.cloud_logging` stamps on every log record, binds the
-    request's delivery identity (`dfo_data_tools.platform.wire.caller.delivery_identity` under
-    `caller`), and logs one line per request with the caller's claimed identity
-    and SDK client (`dfo_data_tools.platform.wire.caller`).
-
-    This outermost layer also runs on CORS preflights. Only non-cacheable
-    responses receive the request's trace ID. HSTS and build commit stamp
-    every response. Server timing is added around `call_next` when the
-    response has no timing header and is neither shared-cacheable nor an
-    event stream.
-
-    Exception handlers run inside `call_next` before the context resets.
-    `_dispatch` can rebind the ID from `request.state` as a fallback.
-
-    Logs a `request_received` line on entry, with the count of requests in flight, and
-    stores the entry time on `request.state.received` (a `time.monotonic()` reading)
-    for a route to measure its start against. `InFlightMiddleware`, outside this
-    layer, has already counted the request.
+    It runs on CORS preflights too. Only non-cacheable responses get the trace id. Stores the entry
+    time on `request.state.received` (`time.monotonic()`).
     """
     trace_id = new_trace_id()
     request.state.trace_id = trace_id
@@ -654,11 +526,9 @@ async def trace_id_dispatch(
                 withhold_claims=getattr(request.state, WITHHOLD_CLAIMS, False),
             )
         except Exception as exc:
-            # A logging failure must not replace the response. The header value stays
-            # out of the record, as it can include a credential.
+            # The header value stays out of the record, as it can include a credential.
             logger.warning("request log line failed: %s", type(exc).__name__)
         finally:
-            # The inner task retains its copied trace context after this outer task resets.
             reset_trace_id(token)
             reset_cloud_trace_id(cloud_token)
             reset_delivery_identity(identity_token)
@@ -667,12 +537,7 @@ async def trace_id_dispatch(
 async def _probe_default_executor(
     loop: asyncio.AbstractEventLoop, *, platform_executor: Executor, timeout: float
 ) -> tuple[str, bool]:
-    """Probe the loop's default executor and report whether `platform_executor` started
-    the worker that answered.
-
-    `timeout` bounds the probe. It raises `asyncio.TimeoutError` on expiry
-    and `RuntimeError` if submission fails.
-    """
+    """Raises `asyncio.TimeoutError` on expiry and `RuntimeError` if submission fails."""
     return await asyncio.wait_for(
         loop.run_in_executor(
             None,
@@ -688,12 +553,7 @@ async def _probe_default_executor(
 async def _assert_default_executor_is_ours(
     loop: asyncio.AbstractEventLoop, *, platform_executor: Executor
 ) -> None:
-    """Fail startup if the executor probe times out, fails, or finds a foreign worker.
-
-    Each worker records the executor that started it, and the check compares that
-    owner with `platform_executor` by identity. It covers the serving event loop.
-    Loops created in other threads have separate pools.
-    """
+    """Covers the serving loop only; other threads' loops have separate pools."""
     try:
         observed, owned = await _probe_default_executor(
             loop, platform_executor=platform_executor, timeout=_OWNERSHIP_PROBE_TIMEOUT_S
@@ -732,7 +592,7 @@ async def _assert_default_executor_is_ours(
 async def _log_default_executor_ownership_at_shutdown(
     loop: asyncio.AbstractEventLoop, *, platform_executor: Executor
 ) -> None:
-    """Log shutdown probe failures. Teardown continues so the platform executor can close."""
+    """Failures are only logged, so the platform executor can still close."""
     try:
         observed, owned = await _probe_default_executor(
             loop,
@@ -770,7 +630,6 @@ async def _log_default_executor_ownership_at_shutdown(
 
 
 def _reject_default_executor_override(_new_executor: object) -> None:
-    # The shadow rejects replacements early. Startup and shutdown probes verify ownership.
     raise SurfaceConfigurationError(
         "a mounted surface's own lifespan (or request handler) called "
         "asyncio.get_running_loop().set_default_executor(...), but the "
@@ -786,19 +645,12 @@ def _reject_default_executor_override(_new_executor: object) -> None:
 async def _lifespan(
     _app: FastAPI, *, surfaces: Sequence[Surface], executor_max_workers: int | None
 ) -> AsyncGenerator[None]:
-    """Install the shared executor, enter surface lifespans, and verify executor ownership.
+    """Install the shared executor, enter surface lifespans, freeze the heap and verify executor
+    ownership.
 
-    Lifespans enter in surface order and unwind in reverse. Resolve
-    `executor_max_workers` at startup so configuration loaded by a surface
-    import is available. After teardown, shut down the platform pool with
-    `wait=False, cancel_futures=True` because running `to_thread` calls are
-    uninterruptible. The app takes the loop's default executor for good: no public call
-    reads a loop's default executor and uvloop hides it, so the one a host had set is not put
-    back. A host that keeps the loop after the app sets its own again with
-    `set_default_executor`; until then its `asyncio.to_thread` raises `RuntimeError`.
-    Once every surface lifespan has loaded, freeze the heap
-    (`dfo_data_tools.platform.runtime.heap.freeze_heap`) unless `heap_freeze_enabled` is false,
-    and release that freeze after teardown (`dfo_data_tools.platform.runtime.heap.unfreeze_heap`).
+    `executor_max_workers` is resolved at startup, after surface imports load configuration. Running
+    `to_thread` calls are uninterruptible, so shutdown does not wait. The loop's previous default
+    executor cannot be read or restored: a host keeping the loop must call `set_default_executor`.
     """
     loop = asyncio.get_running_loop()
     resolved_max_workers = (
@@ -836,26 +688,19 @@ async def _lifespan(
                 yield
         finally:
             if froze_heap:
-                # The last freezing lifespan out returns the frozen objects to the collector.
                 unfreeze_heap()
-            # Probe after surface teardown so the check cannot delay resource cleanup.
+            # After surface teardown, so the probe cannot delay cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
         if shadow_installed:
-            # A surface that deleted the shadow leaves the first error, the probe's, on top.
+            # A surface that deleted the shadow leaves the probe's error on top.
             with suppress(AttributeError):
                 del loop.set_default_executor
 
 
 @dataclass(frozen=True)
 class _AppContext:
-    """Request-time state resolved once by `create_app`.
-
-    It has the surfaces, the platform envelope, and each surface's merged
-    envelope keyed by name.
-    """
-
     surfaces: Sequence[Surface]
     registry: CodeCatalogue
     envelope: Envelope
@@ -863,7 +708,6 @@ class _AppContext:
 
 
 def _envelope_for(request: Request, ctx: _AppContext) -> Envelope:
-    """Return the matched surface's envelope, or the platform envelope when no prefix matches."""
     surface = matching_surface(request.url.path, ctx.surfaces)
     if surface is None:
         return ctx.envelope
@@ -871,21 +715,15 @@ def _envelope_for(request: Request, ctx: _AppContext) -> Envelope:
 
 
 def _log_refusal(surface: Surface | None, spec: ProblemSpec, exc: BaseException | None) -> None:
-    """Log the line a classifier or admission check named for this refusal, after the name of
-    the surface that classified it, with `exc`'s traceback when the spec requests it, so both
-    stay pure. The platform default's line, `surface` `None`, has no name."""
+    """Logged here so classifiers and admission checks stay pure."""
     log_problem(spec, exc, logger=logger, context=None if surface is None else surface.name)
 
 
 async def _admission_dispatch(
     request: Request, call_next: RequestResponseEndpoint, *, ctx: _AppContext
 ) -> Response:
-    """Run the matched surface's admission checks before dependencies or body parsing.
-
-    Checks run in surface order. The first `ProblemSpec` returns through
-    that surface's envelope. `None` passes to the next check or `call_next`,
-    which runs inside the surface's `request_scope`. `call_next` starts the
-    downstream app as a task, which copies the context the scope bound.
+    """The first `ProblemSpec` returns before dependencies or body parsing. `call_next` starts a
+    task, which copies the context `request_scope` bound.
     """
     surface = matching_surface(request.url.path, ctx.surfaces)
     if surface is not None:
@@ -908,13 +746,7 @@ async def _admission_dispatch(
 def _classify_and_envelope(
     request: Request, exc: Exception, ctx: _AppContext
 ) -> tuple[ProblemSpec, Envelope, str | None]:
-    """Classify an exception and select its envelope and owning surface.
-
-    A surface classifier that raises is logged and falls through to the
-    platform default. Recognised exception types absent from
-    `exception_types` render, then `ServerErrorMiddleware` re-raises
-    the original exception.
-    """
+    """A classifier that raises is logged and falls through to the platform default."""
     surface = matching_surface(request.url.path, ctx.surfaces)
     envelope = _envelope_for(request, ctx)
     if surface is not None:
@@ -948,22 +780,16 @@ def _classify_and_envelope(
 
 
 def _request_body_model(request: Request) -> object | None:
-    """Return the matched route's body annotation for validation-error pointers.
+    """The matched route's body annotation, for validation-error pointers.
 
-    Return `None` when the route has no body. Starlette sets
-    `request.scope["route"]` before dependencies run. `BodyParams` retains
-    `FieldInfo` so discriminated-union tags reach the pointer walk. Routes
-    without a walkable annotation are logged once and use the model-free
-    fallback, which can point one segment too deep when a union tag matches a
-    sibling key. This helper leaves validation responses at 400.
+    Without one the fallback can point one segment too deep when a union tag matches a sibling key.
     """
     route = request.scope.get("route")
     dependant = getattr(route, "dependant", None)
     body_params = getattr(dependant, "body_params", None)
     if not body_params:
         return None
-    # Pydantic stores an `Annotated` union's discriminator on `FieldInfo`.
-    # Its annotation remains a bare union.
+    # Pydantic keeps an `Annotated` union's discriminator on `FieldInfo`, not the annotation.
     by_name = {body_param.alias: body_param.field_info for body_param in body_params}
     embedded = len(body_params) > 1 or bool(getattr(route, "_embed_body_fields", False))
     fallback = body_params[0].field_info if not embedded else None
@@ -985,23 +811,19 @@ def _request_body_model(request: Request) -> object | None:
 
 
 async def _dispatch(request: Request, exc: Exception, *, ctx: _AppContext) -> JSONResponse:
-    """Render a surface classification or the platform's default refusal."""
-    # Rebind the request trace ID so exception handlers share its context.
     trace_id = getattr(request.state, "trace_id", None)
     token = set_trace_id(trace_id) if trace_id is not None else None
-    # Bind the body model for validation_problem's JSON Pointer construction.
     model_token = set_request_body_model(_request_body_model(request))
     try:
         spec, surface_envelope, surface_name = _classify_and_envelope(request, exc, ctx)
-        # Supply an ID if this handler ran outside `trace_id_dispatch`.
+        # This handler may run outside `trace_id_dispatch`.
         header_trace_id = trace_id if trace_id is not None else get_trace_id()
         try:
             response = surface_envelope.render(spec)
             response.headers[TRACE_ID_HEADER] = header_trace_id
             return response
         except UnregisteredCode as unregistered:
-            # Render the platform default for an unregistered surface code.
-            # This preserves the original error.
+            # An unregistered surface code renders the platform default, keeping the original error.
             logger.error(
                 "surface %r's classify() returned code %r, which is not "
                 "registered in its own catalogue; rendering the platform "
@@ -1022,12 +844,7 @@ async def _dispatch(request: Request, exc: Exception, *, ctx: _AppContext) -> JS
 
 
 def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
-    """Build the `/codes/{code}` handler, which serves the code registry's entries with the
-    merged catalogue's titles.
-
-    Registry entries return code metadata without an envelope. A code with no entry
-    renders through the envelope and includes `PLATFORM_CAPABILITY_VERSION`.
-    """
+    """A code with no entry renders through the envelope."""
 
     async def get_code(
         code: Annotated[str, Path(openapi_examples=_CODE_EXAMPLE)],
@@ -1040,10 +857,9 @@ def _code_registry_route(ctx: _AppContext) -> Callable[[str], Any]:
 
 
 def _caller_settings_from_env() -> CallerSettings:
-    """`CallerSettings.from_env()`, or the empty settings when the environment has an invalid
-    value. The app then starts, logs the fault at ERROR, and every delivery line names no caller
-    and the `direct` surface. The surfaces that resolve callers read the same variables and
-    refuse the value themselves."""
+    """Invalid values give empty settings, so the app still starts; the surfaces that resolve
+    callers refuse them.
+    """
     try:
         return CallerSettings.from_env()
     except ValueError as exc:
@@ -1052,7 +868,6 @@ def _caller_settings_from_env() -> CallerSettings:
 
 
 CORS_EXPOSE_HEADERS = (TRACE_ID_HEADER, COMMIT_HEADER, "Server-Timing")
-"""The response headers `create_app` exposes to browser scripts by default."""
 
 
 def create_app(
@@ -1071,24 +886,8 @@ def create_app(
 ) -> FastAPI:
     """Build the shared FastAPI app from mounted surfaces.
 
-    Resolve `executor_max_workers` at call time so configuration loaded by
-    surface imports is available. Platform-level refusals use the platform
-    capability version. Matched surfaces use their catalogue and version.
-
-    The dispatcher tries the matched surface's `classify`, then the platform
-    default. Defaults map validation errors to 400, timeouts to retryable
-    504, routing errors to 404/405, and other exceptions to logged 500
-    responses whose details stay off the wire.
-
-    Admission checks run before FastAPI parses request bodies. They return a
-    `ProblemSpec` directly, separate from exception classification.
-
-    `caller_settings` names each request's delivery identity
-    (`dfo_data_tools.platform.wire.caller.delivery_identity`), read from the environment when
-    omitted.
-
-    `public_paths` names route paths any origin may read with `GET` beside the surfaces'
-    (`Surface.public_paths`), for an app the caller mounts outside the surfaces.
+    Unmatched errors default to 400 for validation, retryable 504 for timeouts, 404/405 for routing
+    and a logged 500 with details kept off the wire.
     """
     if not surfaces:
         raise SurfaceConfigurationError(
@@ -1128,10 +927,7 @@ def create_app(
     )
     install_problem_details_openapi(app)
 
-    # Empty origins disable CORS outside the surfaces' public paths. `expose_headers`
-    # controls which response headers browser scripts can read, beside each response.
-    # `allow_headers` controls request headers. Install CORS outside ServerErrorMiddleware to
-    # cover catch-all responses.
+    # Outside `ServerErrorMiddleware`, to cover catch-all responses.
     _install_cors_outermost_middleware_stack(
         app,
         cors_kwargs={
@@ -1147,24 +943,19 @@ def create_app(
         },
     )
 
-    # Put trace IDs outside CORS so preflight responses are stamped. The image's
-    # build commit is fixed, so resolve it once for the app's lifetime.
     _install_trace_id_outermost_middleware_stack(
         app,
         commit=build_commit(),
         caller=caller_settings if caller_settings is not None else _caller_settings_from_env(),
     )
 
-    # Add gzip first so it sits innermost, wrapping only the router and its exception
-    # handlers. The admission and trace-ID layers re-emit every response as a stream and
-    # gzip leaves streams unencoded, so gzip has to see responses before they do. CORS
-    # and the trace-ID layer then stamp their headers on the encoded response.
+    # Added first so it sits innermost: the outer layers re-emit responses as streams, which gzip
+    # would leave unencoded.
     app.add_middleware(BufferedGzipMiddleware)
 
-    # Cloud Run is the sole ingress and terminates TLS, so its
-    # X-Forwarded-Proto is trusted. The leftmost X-Forwarded-For entry is
-    # Callers control the leftmost X-Forwarded-For entry. Treat `request.client`
-    # as untrusted for authentication and rate limits.
+    # Cloud Run is the sole ingress and terminates TLS, so `X-Forwarded-Proto` is trusted. Callers
+    # control the leftmost `X-Forwarded-For`, so never use `request.client` for authentication or
+    # rate limits.
     app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=functools.partial(_admission_dispatch, ctx=ctx))

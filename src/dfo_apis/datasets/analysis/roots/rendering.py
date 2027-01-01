@@ -1,6 +1,4 @@
-"""The functions that build a resolved analysis root from a rendering (`resolved_root`) and
-report what it summed (`summed_count`, `root_reporters_summed`).
-"""
+"""Builds a resolved analysis root from a rendering and reports what it summed."""
 
 from __future__ import annotations
 
@@ -35,15 +33,9 @@ from dfo_data_tools.materialise.output.profile import OutputProfile
 def summed_count(
     version: StoredVersion | None, *, rendered: int | None, contributors: int, adds: bool = True
 ) -> int:
-    """How many statistical variables a groupby rendering summed into its version, whose record is
-    `version`: the count a stored `stat_vars_summed` warning states (`rendered`), else
-    `contributors`, the statistical variables with rows in the dataset version it renders that its
-    `groupby.codes` selection keeps, the ones the renderer sums
-    (`GroupbyCollapseRendering.contributing_member_count`). 0 under two. 0 too
-    when the record indicates the frame summed nothing, as for a version with no base version or a
-    derived one whose `frame_summed` is false, and when the groupby `adds` nothing, a re-key
-    keeping each `StatVar` in a separate tuple (`groupby.adds_stat_vars`). A missing record or
-    an unrecorded `frame_summed` is unknown and reads as summed."""
+    """How many statistical variables a groupby rendering summed, 0 when under two or nothing was
+    added. A missing record or an unrecorded `frame_summed` reads as summed.
+    """
     if not adds or (
         version is not None
         and (version.base_content_version is None or version.frame_summed is False)
@@ -54,8 +46,6 @@ def summed_count(
 
 
 def trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDeclaration | None:
-    """The declared composite a version's `trace` names as its one provenance selection
-    (`dfo_data_tools.materialise.run.composite`), else `None`."""
     refs = {
         facet.get("ref")
         for facet in trace.get("facets") or ()
@@ -66,11 +56,9 @@ def trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDecl
 
 
 def listed_base(options: Mapping[str, Any], base: str) -> str | None:
-    """The dataset version a root read with `options` names as its rendering's base: `base`,
-    the version a groupby sums, for a sum of every `StatVar`, which keeps the dataset's periods
-    and entities. A party-totals cut, and a sum whose groupby selects `codes`, can each leave a
-    period or an entity out, so a rendering that cuts or selects names no base and is matched
-    to no dataset version."""
+    """The dataset version a rendering may name as its base. A cut, or a sum selecting `codes`, can
+    drop a period or entity, so it names none and matches no dataset version.
+    """
     groupby = options.get("groupby")
     if groupby is None or options.get("without_party_totals") is True or groupby.get("codes"):
         return None
@@ -78,17 +66,12 @@ def listed_base(options: Mapping[str, Any], base: str) -> str | None:
 
 
 def with_summed(root: ResolvedRoot, count: int, named: Sequence[str]) -> ResolvedRoot:
-    """`root` with the `count` statistical variables its groupby summed, `named` as far as its trace names
-    them."""
     if not count:
         return root
     return replace(root, summed_count=count, stat_vars_summed=tuple(named))
 
 
 def rendered_count(manifest: Manifest) -> int | None:
-    """The count of statistical variables with rows the renderer summed into a groupby rendering, as the
-    `stat_vars_summed` warning a version stored while collapses raised one includes, `None`
-    when it includes none."""
     return next(
         (
             warning.contributing_member_count
@@ -103,25 +86,18 @@ _SUMMED_WARNING = "stat_vars_summed"
 
 
 def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
-    """Whether a root version's `warnings` have `reporters_summed`: its groupby sum added the
-    rows of two or more reporting organisations of a dataset declaring
-    `members_report_overlapping_accounts` (`groupby.ReporterCheck`). The code determines, so a
-    warning stored under any wording of its message reads alike."""
+    """Read from the warning code, so the message wording does not matter."""
     return any(warning.code == REPORTERS_SUMMED for warning in warnings)
 
 
 def pinned_handle(root: ResolvedRoot, pin: RootPin | None) -> ResolvedRoot:
-    """`root` with its file stamped with `pin`, where it reads the frame-layout file its pin
-    names (`RootPlan.pin_linked`), so `LiveRootSource.read` fetches no other file under the
-    pin."""
+    """Stamps the pin on the file handle, so `read` fetches no other file under it."""
     if pin is None or not isinstance(root.source, FrameLayoutFile):
         return root
     return replace(root, source=replace(root.source, pin=pin.artifact_digest))
 
 
 def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
-    """What a root's move facts `facts` state about its measure and periods, `None` when it
-    has none."""
     if facts is None:
         return None
     return CarriedFacts(
@@ -146,14 +122,6 @@ def resolved_root(
     trace: Mapping[str, Any] | None = None,
     identity: Mapping[str, object] | None = None,
 ) -> ResolvedRoot:
-    """The root read at `{spec_id, content_version}` with `options`, its frame named by
-    `frame_ref_for` and `artifact`'s enrichment stamp, read through `source`, rendered from the dataset version
-    `base_content_version`. It includes the move facts of `artifact`, else `move_facts`, the
-    version's (`carried_facts`). It bounds `groups` groups (`recorded_groups`). It
-    includes `reporters_summed` when its version warns that its sum added the rows of several
-    reporting organisations (`root_reporters_summed`), and its rows come from the datasets the
-    version's `trace` names (`trace_datasets`), over the parties its `identity` covers
-    (`role_scope_of`)."""
     carried = carried_facts(
         artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
     )
@@ -194,10 +162,9 @@ def resolved_root(
 
 
 def recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int | None:
-    """The most groups `manifest`'s version records (`pricing.recorded_groups`): its coverage
-    dimensions and the statistical variables its frame has as its stored output `profile` and trace bound
-    them (`groupby.recorded_stat_var_bound`), the trace's count only where the profile records
-    every `StatVar` of the frame among them."""
+    """The most groups the version records. The trace's `StatVar` count bounds them only where the
+    profile records every `StatVar` of the frame among them.
+    """
     resolved = manifest.trace.get("resolved_stat_vars")
     return pricing.recorded_groups(
         ((dimension.label, dimension.count) for dimension in manifest.coverage.dimensions),
@@ -213,10 +180,9 @@ def reported_through(
     *,
     of: Callable[[Sequence[str]], Sequence[str]] = tuple,
 ) -> int | None:
-    """The newest year the datasets of a version with `trace` report for the variables it holds, or
-    those `of` them that are read, whatever years its window asked for
-    (`CoverageIndex.reported_through`). `None` where the trace names no dataset or variable, or
-    `coverage` lacks one of its variables."""
+    """The newest year the trace's datasets report for the variables read, whatever window was asked
+    for, or `None` where coverage cannot say.
+    """
     return coverage.reported_through(
         variables=of([ref for ref, count in resolved_variables(trace) if count != 0]),
         provenances=trace_datasets(trace),

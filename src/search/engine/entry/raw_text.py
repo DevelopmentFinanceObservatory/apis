@@ -1,10 +1,4 @@
-"""Entry point for ResolveInput.kind == "raw_text": the free-text query door.
-
-The parser service reads the query, or the Gemini fallback on the parser's contract when it
-cannot (`parser_read.read_query`), and the parsed door answers the request the reading maps
-to (`parsed.handle`). A blank query, or a reading the parsed door refuses, answers
-`variable_not_resolved` without any part read.
-"""
+"""Entry point for `ResolveInput.kind == "raw_text"`, the free-text query door."""
 
 from __future__ import annotations
 
@@ -44,7 +38,6 @@ from search.engine.response_cache_flow import CacheScope
 async def _empty_query_response(
     query: str, *, start_ms: int, params: EntryParams
 ) -> AsyncGenerator[Event]:
-    """Return `variable_not_resolved` directly for a blank query."""
     echo = make_query_echo(query, extract_skipped=True)
     skills_warnings = [
         w
@@ -82,9 +75,6 @@ async def _no_variables_response(
     extract_usage: dict | None,
     timing: dict[str, int],
 ) -> AsyncGenerator[Event]:
-    """Terminal response when the read ran but yielded no request the parsed door answers:
-    reports variable_not_resolved with the query's stripped text.
-    """
     echo = make_query_echo(query, extract_skipped=False)
     skills_warnings = [
         w
@@ -139,13 +129,9 @@ async def handle(
 ) -> AsyncGenerator[Event]:
     """The raw_text door's events for `inp`.
 
-    The parser service reads the query, or the Gemini fallback on the parser's contract when
-    it cannot (`parser_read.read_query`), and the parsed door answers the request the
-    reading maps to (`parsed.handle`), its route read from the reading's analysis. A route
-    that offers Studio sends its `RouteEvent` right after the read. A
-    fallback reading the parsed door refuses answers as a query naming no measure. The
-    reader is noted in `reader_note`, for the request's log line, and in `scope`, which
-    stores layer 1 only under the reader it was looked up for (`CacheScope.note_reader`).
+    A route that offers Studio sends its `RouteEvent` right after the read. The reader is noted in
+    `scope`, which stores layer 1 only under the reader it was looked up for
+    (`CacheScope.note_reader`).
     """
     query: str = inp.query
 

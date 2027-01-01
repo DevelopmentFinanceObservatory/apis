@@ -1,17 +1,4 @@
-"""What the `/v2` datasets and jobs routes read and write: `DatasetsRuntime`.
-
-The runtime has the dataset store and the job store on it, the build core's deps, the working
-bucket a build writes to, the version files a route signs and reads, the task client a worker
-build is dispatched through, and the request scope that binds one catalogue and one graph
-release. It also counts the waits for a build seat per process and the downloads of chosen
-columns (`OpenWaits`), per caller and in all. It caps the version files the component routes read at
-once (`PageReads`), and keeps every caller's per-minute token buckets (`minute.MinuteBuckets`),
-which its admission (`admission.Admission`) takes from.
-
-In the composed app the runtime is built from the Datasets surface's `Deps`
-(`open_live_runtime`), once that surface's lifespan has set them, over a borrow of the shared
-dataset-store pool. A test passes a runtime it builds.
-"""
+"""What the `/v2` datasets and jobs routes read and write. A test passes a runtime it builds."""
 
 from __future__ import annotations
 
@@ -56,23 +43,17 @@ if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 OPEN_WAITS_PER_CALLER = WAIT_CALLER_LIMIT
-# Version files the component routes of one instance read at once. Each decodes at most two row groups of a version's
-# Parquet (`files.PARQUET_ROW_GROUP_ROWS`) on a thread of the shared pool of 40.
+# Each read decodes at most two Parquet row groups on the shared pool of 40 threads.
 PAGE_READS_PER_INSTANCE = PAGE_LIMIT
-# The requests that may wait for each build seat of an instance, as many as may wait for each
-# analysis thread (`analysis_routes.RUN_QUEUE_PER_THREAD`).
+# As many as may wait for each analysis thread.
 SEAT_WAITS_PER_SEAT = 4
-# The CSV streams of chosen columns (`selected_columns`). One that waits on its client or for its
-# turn (`DatasetsRuntime.column_turn`) costs memory alone.
+# A stream waiting on its client or its turn costs memory alone.
 COLUMN_STREAMS_PER_CALLER = 1
 COLUMN_STREAMS_PER_INSTANCE = 8
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
 class VersionFiles(Protocol):
-    """The recorded files of versions, by object name in the bucket of `tier`
-    (`dfo_apis.datasets.serving.builds.keeping.file_location` gives both)."""
-
     def signed_url(
         self,
         tier: StorageTier,
@@ -83,34 +64,26 @@ class VersionFiles(Protocol):
         filename: str,
         method: SignedMethod = "GET",
     ) -> str:
-        """A URL for a `method` request of the object, signed for `SIGNED_URL_TTL`, that downloads as
-        `filename`. The object's existence is read on every call, before any cached URL is
-        reused.
+        """A signed URL for the object. Its existence is read on every call, even with a cached URL.
 
         Raises:
-            ObjectMissing: The bucket has no object under the name
-                (`dfo_apis.stores.artifacts.named.ObjectMissing`).
+            ObjectMissing: the bucket has no object under the name.
         """
         ...
 
     def open(
         self, tier: StorageTier, object_name: str, size: int | None = None
     ) -> AbstractContextManager[BinaryIO]:
-        """A seekable reader of the object for the block, which reads only the bytes asked
-        for, or a small object whole at once when its recorded `size` is given
-        (`dfo_apis.stores.artifacts.named.GcsNamedObjects.open_reader`).
+        """A seekable reader of the object. A small object whose `size` is given is read whole at
+        once.
 
         Raises:
-            ObjectMissing: The bucket has no object under the name
-                (`dfo_apis.stores.artifacts.named.ObjectMissing`).
+            ObjectMissing: the bucket has no object under the name.
         """
         ...
 
 
 class OpenWaits:
-    """The open waits in this process: at most `limit` per caller and `instance_limit` in
-    all."""
-
     def __init__(self, *, instance_limit: int, limit: int = OPEN_WAITS_PER_CALLER) -> None:
         self.limit = limit
         self.instance_limit = instance_limit
@@ -120,8 +93,7 @@ class OpenWaits:
 
     @contextmanager
     def holding(self, caller: str) -> Generator[bool]:
-        """Open a wait for `caller` for the block. Yields `False`, and counts nothing, when the
-        caller already has `limit` open or the instance has `instance_limit`."""
+        """Yields `False`, counting nothing, at either limit."""
         with self._lock:
             admitted = self._open[caller] < self.limit and self._open.total() < self.instance_limit
             if admitted:
@@ -137,22 +109,18 @@ class OpenWaits:
 
     @property
     def total(self) -> int:
-        """The waits open in this process."""
         with self._lock:
             return self._open.total()
 
 
 class PageReads:
-    """The version files the component routes read at once in this process: at most `limit`."""
-
     def __init__(self, limit: int = PAGE_READS_PER_INSTANCE) -> None:
         self.limit = limit
         self._slots = threading.BoundedSemaphore(limit)
 
     @contextmanager
     def holding(self) -> Generator[bool]:
-        """Take a read for the block. Yields `False`, and takes nothing, when `limit` are
-        open."""
+        """Yields `False`, taking nothing, at the limit."""
         admitted = self._slots.acquire(blocking=False)
         try:
             yield admitted
@@ -163,8 +131,7 @@ class PageReads:
 
 @dataclass(frozen=True, kw_only=True)
 class DatasetsRuntime:
-    """What the routes read. `definition_deps` is called inside `request_scope`, under the
-    bound release. `build_rule` is the build-rule revision in the join key."""
+    """`definition_deps` must be called inside `request_scope`, under the bound release."""
 
     store: DatasetStore
     job_store: LiveJobStore
@@ -199,16 +166,13 @@ class DatasetsRuntime:
         )
 
     def ledger(self) -> SpendLedger:
-        """The daily counts over this runtime's store."""
         return SpendLedger(store=self.store, settings=SpendSettings())
 
     def pin_allowances(self) -> LiveAllowanceLedger:
-        """The daily pin limits and budgets over this runtime's store."""
         return LiveAllowanceLedger(store=self.store, limits=allowance_limits(self.settings))
 
     @property
     def admission(self) -> Admission:
-        """The admission of routes 5, 8 and 11 over this runtime's callers, buckets and store."""
         return Admission(
             caller_of=self.caller_of,
             address_of=self.address_of,
@@ -222,8 +186,9 @@ class RuntimeNotStarted(Exception):
 
 
 class RuntimeCell:
-    """The runtime of one `/v2` app, set for its lifespan, and the per-minute buckets every group
-    of the app takes from (`buckets`), so a caller has one bucket of a class for all of them."""
+    """The runtime of one `/v2` app. Every group shares `buckets`, so a caller has one bucket per
+    class.
+    """
 
     def __init__(self, runtime: DatasetsRuntime | None = None) -> None:
         self._runtime = runtime
@@ -248,8 +213,8 @@ class _GcsVersionFiles:
 
         assert isinstance(artifact_store, LiveArtifactStore)
         self._store = artifact_store
-        # One thread for each of the 40 threads of the shared pool the routes run on, so a request
-        # waits for one only while signatures of missing objects, which no request awaits, run.
+        # One signer per thread of the shared pool of 40, so a request does not queue behind
+        # signatures of missing objects, which nothing awaits.
         self._signers = ThreadPoolExecutor(
             max_workers=SIGNINGS_PER_INSTANCE, thread_name_prefix="v2-sign"
         )
@@ -264,8 +229,6 @@ class _GcsVersionFiles:
         filename: str,
         method: SignedMethod = "GET",
     ) -> str:
-        """The link is signed on another thread while this one reads the object's existence. A
-        missing object raises without waiting for the signature, whose result is dropped."""
         named = self._store.named_objects(tier)
         signing = self._signers.submit(
             copy_context().run,
@@ -291,13 +254,11 @@ class _GcsVersionFiles:
 
 @asynccontextmanager
 async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGenerator[None]:
-    """Set `cell` to the runtime built from the Datasets surface's dependency cell `datasets`
-    (`dfo_apis.datasets.execution.deps.DepsCell`) for the block, over a borrow of the shared
-    dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
-    surface's has set its `Deps`. It keeps the process's catalogue and graph release services
-    for the block, taken in a worker thread since a first take loads them, and gives both back
-    on exit. It logs every `datasets.held_id` digest other than the
-    packaged rules' (`held_digests.report_stale_holds`) before serving."""
+    """Set `cell` to the live runtime for the block.
+
+    Call it inside the composed app's lifespan, after the Datasets surface's lifespan has set its
+    `Deps`.
+    """
     from dfo_apis.datasets.execution.definition import definition_deps
     from dfo_apis.datasets.execution.deps import DepsCell
     from dfo_apis.datasets.execution.verify import verify_record
@@ -372,8 +333,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
 
 
 def _report_stale_holds(store: DatasetStore) -> None:
-    """`report_stale_holds` over `store`, logging any failure to read and going on: the
-    check names stale records and refuses nothing at startup."""
+    """A failure is logged and ignored: the check refuses nothing at startup."""
     try:
         report_stale_holds(store)
     except Exception as exc:  # a startup report: no failure to read stops the service

@@ -1,9 +1,4 @@
-"""Shared refusal codes and the response body for `GET /codes/{code}`.
-
-Each API owns its surface-specific catalogue. This module defines codes shared across
-surfaces. The response combines an entry of the code registry
-(`dfo_spec_kit.registry.REGISTRY`) with the catalogue's title and detail for the code.
-"""
+"""Refusal codes shared across surfaces and the body of `GET /codes/{code}`."""
 
 from __future__ import annotations
 
@@ -13,7 +8,6 @@ from typing import Literal
 from dfo_spec_kit.registry import REGISTRY, Classification, CodeEntry
 from pydantic import BaseModel
 
-# code -> (title, default_detail).
 CodeCatalogue = Mapping[str, tuple[str, str]]
 
 PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
@@ -93,7 +87,6 @@ PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "Upstream Version Changed",
         "The upstream source refreshed mid-materialisation and the retry did not converge.",
     ),
-    # Served by the Datasets pin door and the Presentation share routes.
     "allowance_exhausted": (
         "Allowance Exhausted",
         "The caller has spent today's allowance for this kind of write; Retry-After names the "
@@ -113,12 +106,10 @@ class CodeMappingEntry(BaseModel):
     http_status: int | None
 
 
-# What a caller does with a refusal, by code in the component catalogue's `retry_modes`.
 RetryMode = Literal["correct_and_retry", "refresh_then_retry", "retry_after_delay", "do_not_retry"]
 
-# The limit a `resource_exhausted` refusal crossed, stated on its problem body as `limit_name`:
-# the names registered in `dfo_spec_kit.registry.LIMIT_NAMES`, spelled out so the type checker
-# checks each raise site against them. `tests/data_tools/assembler/test_limit_names.py` checks the two match.
+# Spelled out so the type checker checks raise sites. A test matches it to
+# `dfo_spec_kit.registry.LIMIT_NAMES`.
 RegisteredLimitName = Literal[
     "MAX_ENVELOPE_BYTES",
     "MAX_INTENT_BYTES",
@@ -152,7 +143,6 @@ class CodeRegistryEntry(BaseModel):
 def registry_entry_body(
     entry: CodeEntry, catalogue_entry: tuple[str, str] | None
 ) -> CodeRegistryEntry:
-    """The `GET /codes/{code}` body of a registry entry and its catalogue title and detail."""
     title, detail = catalogue_entry if catalogue_entry is not None else (None, None)
     return CodeRegistryEntry(
         code=entry.code,
@@ -172,10 +162,7 @@ def registry_entry_body(
 
 
 class CodeCollision(Exception):
-    """Raised when a code appears in multiple catalogues, even with identical entries.
-
-    Put shared codes in `PLATFORM_CODE_CATALOGUE`. Surface catalogues list
-    surface-specific codes."""
+    """A code appears in two catalogues. Shared codes belong in `PLATFORM_CODE_CATALOGUE`."""
 
     def __init__(self, code: str) -> None:
         self.code = code
@@ -189,7 +176,6 @@ class CodeCollision(Exception):
 
 
 def merge_catalogues(*catalogues: CodeCatalogue) -> dict[str, tuple[str, str]]:
-    """Merge catalogues. Raise `CodeCollision` for any duplicate code."""
     merged: dict[str, tuple[str, str]] = {}
     for catalogue in catalogues:
         for code, entry in catalogue.items():
@@ -208,11 +194,8 @@ _PROBLEM_STATUSES: Mapping[str, int] = {
 
 
 def registered_status(code: str) -> int:
-    """The HTTP status the code registry gives a problem of `code`. A code has one status,
-    whichever endpoints it maps to (`contract/tools/validate_registry.py`).
-
-    Raises:
-        LookupError: The registry gives `code` no problem status.
+    """Raises:
+    LookupError: The registry gives `code` no problem status.
     """
     status = _PROBLEM_STATUSES.get(code)
     if status is None:

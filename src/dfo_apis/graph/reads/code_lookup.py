@@ -12,16 +12,9 @@ from dfo_data_tools.indexes.entity_resolution.types import CodeHit, Entity
 
 @dataclass(frozen=True, slots=True)
 class CodeIndexCodes:
-    """The `code` kind's lookup (`dfo_data_tools.indexes.entity_resolution.types.CodeLookup`) over the code index.
-
-    A code matches when its label or a synonym equals the text under `dfo_data_tools.indexes.code_index.model.five_tuples.fold_text`.
-    the hit includes the first of its texts that does, the label before any synonym. A code's
-    system is named by its graph id, the declaration's `enum_dcid`, which is also the hit's
-    one graph type. A code whose system declares no graph id cannot be named by one, so it is
-    left out.
-
-    `index` returns the code index, read on each lookup, since it can change between
-    requests."""
+    """The `code` kind's lookup over the code index. A code whose system declares no graph id is
+    left out. `index` is read on each lookup, since it can change between requests.
+    """
 
     index: Callable[[], CodeIndex]
 

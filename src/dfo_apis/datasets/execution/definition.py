@@ -16,28 +16,24 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 def unwind_seconds(timeout: float) -> float:
-    """Up to one second, or 10% of the timeout, left after the work deadline for `wait_for` to
-    unwind."""
+    """Time left after the work deadline for `wait_for` to unwind."""
     return min(1.0, timeout * 0.1)
 
 
 def sdmx_deadline(timeout: float) -> float:
-    """The work deadline of a request answered within `timeout` from now."""
     return time.monotonic() + max(0.0, timeout - unwind_seconds(timeout))
 
 
 def classify_definition_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify retrieval refusals, and the registry, materialisation, and snapshot errors a
-    retrieval can raise, at the statuses the code registry gives them.
+    """Classify the errors a retrieval can raise at the statuses the code registry gives them.
 
     Raises:
-        LookupError: `exc` is a refusal whose code has no problem status in the registry.
+        LookupError: A refusal's code has no problem status in the registry.
     """
     return classify_register_exception(exc) or classify_mint_exception(exc)
 
 
 def definition_deps(deps: Deps, *, deadline: float | None) -> DefinitionDeps:
-    """The retrieval view of the surface's `Deps`, with this request's SDMX deadline."""
     settings = deps.settings
     return DefinitionDeps(
         registry=deps.registry,

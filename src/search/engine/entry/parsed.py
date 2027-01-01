@@ -1,12 +1,4 @@
-"""Resolve pre-parsed inputs with per-part variable, entity, time, unit, and source data.
-
-Parsed inputs bypass extraction. A part names or excludes the sources it answers from in
-`sources`, which `interpret_parts` compiles into each part's source scope. The scope words of
-the user's message (`ParsedInput.user_message`) on a request of one part, or of each part's
-text on a request of several, become the part's explicit scope entries beside the
-conversation's included entries (`ParsedInput.carried_entries`,
-`stated_scope.part_scope_intakes`).
-"""
+"""Resolve pre-parsed inputs, which bypass extraction."""
 
 from __future__ import annotations
 
@@ -188,12 +180,8 @@ logger = logging.getLogger(__name__)
 
 
 def _time_for_part(part: ParsedPart, *, read: bool) -> tuple[list[ExtractedDate], Warning | None]:
-    """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text.
-
-    A client's part with neither warns `time_window_defaulted`. A reader's (`read`) does
-    not, as the raw-text door does not for a query that asks for no years. Unparsed text
-    gets its parser warning. `current_year()` keeps date parsing pure and testable.
+    """A client's part with no time warns `time_window_defaulted`. A reader's does not, as the
+    raw-text door does not for a query that asks for no years.
     """
     year = current_year()
     if part.dates:
@@ -204,12 +192,7 @@ def _time_for_part(part: ParsedPart, *, read: bool) -> tuple[list[ExtractedDate]
 
 
 def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
-    """Build the role query from variable text and bare entity names.
-
-    Spaces separate entity names, keeping direction cues local. Axes come from
-    `_entity_roles_for_part`. Return warnings for unrecognised role text. Those
-    entities remain undirected.
-    """
+    """Entity names are space-separated so direction cues stay local."""
     warnings: list[Warning] = []
     for entity in part.entities or ():
         axis = role_axis_for_text(entity.role_text)
@@ -232,20 +215,11 @@ def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
 def _entity_roles_for_part(
     part: ParsedPart, *, parser_query: str | None = None
 ) -> dict[str, list[DoorRole]]:
-    """Map each entity's identity (`ParsedEntity.identity`) to its declared axes, each with
-    the entity's text as its verbatim span and whether the row requests its members
-    (`DoorRole.members`), for one part.
+    """Map each entity's identity to its declared axes.
 
-    A client's role text states its direction. A part a reader read from `parser_query`
-    states it only where the query has a direction word beside the entity's
-    words (`role_text.states_direction`); otherwise the direction is inferred, as the
-    raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles come from
-    the word before each occurrence of the entity's words in `parser_query`
-    (`role_text.uncued_veto_words`), which the direction veto reads
-    (`role_text.role_contradicted`), as the raw-text door's roles do.
-
-    Preserve distinct mentions in order, including a repeated name on opposite
-    axes. Missing or unrecognised role text leaves the entity undirected.
+    A client's role text states its direction, while a reader's part states it only where the query
+    words one beside the entity. Distinct mentions stay in order, including one name on opposite
+    axes.
     """
     roles: dict[str, list[DoorRole]] = {}
     entities = part.entities or []
@@ -279,12 +253,7 @@ def _entity_roles_for_part(
 
 
 def _open_axes_for_part(part: ParsedPart, *, pointer_prefix: str) -> frozenset[RoleAxis]:
-    """Map the part's open role words to flow axes, as `role_text` maps an entity's.
-
-    An unrecognised word, or an axis an entity of the part binds through its `role_text`,
-    raises `request_invalid` at the word's pointer. An axis a role-text-less entity comes to
-    bind is settled at place binding, where the bound role wins (`PlaceRoles.open_axes`).
-    """
+    """Raises `request_invalid` for an unknown word or an axis an entity's `role_text` binds."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     axes: set[RoleAxis] = set()
     for j, word in enumerate(part.open_roles or ()):
@@ -311,10 +280,6 @@ def _open_axes_for_part(part: ParsedPart, *, pointer_prefix: str) -> frozenset[R
 
 
 def _entity_text_warning(part: ParsedPart) -> Warning | None:
-    """Warn when entity-like text appears without a structured entities list.
-
-    Parts with entities skip this heuristic. Parsed input does not run extraction.
-    """
     if part.entities:
         return None
     token = detect_entity_like_phrasing(part.variable_text)
@@ -336,13 +301,6 @@ def _per_part_warnings(
     times: list[tuple[list[ExtractedDate], Warning | None]],
     role_queries_and_warnings: list[tuple[str, list[Warning]]],
 ) -> list[list[Warning]]:
-    """Build one ordered warning list per part.
-
-    Raw-text query warnings stay at the envelope level.
-
-    Warnings cover time, role text, and entity-like variable text. Helper results
-    are passed in to avoid recomputation.
-    """
     per_part: list[list[Warning]] = [[w] if w is not None else [] for _, w in times]
     for i, (_, warnings) in enumerate(role_queries_and_warnings):
         per_part[i].extend(warnings)
@@ -365,51 +323,13 @@ def interpret_parts(
     table_words: Sequence[str] | None = None,
     door: EntryPath = "parsed",
 ) -> InterpretedRequest:
-    """Interpret posted parts for the parsed door and for a reader's parts, one
-    `InterpretedPart` each, in posted order.
+    """One `InterpretedPart` per posted part, in order, for the parsed door and for a reader's
+    parts.
 
-    Only absent time text gets `time_window_defaulted`. Unrecognised text gets the
-    parser's warning. An open role word `_open_axes_for_part` refuses, an entity
-    `part_entities` refuses, and a source mention `compile_part_sources` refuses, point
-    into its part's entry of `pointer_prefixes`, which is the part's `pointer`. Each
-    part's `source_scope` is its compiled sources against the request's catalogue:
-    `None` when it names none, a `SourceRefusal` when its words resolve to no source or
-    to several. Each part's `source_code` is its variable code compiled against its
-    scope (`source_code.compile_part_code`): `None` when it names none, the statistical variables the code
-    names, or a `SourceCodeRefusal`. A part's variable text leaves out the words of each
-    source its scope resolved (`source_scope.without_source_words`) and of its code
-    (`source_code.without_code_words`), and its restatement states the rest.
-
-    A part resolves without the entities it leaves out (`parsed_fields.without_excluded`),
-    which its restatement keeps. `query`, the request's text, is what a breakdown qualifier
-    reads every-member wording against (`parsed_fields.read_qualifiers`), and what the
-    part's negated qualifiers and excluded entities leave out of, read as the raw-text door
-    reads its exclusions (`exclusions`, `parsed_fields.parsed_exclusions` when None): a part
-    discloses each stretch qualifying it that its answer does not leave out
-    (`interpreted.finished_region`), its source scope leaves out the sources a stretch
-    names, and a negated qualifier a label of the query that contains the measure joins the
-    measure's words. A request with no query reads each part's words in its place
-    (`parsed_fields.part_words`), so a resubmit leaves out what the part posts.
-    `reader` is the reader on the parser contract that read the parts from its query
-    (`ReaderContext`), `None` for a client's post or a replay. A
-    reader's parts are read in their normal form (`corrections.normalise_read`), which is
-    each part's restatement, so a client posting the restatements back reads what the
-    reader's request read, apart from what only its query states: its parts state a role only
-    where the query words one (`_entity_roles_for_part`), its sources are soft, no part
-    warns `time_window_defaulted`, and each part takes, among its dropped phrases, the
-    words of each source the query, with each admitted stretch blanked, writes that no part
-    reads (`_unread_sources`), which its answer warns for as not applied. `scope_intakes`, each
-    part's stated scope, read from each part's words when None, as a client's post with no
-    message reads it (`stated_scope.part_scope_intakes`), takes the phrases stating a
-    provider scope out of the words judged as narrowing its measure
-    (`InterpretedPart.measure_qualifiers`). `pins` are each part's
-    confirmed pins (`confirm_part_pins`), none when None. `table_words` are, parallel to
-    the parts, the query's words for the tables each covers when it names sources alone
-    (`parser_parts.parsed_sources_alone`). `door` is the door the parts were posted on.
-
-    A request of one part a reader read includes the query, each admitted stretch blanked,
-    and its unclaimed stretches (`InterpretedRequest.query_text`). Every part of a request
-    that posts a unit as `ParsedPart.unit` reads its unit best effort.
+    Refusals point into the part's entry of `pointer_prefixes`. A reader's parts are read in their
+    normal form, which is their restatement, so posting restatements back reads what the reader's
+    request read, apart from what only its query states. A request with no query reads each part's
+    words in its place. Every part of a request that posts a structured unit reads it best effort.
     """
     if scope_intakes is None:
         scope_intakes = part_scope_intakes(
@@ -425,14 +345,12 @@ def interpret_parts(
         if (measure := exclusions.measures[i]) is not None:
             resolvable = resolvable.model_copy(update={"variable_text": measure})
         parts.append(with_excluded_sources(resolvable, exclusions.sources[i]))
-    # A reader's posted sources are soft, as the raw-text door's scan is: words naming no
-    # source left them in its normal form, and a scope they leave empty refuses its part
-    # alone.
+    # A reader's posted sources are soft, as the raw-text door's scan is.
     read_by_parser = reader is not None
     index, measure_index = get_index(), get_measure_index()
     times = [_time_for_part(p, read=read_by_parser) for p in parts]
-    # A reader's forecast and ranks are posted in its normal form, so every door reads the
-    # operations its parts post and derives the rest alike.
+    # A reader's forecast and ranks are posted in its normal form, so every door derives the rest
+    # alike.
     derived = read_operations(
         parts,
         [dates for dates, _ in times],
@@ -454,9 +372,8 @@ def interpret_parts(
     unit_readings = [
         unit_text(p.unit) if p.unit is not None else UnitReading(p.unit_text) for p in parts
     ]
-    # A source the query's exclusions leave out is the door's reading, as on the raw-text
-    # door, and so is every source a reader posts, so one that leaves the part no source
-    # refuses the part, not the request.
+    # A source the exclusions or a reader leave out is the door's reading, so a part left with no
+    # source refuses alone, not the request.
     source_scopes = [
         compile_part_sources(
             p,
@@ -476,8 +393,7 @@ def interpret_parts(
         part_entities(p, pointer_prefix=prefix)
         for p, prefix in zip(parts, pointer_prefixes, strict=True)
     ]
-    # A code compiles within the sources the part allows. A part whose sources refuse
-    # refuses on them first.
+    # A code compiles within the part's allowed sources. A part whose sources refuse does so first.
     source_codes: list[PartCode | None] = [
         compile_part_code(
             p.source_code,
@@ -488,8 +404,7 @@ def interpret_parts(
         else None
         for p, scope in zip(parts, source_scopes, strict=True)
     ]
-    # Words a mention reads as a source, or that write the part's code, are not the
-    # measure's too.
+    # Words that name a source or write the part's code are not also the measure's.
     variable_texts = []
     for p, scope in zip(parts, source_scopes, strict=True):
         text = p.variable_text.strip()
@@ -498,8 +413,7 @@ def interpret_parts(
         if p.source_code is not None:
             text = without_code_words(text, p.source_code)
         variable_texts.append(text)
-    # A source a stretch leaves out is read by the exclusions, as the raw-text door scans
-    # the blanked text for the sources it leaves unread.
+    # Exclusions read the sources a stretch leaves out, so scan the blanked text for unread ones.
     unread = (
         _unread_sources(
             exclusions.text,
@@ -632,14 +546,11 @@ def interpret_parts(
 
 
 def _giver_phrases(part: ParsedPart, reading: QualifierReading) -> list[str]:
-    """The phrases of the part that hold a word for givers and do not leave them out."""
     asked = [phrase for phrase in part.qualifiers if phrase not in reading.negated]
     return [phrase for phrase in asked if giver_word(phrase) is not None]
 
 
 def _giving_role(part: ParsedPart, reading: QualifierReading) -> GivingRole | None:
-    """The word by which the part itself asks for givers: in one of its phrases, or the open role
-    on their side."""
     for phrase in _giver_phrases(part, reading):
         return giver_word(phrase)
     sides = [word for word in part.open_roles or () if role_axis_for_text(word) == "origin"]
@@ -653,11 +564,10 @@ def _givers_asked(
     query: str | None,
     places: Sequence[MeasurePlace | None],
 ) -> list[GivingRole | None]:
-    """The word each part asks for givers by, which its answer notes where the data does not mark
-    them: its own (`_giving_role`), else the one the `query` a reader read holds
-    (`role_sets.giver_word`). None for a part that names its giver ("aid from France"), and for
-    one that names its places where another part asks itself or names none: "population of Kenya
-    and GDP by donor" asks for donors of the GDP."""
+    """The word each part asks for givers by. None for a part that names its giver, or its places
+    where another part asks or names none: "population of Kenya and GDP by donor" asks about the
+    GDP.
+    """
     own = [_giving_role(p, reading) for p, reading in zip(parts, readings, strict=True)]
     claims = [role is not None or not p.entities for p, role in zip(parts, own, strict=True)]
     asked: list[GivingRole | None] = []
@@ -672,8 +582,7 @@ def _givers_asked(
 
 
 def _posted_receiver(part: ParsedPart) -> Receiver | None:
-    """The receiving side a posted part opens by a word for the places on it ("recipient").
-    "destination", which a reading writes for "to all countries" too, asks for no list."""
+    """ "destination", which a reading also writes for "to all countries", asks for no list."""
     axes = (class_noun_axis(word) for word in part.open_roles or () if word != "destination")
     return "recipient" if "destination" in axes else None
 
@@ -681,9 +590,7 @@ def _posted_receiver(part: ParsedPart) -> Receiver | None:
 def _asks_for_each_giver(
     part: ParsedPart, reading: QualifierReading, *, query: str | None, alone: bool
 ) -> bool:
-    """Whether the part asks for a figure of each giver (`role_sets.asks_for_each`): in the
-    `query` a reader read it `alone` from, else in the part's own phrases, where the query writes
-    them, or by an open role. A part of several that states neither does not say which one asks."""
+    """A part of several that states neither does not say which one asks."""
     phrases = _giver_phrases(part, reading)
     stated = any(giver_word(word) in REFUSING_ROLES for word in part.open_roles or ())
     if query is not None and (alone or (stated and not phrases)):
@@ -704,14 +611,10 @@ def _check_phrase_partition(
     intake: ScopeIntake,
     bind: Sequence[str],
 ) -> None:
-    """Refuse a part whose posted phrases (`parsed_fields.qualifier_phrases`) do not each
-    land in exactly one place: the coded qualifiers, the bind's phrases, the exclusions
-    (`QualifierReading.negated`), an operation (`PartOperations.consumed`), an open axis
-    (`QualifierReading.axis_phrases`), the givers it asks for (`QualifierReading.givers`) or the
-    part's stated scope (`_unscoped`).
+    """Every posted phrase must land in exactly one place.
 
     Raises:
-        AssertionError: A phrase lands in no place or in several, a fault of the reading.
+        AssertionError: a phrase lands in none or several, a fault of the reading.
     """
     places = {
         "coded": {normalize(q.phrase) for q in reading.coded},
@@ -733,10 +636,7 @@ def _check_phrase_partition(
 
 
 def _unscoped(phrases: Sequence[str], intake: ScopeIntake | None) -> tuple[str, ...]:
-    """`phrases`, a part's dropped qualifiers, without the words stating its provider scope
-    entry (`stated_scope.without_scope_phrases`), as the raw-text door reads its dropped
-    phrases: "including imputed multilateral" is the inclusive scope the part's intake
-    reads, so it leaves the phrases the bind reads and warns for."""
+    """Words stating the provider scope leave the phrases the bind reads and warns for."""
     return tuple(
         unscoped
         for phrase in phrases
@@ -752,11 +652,9 @@ def _unread_sources(
     variable_texts: Sequence[str],
     index: CodeIndex,
 ) -> tuple[str, ...]:
-    """The words of each source `query` writes that no part reads: no part posts it, none of
-    the parts' mentions resolved to it, and no entity, measure or code label contains its words
-    (`source_scan.unread_posted_sources`). A phrase a part already drops that contains the
-    words as whole words (`word_runs.writes_words`) reports them, so "AIDS" does not contain "IDS". "Kenya census 2019" read as the population of Kenya with no source
-    gives "Kenya census", as the raw-text door's scan does (`SourceScan.unread`)."""
+    """A phrase a part already drops that writes the words as whole words reports them, so "AIDS"
+    does not contain "IDS".
+    """
     posted = [
         (mention.text, reference)
         for scope in source_scopes
@@ -779,15 +677,10 @@ def _unread_sources(
 
 
 def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:
-    """Rebuild a part from the inputs used by its resolution leg. Its source mentions are
-    the posted ones, the deprecated fields folded in; `interpreted.finished_region`
-    restates them with their resolved references once the leg has run.
+    """Rebuild a part from the inputs its leg used.
 
-    Use the stripped text sent to resolution. Return `None` when it is empty,
-    since a posted whitespace-only part cannot pass `ParsedPart` validation. A part past
-    any other limit of the door also restates as `None`, and logs where it failed, never
-    the values, which are the user's words; a reader's normal form keeps its parts within
-    the caps (`corrections.normalise_read`).
+    None for empty text, which `ParsedPart` refuses, or a part past any other door limit. The log
+    then gives only where it failed, never the values, which are the user's words.
     """
     if not variable_text:
         return None
@@ -821,15 +714,7 @@ def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | N
 
 
 def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, ParsedPart]]:
-    """Deduplicate identical parts in first-seen order, keeping each posted index.
-
-    Equality includes variable text, entities with name, role text, dcid pins and the
-    members and excluded flags, time, unit, source mentions (the deprecated `provenance` and
-    `source_text` folded in), variable code, operations, open roles, `separate`, and the
-    structured dates, unit, quantity, qualifiers, breakdowns and purpose codes. Parts sharing only variable text
-    remain distinct. Original indices keep refusal pointers aligned with the client's
-    posted `/input/parts/{i}`.
-    """
+    """Original indices keep refusal pointers aligned with the client's posted `/input/parts/{i}`."""
     seen: dict[tuple, tuple[int, ParsedPart]] = {}
     for i, part in enumerate(parts):
         key = (
@@ -863,20 +748,12 @@ async def confirm_part_pins(
     resolver: EntityResolver,
     pointer_prefixes: Sequence[str],
 ) -> list[dict[str, Resolution]]:
-    """Confirm pinned dcids and build per-part pre-resolved maps.
+    """Confirm pinned dcids and build per-part pre-resolved maps. A dcid with no type is not
+    confirmed.
 
-    Pins key by the entity's identity (`ParsedEntity.identity`), which for a pinned row is
-    its dcid, so rows pinning one dcid are one entity. An unconfirmed dcid raises
-    `invalid_role_ref` (422). A pin that asks for the members of a group's node
-    (`EntityResolver.group_node_dcids`) raises `request_invalid` at the entity: a group's
-    members come from resolving its name, which a pin skips. Refusals point to the posted
-    field.
-
-    Type confirmation decides validity: one cached read of every type of each pin
-    (`node_types_batch`), and a node with none is not confirmed. A pin includes all its types
-    and the kind they give. Labels load concurrently. `Entity.name` uses
-    the graph label or dcid fallback. Label warnings name the exception and pinned
-    dcids. Type confirmation remains authoritative. Graph data supplies the pin's label.
+    Raises:
+        EngineInputError: `invalid_role_ref` for an unconfirmed dcid, `request_invalid` for a pin
+            that asks for a group's members, which only resolving its name gives.
     """
     pins_by_part = [
         {entity.identity: entity.dcid for entity in part.entities or () if entity.dcid is not None}
@@ -968,14 +845,9 @@ async def confirm_and_interpret(
     table_words: Sequence[str] | None = None,
     door: EntryPath = "parsed",
 ) -> InterpretedRequest:
-    """`parts` with their pins confirmed (`confirm_part_pins`) and their inputs interpreted
-    (`interpret_parts`), the steps both parsed-entry doors run once per request ahead of
-    the fan-out, a refusal pointing into its part's entry of `pointer_prefixes`. `query` is
-    the request's text, `exclusions` what it leaves out, read from `parts` when None,
-    `reader` the reader that read them from its query, `scope_intakes` each part's stated scope, `table_words` the query's words for
-    each part's tables, and `door` the door the parts were posted on. The request's
-    `timing` has how long each step took, as ``confirm_pins`` and ``interpret_parts``;
-    every leg's timing starts from it (`fanout` ``base_timing``)."""
+    """Confirm pins then interpret, once per request ahead of the fan-out. Every leg's timing starts
+    from the request's `timing`.
+    """
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
@@ -999,8 +871,6 @@ async def confirm_and_interpret(
 
 
 def _echo(inp: ParsedInput, *, params: EntryParams) -> QueryEcho:
-    """The answer's echo: the parsed door's, or for a raw_text query a reader read
-    (`EntryParams.read_by`) the raw_text door's, its extraction run."""
     if params.read_by is not None:
         return make_query_echo(inp.raw_query or "", extract_skipped=False)
     return QueryEcho(
@@ -1009,9 +879,6 @@ def _echo(inp: ParsedInput, *, params: EntryParams) -> QueryEcho:
 
 
 def _read_timing(params: EntryParams) -> dict[str, int]:
-    """The steps a raw_text request read by a reader books before the door's steps: the read
-    as `extract`, as the raw_text door books its extraction, and under the reader's step,
-    `parser_read` or `fallback_read`. Empty for every other request."""
     read_by = params.read_by
     if read_by is None:
         return {}
@@ -1019,25 +886,17 @@ def _read_timing(params: EntryParams) -> dict[str, int]:
 
 
 def _read_warnings(params: EntryParams) -> list[Warning]:
-    """The warnings of what a raw_text request's reading left out, empty for any other."""
     return list(params.read_by.warnings) if params.read_by is not None else []
 
 
 def _read_usage(params: EntryParams) -> dict | None:
-    """The tokens a raw_text request's read spent, None for any other request and for a
-    read that spent none."""
     return params.read_by.usage if params.read_by is not None else None
 
 
 def refuse_unanswerable(inp: ParsedInput) -> None:
-    """Run the checks a resolution request meets in the door before any read, in the
-    door's order: the entity count over the deduplicated parts (`check_entity_count`), then
-    each part's entities once its excluded ones are left out (`part_entities`) and its open
-    roles (`_open_axes_for_part`). Checks needing the graph (pins) are not run, and the parser
-    service posts none.
+    """The door's checks that need no read, in the door's order.
 
-    Raises:
-        EngineInputError: The door would refuse the request `request_invalid`.
+    Raises `EngineInputError` where the door would refuse `request_invalid`.
     """
     if inp.target_kind != "resolution":
         return
@@ -1051,13 +910,7 @@ def refuse_unanswerable(inp: ParsedInput) -> None:
 
 
 def studio_route(inp: ParsedInput) -> StudioRoute | None:
-    """The Studio route a parsed request's answer has, read from `inp.analysis`.
-
-    A request that moves to Studio (`moves_to_studio`) gets mode auto: a
-    requires-analysis request at offer or auto, and a resolution at auto. A resolution at
-    offer answers its parts and offers Studio beside them (mode offer). A catalogue or
-    out-of-scope request, and any request at none, has no route. The parser supplies no
-    probability."""
+    """None for a catalogue or out-of-scope request and for any request at none."""
     if moves_to_studio(inp):
         return StudioRoute(mode="auto", probability=None)
     if inp.target_kind == "resolution" and inp.analysis == "offer":
@@ -1066,9 +919,6 @@ def studio_route(inp: ParsedInput) -> StudioRoute | None:
 
 
 def moves_to_studio(inp: ParsedInput) -> bool:
-    """Whether `inp` moves to Studio and answers as declined, requiring analysis: a
-    requires-analysis request at offer or auto, or a resolution at auto, which a reading of
-    a question needing analysis posts on a routed raw_text request."""
     match inp.target_kind:
         case "requires_analysis":
             return inp.analysis != "none"
@@ -1094,12 +944,9 @@ async def handle(
     scope: CacheScope | None = None,
     reader: ReaderContext | None = None,
 ) -> AsyncGenerator[Event]:
-    """Answer a parsed request (`_answer`), its response giving the Studio route its
-    `analysis` reads as (`studio_route`), whatever a layer-2 entry stored.
-
-    A raw_text query a reader read on the parser contract passes its `reader`, so the
-    fan-out reads the query and labels the fields as the raw_text door does. A request a
-    client posts to the parsed door passes none."""
+    """A `reader` makes the fan-out read the query and label fields as the raw_text door does. The
+    Studio route is read from `analysis`, whatever a layer-2 entry stored.
+    """
     route = studio_route(inp)
     async with aclosing(
         _answer(
@@ -1125,10 +972,9 @@ async def handle(
 
 
 def _run_policy(params: EntryParams, *, several: bool) -> RunPolicy:
-    """How the parsed door runs its legs: a request of `several` parts degrades a failing
-    leg to `no_data`, draws on the request's semaphore and resolves its unpinned names in
-    one batch, and a request of one part fails whole on any error and resolves its names in
-    its leg."""
+    """A request of several parts degrades a failing leg to `no_data`, and a request of one part
+    fails whole.
+    """
     return RunPolicy(
         deadline=params.deadline,
         degrade_on_error=several,
@@ -1142,9 +988,9 @@ def _run_policy(params: EntryParams, *, several: bool) -> RunPolicy:
 
 
 def _intake_message(inp: ParsedInput, exclusions: ParsedExclusions) -> str | None:
-    """The message the stated scope reads: the query with each stretch `exclusions`
-    admitted blanked where the message is the query, as the raw-text door reads the
-    blanked text, else the user's message as posted."""
+    """The stated scope reads the blanked text where the message is the query, as the raw-text door
+    does.
+    """
     if inp.user_message is not None and inp.user_message == inp.raw_query:
         return exclusions.text
     return inp.user_message
@@ -1153,11 +999,6 @@ def _intake_message(inp: ParsedInput, exclusions: ParsedExclusions) -> str | Non
 def query_reads(
     inp: ParsedInput, parts: Sequence[ParsedPart]
 ) -> tuple[ParsedExclusions, list[ScopeIntake]]:
-    """What `inp`'s query and message say of `parts` before any part is read: what the
-    query leaves out (`parsed_fields.parsed_exclusions`), then each part's stated scope,
-    which reads the user's message with each admitted stretch blanked where the message is
-    the query, as the raw-text door reads the blanked text
-    (`stated_scope.part_scope_intakes`)."""
     exclusions = parsed_exclusions(list(parts), query=inp.raw_query or "")
     scope_intakes = part_scope_intakes(
         message=_intake_message(inp, exclusions),
@@ -1170,10 +1011,6 @@ def query_reads(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReadRequest:
-    """A resolution request read for the fan-out: its `parts` as read from the query, the
-    `request` interpreted from them, and the sources its query names alone
-    (`parser_parts.parsed_sources_alone`), None for a request no reader read."""
-
     parts: list[ParsedPart]
     request: InterpretedRequest
     alone: SourcesAlone | None
@@ -1191,21 +1028,13 @@ async def read_request(
     resolver: EntityResolver,
     deadline: float,
 ) -> ReadRequest:
-    """Read `inp`'s deduplicated `parts` into the request the fan-out runs, refusals
-    pointing into `pointer_prefixes`.
+    """Read `inp`'s deduplicated `parts` into the request the fan-out runs.
 
-    An entity of a reader's that is a sector's name and no place is read as the sector
-    (`parser_parts.with_sectors_read_as_places`). A reader's parts are read as the raw-text door's extraction read the query
-    (`corrections.read_parser_query`, `parser_parts.read_parser_parts`), which names the stretches no
-    field claims (`Reading.unclaimed`) and corrects a name the query writes
-    otherwise (`parser_name_corrections`). `exclusions` and `scope_intakes` are read again
-    when that changes the parts (`query_reads`). Then the entity count is checked, pins
-    confirmed and every part interpreted (`confirm_and_interpret`)."""
+    A change to the parts makes `exclusions` and `scope_intakes` be read again.
+    """
     name_corrections: tuple[NameCorrection, ...] = ()
     if reader is not None:
-        # The query's words are read as the raw-text door reads them, with each admitted
-        # stretch blanked: compared measures stay separate parts, and the stretches no
-        # field claims reach the bind of a one-part request.
+        # Admitted stretches are blanked, as on the raw-text door.
         posted = parts
         parts = await with_sectors_read_as_places(
             parts, query=exclusions.text, resolver=resolver, deadline=deadline
@@ -1215,9 +1044,8 @@ async def read_request(
         reading = read_parser_query(parts, query=exclusions.text)
         reader = dataclasses.replace(reader, reading=reading)
         parts = list(reading.parts)
-        # Two independent resolver reads. Gather raises a fault in either as itself. A part
-        # whose posted sources leave it none answers before any step (`fanout`
-        # `empty_scope_result`), so neither read resolves its places.
+        # Gather raises a fault in either as itself. A part whose sources leave it none answers
+        # before any step, so neither read resolves its places.
         sourced = [i for i, part in enumerate(parts) if _leaves_a_source(part)]
         name_corrections, read_sourced = await asyncio.gather(
             parser_name_corrections(
@@ -1260,7 +1088,6 @@ async def read_request(
         door="raw_text" if reader is not None else "parsed",
     )
     if reader is not None:
-        # The sources-alone read scans the query for the sources it names.
         request.timing["source_scan"] = scan_ms
     return ReadRequest(
         parts=parts,
@@ -1287,17 +1114,12 @@ async def _answer(
 ) -> AsyncGenerator[Event]:
     """Answer a parsed request, from `scope`'s layer 2 when it has the same input.
 
-    A fresh run reports its health to `scope` so the caller stores only a complete
-    answer. Direct callers may omit `scope`.
-
-    A request whose `target_kind` is not resolution, or a resolution that moves to Studio
-    (`moves_to_studio`), answers before any part is read (`_disposition_events`). Parts that post their unit as `ParsedPart.unit` read it best
-    effort, as the raw-text door reads its typed unit phrase. A part reads the form and base
-    it posts as `ParsedPart.quantity`, and one that posts none reads as a plain amount or
-    count (`quantity.posted_quantity_answer`)."""
+    A fresh run reports its health to `scope`, so only a complete answer is stored. A non-resolution
+    target, or a resolution that moves to Studio, answers before any part is read.
+    """
     if inp.target_kind != "resolution" or moves_to_studio(inp):
-        # A resolution that moves to Studio answers as a requires-analysis request. Its
-        # parts still name the measures and places the declined answer's scope reads.
+        # A moved resolution's parts still name the measures and places the declined answer's scope
+        # reads.
         disposed = (
             inp
             if inp.target_kind != "resolution"
@@ -1316,7 +1138,7 @@ async def _answer(
     parts = [p for _, p in parts_with_indices]
     exclusions, scope_intakes = query_reads(inp, parts)
 
-    # A client's post keys layer 2 on what it posts. A reader's request has layer 1 alone.
+    # A reader's request has layer 1 alone.
     if scope is not None and reader is None:
         cached = await scope.lookup_parsed_input(inp, stated_scopes=scope_intakes)
         if cached is not None:
@@ -1437,8 +1259,8 @@ async def _answer(
             graph=graph,
             start_ms=start_ms,
             params=params,
-            # Built once every part's source scope has exited, so the reads run
-            # through the request's catalogue.
+            # Built after every part's source scope has exited, so the reads run through the
+            # request's catalogue.
             preview_reads=ComponentReads(
                 identity_version=params.identity_version,
                 graph=graph,
@@ -1461,8 +1283,6 @@ async def _answer(
 def _scope_references(
     scopes: Sequence[SourceScope | SourceRefusal | None],
 ) -> tuple[SourceReference, ...]:
-    """The references the parts' included mentions resolved to (`compile_part_sources`), a
-    collection's members each, in posted order without repeats."""
     named: dict[str, SourceReference] = {}
     for scope in scopes:
         if not isinstance(scope, SourceScope):
@@ -1477,11 +1297,6 @@ def _scope_references(
 
 
 def _leaves_a_source(part: ParsedPart) -> bool:
-    """Whether `part`, a reader's, leaves itself a source to answer from: its posted
-    sources, soft as `interpret_parts` reads a reader's (`with_known_sources`),
-    compile to a scope admitting one, or it posts none. A part they leave none, or whose
-    sources refuse, answers with no step run (`fanout` `empty_scope_result`,
-    `source_refusal_result`)."""
     if not part.sources:
         return True
     scope = compile_part_sources(
@@ -1494,9 +1309,6 @@ def _leaves_a_source(part: ParsedPart) -> bool:
 
 
 def _posted_references(parts: Sequence[ParsedPart]) -> tuple[SourceReference, ...]:
-    """The sources `parts` post resolved against the request's catalogue
-    (`compile_part_sources`, `_scope_references`), mentions that resolve to none left
-    out."""
     scopes = [
         compile_part_sources(
             part,
@@ -1511,8 +1323,7 @@ def _posted_references(parts: Sequence[ParsedPart]) -> tuple[SourceReference, ..
 
 
 def _recall_timing(timing: Mapping[str, int], regions: Sequence[RegionResult]) -> dict[str, int]:
-    """`timing`, the request's shared steps, with the longest time in `regions` for each
-    other step, since the legs run side by side."""
+    """The longest time for each step, since the legs run side by side."""
     merged = dict(timing)
     for region in regions:
         for step, ms in region.timing_by_step.items():
@@ -1533,14 +1344,9 @@ async def _catalogue_answer_events(
     params: EntryParams,
     scope: CacheScope | None,
 ) -> AsyncGenerator[Event]:
-    """The catalogue answer of a parser-read resolution whose text names sources alone
-    and whose every part reads as a catalogue question (`region.result.read_as_catalogue`),
-    once its recall in `out` ends: the sources its parts' mentions resolved to
-    (`compile_part_sources`), the place its entities confirm, its legs' usage, health and
-    step timings (`_recall_timing`).
-
-    The answer reads the query beyond the parts, which it notes as read
-    (`degraded_reads.note_words_read`)."""
+    """The catalogue answer of a reading that names sources alone, after its recall. It reads the
+    query beyond the parts, so it notes the words as read.
+    """
     note_words_read(query)
     usage = None
     for region in out.regions:
@@ -1576,8 +1382,7 @@ async def _catalogue_answer_events(
 async def _confirmed_country(
     texts: Sequence[str], *, resolver: EntityResolver, deadline: float
 ) -> GraphRef | None:
-    """The one country `texts` resolve to, or None when they resolve to none or to two,
-    as the raw-text door confirms a catalogue or declined answer's place."""
+    """None when the texts resolve to no country or to two."""
     names = list(dict.fromkeys(name for text in texts if (name := text.strip())))
     if not names:
         return None
@@ -1606,27 +1411,11 @@ async def _disposition_events(
     degraded: bool = False,
     timing: Mapping[str, int] | None = None,
 ) -> AsyncGenerator[Event]:
-    """Answer a catalogue, out-of-scope or requires-analysis request as the raw-text door
-    answers one after extraction, with no recall or bind.
+    """Answer a catalogue, out-of-scope or requires-analysis request with no recall or bind.
 
-    A catalogue answer a parser-read resolution falls back to after its recall
-    (`_catalogue_answer_events`) passes the `sources` its parts named, which replace the
-    scan, the usage of its legs (`llm_usage`), their health (`timed_out`, `degraded`) and
-    their step `timing`, which the answer's timing starts from.
-
-    `scope.sources` are the sources its topics post (`_posted_references`), in whatever
-    language the query writes them, followed by every other source `raw_query` names,
-    scanned against its topics (its parts' variable texts) as the raw-text door scans a
-    question against its measures (`source_scan.scan_sources`). The scan reads the posted
-    sources and each posted entity as the read's requests (`parser_source_requests`,
-    `entity_source_requests`), so an organisation the reading posts as an entity, "OECD",
-    names its source, while a party names none. Beside a topic a contested hit names none, and a scan that fails adds none and keeps the answer out of the
-    response cache.
-    `scope.place` is the one country the posted entities, the request's and its parts',
-    other than excluded ones, confirm, with no place on a resolver failure or timeout, as
-    on the raw-text door. An entity whose every occurrence lies inside a source the scan
-    names is a word of that source's name and no place (`source_scan.covered_entities`):
-    "Kenya" in "the Kenya Census data"."""
+    A failed source scan keeps the answer out of the response cache. An entity that only occurs
+    inside a named source is a word of its name and no place: "Kenya" in "the Kenya Census data".
+    """
     posted_entities = [
         *(inp.entities or ()),
         *(e for part in inp.parts for e in part.entities or ()),
@@ -1638,8 +1427,8 @@ async def _disposition_events(
     if sources is None:
         named = _posted_references(inp.parts)
     else:
-        # A resolution read as a catalogue names sources alone, so every place it posts is
-        # a word of a source's name (`source_scan.sources_alone`).
+        # A resolution read as a catalogue names sources alone, so every place it posts is a word of
+        # one.
         places = []
     if sources is None and inp.raw_query:
         scan_t0 = now_ms()

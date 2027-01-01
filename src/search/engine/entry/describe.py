@@ -1,17 +1,8 @@
 """The describe entry: a stored dataset stated as stored, with no words.
 
-A `DescribeRequest` enters `core.resolve_events` beside the public `ResolveRequest` and runs
-the definition read over one `DescribeEntry`
-(`described_dataset.handle`). The public request schema has no member for it. Only the
-service builds one, from a definition its registry stores.
-
-The entry differs from a search's part in three ways. It posts no words, so the part
-echoes no variable text and states no departure from a question. It reads the stored
-definition as stored: no containing total, bilateral line or latest window is chosen for
-it as a fresh search would choose. And its Spec is minted
-as the stored definition, under its id (`DefinitionPayload.minted_as`). An answer
-whose member query differs from the definition's is an internal error naming the dataset
-(`dfo_apis.search.runtime.errors.MintedQueryMismatch`).
+Only the service builds a `DescribeRequest`. No containing total, bilateral line or latest window is
+chosen as a fresh search would, and an answer whose member query differs from the definition's is an
+internal error (`MintedQueryMismatch`).
 """
 
 from __future__ import annotations
@@ -26,12 +17,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 
 @dataclass(frozen=True, slots=True)
 class DescribeEntry:
-    """One stored dataset: its id and the definition it is stored under, at either identity
-    version.
-
-    Raises:
-        ValueError: `dataset_id` is not the id `identity` hashes to.
-    """
+    """Raises `ValueError` when `dataset_id` is not the id `identity` hashes to."""
 
     dataset_id: str
     identity: BaseIdentity
@@ -43,9 +29,6 @@ class DescribeEntry:
 
 @dataclass(frozen=True, slots=True)
 class DescribeInput:
-    """The input of a `DescribeRequest`: one entry, answered by the `dataset_resubmit` door
-    under its budget, with no query to echo."""
-
     entry: DescribeEntry
     kind: Literal["dataset_resubmit"] = "dataset_resubmit"
     raw_query: None = None
@@ -53,8 +36,5 @@ class DescribeInput:
 
 @dataclass(frozen=True, slots=True)
 class DescribeRequest:
-    """A request to describe one stored dataset, with the response options of a
-    `ResolveRequest`."""
-
     input: DescribeInput
     response_options: ResolveOptions | None = None

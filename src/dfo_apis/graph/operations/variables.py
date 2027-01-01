@@ -1,62 +1,9 @@
-"""Build and page the list of every `StatVar` Search serves, one row per `StatVar`.
+"""Build and page the list of every `StatVar` Search serves, one row each.
 
-`dfo_apis.v2.graph` reads it for `GET /v2/graph/node?kind=indicator`, for the Parquet file
-`format=parquet` redirects to, and, through `Variables.at_place`, for the indicators
-`GET /v2/graph/node/members?relation=variable` lists at a place.
-
-The list is the set `GET /internal/search/catalogue` counts as `indicators`
-(`dfo_data_tools.indexes.series_coverage.served_variables.served_variables`): the variables the origin catalogue lists
-under the DFO, base Data Commons and UN System origins, and the coverage variables with an
-observation on a facet of an admitted provenance, less the withheld ones. It is complete for the
-builds a request binds: the origin catalogue, coverage index and code index, and the graph release
-whose arcs give the labels. Search can also admit a base Data Commons indicator through a live
-lookup, and the inventory does not list such a variable.
-
-Each row, from `dfo_data_tools.indexes.series_coverage.served_variables.variable_rows`, has the `StatVar`'s dcid
-(`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
-Dataset refs with it (`datasets`), and the sources the source catalogue
-(`dfo_apis.graph.operations.sources.build_source_catalogue`) lists those refs' entries under
-(`sources`). A Dataset ref is a source catalogue entry, unless the entry has some member
-provenances of a declared code index dataset and not all of them
-(`dfo_data_tools.indexes.series_coverage.served_variables.split_dataset`). Such an entry is no ref, and its variables are
-listed under the declared dataset's id, as `dfo_apis.graph.operations.members` lists them. The refs
-are built apart from the rows (`dfo_data_tools.indexes.series_coverage.served_variables.VariableRows.dataset_refs`, and
-the source catalogue's entries), so a Dataset whose variables Search serves none of is still a ref.
-
-Labels come from memory with no graph read, from the UN tables' names for a UN variable, else
-the bound release's or the arc tables' (`Catalogue.held_arcs`). A label is `null` where its
-owner has no name, and where no in-memory table has the variable, such as a coverage
-variable no arc table names. The second kind adds the permanent gap `labels_not_held` to
-`Variables.gaps` and to the Parquet table's `gaps` metadata.
-
-The rows are built once per catalogue build, graph release, coverage build, code index and UN
-switch (`ListingKey`), on a worker thread, with the source index lists they read
-(`catalogue_lists`). Concurrent requests under one key share one build, and only the build has a
-thread (`Latest`). Running builds are kept apart from the last two finished builds asked for, so a
-running build never evicts a finished one, and during a swap the requests still bound to the old
-builds and those bound to the new ones each find theirs. A failed build is dropped with the
-local variables referenced by its traceback. A live surface builds the rows of the stamp it binds at startup
-(`warm_variables`), and a later stamp builds on its first request. The origin catalogue's
-background refresh, run on a request, checks for a new build at most once every 300 s
-(`ORIGIN_CATALOGUE_RECHECK_SECONDS`).
-
-`variable_page` pages rows in dcid order. `Variables.digest` names the listing: the sha256 hex of
-the table's Parquet bytes, which covers the rows and the table's `sources_held`, `datasets_held`,
-`origins_served` and `built_from`. Two instances naming the same builds can differ in their packaged
-source registries, and so in `sources`, and their digests then differ. The routes bind each cursor
-(`dfo_apis.graph.wire.cursor`) to the digest, so a cursor issued under another listing is refused and
-the client restarts the walk. During a rollout, or until every instance has refreshed after a build
-change (up to about six minutes), instances can serve different listings, so a walk can meet a
-refused cursor more than once.
-
-The whole list is also one Parquet file with Snappy compression
-(`dfo_apis.graph.nodes.variables_table`), built with the rows and stored in memory beside them.
-Identical rows give identical bytes on every instance of one image, so its digest names the same
-file on each. The file's `origins`, `datasets` and `sources` columns let a client filter it.
-
-`bind_variables` raises `VariablesNotServed` where the catalogue is not a loaded
-`CatalogueSnapshot`, since it has no tables to list from. The routes answer it 404 `not_found` with
-the cause `origin_not_served`.
+The list is complete for the bound builds, except base indicators that Search admits only by a live
+lookup. Dataset refs are built apart from the rows, so a Dataset with no served variable is still a
+ref. Each cursor is bound to the table's digest. Instances can serve different listings until all
+have refreshed, so a walk can meet a refused cursor and restart.
 """
 
 from __future__ import annotations
@@ -104,17 +51,13 @@ _BUILDS_KEPT = 2
 
 
 class VariablesNotServed(Exception):
-    """The bound catalogue is not a loaded `CatalogueSnapshot`, so it has no tables to list
-    statistical variables from. The routes answer it 404 `not_found`."""
+    """The routes answer 404 `not_found`."""
 
     def __init__(self) -> None:
         super().__init__("this deployment holds no origin catalogue to list StatVars from")
 
 
 class ListingKey(NamedTuple):
-    """What the rows depend on: the catalogue build, the bound release (its DFO arcs label the
-    DFO variables), the coverage build, the code index and the UN switch."""
-
     catalogue: str
     release: str
     coverage: str
@@ -124,10 +67,9 @@ class ListingKey(NamedTuple):
 
 @dataclass(slots=True)
 class Variables:
-    """Every served `StatVar`'s row in dcid order, the list's gaps, each source-index entry that
-    is no Dataset ref mapped to the declared dataset listing its variables, the Parquet table of
-    every row and the sha256 hex of its identity bytes, and the rows of the places asked for most
-    recently."""
+    """`split_entries` maps each source-index entry that is no Dataset ref to the declared dataset
+    listing its variables.
+    """
 
     rows: tuple[VariableRow, ...]
     gaps: tuple[str, ...]
@@ -140,7 +82,6 @@ class Variables:
     def at_place(
         self, place: str, *, catalogue: CatalogueSnapshot, coverage: CoverageIndex
     ) -> tuple[VariableRow, ...]:
-        """Rows the bound build indexes at the place, reused across pages."""
         with self.lock:
             if (found := self.place_selections.get(place)) is not None:
                 self.place_selections.move_to_end(place)
@@ -172,9 +113,6 @@ class Variables:
 
 @dataclass(frozen=True, slots=True)
 class _Bound:
-    """What one request binds: the catalogue, coverage and code index the rows read, the key
-    naming them, and the builds `built_from` names."""
-
     catalogue: CatalogueSnapshot
     coverage: CoverageSnapshot
     index: CodeIndex
@@ -183,8 +121,7 @@ class _Bound:
 
 
 def bind_variables(served: ServedCoverage) -> _Bound:
-    """The builds the request binds, its coverage from `served`. Refuses `VariablesNotServed`
-    where the catalogue is no loaded `CatalogueSnapshot`."""
+    """Raises `VariablesNotServed` where the catalogue is no loaded `CatalogueSnapshot`."""
     catalogue = current_catalogue()
     if not isinstance(catalogue, CatalogueSnapshot):
         raise VariablesNotServed()
@@ -212,8 +149,9 @@ def bind_variables(served: ServedCoverage) -> _Bound:
 
 
 def build(bound: _Bound) -> Variables:
-    """The rows and table of the builds `bound` names. Runs on a worker thread in the
-    request's context, so the source index lists read the catalogue the request binds."""
+    """Runs on a worker thread in the request's context, so the source lists read the bound
+    catalogue.
+    """
     started = time.monotonic()
     catalogue = bound.catalogue
     lists = catalogue_lists(catalogue.build_id)
@@ -229,7 +167,7 @@ def build(bound: _Bound) -> Variables:
     )
     unlabelled: set[str] = set()
     for row in built.rows:
-        # Only a row with no label can be one no table has.
+        # Only a row with no label can be one that no table has.
         if (
             row.label is None
             and catalogue.un_variable(row.ref) is None
@@ -242,7 +180,7 @@ def build(bound: _Bound) -> Variables:
         group for group in ORIGIN_GROUPS if group != "un" or catalogue.un_system_enabled
     )
     sources = frozenset(lists.datasets_by_source)
-    # Built apart from the rows, so a ref no served variable names is still available.
+    # Built apart from the rows, so a ref that no served variable names is still available.
     refs = (frozenset(lists.provenances_by_dataset) - built.split_entries.keys()) | (
         built.dataset_refs
     )
@@ -298,7 +236,6 @@ class Latest:
         self._done: OrderedDict[ListingKey, Variables] = OrderedDict()
 
     def peek(self, key: ListingKey) -> Variables | None:
-        """The rows built under `key`, where its build has finished."""
         with self._lock:
             found = self._done.get(key)
             if found is not None:
@@ -306,7 +243,6 @@ class Latest:
             return found
 
     async def get(self, key: ListingKey, build: Callable[[], Variables]) -> Variables:
-        """The rows built under `key`, joining its build or starting one."""
         with self._lock:
             if (found := self._done.get(key)) is not None:
                 self._done.move_to_end(key)
@@ -315,8 +251,8 @@ class Latest:
             started = future is None
             if future is None:
                 future = Future()
-                # A running future refuses `cancel`, so a request that goes away while it waits
-                # leaves the build to the others.
+                # A running future refuses `cancel`, so a departing request leaves the build to the
+                # others.
                 future.set_running_or_notify_cancel()
                 self._running[key] = future
         if started:
@@ -368,7 +304,6 @@ LATEST = Latest()
 
 
 async def variables_of(bound: _Bound) -> Variables:
-    """The rows and table of the builds `bound` names, built once per key."""
     found = LATEST.peek(bound.key)
     if found is not None:
         return found
@@ -376,7 +311,6 @@ async def variables_of(bound: _Bound) -> Variables:
 
 
 def publish_variables() -> tuple[bytes, Mapping[str, str]]:
-    """The Parquet table and the split source-index entries it omits."""
     from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
     variables = build(bind_variables(get_coverage_service()))
@@ -433,7 +367,6 @@ def decode_variables(body: bytes, split_entries: Mapping[str, str]) -> PreparedV
 
 
 async def load_variables(coverage: ServedCoverage, prepared: PreparedVariables) -> None:
-    """Only the candidate release views can validate the staged table's identity."""
     bound = bind_variables(coverage)
     if prepared.built_from != bound.built_from:
         raise VariablesMismatch("Variables table does not match the served release")
@@ -441,9 +374,7 @@ async def load_variables(coverage: ServedCoverage, prepared: PreparedVariables) 
 
 
 async def warm_variables(coverage: ServedCoverage) -> None:
-    """Build the rows and table of the builds the caller binds, with `coverage` the surface
-    serves, so the first request finds them. A request that arrives during the build joins
-    it. A failure logs, and the first request builds again."""
+    """A failure logs, and the first request builds again."""
     started = time.monotonic()
     try:
         await variables_of(bind_variables(coverage))
@@ -461,7 +392,6 @@ def variable_page(
     after: cursor.Position | None,
     limit: int,
 ) -> tuple[tuple[VariableRow, ...], str | None]:
-    """The rows that follow the position `after`, and the cursor past them."""
     start = 0
     if after is not None:
         start = bisect.bisect_right(rows, after.dcid, key=lambda row: row.ref)

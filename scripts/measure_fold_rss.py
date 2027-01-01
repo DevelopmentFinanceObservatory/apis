@@ -131,7 +131,6 @@ from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.release.serving.service import Release
 
 _STAT_VARS = 200
-# The most StatVars a frame of `--groups` holds while its groups hold fewer rows.
 _MAX_STAT_VARS = 4_000
 _PROVIDERS = 30
 _RECIPIENTS = 150
@@ -146,10 +145,8 @@ _CELLS = _PROVIDERS * _RECIPIENTS * len(_YEARS)
 _FLOW_SYSTEM = "crsFlow"
 _METHOD_COLUMN = "measurementMethod"
 _ESTIMATED_METHOD = "Estimated"
-# The StatVar the `absent` variant adds to the code index and the trace, with no row.
 _ABSENT_STAT_VAR = "CRSSyntheticAbsent"
-# Each `--variant`, and what its fold ends in: the groups written, or the error it raises (see
-# the module docstring).
+# What each `--variant`'s fold ends in.
 VARIANTS: dict[str, type[BaseException] | None] = {
     "facet": None,
     "absent": RollupNotSummableError,
@@ -159,13 +156,7 @@ VARIANTS: dict[str, type[BaseException] | None] = {
 
 @dataclass(frozen=True)
 class FrameShape:
-    """A frame of `rows` rows whose render writes `groups` groups. Each group is one
-    `crsPurpose` in one (provider, recipient, year) cell and holds `flows` StatVars, one a
-    `crsFlow` code: `full_groups` groups over `purposes` purposes, cell after cell, and, when
-    `remainder` is set, one group of an extra purpose holding that many StatVars. Without
-    `flow_axis` each StatVar is its purpose alone and every group one row. `asked` is the
-    groups `frame_shape` was asked for, and `variant` the rule by which the fold sums or refuses
-    the frame (`VARIANTS`), `None` for the plain sum."""
+    """A frame of `rows` rows whose render writes `groups` groups."""
 
     rows: int
     asked: int | None
@@ -182,11 +173,9 @@ class FrameShape:
 
     @property
     def frame_rows(self) -> int:
-        """The rows the stored frame holds: `rows`, and the twin a `facet` frame adds."""
         return self.rows + (1 if self.variant == "facet" else 0)
 
     def stat_vars(self) -> list[tuple[int, int]]:
-        """The (purpose, flow) of each StatVar the frame holds."""
         held = {
             (purpose, flow)
             for purpose in range(min(self.purposes, self.full_groups))
@@ -197,8 +186,6 @@ class FrameShape:
 
 
 def frame_shape(rows: int, *, groups: int | None, variant: str | None = None) -> FrameShape:
-    """The shape of a frame of `rows` rows folded to `groups` groups, or to one group a row
-    over 200 one-code StatVars when `groups` is `None`, of `variant` (`VARIANTS`)."""
     flows = 1 if groups is None else rows // groups
     full_groups = rows // flows
     shape = FrameShape(
@@ -241,13 +228,7 @@ def _stat_var_refs(shape: FrameShape) -> list[str]:
 
 
 def build_frame_bytes(shape: FrameShape) -> bytes:
-    """The canonical frame of `shape` as a mint stores it (`write_canonical_frame`). Row `i` of
-    the full groups is flow `i % flows` of group `i // flows`, which is purpose `group %
-    purposes` in cell `group // purposes`, a (provider, recipient, year) triple; the remainder's
-    rows sit in cell 0. Without a flow axis, every cell but the last holds every StatVar.
-
-    A `facet` frame adds a twin of the first row whose `measurementMethod` is `Estimated`, and
-    an `order` frame's stored rows swap their last two (`FrameShape.variant`)."""
+    """The canonical frame of `shape` as a mint stores it."""
     index = np.arange(shape.rows, dtype=np.int64)
     full_rows = shape.full_groups * shape.flows
     in_full = index < full_rows
@@ -292,7 +273,7 @@ def build_frame_bytes(shape: FrameShape) -> bytes:
     write_canonical_frame((frame,), sink=sink)
     if shape.variant != "order":
         return sink.getvalue()
-    # The writer orders the rows, so the swap is made on the bytes it wrote.
+    # The writer orders rows, so swap them in the bytes it wrote.
     stored = pq.read_table(io.BytesIO(sink.getvalue()))
     last = stored.num_rows - 1
     swapped = io.BytesIO()
@@ -301,9 +282,6 @@ def build_frame_bytes(shape: FrameShape) -> bytes:
 
 
 def _code_index(shapes: Iterable[FrameShape]) -> CodeIndex:
-    """The `crsPurpose` code of each StatVar of `shapes`, and its `crsFlow` code when the shape
-    has a flow axis, each system summable, and for an `absent` shape one more StatVar coded as
-    the first, which the frame holds no row of."""
     shapes = tuple(shapes)
     flow_axis = shapes[0].flow_axis
     held = sorted({stat_var for shape in shapes for stat_var in shape.stat_vars()})
@@ -376,8 +354,6 @@ def _code_index(shapes: Iterable[FrameShape]) -> CodeIndex:
 
 
 class _DroppedSink:
-    """Hashes and counts the bytes and lines written to it, and keeps none of them."""
-
     def __init__(self) -> None:
         self.hash = hashlib.sha256()
         self.size = 0
@@ -406,8 +382,6 @@ class _DroppedSink:
 
 
 class _DroppingStore:
-    """The one store call a render without a bundle makes, `open_put`, into a `_DroppedSink`."""
-
     def __init__(self) -> None:
         self.sinks: list[_DroppedSink] = []
 
@@ -428,8 +402,6 @@ class _DroppingStore:
 
 
 class _NamingGraph:
-    """Names every node after its dcid, for the names a render reads (`EnrichmentLookup`)."""
-
     def node_arcs_many(
         self,
         dcids: Sequence[str],
@@ -445,9 +417,7 @@ class _NamingGraph:
 
 
 def _fold(path: Path, *, shape: FrameShape, code_index: CodeIndex) -> None:
-    """Reads the stored frame of `shape` at `path` and renders its `crsPurpose` groupby to CSV,
-    as a head hit renders it (`current._rendered_from_frame`), checking that it wrote one line
-    a group, or raised what its variant ends in (`VARIANTS`)."""
+    """Renders as a head hit does and checks the variant's outcome."""
     data = path.read_bytes()
     frame = read_stored_frame(data, media_type=CANONICAL_FRAME_MEDIA_TYPE, digest=path.name)
     del data
@@ -469,7 +439,6 @@ def _fold(path: Path, *, shape: FrameShape, code_index: CodeIndex) -> None:
 
 
 _RELEASE_ID = "measure-fold-rss"
-"""The id of the stand-in release the script binds, whose id is all a render reads of it."""
 
 
 def _render(
@@ -492,16 +461,13 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=shape.frame_rows,
         code_index=code_index,
-        # A CSV file states no move facts. The coverage key is the id of the stand-in release
-        # the script binds (`_RELEASE_ID`).
+        # A CSV file states no move facts.
         facts_stamp=facts_stamp(code_index, _RELEASE_ID),
         resolved_stat_var_refs=_stat_var_refs(shape),
     )
 
 
 def _grant(shape: FrameShape, path: Path) -> int:
-    """`pricing.stored_render_charge` for a fold of the frame of `shape` at `path`, priced at the
-    groups its render writes."""
     now = datetime.now(UTC)
     location = StoredArtifactLocation(
         artifact_digest=path.name,
@@ -528,18 +494,14 @@ type _Frame = tuple[FrameShape, Path]
 
 
 def _measure_child(frames: Sequence[_Frame], warm_up: _Frame) -> dict[str, object]:
-    """Folds each of `frames` at once, each under its own reservation, after a warm-up fold of
-    `warm_up`, and returns the grants and the peak above idle, checking each fold ended as its
-    variant does (`_fold`)."""
-    # A render's names are cached per release content key, and only that key and the id are read.
+    # Names are cached per release content key, and only that key and the id are read.
     bind_release(cast(Release, SimpleNamespace(release_id=_RELEASE_ID, content_key=_RELEASE_ID)))
     code_index = _code_index([warm_up[0], *(shape for shape, _path in frames)])
     _fold(warm_up[1], shape=warm_up[0], code_index=code_index)
     gc.collect()
     grants = [_grant(shape, path) for shape, path in frames]
     ledger = ByteLedger(
-        # Wide enough for the pair's grants, which pass the default budget past about 600,000
-        # rows a fold.
+        # Wide enough for the pair's grants past about 600,000 rows a fold.
         budget_bytes=max(DEFAULT_BUDGET_BYTES, sum(grants) + DEFAULT_STUDIO_RESERVE_BYTES),
         studio_reserve_bytes=DEFAULT_STUDIO_RESERVE_BYTES,
         background_cap_bytes=DEFAULT_FLAT_CHARGE_BYTES,
@@ -594,8 +556,8 @@ def _measure_child(frames: Sequence[_Frame], warm_up: _Frame) -> dict[str, objec
         "grants": grants,
         "idle_bytes": idle,
         "peak_above_idle_bytes": peak - idle,
-        # The most bytes Arrow's pool held at once in the process, which its allocator's
-        # retention leaves out, so a resident peak far above it is the allocator's.
+        # The Arrow pool's peak leaves out allocator retention, so a far higher resident peak is the
+        # allocator's.
         "arrow_max_bytes": pa.default_memory_pool().max_memory(),
         "seconds": round(time.monotonic() - started, 2),
     }
@@ -613,7 +575,6 @@ def _parse_frame(argument: str) -> _Frame:
 
 
 def _run_child(frames: Sequence[_Frame], warm_up: _Frame) -> dict[str, object]:
-    """`_measure_child` of `frames` in a fresh interpreter."""
     command = [sys.executable, __file__, "--child", _frame_argument(warm_up)]
     for frame in frames:
         command += ["--frame", _frame_argument(frame)]
@@ -626,9 +587,7 @@ def _run_child(frames: Sequence[_Frame], warm_up: _Frame) -> dict[str, object]:
 
 
 def _implied_per_row(peak: int, rows: int, *, groups: int, renders: int) -> int:
-    """The fold's share a row, `ARROW_FOLD_BYTES_PER_ROW` beside `ARROW_FOLD_BYTES_PER_GROUP` a
-    group, at which `renders` renders of `rows` rows in all, folded to `groups` groups in all,
-    would be charged `peak` bytes."""
+    """The per-row share at which the renders would be charged `peak` bytes."""
     rest = (
         peak
         - renders * STORED_RENDER_BASE_BYTES
@@ -664,9 +623,7 @@ def measure(
     pair: bool = True,
     variant: str | None = None,
 ) -> dict[str, object]:
-    """Each fold of `row_counts` alone, folded to `groups` groups or to one a row, then the two
-    together unless `pair` is false, a second fold of the first count when one count is given,
-    each measurement in a fresh interpreter, each frame of `variant` (`VARIANTS`)."""
+    """Each fold alone, then two together unless `pair` is false, each in a fresh interpreter."""
     counts = (row_counts[0], row_counts[-1]) if pair else tuple(dict.fromkeys(row_counts))
     with tempfile.TemporaryDirectory(prefix="fold-rss-") as directory:
         frames: list[_Frame] = []

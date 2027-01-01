@@ -7,8 +7,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-# The rules under `rules/`, each a file of vectors named after the rule: the
-# client rules, then the analysis rules DFO applies.
+# Each names a file of vectors under `rules/`.
 RULES = (
     "key-format",
     "credentials-path",
@@ -26,11 +25,6 @@ RULES = (
 
 
 def contract_dir() -> Path:
-    """The installed contract directory.
-
-    Resolves through `importlib.resources`, so it works from a repo checkout
-    and from an installed wheel.
-    """
     return Path(str(resources.files("dfo_client_contract")))
 
 
@@ -46,114 +40,82 @@ def _records(directory: str) -> list[dict[str, Any]]:
 
 
 def actions() -> dict[str, Any]:
-    """`actions.json`: the caller's next step for each refusal code."""
     return _load("actions.json")
 
 
 def actions_schema() -> dict[str, Any]:
-    """`actions.schema.json`: the shape of `actions.json`."""
     return _load("actions.schema.json")
 
 
 def client_codes() -> dict[str, Any]:
-    """`client-codes.json`: the code of each error a client raises itself."""
     return _load("client-codes.json")
 
 
 def client_codes_schema() -> dict[str, Any]:
-    """`client-codes.schema.json`: the shape of `client-codes.json`."""
     return _load("client-codes.schema.json")
 
 
 def proxy_codes() -> dict[str, Any]:
-    """`proxy-codes.json`: the codes of the website proxy's refusals."""
     return _load("proxy-codes.json")
 
 
 def proxy_codes_schema() -> dict[str, Any]:
-    """`proxy-codes.schema.json`: the shape of `proxy-codes.json`."""
     return _load("proxy-codes.schema.json")
 
 
 def route_tombstones() -> dict[str, Any]:
-    """`route-tombstones.json`: retired website routes and their recovery requests."""
     return _load("route-tombstones.json")
 
 
 def route_tombstones_schema() -> dict[str, Any]:
-    """The shape of the tombstone table and its path parameter patterns."""
     return _load("route-tombstones.schema.json")
 
 
 def warning_codes() -> dict[str, Any]:
-    """`warning-codes.json`: the code of each warning a client issues itself."""
     return _load("warning-codes.json")
 
 
 def warning_codes_schema() -> dict[str, Any]:
-    """`warning-codes.schema.json`: the shape of `warning-codes.json`."""
     return _load("warning-codes.schema.json")
 
 
 def dataset_ref_schema() -> dict[str, Any]:
-    """`dataset-ref.schema.json`: the frozen DatasetRef format."""
     return _load("dataset-ref.schema.json")
 
 
 def stored_versions_schema() -> dict[str, Any]:
-    """`stored-versions.schema.json`: the saved form of a stored-versions
-    check."""
     return _load("stored-versions.schema.json")
 
 
 def saved_file_schema() -> dict[str, Any]:
-    """`saved-file.schema.json`: the `dfo.*` metadata of a saved Parquet file."""
     return _load("saved-file.schema.json")
 
 
 def provenance_schema() -> dict[str, Any]:
-    """`provenance.schema.json`: the record `data.provenance.to_json()` writes."""
     return _load("provenance.schema.json")
 
 
 def rules_schema() -> dict[str, Any]:
-    """`rules/rules.schema.json`: the shape of every rule file."""
     return _load("rules/rules.schema.json")
 
 
 def ref_examples() -> list[dict[str, Any]]:
-    """Every DatasetRef example, sorted by file name.
-
-    Raises:
-        RuntimeError: No example is installed.
-    """
+    """Sorted by file name. Raises RuntimeError when none is installed."""
     return _records("refs")
 
 
 def saved_file_examples() -> list[dict[str, Any]]:
-    """Every saved-file metadata example, sorted by file name.
-
-    Raises:
-        RuntimeError: No example is installed.
-    """
+    """Sorted by file name. Raises RuntimeError when none is installed."""
     return _records("saved-files")
 
 
 def provenance_examples() -> list[dict[str, Any]]:
-    """Every provenance example, sorted by file name.
-
-    Raises:
-        RuntimeError: No example is installed.
-    """
+    """Sorted by file name. Raises RuntimeError when none is installed."""
     return _records("provenance")
 
 
 def rule(name: str) -> dict[str, Any]:
-    """The vector file for rule `name`, one of `RULES`.
-
-    Raises:
-        ValueError: `name` is not in `RULES`.
-    """
+    """Raises ValueError when `name` is not in `RULES`."""
     if name not in RULES:
         raise ValueError(f"unknown rule {name!r}; expected one of {RULES}")
     return _load(f"rules/{name}.json")

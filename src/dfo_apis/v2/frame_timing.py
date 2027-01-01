@@ -15,7 +15,6 @@ from dfo_apis.v2.problems import ProblemError
 
 
 def _offsets(steps: list[dict[str, Any]]) -> set[int]:
-    """Collect the relative bounds, ignoring names such as a column called latest."""
     offsets: set[int] = set()
     for step in steps:
         period = stated_period(step)
@@ -33,7 +32,7 @@ def _offsets(steps: list[dict[str, Any]]) -> set[int]:
 
 
 def frame_timing(tx: Transaction, saved: SavedFrame) -> dict[str, object]:
-    """Use recorded input versions, never current heads. Each ancestor counts once."""
+    """Uses recorded input versions, never current heads. Each ancestor counts once."""
     inputs = recorded_inputs(tx, saved)
     if inputs.keys() != saved.chain:
         raise ProblemError("version_unknown")
@@ -68,8 +67,8 @@ def frame_timing(tx: Transaction, saved: SavedFrame) -> dict[str, object]:
                 raise ProblemError("version_unknown")
         if len({inputs[version].dataset for version in row.inputs.values()}) > 1:
             single = False
-        # A rank over a span ignores its default latest bound. Only a recorded
-        # anchor makes the relative bounds of this version effective.
+        # A rank over a span ignores its default latest bound. Only a recorded anchor makes the
+        # relative bounds of this version effective.
         if row.period is not None:
             if not row.period.isdecimal():
                 raise ProblemError("service_unavailable")

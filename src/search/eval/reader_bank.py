@@ -65,18 +65,14 @@ type Stage = Literal["parser", "fallback"]
 
 STAGES: tuple[Stage, ...] = ("parser", "fallback")
 DEFAULT_STORE = DEFAULT_CORPUS_DIR / "readers.jsonl"
-# Each replay process reads its bank and misses file from the environment.
 STORE_ENV = "READER_BANK_STORE"
 MISSES_ENV = "READER_BANK_MISSES"
 
-# Readings in flight while recording.
 _RECORD_CONCURRENCY = 4
-# Gaps a refused coverage check lists before counting the rest.
 _GAPS_SHOWN = 10
 
 
 def load(store: Path) -> dict[str, dict[str, Any]]:
-    """The bank's lines by key, empty when `store` does not exist."""
     if not store.exists():
         return {}
     lines = {}
@@ -89,17 +85,13 @@ def load(store: Path) -> dict[str, dict[str, Any]]:
 
 
 def write(store: Path, lines: Iterable[dict[str, Any]]) -> None:
-    """Write `lines` to `store`, sorted by key, one canonical JSON object each."""
     ordered = sorted(lines, key=lambda line: line["key"])
     store.write_text("".join(canonical(line) + "\n" for line in ordered), encoding="utf-8")
 
 
 def raw_text_queries(case_ids: Collection[str] = ()) -> list[str]:
-    """The distinct queries of the eligible raw_text cases, in corpus order, or of the
-    cases `case_ids` names.
-
-    Raises:
-        BankError: A named case is unknown, ineligible or not a raw_text case.
+    """Raises:
+    BankError: a named case is unknown, ineligible or not a raw_text case.
     """
     from search.eval.cases import ineligibility, load_cases
     from search.eval.checks.base import CHECKS
@@ -121,25 +113,18 @@ def raw_text_queries(case_ids: Collection[str] = ()) -> list[str]:
 
 
 def read_queries(path: Path) -> list[str]:
-    """The queries `path` lists, one JSON string per line, as `queries` prints them."""
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 def parser_query(query: str) -> str:
-    """`query` as the app sends it to the parser service (`parser_read.read_query`), which a
-    parser line is keyed by."""
+    """A parser line is keyed by the query as the app sends it."""
     from search.engine.entry.entity_guard import with_english_names
 
     return with_english_names(query)
 
 
 def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
-    """Whether the app reads `query` through the Gemini fallback when the parser service
-    answers `saved`, a banked reply: a 422, a target the contract refuses, a reading that
-    names a country or region the query does not (`entity_guard.unsupported_entities`) or has no place
-    though the query has one (`entity_guard.drops_every_place`), a reading the parsed door
-    refuses before any read (`parser_read.read_query`), or one that lost a place or a clause
-    (`parser_read.misreading`)."""
+    """Must mirror when the app sends a parser reply to the Gemini fallback."""
     from pydantic import ValidationError
 
     from dfo_apis.search.runtime.clients.parser_contract import Target
@@ -163,8 +148,7 @@ def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
 
 
 def fallback_sampling() -> dict[str, object]:
-    """The sampling the app's fallback reads with: the engine's `LLM` defaults on
-    `Settings.parser_fallback_model`, as `with_model` copies the app's client onto it."""
+    """Must match how `with_model` copies the app's client onto the fallback model."""
     from dfo_apis.search.runtime.clients.llm import LLM
     from dfo_apis.search.runtime.config import settings
 
@@ -174,10 +158,7 @@ def fallback_sampling() -> dict[str, object]:
 def coverage_gaps(
     lines: Mapping[str, Mapping[str, Any]], *, queries: Iterable[str], year: int
 ) -> list[str]:
-    """One line per reading of `queries` in `year` that `lines` lacks and the app would
-    ask for: the parser reply on `Settings.parser_service_model`, and the fallback sample
-    of each query whose reply sends it to the fallback (`needs_fallback`). Empty when the
-    bank covers every query."""
+    """One line per reading `lines` lacks and the app would ask for."""
     from dfo_apis.search.runtime.clients.parser_contract import fallback_message
     from dfo_apis.search.runtime.config import settings
     from search.eval.bank_model import fallback_key, parser_key
@@ -199,7 +180,6 @@ def coverage_gaps(
 
 
 def report_gaps(gaps: list[str], *, store: Path, year: int) -> str:
-    """The message a refused coverage check prints."""
     shown = "".join(f"\n  {gap}" for gap in gaps[:_GAPS_SHOWN])
     more = f"\n  and {len(gaps) - _GAPS_SHOWN} more" if len(gaps) > _GAPS_SHOWN else ""
     return (
@@ -212,12 +192,8 @@ def report_gaps(gaps: list[str], *, store: Path, year: int) -> str:
 async def record(
     store: Path, *, queries: list[str], year: int, stages: Collection[Stage] = STAGES
 ) -> list[str]:
-    """Record every reading of `queries` in `year` that `store` lacks, and write `store`:
-    the parser replies first, then the fallback samples of the queries those replies send
-    to the fallback (`needs_fallback`).
-
-    Returns:
-        One line per query whose reading could not be recorded, empty when all were.
+    """Returns:
+    One line per query whose reading could not be recorded.
     """
     from dfo_apis.search.runtime.clients.llm import with_model
     from dfo_apis.search.runtime.clients.parser_contract import fallback_message
@@ -269,10 +245,9 @@ async def record(
         key = fallback_key(message=message, sampling=reader_llm.sampling_identity())
         if key in lines:
             return
-        # The bank keeps the sample before validation, so a refused answer is recorded
-        # as the app would replay it. A failed call keeps nothing.
+        # The sample is banked before validation, so a refused answer replays. A failed call keeps
+        # nothing.
         async with slots:
-            # A recording is a dev run's call, metered by no request.
             with suppress(LLMInfraError), unmetered():
                 await read_with_gemini(query, year=year, llm=llm)
         value = bank.lookup(key)
@@ -299,9 +274,9 @@ def _append(misses: Path, lock: Lock, miss: Mapping[str, object]) -> None:
 
 
 def replay_server(store: Path, *, port: int, misses: Path) -> ThreadingHTTPServer:
-    """A server bound to `port` on the loopback (0 picks a free one) that answers the
-    parser service's `/parse` and `/health` from `store`, appending each miss to `misses`.
-    The caller runs and closes it."""
+    """Serves `/parse` and `/health` on loopback, appending misses to `misses`. The caller runs and
+    closes it.
+    """
     from dfo_apis.search.runtime.clients.parser_service import PARSE_PATH
     from dfo_apis.search.runtime.config import settings
     from search.eval.bank_model import parser_key
@@ -353,10 +328,7 @@ def replay_server(store: Path, *, port: int, misses: Path) -> ThreadingHTTPServe
 
 
 def fallback_reads(store: Path, *, misses: Path) -> AbstractContextManager[object]:
-    """A patch, unstarted, that answers the app's Gemini fallback
-    (`parser_read.read_with_gemini`) from the fallback samples in `store`. A query the bank
-    lacks, under the sampling of the client the app passes, appends its miss to `misses`
-    and fails as a failed Gemini call does."""
+    """A query the bank lacks appends to `misses` and fails as a Gemini call does."""
     from dfo_apis.search.runtime.clients.llm import LLM, with_model
     from dfo_apis.search.runtime.clients.parser_contract import fallback_message
     from dfo_apis.search.runtime.clients.parser_fallback import read_with_gemini
@@ -371,8 +343,6 @@ def fallback_reads(store: Path, *, misses: Path) -> AbstractContextManager[objec
     lock = Lock()
 
     class Banked(LLM):
-        """Answers the one call it is made for with its banked sample."""
-
         def __init__(self, sample: list[Any], *, model: str) -> None:
             super().__init__(model=model)
             self.sample = sample
@@ -436,7 +406,6 @@ def main() -> None:
 
 
 def _run(args: argparse.Namespace) -> None:
-    """The `record`, `coverage` or `serve` command `args` names, under the bound release."""
     if args.command in {"coverage", "serve"}:
         queries = read_queries(args.queries) if args.queries else raw_text_queries()
         gaps = _check(args.store, queries=queries, year=args.year)

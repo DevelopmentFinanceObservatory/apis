@@ -1,7 +1,4 @@
-"""Materialise the alternates the status rule offers beside the elected shape
-(`phase_place_materialise._plan_admission`). Each alternate that passes the admission guards
-ends admitted, rejected or unevaluated (`_AlternatesAdmission`).
-"""
+"""Materialise the alternates the status rule offers beside the elected shape."""
 
 from __future__ import annotations
 
@@ -48,51 +45,31 @@ _UNEVALUATED_MESSAGES: dict[AlternateUnevaluatedReason, str] = {
 
 @dataclass(frozen=True)
 class _AlternatesAdmission:
-    """What admission made of each alternate that passed the guards and the candidate
-    budget. An alternate is admitted (materialised with data), rejected (materialised
-    without data) or unevaluated, with the reason its presence read did not complete.
-    Unread data is no evidence against an unevaluated alternate: it is not offered, and the
-    answer states it (`alternates_unevaluated`)."""
+    """Each attempted alternate is admitted (has data), rejected (no data) or unevaluated. Unread
+    data is no evidence against an unevaluated one: it is not offered and the answer states it.
+    """
 
     admitted: list[_Candidate] = field(default_factory=list)
     rejected: list[int] = field(default_factory=list)
     unevaluated: dict[int, AlternateUnevaluatedReason] = field(default_factory=dict)
-    # Whether the candidate budget clipped the pool.
     candidate_budget_truncated: bool = False
-    # Whether a capped alternate blocks the candidate path. `state.mat_result` has its
-    # refusal.
+    # A capped alternate blocks the candidate path, and `state.mat_result` has its refusal.
     blocked: bool = False
 
     @property
     def evaluated(self) -> bool:
-        """Whether any alternate was materialised, so the candidate path has shapes to
-        ground beside the elected one."""
         return bool(self.admitted or self.rejected)
 
 
 async def _materialise_candidates(
     state: ResolveState, indices: list[int], *, group: Sequence[int]
 ) -> tuple[dict[int, _Candidate], dict[int, AlternateUnevaluatedReason], frozenset[int], bool]:
-    """Materialise the capped shapes at `indices`, each in its place context. Returns
-    the candidates with data by index, in `indices` order, each with the basis the status
-    rule offers it on (`ResolveState.offer_bases`), the indices left unevaluated for
-    want of a presence read, each with the reason, the indices dropped for the bound on the
-    places a Spec binds, and whether a capped shape blocked the fan-out, in which case
-    `state.mat_result` has its refusal.
+    """Materialise the capped shapes at `indices`: those with data, those unevaluated with reasons,
+    those over the place bound, and whether a capped shape blocked the fan-out.
 
-    A stand-in that status rule 1 offered is taken as re-election materialised it
-    (`state.sibling_candidates`) and is not read again: re-election probed it in the same
-    place context, over the same presence read, beside the same elected shape with no
-    data. The rest have their role class elected first (`_walked_alternates`), so the
-    presence read and the place context belong to the shape each is answered through. The
-    presence they need and the request has not read is read here, over those shapes and
-    `group` (`_read_alternates_presence`), so only a shape that passed the admission guards
-    and is about to be materialised can ask for a read. A shape whose read could not be
-    completed is left unevaluated and is neither materialised nor offered. Each shape
-    settles its place sets on its read (`_materialise_alt_shapes`). A shape whose
-    places exceed the bound on the places a Spec binds is dropped, as a shape the admission
-    guards reject is. It is not offered or counted as evaluated, since no read of the
-    places it would bind found it empty.
+    A stand-in is taken as re-election materialised it. The rest elect their role class first, so
+    the presence read and place context belong to the shape each is answered through. A shape over
+    the bound on a Spec's places is dropped unread.
     """
     candidates = {i: state.sibling_candidates[i] for i in indices if i in state.sibling_candidates}
     walked = await _walked_alternates(
@@ -131,14 +108,13 @@ async def _materialise_candidates(
             operations=state.operations,
             excluded=state.excluded_sources,
         )
-        # Every alternate the admission reads shapes the offer.
         for record in read.consulted:
             carry(record)
         over_bound = frozenset(
             i for i in unread if any(walked[i].alternate is alternate for alternate in refused)
         )
         if read.blocking is not None:
-            # A capped alternate keeps the ambiguous refusal intact across candidate ordering.
+            # Keeps the ambiguous refusal intact whatever the candidate order.
             state.mat_result = read.blocking
             return {}, unevaluated, over_bound, True
         # The role-class election can replace a shape, so a result maps back by its reading.
@@ -159,35 +135,19 @@ async def _materialise_candidates(
 
 
 def alternates_unevaluated_warning(reason: AlternateUnevaluatedReason) -> Warning:
-    """The `alternates_unevaluated` warning, stating the cause `reason` stands for in plain
-    words. The machine reason stays on the admission result and in the log line."""
     return Warning(
         code=ALTERNATES_UNEVALUATED, severity="info", message=_UNEVALUATED_MESSAGES[reason]
     )
 
 
 async def admit_alternates(state: ResolveState) -> _AlternatesAdmission:
-    """Materialise the alternates the status rule offers beside the elected shape. Sets
-    `state.elected_has_data` for collapse.
+    """Materialise the alternates the status rule offers, and set `state.elected_has_data` for
+    collapse.
 
-    The status rule is planned again now the elected shape's read and the presence reads
-    have settled more of D (`_plan_status`), then the admission guards and the candidate
-    budget are applied, with no request (`_plan_admission`), so no read is made for an
-    alternate they reject and the failure of one cannot reach the answer. Each surviving
-    alternate is materialised in its place context (`place_context`): a subject-only
-    alternate with no place takes the default scope of its statistical variables. A subject-only
-    elected shape's presence read covers that scope; beside a role-bearing elected shape,
-    the read started beside its materialisation does (`_phase_place_bindings`). Presence
-    either lacks is read here before the alternates are materialised, on the alternates'
-    pool. A stand-in re-election offered is taken as re-election materialised it
-    (`_materialise_candidates`).
-
-    When that read does not complete, for want of a worker, on a source failure or on a
-    timeout, the alternates it would cover are unevaluated and the elected answer is served
-    with `alternates_unevaluated`.
-
-    An alternate whose places exceed the bound on the places a Spec binds is dropped unread
-    and is not listed as rejected.
+    The status rule is planned again first, and the guards and budget apply before any read, so a
+    rejected alternate's failed read cannot reach the answer. When a presence read does not
+    complete, its alternates are unevaluated and the elected answer is served with
+    `alternates_unevaluated`.
     """
     state.elected_has_data = (
         isinstance(state.mat_result, Materialised) and state.mat_result.has_data
@@ -196,8 +156,7 @@ async def admit_alternates(state: ResolveState) -> _AlternatesAdmission:
     state.status_plan = await _plan_status(state)
     plan = _plan_admission(state)
     alt_indices = plan.alt_indices
-    # Record clipping by the candidate budget, so `CandidateSet.truncated` reflects it even
-    # when later assembly keeps fewer candidates.
+    # Recorded so `CandidateSet.truncated` reflects it even if assembly keeps fewer.
     candidate_budget_truncated = len(plan.eligible) > len(alt_indices)
 
     admitted: dict[int, _Candidate] = {}

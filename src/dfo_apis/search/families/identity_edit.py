@@ -1,10 +1,4 @@
-"""Validate a resubmitted identity.
-
-A posted identity passes the identity core before any door reads it, and Search doors
-refuse the `exact` binding, the pinned-`StatVar` arm and an identity binding more places than
-the Spec limit allows. A composite provenance is read as the identity its option was set on
-(`composite_table_identity`). The resubmit and options doors share these checks.
-"""
+"""Validate a resubmitted identity, for the resubmit and options doors."""
 
 from __future__ import annotations
 
@@ -48,20 +42,11 @@ from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, Cause
 
 _MULTILATERAL_DESTINATION: ScopeReasonCode = "multilateral_destination"
-"""The cause a composite posted with a destination off its population's side refuses
-under (`composite_table_identity`)."""
 _PROVIDER_NOT_OFFERED: ScopeReasonCode = "provider_not_offered"
-"""The cause a composite whose population is unavailable refuses under
-(`composite_table_identity`), as its scope option reads (`scope.provider._bilateral_option`,
-why `destination_unclassified`)."""
 
 
 def check_no_exact_bindings(identity: BaseIdentity, *, pointer: str) -> None:
-    """Refuse the first `exact` slot binding at its JSON pointer.
-
-    Search readers do not handle this identity-core binding. Only dataset
-    readers do. Run this before core validation, which accepts `exact`.
-    """
+    """Search readers do not handle `exact`, and core validation accepts it, so run this first."""
     for i, slot in enumerate(identity.slots):
         if isinstance(slot.binding, IdentityBindingExact):
             raise EngineInputError(
@@ -74,20 +59,10 @@ def check_no_exact_bindings(identity: BaseIdentity, *, pointer: str) -> None:
 
 
 def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/identity") -> None:
-    """Validate a posted identity through the identity core.
+    """Validate a posted identity through the identity core before any door reads it.
 
-    `BaseIdentity` mirrors most of the core schema but deliberately does not
-    duplicate each cross-member invariant -- duplicate slot properties
-    (collapsed silently by a naive dict build rather than refused) chief
-    among them. The posted identity must therefore pass the authoritative
-    core before any door reads its shape, slots, entities, window, or
-    facets. `pointer` defaults to the resubmit path's nested identity field.
-    a caller whose posted identity is under a different wire shape (e.g.
-    options/resolve.py's `OptionsRequest.identity`) passes its pointer,
-    the same convention `check_described_arm` already follows.
-
-    Refuses `exact_binding_unsupported` (501) first, ahead of the core
-    check, for any slot bound `exact` (`check_no_exact_bindings`).
+    `BaseIdentity` does not duplicate cross-member invariants such as duplicate slot properties,
+    which a dict build would silently collapse. An `exact` binding is refused first.
     """
     check_no_exact_bindings(identity, pointer=pointer)
     try:
@@ -105,15 +80,8 @@ def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/i
 
 
 def open_requested_role(identity: BaseIdentity, *, role: str) -> BaseIdentity:
-    """Return `identity` with the flow axis `role` names in `open_roles`.
-
-    An options request for a flow axis asks for that axis member by member, so the
-    population it reads is the one an edit binding that axis elects, such as the by-creditor
-    twin of an IDS total. `identity` comes back unchanged when `role` names no flow axis
-    (`observationAbout`) or when an `entities` key or an open role already names the axis.
-    Keys match by axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), since they keep the caller's
-    spelling. A population whose statistical variables declare no role on the axis drops the open role
-    at election, so the door's role-target check still refuses it.
+    """`identity` with the flow axis `role` names opened, so options elect what binding it would.
+    Keys match by axis, since they keep the caller's spelling.
     """
     axis = role_key_axis(role)
     if axis is None:
@@ -130,8 +98,6 @@ def open_requested_role(identity: BaseIdentity, *, role: str) -> BaseIdentity:
 def population_members(
     populations: Mapping[str, RolePopulation],
 ) -> dict[RoleAxis, frozenset[str]]:
-    """The members each role `populations` binds is open within, by the flow axis its key
-    names (`RolePopulation.members`)."""
     return {
         axis: frozenset(population.members)
         for key, population in populations.items()
@@ -142,11 +108,9 @@ def population_members(
 def open_within(
     identity: BaseIdentity, populations: Mapping[str, RolePopulation]
 ) -> tuple[BaseIdentity, dict[RoleAxis, frozenset[str]]]:
-    """`identity` with each `entities` key `populations` lists moved to `open_roles`, and the
-    members each such role is open within, by flow axis: a role bound to a population
-    (`TableRead.populations`) read as the open role the caller posted, over the parties an
-    open read of the composite reads. `identity` itself, and no members, when `populations`
-    lists none of its keys."""
+    """Move each `entities` key in `populations` to `open_roles`, with the members it is open
+    within.
+    """
     keys = [key for key in identity.entities if key in populations]
     if not keys:
         return identity, {}
@@ -162,13 +126,7 @@ def open_within(
 def refuse_over_place_bound(
     entities: Mapping[str, Sequence[str]], *, pointer: str = "/input/identity/entities"
 ) -> None:
-    """Refuse with `request_invalid` an identity that binds more places than the Spec limit allows
-    (`SearchSettings.max_child_places`). Places count as distinct dcids per role, summed
-    over the roles.
-
-    `pointer` is the door's path to the identity's entity map. The refusal identifies the
-    first role that exceeds the bound alone, and the whole entity map when only the sum
-    does."""
+    """Refuse more places than `SearchSettings.max_child_places`, counted per role and summed."""
     bound = settings().max_child_places
     counts = {role: len(set(dcids)) for role, dcids in entities.items()}
     for role, count in counts.items():
@@ -190,15 +148,11 @@ def refuse_over_place_bound(
 
 @dataclass(frozen=True)
 class TableRead:
-    """The identity a Search door reads for a posted identity (`composite_table_identity`).
+    """The identity a Search door reads for a posted one.
 
-    `populations` maps each `entities` key of `identity` that binds a population in place of
-    names the caller posted (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`): a reader of
-    the caller's names reads such a role as open within the population's members. `sides`
-    has the population of each flow axis the composite reads on one side alone
-    (`ComponentRecipe.destinations`), whether the posted identity names that axis, opens it
-    or leaves it out, so an options read of the axis offers that side's destinations alone.
-    Both are empty for an identity that binds no such composite."""
+    `populations` maps `entities` keys bound to a population rather than names. `sides` covers each
+    axis the composite reads on one side only, even if the identity leaves it out.
+    """
 
     identity: BaseIdentity
     populations: Mapping[str, RolePopulation] = field(default_factory=dict)
@@ -208,25 +162,12 @@ class TableRead:
 def composite_table_identity(
     identity: BaseIdentity, *, pointer: str, coverage: CoverageSnapshot | None
 ) -> TableRead:
-    """The identity a Search door reads for `identity`. For a composite
-    (`dfo_data_tools.indexes.code_index.model.composites`) that is the identity its option was set on
-    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), whose one table every graph and index read
-    names, with the populations its roles bind, and otherwise `identity` itself.
+    """A composite is read as the identity its option was set on, with its role populations.
 
-    Refuses a composite that reads a population of destinations that is unavailable, in the
-    code index (`dfo_data_tools.indexes.code_index.model.composites.PopulationUnavailable`) or in `coverage`, the
-    request's coverage snapshot, or the release's where the door contains none
-    (`dfo_data_tools.indexes.code_index.model.composites.population_check`), with 422 `requested_option_unavailable`,
-    cause `provider_not_offered`, the destinations `destination_side` cannot place, at `pointer`
-    joined with the provenance facet. The alternative names the dataset whose total ODA reads
-    every destination (`_population_unavailable`), as a fresh search reads it then. Refuses a
-    composite that reads one side of its destinations and is posted naming a destination off
-    that side, an agency or the total spanning both sides, with 422
-    `requested_option_unavailable`, cause `multilateral_destination`, at `pointer`, the posted
-    identity, joined with the role at fault; the alternative names the dataset whose total
-    ODA reads the destination (`_multilateral_destination`). Refuses any other composite whose
-    components cannot be derived (`CompositeNotServable`) as `request_invalid`, at `pointer`
-    joined with the member at fault."""
+    Refuses with 422 `requested_option_unavailable` an unavailable population
+    (`provider_not_offered`) or a destination off its side (`multilateral_destination`), and other
+    underivable composites as `request_invalid`.
+    """
     document = member_query(identity.model_dump(mode="json", exclude_none=True)).document
     index = get_index()
     try:
@@ -251,20 +192,14 @@ def composite_table_identity(
 
 
 def population_refusal(exc: PopulationUnavailable, *, pointer: str) -> EngineInputError:
-    """The refusal of a posted composite whose population is unavailable in the code index
-    (`exc`), at `pointer` joined with the provenance facet, as `composite_table_identity`
-    refuses it, for a reader of the composite's table that runs before or without that
-    check."""
+    """For a reader of the composite's table that runs before or without `composite_table_identity`."""
     return _population_unavailable(get_index(), exc.ref, exc.unclassified, pointer=pointer)
 
 
 def _population_unavailable(
     index: CodeIndex, ref: str, unclassified: UnclassifiedDestinations, *, pointer: str
 ) -> EngineInputError:
-    """The refusal of composite `ref`, whose population of `unclassified.dataset`'s
-    destinations is unavailable: the code index cannot place a destination on a side, so the
-    composite is not offered (`provider_not_offered`, why `destination_unclassified`), and
-    the dataset's total ODA, which reads every destination, is the alternative."""
+    """The total ODA dataset reads every destination, so it is the alternative."""
     dataset = unclassified.dataset
     label = index.datasets[dataset].label if dataset in index.datasets else dataset
     destinations = list(unclassified.destinations)
@@ -290,9 +225,6 @@ def _request_invalid(exc: CompositeNotServable, *, pointer: str) -> EngineInputE
 
 
 def _sides(index: CodeIndex, document: Mapping[str, object]) -> dict[RoleAxis, RolePopulation]:
-    """The population of each flow axis the composite `document` binds reads on one side
-    alone: its first component's destinations (`ComponentRecipe.destinations`), the
-    component `table_identity` reads. Empty for a document binding no such composite."""
     ref = composite_ref(document)
     if ref is None:
         return {}
@@ -305,10 +237,7 @@ def _sides(index: CodeIndex, document: Mapping[str, object]) -> dict[RoleAxis, R
 def _multilateral_destination(
     index: CodeIndex, document: Mapping[str, object], exc: CompositeNotServable, *, pointer: str
 ) -> EngineInputError | None:
-    """The refusal of composite `document` naming destinations off the side its population
-    reads (`RolePopulation.named`): agencies, or the total spanning both sides. Its message
-    and alternative name the dataset whose total ODA reads them, as named by `BilateralSource.dataset`, which the identity can bind in place of the composite.
-    `None` when `exc` refuses anything else."""
+    """`None` when `exc` refuses anything but destinations off the side read."""
     key = exc.key
     if key is None:
         return None
@@ -336,15 +265,7 @@ def _multilateral_destination(
 
 
 def check_described_arm(shape: IdentityShape, *, pointer: str = "/input/shape") -> None:
-    """Refuse a pinned-ask shape (`kind="stat_var"`) posted to a Search door.
-
-    Search doors (a described dataset, options) resolve described
-    asks only -- the pin arm is Datasets' statvar_set identity, never a Search
-    input. `pointer` defaults to the resubmit path's identity shape. A caller whose posted
-    value is under a different wire shape (e.g. options/resolve.py's
-    `OptionsRequest.identity.shape`) passes its pointer so the refusal lands where the client
-    can act on it.
-    """
+    """Search doors resolve described asks only. The `stat_var` pin is a Datasets input."""
     if isinstance(shape, IdentityShapePin):
         raise EngineInputError(
             "a pinned StatVar identity (kind='stat_var') was posted to a Search "

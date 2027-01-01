@@ -1,55 +1,8 @@
-"""Read graph nodes as one envelope each, singly (`build_node_response`) for
-`GET /v2/graph/node/detail` or in a batch (`build_node_batch`) for `GET /v2/graph/node?id=` and
-`GET /internal/graph/nodes`.
+"""Read graph nodes as one envelope each, singly or in a batch.
 
-Both make at most one job on the shared DCP-read executor: the allowlisted arc read,
-then the classification of every node found (`dfo_data_tools.indexes.entity_resolution.kinds.classify`, over the code index and
-the membership policy), then one batched name read for the label targets the kinds show, skipped
-when none has a target. `GRAPH_NODE_TIMEOUT_SECONDS` bounds the client wait and the deadline
-both reads share. Every worker busy refuses the read at once. A single read checks
-`DCID_MAX_LENGTH` first and raises `DcidTooLong` for longer ids. The allowlist excludes multi-kilobyte
-`geoJson` arcs.
-
-The single read is a batch of one: a missing node raises `NodeNotHeld`, and in a batch
-it is `{ref, status: "not_held"}`. A group or region the membership policy has opens with or
-without a graph node, since the membership authority vouches for it until the graph includes it,
-as members and resolve have it. A code row the code index has opens the same way:
-a parent code DFO declares (`dfo_data_tools.indexes.code_index.model.declarations.DeclaredParent`) is a row with no graph
-node until the graph enumerates one, and its envelope takes the row's name as the label and
-its definition as the description. A graph that has the node serves its name and
-description.
-
-Labels skip names equal to the target dcid. A Provenance's label prefers its parent Dataset's
-name. A group, and a region the membership policy has, take the membership authority's
-canonical name, as resolve labels them. The code index fills the code system and code blocks, the membership policy the group
-block and a region's membership, `dfo_data_tools.indexes.unit_words` the unit block, and the origin catalogue a
-source family's `data_commons`. An organisation's or aggregate's roles come from the role
-ranges the graph declares (`dfo_data_tools.indexes.entity_resolution.admission.Admission`), over the role properties
-the code index's variables declare, under the deadline the availability read takes; that read
-failing, refused by a busy or shut DCP-read executor, or due after the deadline leaves `roles`
-null with a transient gap.
-
-A variable's block has its `definition`, built in the same job from the code index, the
-measure index and at most two more batched reads (`dfo_apis.graph.nodes.card_definition`), and its
-`availability` (`dfo_apis.graph.nodes.availability`). After the job, every variable in the request takes
-one facet profile read awaited on the event loop, then one read of the names and place types its
-folds need and, once per graph generation, the national currencies (`dfo_apis.graph.reads.card_reads`),
-waiting until immediately before the request's deadline while those reads run on and fill their
-caches. A failed profile read leaves `availability` null with a transient gap. A surface with
-no profile cache leaves it null with the permanent gap `stat_var.availability.not_served`.
-
-`as_of` on a single read dates a group's or region's membership. An undated membership raises
-`AsOfNotRecorded`. Any other kind ignores it.
-
-Each function returns beside its answer whether a gap in it comes from a failed read, and the
-route then answers `no-store`.
-
-The batch keeps each envelope it builds with no transient gap, and no variable built without its
-availability, in `GraphDeps.node_entries`
-(`dfo_apis.graph.reads.node_cache`), keyed by the generation stamp, the code index, origin catalogue,
-coverage and membership builds, and the dcid, and reads only the dcids it misses there, so a
-batch fully present in the cache skips the graph read. A single read uses the same entries when
-it has no `as_of`, and with one always reads the graph.
+Each request makes one job on the shared DCP-read executor under one deadline. A group, region or
+code row that the membership policy or code index has opens without a graph node. The batch caches
+only envelopes with no transient gap.
 """
 
 from __future__ import annotations
@@ -156,25 +109,24 @@ ALLOWLIST: tuple[str, ...] = (
 
 _LABEL_PROPERTY = "name"
 _SOURCE_FAMILY: frozenset[Kind] = frozenset({"source", "dataset", "provenance"})
-# The base Data Commons names a `Currency` member by its ISO 4217 code (`INR`) and gives it no
-# `iso4217AlphaCode` arc, as `dfo_data_tools.datacommons.graph.client.GraphClient.currency_units` reads it.
+# The base Data Commons names a `Currency` by its ISO 4217 code and gives it no `iso4217AlphaCode`
+# arc.
 _CURRENCY_TYPE = "Currency"
 
 NODE_ADMISSION_STATE = "graph_node_admission"
-# A card stops waiting for its availability and role reads this long before the door's
-# timeout, so it answers with their gaps instead of timing out.
+# A card stops waiting this long before the door's timeout, so it answers with gaps instead of
+# timing out.
 _ANSWER_MARGIN_SECONDS = 0.5
 _NODE_ADAPTER: TypeAdapter[NodeResponse] = TypeAdapter(NodeResponse)
 
 type Arcs = dict[str, tuple[str, ...]]
 
 NODE_MEMBERSHIP_SLOT: StateSlot[MembershipPolicy] = StateSlot("graph_node_membership")
-"""The membership policy the node routes classify groups and regions by. The surface's lifespan
-sets it; while it is unset no node is a group or region."""
+"""While unset, no node is a group or region."""
 
 
 class NodeNotHeld(Exception):
-    """This deployment's graph has no node for the dcid. The routes answer it 404 `not_found`."""
+    """This deployment's graph has no node for the dcid."""
 
     def __init__(self, dcid: str) -> None:
         self.dcid = dcid
@@ -182,9 +134,7 @@ class NodeNotHeld(Exception):
 
 
 class DcidTooLong(Exception):
-    """The dcid exceeded the path limit. Raised before a DCP read. Stores only its length
-    so the 400 detail omits the oversized identifier.
-    """
+    """Raised before a DCP read. Keeps only the length, so the 400 detail omits the oversized id."""
 
     def __init__(self, length: int) -> None:
         self.length = length
@@ -199,8 +149,6 @@ def _label(arcs: Arcs, dcid: str) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class _Tables:
-    """The in-process tables one read classifies and builds against, captured once."""
-
     code_index: CodeIndex
     measure_index: MeasureIndex
     membership: MembershipPolicy | None
@@ -216,10 +164,9 @@ class _Tables:
 
 @dataclass(frozen=True, slots=True)
 class _Read:
-    """The arcs of every node the read has, its kind, the names of its label targets, and
-    each variable's definition. A group or region the membership policy has without a graph
-    node has empty arcs, and a code row the graph has no node of has empty arcs and is listed
-    in `from_index`."""
+    """A node with no graph node has empty arcs, and a code row among them is listed in
+    `from_index`.
+    """
 
     arcs: dict[str, Arcs]
     kinds: dict[str, Kind]
@@ -233,8 +180,6 @@ class _Read:
 
 
 def _label_targets(kind: Kind, dcid: str, arcs: Arcs, tables: _Tables) -> tuple[str, ...]:
-    """The second-hop dcids whose names a node's block shows: a source family's publisher and
-    parent, a place's containing places, or a code's system node."""
     if kind in _SOURCE_FAMILY:
         return tuple(v[0] for prop in ("source", "isPartOf") if (v := arcs.get(prop, ())))
     if kind in PLACE_KINDS:
@@ -250,10 +195,7 @@ def _label_targets(kind: Kind, dcid: str, arcs: Arcs, tables: _Tables) -> tuple[
 def _read_nodes_sync(
     graph: GraphNodeReader, dcids: list[str], tables: _Tables, *, deadline: float
 ) -> _Read:
-    """Read the allowlisted arcs of `dcids`, classify each node found, read the names of their
-    label targets in one batched second read, skipped when no node has a target, then build
-    every variable's definition (`card_definition.build_definitions`). Runs on the DCP
-    executor, so every read shares one worker and one deadline."""
+    """Runs on the DCP executor, so every read shares one worker and one deadline."""
     confirmed = graph.node_arcs_many(dcids, properties=ALLOWLIST, deadline=deadline)
     arcs: dict[str, Arcs] = {}
     kinds: dict[str, Kind] = {}
@@ -306,8 +248,6 @@ def _read_nodes_sync(
 
 @dataclass(slots=True)
 class _Built:
-    """What a block builder adds to the envelope beside its block."""
-
     links: dict[LinkRelation, str] = field(default_factory=dict)
     gaps: list[str] = field(default_factory=list)
     built_from: dict[BuiltFromTable, str] = field(default_factory=dict)
@@ -324,8 +264,6 @@ class Availability:
 
 
 class _NodeBuilder:
-    """Builds envelopes for one request from its read, its tables and its `as_of` date."""
-
     def __init__(
         self,
         *,
@@ -349,7 +287,6 @@ class _NodeBuilder:
         return NodeRef(ref=dcid, label=_label(self._read.labels.get(dcid) or {}, dcid))
 
     async def build(self, dcid: str) -> tuple[NodeResponse, bool]:
-        """The envelope for a `dcid` found in the graph, and whether any of its gaps is transient."""
         arcs = self._read.arcs[dcid]
         kind = self._read.kinds[dcid]
         built = _Built(built_from={"code_index": self._tables.code_index.stamp.content_hash})
@@ -462,8 +399,7 @@ class _NodeBuilder:
     def _membership_block(
         self, membership: Membership, path: str, built: _Built
     ) -> MembershipBlock:
-        """The membership at the read's `as_of`. Raises `AsOfNotRecorded` for `as_of` on an
-        undated membership."""
+        """Raises `AsOfNotRecorded` for `as_of` on an undated membership."""
         effective_date = membership.effective_date(self._as_of)
         if effective_date is None:
             built.gaps.append(f"{path}.effective_date")
@@ -502,9 +438,7 @@ class _NodeBuilder:
         )
 
     async def _party(self, kind: Kind, arcs: Arcs, built: _Built) -> PartyBlock:
-        """The role properties any of the node's types can fill. A range read that fails, is
-        refused by the DCP-read executor, or is due after the deadline leaves `roles` null
-        with a transient gap."""
+        """A failed, refused or late range read leaves `roles` null with a transient gap."""
         types = arcs.get("typeOf", ())
         roles: list[str] = []
         try:
@@ -545,8 +479,6 @@ class _NodeBuilder:
         )
 
     def _source_family(self, kind: Kind, dcid: str, arcs: Arcs, built: _Built) -> SourceBlock:
-        """`publisher` (the `source` arc's target) and `parent` (the `isPartOf` arc's target)
-        take their labels from the second-hop name read."""
         publisher_dcid = first_value(arcs, "source")
         parent_dcid = first_value(arcs, "isPartOf")
         catalogue = current_catalogue()
@@ -587,7 +519,6 @@ def _is_iso_code(dcid: str) -> bool:
 
 @per_index
 def _role_properties(code_index: CodeIndex) -> tuple[str, ...]:
-    """The role properties the code index's variables declare, sorted."""
     return tuple(
         sorted(
             {
@@ -608,10 +539,7 @@ def node_tables(runtime: GraphRuntime) -> _Tables:
 
 
 async def _read_held(deps: GraphDeps, dcids: list[str], tables: _Tables) -> tuple[_Read, float]:
-    """Run `_read_nodes_sync` as one job on the shared DCP-read executor, and return the read
-    and its deadline.
-
-    Compute the deadline before submission so queue time counts against it."""
+    """The deadline is computed before submission, so queue time counts against it."""
     deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS
     read = await run_dcp_read(
         deps.dcp_executor, _read_nodes_sync, deps.graph, dcids, tables, deadline=deadline
@@ -620,8 +548,6 @@ async def _read_held(deps: GraphDeps, dcids: list[str], tables: _Tables) -> tupl
 
 
 async def holds_node(runtime: GraphRuntime, dcid: str) -> bool:
-    """Whether the deployment has `dcid`: a node the graph has, or a group or region the
-    membership policy has with or without a graph node, or a code row the code index has."""
     membership = runtime.membership
     if membership is not None and dcid in membership:
         return True
@@ -640,7 +566,6 @@ async def _read(
     as_of: date | None,
     with_availability: bool,
 ) -> tuple[_Read, _NodeBuilder]:
-    """The result of `_read_held` for the batch and a builder for it."""
     deps = runtime.deps
     read, deadline = await _read_held(deps, dcids, tables)
     code_index = tables.code_index
@@ -664,7 +589,6 @@ async def _read(
 async def availability(
     deps: GraphDeps, stat_vars: list[str], tables: _Tables, *, deadline: float
 ) -> Availability:
-    """Every variable's availability in one profile read and one read of its inputs."""
     if not stat_vars:
         return Availability()
     profiles = await read_profiles(deps, stat_vars, deadline=deadline)
@@ -683,8 +607,7 @@ async def availability(
 
 
 def _lookup_keys(deps: GraphDeps, tables: _Tables, dcids: list[str]) -> dict[str, NodeKey]:
-    """The key each dcid's envelope is looked up under, from the builds the request sees
-    before its read."""
+    """The keys are taken from the builds the request sees before its read."""
     stamp = deps.generation.stamp().key
     code_index = tables.code_index.stamp.content_hash
     catalogue = current_catalogue().build_id
@@ -706,8 +629,7 @@ def _lookup_keys(deps: GraphDeps, tables: _Tables, dcids: list[str]) -> dict[str
 async def build_node_response(
     runtime: GraphRuntime, dcid: str, as_of: date | None, *, with_availability: bool = True
 ) -> tuple[NodeResponse, bool]:
-    """Build `dcid`'s envelope and whether it has a transient gap. Without `as_of` the read
-    goes through `deps.node_entries` as the batch's does. A dated read always reads."""
+    """A dated read always reads the graph."""
     deps = runtime.deps
     tables = node_tables(runtime)
     key = _lookup_keys(deps, tables, [dcid])[dcid] if as_of is None else None
@@ -727,9 +649,6 @@ async def build_node_response(
 async def build_node_batch(
     runtime: GraphRuntime, dcids: list[str], *, with_availability: bool = True
 ) -> tuple[NodesResponse, bool]:
-    """Serve envelopes cached in `deps.node_entries`, read only the rest, and store each one
-    built with no transient gap. The batch does not take any `as_of`, so every envelope it builds is
-    one the cache can have."""
     unique = list(dict.fromkeys(dcids))
     deps = runtime.deps
     tables = node_tables(runtime)

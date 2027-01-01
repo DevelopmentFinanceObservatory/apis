@@ -1,8 +1,4 @@
-"""``departures``: the departure codes the part must have and those it must not.
-
-Reads ``parts[].departures[].code``. Every ``present`` code must be on the part, extra
-departures passing, and no ``absent`` code may be.
-"""
+"""`departures`: extra departures pass, and no `absent` code may appear."""
 
 from __future__ import annotations
 
@@ -23,7 +19,6 @@ from search.eval.checks.base import (
 
 
 def _codes(part: PartView, ctx: ScoreContext) -> set[str]:
-    """The departure codes on the part."""
     at = f"{PartView.path}.departures[]"
     departures = answer_view.departures(part.body, ctx, at=PartView.path) or []
     return {answer_view.code(departure, ctx, at=at) for departure in departures}
@@ -33,7 +28,6 @@ def _codes(part: PartView, ctx: ScoreContext) -> set[str]:
 def departures(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Every present code is on the part and no absent code is."""
     expected = block.departures
     if expected is None:
         return NA

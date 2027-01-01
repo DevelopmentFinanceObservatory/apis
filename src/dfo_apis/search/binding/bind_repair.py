@@ -1,15 +1,4 @@
-"""Apply declared defaults to draft bindings, and read the slots they bind.
-
-``apply_declared_defaults`` binds an open slot to its declared default code when the
-variable, the raw query or another binding triggers it, ``apply_shape_slot_defaults``
-binds the code index's default for a slot of a population type, ``apply_broad_readings``
-reads a bound value as the broader value the code index declares for it, and
-``apply_named_exclusions`` binds a value whose label a stretch of the query that leaves
-something out writes word for word. The helpers that
-match a value's label as a whole word outside a negation or exclusion serve the bind phase
-too, and so does the test of whether a part states a word a dataset declares
-(`word_stated`).
-"""
+"""Apply declared defaults and other repairs to draft bindings."""
 
 from __future__ import annotations
 
@@ -50,18 +39,14 @@ if TYPE_CHECKING:
 
 
 def label_named_in_text(label: str, text: str) -> bool:
-    """Match case-insensitive whole words, keeping ``Male`` separate from ``female``."""
+    """Whole words, so `Male` does not match "female"."""
     pattern = r"\b" + re.escape(label) + r"\b"
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
 def label_negated_in_text(label: str, text: str) -> bool:
-    """Treat the first whole-word match as evidence against a value in a negation or exclusion.
-
-    Check negators and exclusion phrases within the preceding three words, plus a
-    fused or spaced ``non`` prefix. A negator that opens a sentence and a clause mark
-    closes (`function_words.INTERJECTION`, "no, ...") negates nothing after it. Later
-    matches require separate calls.
+    """Whether the first whole-word occurrence is negated or excluded. A sentence-opening "no, ..."
+    negates nothing after it.
     """
     pattern = r"\b" + re.escape(label) + r"\b"
     match = re.search(pattern, text, re.IGNORECASE)
@@ -71,7 +56,6 @@ def label_negated_in_text(label: str, text: str) -> bool:
 
 
 def label_has_negated_occurrence(label: str, text: str) -> bool:
-    """Whether any whole-word occurrence is negated, including mixed wording."""
     pattern = r"\b" + re.escape(label) + r"\b"
     return any(
         occurrence_negated(text, match.start(), match.end())
@@ -80,23 +64,16 @@ def label_has_negated_occurrence(label: str, text: str) -> bool:
 
 
 def word_stated(word: str, texts: Sequence[str]) -> bool:
-    """Whether `texts`, a part's variable and typed qualifier phrases, state the casefolded
-    `word`, one word or words joined by single spaces, as a modifier of the measure
-    (`_modifies_the_measure`), with no occurrence in them negated or excluded
-    (`label_has_negated_occurrence`)."""
+    """Whether `texts` state `word` as a modifier of the measure, never negated or excluded."""
     if not any(_modifies_the_measure(word, text) for text in texts):
         return False
     return not any(label_has_negated_occurrence(word, text) for text in texts)
 
 
 def _modifies_the_measure(word: str, text: str) -> bool:
-    """Whether the casefolded `word` is a run of whole words of `text` with nothing before
-    it but other words of the measure phrase: no function word (`FUNCTION_WORDS`),
-    connective (`CONNECTIVES`) or separator. "Bilateral" modifies the measure in "gross
-    bilateral ODA disbursements" and in "bilateral aid for health", and "official development
-    assistance" in "climate official development assistance". In "ODA net of bilateral
-    flows" and "ODA, bilateral excluded" the word belongs to a clause that restricts the
-    measure."""
+    """Whether only measure words precede `word`. In "ODA net of bilateral flows" it belongs to a
+    clause that restricts the measure.
+    """
     parts = word.split(" ")
     tokens = tokenize(text)
     for position, token in enumerate(tokens):
@@ -109,8 +86,7 @@ def _modifies_the_measure(word: str, text: str) -> bool:
 
 
 def _slot_open(binding: SlotBindingDraft) -> bool:
-    """True when the slot is open. A ``requested_all`` slot keeps its full requested
-    scope."""
+    """A `requested_all` slot keeps its full requested scope, so it is never open."""
     if binding.kind not in ("unbound", "absent") or binding.value_dcids:
         return False
     return binding.evidence != "requested_all"
@@ -119,7 +95,6 @@ def _slot_open(binding: SlotBindingDraft) -> bool:
 def _slot_open_to_default(
     binding: SlotBindingDraft, shape_draft: ShapeDraft, code_system: str, default_code: str
 ) -> bool:
-    """True when the slot is open and contains the declared code."""
     return _slot_open(binding) and _taxonomy_holds(shape_draft, code_system, default_code)
 
 
@@ -132,17 +107,10 @@ def _above_default_unnamed(
     index: CodeIndex,
     named_codes: frozenset[str],
 ) -> tuple[str, ...]:
-    """The values of the reply's `binding` broader than the declared default that the
-    question does not name, in binding order, on a slot whose taxonomy has the default;
-    empty when there are none.
+    """The reply's values broader than the declared default that the question does not name.
 
-    A code system that declares a default defines the subject of a question naming none of its codes: a DAC1 question that names no aid type asks about total ODA,
-    ``DAC1AidType1010``. A proper ancestor of that default, such as ``DAC1AidType5``
-    ("official and private flow"), is a broader and larger quantity, so a reply binding it
-    for "total aid" answers a different question. Such a value is the question's only when
-    it is one of `named_codes` or lies under one of them. A value at or under the default,
-    or beside it, is the reply's to bind. A ``requested_all`` slot keeps its full
-    requested scope.
+    A question naming no code of a system is about its default (DAC1: total ODA), so a proper
+    ancestor such as "official and private flow" for "total aid" answers a different question.
     """
     if binding.kind not in ("value", "set") or binding.evidence == "requested_all":
         return ()
@@ -158,8 +126,6 @@ def _above_default_unnamed(
 
 
 def _taxonomy_holds(shape_draft: ShapeDraft, property_dcid: str, value_dcid: str) -> bool:
-    """Whether ``shape_draft`` has a slot on ``property_dcid`` whose taxonomy includes
-    ``value_dcid``."""
     slot = next((s for s in shape_draft.slot_keys if s.property_dcid == property_dcid), None)
     if slot is None:
         return False
@@ -170,10 +136,9 @@ def _taxonomy_holds(shape_draft: ShapeDraft, property_dcid: str, value_dcid: str
 def _taxonomy_reads(
     shape_draft: ShapeDraft, property_dcid: str, code: str, *, index: CodeIndex
 ) -> bool:
-    """Whether ``shape_draft``'s slot on ``property_dcid`` has a code a binding of
-    ``code`` reads (``CodeIndex.expansion``): the code itself or, in a system whose parent
-    sums its children, a child. A parent that no `StatVar` declares, such as IATI's disbursements parent,
-    matches the children in the shape."""
+    """Whether the slot has a code a binding of `code` reads. A parent no `StatVar` declares (IATI
+    disbursements) matches its children.
+    """
     return any(
         _taxonomy_holds(shape_draft, property_dcid, value) for value in index.expansion(code)
     )
@@ -184,10 +149,7 @@ def _some_binding_triggers_default(
     scoping_dcids: frozenset[str],
     engine_authored_properties: frozenset[str],
 ) -> bool:
-    """Find a query-derived ``value``/``mentioned`` binding under the default's scope.
-
-    Ignore engine-authored properties because binding evidence defaults to ``mentioned``.
-    """
+    """Engine-authored properties do not count, as their binding evidence defaults to `mentioned`."""
     return any(
         b.property_dcid is not None
         and b.property_dcid not in engine_authored_properties
@@ -200,12 +162,7 @@ def _some_binding_triggers_default(
 
 
 def names_trigger_word(default_when_named: tuple[str, ...], text: str) -> bool:
-    """Match a whole-word trigger outside negation or exclusion contexts.
-
-    An empty list returns ``False``.
-
-    The ``non-aid`` prefix excludes ``aid`` as a trigger.
-    """
+    """Whole words outside negation or exclusion, so `non-aid` does not trigger on `aid`."""
     return any(
         label_named_in_text(word, text) and not label_negated_in_text(word, text)
         for word in default_when_named
@@ -213,11 +170,7 @@ def names_trigger_word(default_when_named: tuple[str, ...], text: str) -> bool:
 
 
 type DefaultTrigger = Literal["when_named", "when_bound_under", "when_open"]
-"""What fired a declared default (`apply_declared_defaults`): a ``when_named`` word of the
-variable or the query text, a query-derived binding under a ``when_bound_under`` scope, or
-the slot being open under a ``when_open`` default. A word that names the default is read
-first, then a binding under its scope, so a ``when_open`` default the text also names
-counts as fired by its word (`_default_triggered`)."""
+"""A named word is read first, so a `when_open` default the text names counts as `when_named`."""
 
 
 def _beside_default_unnamed(
@@ -230,23 +183,11 @@ def _beside_default_unnamed(
     named_codes: frozenset[str],
     texts: Sequence[str | None],
 ) -> tuple[str, ...]:
-    """The reply's values beside the declared `default` that its `when_named` word replaces,
-    on a system whose bound code identifies the measure
-    (`CodeSystemDeclaration.bound_code_names_measure`), where one of `texts` states a
-    `when_named` word of the default (`word_stated`); empty otherwise.
+    """The reply's values beside `default` that its `when_named` word replaces.
 
-    On such a system the bound code is the measure, so the measure word decides it.
-    "disbursements" on IATI's shape names the disbursements parent of types 3, 4, 7 and 8,
-    and a reply binding expenditure (type 4) for "IATI disbursements" answers another
-    question. A ``value`` reply's one value is replaced when it lies neither at nor above
-    the default and the question does not name it: it is none of `named_codes` and lies under
-    none of them. A ``set`` reply is the binder's reading of a union ("disbursements and
-    commitments"), where the word may follow its connective, so its legs beside the default stay
-    and a leg under the default reads the default, since "disbursements" alone means the
-    default's sum. On a system whose codes
-    qualify the measure the reply's value stays, since "aid" is a noun private flows take too
-    ("private aid") and so decides no CRS flow over the reply. A ``requested_all`` slot keeps
-    its full requested scope.
+    Only on a system whose bound code identifies the measure: "IATI disbursements" answered with
+    expenditure is another question. A drafted set is a union ("disbursements and commitments"), so
+    its other legs stay. On other systems the word decides nothing ("private aid").
     """
     declaration = index.declarations.get(code_system)
     if declaration is None or not declaration.bound_code_names_measure:
@@ -273,11 +214,7 @@ def _beside_default_unnamed(
 
 @dataclass(frozen=True, slots=True)
 class FiredDefault:
-    """A slot a declared default fired on (`apply_declared_defaults`): the slot's entry
-    before the default, the default that fired, the reply's values above the default that
-    it replaced (`_above_default_unnamed`), and the reply's values beside the default that
-    a `when_named` word it fired on replaced (`_beside_default_unnamed`). Both are empty
-    where the slot was open. `trigger` is what fired it (`DefaultTrigger`)."""
+    """`entry` is the slot before the default. The replaced values are empty where it was open."""
 
     entry: SlotBindingDraft
     default: DeclaredDefault
@@ -301,48 +238,13 @@ def apply_declared_defaults(
 ) -> tuple[list[SlotBindingDraft], list[FiredDefault]]:
     """Apply declared defaults to open slots when query evidence triggers them.
 
-    The release's code index defines each default and its ``when_bound_under`` scopes or
-    ``when_named`` words. A code system's defaults are tried in their declared order
-    (``CodeSystemDeclaration.defaults``), and the first to fire binds the slot.
-    ``query_text`` is the raw query only for a single-variable extraction, when trigger
-    words can be attributed to this variable. Both it and the extracted ``variable`` can
-    trigger a default.
+    Pass `query_text` only for a single-variable extraction, else its words cannot be attributed to
+    this variable. A pinned slot takes no default, and any raw qualifier match or tie on the code
+    system blocks it, except a `when_named` word joined to a match by a union connective. Every
+    declaration reads the same original bindings, so order does not matter. A word the system has no
+    vocabulary for gets a separate `qualifier_not_bound` refusal.
 
-    A slot must be open, have no ``requested_all`` evidence, have a code the default's
-    binding reads in its taxonomy (``_taxonomy_reads``), and have no pin of the elected
-    dataset. A slot the reply bound to values above the default that the question does not
-    name (`_above_default_unnamed`, read against `named_codes`, the codes the question
-    names) takes the default as an open one does: the default replaces exactly those values
-    and the slot keeps the reply's others, so a set beside them stays bound. A default that
-    fires on a `when_named` word stated as a modifier of the measure also replaces the
-    reply's one value beside it that the question does not name, on a system whose bound
-    code identifies the measure (`_beside_default_unnamed`). "IATI disbursements" with the reply
-    on expenditure binds the disbursements parent, and a leg of a drafted set under the
-    default reads the default. Wherever the default does not fire the slot keeps the
-    reply's values. ``pinned_properties`` names the pins, and every row of that dataset
-    has the pinned value, so the slot does not take any default. Any raw qualifier match or tie for
-    that code system blocks the default, including unresolved ambiguity, save one: a
-    ``when_named`` word a union connective joins to a match of the system
-    (`_named_beside_match`) adds its code to the codes the slot includes, so "disbursements and expenditure" binds the
-    disbursements parent beside type 4. The question names both, so the slot stays a named one and no fired default reports it. Otherwise
-    either another query-derived ``value``/
-    ``mentioned`` binding enters the declared scope on a non-engine-authored property, or
-    the variable/query text names a ``when_named`` word outside negation or exclusion, or
-    the default fires on every open slot (``when_open``).
-    Exclude engine-authored properties from the binding trigger because their default
-    evidence is ``mentioned``. Text triggers remain independent.
-
-    A word a code system declares it has no vocabulary for
-    (``CodeSystemDeclaration.no_vocabulary_terms``) gets the pipeline's separate
-    ``qualifier_not_bound`` refusal. Every declaration reads the same original bindings, so
-    trigger decisions are order-independent. The wire records fired defaults as ``declared_default``
-    provenance. A fired default with a declared note states it (``defaulted_slot_notes``).
-    one without warns only where the query identifies its slot (``defaulted_slots_named``).
-
-    Returns the listified input and ``[]`` when unchanged. Otherwise returns the repaired
-    bindings and each fired default (`FiredDefault`): the slot's pre-default entry and the
-    reply values the default replaced. A joined code changes the bindings and reports no
-    fired default. Iteration follows binding and declaration order.
+    Returns the input and `[]` when unchanged.
     """
     bindings = list(bindings)
 
@@ -463,12 +365,9 @@ def _joined_default(
     index: CodeIndex,
     texts: Sequence[str | None],
 ) -> DeclaredDefault | None:
-    """The first of `defaults` whose `when_named` word one of `texts` joins by a union
-    connective to a match's text in `matched` (`_named_beside_match`), where `binding` has
-    values, none of them the default's code or above it, and the slot's taxonomy reads the
-    code (`apply_declared_defaults`). "disbursements and expenditure" adds the disbursements
-    parent to the type 4 "expenditure" binds, and the widening of the set reads each
-    `StatVar` once (`options.population`). "OOF aid" does not add any ODA: no connective joins the words."""
+    """Adds the default to a union the question writes ("disbursements and expenditure"). "OOF aid"
+    joins nothing.
+    """
     system = binding.property_dcid
     if system is None or binding.kind not in ("value", "set") or not binding.value_dcids:
         return None
@@ -491,8 +390,6 @@ def _joined_default(
 
 
 def _named_beside_match(word: str, matched: Sequence[str], text: str) -> bool:
-    """Whether `text` writes `word` and one of the texts in `matched` with union connectives
-    alone (`UNION_CONNECTIVES`), at least one, between them, in either order."""
     tokens = [token.text.casefold() for token in tokenize(text)]
     target = [token.text.casefold() for token in tokenize(word)]
     others = [words for m in matched if (words := [t.text.casefold() for t in tokenize(m)])]
@@ -525,12 +422,7 @@ def _default_triggered(
     texts: Sequence[str | None],
     engine_authored_properties: frozenset[str],
 ) -> DefaultTrigger | None:
-    """Which trigger fires `default` (`apply_declared_defaults`), or `None` where none
-    does: ``when_named`` where one of `texts` names a `when_named` word, else
-    ``when_bound_under`` where a query-derived binding enters its `when_bound_under` scope,
-    else ``when_open`` where it fires on every open slot. A named word comes
-    first, since only it replaces a reply's value beside the default
-    (`_beside_default_unnamed`)."""
+    """A named word comes first, since only it replaces a reply's value beside the default."""
     if any(names_trigger_word(default.when_named, text) for text in texts if text is not None):
         return "when_named"
     scoping_dcids = frozenset(
@@ -548,16 +440,10 @@ def apply_named_exclusions(
     exclusions: Sequence[LeftOut],
     pinned_properties: frozenset[str] = frozenset(),
 ) -> tuple[list[SlotBindingDraft], tuple[tuple[str, str, str], ...]]:
-    """Bind each open slot of `shape_draft` that has a value whose graph label is, word for word,
-    one of the `exclusions`: "without IMF credit" binds `WithoutIMFCredit` on
-    `includesIMFCredit`. An open slot is as `_slot_open_to_default` reads it, and no pin of the
-    elected dataset (`pinned_properties`) contains it. The label is the value's, so the
-    answer leaves the phrase out by construction. A label whose every word lies in what the
-    stretch leaves out (`LeftOut.things`, taken together) names the value it excludes, so it
-    binds nothing.
+    """Bind each open slot with a value whose label is exactly one of the `exclusions`.
 
-    Returns the listified bindings, repaired, and each phrase they now bind with the property
-    and value it binds.
+    A label made entirely of words the stretch leaves out names the excluded value, so it binds
+    nothing.
     """
     result = list(bindings)
     if not exclusions:
@@ -593,21 +479,11 @@ def apply_shape_slot_defaults(
     *,
     index: CodeIndex,
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft], list[ShapeSlotDefault]]:
-    """Bind each open slot the code index declares a default for on ``shape_draft``'s
-    ``populationType`` (``CodeIndex.shape_slot_defaults``).
+    """Bind the code index's default on each open slot of the shape's `populationType`.
 
-    A slot takes its default under the conditions ``apply_declared_defaults`` puts on a slot:
-    it is unbound or absent, has no ``requested_all`` evidence, and its taxonomy includes
-    the default value. The availability read at the queried place must also have run
-    (``ShapeDraft.place_available`` is true or false); where it failed, was skipped, or had
-    no place to read (``None``), the slot stays open and the family's total answers. Where
-    the read found data on some member but on none that has the default value
-    (`_default_has_no_data`), the default is not applied either: the slot stays open, the
-    total answers, and the default is returned as relaxed. A slot the binder gave a value
-    keeps it.
-
-    Returns the repaired bindings, the pre-default entries of the slots that took a default,
-    and the defaults not applied for want of data, each in declaration order.
+    It needs an availability read that ran: after a failed or skipped one the slot stays open. If
+    the read found data only on members lacking the default value, the default is returned as
+    relaxed and the total answers.
     """
     result = list(bindings)
     defaulted: list[SlotBindingDraft] = []
@@ -639,17 +515,10 @@ def apply_shape_slot_defaults(
 def apply_broad_readings(
     bindings: Sequence[SlotBindingDraft], shape_draft: ShapeDraft, *, index: CodeIndex
 ) -> tuple[list[SlotBindingDraft], list[BroadReading]]:
-    """Read each bound value the code index declares a broad reading for
-    (``CodeIndex.broad_readings``) as the broader value it declares.
+    """Read each bound value that has a broad reading as the broader value.
 
-    Replace `BroadReading.value_dcid` in a value or set binding with `BroadReading.reads_as`
-    when the slot taxonomy includes the broader value. Keep the narrow value if the
-    query explicitly binds `BroadReading.held_with`, shared by every variable under
-    the narrow value, on `BroadReading.unless_bound`. Another value on that property
-    ("publicly guaranteed government debt") leaves the broader reading in effect.
-    A set that collapses to one value becomes a `value` binding.
-
-    Returns the repaired bindings and the readings that fired, in declaration order.
+    The narrow value stays when the query binds `held_with` on `unless_bound`, which every variable
+    under the narrow value shares.
     """
     result = list(bindings)
     fired: list[BroadReading] = []
@@ -690,10 +559,7 @@ def apply_broad_readings(
 
 
 def _default_has_no_data(shape_draft: ShapeDraft, default: ShapeSlotDefault) -> bool:
-    """Whether the availability read found data at the queried place on some member of
-    ``shape_draft`` and on none that matches ``default``'s value. False when the lookup does not return per-member coverage (``ShapeDraft.member_coverage`` is None), as for a role-bearing
-    shape, where no member has data, since the default reading then has as much data as the
-    total, and where a member with data has no arcs read, since it may have the value."""
+    """False without per-member coverage, and when a member with data has no arcs read."""
     coverage = shape_draft.member_coverage
     if coverage is None:
         return False
@@ -711,16 +577,9 @@ def _default_has_no_data(shape_draft: ShapeDraft, default: ShapeSlotDefault) -> 
 def defaulted_slots_named(
     defaulted: Sequence[FiredDefault], *, index: CodeIndex, texts: Sequence[str]
 ) -> list[tuple[str, str]]:
-    """Return ``(plain_name, default label)`` for each defaulted slot one of ``texts``
-    names.
+    """`(plain_name, default label)` for each defaulted slot a text names.
 
-    ``defaulted`` has the fired defaults ``apply_declared_defaults`` returns. A text
-    names a slot by its declared plain name, singular or plural (``names_plain_name``), so
-    "top 5 aid flows" names the flow slot. A default fires only on a slot no operation and
-    no ``requested_all`` claim opened, so each pair is a slot the query names and
-    the answer fixed to one value. A default with a declared note, or one that replaced a
-    reply's value (``FiredDefault.replaced``, ``FiredDefault.replaced_beside``), speaks
-    through ``defaulted_slot_notes`` and is left out here.
+    Defaults with a note, or that replaced a value, speak through `defaulted_slot_notes`.
     """
     named: list[tuple[str, str]] = []
     for fired in defaulted:
@@ -736,14 +595,7 @@ def defaulted_slots_named(
 
 
 def defaulted_slot_notes(defaulted: Sequence[FiredDefault], *, index: CodeIndex) -> list[str]:
-    """Return the notes of each fired default, in the order of ``defaulted``, the fired
-    defaults ``apply_declared_defaults`` returns, whatever the query's words: for a default
-    that replaced a reply's broader value (``FiredDefault.replaced``), a sentence naming the
-    default and the value it replaced, so an override the question meant to avoid shows;
-    for one whose named word replaced a reply's value beside it
-    (``FiredDefault.replaced_beside``), a sentence naming the default as the question's and
-    the value it replaced; for any other, its declared note (``DeclaredDefault.note``) where
-    it includes one."""
+    """The notes of each fired default. A replaced value is named, so an unwanted override shows."""
     notes: list[str] = []
     for fired in defaulted:
         declaration = index.declarations.get(fired.entry.property_dcid or "")
@@ -769,6 +621,5 @@ def defaulted_slot_notes(defaulted: Sequence[FiredDefault], *, index: CodeIndex)
 
 
 def _code_label(dcid: str, *, index: CodeIndex) -> str:
-    """The code index's full label for `dcid`, or the dcid where it has no row."""
     row = index.code_by_dcid(dcid)
     return row.label if row is not None else dcid

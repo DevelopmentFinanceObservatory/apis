@@ -1,22 +1,7 @@
-"""Writers for CSV, Excel, Parquet, and the canonical frame, plus Table Schema derivation.
+"""Writers for CSV, Excel, Parquet and the canonical frame, plus Table Schema derivation.
 
-CSV, Excel, and Parquet accept structural `Table` chunks. The first chunk sets column names
-and the types of the columns `Rendering.column_types` leaves unset. Later chunks must have the
-same columns and are trusted to be in canonical row order. Writers stream rows to a `Sink` and
-return metadata whose digest and size cover the bytes they write. Parquet buffers at most one
-100,000-row group. Excel uses write-only mode, but its final archive is stored in memory so
-timestamps can be fixed for stable output.
-
-Headers are sanitised and unique across all three tabular formats and Table Schema. CSV and
-Excel escape formula-triggering strings. Excel refuses platform row, column, cell-length,
-and XML-character limits. Parquet enforces a byte bound. Reshaped tables use these writers.
-
-`write_canonical_frame` stores grammar `Frame` chunks as the canonical frame: their Arrow table
-under `canonical_frame_schema`, in Parquet row groups of a fixed row count, so its bytes depend
-on the rows alone. `read_canonical_frame` reads it back as a `Frame`, `read_canonical_frame_table`
-reads chosen columns, and `canonical_frame_document` builds the parsed frame1 document from them.
-`write_frame1` and `read_frame1` write and read the frame1 JSON document that versions
-stored before canonical frames have. `read_stored_frame` reads either by its media type.
+Writers take table chunks in canonical row order; the first fixes the columns and unpinned types.
+The canonical frame's bytes depend on the rows alone. Older versions are stored as frame1 JSON.
 """
 
 from __future__ import annotations
@@ -84,8 +69,6 @@ if TYPE_CHECKING:
 
 
 class Table(Protocol):
-    """Structural contract for tabular writers: read-only `columns` and `rows` views."""
-
     @property
     def columns(self) -> tuple[str, ...]: ...
 
@@ -94,23 +77,19 @@ class Table(Protocol):
 
 
 _ROWS_SLICE = 8192
-"""How many rows' worth of Python objects `iter_rows` builds at once for a
-`Frame` chunk."""
 
 
 @dataclass(frozen=True)
 class ArrowRows:
-    """An Arrow table whose rows are those `canonical_frame_rows` gives of `table`: the
-    columns of a canonical frame, whole or projected, with any further string columns after
-    them. `columns` names `table`'s columns in order, each once. `rows` is built on first read.
-    The tabular writers read it column by column, as they read a `Frame`."""
+    """An Arrow table read as a `Table`, column by column. `rows` is built on first read."""
 
     columns: tuple[str, ...]
     table: pa.Table
 
     def __post_init__(self) -> None:
-        """Refuses a column other than `value` and `unit` that does not contain text, since the
-        writers type it `string` from its Arrow type alone (`_frame_field_type`)."""
+        """The writers type a column by Arrow type alone, so all but `value` and `unit` must be
+        text.
+        """
         schema = self.table.schema
         if untyped := [
             f"{column} ({schema.field(column).type})"
@@ -129,14 +108,10 @@ class ArrowRows:
 
 
 def _arrow_backed(table: Table) -> Frame | ArrowRows | None:
-    """`table` when its cells are read from an Arrow table (`Frame`, `ArrowRows`), else `None`."""
     return table if isinstance(table, (Frame, ArrowRows)) else None
 
 
 def iter_rows(table: Table) -> Iterator[tuple[object, ...]]:
-    """Yields rows from any `Table`. For `Frame` and `ArrowRows` chunks, builds the rows `rows`
-    gives column by column (`canonical_frame_rows`), `_ROWS_SLICE` at a time, in place of a
-    dict per row. Other tables yield their stored rows directly."""
     arrow = _arrow_backed(table)
     if arrow is None:
         yield from table.rows
@@ -145,8 +120,6 @@ def iter_rows(table: Table) -> Iterator[tuple[object, ...]]:
 
 
 def column_cells(table: Table, column: str) -> Iterable[object]:
-    """`column`'s cells in row order, as `iter_rows` gives them. A `Frame` or `ArrowRows` builds
-    that one column's Python objects, each distinct string and unit once, and no row."""
     if (arrow := _arrow_backed(table)) is not None:
         return shared_column_cells(arrow.table, column, json_form=False)
     index = table.columns.index(column)
@@ -155,32 +128,26 @@ def column_cells(table: Table, column: str) -> Iterable[object]:
 
 @dataclass(frozen=True)
 class Rendering:
-    """Per-format options. `None` preserves column names. `friendly_headers` replaces mapped
-    names and leaves others unchanged. The mapping applies to CSV, Excel, Parquet, and Table
-    Schema, so artefact headers match their schema.
+    """Per-format options.
 
-    `column_types` maps a column name to the Table Schema type (`integer`, `number`, `boolean`
-    or `string`) the caller fixes for it. CSV, Parquet and Table Schema give that column its
-    type whatever its cells have, so a table with no rows types it as a table with rows does.
-    Every other column of a `Frame` or `ArrowRows` chunk is typed from the first chunk's Arrow
-    schema (`_frame_field_type`), and of any other chunk from the first chunk's cells."""
+    `friendly_headers` renames headers in every tabular format and Table Schema alike.
+    `column_types` fixes a column's type whatever its cells, so an empty table types it the same.
+    """
 
     friendly_headers: Mapping[str, str] | None = None
     column_types: Mapping[str, str] | None = None
 
 
 class Sink(Protocol):
-    """Write target for CSV, Excel, and Parquet. Writers wrap it with `_HashingWriteWrapper`."""
-
     def write(self, data: bytes, /) -> int: ...
 
 
 class _HashingWriteWrapper(io.RawIOBase):
-    """Adds incremental hashing, byte counts, and a no-op `flush` for `TextIOWrapper` and
-    `ParquetWriter`. `BlobWriter.flush()` otherwise raises `io.UnsupportedOperation`. Forwards
-    only `write`. It exposes a write-only, non-seekable stream."""
+    """Hashes and counts what is written. The no-op `flush` is needed as `BlobWriter.flush()`
+    raises.
+    """
 
-    # Typeshed requires `.name` for these wrappers. Neither writer reads it.
+    # Typeshed requires `.name` for these wrappers.
     name = "<materialise-formats-sink>"
 
     def __init__(self, target: Sink) -> None:
@@ -216,48 +183,29 @@ class _HashingWriteWrapper(io.RawIOBase):
 
 @dataclass(frozen=True)
 class WrittenArtifact:
-    """Metadata for a completed tabular writer call. `digest` is `sha256:<hex>` over the
-    exact written bytes, computed incrementally. `size_bytes` counts those bytes. Data stays
-    in the supplied `sink`."""
-
     media_type: str
     digest: str
     size_bytes: int
 
 
 FRAME1_MEDIA_TYPE = "application/vnd.dfo.frame1+json"
-"""Vendor media type returned by `write_frame1`."""
-
 CANONICAL_FRAME_MEDIA_TYPE = "application/vnd.apache.parquet"
-"""Media type returned by `write_canonical_frame`. Requested Parquet and series statistics share
-it, so a reader finds a version's canonical frame by its rendering."""
+"""Series statistics share it, so a version's canonical frame is found by its rendering."""
 
 
-# Excel caps are spreadsheet limits. Parquet's byte cap is configurable. CSV and Parquet
-# columns are uncapped. `FORMAT_COLUMN_CAPS` exposes column limits without importing writers.
 EXCEL_MAX_ROWS = 1_048_576
-"""Excel's row ceiling, header row included. A table with this many data
-rows already fills the sheet, since the header spends the first row."""
+"""A table with this many data rows already fills the sheet, as the header takes one."""
 
 EXCEL_MAX_COLUMNS = 16_384
-"""Excel's column ceiling (spreadsheetml XFD, the last column letter)."""
-
 EXCEL_MAX_CELL_CHARS = 32_767
-"""Excel's per-cell character limit for string cells."""
-
 PARQUET_MAX_BYTES = 256 * 1024 * 1024
-"""Default 256 MiB bound for one Parquet artifact, which is held in memory until written.
-This unmeasured fallback can be overridden through `size_bound` when deployment capacity is
-known."""
+"""Bounds one Parquet artifact, held in memory until written. The figure is not measured."""
 
 FORMAT_COLUMN_CAPS: Mapping[str, int | None] = {
     "excel": EXCEL_MAX_COLUMNS,
     "csv": None,
     "parquet": None,
 }
-"""Format -> column cap, `None` meaning uncapped. A reshape engine's pivot
-step takes its column cap as a plain argument. This mapping is
-the literal data such a caller can mirror, not an import it should take."""
 
 
 class ExcelLimitError(MaterialisationError):
@@ -313,15 +261,12 @@ FORMATS_CODE_CATALOGUE: CodeCatalogue = {
 
 
 def sanitize_csv_cell(value: object) -> object:
-    """Adds one apostrophe when a string, after stripping leading apostrophes, starts with
-    a formula trigger. The rule is reversible: remove one added apostrophe to recover the
-    original value. Leading apostrophes without a following trigger stay unchanged."""
+    """Reversible: removing one added apostrophe recovers the original value."""
     return spreadsheet_safe(value) if isinstance(value, str) else value
 
 
 def _check_unique_headers(headers: Sequence[str]) -> None:
-    """Raises `MaterialisationUsageError` naming duplicate headers. Duplicates merge columns
-    in `rows_to_arrow_table` and violate Table Schema's unique-field rule."""
+    """Duplicates merge columns in `rows_to_arrow_table` and break Table Schema's unique-field rule."""
     seen: dict[str, int] = {}
     for name in headers:
         seen[name] = seen.get(name, 0) + 1
@@ -335,25 +280,18 @@ def _check_unique_headers(headers: Sequence[str]) -> None:
 
 
 def written_header(column: str, *, rendering: Rendering) -> str:
-    """The header CSV, Excel, Parquet and Table Schema write for `column`: its friendly name,
-    if `rendering` maps one, sanitised like a cell value."""
     labels = rendering.friendly_headers
     return spreadsheet_safe(labels.get(column, column) if labels is not None else column)
 
 
 def _headers_for(table: Table, *, rendering: Rendering) -> tuple[str, ...]:
-    """Each column's `written_header`. CSV, Excel, Parquet, and Table Schema share these
-    headers. Duplicate final names raise `MaterialisationUsageError`."""
     headers = tuple(written_header(column, rendering=rendering) for column in table.columns)
     _check_unique_headers(headers)
     return headers
 
 
 def _prepare_stream(chunks: Iterable[Table]) -> tuple[Table, Iterator[Table]]:
-    """Returns the first chunk and a replayable iterator in input order. Headers and types
-    come from the first chunk. Later chunks must have identical columns or raise
-    `MaterialisationUsageError` with their position. At least one chunk is required, though it
-    may be empty. Canonical row order is validated upstream by `dfo_frame_grammar`."""
+    """Later chunks must have the first chunk's columns, and at least one chunk is required."""
     iterator = iter(chunks)
     try:
         first = next(iterator)
@@ -377,27 +315,18 @@ def _prepare_stream(chunks: Iterable[Table]) -> tuple[Table, Iterator[Table]]:
 
 
 class _SafeTexts(dict[str, object]):
-    """Each distinct text of a chunk as `sanitize_csv_cell` gives it. A text has one form in a column
-    of any type, and the rows of a chunk repeat most of theirs."""
-
     def __missing__(self, text: str) -> object:
         self[text] = safe = sanitize_csv_cell(text)
         return safe
 
 
 def write_csv(chunks: Iterable[Table], *, rendering: Rendering, sink: Sink) -> WrittenArtifact:
-    """Streams headers and rows to `sink`, coercing fields from the first chunk and
-    sanitising every cell. `None` becomes an empty field. Inline coercion matches Parquet's
-    Arrow widening without an intermediate encode/decode pass.
-
-    Uses the default CSV dialect: commas, minimal quoting, and CRLF line endings, stable
-    across platforms for the same chunks and rendering."""
+    """Default CSV dialect with CRLF, stable across platforms. `None` becomes an empty field."""
     first, stream = _prepare_stream(chunks)
     headers = _headers_for(first, rendering=rendering)
     field_types = _field_types(first, rendering=rendering)
 
-    # `TextIOWrapper` streams UTF-8 without storing both text and bytes copies in memory.
-    # `newline=""` preserves the CSV writer's CRLF terminators without platform translation.
+    # `newline=""` keeps the CSV writer's CRLF untranslated.
     hashing = _HashingWriteWrapper(sink)
     text_wrapper = io.TextIOWrapper(hashing, encoding="utf-8", newline="")
     writer = csv.writer(text_wrapper)
@@ -419,9 +348,6 @@ def write_csv(chunks: Iterable[Table], *, rendering: Rendering, sink: Sink) -> W
 
 
 def check_excel_rows(total_rows: int) -> None:
-    """Raise `ExcelLimitError` when `total_rows`, counting the header, exceeds
-    `EXCEL_MAX_ROWS`. `write_excel` checks each row as it appends it, so its refusal identifies the
-    first row past the limit."""
     if total_rows > EXCEL_MAX_ROWS:
         raise ExcelLimitError(
             f"{total_rows} rows (including the header) exceeds Excel's "
@@ -430,10 +356,7 @@ def check_excel_rows(total_rows: int) -> None:
 
 
 def _check_excel_cell(cell: object, *, row_index: int, column_index: int) -> None:
-    """Checks a normalised, sanitised cell and reports zero-based row/column positions
-    (header is row 0). Trigger quoting adds a character, so lengths must be checked after
-    sanitisation to prevent openpyxl truncating a 32,768-character value. Only strings face
-    Excel's character and XML limits."""
+    """Lengths are checked after sanitisation, as openpyxl truncates an over-long value silently."""
     if not isinstance(cell, str):
         return
     if len(cell) > EXCEL_MAX_CELL_CHARS:
@@ -453,7 +376,7 @@ def _check_excel_cell(cell: object, *, row_index: int, column_index: int) -> Non
 
 
 _FIXED_DOCUMENT_TIMESTAMP = datetime(1980, 1, 1)
-"""Fixed workbook creation timestamp for deterministic output."""
+"""Fixed for deterministic output."""
 
 _ZIP_FIXED_DATE_TIME = (1980, 1, 1, 0, 0, 0)
 
@@ -465,37 +388,22 @@ _CORE_XML_NAME = "docProps/core.xml"
 _SHEET_PR_END = b"</sheetPr>"
 
 DATA_SHEET_TITLE = "data"
-"""The title of an XLSX file's first sheet, which holds the data."""
-
 TOTALS_SHEET_TITLE = "totals"
-"""The title of the second sheet a long-layout XLSX file carries when some rows are totals."""
-
 SOURCES_SHEET_TITLE = "sources"
-"""The title of the sheet, after those with data, that says how to cite each source of the data."""
-
 _ZIP_STREAM_CHUNK_BYTES = 1 << 20
-"""1 MiB copy buffer for streaming large archive members without holding them in memory."""
 
 
 def _sheet_xml_name(position: int) -> str:
-    """The archive member of the workbook's `position`th sheet, counting from 1."""
     return f"xl/worksheets/sheet{position}.xml"
 
 
 def _finish_workbook(data: bytes, *, dimensions: Sequence[str]) -> bytes:
-    """Fixes ZIP member timestamps and `docProps/core.xml`'s `dcterms:modified`, which
-    `openpyxl` stamps with the current time during save. It honours `properties.created`.
-    Preserves member order, compression, and attributes.
+    """Fix the timestamps openpyxl stamps at save, and add the `<dimension>` write-only mode leaves
+    out.
 
-    Also gives each sheet the `<dimension ref="...">` write-only mode leaves out, `dimensions`
-    being each sheet's used range in sheet order, such as `A1:C3`. Write-only mode omits empty
-    cells, and without the range a reader that streams rows, as frictionless does through
-    openpyxl, reads a row ending in empty cells as short.
-
-    Streams every member except `docProps/core.xml` in `_ZIP_STREAM_CHUNK_BYTES` chunks.
-    The core file is a few hundred bytes and is read in full to replace `dcterms:modified`.
-    A sheet's first chunk takes the dimension after its `<sheetPr>`, which `openpyxl` writes
-    in its first few hundred bytes. Other contents stay bounded to one copy chunk."""
+    Without the used range, a streaming reader such as frictionless reads a row ending in empty
+    cells as short.
+    """
     sheet_dimensions = {
         _sheet_xml_name(position): dimension
         for position, dimension in enumerate(dimensions, start=1)
@@ -521,8 +429,7 @@ def _finish_workbook(data: bytes, *, dimensions: Sequence[str]) -> bytes:
 
 
 def _with_dimension(head: bytes, dimension: str, *, sheet: str) -> bytes:
-    """The XML of `sheet`'s first chunk with `<dimension ref="...">` after `</sheetPr>`, its
-    place in the schema's element order."""
+    """The schema's element order puts it after `</sheetPr>`."""
     end = head.find(_SHEET_PR_END)
     if end < 0:
         raise RuntimeError(f"{sheet} opens without a <sheetPr> to place its dimension")
@@ -531,24 +438,17 @@ def _with_dimension(head: bytes, dimension: str, *, sheet: str) -> bytes:
 
 
 _EXCEL_NATIVE_CELL_TYPES = (str, int, float, bool)
-"""Native types accepted by openpyxl. `bool` stays explicit because it subclasses `int` but
-must remain a boolean."""
+"""`bool` is listed, though it subclasses `int`, as it must stay a boolean."""
 
 
 def _cell_text(value: object) -> str:
-    """The text a tabular writer puts in a cell that has no native type. A `UnitRequest` or
-    `ComposedUnit` cell becomes the JCS serialisation of its `as_json`, the same object frame1
-    and the preview include, for example `{"base_year":2024,"currency":"EUR","prices":"constant"}`.
-    Any other value uses `str`."""
+    """A unit request or composed unit becomes its JCS JSON, as frame1 has it."""
     if isinstance(value, (UnitRequest, ComposedUnit)):
         return unit_cell_text(value)
     return str(value)
 
 
 def _normalize_excel_cell(value: object) -> object:
-    """Stringifies values outside `str`/`int`/`float`/`bool`/`None` with `_cell_text` before
-    formula sanitisation. This matches CSV and Parquet output. Supported types pass through
-    unchanged."""
     if value is None or isinstance(value, _EXCEL_NATIVE_CELL_TYPES):
         return value
     return _cell_text(value)
@@ -562,22 +462,12 @@ def write_excel(
     totals: Callable[[], Iterable[Table]] | None = None,
     sources: Iterable[Table] = (),
 ) -> WrittenArtifact:
-    """Writes literal text and number cells, sanitising formula triggers before openpyxl
-    receives strings. Unsupported cell types are stringified first.
-    Cell contents are preserved without truncation.
+    """Write the `data`, `totals` and `sources` sheets; `totals` is called after the data is
+    written.
 
-    `chunks` fill the sheet `DATA_SHEET_TITLE`. `totals`, called once that sheet is written,
-    and `sources` give the rows of the sheets `TOTALS_SHEET_TITLE` and `SOURCES_SHEET_TITLE`, with
-    their headers. A sheet is left out when it has no chunk.
-
-    Write-only mode avoids an in-memory cell graph that measured 2.29 GB at 462,720 rows
-    (3.6 times the source data). Checks the column limit before writing, then each sheet's
-    row count (including the header), cell length, and XML characters as each row is
-    appended. A refusal writes no bytes to `sink`.
-
-    The finished archive stays in memory for timestamp fixing, then goes to `sink` in one
-    write. `openpyxl` timestamps ZIP entries and resets `properties.modified` at save time.
-    `_finish_workbook` also fixes those fields, while `properties.created` is honoured."""
+    Uses write-only mode, as a cell graph costs several times the data's size in memory. A refusal
+    writes nothing to `sink`.
+    """
     first, stream = _prepare_stream(chunks)
     headers = list(_headers_for(first, rendering=rendering))
     n_cols = len(headers)
@@ -591,8 +481,8 @@ def write_excel(
     workbook.properties.created = _FIXED_DOCUMENT_TIMESTAMP
     sheets = [workbook.create_sheet(DATA_SHEET_TITLE)]
 
-    # `sheet.append` leaves a write-only XML generator open until save.
-    # Close each on refusal before GC can resume it after the output file closes.
+    # `sheet.append` leaves an XML generator open until save. Close each on refusal, before GC
+    # resumes it after the output file closes.
     try:
         dimensions = [_append_sheet(sheets[0], headers=headers, chunks=stream)]
         total_rows = totals() if totals is not None else ()
@@ -624,8 +514,6 @@ def write_excel(
 
 
 def _append_sheet(sheet: WriteOnlyWorksheet, *, headers: list[str], chunks: Iterable[Table]) -> str:
-    """Appends `headers` and every row of `chunks` to `sheet`, checking each row and cell
-    against Excel's limits, and returns the sheet's used range, such as `A1:C3`."""
     for column_index, cell in enumerate(headers):
         _check_excel_cell(cell, row_index=0, column_index=column_index)
     sheet.append(headers)
@@ -644,9 +532,7 @@ def _append_sheet(sheet: WriteOnlyWorksheet, *, headers: list[str], chunks: Iter
 
 
 def _cell_kind(value: object) -> str:
-    """Classifies `bool` separately from `int`, which it subclasses. A `UnitRequest` or
-    `ComposedUnit` cell is `string`, since every writer gives it as its `_cell_text`. Unknown
-    types are `any`."""
+    """`bool` is separate from `int`, which it subclasses."""
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, int):
@@ -659,7 +545,6 @@ def _cell_kind(value: object) -> str:
 
 
 def _widen_kind(a: str, b: str) -> str:
-    """Widens `integer`/`number` to `number`. Any other type mismatch becomes `any`."""
     if a == b:
         return a
     if {a, b} == {"integer", "number"}:
@@ -668,8 +553,7 @@ def _widen_kind(a: str, b: str) -> str:
 
 
 def _infer_column_type(values: Iterable[object]) -> str:
-    """Infers a Frictionless type from non-null cells. An all-null column is `any`. One cell of
-    each Python type decides, since `_cell_kind` reads nothing else of a cell."""
+    """One cell of each Python type decides. An all-null column is `any`."""
     kind: str | None = None
     for value in {type(value): value for value in values}.values():
         if value is None:
@@ -680,11 +564,7 @@ def _infer_column_type(values: Iterable[object]) -> str:
 
 
 def _frame_field_type(frame: Frame | ArrowRows, column: str) -> str:
-    """`_infer_column_type` of a `Frame` or `ArrowRows` column, known from its Arrow type and
-    null count with no cell built: `canonical_frame_schema` fixes `value` as a float, `unit` as
-    a struct whose every cell, a ref or a structured unit, is `string` to `_cell_kind`, and every
-    other column as strings or, for `status`, nulls, and `ArrowRows` has only text columns
-    besides. So a chunk types `unit` as every chunk of its frame would, whatever units it contains."""
+    """Known from the Arrow schema, so every chunk of a frame types a column alike."""
     cells = frame.table.column(column)
     if cells.null_count == len(cells):
         return "any"
@@ -692,14 +572,12 @@ def _frame_field_type(frame: Frame | ArrowRows, column: str) -> str:
 
 
 def _field_types(table: Table, *, rendering: Rendering) -> tuple[str, ...]:
-    """Each column's type: the one `rendering.column_types` fixes, else `_infer_column_type`
-    of its cells."""
     declared = rendering.column_types or {}
     if (arrow := _arrow_backed(table)) is not None:
         return tuple(
             declared.get(column) or _frame_field_type(arrow, column) for column in arrow.columns
         )
-    # Read rows once because a chunk's `rows` access can rebuild the full row tuple.
+    # Read rows once, as a chunk's `rows` can rebuild the full tuple on each access.
     columns_values: list[list[object]] = [[] for _ in table.columns]
     for row in iter_rows(table):
         for column_values, cell in zip(columns_values, row, strict=True):
@@ -711,9 +589,6 @@ def _field_types(table: Table, *, rendering: Rendering) -> tuple[str, ...]:
 
 
 def table_schema_for(table: Table, *, rendering: Rendering) -> dict:
-    """Returns Table Schema for this table and rendering. Field names match writer headers.
-    Types are those `rendering.column_types` fixes, else come from cell values.
-    """
     headers = _headers_for(table, rendering=rendering)
     field_types = _field_types(table, rendering=rendering)
     return {
@@ -734,10 +609,7 @@ _ARROW_TYPES: Mapping[str, pa.DataType] = {
 
 
 def _coerce_cell(value: object, kind: str) -> object:
-    """Matches Arrow's column coercion without building an array in the CSV writer.
-    Stringifies non-string values in `string` and `any` columns with `_cell_text` and casts
-    integers to floats in `number` columns, excluding `bool`. Nulls and other values pass through
-    unchanged."""
+    """Must match Arrow's column coercion, so CSV and Parquet agree."""
     if value is None:
         return None
     if kind in ("string", "any") and not isinstance(value, str):
@@ -767,8 +639,6 @@ def rows_to_arrow_table(
 
 
 def _is_text_column(data_type: pa.DataType) -> bool:
-    """Whether a frame column of `data_type` contains text or only nulls, so `shared_column_cells`
-    reads it as `str` and `None` cells."""
     if pa.types.is_dictionary(data_type):
         data_type = cast(pa.DictionaryType, data_type).value_type
     return (
@@ -781,12 +651,7 @@ def _is_text_column(data_type: pa.DataType) -> bool:
 def _frame_arrow_column(
     table: pa.Table, name: str, kind: str, field: pa.Field
 ) -> pa.Array | pa.ChunkedArray:
-    """Frame column `name` as `rows_to_arrow_table` builds it from the column's cells, without
-    building a cell per row. A text column typed `string` or `any` and a double column typed
-    `number` cast in Arrow, since `_coerce_cell` passes their cells through. A `unit` column
-    coerces each distinct cell once and takes the results back to the rows. Any other column
-    coerces every cell, as the rows would. A double column comes back as the frame's
-    buffers. `_row_groups` copies each group once."""
+    """Casts in Arrow only where `_coerce_cell` would pass the cells through."""
     column = table.column(name)
     if field.type == pa.string() and kind in ("string", "any") and _is_text_column(column.type):
         return column.cast(pa.string())
@@ -803,9 +668,7 @@ def _frame_arrow_column(
 def frame_to_arrow_table(
     table: pa.Table, *, field_types: Sequence[str], schema: pa.Schema
 ) -> pa.Table:
-    """The rows of `table`, a window of a `Frame` or `ArrowRows` table with its columns in
-    order, as `rows_to_arrow_table` builds them from `iter_rows`, under `schema`, built column
-    by column."""
+    """Must match what `rows_to_arrow_table` builds from `iter_rows`."""
     arrays = [
         _frame_arrow_column(table, name, kind, field)
         for name, kind, field in zip(table.column_names, field_types, schema, strict=True)
@@ -814,10 +677,7 @@ def frame_to_arrow_table(
 
 
 PARQUET_ROW_GROUP_ROWS = 100_000
-"""Sets a 100,000-row group target and flush threshold. A 2.5-million-row file with 7,936
-groups of about 317 rows peaked at 1.36 GB on readback as PyArrow prefetched groups.
-Coalescing bounds memory to one row group. Streams of 462,720 and 2,517,909 rows flushed
-only a small number of times."""
+"""Coalescing to this many rows bounds readback memory, as PyArrow prefetches row groups."""
 
 
 def _row_groups(
@@ -828,14 +688,9 @@ def _row_groups(
     schema: pa.Schema,
     row_group_rows: int,
 ) -> Iterator[pa.Table]:
-    """The Arrow table of each `row_group_rows`-row group of `chunks`' rows, in
-    order, with one group's rows at a time. All-empty chunks do not give any group.
-
-    A `Frame` or `ArrowRows` chunk converts in Arrow (`frame_to_arrow_table`), one group's
-    window of its rows at a time, so a chunk of any size has one group's converted rows. Any
-    other chunk, a pivot or select table, converts its rows (`rows_to_arrow_table`). Each group is one contiguous
-    Arrow chunk per column, with the cells the row conversion gives, so the Parquet bytes are
-    the same either way."""
+    """Arrow tables of `row_group_rows` rows. Both conversion paths must give the same Parquet
+    bytes.
+    """
     pending: list[pa.Table] = []
     pending_rows = 0
     buffered_rows: list[Sequence[object]] = []
@@ -890,12 +745,8 @@ def _write_parquet_stream(
     row_group_rows: int,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> None:
-    """Coalesces validated rows into `row_group_rows` groups (`_row_groups`),
-    bounding buffered memory to one group. Uses headers and types from the first chunk.
-    Checks `size_bound` after each group and after `writer.close()` to include footer bytes.
-    All-empty chunks produce zero row groups. `observe` is called with each group's Arrow
-    table before it is written."""
-    # Stubs require nominal `IO`. Runtime accepts this `RawIOBase` write/flush/tell/closed shape.
+    """`size_bound` is checked after each group and again after close, to include the footer."""
+    # Stubs require nominal `IO`. This `RawIOBase` is accepted at runtime.
     writer = pq.ParquetWriter(cast("IO[bytes]", sink), schema)
     for group in _row_groups(
         chunks,
@@ -930,14 +781,11 @@ def write_parquet(
     row_group_rows: int | None = None,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> WrittenArtifact:
-    """Streams Parquet rows into `sink` using first-chunk names and types, matching
-    `table_schema_for`. `_write_parquet_stream` enforces row-group and size limits.
-    `size_bound` defaults to `PARQUET_MAX_BYTES`, and `None` sets no bound. `row_group_rows` is
-    the rows in each row group but the last (`PARQUET_ROW_GROUP_ROWS` when `None`). Output is
-    deterministic for the same input and PyArrow version because Parquet embeds no wall-clock
-    timestamp.
-    `observe` is called with the Arrow table of each row group, as the file has it, before
-    it is written."""
+    """Stream Parquet into `sink`; `size_bound=None` sets no bound.
+
+    Deterministic for one input and PyArrow version. `observe` sees each row group before it is
+    written.
+    """
     first, stream = _prepare_stream(chunks)
     headers = _headers_for(first, rendering=rendering)
     field_types = _field_types(first, rendering=rendering)
@@ -965,18 +813,15 @@ def _digest(data: bytes) -> str:
 
 
 FRAME1_WRITE_BYTES = 1 << 20
-"""Frame1 bytes gathered before one `sink.write`. The encoder yields one piece per slice of at
-most `dfo_frame_grammar.frame.CANONICAL_SLICE_ROWS` rows, so gathering pieces cuts the
-per-write cost of hashing and storage while bounding the buffer."""
+"""Gathers encoder pieces to cut the per-write cost of hashing and storage."""
 
 
 def write_frame1(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArtifact:
-    """Streams the canonical frame1 document of the rows of `chunks`, in order, into `sink`
-    and returns `FRAME1_MEDIA_TYPE` metadata. Requires grammar `Frame` chunks in increasing
-    `row_sort_key` order. The bytes, digest, and size equal those of one frame with every
-    row. A write contains less than `FRAME1_WRITE_BYTES` of output plus one encoder piece: the
-    document prefix or one slice of at most `CANONICAL_SLICE_ROWS` rows, whatever the chunk
-    sizes. Select/pivot results use tabular writers."""
+    """Stream the frame1 document of `chunks`, whose rows must be in increasing `row_sort_key`
+    order.
+
+    The bytes equal those of one frame with every row.
+    """
     hashing = _HashingWriteWrapper(sink)
     pending = bytearray()
     for piece in stream_canonical_frame_bytes(chunks):
@@ -992,15 +837,10 @@ def write_frame1(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArtifact:
 
 
 def read_frame1(data: bytes) -> Frame:
-    """The frame1 document `data` as a grammar-valid frame in row order, the one way a stored
-    frame1 document is read. `read_frame1_document` checks the document's shape, each column's
-    cells convert to Arrow once (`_frame1_array`), and `build_frame_from_arrow` checks every
-    column and sorts the rows. The `status` column is the grammar's to fill, so its cells are
-    not read.
+    """The one way a stored frame1 document is read. The `status` cells are not read.
 
     Raises:
-        FrameError: What `read_frame1_document`, `_frame1_array` and `build_frame_from_arrow`
-            raise.
+        FrameError: the document or a cell is outside the frame grammar.
     """
     document = read_frame1_document(data)
     columns = tuple(cast("list[str]", document["columns"]))
@@ -1017,12 +857,8 @@ def read_frame1(data: bytes) -> Frame:
 
 
 def _frame1_array(column: str, cells: Sequence[object]) -> pa.Array:
-    """The Arrow array of a frame1 column's `cells`, for `build_frame_from_arrow` to check: a
-    `value` column through `_frame1_values`, a `unit` column through `_frame1_units`, and any
-    other column as strings.
-
-    Raises:
-        FrameError: What `_arrow_cells`, `_frame1_values` and `_frame1_units` raise.
+    """Raises:
+    FrameError: a cell is not valid for the column.
     """
     if column == VALUE_COLUMN:
         return _frame1_values(cells)
@@ -1032,12 +868,8 @@ def _frame1_array(column: str, cells: Sequence[object]) -> pa.Array:
 
 
 def _arrow_cells(column: str, cells: Sequence[object], data_type: pa.DataType) -> pa.Array:
-    """`cells` of frame1 column `column` as an Arrow array of `data_type`, the one conversion
-    every frame1 column takes.
-
-    Raises:
-        FrameError: `lone_surrogate` for a string with one, and `schema_violation` for a cell
-            `data_type` cannot represent.
+    """Raises:
+    FrameError: `lone_surrogate`, or `schema_violation` for a cell of the wrong type.
     """
     try:
         return pa.array(cells, type=data_type)
@@ -1051,13 +883,10 @@ _JSON_NUMBER_TYPES = frozenset((int, float, type(None)))
 
 
 def _frame1_values(cells: Sequence[object]) -> pa.Array:
-    """The `value` cells, each a JSON number, as doubles: an integer past 2^53 rounds to the
-    nearest one, as `float` rounds it. The cells' types are read once, so a column of doubles
-    converts in Arrow alone. A null cell reaches `build_frame_from_arrow`, which refuses it.
+    """`value` cells as doubles; an integer past 2^53 rounds, as `float` does.
 
     Raises:
-        FrameError: `schema_violation` for a cell that is not a JSON number or null, a boolean
-            or a string included, and an integer past the double range.
+        FrameError: `schema_violation` for a non-number, booleans included, or an overflow.
     """
     kinds = set(map(type, cells))
     if not kinds <= _JSON_NUMBER_TYPES:
@@ -1072,20 +901,16 @@ def _frame1_values(cells: Sequence[object]) -> pa.Array:
 
 
 _PLAIN_UNIT_TYPE = canonical_frame_schema(derive_columns(())).field(UNIT_COLUMN).type
-"""The `unit` column's type when no cell carries a recipe."""
 
 
 def _frame1_units(cells: Sequence[object]) -> pa.Array:
-    """The `unit` cells as an Arrow column `build_frame_from_arrow` reads: text when every cell
-    is a ref or null, else the canonical `unit` column. Each distinct cell, keyed by its `repr`,
-    reads once through `unit_cell_from_json`, which checks its JSON form, and converts once
-    (`unit_cell_array`). The rows take their cell's array by its Arrow dictionary code.
+    """Each distinct cell is read once, keyed by `repr`.
 
     Raises:
-        FrameError: What `unit_cell_from_json` raises.
+        FrameError: a cell's JSON form is not a unit.
     """
     if set(map(type, cells)) <= {str, type(None)}:
-        # Refs alone: the grammar reads a text `unit` column as refs.
+        # The grammar reads a text `unit` column as refs.
         return _arrow_cells(UNIT_COLUMN, cells, pa.string())
     # `repr` escapes a lone surrogate, which `unit_cell_from_json` then refuses.
     keys = list(map(repr, cells))
@@ -1105,17 +930,10 @@ def _frame1_units(cells: Sequence[object]) -> pa.Array:
 
 
 def read_frame1_document(data: bytes) -> dict[str, object]:
-    """The frame1 document `data` has: a JSON object with `frame_version` at `FRAME_VERSION`,
-    `columns` a list of distinct names, including every column `derive_columns`
-    returns for the document's roles except those in `_FRAME1_OPTIONAL_COLUMNS`,
-    and `rows` lists of one cell per column. The one rule both Datasets and Presentation read a stored
-    frame1 document by. Cells are not read.
+    """The one rule Datasets and Presentation read a frame1 document by. Cells are not read.
 
     Raises:
-        FrameError: `schema_violation` for any other document, including bytes that do not
-            parse (`ValueError` covers `JSONDecodeError` and an integer past Python's digit
-            limit. `RecursionError` nesting past the parser). `lone_surrogate` for a column
-            name with one.
+        FrameError: `schema_violation` for any other document, or `lone_surrogate` in a column name.
     """
     try:
         document = json.loads(data)
@@ -1148,7 +966,7 @@ def read_frame1_document(data: bytes) -> dict[str, object]:
         raise FrameError("schema_violation", f"frame1 columns lack {sorted(missing)!r}")
     if not isinstance(rows, list):
         raise FrameError("schema_violation", "frame1 rows must be a list")
-    # The rows' types and lengths are read in C. A row outside them is named only on refusal.
+    # Checked in C; a bad row is named only on refusal.
     width = len(columns)
     lists = cast("list[list[object]]", rows)
     if set(map(type, rows)) - {list} or set(map(len, lists)) - {width}:
@@ -1164,17 +982,15 @@ def read_frame1_document(data: bytes) -> dict[str, object]:
 
 
 RESERVED_FRAME_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
-"""Every column a frame can hold beside its role columns, the names the frame grammar reserves.
-A column of a frame file outside this set is a role."""
-# The reserved columns a frame1 document written before the grammar named them may lack.
+"""A column outside this set is a role."""
+# Reserved columns an older frame1 document may lack.
 _FRAME1_OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, "measurementMethod", STATUS_COLUMN})
 if not _FRAME1_OPTIONAL_COLUMNS <= RESERVED_FRAME_COLUMNS:
     raise AssertionError("an optional frame1 column is no frame column")
 
 
 def frame_entity_columns(columns: Sequence[str]) -> tuple[str, ...]:
-    """Returns the frame columns between `STAT_VAR_COLUMN` and `TIME_PERIOD_COLUMN`, its
-    entity roles. Raises `ValueError` if either marker is missing."""
+    """Raises `ValueError` if either marker column is missing."""
     columns = tuple(columns)
     if STAT_VAR_COLUMN not in columns:
         raise ValueError(f"table has no {STAT_VAR_COLUMN!r} column")
@@ -1186,8 +1002,7 @@ def frame_entity_columns(columns: Sequence[str]) -> tuple[str, ...]:
 
 
 CANONICAL_FRAME_ROW_GROUP_ROWS = 100_000
-"""Rows in each canonical frame row group but the last. A fixed count keeps the bytes independent
-of how the rows arrive and bounds the writer's buffer to one group."""
+"""A fixed count keeps the bytes independent of how rows arrive."""
 
 _CANONICAL_FRAME_COMPRESSION = "zstd"
 
@@ -1195,18 +1010,13 @@ _CANONICAL_FRAME_COMPRESSION = "zstd"
 def write_canonical_frame(
     chunks: Iterable[Frame], *, sink: Sink, row_group_rows: int | None = None
 ) -> WrittenArtifact:
-    """Streams the canonical frame of the rows of `chunks`, in order, into `sink` and returns
-    `CANONICAL_FRAME_MEDIA_TYPE` metadata. Requires grammar `Frame` chunks sharing one column
-    tuple, in canonical row order, which `Frame.from_table` trusts on read, each in the frame's
-    `unit` layout: the recipe layout when a cell anywhere in the frame includes a recipe, as
-    `frame_build.ParquetFrameChunks` yields a frame's chunks. The file takes the first chunk's
-    layout. The bytes, digest and size equal those of one frame with every row, for one
-    PyArrow version and `row_group_rows`, the rows in each row group but the last
-    (`CANONICAL_FRAME_ROW_GROUP_ROWS` when `None`). At most one row group of rows is buffered.
+    """Stream the canonical frame of `chunks`, which must share columns and be in canonical row
+    order.
+
+    `Frame.from_table` trusts that order on read. The file takes the first chunk's `unit` layout.
 
     Raises:
-        MaterialisationUsageError: A chunk includes a recipe where the first chunk's layout contains
-            none.
+        MaterialisationUsageError: a later chunk has a recipe the first chunk's layout lacks.
     """
     if row_group_rows is None:
         row_group_rows = CANONICAL_FRAME_ROW_GROUP_ROWS
@@ -1214,7 +1024,7 @@ def write_canonical_frame(
     recipe = cast(Frame, first).table.schema.field(UNIT_COLUMN).type == RECIPE_UNIT_TYPE
     schema = canonical_frame_schema(first.columns, recipe=recipe)
     hashing = _HashingWriteWrapper(sink)
-    # Stubs require nominal `IO`. Runtime accepts this `RawIOBase` write/flush/tell/closed shape.
+    # Stubs require nominal `IO`. This `RawIOBase` is accepted at runtime.
     writer = pq.ParquetWriter(
         cast("IO[bytes]", hashing), schema, compression=_CANONICAL_FRAME_COMPRESSION
     )
@@ -1244,23 +1054,17 @@ def write_canonical_frame(
 
 
 def read_canonical_frame_table(data: bytes, *, columns: Sequence[str] | None = None) -> pa.Table:
-    """The stored canonical frame's table, or only `columns` of it, read from `data` for
-    `canonical_frame_rows` and `canonical_frame_document` and checked as `_checked_canonical_table`
-    checks it. Its string columns stay dictionary encoded, so each distinct string is decoded
-    once.
+    """String columns stay dictionary encoded, so each distinct string is decoded once.
 
     Raises:
-        FrameError, pa.ArrowException, OSError: As `_checked_canonical_table`.
+        FrameError, pa.ArrowException, OSError: the bytes are no canonical frame.
     """
     return _checked_canonical_table(data, columns=columns, dictionary=True)
 
 
 def read_canonical_frame(data: bytes) -> Frame:
-    """The stored canonical frame `data` has, every column, as a `Frame`, checked as
-    `_checked_canonical_table` checks it.
-
-    Raises:
-        FrameError, pa.ArrowException, OSError: As `_checked_canonical_table`.
+    """Raises:
+    FrameError, pa.ArrowException, OSError: the bytes are no canonical frame.
     """
     table = _checked_canonical_table(data, columns=None, dictionary=False)
     return Frame.from_table(columns=tuple(table.column_names), table=table)
@@ -1272,17 +1076,13 @@ _NON_STRING_FRAME_COLUMNS = frozenset((VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN)
 def _checked_canonical_table(
     data: bytes, *, columns: Sequence[str] | None, dictionary: bool
 ) -> pa.Table:
-    """The one check of a stored canonical frame, which every reader of one takes: the file's
-    schema is a canonical frame's (`Frame.from_table`), `pa.Table.validate` checks each array,
-    dictionary index and string before a reader takes them to Python, and no grain or `value`
-    cell read is null. `Frame.from_table` trusts the cells, so a null grain cell would read
-    through it and fail where its rows are built. With `dictionary`, string columns stay
-    dictionary encoded.
+    """The one check of a stored canonical frame, which every reader takes.
+
+    `Frame.from_table` trusts the cells, so schema, arrays and null grain cells are checked here.
 
     Raises:
-        FrameError: `schema_violation` for a schema or a null cell outside the frame grammar.
-        pa.ArrowException, OSError: `data` is no Parquet file, or has an array its
-            buffers contradict. Arrow's `ArrowInvalid` is also a `ValueError`.
+        FrameError: `schema_violation` for a schema or null cell outside the grammar.
+        pa.ArrowException, OSError: not Parquet, or buffers contradict an array.
     """
     file = pq.ParquetFile(pa.BufferReader(data))
     schema = file.schema_arrow
@@ -1306,20 +1106,15 @@ def _checked_canonical_table(
 
 
 STORED_FRAME_DECODE_ERRORS = (FrameError, pa.ArrowException, OSError, UnicodeDecodeError)
-"""What reading a stored frame's bytes raises for bytes that do not decode as a frame: the
-grammar's `FrameError`, which `read_frame1` raises for a document that is not JSON, the Parquet
-and Arrow readers' own errors, and `UnicodeDecodeError` for a text cell that is not UTF-8. A bare
-`ValueError` is a defect in the reading code, so it stays out. `pa.ArrowMemoryError` is an
-`ArrowException` and a `MemoryError`, and says nothing about the bytes, so a reader that refuses
-these catches `MemoryError` first. Datasets and Presentation refuse the same bytes by it."""
+"""What bytes that do not decode as a frame raise. A bare `ValueError` is a defect, so it stays out.
+
+`pa.ArrowMemoryError` is also a `MemoryError`, so catch `MemoryError` first.
+"""
 
 
 def read_stored_frame(data: bytes, *, media_type: str) -> Frame:
-    """A version's stored frame as a `Frame`: the frame1 document (`read_frame1`) when
-    `media_type` is `FRAME1_MEDIA_TYPE`, the canonical frame otherwise.
-
-    Raises:
-        FrameError: What `read_frame1` or `read_canonical_frame` raises.
+    """Raises:
+    FrameError: as the reader for the media type raises.
     """
     if media_type == FRAME1_MEDIA_TYPE:
         return read_frame1(data)
@@ -1327,8 +1122,6 @@ def read_stored_frame(data: bytes, *, media_type: str) -> Frame:
 
 
 def canonical_frame_rows(table: pa.Table) -> Iterator[tuple[object, ...]]:
-    """The rows of a canonical frame table, whole or projected, as `Frame.rows` gives them, a
-    `unit` cell as its grammar cell. Builds `_ROWS_SLICE` rows of Python objects at once."""
     for start in range(0, table.num_rows, _ROWS_SLICE):
         row_slice = table.slice(start, _ROWS_SLICE)
         yield from zip(
@@ -1341,9 +1134,9 @@ def canonical_frame_rows(table: pa.Table) -> Iterator[tuple[object, ...]]:
 
 
 def canonical_frame_document(table: pa.Table) -> dict[str, object]:
-    """The frame1 document of a canonical frame table, as `json.loads` parses its canonical
-    bytes: a whole-number value as an `int`, a unit as its JSON form. Each distinct string and
-    unit is one shared object, so the rows have little beyond their lists."""
+    """As `json.loads` parses the canonical bytes. Each distinct string and unit is one shared
+    object.
+    """
     columns = table.column_names
     cells = [shared_column_cells(table, name, json_form=True) for name in columns]
     return {
@@ -1354,9 +1147,7 @@ def canonical_frame_document(table: pa.Table) -> dict[str, object]:
 
 
 def shared_column_cells(table: pa.Table, name: str, *, json_form: bool) -> list[object]:
-    """One column's cells, each distinct value one shared object. A `unit` cell is its grammar
-    cell, or with `json_form` its JSON form as parsed JCS. With `json_form` a value cell is
-    parsed JCS too (`_jcs_number`)."""
+    """With `json_form`, cells are as parsed JCS."""
     column = table.column(name)
     if name == UNIT_COLUMN:
         return unit_column_cells(column, json_form=json_form)
@@ -1369,7 +1160,6 @@ def shared_column_cells(table: pa.Table, name: str, *, json_form: bool) -> list[
 
 
 def _string_cells(column: pa.ChunkedArray) -> list[object]:
-    """A string column's cells, plain or dictionary encoded, each distinct string one object."""
     shared: dict[str, str] = {}
     cells: list[object] = []
     for chunk in column.chunks:
@@ -1388,16 +1178,10 @@ def _string_cells(column: pa.ChunkedArray) -> list[object]:
 
 
 _JCS_EXPONENT_FROM = 1e21
-"""JCS writes a number of this magnitude or more in exponent form, which parses as a float."""
 
 
 def _jcs_number(value: float | None) -> float | int | None:
-    """`value` as `json.loads` parses its JCS text: a whole number below `_JCS_EXPONENT_FROM` in
-    magnitude as an `int`, any other number as the same float.
-
-    JCS writes the shortest digits that round-trip to the double, as `repr` does, so the
-    `int` is the one those digits spell. From 2**53 upward it can differ from `int(value)`,
-    the double's exact value."""
+    """`value` as `json.loads` parses its JCS text, which from 2**53 can differ from `int(value)`."""
     if value is not None and value.is_integer() and abs(value) < _JCS_EXPONENT_FROM:
         return int(Decimal(repr(value)))
     return value

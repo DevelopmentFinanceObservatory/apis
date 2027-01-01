@@ -1,5 +1,4 @@
-"""The memory budget a maintenance task that decodes frames one at a time works within, and the
-checks on it before the task starts."""
+"""The memory budget of a maintenance task that decodes frames one at a time."""
 
 from __future__ import annotations
 
@@ -17,35 +16,21 @@ from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 
 def job_decode_rows(budget: int) -> int:
-    """The most rows of a canonical frame whose decode fits `budget`, the job's one-holder
-    ledger (`job_budget_bytes`), as a render that folds none has them
-    (`config.stored_render_rows_fitting`)."""
     return stored_render_rows_fitting(budget, folds=False, fold_max_rows=0)
 
 
 def job_budget_bytes() -> int:
-    """The budget of the one-holder ledger a maintenance job sizes from its memory, as
-    `render-ahead` and the operations worker build it
-    (`config.DatasetsBuildSettings.single_holder_bytes`): the most one serial holder can reserve
-    within the job's instance, well past the flat charge a serving read decodes within.
-
-    Raises:
-        DatasetsConfigError: A Datasets setting does not load, or `worker_groupby_fold_max_rows`
-            is set below `async_max_rows` (`DatasetsBuildSettings.one_holder_fold_max_rows`).
-        ValueError: `DFO_PUBLIC_SITE_URL`, which the settings read, does not load.
+    """Raises:
+    DatasetsConfigError: A setting does not load, or the worker fold ceiling is below `async_max_rows`.
+    ValueError: `DFO_PUBLIC_SITE_URL` does not load.
     """
     return DatasetsBuildSettings.from_env().single_holder_bytes
 
 
 def check_one_holder(build: DatasetsBuildSettings, *, task: str) -> None:
-    """Refuse `task`'s start where its one-holder ledger refuses: a worker fold ceiling below
-    `async_max_rows` (`DatasetsBuildSettings.one_holder_fold_max_rows`), or a ledger that,
-    beside the idle process, passes the container's memory limit
-    (`config.refuse_ledger_past_memory`). A limit that is unknown logs one
-    `datasets_memory_limit_unknown` line.
-
-    Raises:
-        DatasetsConfigError: Either refuses."""
+    """Raises:
+    DatasetsConfigError: The fold ceiling is below `async_max_rows`, or the ledger passes the memory limit.
+    """
     if refuse_ledger_past_memory(build) is None:
         emit(
             "datasets_memory_limit_unknown",
@@ -57,9 +42,7 @@ def check_one_holder(build: DatasetsBuildSettings, *, task: str) -> None:
 
 
 def configured_job_budget(task: str) -> int | None:
-    """`job_budget_bytes`, checked for `task`'s start (`check_one_holder`), or `None` with one
-    `ERROR` `datasets_maintenance_failed` line naming `task` when a setting it reads does not
-    load or the check refuses."""
+    """`None`, with an `ERROR` line, when a setting does not load or the check refuses."""
     try:
         build = DatasetsBuildSettings.from_env()
         check_one_holder(build, task=task)
@@ -70,12 +53,8 @@ def configured_job_budget(task: str) -> int | None:
 
 
 def frame1_past_budget(location: StoredArtifactLocation, *, budget: int) -> bool:
-    """Whether the decode of the frame1 document at `location` (`pricing.frame1_decode_bytes`)
-    passes `budget`, the job's one-holder ledger (`job_budget_bytes`)."""
     return pricing.frame1_decode_bytes(location) > budget
 
 
 def card_load_frame1_max_bytes() -> int:
-    """The frame1 decode cap Presentation's card load reads a frame1 document within
-    (`dfo_apis.presentation.config.PresentationSettings`), read from the environment."""
     return Frame1DecodeSettings.from_env().frame1_decode_max_bytes

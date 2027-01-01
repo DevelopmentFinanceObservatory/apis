@@ -1,28 +1,8 @@
 """Derive an options request's `StatVar` population and declared role signature.
 
-The release's code index supplies the population of an identity whose membership it
-decides (`index_decides_membership`, the Datasets mint's test). Its synthetic
-`ShapeDraft` sets `sv_arc_facts_complete=False` so `shape_member_facts` reads
-the family the index resolves. An empty indexed result remains empty. Other
-identities use the mint's graph walk, through the enumerator every surface shares
-(`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), with registry-defined absent readings: a first
-page that truncates without proof reads the whole filtered set up to
-`settings().resubmit_subject_ceiling` subjects, as the mint and a resubmit do. A family
-with a row the index lists outside its code systems, as IDS families do, is elected
-from the index in place of the walk (`dfo_data_tools.indexes.code_index.views.members.listed_group`), as the mint
-elects it.
-
-Index populations are uncapped; the ODA-to-Kenya family has 3,812 members.
-Graph enumeration uses the shared enumerator's member cap and the request deadline. A
-walk past the deadline raises `MemberReadDeadline`, a `TimeoutError` the door answers 504.
-An empty result raises `population_empty`. A set past the subject ceiling raises
-`scope_too_broad`, as the mint refuses it. A first page a confirmed root proves complete
-answers without the full read.
-Role disagreement raises `role_signature_incompatible`. Enumeration data
-integrity failures raise `request_invalid`, as does a walk that leaves a candidate
-undismissed, as the mint refuses it, retryable when a later walk can settle that candidate
-(`MemberGroup.undismissed_rereadable`). The search-owned
-`population_empty` code is registered on `search.options` as a 422 response.
+The code index supplies the population where it decides membership, as for a mint. Other identities
+use the mint's graph walk, so options and mint agree on what is refused. Neither source falls back
+to the other.
 """
 
 from __future__ import annotations
@@ -85,14 +65,8 @@ from dfo_data_tools.platform.wire.named import named_capped
 
 @dataclass(frozen=True, slots=True)
 class OptionsPopulation:
-    """The `StatVar` population and agreed role signature for one identity shape.
-
-    `source` identifies index or graph derivation. Neither source falls back
-    to the other. `declared_roles` is shared by all members, including
-    `("observationAbout",)` for subject-only populations.
-
-    `datasets` has the elected dataset of each member of an index-resolved family, which
-    every facet read of the population is kept to (`retrieval.elected_dataset`).
+    """The `StatVar` population and agreed role signature for one identity shape. `datasets` has
+    each indexed member's elected dataset, which every facet read of the population is kept to.
     """
 
     stat_var_dcids: tuple[str, ...]
@@ -102,13 +76,6 @@ class OptionsPopulation:
 
 
 def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
-    """`shape`'s five schema members, translated into `dfo_data_tools.indexes.statvar_members.types.FiveTuple`, a field-for-field mirror
-    (`dfo_data_tools.indexes.statvar_members`'s package docstring), so this is a retag, never
-    a re-derivation. The `measurement_denominator` sub-union unpacks the
-    same way `retrieval.bound_values.synthetic_shape_for_identity` unpacks
-    it for `ShapeDraft`: a resolved ref's dcid, or `None` with
-    `denominator_unresolved=True` for the unresolved-arc marker.
-    """
     denominator = shape.measurement_denominator
     return MemberFiveTuple(
         population_type=shape.population_type,
@@ -123,20 +90,10 @@ def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
 
 
 def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBinding]:
-    """`identity.slots`, retagged into `dfo_data_tools.indexes.statvar_members`'s `SlotBinding`
-    triad -- the identical value/set/unbound states `IdentitySlot.binding`
-    includes, converted from wire objects to tuples for `enumerate_members`.
+    """`identity.slots` as `SlotBinding` tuples for `enumerate_members`.
 
-    `IdentityBindingExact` has no arm here: `engine.identity_edit
-    .validate_edited_identity` (run by `options/resolve.py` ahead of this
-    function, at `resolve_options_target`) already refuses a posted `exact`
-    slot with `exact_binding_unsupported`, so this function never sees one
-    in practice. Raising rather than falling through to `("unbound",)`
-    keeps that true structurally too -- an `exact` binding silently read as
-    unbound would then be widened by `_widen_hierarchical_slots` as if it
-    were `value`, the same failure mode `_binding_from_identity`
-    (`definition_request.py`) guards against for the wire-binding side of the
-    same union.
+    An `exact` binding is refused earlier. It raises here because reading it as unbound would widen
+    it like a value binding.
     """
     result: dict[str, SlotBinding] = {}
     for slot in slots:
@@ -155,13 +112,7 @@ def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBindin
 
 
 def _widen_hierarchical_slots(slots: Mapping[str, SlotBinding]) -> dict[str, SlotBinding]:
-    """Expand value and set bindings to self-inclusive code descendants
-    (`CodeIndex.expansion`).
-
-    Leaves, flat code systems, and unknown dcids pass through unchanged.
-    This accepts typed `IdentitySlot` bindings. The shared wire adapter
-    accepts raw mappings, so only the widening loop is repeated here.
-    """
+    """Expand value and set bindings to self-inclusive code descendants."""
     index = get_index()
     widened: dict[str, SlotBinding] = {}
     for prop, binding in slots.items():
@@ -179,7 +130,6 @@ def _widen_hierarchical_slots(slots: Mapping[str, SlotBinding]) -> dict[str, Slo
 def _unusable_member(
     exc: MultiValuedConstraint | NotAStatisticalVariable | DegenerateObservationProperties,
 ) -> str:
-    """Name the candidate the graph walk could not read as a member, and why."""
     match exc:
         case MultiValuedConstraint():
             return (
@@ -212,30 +162,15 @@ def _role_signature_incompatible(stat_vars: Iterable[str]) -> EngineInputError:
 def options_population(
     identity: BaseIdentity, graph: GraphReader, *, deadline: float | None = None
 ) -> OptionsPopulation:
-    """The `StatVar` population `identity`'s shape denotes, server-derived.
+    """The `StatVar` population `identity`'s shape denotes.
 
-    `deadline` bounds the graph walk's reads, its full read included; `None` leaves them
-    unbounded.
-
-    `identity.shape` must already be the described arm (`IdentityShapeSchema`)
-    -- the caller runs `identity_edit.check_described_arm` first, exactly as
-    every other Search door does, so the pinned arm (`IdentityShapePin`)
-    never reaches this function. A pinned identity has one `StatVar` and no
-    population to derive at all.
+    `identity.shape` must be the described arm, so call `check_described_arm` first. `deadline`
+    bounds the graph walk's reads.
 
     Raises:
-        EngineInputError: the population is empty and, for a non-index
-            enumeration, its candidate page read in full
-            (`code="population_empty"`, 422 -- a Search code; see
-            this module's docstring for the registry-lag note), a
-            non-index enumeration exceeds the shared enumerator's member cap or passes
-            the subject ceiling
-            (`code="scope_too_broad"`, 422, mirroring `options/surface.py`'s use of that code for the same "too broad to enumerate"
-            shape), the elected members disagree on declared entity roles on
-            either source (`code="role_signature_incompatible"`,
-            422, mirroring `options/resolve.py`'s use of that code), or a
-            non-index enumeration hits one of `enumerate_members`'s other
-            data-integrity refusals (`code="request_invalid"`, 400).
+        EngineInputError: `population_empty`, `scope_too_broad`, `role_signature_incompatible`
+            or, for other data-integrity refusals of the walk, `request_invalid`.
+        MemberReadDeadline: the walk ran past `deadline`.
     """
     shape = cast(IdentityShapeSchema, identity.shape)
     synthetic_shape = dataclasses.replace(
@@ -246,8 +181,6 @@ def options_population(
     datasets: dict[str, ElectedDataset] = {}
     if index_decides_membership(identity):
         source = "index"
-        # The index decides this identity's membership, so the population is the elected
-        # dataset's family, empty when the bound values match no row or the election refuses.
         member_facts, _ = shape_member_facts(synthetic_shape, identity_query(identity))
         try:
             declared_roles = declared_role_signature(member_facts)
@@ -317,9 +250,8 @@ def options_population(
                 pointer="/identity",
             ) from exc
         if group.truncated and not group.proven_complete:
-            # The walk read the whole filtered set and it runs past the subject ceiling,
-            # which the mint refuses as too broad. Its first page proves nothing about
-            # the members past it, so no member it confirmed answers for the population.
+            # Past the subject ceiling the mint refuses the set, and the first page proves nothing
+            # about the members beyond it.
             raise EngineInputError(
                 "the identity's candidate population exceeds the graph walk's subject "
                 "ceiling, so its members cannot be settled; bind an additional what/how "

@@ -1,17 +1,10 @@
-"""The pair every surface in this platform calls a frame reference."""
-
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-# The pairing of `spec_id` and `content_version` is not enforced: an
-# internally inconsistent pair never matches a stored key, so a caller
-# resolving it reaches the ordinary `frame_not_held` refusal, not a schema
-# error. `MaterialisationStore` keys its entries by the plain tuple
-# `(ref.spec_id, ref.content_version)`, not by this object, so hashability
-# is not needed and the model stays unfrozen, like
-# `dfo_analysis_engine.op_spec.DatasetSnapshotRef`.
+# `spec_id` and `content_version` are not checked against each other: an inconsistent pair matches
+# no stored key, so a caller gets `frame_not_held`.
 class FrameRef(BaseModel):
     """Names one frame by the `{spec_id, content_version}` pair a tool reply gives.
 

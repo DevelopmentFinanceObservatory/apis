@@ -42,12 +42,9 @@ from dfo_data_tools.release.format import LoadedRelease, Manifest, open_release
 def served_rows(
     arcs: Mapping[str, Sequence[UnArc]], provenances: Mapping[str, Sequence[str]]
 ) -> list[StatVarRow]:
-    """Each variable of `arcs` as a code-index row, in dcid order: its five-tuple and
-    constraint properties read from its `->*` arcs as the catalogue's family keys read them
-    (`VariableArcs`), and its `provenances` as the datasets publishing it. An unresolved
-    denominator reads as `UNRESOLVED_MEMBER`, the key an identity shape stating it unresolved
-    looks up. A variable with no arcs is absent from the graph and has no row. A declared
-    constraint whose value the arcs do not resolve keeps its property with an empty value."""
+    """Code-index rows of `arcs`. An unresolved denominator reads as `UNRESOLVED_MEMBER`, and a
+    variable with no arcs has no row.
+    """
     rows = []
     for dcid in sorted(arcs):
         if not arcs[dcid]:
@@ -76,12 +73,9 @@ def served_rows(
 
 
 def catalogue_rows(catalogue: CatalogueSnapshot) -> list[StatVarRow]:
-    """Every variable `catalogue` holds arcs for: its DFO and base arc tables and its
-    admitted UN variables. A base variable's datasets are the admitted base provenances
-    with data for it. A UN variable's are the admitted provenances of its agency, those whose
-    id segment (`ProvenanceRow.segment`) its id carries (`undata/<segment>/...`), the
-    provenances the graph serves its facets under. DFO variables carry none here, and
-    `taxonomy_rows` gives a DFO variable the datasets the code index lists for it."""
+    """A UN variable's datasets are the provenances of the id segment its id carries. DFO variables
+    carry none here.
+    """
     arcs: dict[str, Sequence[UnArc]] = {**catalogue.arcs.dfo, **catalogue.arcs.base}
     for dcid, variable in catalogue.un.mirror.variables.items():
         arcs.setdefault(dcid, variable.arcs)
@@ -94,8 +88,6 @@ def catalogue_rows(catalogue: CatalogueSnapshot) -> list[StatVarRow]:
 
 
 def _un_provenances(catalogue: CatalogueSnapshot) -> dict[str, tuple[str, ...]]:
-    """Each admitted UN variable's agency provenances: the admitted provenance rows of the id
-    segment its id carries after `UN_ID_PREFIX`."""
     if not catalogue.un_system_enabled:
         return {}
     by_segment: dict[str, list[str]] = defaultdict(list)
@@ -109,8 +101,7 @@ def _un_provenances(catalogue: CatalogueSnapshot) -> dict[str, tuple[str, ...]]:
 
 
 def taxonomy_rows(index, served: Iterable[StatVarRow]) -> list[StatVarRow]:
-    """The code index's rows, then each served row of a variable they leave out. A served
-    variable the index lists (`listed_statvars`) takes the datasets the index gives it."""
+    """A served variable the index lists takes the index's datasets."""
     rows = {row.dcid: row for row in index.statvars}
     listed = {row.dcid: row.datasets for row in index.listed_statvars}
     for row in served:
@@ -123,10 +114,8 @@ def taxonomy_rows(index, served: Iterable[StatVarRow]) -> list[StatVarRow]:
 def release_observers(
     release: LoadedRelease, variables: Iterable[str]
 ) -> dict[str, tuple[str, ...]]:
-    """The DFO provenances whose series in `release` observe each of `variables`, sorted.
-
-    Raises:
-        ValueError: the release has no series of one of `variables`.
+    """Raises:
+    ValueError: the release has no series of one of `variables`.
     """
     wanted = sorted(variables)
     series, facets = release.tables["series"], release.tables["facets"]
@@ -144,10 +133,7 @@ def release_observers(
 
 
 def declared_datasets(index) -> frozenset[str]:
-    """The datasets the release declares: those of the code index's dataset declarations
-    and the listed datasets the index lists variables of (`listed_statvars`), such as World
-    Bank IDS. Their rows split into families by property set. Every other provenance's rows
-    form one family per five-tuple (`taxonomy_families_by_five_tuple`)."""
+    """Their rows split into families by property set, and others form one family per five-tuple."""
     return frozenset(index.datasets) | {
         dataset for row in index.listed_statvars for dataset in row.datasets
     }
@@ -158,8 +144,7 @@ def _key(row: StatVarRow) -> tuple[tuple[str, str], ...]:
 
 
 def _expansions(index, carried: set[tuple[str, str]]) -> dict[str, list[str]]:
-    """The `carried` codes, by property, a binding of each broader code reads
-    (`CodeIndex.expansion`), by that code. Codes reading only themselves are left out."""
+    """Codes that read only themselves are left out."""
     expansions = {}
     for code in index.codes:
         read = sorted(
@@ -180,29 +165,15 @@ def export_taxonomy(
     observers: Mapping[str, Collection[str]] | None = None,
     catalogue_build: str | None = None,
 ) -> dict:
-    """Derive deterministic property and placement rules on one fixed graph release.
-
-    `served` adds the rows of the variables the release serves outside its code index
-    (`catalogue_rows`). Every five-tuple of the index or of `served` gets its families:
-    the rows of declared datasets (`declared_datasets`) split by property set, and all
-    other rows, base and UN, form one family whose properties are the union of theirs. A
-    five-tuple whose rows carry no constraint property gets one family with no
-    properties. `observers` names the DFO provenances observing a variable outside the
-    index. The family holding the variable lists their datasets beside its own, and keeps
-    its id and its rows. Where a five-tuple has several families, each records the constraint
-    values of its variables (`Family.variables`), by position in the taxonomy's list of
-    them, and the taxonomy records the codes a broader code reads among them
-    (`Family.expansions`), which an election between the families reads.
+    """Derive deterministic property and placement rules on one graph release.
 
     Raises:
-        ValueError: `release` is blank, or a variable of `observers` has no row in any
-            family, so the taxonomy would not list the datasets observing it.
+        ValueError: `release` is blank, or a variable of `observers` has no family.
     """
     if not release.strip():
         raise ValueError("A named release is required")
     index = parse_index(payload)
-    # Match the source replaced by Search scope edits. A recipe with several
-    # tables can only be placed by a unique bilateral component.
+    # A recipe with several tables can only be placed by a unique bilateral component.
     anchors = {}
     for ref in DECLARED_COMPOSITES:
         recipe = index.composite(ref)
@@ -231,7 +202,6 @@ def export_taxonomy(
                 for provenance in (observers or {}).get(row.dcid, ())
             }
             datasets = sorted(observing.union(own))
-            # An undeclared provenance cannot prove a fixed value.
             rules = {
                 name: dict(decl.invariants or {}) if (decl := index.datasets.get(name)) else {}
                 for name in datasets
@@ -240,8 +210,7 @@ def export_taxonomy(
             distinct = any(rule != common for rule in rules.values())
             families.append(
                 {
-                    # The family of undeclared rows names no dataset, so a base provenance
-                    # joining a later release keeps its id.
+                    # Names no dataset, so a base provenance joining later keeps the id.
                     "id": f"{own[0] if own and own[0] in declared else ''}@{key}",
                     "five_tuple": key,
                     "properties": sorted(family.properties),
@@ -269,7 +238,6 @@ def export_taxonomy(
                 recorded[families[-1]["id"]] = {_key(row) for row in family.rows}
     if unread:
         raise ValueError(f"Observed variables in no family: {sorted(unread)}")
-    # Each constraint map is listed once and families name theirs by position.
     table = sorted(set().union(*recorded.values()))
     position = {values: i for i, values in enumerate(table)}
     for family in families:
@@ -298,14 +266,9 @@ def export_release(
     release_root: str | None = None,
     parts_dir: Path | None = None,
 ) -> dict:
-    """Verify the compressed code index against the named release before export.
-
-    `catalogue` is the base URI of the origin catalogue whose current build adds the
-    variables the release serves outside its code index. That build must be
-    `catalogue_build` when one is named, and must have read the release's ingestion.
-    `release_root` is the root URI the release is published under. Its series parts, about
-    230 MB kept in `parts_dir`, name the DFO provenances of the variables outside the index,
-    so an export with a catalogue needs both."""
+    """Verify the code index against the release before export. The catalogue build must have read
+    the release's ingestion.
+    """
     release = Manifest.from_json(manifest.read_bytes())
     parts = [part for part in release.parts if part.name == "code_index_blocks"]
     raw = index.read_bytes()
@@ -345,11 +308,10 @@ def _union(left: Collection, right: Collection) -> list:
 
 
 def extended(exported: dict, working: dict) -> dict:
-    """`exported` with everything `working` states that it lacks, such as a source the graph has
-    since dropped, whose stored ids still read its families.
+    """Keeps what `working` states that the export lacks, such as a dropped source.
 
     Raises:
-        ValueError: `exported` changes a binding, a source table or a placement of `working`.
+        ValueError: `exported` changes a binding, source table or placement.
     """
     recorded: dict[str, set[tuple[tuple[str, str], ...]]] = defaultdict(set)
     families: dict[str, dict] = {}
@@ -374,7 +336,7 @@ def extended(exported: dict, working: dict) -> dict:
         **exported,
         "families": sorted(families.values(), key=lambda item: item["id"]),
         "variables": [dict(values) for values in table],
-        # A stated expansion never grows, since an election would then read a stored id's codes anew.
+        # A stated expansion never grows, or an election would read a stored id's codes anew.
         "expansions": exported["expansions"] | working["expansions"],
     }
     Taxonomy.model_validate(result).check_extension(Taxonomy.model_validate(working))
@@ -382,10 +344,8 @@ def extended(exported: dict, working: dict) -> dict:
 
 
 def exporter_commit(checkout: Path) -> str:
-    """The commit `checkout` has checked out, the code this export runs.
-
-    Raises:
-        ValueError: the checkout has uncommitted changes, so no commit names the code.
+    """Raises:
+    ValueError: the checkout has uncommitted changes.
     """
 
     def git(*args: str) -> str:
@@ -399,13 +359,9 @@ def exporter_commit(checkout: Path) -> str:
 
 
 def write_taxonomy(taxonomy: dict, directory: Path) -> None:
-    """Write `taxonomy` in RFC 8785 canonical JSON, gzipped with no timestamp so equal
-    taxonomies give equal bytes, into the files `dfo_apis.stores.specs.runtime.load_rules`
-    reads. Version 2 ids hash definitions under these files, so the cutover file is frozen
-    and the working file only grows. The first write makes both files from `taxonomy` and an
-    empty alias table. A later write adds to the working file alone (`extended`) and leaves the
-    cutover file and the alias table as they are. CI checks the working file against the pull
-    request's base (`contract/tools/validate_identity_rules.py`)."""
+    """Canonical, timestamp-free bytes. Version 2 ids hash under these files, so the cutover file is
+    frozen and the working file only grows.
+    """
     directory.mkdir(parents=True, exist_ok=True)
     cutover, working = TAXONOMY_FILES
     if (directory / working).exists():

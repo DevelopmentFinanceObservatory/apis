@@ -1,5 +1,3 @@
-"""Shared, local-only smoke helpers."""
-
 import subprocess
 from pathlib import Path
 
@@ -11,7 +9,6 @@ class SmokeFailure(Exception):
 
 
 def _psql(sql: str) -> str:
-    """`sql` run as the migrator on the stack's datasets database; its unaligned output."""
     command = [
         *("docker", "compose", "-f", str(COMPOSE_FILE), "exec", "-T", "postgres"),
         *("psql", "-v", "ON_ERROR_STOP=1", "-U", "dfo_local_migrator", "-d", "datasets"),

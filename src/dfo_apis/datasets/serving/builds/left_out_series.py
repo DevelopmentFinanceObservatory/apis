@@ -1,8 +1,5 @@
 """The series that a `latest` read leaves out of the one year it serves, each with its last year.
-
-`coverage.held_back` counts them all, and `resolved_periods.left_out` names the first `LISTED`, those
-with the newest last year first, less those of a variable that served nothing, which it names itself.
-Both leave out the group totals that the definition leaves out.
+Group totals that the definition leaves out are not counted.
 """
 
 from __future__ import annotations
@@ -36,7 +33,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 LISTED = 100
 _ROLES: tuple[tuple[Role, str], ...] = (("donor", DONOR_COLUMN), ("recipient", RECIPIENT_COLUMN))
-# No graph name has it, and it sorts first, so joined names sort as their tuples do.
+# No graph name has it and it sorts first, so joined names sort as their tuples do.
 _JOIN = "\0"
 _SORTED_AT_ONCE = 65_536
 
@@ -66,8 +63,6 @@ def series_left_out(
     code_index: CodeIndex,
     totals_left_out: bool,
 ) -> LeftOut:
-    """The series that the `latest` read `result` left out. `totals_left_out` says that the
-    definition leaves the totals of its open parties out."""
     datasets = functools.cache(lambda variable: code_index.statvar_provenances([variable]))
 
     def is_total(axis: RoleAxis, party: str, variable: str) -> bool:
@@ -128,7 +123,6 @@ def _encoded(column: pa.ChunkedArray) -> pa.DictionaryArray:
 def _pairs_where(
     left: pa.DictionaryArray, right: pa.DictionaryArray, holds: Callable[[str, str], bool]
 ) -> np.ndarray:
-    """The rows whose pair of names `holds`, asked once for each pair."""
     width = len(right.dictionary)
     pairs = left.indices.to_numpy().astype(np.int64) * width + right.indices.to_numpy()
     distinct = np.unique(pairs)
@@ -148,8 +142,6 @@ def _newest(
     named: Sequence[str],
     several: bool,
 ) -> list[SeriesLeftOut]:
-    """The first `LISTED` series of `rows`, named by the columns `named` and, where there are
-    `several` variables or no party to name, by the variable."""
     if rows.size > LISTED:
         rows = rows[latest[rows] >= np.partition(latest[rows], -LISTED)[-LISTED]]
 

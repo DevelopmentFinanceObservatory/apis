@@ -23,10 +23,6 @@ from dfo_apis.search.models.terms.vocab import (
     require_schema_version_int,
 )
 
-# ---------------------------------------------------------------------------
-# Request root: two input arms, discriminated on kind
-# ---------------------------------------------------------------------------
-
 
 class RawTextInput(StrictModel):
     """Natural-language query input. The engine extracts, resolves, and grounds it."""
@@ -49,9 +45,9 @@ class RawTextInput(StrictModel):
     @field_validator("query")
     @classmethod
     def _encodes(cls, query: str) -> str:
-        """A query containing a lone surrogate does not encode as UTF-8, so it is refused here,
-        as pydantic refuses one in every length-bounded text field, and the text the engine
-        sends to a model, stores and echoes encodes."""
+        """Refuse a lone surrogate, which would not encode as UTF-8 for the model, the store or the
+        echo.
+        """
         try:
             query.encode("utf-8")
         except UnicodeEncodeError as exc:
@@ -59,11 +55,10 @@ class RawTextInput(StrictModel):
         return query
 
 
-# Parsed model caps mirror dfo_apis.search.runtime.config but remain local literals so
-# importing dfo_apis.search.models does not require the optional engine package. A parity
-# test checks these static values against config.py.
+# Local copies of `search.runtime.config` caps, so that importing the models does not need the
+# engine extra. A test checks parity.
 PARSED_MAX_PARTS = 6
-# The parts allowed when every part names a `source_code`.
+# The cap when every part names a `source_code`.
 PARSED_MAX_CODE_PARTS = 32
 PARSED_MAX_PART_ENTITIES = 16
 PARSED_MAX_VARIABLE_TEXT_CHARS = 200
@@ -76,27 +71,19 @@ PARSED_MAX_SOURCE_MENTION_CHARS = 120
 PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
 PARSED_MAX_RAW_QUERY_CHARS = 2000
-# The most operations one posted part includes.
 PARSED_MAX_PART_OPERATIONS = 8
-# The member provenances of every component table of the declared composites, the most a
-# part's `excluded_sources` lists (`scope.composite.composite_exclusions`). A test pins the
-# relation.
+# Must cover every component table of the declared composites; a test pins it.
 MAX_EXCLUDED_SOURCES = 32
-# The choices a conversation includes: one per axis, and on the sector axis one per concept
-# asked for.
+# One per axis, and on sector one per concept.
 _PARSED_MAX_CARRIED_ENTRIES = 16
-# A user's message, which can quote a pasted answer beside the question.
 _PARSED_MAX_USER_MESSAGE_CHARS = 4000
-# Equal to config's max_dropped_qualifier_length, the length a dropped qualifier keeps.
-# A test pins the relation.
+# Must equal config's `max_dropped_qualifier_length`; a test pins it.
 PARSED_MAX_OPERATION_PHRASE_CHARS = 200
 
 
-# The latest year a forecast's `target_year` names.
 MAX_FORECAST_TARGET_YEAR = 2200
 
-# Control characters (newlines among them) and the Unicode line and paragraph
-# separators, U+2028 and U+2029, which `str.splitlines` also breaks on.
+# Controls and the Unicode line and paragraph separators, which `str.splitlines` breaks on.
 _LINE_BREAKING_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
 
 
@@ -154,10 +141,9 @@ class Operation(StrictModel):
     @field_validator("phrase")
     @classmethod
     def _phrase_is_one_line(cls, phrase: str) -> str:
-        """A posted phrase reaches the bind prompt as one list line, so a newline, a
-        Unicode line or paragraph separator, or another control character would let
-        caller text start a new prompt line, and a blank phrase renders as an
-        empty one. A no-break space passes."""
+        """A phrase becomes one line of the bind prompt, so a line break would let caller text start
+        a new prompt line.
+        """
         if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in phrase):
             raise ValueError(
                 "phrase must not contain control characters, newlines or line separators"
@@ -170,10 +156,9 @@ class Operation(StrictModel):
 def asked_open_axes(
     open_axes: Collection[RoleAxis], operations: Sequence[Operation]
 ) -> frozenset[RoleAxis]:
-    """The flow axes a part asks every member of: ``open_axes``, the roles its request
-    leaves open, and each flow axis one of its ``operations`` runs over (origin or
-    destination). An operation over `place` does not ask any flow axis. Resolution leaves these axes
-    open, and the part states no open-role assumption on them."""
+    """The flow axes a part asks every member of: `open_axes` and each flow axis an operation runs
+    over.
+    """
     return frozenset(open_axes) | {
         operation.over
         for operation in operations
@@ -293,20 +278,16 @@ class ParsedEntity(StrictModel):
     @field_validator("name")
     @classmethod
     def _text_is_unnamed(cls, name: str | None, info: ValidationInfo) -> str | None:
-        """A name equal to the entity's text is the field left out."""
         return None if name == info.data.get("text") else name
 
     @model_validator(mode="after")
     def _pinned_is_unnamed(self) -> ParsedEntity:
-        """A pinned row's identity is its dcid, so a name beside it is a second one."""
         if self.dcid is not None and self.name is not None:
             raise ValueError("an entity with a dcid takes no name; the dcid is its identity")
         return self
 
     @property
     def identity(self) -> str:
-        """The entity's identity within its part: its `dcid`, else its `name`, else its
-        `text`."""
         return self.dcid or self.name or self.text
 
 
@@ -361,15 +342,13 @@ PARSED_MAX_PART_DATES = 8
 PARSED_MAX_PART_QUALIFIERS = 8
 PARSED_MAX_PART_BREAKDOWNS = 8
 PARSED_MAX_PART_PURPOSE_CODES = 8
-# An OECD CRS purpose code: three digits for a sector, five for a purpose.
 PURPOSE_CODE_PATTERN = r"^\d{3}(\d{2})?$"
 _PARSED_MAX_QUANTITY_BASE_CHARS = 120
 _PARSED_MAX_RECENT_YEARS = 100
 
 
 def _one_line(text: str, *, field: str) -> str:
-    """`text`, refused when it breaks a line or is blank: a posted phrase reaches a bind
-    prompt as one list line (`Operation._phrase_is_one_line`)."""
+    """`text`, refused when blank or multi-line, since it becomes one line of a bind prompt."""
     if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in text):
         raise ValueError(
             f"{field} must not contain control characters, newlines or line separators"
@@ -584,7 +563,6 @@ class ParsedPart(StrictModel):
             "text, appended to `sources`"
         ),
     )
-    # A dataset dcid is a source. It shares the source text's length cap.
     provenance: str | None = Field(
         default=None,
         min_length=1,
@@ -743,7 +721,6 @@ class ParsedPart(StrictModel):
 
     @model_validator(mode="after")
     def _one_form_per_member(self) -> ParsedPart:
-        """A part states its time and its unit once: structured or as text."""
         if self.dates is not None and self.time_text is not None:
             raise ValueError("post dates or time_text, not both")
         if self.unit is not None and self.unit_text is not None:
@@ -753,17 +730,15 @@ class ParsedPart(StrictModel):
     @field_validator("source_code", mode="before")
     @classmethod
     def _normalise_source_code(cls, code: object) -> object:
-        """Strip and upper-case a posted code, so both spellings of one code key, echo and
-        resolve alike. A blank code is no code."""
         if not isinstance(code, str):
             return code
         return code.strip().upper() or None
 
     @model_validator(mode="after")
     def _fold_deprecated_sources(self) -> ParsedPart:
-        """Append `provenance` and `source_text` to `sources` as included mentions, each
-        unless `sources` already contains it, so a dump posted back folds to the same list.
-        The folded list has at most `PARSED_MAX_PART_SOURCES` mentions."""
+        """Append the deprecated fields to `sources` unless already there, so a dump posted back is
+        stable.
+        """
         for mention in self._deprecated_mentions().values():
             if mention not in self.sources:
                 self.sources.append(mention)
@@ -775,7 +750,6 @@ class ParsedPart(StrictModel):
         return self
 
     def _deprecated_mentions(self) -> dict[str, SourceMention]:
-        """The mention each set deprecated field reads as, keyed by the field's name."""
         mentions: dict[str, SourceMention] = {}
         if self.provenance is not None:
             mentions["provenance"] = SourceMention(ref=self.provenance)
@@ -784,8 +758,6 @@ class ParsedPart(StrictModel):
         return mentions
 
     def mention_field(self, index: int) -> str:
-        """The posted field `sources[index]` reads from, relative to the part: the
-        deprecated field it folds from, else `sources/{index}`."""
         mention = self.sources[index]
         for field, folded in self._deprecated_mentions().items():
             if mention == folded:
@@ -896,8 +868,7 @@ class ParsedInput(StrictModel):
     @field_validator("parts")
     @classmethod
     def _uncoded_parts_capped(cls, parts: list[ParsedPart]) -> list[ParsedPart]:
-        """Refuse more than `PARSED_MAX_PARTS` parts unless every part names a source
-        code, which `max_length` caps at `PARSED_MAX_CODE_PARTS`."""
+        """`max_length` already caps coded parts at `PARSED_MAX_CODE_PARTS`."""
         uncoded = next((i for i, part in enumerate(parts) if part.source_code is None), None)
         if len(parts) > PARSED_MAX_PARTS and uncoded is not None:
             raise ValueError(
@@ -909,9 +880,6 @@ class ParsedInput(StrictModel):
 
     @model_validator(mode="after")
     def _parts_fit_kind(self) -> ParsedInput:
-        """A resolution asks for at least one part and posts its places on them. A catalogue
-        may post its topics as parts, and the other kinds, answered before resolution, post
-        none."""
         if self.target_kind == "resolution":
             if not self.parts:
                 raise ValueError("a resolution request needs at least one part")
@@ -954,9 +922,7 @@ class WholeRequest(StrictModel):
         return self
 
 
-# The most readings of an unstated direction a `role_not_resolved` refusal offers. Two sets
-# on a shape with a role on each axis give 2, three give 6, four 14. Past this the refusal
-# offers none and its message stands.
+# The most direction readings a refusal offers; past this it offers none.
 MAX_DIRECTION_READINGS = 6
 ResolveInput = Annotated[
     RawTextInput | ParsedInput,

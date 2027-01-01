@@ -1,14 +1,7 @@
-"""Generation-keyed cache for the materialise SDMX client's ``stream_data_batches`` reads.
+"""Generation-keyed cache for the materialise SDMX client's `stream_data_batches` reads.
 
-Search reads observations through the shared ``dfo_data_tools.materialise`` core, which streams Arrow batches
-from ``dfo_data_tools.datacommons.sdmx.client.SdmxClient.stream_data_batches``. ``CachingMaterialiseSdmxClient`` records the
-batches a read yields and stores them once the consumer exhausts the stream, so every entry is
-a complete read. A read the consumer leaves early, or that raises, stores nothing. A hit replays
-the stored roles and batches without a request. Each entry is weighed once, when it is stored,
-by its Arrow bytes plus the heap its key and stored tuples occupy and a fixed charge for the
-cache's bookkeeping, so an empty read costs more than zero and the byte budget bounds the
-entry count. Entries expire with the graph generation they were read under. Other methods are
-uncached.
+Batches are stored only once the consumer exhausts the stream, so every entry is a complete read. An
+entry's weight includes key and bookkeeping, so empty reads still cost something.
 """
 
 from __future__ import annotations
@@ -35,9 +28,7 @@ type _EntitiesKey = tuple[tuple[str, tuple[str, ...] | ContainedIn], ...]
 
 
 def entities_key(dcids: EntityFilter) -> tuple[str, ...] | ContainedIn:
-    """One role's binding as a read key: a containment filter itself, and the dcids a list or
-    a population (`Among.members`) reads, so a population and a list naming its members
-    read, and key, the same rows."""
+    """A population and a list naming its members read, and key, the same rows."""
     if isinstance(dcids, ContainedIn):
         return dcids
     if isinstance(dcids, Among):
@@ -57,8 +48,7 @@ type _ReadKey = tuple[
 ]
 type _Read = tuple[tuple[str, ...], tuple[pa.RecordBatch, ...]]
 
-# The heap `cachetools.TLRUCache` keeps per entry beside its key and value, measured at about
-# 220 bytes with tracemalloc on CPython 3.12.
+# Measured at about 220 bytes per `cachetools.TLRUCache` entry on CPython 3.12.
 _BOOKKEEPING_BYTES = 256
 
 
@@ -73,13 +63,10 @@ def _entry_bytes(entry: _Entry) -> int:
 
 
 class CachingMaterialiseSdmxClient(SdmxClient):
-    """``SdmxClient`` whose ``stream_data_batches`` reads are cached across requests.
+    """`SdmxClient` whose `stream_data_batches` reads are cached across requests.
 
-    The key is every read argument except ``deadline``, under the generation stamp key, with
-    the caller's order kept, since order can change the rows' order. ``max_bytes`` bounds the
-    total weight, and ``0`` turns the cache off. A read weighing over
-    ``max_entry_bytes`` is served and not kept, so one large read cannot evict the rest.
-    Concurrent misses on one key each read.
+    The key keeps the caller's order, which can change row order, and omits `deadline`.
+    `max_bytes=0` turns the cache off, and a read over `max_entry_bytes` is served but not kept.
     """
 
     def __init__(
@@ -115,8 +102,6 @@ class CachingMaterialiseSdmxClient(SdmxClient):
         self._misses = 0
 
     def stats(self) -> Mapping[str, int]:
-        """Hit, miss and entry counts and the total weight in bytes, for graph-generation
-        registration."""
         with self._lock:
             return {
                 "hits": self._hits,
@@ -126,7 +111,6 @@ class CachingMaterialiseSdmxClient(SdmxClient):
             }
 
     def clear(self) -> None:
-        """Drop every stored read."""
         with self._lock:
             self._reads.clear()
 
@@ -143,8 +127,6 @@ class CachingMaterialiseSdmxClient(SdmxClient):
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
-        """``SdmxClient.stream_data_batches``, served from the cache when an equal read
-        completed under the current generation."""
         if self._max_bytes == 0:
             with super().stream_data_batches(
                 variables=variables,
@@ -195,9 +177,9 @@ class CachingMaterialiseSdmxClient(SdmxClient):
     def _recorded(
         self, key: _ReadKey, roles: tuple[str, ...], batches: Iterator[pa.RecordBatch]
     ) -> Iterator[pa.RecordBatch]:
-        """Yield `batches`, then store them under `key` once they run out, unless the entry's
-        weight passes the per-entry cap. Once the running Arrow total passes the cap the kept
-        batches are dropped, so an oversized read has only the batch in flight."""
+        """Drop the kept batches once they pass the per-entry cap, so an oversized read keeps only
+        the batch in flight.
+        """
         kept: list[pa.RecordBatch] = []
         size = 0
         for batch in batches:

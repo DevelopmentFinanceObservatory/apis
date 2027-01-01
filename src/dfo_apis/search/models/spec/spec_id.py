@@ -1,53 +1,9 @@
-"""Map engine models to the spec1 identity document and mint ids through
-``dfo_spec_kit.identity``. Canonicalisation, validation, and hashing live in that
-package. A spec id is 37 characters: ``spec_`` plus 32 lowercase SHA-256 hex digits.
+"""Map engine models to the spec1 identity document and mint ids through `dfo_spec_kit.identity`.
 
-The adapter maps ``shape``, ``slots``, ``entities``, ``open_roles``, ``facets``, and
-``requested_window``. The rules below explain which model fields feed each member.
-
-The caller's requested window represents the ``when`` axis separately from the
-coverage-narrowed slot. Entities represent the ``where`` axis. Hashing both would
-duplicate destination identity. The ``source`` axis maps to
-``facets.provenance``. What/how slots require a constraint property. A missing
-property raises ``ValueError``.
-
-Bindings map to ``value``/``ref``, ``set``/``refs``, or ``unbound``. A missing ref
-raises ``ValueError``. Set taxonomy refs stay outside identity as provenance.
-Inapplicable properties are graph state, reported in ``ResolvedSpec.inapplicable_slots``
-and excluded from identity.
-
-Subject entities use the ``observationAbout`` role. Directional entities use their
-``origin`` or ``destination`` axis as the role key. The directional role property
-records provenance. Identity normalisation sorts and deduplicates entity dcids. Absent
-entities map to ``{}``. ``open_roles`` names the flow axes asked for member by member, and
-the member is omitted when none is.
-
-The source slot supplies ``facets.provenance``. Explicit facets supply
-``measurementMethod`` and ``unit``. Explicit ``provenance`` entries are ignored.
-The facets member is omitted when empty.
-
-An identity records the resolved selection. A part that names a table binds that table as
-``facets.provenance``. An exclusion is not an identity facet. When excluding a table changes
-which table serves, the identity binds the table that serves. When it changes nothing, the
-identity is the plain question's and mints the same spec_id, so the exclusion does not persist
-if the serving order later changes.
-
-A missing requested window maps to ``{"kind": "all"}``, ``"latest"`` maps to that
-kind, and a ``TimeWindow`` maps to a range with its bounds. Empty ranges raise
-``ValueError``.
-
-Every identity built here is canonical (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`): each
-slot an invariant of the dataset the identity names fixes binds the invariant's value, so an
-answer, an alternate candidate and a suggestion naming one dataset mint one spec_id regardless of which invariants their bindings include. The module
-reads the release's code index for that election and is otherwise pure apart from the
-identity package call.
-
-The id hashes the whole ``BaseIdentity`` document, dumped with null members omitted.
-
-``identity_spec_id`` is the one function that hashes a definition into the id an answer
-names, and ``mint_identity`` hashes through it. At identity
-version 2 it hashes the public form ``engine_bytes`` writes, which ``/v2`` reads; at
-version 1, the identity package's canonical JSON.
+The id hashes the whole `BaseIdentity`, null members omitted. The requested window stands for the
+`when` axis and entities for `where`, so neither is hashed as a slot. An exclusion is not a facet:
+the identity binds only the table that serves. Identities are canonical: dataset invariants are
+bound, so answers, alternates and suggestions mint one spec_id.
 """
 
 from __future__ import annotations
@@ -91,15 +47,11 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 
-# Axes excluded from slot hashing are `when` (time rides on requested_window
-# only), `where` (the property-less subject slot, since the entity itself is
-# what identity hashes, via Spec.resolved.entities), and `source` (a facet,
-# see facets_member).
+# `when` rides on `requested_window`, `where` on the entities and `source` on the facets.
 _EXCLUDED_SLOT_AXES = frozenset({"when", "where", "source"})
 
 
 def slot_binding_member(binding: object) -> dict:
-    """Map a slot binding to the identity core's binding shape."""
     if isinstance(binding, BindingValue):
         ref = binding.value.ref
         if ref is None:
@@ -126,11 +78,7 @@ def slot_binding_member(binding: object) -> dict:
 
 
 def _slots_member(slots: list[Slot]) -> list[dict]:
-    """Build the identity core's what/how slots, sorted by property dcid.
-
-    Sorting keeps the served document in hash order. A surviving slot without a
-    constraint property raises ValueError.
-    """
+    """Sorted by property so the served document is in hash order."""
     result: list[dict] = []
     for slot in slots:
         if slot.key.axis in _EXCLUDED_SLOT_AXES:
@@ -152,7 +100,6 @@ def _slots_member(slots: list[Slot]) -> list[dict]:
 
 
 def entity_role_key(entity: Entity) -> EntityRoleKey:
-    """Return ``observationAbout`` for subjects or the flow axis for directional entities."""
     role = entity.role
     if role.kind == "subject":
         return "observationAbout"
@@ -162,7 +109,6 @@ def entity_role_key(entity: Entity) -> EntityRoleKey:
 
 
 def _entities_member(entities: list[Entity] | None) -> dict[str, list[str]]:
-    """Map role keys to dcids. Empty input gives ``{}``, and the package sorts buckets."""
     result: dict[str, list[str]] = {}
     for entity in entities or []:
         result.setdefault(entity_role_key(entity), []).append(entity.ref.ref)
@@ -170,7 +116,6 @@ def _entities_member(entities: list[Entity] | None) -> dict[str, list[str]]:
 
 
 def _identity_facet_binding_member(binding: IdentityFacetBinding) -> dict:
-    """Map a measurementMethod or unit binding to the identity core's binding shape."""
     if isinstance(binding, IdentityBindingValue | IdentityFacetValueAbsent):
         return {"state": "value", "ref": binding.ref}
     if isinstance(binding, IdentityBindingSet):
@@ -186,13 +131,9 @@ def facets_member(
     slots: list[Slot],
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> dict[str, dict]:
-    """Merge source-slot provenance with explicit measurementMethod/unit facets.
-
-    Ignores explicit provenance and returns ``{}`` when neither source contributes.
-    """
+    """Merge source-slot provenance with explicit facets. Explicit `provenance` entries are ignored."""
     source_slots = [s for s in slots if s.key.axis == "source"]
     if len(source_slots) > 1:
-        # Multiple source slots violate the shape grammar and make provenance ambiguous.
         raise ValueError(f"expected at most one source-axis slot, got {len(source_slots)}")
     source_slot = source_slots[0] if source_slots else None
 
@@ -210,16 +151,12 @@ def bound_facet_axes(
     slots: list[Slot],
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> frozenset[str]:
-    """Return bound facet axes using the same mapping as identity hashing.
-
-    Shared with ``engine.identity_edit`` so edit accounting matches the hash.
-    """
+    """Must use the same mapping as identity hashing, so edit accounting matches the hash."""
     return frozenset(facets_member(slots, explicit_facets))
 
 
 def requested_window_member(requested_window: RequestedWindow | None) -> dict:
-    """The identity core's `requested_window` tagged union. A range includes its opt-in
-    (`TimeWindow.include`) in normal form, and no `include` key when it has none."""
+    """A range includes `include` only when it has an opt-in."""
     if requested_window is None:
         return {"kind": "all"}
     if requested_window == "latest":
@@ -227,9 +164,7 @@ def requested_window_member(requested_window: RequestedWindow | None) -> dict:
 
     tw: TimeWindow = requested_window
     if tw.start_year is None and tw.end_year is None:
-        # Structurally unreachable -- TimeWindow.at_least_one_bound already
-        # refuses to construct this -- but this mapping fails loud rather
-        # than trusting that invariant silently (see module docstring).
+        # `TimeWindow.at_least_one_bound` should make this unreachable; fail loudly if not.
         raise ValueError("TimeWindow has neither start_year nor end_year")
     result: dict[str, object] = {"kind": "range"}
     if tw.start_year is not None:
@@ -252,18 +187,10 @@ def build_identity_projection(
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
     sources: Collection[str] = (),
 ) -> dict:
-    """Build the canonical identity document without minting a hash.
+    """Build the canonical identity document without hashing it.
 
-    ``shape`` is an identity-core wire member. ``open_roles`` are the axes asked for member
-    by member, written sorted and omitted when empty. ``explicit_facets`` adds posted
-    measurementMethod/unit bindings beside source-slot provenance. Each slot an invariant of
-    the dataset the identity names fixes, left unbound, binds the invariant's value
-    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`). The
-    caller validates the completed projection when it becomes a document. The document has the
-    identity version the request issues (`dfo_apis.stores.specs.issued`). An identity
-    version 2 document states the family of the variables read from ``sources``, the
-    datasets the engine elected, where the five-tuple has several
-    (`dfo_apis.stores.specs.runtime.import_search_query`).
+    The caller validates it. A version 2 document states the family of the variables read from
+    `sources`, the datasets the engine elected, where the five-tuple has several.
     """
     validate_identity_version(identity_version)
     projection: dict = {
@@ -294,12 +221,9 @@ def compute_spec_id(
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
     sources: Collection[str] = (),
 ) -> str:
-    """Build and hash the identity document.
+    """Returns a 37-character `spec_` id. Slot order and duplicate entity dcids do not affect it.
 
-    Slot order and duplicate entity dcids do not affect the hash. Identity-schema
-    errors propagate as ``identity.IdentityError``. Adapter invariant failures raise
-    ``ValueError``. Returns a 37-character ``spec_`` id. ``sources`` are the datasets the
-    engine read the variables from (``build_identity_projection``).
+    Raises `identity.IdentityError` on schema errors and `ValueError` on adapter failures.
     """
     projection = build_identity_projection(
         shape,
@@ -317,12 +241,7 @@ def compute_spec_id(
 
 
 def mint_identity(projection: Mapping[str, object]) -> tuple[str, BaseIdentity]:
-    """Normalise, validate, and hash a projection as one identity document.
-
-    Hashes the validated ``BaseIdentity`` after the identity package's NFC,
-    sorting, deduplication, and singleton-set collapse, so its hash matches the
-    returned definition.
-    """
+    """Hash the validated document after the package's normalisation, so the hash matches it."""
     normalized = (
         search_projection(projection)
         if projection.get("identity_version") == 2
@@ -340,7 +259,6 @@ def _canonical_bytes(definition: BaseIdentity) -> bytes:
 
 
 def identity_spec_id(definition: BaseIdentity) -> str:
-    """The spec id of `definition`, hashed whole."""
     return identity.mint_spec_id(_canonical_bytes(definition))
 
 
@@ -355,12 +273,8 @@ def build_spec_identity(
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
     sources: Collection[str] = (),
 ) -> tuple[str, BaseIdentity]:
-    """Mint the id and return the ``BaseIdentity`` document it hashes.
-
-    Both derive from one normalised projection through ``mint_identity``. The served
-    document is in hash order, so clients can reproduce the id with JCS and SHA-256.
-    Use ``compute_spec_id`` when only the id is needed. ``sources`` are the datasets the
-    engine read the variables from (``build_identity_projection``).
+    """Mint the id and return the document it hashes, in hash order so that clients can reproduce it
+    with JCS and SHA-256.
     """
     projection = build_identity_projection(
         shape,
@@ -376,10 +290,9 @@ def build_spec_identity(
 
 
 def slots_in_identity_order(slots: list[Slot], identity_doc: BaseIdentity) -> list[Slot]:
-    """``slots`` with each set binding's values in the order ``identity_doc`` has its
-    refs. The identity core sorts a set's refs, and a resubmit rebuilds the set from
-    them, so a Spec built from the request states its set in the order its resubmit
-    will. Values outside the identity, such as literals, keep their order after its refs."""
+    """A resubmit rebuilds a set from the identity's sorted refs, so order the Spec's set the same
+    way. Values outside the identity keep their order after the refs.
+    """
     set_refs = {
         slot.property: slot.binding.refs
         for slot in identity_doc.slots

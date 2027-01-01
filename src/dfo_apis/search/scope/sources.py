@@ -1,40 +1,11 @@
 """Compile a part's source mentions into the datasets it may answer from.
 
-A mention names a source by its words or by a reference. Words match whole against a
-dictionary built from the origin catalogue's admitted rows: each provenance's name, its
-Dataset's label and its Source's label, each name also without its parenthesised parts,
-a parenthesised abbreviation whose letters are the initials of the capitalised words
-before it ("World Bank International Debt Statistics (IDS)" yields "IDS". "ONE
-Conversion Tables (IMF)" yields no "IMF"), and the registry's `[[alias]]` names. An
-alias name replaces every key the catalogue derives from the same words. Matching
-ignores case, punctuation and a leading "the".
-
-A mention resolves to one reference: a provenance, a Dataset, a Source, or a collection
-that an alias of several references names. Words that match several references resolve
-to the one that contains all the others, as a Source contains its Datasets and
-provenances. Otherwise they are ambiguous. A provenance expands to the dataset it is a
-member of (`CodeIndex.dataset_of`), itself for a plain table and the declared Dataset for
-a provenance that is part of one, and admits or removes that member alone. A Dataset or
-Source expands to the datasets of its admitted provenances, and admits or removes every
-member of each; an included one leaves out the code index's opt-in datasets, unless it
-publishes nothing else. A collection expands to the union of its members' expansions.
-
-The part's scope admits the members of its included expansions, or every member of every
-admitted provenance's dataset when it includes none, less the members of its excluded
-expansions. It allows the datasets of the members it admits, and a read under it admits
-exactly those members (`SourceScope.provenances`), so "Ledger North" reads only North's observations and excluding Ledger South keeps North. A dataset the part reaches only through
-mentions of its members is pinned by those members even when they are every member it has
-(`SourceScope.member_named`), so its identity keeps the selection when a member joins.
-`named` records whether it includes any. An
-excluded mention whose words match nothing removes nothing: it stays in the scope's
-mentions with no reference and an empty expansion, so the part warns that the exclusion
-was not applied. Included words that match nothing refuse.
-
-The member provenances a part's excluded mentions remove (`SourceScope.excluded`) travel
-with the part (`ResolveState.excluded_sources`, `RegionResult.excluded_sources`, the scope
-rules' `PartFacts.excluded`), so a composite whose component reads an excluded table is not
-offered (`dfo_apis.search.scope.composite.excluded_component`), though each component reads with no
-source scope but its pin.
+A mention matches a provenance, Dataset, Source or alias collection, ignoring case, punctuation and
+a leading "the". Reads admit the included member provenances, or all when none is included, less the
+excluded ones, so excluding one member of a Dataset keeps its siblings. Unmatched included words
+refuse, while unmatched excluded words remove nothing and the part warns. Excluded provenances
+travel with the part, since a composite component reads with no source scope and would bring them
+back.
 """
 
 from __future__ import annotations
@@ -63,8 +34,6 @@ type SourceRefusalReason = Literal["source_not_resolved", "source_ambiguous"]
 
 @dataclass(frozen=True, slots=True)
 class SourceReference:
-    """An admitted source a mention can name, with its catalogue label."""
-
     ref: str
     label: str
     kind: SourceRefKind
@@ -72,9 +41,7 @@ class SourceReference:
 
 @dataclass(frozen=True, slots=True)
 class SourceCollection:
-    """The admitted references an alias of several refs names together, labelled with
-    the alias's first name. The collection has no ref to resubmit,
-    and it is not an ambiguous candidate, since an alias name replaces the catalogue's keys."""
+    """The references one alias names. It has no ref to resubmit and is not an ambiguous candidate."""
 
     label: str
     members: tuple[SourceReference, ...]
@@ -85,28 +52,14 @@ type NamedSource = SourceReference | SourceCollection
 
 @dataclass(frozen=True, slots=True)
 class SourceScope:
-    """The datasets a part may answer from, by the ids the code index keys them by
-    (`CodeIndex.dataset_of`), which a shape's datasets are compared with.
+    """The datasets a part may answer from, by code-index dataset id.
 
-    `omitted` has the member provenances of `allowed` datasets the part leaves out: a
-    dataset reached through a mention of one of its members, or one of whose members an
-    exclusion removes, admits only its other members. `member_named` has the `allowed`
-    datasets the part includes only through mentions of their members, which an answer's
-    identity pins by member however many members the dataset has (`admitted_refs`).
-    `removals` has the member provenances each mention removes, in posted order, empty for
-    an included mention and for an excluded one that resolved to nothing, whether or not an
-    included mention admits them again. `excluded` is their union.
-
-    `named` is true when the part includes a source, so election may serve an opt-in
-    product the scope allows. `mentions` are the part's mentions in posted order, each
-    including the ref it resolved to (none for a collection, which keeps its words, or for
-    an excluded mention whose words match nothing), `references` what they resolved to
-    (`None` for such an excluded mention), and `expansions` the datasets each stands
-    for under its polarity, empty for an excluded mention that resolved to nothing. `idle` has the
-    positions of the excluded mentions that remove nothing from the shapes the part
-    recalled (`region.source_choice.with_idle_exclusions`), empty until candidacy reads
-    them, and of the included mentions that serve nothing of the part's answer
-    (`region.source_choice.with_idle_inclusions`), marked once the answer is read."""
+    `omitted` are members of `allowed` datasets that the part leaves out, and `member_named`
+    datasets reached only through members, which identities pin by member. `removals` has what each
+    mention removes, in posted order. `named` is true when a source is included, which lets election
+    serve an opt-in product. `idle` has the positions of mentions that change nothing, filled in
+    later in the request.
+    """
 
     allowed: frozenset[str]
     named: bool
@@ -120,41 +73,31 @@ class SourceScope:
 
     @property
     def excluded(self) -> frozenset[str]:
-        """The member provenances the part's excluded mentions remove (`removals`)."""
         return frozenset().union(*self.removals)
 
     def removed(self, position: int) -> frozenset[str]:
-        """The member provenances the mention at `position` removes (`removals`), none for a
-        scope built without them."""
         return self.removals[position] if position < len(self.removals) else frozenset()
 
     @property
     def provenances(self) -> frozenset[str]:
-        """The provenances a read under this scope admits: every member of its `allowed`
-        datasets (`read_provenances`) less the `omitted` ones, under the bound code index
-        the scope was compiled against."""
+        """Every member of the `allowed` datasets less the `omitted` ones."""
         return read_provenances(self.allowed, code_index=get_index()) - self.omitted
 
 
 def read_provenances(refs: Iterable[str], *, code_index: CodeIndex) -> frozenset[str]:
-    """The provenances a read naming `refs` admits under `dfo_data_tools.indexes.code_index`, the unit the origin
-    catalogue scopes its reads by (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`): a declared Dataset's
-    id admits every member provenance (`CodeIndex.provenances_of`), and any other ref, a
-    member provenance or a plain table, admits itself alone."""
+    """The provenances a read naming `refs` admits: a declared Dataset's id admits every member."""
     return frozenset(provenance for ref in refs for provenance in code_index.provenances_of(ref))
 
 
 def admitted_refs(
     datasets: Iterable[str], *, scope: SourceScope, code_index: CodeIndex
 ) -> tuple[str, ...]:
-    """`datasets`, ids on the provenance axis an answer under `scope` serves, as its
-    identity pins them. A dataset `scope` names only by members (`SourceScope.member_named`)
-    is pinned by the members `scope` admits, all of them included, so the identity keeps
-    the selection when the dataset gains a member. Any other is pinned under the bound
-    catalogue's source scope (`origin_catalogue.current_source_scope`): by its id when
-    that scope admits every member or none narrows it, so its membership evolves with the
-    index, else by the members it admits. Members come in index order. `read_provenances`
-    reads the refs back to the same members."""
+    """`datasets` as an answer's identity pins them.
+
+    A dataset named only by members is pinned by members, so the selection stays when one joins. Any
+    other is pinned by id, so it grows with the index, unless the catalogue's source scope admits
+    only some members.
+    """
     bound = current_source_scope()
     pinned = read_provenances(scope.member_named, code_index=code_index) - scope.omitted
     refs: list[str] = []
@@ -170,8 +113,6 @@ def admitted_refs(
 
 @dataclass(frozen=True, slots=True)
 class AmbiguousSource:
-    """A mention's words that match two or more unrelated references."""
-
     text: str
     candidates: tuple[SourceReference, ...]
 
@@ -180,10 +121,8 @@ class AmbiguousSource:
 class SourceRefusal:
     """A part whose source words did not resolve, so it answers no_data with `reason`.
 
-    `terms` are the unmatched included words for `source_not_resolved` and the ambiguous
-    ones for `source_ambiguous`, in mention order. `ambiguous` pairs each ambiguous
-    wording with its candidates. `mentions` are the part's mentions with every resolved
-    one including its ref, for the part a client posts back with a candidate chosen."""
+    `mentions` include the resolved refs, for a client to post back with a candidate chosen.
+    """
 
     reason: SourceRefusalReason
     terms: tuple[str, ...]
@@ -195,12 +134,8 @@ class SourceRefusal:
 class SourceDictionary:
     """The references one set of admitted rows offers, keyed for matching.
 
-    `keys` maps a normalised name to its references in catalogue order, or to the
-    collection an alias gives it. `provenances` maps every reference to its admitted
-    provenances, `parents` a reference to the references containing it, and `every`
-    has every admitted provenance. `keys_by_first_word` maps each key's first word to the
-    words of every key starting with it, longest first, built once with the dictionary so
-    every scan of a text reads it (`source_scan._key_runs`)."""
+    `keys_by_first_word` lists keys longest first, which the text scan relies on.
+    """
 
     references: Mapping[str, SourceReference]
     keys: Mapping[str, tuple[SourceReference, ...] | SourceCollection]
@@ -224,8 +159,6 @@ class SourceDictionary:
 
 
 def source_label(ref: str) -> str:
-    """The label of the source `ref`: its code-index dataset label, else its origin
-    catalogue name, else the ref."""
     if (dataset := get_index().datasets.get(ref)) is not None:
         return dataset.label
     row = current_catalogue().provenance(ref)
@@ -233,8 +166,6 @@ def source_label(ref: str) -> str:
 
 
 def normalise_source_text(text: str) -> str:
-    """Casefold `text`, read punctuation as spaces, drop a leading "the" and collapse
-    whitespace."""
     folded = "".join(
         " " if unicodedata.category(char).startswith("P") else char for char in text.casefold()
     )
@@ -245,11 +176,11 @@ def normalise_source_text(text: str) -> str:
 
 
 def without_source_words(variable: str, scope: SourceScope) -> str:
-    """`variable` less each run of words that repeats the words of a mention of `scope`
-    that resolved to a source, compared as `normalise_source_text` reads them: "DAC2a ODA"
-    under the mention "DAC2a" reads "ODA". Words read as a source are not the measure's
-    too, so recall and vetting read the measure's words alone. A variable made only of
-    source words stays as it is."""
+    """`variable` less the words already read as a source, so they are not read as the measure's
+    too.
+
+    A variable made only of source words stays as it is.
+    """
     rest = variable
     for mention, named in zip(scope.mentions, scope.references, strict=True):
         words = normalise_source_text(mention.text or "").split()
@@ -264,7 +195,6 @@ _PARENTHESISED = re.compile(r"\(([^()]*)\)")
 
 
 def _initials(text: str) -> list[str]:
-    """The first letter of each word of `text` that starts with a capital."""
     initials = []
     for word in text.split():
         word = word.lstrip("\"'([{")
@@ -274,9 +204,6 @@ def _initials(text: str) -> list[str]:
 
 
 def _name_keys(name: str) -> list[str]:
-    """The keys a catalogue name yields: the name, the name without its parenthesised
-    parts, and each parenthesised abbreviation whose letters are the initials of the
-    capitalised words immediately before it."""
     keys = [name, _PARENTHESISED.sub(" ", name)]
     for match in _PARENTHESISED.finditer(name):
         letters = [char.upper() for char in match.group(1) if char.isalnum()]
@@ -293,19 +220,15 @@ def aliases() -> tuple[Alias, ...]:
 
 @per_index
 def _opt_in_products(index: CodeIndex) -> frozenset[str]:
-    """The datasets `index` declares opt-in."""
     return frozenset(ref for ref, dataset in index.datasets.items() if dataset.opt_in)
 
 
 _DICTIONARIES_KEPT = 4
 _dictionaries: dict[tuple[str, bool], SourceDictionary] = {}
-"""The dictionaries of the catalogues compiled against most recently, keyed by build id and
-whether the UN origin is served, the two inputs of a catalogue's admitted rows."""
 
 
 def source_dictionary(catalogue: Catalogue) -> SourceDictionary:
-    """The dictionary of `catalogue`'s admitted rows (`build_source_dictionary`), built
-    once per build and UN setting. A scope leaves the rows unchanged."""
+    """The dictionary of `catalogue`'s admitted rows, built once per build and UN setting."""
     key = (catalogue.build_id, catalogue.un_system_enabled)
     dictionary = _dictionaries.get(key)
     if dictionary is None:
@@ -317,14 +240,10 @@ def source_dictionary(catalogue: Catalogue) -> SourceDictionary:
 
 
 def clear_source_dictionaries() -> None:
-    """Forget every dictionary `source_dictionary` built."""
     _dictionaries.clear()
 
 
 def build_source_dictionary(rows: Sequence[ProvenanceRow]) -> SourceDictionary:
-    """The dictionary of `rows`, a catalogue's admitted provenance rows, and the
-    registry's aliases. An alias keeps the refs that name one of the rows, and is skipped
-    when none does; one ref left names that reference, several a collection."""
     references: dict[str, SourceReference] = {}
     provenances: dict[str, list[str]] = {}
     parents: dict[str, set[str]] = {}
@@ -376,8 +295,6 @@ def build_source_dictionary(rows: Sequence[ProvenanceRow]) -> SourceDictionary:
 def match_source_words(
     dictionary: SourceDictionary, text: str
 ) -> tuple[SourceReference, ...] | SourceCollection:
-    """What `text` names: a collection, or the references it matches, narrowed to the
-    one that contains all the others when there is one."""
     named = dictionary.keys.get(normalise_source_text(text), ())
     if isinstance(named, SourceCollection):
         return named
@@ -392,9 +309,9 @@ def match_source_words(
 
 
 def _expand(dictionary: SourceDictionary, named: NamedSource, *, include: bool) -> frozenset[str]:
-    """The datasets `named` stands for: the dataset of each provenance it names
-    (`CodeIndex.dataset_of`). An included Dataset or Source leaves out its opt-in datasets
-    unless it publishes nothing else."""
+    """An included Dataset or Source leaves out its opt-in datasets unless it publishes nothing
+    else.
+    """
     if isinstance(named, SourceCollection):
         return frozenset().union(
             *(_expand(dictionary, member, include=include) for member in named.members)
@@ -413,9 +330,6 @@ def _expand(dictionary: SourceDictionary, named: NamedSource, *, include: bool) 
 def _included_datasets(
     dictionary: SourceDictionary, named: NamedSource, *, by_member: bool
 ) -> frozenset[str]:
-    """The datasets an included `named` reaches through its provenance references when
-    `by_member`, else through its Dataset and Source references (`_expand`). A collection
-    takes the union of its members'."""
     if isinstance(named, SourceCollection):
         return frozenset().union(
             *(_included_datasets(dictionary, m, by_member=by_member) for m in named.members)
@@ -426,9 +340,6 @@ def _included_datasets(
 
 
 def _members(dictionary: SourceDictionary, named: NamedSource, *, include: bool) -> frozenset[str]:
-    """The member provenances `named` admits or removes: a provenance reference its id,
-    and a Dataset or Source every member (`read_provenances`) of each dataset it expands to
-    (`_expand`). A collection takes the union of its members'."""
     if isinstance(named, SourceCollection):
         return frozenset().union(
             *(_members(dictionary, member, include=include) for member in named.members)
@@ -439,9 +350,6 @@ def _members(dictionary: SourceDictionary, named: NamedSource, *, include: bool)
 
 
 def _pinned_reference(dictionary: SourceDictionary, ref: str, *, pointer: str) -> SourceReference:
-    """The reference a mention's posted `ref` names: one of the catalogue's admitted rows,
-    their Datasets and Sources (`SourceDictionary.references`). Raises `request_invalid` at
-    `pointer` for any other."""
     if (reference := dictionary.references.get(ref)) is not None:
         return reference
     raise EngineInputError(
@@ -458,13 +366,10 @@ def _refuse_every_reading_empty(
     catalogue: Catalogue,
     pointers: Sequence[str],
 ) -> None:
-    """Raise `request_invalid` when every candidate of `group`'s words leaves the part no
-    source. Each reading pins every ref-less mention of the words to one candidate and
-    compiles once without `refuse_empty`. A reading that leaves another wording ambiguous
-    counts as viable, so a contradiction spread over two wordings answers
-    `source_ambiguous` until the caller has chosen all but one of them, and the cost stays
-    one compile per candidate. The refusal points at the excluded mention that empties the
-    first candidate's reading, which compiles once more with `refuse_empty` to find it."""
+    """Raise `request_invalid` when every candidate of `group`'s words leaves the part no source.
+
+    A reading that leaves another wording ambiguous counts as viable.
+    """
     readings = [
         [
             mention.model_copy(update={"ref": candidate.ref})
@@ -497,18 +402,12 @@ def compile_sources(
     pointers: Sequence[str],
     refuse_empty: bool = True,
 ) -> SourceScope | SourceRefusal | None:
-    """Compile `mentions` against `catalogue`'s admitted sources.
+    """Compile `mentions`: None for none, a `SourceRefusal` for unmatched or ambiguous words.
 
-    `pointers` gives each mention's JSON pointer. Returns `None` for no mentions, a
-    `SourceRefusal` when included words match no source or any words match several
-    unrelated ones, else the scope. Excluded words that match no source resolve to no
-    reference and remove nothing. Raises `request_invalid` at a mention whose ref is not
-    admitted, and, when `refuse_empty`, at the excluded mention that leaves the scope
-    empty, or that does so under every reading of ambiguous words
-    (`_refuse_every_reading_empty`). Without `refuse_empty` such a scope compiles allowing
-    nothing, and its part answers `qualifier_not_bound` (`region.result.empty_scope_result`),
-    since the raw-text door reads mentions an extraction model wrote, which the caller
-    cannot correct."""
+    Raises `request_invalid` for an unadmitted ref and, with `refuse_empty`, for an exclusion that
+    leaves no source. The raw-text door passes False, since the caller cannot correct mentions an
+    extraction model wrote.
+    """
     if not mentions:
         return None
     dictionary = source_dictionary(catalogue)
@@ -613,8 +512,6 @@ def compile_sources(
 def compile_part_sources(
     part: ParsedPart, *, catalogue: Catalogue, pointer_prefix: str, refuse_empty: bool = True
 ) -> SourceScope | SourceRefusal | None:
-    """Compile a parsed part's mentions (`compile_sources`, under `refuse_empty`), pointing
-    a refusal at the field each mention was posted in (`ParsedPart.mention_field`)."""
     pointers = [f"{pointer_prefix}/{part.mention_field(i)}" for i in range(len(part.sources))]
     return compile_sources(
         part.sources, catalogue=catalogue, pointers=pointers, refuse_empty=refuse_empty

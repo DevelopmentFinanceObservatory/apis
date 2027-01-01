@@ -1,27 +1,8 @@
 """The engine's one call to Jev, TypeSafe's System One model: `ask`.
 
-`ask` sends a state and its questions through one `AsyncTypeSafeClient`, built lazily on
-first use and shared by every call in the process. A request too large to send whole goes
-as concurrent chunks (`jev_split.split_questions`) whose answers merge into one response.
-One `asyncio.timeout` at `Settings.jev_ceiling_s` bounds the whole call: the wait for a
-concurrency slot, every chunk, and the one retry. Every failure leaves as `JevError`. A call
-the ceiling cuts fails as ``timeout`` when a request it cut took its slot at once and was
-sent, as ``queued_timeout`` when every cut request that was sent had waited for its slot,
-and as ``slot_wait`` when no cut request was sent. A caller with less time left may pass a
-shorter ceiling, and a call it cuts with a request sent without waiting for its slot fails
-as ``deadline_cut``, since the caller's deadline spent the time Jev would have had; a cut of
-requests that each waited for a slot keeps its kind. A ceiling that fires after every
-request has answered cuts nothing outstanding, so the call returns those answers.
-
-A circuit breaker shared by the process opens after `BREAKER_FAILURES` consecutive calls
-inside `BREAKER_WINDOW_S` that failed in a way that says Jev is unhealthy (`_HEALTH_KINDS`:
-a timed-out or failed connection, a 401 or 403, a 402, a 408, a 429 or a 5xx); for
-`BREAKER_OPEN_S` every call then fails at once without a request. The first call after that
-is the probe: its success closes the breaker, its unhealthy failure opens it again. A
-failure particular to the request (a refusal, a missing key, an unanswered question), a
-cut that a wait for a slot shares in (``slot_wait``, ``queued_timeout``) or a cut by a
-caller's shorter ceiling (``deadline_cut``) moves the breaker neither way, since the
-process's queue or the caller's deadline spent the ceiling.
+One ceiling bounds the whole call, and every failure leaves as `JevError`. A process-wide circuit
+breaker counts only failures that show Jev is unhealthy (`_HEALTH_KINDS`). Failures caused by this
+process's queue or the caller's shorter deadline move it neither way.
 """
 
 from __future__ import annotations
@@ -86,8 +67,7 @@ BREAKER_FAILURES = 5
 BREAKER_WINDOW_S = 10.0
 BREAKER_OPEN_S = 30.0
 
-# The failures that say Jev itself is unhealthy, the only ones the breaker counts. A
-# rejected key and exhausted credit fail every call on the account, so they count too.
+# A rejected key and exhausted credit fail every call on the account, so they count too.
 _HEALTH_KINDS: frozenset[JevErrorKind] = frozenset(
     {
         "timeout",
@@ -100,15 +80,13 @@ _HEALTH_KINDS: frozenset[JevErrorKind] = frozenset(
     }
 )
 
-# The one retry goes to a rate limit, a server error, or a connection that failed without
-# timing out (a refusal, or a reset on a pooled connection the server closed), which fails
-# in milliseconds. A timed-out attempt is not retried: the second attempt would spend what
-# is left of the ceiling.
+# Retried once: a rate limit, a server error, or a connection that failed fast. A timed-out attempt
+# is not, since a second would spend what is left of the ceiling.
 _RETRY_STATUSES = frozenset({429, *range(500, 600)})
 
 _BROKEN_CONNECTION = (httpx2.NetworkError, httpx2.RemoteProtocolError)
 
-# The SDK's pool limits, which it applies only to a client it builds its transport for.
+# The SDK applies its pool limits only to a client it builds the transport for.
 _LIMITS = httpx2.Limits(
     max_connections=JEV_POOL_CONNECTIONS,
     max_keepalive_connections=JEV_POOL_CONNECTIONS,
@@ -117,12 +95,7 @@ _LIMITS = httpx2.Limits(
 
 
 class JevError(Exception):
-    """A Jev call that did not return any usable answer.
-
-    `status` is the HTTP status of the failed response, or None when no response came
-    back (a timeout, a connection failure, an open breaker, a missing key). `kind` names
-    the failure for logs and metrics.
-    """
+    """A Jev call that returned no usable answer. `status` is None when no response came back."""
 
     def __init__(self, status: int | None, kind: JevErrorKind) -> None:
         super().__init__(f"jev {kind}" if status is None else f"jev {kind} ({status})")
@@ -132,21 +105,13 @@ class JevError(Exception):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JevUsage:
-    """Input and output tokens over every request of one call, 0 where Jev reported none."""
-
     input_tokens: int
     output_tokens: int
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JevResponse:
-    """Jev's answers to one `ask`, keyed by question id.
-
-    `nouls` has each noul question's probability of yes, `choices` each choice
-    question's probability per label. `model` is the versioned id that answered,
-    `seconds` the wall time of the whole call, chunks and retry included, and `chunks` the
-    requests the call was split into (`jev_split.split_questions`).
-    """
+    """Jev's answers by question id. `seconds` is the whole call, chunks and retry included."""
 
     nouls: dict[str, float]
     choices: dict[str, dict[str, float]]
@@ -157,12 +122,9 @@ class JevResponse:
 
 
 class CircuitBreaker:
-    """Consecutive-failure breaker over whole Jev calls, safe across threads.
+    """Consecutive-failure breaker over whole calls, thread-safe.
 
-    `enter` admits a call or raises `JevError(None, "breaker_open")`, and returns whether
-    the call is the probe; `leave` records its outcome: True for success, False for a
-    failure that says Jev is unhealthy, None for any other failure or a call abandoned by
-    cancellation, which counts as neither.
+    `leave` takes None for a failure unrelated to Jev's health, which counts neither way.
     """
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
@@ -205,8 +167,9 @@ class CircuitBreaker:
 
 
 class _LoopLocalTransport(httpx2.AsyncBaseTransport):
-    """One connection pool per event loop (`loop_local.LoopLocal`), since a pooled
-    connection belongs to the loop that opened it."""
+    """One connection pool per event loop, since a pooled connection belongs to the loop that opened
+    it.
+    """
 
     def __init__(self) -> None:
         self._ssl_context = httpx2.create_ssl_context()
@@ -227,8 +190,9 @@ class _LoopLocalTransport(httpx2.AsyncBaseTransport):
 
 
 class _WatchedBody(httpx2.AsyncByteStream):
-    """`body`, calling `broke` when the connection breaks while it is read, which is after the
-    transport has returned the response."""
+    """Calls `broke` if the connection breaks while the body is read, after the transport has
+    returned.
+    """
 
     def __init__(self, body: httpx2.AsyncByteStream, broke: Callable[[], None]) -> None:
         self._body = body
@@ -247,11 +211,9 @@ class _WatchedBody(httpx2.AsyncByteStream):
 
 
 class _ModelTransport(httpx2.AsyncBaseTransport):
-    """Measure every chunk and SDK retry separately, and count every request a chunk sends on
-    its `_Attempt` (`_SENDING`), its SDK retry included, by the shared definition of sent
-    (`sent.SentRequests`). Under a metered scope a request that follows a sent one is a retry
-    that reserves its request before it is sent (`_reserve_requests`), and settles
-    that reservation to nothing when it was never sent."""
+    """Count every request sent, SDK retries included. Under a metered scope a retry reserves before
+    it is sent.
+    """
 
     def __init__(self, transport: httpx2.AsyncBaseTransport) -> None:
         self._transport = transport
@@ -264,8 +226,7 @@ class _ModelTransport(httpx2.AsyncBaseTransport):
                 return await self._transport.handle_async_request(request)
         hold: spend.SpendHold | None = None
         if attempt.requests and attempt.scope is not None:
-            # A retry reserves when it is sent, in the UTC day it is sent, and a refused
-            # reservation leaves it unsent.
+            # A retry reserves in the UTC day it is sent; a refused reservation leaves it unsent.
             try:
                 hold = await _reserve_requests(attempt.scope, model=attempt.model, requests=1)
             except Exception as refused:
@@ -301,13 +262,13 @@ class _ModelTransport(httpx2.AsyncBaseTransport):
 def build_client(
     settings: SearchSettings, *, transport: httpx2.AsyncBaseTransport | None = None
 ) -> AsyncTypeSafeClient:
-    """A System One client on `settings`' model and key, over `transport` when given.
+    """A System One client on `settings`' model and key.
 
-    Compression is zstd by name, so a process without the `zstd` extra fails here rather
-    than sending every body uncompressed.
+    zstd is named, so a process without that extra fails here rather than sending bodies
+    uncompressed.
 
     Raises:
-        JevError: The key is empty (`no_key`) or the SDK refuses it (`invalid_request`).
+        JevError: the key is empty or the SDK refuses it.
     """
     key = settings.jev_api_key.get_secret_value()
     if not key:
@@ -327,7 +288,7 @@ def build_client(
 CLIENT: AsyncTypeSafeClient | None = None
 _CLIENT_LOCK = threading.Lock()
 BREAKER = CircuitBreaker()
-# The running loop's Jev request semaphore. An asyncio semaphore serves one loop.
+# An asyncio semaphore serves one loop.
 SEMAPHORES: LoopLocal[asyncio.Semaphore] = LoopLocal()
 
 
@@ -340,8 +301,7 @@ def _client(settings: SearchSettings) -> AsyncTypeSafeClient:
 
 
 def _jev_error(exc: TypeSafeError) -> JevError:
-    """`exc` as a `JevError`. 402 and 408 have no SDK class and are read off
-    `.status`."""
+    """402 and 408 have no SDK class and are read off `.status`."""
     if isinstance(exc, TypeSafeAPITimeoutError):
         return JevError(None, "timeout")
     if isinstance(exc, TypeSafeAPIConnectionError):
@@ -368,11 +328,7 @@ def _jev_error(exc: TypeSafeError) -> JevError:
 
 @dataclass(slots=True)
 class _Attempt:
-    """One chunk's request: whether every slot was taken when it asked for one (`queued`),
-    whether it has its slot and started (`sent`), and how many HTTP requests it sent, the
-    SDK's retry included (`requests`, counted on `wire`). Under a metered `scope` the
-    reservations its retries took as they were sent are `retries`, for calls of `model`. `failed`
-    has the number, from 1, of each sent request whose failure by Jev the transport saw."""
+    """One chunk's request: whether it queued, was sent, and what its retries reserved."""
 
     queued: bool = False
     sent: bool = False
@@ -384,25 +340,20 @@ class _Attempt:
 
     @property
     def requests(self) -> int:
-        """The requests that began to send their headers (`sent.SentRequests`)."""
         return self.wire.count
 
     def jev_failed(self, number: int) -> bool:
-        """Whether Jev failed the sent request `number`: the transport saw it, or a retry, which
-        follows nothing else, was sent after it."""
         return number in self.failed or number < self.requests
 
 
 class _RetryRefused(Exception):
-    """The spend scope refused a retry's reservation, so the retry was not sent. `ask` raises
-    the scope's refusal."""
+    """The spend scope refused a retry's reservation."""
 
     def __init__(self, refusal: Exception) -> None:
         super().__init__(str(refusal))
         self.refusal = refusal
 
 
-# The chunk whose request the running task sends, so `_ModelTransport` counts its requests.
 _SENDING: ContextVar[_Attempt | None] = ContextVar("jev_sending", default=None)
 
 
@@ -415,9 +366,9 @@ async def _send(
     semaphore: asyncio.Semaphore,
     attempt: _Attempt,
 ) -> SystemOneResponse:
-    """One request, retried once on a rate limit or server error when the delay before the
-    retry, a `Retry-After` included, ends before `deadline` (loop time). It records on
-    `attempt` whether it queued for its slot and whether it was sent."""
+    """One request, retried once if the delay, `Retry-After` included, ends before `deadline` (loop
+    time).
+    """
     attempt.queued = semaphore.locked()
     async with semaphore:
         budget = deadline - asyncio.get_running_loop().time()
@@ -451,14 +402,11 @@ async def _ask_chunks(
     ceiling: float,
     attempts: list[_Attempt],
 ) -> list[SystemOneResponse]:
-    """Every chunk's response, sent concurrently under one deadline `ceiling` seconds
-    away. The first failed chunk cancels the rest and fails the call. A passed deadline
-    fails it under the kind of the requests it cut (`_cut_kind`), and a ``timeout``, a cut
-    of a request sent without waiting for its slot, as ``deadline_cut`` where `ceiling` is
-    shorter than `Settings.jev_ceiling_s`, unless every chunk had already answered, when
-    it returns them: a loop stalled past the deadline can run a response before the
-    deadline's timer, and one chunk's answer without the others' completes nothing. A
-    chunk records on its entry in `attempts` whether it was sent."""
+    """Send every chunk concurrently under one deadline; the first failure cancels the rest.
+
+    A cut by a ceiling shorter than `Settings.jev_ceiling_s` is `deadline_cut`. Responses that all
+    arrived are returned even past the deadline.
+    """
     client = _client(settings)
     semaphore = semaphores.get(lambda: asyncio.Semaphore(slots))
     deadline = asyncio.get_running_loop().time() + ceiling
@@ -485,8 +433,7 @@ async def _ask_chunks(
             return [task.result() for task in tasks]
         kind = _cut_kind(cut)
         if kind == "timeout" and ceiling < settings.jev_ceiling_s:
-            # A cut by the caller's shorter ceiling says nothing of Jev's health. Binds call
-            # Jev at its full ceiling, and their cuts open the breaker if Jev hangs.
+            # A cut by the caller's shorter ceiling says nothing about Jev's health.
             kind = "deadline_cut"
         raise JevError(None, kind) from exc
     except ExceptionGroup as group:
@@ -500,14 +447,13 @@ async def _ask_chunks(
 
 
 def _answered(task: asyncio.Task[SystemOneResponse]) -> bool:
-    """Whether `task` ended with a response."""
     return task.done() and not task.cancelled() and task.exception() is None
 
 
 def _cut_kind(cut: list[_Attempt]) -> JevErrorKind:
-    """The kind of a call whose ceiling cut the requests `cut`: ``timeout`` when one of them
-    was sent without waiting for its slot, so Jev alone spent the ceiling on it;
-    ``queued_timeout`` when each one sent had waited; ``slot_wait`` when none was sent."""
+    """`timeout` only if a cut request went out without waiting for a slot, so Jev alone spent the
+    ceiling.
+    """
     if any(a.sent and not a.queued for a in cut):
         return "timeout"
     return "queued_timeout" if any(a.sent for a in cut) else "slot_wait"
@@ -520,30 +466,19 @@ async def ask(
     settings: SearchSettings,
     ceiling: float | None = None,
 ) -> JevResponse:
-    """Jev's answers to `questions` over `state`, from `Settings.jev_model`, within
-    `ceiling` seconds where that is shorter than `Settings.jev_ceiling_s`.
+    """Jev's answers to `questions` over `state`, within `ceiling` where shorter than
+    `Settings.jev_ceiling_s`.
 
-    The call runs under the request's spend scope (`spend.active_scope`), and raises
-    `NoSpendScope` unsent outside one. Jev bills input only, so the client puts no cap on output.
-    Under a metered scope a call the breaker admits first reserves one request of every
-    chunk at Jev's documented per-request maximum (`JEV_REQUEST_TOKENS`), and a retry
-    `_send` makes reserves one more request as it is sent (`_ModelTransport`). The call then
-    settles every chunk's first request to the usage its response reports. It keeps the share
-    of a first request a retry followed, whose usage no response reports. Every retry settles
-    to its response's usage (`_settlement`). A response that reports no usage keeps its
-    request's share. A call that ends, by any failure or by cancellation, releases the share
-    of every chunk that sent nothing and keeps the rest, since their cost is unknown. The share
-    of a request that failed through no fault of the question's does not count toward the caller's
-    cap, however the call ends (`_note_provider_failures`).
+    A metered call reserves the documented maximum per request and settles to reported usage; unsent
+    chunks are released, sent ones with unknown cost are kept.
 
     Raises:
-        ValueError: `state`, or `state` with one question, exceeds the request budget.
-        JevError: The breaker is open, the call failed or overran its ceiling, or a
-            question came back unanswered. Only a kind in `_HEALTH_KINDS` counts against
-            the breaker.
+        NoSpendScope: called outside a spend scope.
+        ValueError: `state` with one question exceeds the request budget.
+        JevError: breaker open, failure, overrun or unanswered question.
     """
     chunks = split_questions(state, questions)
-    # Read at call time, so a test that installs a fresh default breaker or slots reaches it.
+    # Read at call time, so a test's fresh breaker or slots take effect.
     breaker = BREAKER
     semaphores = SEMAPHORES
     slots = settings.jev_max_concurrency
@@ -589,8 +524,7 @@ async def ask(
         # The error's traceback refers to this frame.
         failure = None
         if scope is not None and hold is not None and not settled and sent < len(attempts):
-            # Shielded, so the share of every chunk that sent nothing is released even when a
-            # cancellation ended the call. A chunk that sent keeps its share.
+            # Shielded, so unsent chunks are released even when a cancellation ended the call.
             await asyncio.shield(
                 scope.settle(hold, input_tokens=0, output_tokens=0, calls=0, unmeasured=sent)
             )
@@ -602,12 +536,11 @@ def _note_provider_failures(
     attempts: list[_Attempt],
     failure: JevError | None,
 ) -> None:
-    """Keep out of the caller's cap the first requests of `hold` and the retries that failed through
-    no fault of the question's (`SpendScope.provider_failed`): each one Jev failed, and every one
-    of a call that `failure` ended for such a cause. Jev writes no output, so no question makes it
-    time out, and a wait for one of this process's slots is not the caller's either. A call cut by
-    the time its answer had left (``deadline_cut``), refused as malformed, or cancelled is.
-    The breaker counts by another rule, `_HEALTH_KINDS`."""
+    """Keep provider failures out of the caller's cap.
+
+    Jev writes no output, so no question makes it time out. `deadline_cut`, malformed and cancelled
+    calls do count.
+    """
     if failure is None:
         excused = False
     elif failure.status is not None:
@@ -625,8 +558,6 @@ def _note_provider_failures(
 async def _reserve_requests(
     scope: spend.SpendScope, *, model: str, requests: int
 ) -> spend.SpendHold:
-    """Reserve `requests` Jev requests, at their documented maximum input
-    (`JEV_REQUEST_TOKENS`). Jev bills no output, so the client puts no cap on output."""
     return await scope.reserve(
         model=model,
         input_tokens=requests * JEV_REQUEST_TOKENS,
@@ -642,7 +573,6 @@ async def _settle(
     responses: list[SystemOneResponse],
     attempts: list[_Attempt],
 ) -> None:
-    """Settle the first requests' reservation `hold` and every retry's (`_settlement`)."""
     first, retries = _settlement(responses, attempts)
     if first is not None:
         await scope.settle(hold, **first)
@@ -653,12 +583,9 @@ async def _settle(
 def _settlement(
     responses: list[SystemOneResponse], attempts: list[_Attempt]
 ) -> tuple[dict[str, int] | None, list[tuple[spend.SpendHold, dict[str, int]]]]:
-    """What a call's reservations settle to. The first requests' reservation settles to the
-    usage of every chunk answered by its first request. It keeps one request's share for every
-    chunk whose first request a retry followed, or whose response reports no usage. It is `None`
-    when no first request answered with usage, so the whole reservation stands. A chunk's
-    last retry settles to its response's usage; a retry before it, or one whose response
-    reports none, is charged its full reservation and is not listed."""
+    """What the reservations settle to. A first request with no reported usage keeps its share; None
+    leaves the whole reservation standing.
+    """
     input_tokens = output_tokens = calls = unmeasured = 0
     reported = False
     retries: list[tuple[spend.SpendHold, dict[str, int]]] = []
@@ -695,7 +622,6 @@ def _settlement(
 
 
 def _merge(responses: list[SystemOneResponse], *, started: float) -> JevResponse:
-    """One `JevResponse` over every chunk's response, timed from `started`."""
     nouls: dict[str, float] = {}
     choices: dict[str, dict[str, float]] = {}
     for response in responses:

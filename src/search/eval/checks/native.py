@@ -1,4 +1,4 @@
-"""Read a native Search answer's dataset ids and the slots of a stored public definition."""
+"""Read a Search answer's dataset ids and the slots of a stored public definition."""
 
 from __future__ import annotations
 
@@ -18,19 +18,14 @@ from search.eval.checks.base import (
 )
 
 type Bindings = Mapping[str, frozenset[str] | None]
-"""The dcids each slot binds, by property, None for an unbound slot."""
+"""None marks an unbound slot."""
 
 
 def slot_bindings(definition: Mapping[str, Any]) -> Bindings:
-    """Every slot of `definition`, a stored public base definition.
-
-    A stored definition leaves out the slots its family leaves unbound and those its source
-    fixes. Both are read from the family, as a build of the dataset reads them. A definition
-    that names no family has only the slots it states. A slot marked absent has no entry.
+    """Slots left unbound or fixed by the source are read from the family.
 
     Raises:
-        dfo_spec_kit.identity.IdentityError: the definition is invalid, or names a family
-            the taxonomy lacks.
+        dfo_spec_kit.identity.IdentityError: the definition is invalid or names an unknown family.
     """
     stated = {
         key: definition[key]
@@ -52,7 +47,7 @@ def slot_bindings(definition: Mapping[str, Any]) -> Bindings:
 
 
 def dataset_ids(part: PartView) -> list[str] | None:
-    """Return every named dataset only when the candidate projection is complete."""
+    """None unless the candidate projection is complete."""
     if part.status == "candidates":
         candidates = part.body.get("candidates")
         if not isinstance(candidates, list) or part.body.get("candidates_total") != len(candidates):
@@ -76,8 +71,7 @@ def dataset_ids(part: PartView) -> list[str] | None:
 
 
 def base_definitions(part: PartView, ctx: ScoreContext) -> list[Mapping[str, Any]] | Result:
-    """The stored definition of every dataset `part` names, or an unverifiable result when one
-    cannot be had. A failed read raises one of ``base.READ_ERRORS``."""
+    """A failed read raises one of `base.READ_ERRORS`."""
     ids = dataset_ids(part)
     if ctx.datasets is None or ids is None:
         return unverifiable("dataset definitions are unavailable or incomplete")
@@ -92,8 +86,7 @@ def base_definitions(part: PartView, ctx: ScoreContext) -> list[Mapping[str, Any
 
 
 def open_slot(slot: str, definition: Mapping[str, Any], bindings: Bindings) -> Result:
-    """Whether `definition`, whose slots are `bindings`, leaves `slot` unbound. One naming no
-    family cannot say so of a slot it does not state."""
+    """A definition naming no family cannot say that a slot it does not state is open."""
     if slot not in bindings:
         if "family" in definition:
             return fail(f"slot {slot} absent, expected open")
@@ -103,9 +96,9 @@ def open_slot(slot: str, definition: Mapping[str, Any], bindings: Bindings) -> R
 
 
 def refused_members(exc: MembersRefused) -> Result:
-    """The verdict on a dataset whose members the app refuses to name. A stored dataset whose
-    members do not resolve cannot be served, so naming it is a failure. Any other refusal says
-    only that this reader cannot list them."""
+    """A stored dataset whose members do not resolve cannot be served, so naming it fails. Other
+    refusals only mean this reader cannot list them.
+    """
     if exc.code == "member_not_resolvable":
         return fail(f"the dataset cannot be served: {exc}")
     return unverifiable(f"membership unsupported: {exc.code}")

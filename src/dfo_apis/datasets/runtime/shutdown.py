@@ -1,29 +1,20 @@
-"""Share one 5-second drain deadline across a surface's executors.
-
-The API process drains its class executors one after the other
-(`dfo_apis.datasets.admission.classes`). One shared deadline caps the drains at 5
-seconds together. Presentation's shares doors use it too.
-"""
+"""One drain deadline shared across a surface's executors, which drain one after another."""
 
 from __future__ import annotations
 
 import time
 
-# The whole surface's shutdown drain budget, in seconds.
 SHUTDOWN_BUDGET_SECONDS = 5.0
 
 
 class ShutdownBudget:
-    """A monotonic deadline shared by every drain using this instance.
-    The first `remaining()` call arms it, when shutdown draining begins.
-    """
+    """The first `remaining()` call arms the deadline."""
 
     def __init__(self, *, total_seconds: float = SHUTDOWN_BUDGET_SECONDS) -> None:
         self._total_seconds = total_seconds
         self._deadline: float | None = None
 
     def remaining(self) -> float:
-        """Seconds left until the deadline, clamped at zero. The first call arms the deadline."""
         if self._deadline is None:
             self._deadline = time.monotonic() + self._total_seconds
         return max(0.0, self._deadline - time.monotonic())

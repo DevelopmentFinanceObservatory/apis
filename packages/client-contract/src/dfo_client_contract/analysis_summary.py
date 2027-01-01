@@ -1,5 +1,4 @@
-"""The two limits a stated part of an analysis is cut to: `LIST_CAP` entries of a list by row,
-column, role or party, and `NAMED_CAP` of the names an omission or a refusal gives."""
+"""Limits a stated part of an analysis is cut to: `LIST_CAP` list entries, `NAMED_CAP` names."""
 
 from __future__ import annotations
 

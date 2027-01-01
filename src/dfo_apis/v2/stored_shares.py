@@ -1,8 +1,7 @@
 """Private operations on shares that predate component pages.
 
-The service grant admits the website. Only the original write token authorises
-a snapshot or deletion. Creation uses the caller's existing limit and the
-website's token for idempotent retries, including a retry during rollback.
+The service grant admits the website, but only the original write token authorises a snapshot or
+deletion. The website's token makes creation retries idempotent, rollback included.
 """
 
 import asyncio
@@ -64,8 +63,8 @@ class Download(Pin):
 
 
 _REDRAW_REFUSALS = frozenset({"binding_invalid", "constraint_violation", "resource_exhausted"})
-"""Refusals of a stored chart that this release can no longer draw. No share operation of the
-contract lists them, so the answer is `request_invalid` with the code as its cause."""
+"""No share operation lists these refusals, so they answer `request_invalid` with the code as cause.
+"""
 
 
 @contextmanager
@@ -96,7 +95,6 @@ def _operation(request: Request, runtime: DatasetsRuntime):
         elif code == "frame_expired":
             code = "version_expired"
         elif reason == "expired":
-            # The website then shares a canvas or a conversation with the figures the page holds.
             code = "not_found"
         elif code in _REDRAW_REFUSALS:
             code = "request_invalid"
@@ -133,12 +131,11 @@ async def withdraw_with_token(
     component_id: str,
     token: str,
 ) -> tuple[str, ...]:
-    """Take down the version 1 share that `component_id` names, by its id or by its page's,
-    for the holder of its write token. Returns the cache tags of what it withdrew.
+    """Take down a version 1 share, by its id or its page's. Returns the withdrawn cache tags.
 
     Raises:
-        ProblemError: `404 not_found` where no share has the id, and `403 forbidden` for
-            another token, or where an account owns the page.
+        ProblemError: `404 not_found` for no such share, `403 forbidden` for another token or a
+            page an account owns.
     """
 
     def read() -> tuple[str, str | None, bool]:
@@ -175,7 +172,6 @@ def stored_shares_router(
     datasets: Callable[[], DatasetsRuntime],
     principals: Callable[[], Principals],
 ) -> APIRouter:
-    """Expose the website operations without the public share importer or sample."""
     router = APIRouter(route_class=first_party_route_class(principals), include_in_schema=False)
 
     @router.post(_COLLECTION)

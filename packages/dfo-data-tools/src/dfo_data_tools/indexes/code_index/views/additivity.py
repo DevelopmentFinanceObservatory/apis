@@ -1,13 +1,6 @@
-"""Whether a frame's values add across its entities (`additive_across_entities`), and whether
-its unit is a pure number (`dimensionless`), from its statistical variables' `statType` and
-`measurementDenominator` arcs and its `unit` cells.
+"""Whether a frame's values add across its entities, and whether its unit is a pure number.
 
-The arcs are ones already in hand, so neither fact costs a graph read: a `StatVar`'s code
-index row (`CodeIndex.statvar_by_dcid`), else the arcs its mint's trace states, which the
-graph read of a pinned `dcid:` shape gives (`dfo_data_tools.materialise.vocabulary.trace.stated_five_tuples`), else the
-five-tuple of the described identity whose members the frame has, which every member
-includes exactly (`dfo_data_tools.indexes.statvar_members.role_elections.five_tuple_arcs_match`). A `StatVar` none of them states,
-such as a pinned `StatVar` off the index whose trace entry has no arcs, has unknown arcs.
+Both read arcs already in hand, so neither costs a graph read.
 """
 
 from __future__ import annotations
@@ -30,9 +23,7 @@ _STAT_VAR_PREFIX = "dcid:"
 _DESCRIBED_SHAPE = "statvar_schema"
 _MEASURED_VALUE = "measuredValue"
 
-# How a `unit` cell reads: an amount that adds (a currency, purchasing power or a count), a
-# per cent or a growth rate (`unit_class.RATIO_KINDS`), a rate over a stated count, a quotient
-# of two measures, or none of these.
+# `amount` adds (a currency, purchasing power or a count).
 type _UnitReading = Literal["amount", "percent", "rate", "quotient", "unknown"]
 
 _INTENSIVE: frozenset[_UnitReading] = frozenset({"percent", "rate", "quotient"})
@@ -46,10 +37,9 @@ def stat_var_five_tuples(
     identity: object,
     stated: Mapping[str, FiveTuple],
 ) -> tuple[FiveTuple | None, ...]:
-    """The five-tuple of each `StatVar` of `stat_var_refs` (`dcid:` refs): its index row's,
-    else the one `stated` gives for its ref (the arcs its trace entry states), else the
-    five-tuple of `identity` when it is a described identity, whose members all include it, else
-    `None`, unknown."""
+    """Each `StatVar`'s five-tuple from its index row, else `stated`, else a described `identity`,
+    whose members all include it, else `None` (unknown).
+    """
     shape = identity.get("shape") if isinstance(identity, Mapping) else None
     described = (
         five_tuple_from_identity(cast("Mapping[str, object]", shape))
@@ -82,27 +72,11 @@ def _unit_reading(cell: UnitCell) -> _UnitReading:
 def additive_across_entities(
     five_tuples: Collection[FiveTuple | None], *, units: Collection[UnitCell]
 ) -> bool | None:
-    """Whether a frame's values add across its entities: whether a sum over its places or
-    parties is a total of the same measure.
+    """Whether a sum over places or parties is a total of the same measure.
 
-    True only when every `StatVar`'s `statType` is `measuredValue` and it includes no
-    `measurementDenominator`, and every unit is a currency, purchasing power or a count.
-    False when any `StatVar` has another `statType` (`meanValue`, `medianValue`) or any
-    denominator, resolved or not, or when any unit is a per cent, a rate over a stated count
-    or a quotient of two measures. A denominator alone decides False, so the `per_head` and
-    `ratio_denominator` classes of `classify_unit` do not need any unit. Returns None when no false condition applies
-    and a fact is unknown: a `StatVar` of unknown arcs (`None`) or with no `statType`, a unit
-    no class above takes (a currency only the graph's `currency_units()` names among them),
-    or no `StatVar` or unit at all. A known non-additive `StatVar` outranks an unknown one, since
-    a sum containing it is no total either way.
-
-    The rule reads the unit and the two arcs alone, so a dollar price or an index with no
-    denominator reads as additive.
-
-    Args:
-        five_tuples: one per `StatVar` of the frame (`stat_var_five_tuples`), `None` when its
-            arcs are unknown.
-        units: the frame's distinct non-null `unit` cells.
+    False for any other `statType`, any denominator, or a per cent, rate or quotient unit. Else None
+    when a fact is unknown. A known non-additive `StatVar` outranks an unknown one. The rule reads
+    the unit and two arcs alone, so a dollar price or index with no denominator reads as additive.
     """
     readings = {_unit_reading(cell) for cell in units}
     if readings & _INTENSIVE:
@@ -122,16 +96,11 @@ def additive_across_entities(
 
 
 def is_ratio(unit: UnitCell) -> bool:
-    """Whether the values in `unit` are ratios: a per cent, a rate over a stated count, or a
-    quotient of two measures."""
     return isinstance(unit, ComposedUnit) or dimensionless((unit,)) is True
 
 
 def dimensionless(units: Collection[UnitCell]) -> bool | None:
-    """Whether a frame's values are pure numbers: True when every unit is a per cent or a rate
-    over a stated count (a count per count), False when every unit is a currency, purchasing
-    power or a count, None otherwise, a quotient of two measures and a mix of the two
-    classes among them."""
+    """True for per cents and counts per count, False for amounts, None otherwise, including a mix."""
     readings = {_unit_reading(cell) for cell in units}
     if readings and readings <= _DIMENSIONLESS:
         return True

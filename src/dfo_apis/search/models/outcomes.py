@@ -27,13 +27,10 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_data_tools.platform.wire.problem import Cause
 
-# Refusals whose flagged_match records the elected spec without a gate: each refuses before,
-# or regardless of, an availability verdict.
+# These refusals record the elected spec without waiting for an availability verdict.
 _UNGATED_FLAGGED_MATCH_REASONS: frozenset[NoDataReason] = frozenset(
     {"role_incompatible", "qualifier_not_bound", "denominator_not_available"}
 )
-
-# CandidateSet and NoData
 
 
 class CandidateSet(StrictModel):
@@ -546,7 +543,8 @@ class NoData(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated for the reason `PartSource._serialize` gives.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema.
         data = handler(self)
         if info.context and info.context.get(ROW_IDENTITY):
             if self.rate_gap is not None:

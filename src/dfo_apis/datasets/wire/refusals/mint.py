@@ -1,5 +1,4 @@
-"""The mint door's exception classification, `classify_mint_exception`. It checks failures
-that are not refusals (`dfo_apis.datasets.wire.refusals.failures`) first, then refusals (`dfo_apis.datasets.wire.refusals.classify`)."""
+"""Classify the mint door's exceptions: failures first, then refusals."""
 
 from __future__ import annotations
 
@@ -18,9 +17,7 @@ class MintBackpressure(Backpressure):
     detail = "the mint door is at its concurrent-materialisation capacity right now; retry"
 
     def __init__(self, *, ask_bytes: int | None = None, for_swap: bool = False) -> None:
-        """`ask_bytes` is what the refused ledger reservation asked, `None` for a refusal of
-        anything else. `for_swap` says a graph release swap refused it: one waited for the
-        ledger or had it, or had replaced the bound release."""
+        """`for_swap` says that a graph release swap caused the refusal."""
         super().__init__()
         self.ask_bytes = ask_bytes
         self.for_swap = for_swap

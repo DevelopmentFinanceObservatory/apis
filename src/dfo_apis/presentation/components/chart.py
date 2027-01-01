@@ -103,24 +103,19 @@ _INTENT_POINTER = "/select/intent"
 
 @dataclass(frozen=True)
 class ChartDrawing:
-    """A baked drawing and its selected source observations."""
-
     rows: list[dict[str, object]]
     _chart: Mapping[str, object]
     names: Mapping[str, str] = field(default_factory=dict)
-    """The label of each variable that `rows` are of, by its bare id."""
+    """Keyed by bare id."""
     description: Mapping[str, object] | None = None
-    """What the card is described by (`card_description.CardDescriber`), outside the chart."""
     _identity: tuple[str, int] | None = None
 
     @property
     def change(self) -> Mapping[str, object] | None:
-        """The change a key number states beside its figure, with the two periods it compares."""
         payload = cast("Mapping[str, Any]", self._chart["resolved_payload"])
         return payload["component"].get("change")
 
     def at_revision(self, *, component_id: str, revision: int) -> ChartDrawing:
-        """Attach the identifier and revision read from the Presentation store."""
         if (
             not isinstance(component_id, str)
             or not COMPONENT_ID.fullmatch(component_id)
@@ -133,7 +128,6 @@ class ChartDrawing:
         return replace(self, _identity=(component_id, revision))
 
     def public(self) -> dict[str, object]:
-        """Emit the chart after the caller has attached its stored revision."""
         if self._identity is None:
             raise SelectionRejected(
                 "version_incompatible", "A chart must have a stored revision before it is read."
@@ -151,9 +145,6 @@ class ChartDrawing:
 
 @dataclass(slots=True)
 class _DecodedFrame:
-    """What one page read keeps: the last frame drawn, and of each version its cards were made
-    on the values v1's rules compare (`original_values`), or why its file cannot be read."""
-
     version: Version | None = None
     frame: ResolvedFrame | None = None
     originals: dict[str, ResolvedFrame | str] = field(default_factory=dict)
@@ -164,8 +155,7 @@ _decoded_frame = ContextVar[_DecodedFrame | None]("component_decoded_frame", def
 
 @contextmanager
 def component_draw_scope() -> Generator[None]:
-    """Reuse a decoded frame across consecutive items in a page without retaining several large
-    frames, and read each version the items' cards were made on once."""
+    """Reuse a decoded frame across consecutive page items without holding several large frames."""
     token = _decoded_frame.set(_DecodedFrame())
     try:
         yield
@@ -175,8 +165,6 @@ def component_draw_scope() -> Generator[None]:
 
 @dataclass(frozen=True)
 class _ChartFrameStore:
-    """A read-only assembler port over one frame already resolved by the caller."""
-
     frame: ResolvedFrame
 
     def load(self, *, frame_ref: FrameRef) -> ResolvedFrame:
@@ -191,7 +179,6 @@ class _ChartFrameStore:
 
 
 def chart_intent(state: Mapping[str, object]) -> dict[str, object]:
-    """Use one authored title for both the editing state and its drawing."""
     selection = cast(Mapping[str, object], state["select"])
     intent = dict(cast(Mapping[str, object], selection["intent"]))
     if "title" in state:
@@ -216,14 +203,11 @@ def draw_chart(
     units: VersionUnits | None = None,
     held: HeldVersions | None = None,
 ) -> ChartDrawing:
-    """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
-    card's, the selection binds by v1's rules, which read the version the card was made on only
-    when `version` lacks a listed value. Without `led` no label says that its values are changes or
-    ranks (`variable_names.written_labels`). `priced_unit` gives the currency and prices the drawing
-    states for a native unit (`ResolvedFrame.priced_unit`), and `units` the words its labels have for
-    each unit (`_with_unit_labels`). `describer` describes the card drawn. `ordinal` says that
-    the values are ranks (`ResolvedFrame.ordinal`). `held` has what is under `version` where the
-    caller has read it, in place of reads of `datasets`."""
+    """Resolve and validate a drawing without changing either store.
+
+    With `saved_on` (a mapped card) the selection binds by v1's rules, which read the card's
+    original version only when `version` lacks a listed value.
+    """
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
     if member is None or not isinstance(intent, Mapping):
         raise SelectionRejected(
@@ -276,7 +260,7 @@ def draw_chart(
                 stored_intent=candidate.stored_intent,
                 formatter_profile=release.formatter_profile,
                 series_coordinates=series_coordinates_for_storage(series=candidate.series),
-                # These parameters identify diagnostics only. A candidate has no stored revision.
+                # These identify diagnostics only; a candidate has no stored revision.
                 component_id="",
                 revision=0,
                 changed=(),
@@ -290,7 +274,6 @@ def draw_chart(
                 "limit_exceeded",
                 "The resolved chart and its rows must fit in the component response.",
             )
-        # A reader of the rows names their variables and codes as the drawing does.
         drawn = {
             cell.removeprefix("dcid:")
             for row in rows
@@ -321,8 +304,6 @@ def frame_view(
     enrichment: EnrichmentLookup | None = None,
     units: VersionUnits | None = None,
 ) -> Mapping[str, object]:
-    """Describe the canonical frame and its selectable values without a legacy frame read. Its
-    labels have the words of `units` for each unit (`_with_unit_labels`)."""
     if dimension is not None and not isinstance(dimension, str):
         raise SelectionRejected(
             "version_incompatible", "The dimension must be text.", pointer="/dimension"
@@ -392,8 +373,9 @@ def _draw_frame(
 def _original_frame(
     saved_on: SavedOn, *, drawn: ResolvedFrame, enrichment: EnrichmentLookup | None
 ) -> ResolvedFrame | None:
-    """The frame a mapped card was made on, which can be the one drawn. `None`, which binds the
-    listed values that are left, when it cannot be read for a card that already stands there."""
+    """`None`, which binds the listed values that are left, when a standing card's original cannot
+    be read.
+    """
     try:
         return _read_original(saved_on, drawn=drawn, enrichment=enrichment)
     except OriginalUnread:
@@ -457,7 +439,7 @@ def _read_frame(
         raise FrameDiffers("The Parquet frame does not match the recorded version.")
     table = read_canonical_frame_table(data)
     document = canonical_frame_document(table)
-    # The lineage read keeps the bound request deadline, as the label read below does.
+    # The lineage read keeps the bound request deadline.
     manifest = chart_manifest(version, datasets=datasets, held=held)
     data_built_at = (
         _data_built_at(version, datasets=datasets)
@@ -501,9 +483,9 @@ def _labels(
     enrichment: EnrichmentLookup | None,
     led: bool,
 ) -> dict[str, str]:
-    """The graph's label of each node `frame` names, and the name of each variable that a step of
-    `version` wrote (`variable_names.variable_labels`), under its id with `dcid:` and without. With
-    `led` a series the graph misnames has its publisher's name (`with_publisher_names`)."""
+    """Graph labels and the names of variables a step of `version` wrote, under ids with and without
+    `dcid:`.
+    """
     if enrichment is None:
         return {}
     from dfo_apis.datasets.serving.builds.facts import frame_refs
@@ -536,10 +518,9 @@ def _labels(
 
 
 def _with_unit_labels(frame: ResolvedFrame, units: VersionUnits | None) -> ResolvedFrame:
-    """`frame` with each unit labelled as its rows and downloads name it, "Constant 2022 US dollars,
-    donor prices", in the words of `units`. A unit whose variables give it several names keeps the
-    graph's, as every unit does without `units`, and so does one that the graph names by its id. A
-    quotient of which the words state the prices alone has no label."""
+    """A unit whose variables give several names, or one the graph names by id, keeps the graph's. A
+    quotient whose words state only the prices has no label.
+    """
     if units is None:
         return frame
 
@@ -571,8 +552,7 @@ def _with_unit_labels(frame: ResolvedFrame, units: VersionUnits | None) -> Resol
 
 
 def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> datetime | None:
-    """When the data of `version` were built (`v2_versions.data_built_at`), `None` for a derived
-    version with no store to read."""
+    """`None` for a derived version with no store to read."""
     from dfo_apis.stores.database import v2_versions
 
     stated = v2_versions.stated_data_built_at(version)
@@ -583,8 +563,7 @@ def _data_built_at(version: Version, *, datasets: DatasetStore | None) -> dateti
 
 
 def unit_texts(frame: Frame) -> list[str]:
-    """The text of each distinct unit of `frame`. That of a composed unit names the variables whose
-    amounts have no unit."""
+    """A composed unit's text names the variables whose amounts have no unit."""
     from dfo_apis.datasets.serving.builds.native_units import served_unit_text
 
     column = frame.table.column(UNIT_COLUMN)
@@ -599,8 +578,6 @@ def chart_manifest(
     datasets: DatasetStore | None,
     held: HeldVersions | None = None,
 ) -> Mapping[str, object]:
-    """Use recorded input lineage when a derived version has no native manifest. The lineage is what
-    `held` has of it, or is read from `datasets`."""
     if version.manifest is not None:
         return version.manifest
     manifest: dict[str, object] = {"computed": bool(version.inputs)}
@@ -620,13 +597,11 @@ def chart_manifest(
 def version_continuation(
     version: Version, *, datasets: DatasetStore | None, held: HeldVersions | None = None
 ) -> Continuation | None:
-    """The estimates that continue a series of `version`, from what `chart_manifest` reads."""
     return frame_continuation(manifest=chart_manifest(version, datasets=datasets, held=held))
 
 
 def _under(version: Version, *, sources: Callable[[Sequence[str]], Sources]) -> dict[str, object]:
-    """The continuations and the citations of the versions under `version`, in the order and with
-    the names that the citation of `version` states, so that a drawing cites them as it does."""
+    """Cites the versions under `version` in the order and names of its citation."""
     from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
 
     citations: dict[str, Mapping[str, object]] = {}
@@ -664,10 +639,9 @@ def _in_version(
     version: Version,
     datasets: DatasetStore,
 ) -> Mapping[str, object]:
-    """`intent` with each calculated variable that it selects under the id the variable has in
-    `version`. A selection is written with the ids of the version it was made on, and a calculation
-    has others in each version (`variable_names.variables_here`). One with none here stays as it is,
-    which the binding refuses."""
+    """Calculated variables have different ids in each version, so selected ones are renamed to
+    those here. One with none stays, and binding refuses it.
+    """
     selection = intent.get("select")
     if not isinstance(selection, Mapping):
         return intent
@@ -697,10 +671,9 @@ def _in_version(
 def _patch(
     frame: ResolvedFrame, *, member: str, intent: Mapping[str, object], mapped: bool = False
 ) -> dict[str, object]:
-    """`intent` with its type and frame. A selection that names no variable takes the frame's own:
-    each of them when it is empty, which the assembler refuses, and the only one otherwise. A
-    table draws a column for each name it selects, so a `mapped` card's table, which draws the
-    columns v1 drew, keeps its selection as saved."""
+    """An empty or omitted selection takes the frame's variables. A `mapped` card's table keeps its
+    saved selection, since it draws the columns v1 drew.
+    """
     patch = dict(intent)
     selection = patch.get("select", {})
     if isinstance(selection, Mapping) and STAT_VAR_COLUMN not in selection:
@@ -736,8 +709,9 @@ def _payload(minted: MintedComponent, *, release: CatalogueRelease) -> dict[str,
 def _validate_drawing(
     minted: MintedComponent, *, release: CatalogueRelease, dated: bool = True
 ) -> None:
-    """Validate the baked fields before an ID and revision exist. Not `dated`, the sources need no
-    `retrieved`, which a drawing leaves out where the date of its data is not known."""
+    """Without `dated`, sources need no `retrieved`, which is left out where the data date is
+    unknown.
+    """
     payload = _payload(minted, release=release)
     schema = release.envelope_schema if dated else _undated_schema(release.envelope_schema)
     required = cast("Sequence[str]", schema["required"])
@@ -755,7 +729,6 @@ def _validate_drawing(
 
 
 def _undated_schema(schema: Mapping[str, object]) -> dict[str, object]:
-    """The envelope `schema` with `retrieved` optional on a source."""
     undated = deepcopy(dict(schema))
     defs = cast("dict[str, Any]", undated["$defs"])
     defs["provenance"]["properties"]["sources"]["items"]["required"].remove("retrieved")
@@ -765,8 +738,6 @@ def _undated_schema(schema: Mapping[str, object]) -> dict[str, object]:
 def _drawn_rows(
     series: Sequence[ResolvedSeries], *, minted: MintedComponent
 ) -> list[dict[str, object]]:
-    """The source rows of the drawing in the order it draws them, series by series and each from
-    its first period to its last."""
     groups = {group.id: group for group in series}
     # A bar chart can rank its series after they are resolved.
     drawn = cast("Sequence[Mapping[str, str]]", minted.component.get("series") or ())

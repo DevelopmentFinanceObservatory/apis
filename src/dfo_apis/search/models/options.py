@@ -13,9 +13,6 @@ from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, require_schema_version_int
 
-# OptionsRequest/OptionsSet: the options of one role
-# (GET /v2/datasets/{id}/options builds an OptionsRequest)
-
 
 class OptionsFor(StrictModel):
     """Which resolved entity role the options door enumerates candidates for.

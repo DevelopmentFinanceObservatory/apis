@@ -1,28 +1,8 @@
-"""Resolve, plan, and apply each member's requested unit conversion.
+"""Resolve, plan and apply each member's requested unit conversion.
 
-`decide_member_conversion` validates the native currency, then resolves a
-recipe and target unless the current-price request already matches the native
-currency. That native path checks nominality only. Constant-price requests
-also resolve the deflator role.
-
-`plan_member_conversion` runs before observation fetches. It loads the
-recipe's whole tables immediately for uniform targets. Role-shaped targets
-load them after fetch, once the served entities' currencies resolve.
-A role-shaped target first omits the rows of entities no single currency names
-(`omit_unmapped_rows`), before a `latest` window picks its period, so that period is one a
-served row has. `apply_member_conversion` collapses duplicate identity facets before
-changing `unit`, then converts or relabels as the plan requires, and records the omitted
-entities (`ConversionRecord.omitted_entities`) and the rows a constant-price conversion left
-out for a missing deflator (`ConversionRecord.deflator_omitted`). A missing plan leaves the
-collapsed table unchanged. A request left with no row refuses at its entry point, once every
-member has run, with `currency_unmapped` or `deflator_missing`
-(`refuse_if_every_row_omitted`).
-
-A converting decision reads its `StatVar`, provenance, native currency, and any ISO target
-currency in one node read (`CONVERSION_NODE_PROPERTIES`). A provenance that declares no
-recipe reads its Dataset in a second. `conversion_graph_reader` wraps a request's graph so
-that deciding many members folds every `StatVar`'s arcs into the first decision's read and
-reads each provenance, dataset, and currency node once.
+Planning runs before observation fetches, but role-shaped targets load their tables after it, once
+entity currencies resolve. Their unmapped entities' rows are dropped before a `latest` window picks
+a period. A request left with no row refuses only after every member has run.
 """
 
 from __future__ import annotations
@@ -73,30 +53,25 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 
 if TYPE_CHECKING:
-    # `pipeline.py` imports this module through `generation.py`. A runtime
-    # import would cycle. Future annotations allow a type-checking import.
+    # A runtime import would cycle through `pipeline.py`.
     from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 _UNIT_COLUMN = "unit"
 
-# Local schema copy keeps this module independent of `convert`'s private constant.
+# A local copy, so this module does not use `convert`'s private constant.
 _UNIT_STRUCT_TYPE = pa.struct(
     [("currency", pa.string()), ("prices", pa.string()), ("base_year", pa.int64())]
 )
 
-# Requests use `dcid:` refs. Graph reads and SDMX use the bare dcid.
 _STAT_VAR_REF_PREFIX = "dcid:"
 
 
 def _is_iso_currency(currency: str) -> bool:
-    """Independent copy of `facets.is_iso_currency`: whether `currency` is
-    an upper-case ISO 4217 alpha code, as opposed to a spec role key.
-    """
+    """Independent copy of `facets.is_iso_currency`."""
     return len(currency) == 3 and currency.isalpha() and currency.isupper()
 
 
 def _natively_satisfied(unit_request: UnitRequest, *, native_iso: str | None) -> bool:
-    """Whether a current-price request identifies the native currency and does not require conversion."""
     return (
         unit_request.prices == "current"
         and _is_iso_currency(unit_request.currency)
@@ -105,25 +80,13 @@ def _natively_satisfied(unit_request: UnitRequest, *, native_iso: str | None) ->
 
 
 def request_conversion_reader(graph: GraphReader) -> GraphReader:
-    """A `MemoGraphReader` over `graph` remembering every conversion-decision read
-    (`CONVERSION_DECISION_PROPERTIES`) for the life of one request, so the request's unit
-    decisions, its coverage check and its previews read each distinct node once. Build one
-    per request."""
+    """One per request: it remembers every conversion-decision read."""
     return MemoGraphReader(graph, properties=CONVERSION_DECISION_PROPERTIES)
 
 
 def conversion_graph_reader(graph: GraphReader, *, stat_vars: Sequence[str]) -> GraphReader:
-    """A `MemoGraphReader` over `graph` for one request's conversion decisions.
-
-    The first decision read naming a `StatVar` in `stat_vars` (bare or `dcid:`-prefixed)
-    fetches `CONVERSION_NODE_PROPERTIES` for every one of them and for whatever other
-    nodes that read names, in one read, and a request whose decisions read no `StatVar`
-    makes none. A converting decision names its provenance and currencies, so members
-    sharing that provenance then decide with no further read. A natively satisfied
-    decision names only its `StatVar` and native currency, so a later non-native member
-    reads its provenance through the memo's ordinary miss path. Each later read of `CONVERSION_DECISION_PROPERTIES` is served once per distinct node,
-    which means one recipe read per provenance, one type read per currency, and one
-    reverse read per entity. Rate-table refresh-date reads pass through.
+    """A `MemoGraphReader` whose first decision read naming a `StatVar` fetches
+    `CONVERSION_NODE_PROPERTIES` for all of `stat_vars` at once.
     """
     return MemoGraphReader(
         graph,
@@ -135,10 +98,8 @@ def conversion_graph_reader(graph: GraphReader, *, stat_vars: Sequence[str]) -> 
 
 @dataclass(frozen=True)
 class MemberConversionDecision:
-    """A member's conversion decision before tables load or observations are fetched.
-    Exactly one of `natively_satisfied`, `uniform_target`, or `spec_role` is set;
-    `recipe` is absent only for native satisfaction. Role legality and any
-    constant-price deflator role are resolved here for later use.
+    """Exactly one of `natively_satisfied`, `uniform_target` and `spec_role` is set. `recipe` is
+    absent only for native satisfaction.
     """
 
     unit_request: UnitRequest
@@ -177,22 +138,13 @@ def decide_member_conversion(
     graph: GraphReader,
     deadline: float | None = None,
 ) -> MemberConversionDecision | None:
-    """Resolve a member's unit request without loading tables or fetching observations.
-    Return `None` when the unit binding is a ref or unbound. Mint planning
-    calls this before table loads. `decide_member_unit` uses the same decision.
-    The native unit resolves through its ISO code (`nominal_currency`) to
-    `Currency<ISO>`, so a `USDollar` facet satisfies and converts as `CurrencyUSD`.
-    The decision reads the `StatVar`, the provenance, and both `Currency<ISO>` nodes in one
-    `graph.node_arcs_many` call under `deadline`. A natively satisfied request reads only the
-    `StatVar` and the native currency. A provenance that declares no `conversionRecipe`
-    costs a second read, of its Dataset.
+    """Resolve a member's unit request without loading tables, `None` for a ref or unbound unit.
 
-    Raises `NonCurrencyUnitError` for a native or target currency the graph
-    does not type `CurrencyUnit`, or `RecipeNotDeclaredError` for
-    `nominal_undeclared`, `recipe_undeclared`, `stock_unsupported`, or
-    `role_undeclared`. A missing requested role raises its
-    `RoleAxisNotDeclaredError` subclass. A currency the rate table does not
-    cover refuses at conversion with `rate_missing`.
+    A `USDollar` facet converts as `CurrencyUSD`. A currency the rate table lacks refuses later.
+
+    Raises:
+        NonCurrencyUnitError: a native or target currency is no `CurrencyUnit`.
+        RecipeNotDeclaredError: the conversion is undeclared or unsupported.
     """
     return _decide(
         stat_var=request.stat_var,
@@ -211,7 +163,6 @@ def _decide(
     graph: GraphReader,
     deadline: float | None = None,
 ) -> MemberConversionDecision | None:
-    """`decide_member_conversion` over the two request fields it reads."""
     unit_selection = selections["unit"]
     unit_request = unit_selection.request
     if unit_request is None:
@@ -219,21 +170,18 @@ def _decide(
 
     native_unit_ref = unit_selection.ref
     native_iso = nominal_currency(native_unit_ref)
-    # `select_facet` raises `NonCurrencyUnitError` for any other unit request result.
     assert native_unit_ref is not None and native_iso is not None
     provenance_id = selections["provenance"].ref
     bare_stat_var = stat_var.removeprefix(_STAT_VAR_REF_PREFIX)
-    # Name the native currency by its ISO code: the unit ref `USDollar` is a base Data
-    # Commons node, and its rates key on `CurrencyUSD`.
+    # The unit ref `USDollar` is a base node, but its rates key on `CurrencyUSD`.
     native_node = f"Currency{native_iso}"
     target_node = (
         f"Currency{unit_request.currency}" if _is_iso_currency(unit_request.currency) else None
     )
     satisfied = _natively_satisfied(unit_request, native_iso=native_iso)
-    # A natively satisfied request needs only the `StatVar`'s qualifier and the native currency.
     nodes = [bare_stat_var, native_node]
     if not satisfied:
-        # A provenance declares the `conversionRecipe`. A facet including none has no recipe.
+        # A facet with no provenance has no recipe.
         if provenance_id is None:
             raise RecipeNotDeclaredError(
                 f"the facet serving {bare_stat_var!r} carries no provenance, so no "
@@ -248,8 +196,7 @@ def _decide(
     native_currency = require_currency_unit(arcs.get(native_node), currency=native_node)
 
     if satisfied:
-        # A matching current-price currency runs only the nominal check. Bare
-        # statistical variables pass here because this path performs no arithmetic.
+        # Bare `StatVar`s pass here because this path does no arithmetic.
         check_nominal_natively_satisfied(arcs.get(bare_stat_var), stat_var=bare_stat_var)
         return MemberConversionDecision(
             unit_request=unit_request,
@@ -265,8 +212,6 @@ def _decide(
         )
 
     assert provenance_id is not None  # A conversion without one is refused above.
-    # A current- or constant-price conversion resolves the recipe (bundling
-    # the nominal and population-type checks).
     recipe = resolve_convertible_recipe(
         graph,
         stat_var=bare_stat_var,
@@ -278,11 +223,9 @@ def _decide(
 
     if target_node is None:
         spec_role = cast(SpecRole, unit_request.currency)
-        # Resolve role legality before fetching rows. Apply reads the stored role.
         graph_role = graph_role_for_spec_role(spec_role=spec_role, declared_roles=declared_roles)
         deflator_role: str | None = None
         if unit_request.prices == "constant":
-            # Resolve deflator legality pre-fetch and store the role for apply.
             deflator_role = resolve_deflator_role(recipe, declared_roles=declared_roles)
         return MemberConversionDecision(
             unit_request=unit_request,
@@ -317,13 +260,6 @@ def _decide(
 
 @dataclass(frozen=True)
 class MemberConversionPlan:
-    """A member's conversion plan, resolved before observation fetch.
-    Uniform targets include preloaded tables. Role-shaped targets load tables
-    in `apply_member_conversion`, using this plan's graph, SDMX client, cache,
-    and deadline. `leave_out_missing_rates` is the request's. `__post_init__` enforces the
-    decision invariant.
-    """
-
     unit_request: UnitRequest
     recipe: ConversionRecipe | None
     native_currency: str
@@ -368,10 +304,8 @@ def plan_member_conversion(
     rate_cache: RateTableCache,
     deadline: float | None = None,
 ) -> MemberConversionPlan | None:
-    """Plan conversion before fetch, or return `None` for a ref or unbound
-    unit binding. Uniform targets load tables here. Role-shaped targets load
-    them in `apply_member_conversion` after their currencies resolve. Table
-    loading may raise `RateTableInvalidError` or `UpstreamVersionChangedError`.
+    """`None` for a ref or unbound unit. May raise `RateTableInvalidError` or
+    `UpstreamVersionChangedError`.
     """
     decision = decide_member_conversion(
         request=request, selections=selections, graph=graph, deadline=deadline
@@ -422,10 +356,7 @@ def load_tables(
     rate_cache: RateTableCache,
     deadline: float | None,
 ) -> tuple[RateTable, RateTable | None]:
-    """Load the recipe's whole exchange-rate table, and its deflator table
-    for constant prices. Each table has every entity its `StatVar` serves,
-    so one load covers any native, target, deflator, or fallback entity.
-    """
+    """Whole tables, so one load covers any native, target, deflator or fallback entity."""
     exchange_rate_table = load_table(
         kind="exchange_rate",
         stat_var=recipe.exchange_rate_variable,
@@ -450,9 +381,7 @@ def load_tables(
 
 
 def _require_string_unit_column(table: pa.Table) -> None:
-    """Require string-typed `unit` before facet collapse. Struct-typed input
-    raises `MaterialisationUsageError` because collapse reads strings.
-    """
+    """Collapse reads `unit` as a string."""
     if pa.types.is_struct(table.schema.field(_UNIT_COLUMN).type):
         raise MaterialisationUsageError(
             "apply_member_conversion: table's own unit column is already struct-typed; "
@@ -467,13 +396,11 @@ def omit_unmapped_rows(
     served: pa.Table,
     entities: Iterable[str] = (),
 ) -> tuple[pa.Table, EntityCurrencies | None]:
-    """Drop `table`'s rows binding, on a role-shaped target's role, an entity no single
-    currency names, and return the kept rows with the currencies resolved.
+    """Drop rows bound to an entity no single currency names, returning the rows kept and the
+    currencies.
 
-    Currencies resolve, in one read, for the entities `served` binds on that role, the rows
-    of `table` the read can serve, and `entities` (`_role_currencies`). A bound entity with
-    no served row does not need any mapping, and a row of an entity `served` lacks stays, for the
-    caller's filters to drop. Every other plan returns `table` and None.
+    Only entities in `served` and `entities` are resolved; others' rows stay for the caller's
+    filters.
     """
     if plan is None or plan.spec_role is None:
         return table, None
@@ -490,8 +417,6 @@ def omit_unmapped_rows(
 def without_unmapped(
     plan: MemberConversionPlan | None, table: pa.Table, currencies: EntityCurrencies | None
 ) -> pa.Table:
-    """`table` without rows whose role-shaped target role has an unmapped entity currency
-    (`omit_unmapped_rows`). Returns `table` unchanged when `currencies` names none."""
     if plan is None or plan.graph_role is None or currencies is None or not currencies.unmapped:
         return table
     unmapped = pa.array(currencies.unmapped, type=pa.string())
@@ -506,16 +431,13 @@ def apply_member_conversion(
     currencies: EntityCurrencies | None = None,
     ranks: Mapping[str | None, FacetRank] | None = None,
 ) -> tuple[pa.Table, ConversionRecord | None]:
-    """Collapse duplicate identity facets before conversion; the collapse expects
-    `unit` as a string, and ranks facets by `ranks` where given, else by their rows
-    (`collapse_duplicate_identity_facets_table`). Return the frame-ready table and a
-    conversion record, or `None` for no plan or native satisfaction. Row order stays
-    unchanged, and a planned result has struct-typed `unit`, even when empty. Every row stays.
+    """Collapse duplicate identity facets, then convert or relabel. `None` record for no plan or
+    native satisfaction.
 
-    A role-shaped target converts rows `omit_unmapped_rows` already kept, into the
-    `currencies` it returned, and its record names their unmapped entities in
-    `omitted_entities`. A role-shaped plan without `currencies`, or a plan whose
-    `declared_roles` differ from this call's, raises `MaterialisationUsageError`.
+    A role-shaped plan needs the `currencies` from `omit_unmapped_rows`. Row order is kept.
+
+    Raises:
+        MaterialisationUsageError: no `currencies`, or `declared_roles` differ from the plan's.
     """
     converted, record, _markers = _apply(
         plan,
@@ -535,13 +457,7 @@ def apply_member_conversion_by_series(
     declared_roles: Sequence[str],
     currencies: EntityCurrencies | None = None,
 ) -> tuple[pa.Table, ConversionRecord | None, dict[tuple[str, ...], ConversionRecord]]:
-    """`apply_member_conversion` as if each observation group, one dcid on every declared role, were
-    applied independently, in one call: facets rank within an observation group
-    (`collapse_duplicate_identity_facets_table`'s `rank_within_series`), and each observation group's
-    record, keyed by its dcids in `declared_roles` order, counts and names the fallback and
-    projection markers of its rows (`convert.split_record`). The member's record is the
-    whole conversion's, which `merged_record` of the observation group's records equals. No plan, a
-    natively satisfied one, or no declared role records no observation group."""
+    """`apply_member_conversion` as if each series were applied alone, with a record per series."""
     converted, record, markers = _apply(
         plan,
         table,
@@ -565,8 +481,6 @@ def _apply(
     rank_within_series: bool,
     ranks: Mapping[str | None, FacetRank] | None = None,
 ) -> tuple[pa.Table, ConversionRecord | None, RowMarkers | None]:
-    """`apply_member_conversion` with the conversion's row markers, or `None` beside a
-    `None` record."""
     _require_string_unit_column(table)
     if plan is not None and tuple(declared_roles) != plan.declared_roles:
         raise MaterialisationUsageError(
@@ -611,9 +525,6 @@ def _apply(
 
 
 def _apply_native_satisfaction(plan: MemberConversionPlan, table: pa.Table) -> pa.Table:
-    """Relabel `unit` uniformly without changing values. The output column
-    is struct-typed even when the input has zero rows.
-    """
     cell = {
         "currency": plan.unit_request.currency,
         "prices": plan.unit_request.prices,
@@ -626,11 +537,6 @@ def _apply_native_satisfaction(plan: MemberConversionPlan, table: pa.Table) -> p
 def _apply_role_shaped(
     plan: MemberConversionPlan, table: pa.Table, currencies: EntityCurrencies
 ) -> tuple[pa.Table, ConversionRecord, RowMarkers]:
-    """Load or reuse the recipe's tables from `plan.rate_cache` and convert the collapsed
-    rows into `currencies`, whose unmapped entities' rows `omit_unmapped_rows` dropped. The
-    record names those entities. The plan stores role legality and the deflator role before
-    fetch.
-    """
     spec_role = plan.spec_role
     assert spec_role is not None
     recipe = plan.recipe
@@ -667,8 +573,6 @@ def _apply_role_shaped(
 def _role_currencies(
     graph: GraphReader, *, entities: Iterable[str | None], deadline: float | None
 ) -> EntityCurrencies:
-    """Each distinct entity's one national currency, read for all of them at once
-    (`resolve_entity_currencies`), with the unmapped entities in dcid order."""
     served = sorted({entity for entity in entities if entity is not None})
     return resolve_entity_currencies(graph, entities=served, deadline=deadline)
 
@@ -676,14 +580,12 @@ def _role_currencies(
 def refuse_if_every_row_omitted(
     *, served_rows: int, records: Iterable[ConversionRecord | None]
 ) -> None:
-    """Raise `RateCoverageGapError` when a request serves no row and its conversion omitted
-    some rows: `currency_unmapped` naming every entity no single currency names
-    (`ConversionRecord.omitted_entities`), else `deflator_missing` naming each entity and
-    year the deflator table lacks (`ConversionRecord.deflator_omitted`). A request that
-    serves a row keeps it and warns `currency_unmapped_omitted` or
-    `deflator_missing_omitted` instead. One that omitted nothing returns, and so does a
-    component of a composite that left out rows for a missing rate
-    (`ConversionRecord.rate_omitted`), which `composite.compose_components` settles."""
+    """Raise when a request serves no row and its conversion omitted some. Rows omitted for a
+    missing rate are `compose_components`' to settle.
+
+    Raises:
+        RateCoverageGapError: `currency_unmapped` or `deflator_missing`.
+    """
     if served_rows:
         return
     converted = [record for record in records if record is not None]
@@ -704,18 +606,15 @@ def refuse_if_every_row_omitted(
 
 @dataclass(frozen=True)
 class ServedBlock:
-    """Rows a read will serve in `year`, as conversion sees them: each row binds, on every
-    graph role in `entities`, one of that role's dcids. A block with one dcid per role is one
-    row. A block with several stands for rows pairing them in ways the caller does not record,
-    so it has at most their product. Build one with `served_block`."""
+    """Rows a read will serve in `year`. With several dcids per role the pairing is unrecorded, so
+    it has at most their product.
+    """
 
     year: int
     entities: tuple[tuple[str, frozenset[str]], ...]
 
 
 def served_block(year: int, entities: Mapping[str, Iterable[str]]) -> ServedBlock:
-    """The `ServedBlock` of rows in `year` binding `entities`, by graph role. A role with no
-    dcid is left out, so its rows bind no entity there."""
     by_role = {role: frozenset(dcids) for role, dcids in entities.items()}
     return ServedBlock(
         year=year, entities=tuple(sorted((role, dcids) for role, dcids in by_role.items() if dcids))
@@ -730,12 +629,8 @@ def coverage_decision(
     graph: GraphReader,
     deadline: float | None = None,
 ) -> MemberConversionDecision | None:
-    """The conversion decision a coverage check of rows served under `selections` runs,
-    or None when those rows do not need any table: an unbound or ref-form unit, or a natively
-    satisfied one, which its unit decision already checked. Members whose decisions are
-    equal read the same tables through the same recipe, so one check covers all their
-    rows (`require_decision_coverage`). The decision's graph reads run under `deadline`.
-    Raises the decision's `RecipeNotDeclaredError` or `NonCurrencyUnitError`.
+    """The decision a coverage check runs, `None` when no table is needed. Members with equal
+    decisions need one check.
     """
     unit = selections["unit"]
     if unit.request is None or _natively_satisfied(
@@ -755,8 +650,7 @@ def coverage_decision(
 
 
 def _block_terms(entities: Mapping[str, Sequence[str]]) -> Iterator[Mapping[str, str]]:
-    """One term per dcid of a block's widest role, pairing every role's dcids cyclically, so
-    each role's dcid meets the block's year without listing the roles' product."""
+    """Pairs dcids cyclically, so each meets the year without listing the roles' product."""
     width = max(len(dcids) for dcids in entities.values())
     for i in range(width):
         yield {role: dcids[i % len(dcids)] for role, dcids in entities.items()}
@@ -764,10 +658,7 @@ def _block_terms(entities: Mapping[str, Sequence[str]]) -> Iterator[Mapping[str,
 
 @dataclass(frozen=True)
 class DecisionCoverage:
-    """What converting served rows under one decision keeps: whether any served row
-    survives, the entities, sorted, whose rows a role-shaped target omits because no
-    single currency names them, and the `(entity, year)` pairs, sorted, whose rows a
-    constant-price conversion omits because the deflator table lacks their value."""
+    """What a conversion of the served rows would keep and omit."""
 
     survives: bool
     omitted_entities: tuple[str, ...] = ()
@@ -783,27 +674,11 @@ def require_decision_coverage(
     rate_cache: RateTableCache | None,
     deadline: float | None = None,
 ) -> DecisionCoverage:
-    """Raise the refusal that converting rows in `served` under `decision` would raise, before
-    any row is read, or return what the conversion keeps.
+    """Raise the refusal converting `served` would raise, before any row is read, or return what it
+    keeps.
 
-    A role-shaped target resolves the currency of every entity the blocks bind on its role
-    (`_role_currencies`) and drops the unmapped ones from each block, as
-    `omit_unmapped_rows` drops their rows. The recipe's tables then load through
-    `rate_cache` whenever any block was served, even when every row was dropped, as a read
-    loads them for any role-shaped member, so a table that fails to load refuses here as it
-    refuses the read. The remaining terms go to `convert.require_conversion_coverage`, the
-    lookup `convert_member_marked` itself runs, and a term missing its deflator drops its
-    row there. A block left with no entity on that role also drops its
-    row. Dropping an entity is exact for a block of one row; in a block of several, an
-    entity on another role keeps its year even when its rows paired it only with dropped
-    entities, so such a block can over-check.
-    A block that binds no entity on a role the conversion reads cannot be checked, is
-    skipped, and survives. Raises `RateCoverageGapError` with the cause, entities and
-    truncation a conversion raises, or `NonCurrencyUnitError` for an entity currency the
-    graph does not type `CurrencyUnit`. Whether a request with no surviving row refuses
-    `currency_unmapped` or `deflator_missing` is the caller's decision across all its decisions
-    (`refuse_if_every_row_omitted` for a read). A conversion without `rate_cache` raises
-    `MaterialisationUsageError`, as a read without one does.
+    Tables load whenever any block was served, as a read loads them. A block with several rows can
+    over-check, and one binding no entity on a role the conversion reads is skipped.
     """
     recipe = decision.recipe
     assert recipe is not None  # non-native: `MemberConversionDecision` guarantees it

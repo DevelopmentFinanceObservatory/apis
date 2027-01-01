@@ -1,9 +1,9 @@
 """Protect component sources across the two-store write protocol.
 
-The lock order is shared retention fence, component row, settlement row, version rows
-in id order, then dependent rows. Release candidates join that same version lock set.
-Copies run outside the locks. Immediately before writing a `hold` row, keep reacquires the
-fence and checks the reserved attempt and active component in that transaction.
+The lock order is shared retention fence, component row, settlement row, version rows in id order,
+then dependent rows. Release candidates join that same version lock set. Copies run outside the
+locks. Just before writing a `hold` row, keep reacquires the fence and checks the reserved attempt
+and active component in that transaction.
 """
 
 from __future__ import annotations
@@ -65,14 +65,10 @@ class ReservationCancelled(Exception):
 class Write:
     """The Dataset effects of one Presentation intent.
 
-    `versions` lists the drawn sources. Each citation refers to a fixed source among them.
-    `saved` names the sources among them that the component or its page shows already. Such a
-    source is kept by the rule of `v2_versions.SavedFrames`, so an expired input does not refuse
-    it. Any other kept source, and every citation, needs each of its inputs unexpired.
-    When `checked` is false, the write records no version, so it reads, keeps and refuses none,
-    and `settle` with `checked` false leaves the component's `hold` rows and draw as they are.
-    `counts` comes from the caller's policy at admission. A withdrawal has no
-    sources or counts.
+    A `saved` source, one the component or its page shows already, is kept by the rule of
+    `v2_versions.SavedFrames`, so an expired input does not refuse it. Any other kept source, and
+    every citation, needs each input unexpired. With `checked` false the write reads, keeps and
+    refuses no version. A withdrawal has no sources or counts.
     """
 
     intent_key: str
@@ -84,8 +80,7 @@ class Write:
     keep_existing: bool = False
     checked: bool = True
     moving: bool = False
-    # The sources are already withdrawn or expired. They are recorded without a `hold` row, and
-    # a withdrawn one settles as `withdrawn`.
+    # Recorded without a `hold` row; a withdrawn one settles as `withdrawn`.
     unavailable: bool = False
     move_excluded_versions: tuple[str, ...] = ()
     cite: str | None = None
@@ -110,8 +105,6 @@ class Write:
 
 @dataclass(frozen=True, slots=True)
 class Settlement:
-    """The terminal result to record in Presentation."""
-
     state: SettlementState
     withdrawal: Withdrawal | None = None
 
@@ -125,14 +118,9 @@ def reserve(
 ) -> None:
     """Charge and record every planned `hold` row, then copy and keep its versions.
 
-    Retry the same intent after an unfinished keep. After cancellation the same
-    intent can neither charge nor write another `hold` row.
-
-    `spend` pays for each new pinned copy (`keeping.keep`). A version it refuses is left out,
-    with the inputs that only that version needs, and the write goes on with the others. A
-    version that is kept already costs nothing, so a refusal never lets one go. A
-    `keep_existing` write of a component that keeps its drawing pays nothing, since the version
-    it lets go paid.
+    The same intent can be retried after an unfinished keep. After cancellation it can neither
+    charge nor write another `hold` row. A version `spend` refuses is left out with the inputs only
+    it needs. A kept version costs nothing, so a refusal never lets one go.
     """
     with store.transaction() as tx:
         component = _lock_component(tx, write.component_id)
@@ -168,7 +156,7 @@ def reserve(
     if write.keep_existing and component["drawn"]:
         spend = None
     if spend is not None:
-        # The sources come first, so that no unit is spent on the inputs of a refused one.
+        # Sources come first, so that no unit is spent on the inputs of a refused one.
         kept = sorted(kept, key=lambda version_id: version_id not in write.versions)
     left_out: set[str] = set()
     for version_id in kept:
@@ -203,11 +191,9 @@ def settle(
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional `hold` rows.
 
-    A lost outcome creates a tombstone even if reserve has never run. A committed
-    outcome checks for takedowns before updating the newest drawn state or citing.
-    A page keeps the inputs reachable from its surviving frame references. An unchecked write
-    (`Write.checked`) settles without reading its versions and leaves the draw, its `hold` rows
-    and the live subscription as they are. With `release` it lets the `hold` rows go.
+    A lost outcome creates a tombstone even if `reserve` never ran. A committed one checks for
+    takedowns before updating the newest drawn state or citing. An unchecked write leaves the draw,
+    its `hold` rows and the live subscription alone, unless `release` lets the rows go.
     """
     total = None
     with store.transaction() as tx:
@@ -239,7 +225,6 @@ def settle(
             withdrawal_id = cast(str | None, row["withdrawn_version"])
             withdrawal = None
             if withdrawal_id:
-                # A build can have issued the version again since, which leaves the settlement.
                 withdrawal = v2_versions.get_withdrawal(
                     tx, withdrawal_id
                 ) or takedown_causes.last_withdrawal(tx, withdrawal_id)
@@ -273,7 +258,6 @@ def settle(
 def reconcile_page_holds(
     store: DatasetStore, *, component_id: str, state_seq: int, page_roots: Sequence[str]
 ) -> None:
-    """Release settled page inputs that only served a now-withdrawn frame."""
     with store.transaction() as tx:
         component = _lock_component(tx, component_id)
         if component["withdrawn_at"] is not None or component["drawn_seq"] != state_seq:
@@ -295,7 +279,6 @@ def reconcile_page_holds(
 
 
 def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int) -> None:
-    """Permanently stop new `hold` rows and release existing ones, including pending attempts."""
     with store.transaction() as tx:
         _lock_component(tx, component_id)
         held = _held(tx, component_id)
@@ -305,8 +288,9 @@ def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int)
 
 
 def forget_caller(store: DatasetStore, caller_key: str, *, spend_key: str | None = None) -> None:
-    """Remove a deleted caller's daily counts and stored charge keys, those of its API keys'
-    requests (`keyed_count_key`) and its model spend, counted by `spend_key`, included."""
+    """Remove a deleted caller's daily counts and stored charge keys, including those of its API
+    keys' requests and its model spend.
+    """
     keys = [caller_key, keyed_count_key(caller_key)]
     if spend_key is not None:
         keys.append(spend_key)
@@ -361,8 +345,6 @@ def _require_active_reservation(tx: Transaction, *, write: Write) -> None:
 
 
 def _required_versions(tx: Transaction, write: Write) -> set[str]:
-    """The versions a keep cannot go without: every source, and the inputs of each new or cited
-    one."""
     strict = set(write.versions).difference(write.saved)
     if write.cite is not None:
         strict.add(write.cite)
@@ -370,8 +352,6 @@ def _required_versions(tx: Transaction, write: Write) -> set[str]:
 
 
 def _keep_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]:
-    """Lock and check the sources of a create or an edit, and return their full chains with the
-    versions to hold."""
     versions = v2_versions.input_closure(tx, write.versions)
     v2_versions.lock_input_versions(tx, versions)
     _check_withdrawals(tx, versions)
@@ -380,8 +360,6 @@ def _keep_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]
 
 
 def _is_spare_input(store: DatasetStore, *, write: Write, version_id: str) -> bool:
-    """Whether the write can go without a version that can no longer be copied, as it can without
-    an input of a saved source."""
     if write.moving:
         # A guest move starts a new attempt that excludes the version.
         return False
@@ -391,8 +369,6 @@ def _is_spare_input(store: DatasetStore, *, write: Write, version_id: str) -> bo
 
 
 def _leave_out(store: DatasetStore, *, write: Write, version_id: str) -> set[str]:
-    """Take `version_id` out of the versions the reservation keeps, and with a source the inputs
-    that no other kept source needs. Return the versions left out."""
     with store.transaction() as tx:
         _require_active_reservation(tx, write=write)
         row = _lock_settlement(tx, write.component_id, write.intent_key)
@@ -410,16 +386,13 @@ def _leave_out(store: DatasetStore, *, write: Write, version_id: str) -> set[str
 
 
 def _move_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]:
-    """Retain readable drawings and inputs when transferring an existing component."""
     if not write.versions:
         return [], []
     v2_versions.lock_input_versions(tx, v2_versions.input_closure(tx, write.versions))
     if write.live_drawn_on is not None:
         _check_withdrawals(tx, v2_versions.input_closure(tx, [write.live_drawn_on]))
-    # A withdrawn saved item is unavailable even if its row has yet to
-    # be marked. The page can still retain the drawings of its other items.
+    # A withdrawn saved item is unavailable even before its row is marked.
     frames = v2_versions.saved_frames(tx, write.versions, excluded=write.move_excluded_versions)
-    # The settlement records the full ancestry, including what cannot be held.
     return sorted({version for chain in frames.chains.values() for version in chain}), frames.holds
 
 
@@ -488,8 +461,8 @@ def _record_live_request(tx: Transaction, write: Write) -> None:
 
 
 def _lock_live_datasets(tx: Transaction, live_dataset: str, version_ids: list[str]) -> None:
-    # Publication locks its version rows before the dataset row. Take every dataset
-    # row affected by this draw or release in id order before changing subscriptions.
+    # Publication locks version rows before the dataset row. Take every affected dataset row in id
+    # order before changing subscriptions.
     tx.execute(
         "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s OR dataset_id IN ("
         "  SELECT dataset_id FROM datasets.v2_version WHERE id = ANY(%s::text[])"
@@ -529,15 +502,13 @@ def moving_components(
     versions: Collection[str],
     job: Literal["add", "plan", "live"],
 ) -> frozenset[str]:
-    """Which of the live `component_ids`, drawn on one of the `versions` a takedown withdraws, the
-    component pass can move to their dataset's head. The head must stand and be none of
-    `versions`, and the pass must not have tried it: neither fallen back on it (`checked_on`) nor
-    completed a job for it since the withdrawal. A job that failed did not try every slot, so it
-    is queued again.
+    """Which of the live `component_ids` drawn on a withdrawn version the component pass can move to
+    their dataset's head.
 
-    `add` adds the pass job of each head, or joins the live one. `plan` answers as `add` would and
-    writes nothing, before the withdrawal too. With `live` only a component whose job is live
-    counts."""
+    The head must stand, be none of `versions` and be untried. A failed job did not try every slot,
+    so it is queued again. `add` adds or joins the pass job of each head; `plan` answers the same
+    and writes nothing; `live` counts only a component whose job is live.
+    """
     if not component_ids or not component_live.present(tx):
         return frozenset()
     rows = tx.fetch_all(
@@ -562,7 +533,6 @@ def moving_components(
         if head in withdrawn_at:
             continue
         if (dataset, head) not in added:
-            # With no withdrawal yet, no job has completed since it.
             found = tx.fetch_one(
                 "SELECT count(*) FILTER (WHERE state IN ('pending', 'running')) > 0 AS live, "
                 "coalesce(max(updated_at) FILTER (WHERE state = 'done') "
@@ -578,7 +548,6 @@ def moving_components(
             if not found["live"] and (found["tried"] or job == "live"):
                 continue
             if job == "add":
-                # The first row of a dataset has its lowest cursor, so the job visits them all.
                 insert_pass_job(
                     tx,
                     dataset=dataset,
@@ -592,9 +561,9 @@ def moving_components(
 
 
 def waiting_components(tx: Transaction, versions: Collection[str]) -> list[str]:
-    """The live components drawn on a version withdrawn before, in a dataset whose head is one of
-    the `versions` a takedown withdraws. The component pass cannot move them there any more, so
-    they wait for the dataset's next build."""
+    """The live components drawn on a version withdrawn earlier whose dataset head is one of
+    `versions`, so they wait for the dataset's next build.
+    """
     if not versions or not component_live.present(tx):
         return []
     rows = tx.fetch_all(
@@ -630,9 +599,8 @@ def _finish_reservation(
     component_id = cast(str, row["component_id"])
     seq = cast(int, row["state_seq"])
     if not checked and not row["withdraw"]:
-        # The draw is also the draw of this sequence, so `reconcile_page_holds` still finds it.
-        # A gap means an earlier write has yet to settle. That write still records its draw, and
-        # then moves past this one (`_settled_through`).
+        # This also keeps the draw findable by `reconcile_page_holds`. A gap means an earlier write
+        # has yet to settle, and it then moves past this one.
         if component["drawn_seq"] == seq - 1:
             tx.execute(
                 "UPDATE datasets.component_hold SET drawn_seq = %s WHERE component_id = %s",
@@ -667,9 +635,9 @@ def _finish_reservation(
 
 
 def _settled_through(tx: Transaction, component_id: str, seq: int) -> int:
-    """The last sequence whose draw is the one `seq` records. A write settled after `seq` while
-    the component's draw was still older than `seq` is an unchecked one, which keeps the draw
-    before it. The run stops at the first sequence that has yet to settle."""
+    """The last sequence whose draw is the one `seq` records, skipping later unchecked writes, which
+    keep the draw before them.
+    """
     later = tx.fetch_all(
         "SELECT state_seq FROM datasets.component_settlement "
         "WHERE component_id = %s AND state = 'settled' AND state_seq > %s ORDER BY state_seq",
@@ -701,7 +669,6 @@ def _mark_withdrawn(tx: Transaction, component_id: str, *, state_seq: int) -> No
 
 
 def _held(tx: Transaction, component_id: str) -> list[keeping.HeldVersion]:
-    """The live `hold` rows of the component and of every write of it."""
     attempts = tx.fetch_all(
         "SELECT intent_key FROM datasets.component_settlement WHERE component_id = %s",
         (component_id,),
@@ -721,10 +688,9 @@ def _held(tx: Transaction, component_id: str) -> list[keeping.HeldVersion]:
 def _needed(
     tx: Transaction, component_id: str, held: Sequence[keeping.HeldVersion]
 ) -> dict[keeping.Holder, Collection[str]]:
-    """The versions the component and its finished writes need: the component the ones it last
-    drew, none once it is withdrawn, and a write whose reservation ended none. A reserved write
-    is left out, since `reserve` is still keeping its versions, unless the component is
-    withdrawn."""
+    """The versions the component and its finished writes need. A reserved write is left out, as
+    `reserve` is still keeping its versions, unless the component is withdrawn.
+    """
     component = tx.fetch_one(
         "SELECT drawn, withdrawn_at FROM datasets.component_hold WHERE component_id = %s",
         (component_id,),
@@ -751,9 +717,9 @@ def _needed(
 
 
 def _settle_holds(tx: Transaction, component_id: str, held: Sequence[keeping.HeldVersion]) -> None:
-    """Bring the `hold` rows of the component and its writes in line with what they need
-    (`_needed`). `held` is `_held`'s, read before the version locks, which cover the component's
-    draw too."""
+    """Bring the `hold` rows in line with what they need. `held` must be read before the version
+    locks are taken.
+    """
     settled = keeping.settle_holds(tx, _needed(tx, component_id, held), held=held)
     if settled.refused:
         logger.error(

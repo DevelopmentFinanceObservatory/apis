@@ -20,19 +20,17 @@ logger = logging.getLogger(__name__)
 _CONTAINER: Final = "containedInPlace"
 _READ_SECONDS: Final = 3.0
 _MAX_STEPS: Final = 4
-"""The levels read above a place to find its country: a city can sit in a county, a district
-and a region."""
+"""A city can sit in a county, a district and a region."""
 
 type _Places = dict[str, tuple[tuple[str, str], ...]]
-"""The places offered for each refused name, each as its dcid and name."""
 
 
 async def with_suggested_places(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result`, a refusal of names, with the places its options offer
-    (`RegionResult.suggested_places`): the resolver's near matches of a name it did not find, and
-    the country a place is in where the data is not reported for the place. It offers none unless
-    each refused name has one, as the question would be refused again, nor where the graph does
-    not answer in time."""
+    """`result`, a refusal of names, with the places offered instead.
+
+    None are offered unless every refused name has one, since the question would be refused again,
+    nor when the graph does not answer in time.
+    """
     timeout = _READ_SECONDS
     if state.deadline is not None:
         timeout = min(timeout, (state.deadline - time.monotonic()) / 2)
@@ -52,8 +50,7 @@ async def with_suggested_places(result: RegionResult, state: ResolveState) -> Re
 
 
 async def _near_places(result: RegionResult, state: ResolveState) -> _Places:
-    """The near matches the graph has of each name the resolver did not find, none for a name
-    refused otherwise. An ambiguous name is left as it is, to be asked again."""
+    """Ambiguous names are left as they are, to be asked again."""
     resolutions = state.rcl.resolutions if state.rcl is not None else {}
     if any(is_oversized_group(found) for found in resolutions.values()):
         return {}
@@ -75,8 +72,6 @@ async def _near_places(result: RegionResult, state: ResolveState) -> _Places:
 
 
 async def _countries(result: RegionResult, state: ResolveState) -> _Places:
-    """The country of each place the data is not reported for, under every name the part gives
-    the place."""
     refused = {
         entity.text: entity.dcid if entity.unlisted is None else None
         for entity in result.role_not_admitted_entities
@@ -101,8 +96,7 @@ async def _countries(result: RegionResult, state: ResolveState) -> _Places:
 
 
 async def _countries_of(places: tuple[str, ...], state: ResolveState) -> dict[str, str]:
-    """The country each of `places` is in, by the declared parts and then the graph's
-    containment arcs. A place with none, or in several, is left out."""
+    """A place in no country, or in several, is left out."""
     declared = place_members().parts
     above = {place: {place} for place in places}
     found: dict[str, str] = {}

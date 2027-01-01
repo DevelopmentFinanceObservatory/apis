@@ -1,6 +1,6 @@
-"""Composes the label of a `unit` cell. The build of a version does so once for each unit of its rows
-and stores what it made (`version_units.built_units`), and every reader prints that. Units that a
-version does not store go through it as they are read (`version_units.VersionUnits.words`)."""
+"""Composes the label of a `unit` cell. A build does so once and stores it; units that a version
+does not store are composed as they are read.
+"""
 
 from __future__ import annotations
 
@@ -35,9 +35,6 @@ from dfo_data_tools.materialise.output.projection import PriceBasis
 
 
 def native_label(cell: object, basis: NativeBasis | None, name: str | None) -> str | None:
-    """The label of one `unit` cell that is no quotient, as v1's long download names it
-    (`unit_label`), with what `basis` says of it: "Current US dollars per person", "Percent of
-    GNI". `name` is the graph name of its node."""
     label = _undivided_label(cell, basis, name)
     if label is None or PER in label:
         return label
@@ -45,9 +42,9 @@ def native_label(cell: object, basis: NativeBasis | None, name: str | None) -> s
 
 
 def divided_by(cell: object, basis: NativeBasis | None) -> str:
-    """What follows the label of a `unit` cell whose values are divided by what `basis` says, by the
-    classes of `unit_class.classify_unit`: " of GNI" for a per cent, " per person" for any other
-    unit but a rate or a relative change, which state what they are of."""
+    """What follows the label of a unit whose values are divided. A rate or a relative change
+    already states what it is of.
+    """
     if basis is None or basis.per is None or cell is None:
         return ""
     unit = parse_unit(cell) if isinstance(cell, str) else None
@@ -72,11 +69,9 @@ def unit_words(
     *,
     quotient_prices: PriceBasis | None,
 ) -> UnitWords | None:
-    """The words that a row has for its `unit` cell, as v1's long download names it
-    (`native_label`): a currency by its price basis and noun, with the base year its series is
-    declared at, any other native unit by its graph name, which `name_of` gives. A quotient has
-    those of `quotient_words`, else the prices that both its sides are at, where a native side is
-    at `quotient_prices`. `None` for any other composed unit, whose cell states both sides."""
+    """The words for a `unit` cell, `None` for a composed unit with no quotient words, whose cell
+    states both sides.
+    """
     if isinstance(cell, ComposedUnit):
         if (words := quotient_words(cell, basis, name_of)) is not None:
             return words
@@ -89,10 +84,7 @@ def unit_words(
 def quotient_words(
     cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
 ) -> UnitWords | None:
-    """The words of a quotient of which `basis` says more than its cell does: `RATIO`, or both sides
-    by name, "Current US dollars per person", where a side is money at known prices divided by
-    something else, or is in another unit than it names (`restated`). `name_of` gives the graph's
-    name of a node. `None` for any other."""
+    """The words of a quotient of which `basis` says more than its cell does, `None` for any other."""
     if is_ratio(cell, basis):
         return UnitWords(RATIO, ratio=True)
     sides = sides_of(cell)
@@ -106,7 +98,6 @@ def quotient_words(
 def quotient_sides(
     cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
 ) -> UnitWords:
-    """Both sides of the quotient `cell` by name, "Metric tons per person"."""
     sides = sides_of(cell)
 
     def words(side: UnitPart) -> str:
@@ -127,7 +118,6 @@ def quotient_sides(
 
 
 def _side_prices(side: UnitPart, basis: NativeBasis | None) -> str | None:
-    """The prices of a side of a quotient, `None` where it is no money or they are not known."""
     if isinstance(side, StatVarPart):
         return None
     parts = native_parts(bare_dcid(side) if isinstance(side, str) else side, basis)

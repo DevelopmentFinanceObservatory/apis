@@ -1,40 +1,9 @@
 """Show no figure from a dataset whose current stored version is withdrawn.
 
-A finished answer looks its datasets up in the set of withdrawn ones (`WithdrawnReader`) after
-every cache, so an answer computed or stored before a takedown follows it. `withhold` decides once per
-Spec, by its id and the names of its content (`dataset_content`), since a takedown of the dataset one surface
-issues holds for the other too, and gives each withheld one a Spec without the facts read from the
-data (`withheld_fields.FIELDS` rules on every field). The sentence renderers then run on those Specs as they run on any
-other, so a sentence can state only what the Spec still holds. The part keeps its status,
-says why in `resolved.observations.omitted`, and has the `Warning` of the same code:
-
-- `observations_withdrawn` for a dataset in the set, and for one that can have a source row an
-  operator named.
-- `withdrawal_check_failed` for every dataset, when no set can be had. The answer goes out
-  without figures, since it cannot tell which of them are withdrawn. A dataset whose content cannot
-  be told has it too, while any dataset is withdrawn.
-
-A dataset outside the set can still have a wrong source row that an operator named
-(`admin takedown --rows`), since the row is in every dataset over its place and year. A Spec that can
-have such a row (`withheld_previews.can_have_one`) is shown without figures. Its definition and its
-variables decide, whatever its years and whether or not a preview was read. `_reason` applies this to
-each Spec of a response, so a candidate, a near match and an equivalent reading are judged like the
-answer. A preview that shows such a row is left out as well (`withheld_previews.shows_one`).
-
-A part that keeps its figures can name another dataset beside them: a source with its years, a
-measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
-part, and the name stays (`withheld_fields.without_others`). An option stays too, without the
-rows and years of the withdrawn dataset a pick of it reads
-(`withheld_options.Picks`). Those of a dataset that can have a named row go by the same rule.
-
-What an answer says of the question stays: the definition, the names it bound and the count of
-readings.
-
-A part whose rebuilding fails goes out as one that states its definition alone (`_bare_part`),
-and the failure is logged at ERROR, so a fault here costs a part its words and not the request.
-
-`/v2` calls `withhold` on the resolution it projects. The two options routes, which list the options of a dataset with no
-answer beside them, call `withhold_options`.
+Checked after every cache, so that a cached answer follows a takedown. A withheld Spec is rebuilt
+without data before rendering. With no withdrawn set, every figure is withheld. An operator can also
+name a wrong source row, and every Spec that can have it is withheld. A part that cannot be rebuilt
+goes out bare.
 """
 
 from __future__ import annotations
@@ -98,14 +67,13 @@ from search.engine.withheld_options import Content, OptionAxis, Picks, states_fi
 from search.engine.withheld_previews import NO_ROWS, Rows, can_have_one, shows_one
 
 if TYPE_CHECKING:
-    # Search loads no database module when its own stores are off.
+    # Search loads no database module when its stores are off.
     from dfo_apis.stores.database.withheld_rows import WithheldRows
 
 
 @dataclass(frozen=True, slots=True)
 class Reason:
-    """Why figures are left out: the `code` of the omission and its warning, and the `message` a
-    reader gets, since one code has several causes."""
+    """`message` is separate from `code` because one code has several causes."""
 
     code: ObservationsOmissionReason
     message: str
@@ -120,24 +88,18 @@ _UNCHECKED: Final = Reason(
     "We could not check whether this data has been withdrawn, so its figures are left out. "
     "Try again in a minute.",
 )
-"""No set of withdrawn datasets can be had, or the dataset's content cannot be told."""
 _ROW_WITHDRAWN: Final = Reason(
     OBSERVATIONS_WITHDRAWN,
     "Some published figures that this dataset could include are withdrawn, so the answer shows none "
     "of its figures.",
 )
-"""The dataset can have a source row that an operator named."""
-
 _FAULT: Final = "The figures of this answer are left out because of a fault on our side."
-"""What a part says that could not be rebuilt."""
 _FAULTED: Final = Reason(WITHDRAWAL_CHECK_FAILED, _FAULT)
 
 _OPTIONS_FAULT: Final = (
     "Some options beside this answer are shown without their rows and years because of a fault on "
     "our side."
 )
-"""What a part says whose options' datasets could not be told."""
-
 _LIST_WITHDRAWN: Final = Reason(
     OBSERVATIONS_WITHDRAWN,
     "The published figures of this dataset are withdrawn, so this list shows none of them.",
@@ -155,15 +117,12 @@ _LIST_UNCHECKED: Final = Reason(
 _LIST_FAULT: Final = (
     "Some options are shown without their rows and years because of a fault on our side."
 )
-"""The four texts of a list of options, which has no answer beside it."""
-
 
 type Reasons = Mapping[str, Reason]
 
 
 class WithdrawnReader(Protocol):
-    """The set of withdrawn datasets (`stores.database.withdrawn_datasets.WithdrawnDatasets`), and
-    the withdrawn source rows read with it, which `rows` gives after `current`."""
+    """`rows` is read with the set, and is current only after `current`."""
 
     def begin(self) -> None: ...
 
@@ -174,10 +133,6 @@ class WithdrawnReader(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Withheld[T: (Part, ResolveResponse)]:
-    """An answer or part as it may be shown: `shown`, the reason of every Spec it shows
-    without figures, by `spec_id`, the index of every part that answers with one, and the
-    datasets its options read when picked."""
-
     shown: T
     reasons: Reasons
     parts: frozenset[int]
@@ -187,8 +142,9 @@ class Withheld[T: (Part, ResolveResponse)]:
 def _reason(
     spec: Spec, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows
 ) -> Reason | None:
-    """Why `spec` is shown without figures, and None where it keeps them. With no row named,
-    neither its variables nor its preview are read."""
+    """None where `spec` keeps its figures. With no row named, neither its variables nor its preview
+    are read.
+    """
     if withdrawn is None:
         return _UNCHECKED
     names = picks.names_of(spec) if withdrawn else frozenset()
@@ -202,7 +158,6 @@ def _reason(
 
 
 def _reasons(part: Part, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows) -> Reasons:
-    """The reason of each Spec of `part` shown without figures, by its id."""
     return {
         spec.spec_id: reason
         for spec in iter_response_specs([part])
@@ -213,8 +168,7 @@ def _reasons(part: Part, withdrawn: frozenset[str] | None, picks: Picks, rows: R
 def _reason_after_fault(
     spec: Spec, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows
 ) -> Reason:
-    """Why `spec` of a part that could not be rebuilt is shown bare: its withdrawal, and otherwise
-    the fault, which can be in the comparison itself."""
+    """The withdrawal reason, else the fault, which can be in the comparison itself."""
     try:
         reason = _reason(spec, withdrawn, picks, rows)
     except Exception:  # the caller has logged this fault
@@ -223,13 +177,11 @@ def _reason_after_fault(
 
 
 def withheld_observations(reason: Reason) -> SpecObservations:
-    """The preview of a Spec shown without figures."""
     return omitted_observations(reason.code, reason.message)
 
 
 def _asked_slots(spec: Spec) -> list[Slot]:
-    """The slots of `spec` with the years the request named (`named_window`), and with none when
-    it named none: the slot is bound to the years the data served."""
+    """The slot is bound to the years the data served, so keep only those the request named."""
     asked = named_window(spec)
     binding = (
         BindingUnbound()
@@ -245,8 +197,9 @@ def _asked_slots(spec: Spec) -> list[Slot]:
 
 
 def renderable(spec: Spec) -> Spec:
-    """`spec` with the facts the renderer reads, empty where it was rebuilt without them, so
-    that an answer is worded more plainly instead of failing."""
+    """Fill the facts the renderer reads with empty ones, so an answer is worded plainly instead of
+    failing.
+    """
     try:
         _ = spec.resolved.sentence_facts
     except MembersNotStated:
@@ -256,8 +209,7 @@ def renderable(spec: Spec) -> Spec:
 
 
 def _shown_spec[S: Spec](spec: S, reasons: Reasons) -> S:
-    """`spec` as it may be shown for `reasons`, its equivalent readings each by their own. A Spec that
-    changes loses its sentence until the caller renders one."""
+    """A Spec that changes loses its sentence until the caller renders one."""
     resolved = spec.resolved
     twins = resolved.equivalent_readings
     if twins:
@@ -287,9 +239,7 @@ def _kept_warnings(
     reasons: Reasons,
     clean: Sequence[Warning] = (),
 ) -> list[Warning]:
-    """`warnings` of an answer or part showing the Specs of `reasons` without figures, less
-    those that state data. One stays that names another Spec, or that a part with its figures
-    states too, among the warnings `clean`."""
+    """Drop warnings that state data, unless they name another Spec or a clean part states them too."""
     stated = {(warning.code, warning.message) for warning in clean}
     return [
         warning
@@ -301,7 +251,6 @@ def _kept_warnings(
 
 
 def _answering_specs(part: Part) -> list[Spec]:
-    """The Specs `part` states in its own sentence, in the order it shows them."""
     if isinstance(part, DefinitePart):
         return [part.spec]
     if isinstance(part, CandidatesPart):
@@ -314,8 +263,6 @@ def _answering_specs(part: Part) -> list[Spec]:
 
 
 def _beside_twins(part: Part, reasons: Reasons) -> dict[str, object]:
-    """The fields of `part`, whose answering Specs keep their figures, that hold a Spec with a
-    withheld equivalent reading."""
     if isinstance(part, DefinitePart):
         return {"spec": _shown_spec(part.spec, reasons)}
     if isinstance(part, CandidatesPart):
@@ -336,7 +283,6 @@ def _beside_twins(part: Part, reasons: Reasons) -> dict[str, object]:
 def _candidates(
     part: CandidatesPart, reasons: Reasons, departures: Sequence[Departure]
 ) -> dict[str, object]:
-    """The fields of a candidates part whose readings are shown as `reasons` allow."""
     specs = [renderable(_shown_spec(spec, reasons)) for spec in part.candidates.specs]
     keep = sibling_how_properties(specs)
     specs = [with_sentence(spec, keep_how_properties=keep) for spec in specs]
@@ -357,9 +303,7 @@ def _candidates(
 def _no_data(
     part: NoDataPart, reasons: Reasons, departures: Sequence[Departure]
 ) -> dict[str, object]:
-    """The fields of a refusal whose near matches are shown as `reasons` allow. Its
-    sentence is the refusal's own message, which names no match, or the heading of its sentence
-    when it was stored without one."""
+    """The refusal's message names no near match, so it stands as the sentence."""
     near = part.no_data
     nearest = [renderable(_shown_spec(spec, reasons)) for spec in near.nearest_real or ()]
     keep = sibling_how_properties(nearest)
@@ -387,7 +331,6 @@ def _no_data(
 
 
 def _omission_warning(reason: Reason, spec_id: str | None) -> Warning:
-    """The warning of a part whose figures are left out for `reason`."""
     message = reason.message
     if reason.code == OBSERVATIONS_WITHDRAWN:
         return Warning(
@@ -397,7 +340,6 @@ def _omission_warning(reason: Reason, spec_id: str | None) -> Warning:
 
 
 def _bare_spec(spec: Spec, reason: Reason) -> Spec:
-    """The id, the definition and the shape of `spec`, built without its other facts."""
     message = reason.message
     return Spec(
         spec_id=spec.spec_id,
@@ -422,9 +364,6 @@ def _bare_part(
     picks: Picks,
     rows: Rows,
 ) -> Withheld[Part]:
-    """`part` with its status, its question and the definitions it answers with, and nothing
-    else. Each of its Specs loses its figures, with its own reason where it is withdrawn
-    (`_reason_after_fault`)."""
     reasons = {
         spec.spec_id: _reason_after_fault(spec, withdrawn, picks, rows)
         for spec in iter_response_specs([part])
@@ -463,7 +402,7 @@ def _bare_part(
         shown = NoDataPart(
             status="no_data",
             variable_text=question,
-            # A refusal can name no dataset, and says why it is bare all the same.
+            # A refusal can name no dataset and still says why it is bare.
             warnings=warnings or [_omission_warning(_FAULTED, None)],
             rendered_sentence=_FAULT,
             sentence_plan=plan,
@@ -490,10 +429,9 @@ def withhold_part(
     *,
     rows: Rows = NO_ROWS,
 ) -> Withheld[Part]:
-    """`part` as it may be shown while the datasets `withdrawn` and the source rows `rows` are
-    withdrawn, or every dataset when `withdrawn` is None. A part that names none of them passes unchanged,
-    and one that cannot be rebuilt goes out bare. `picks` keeps the ids of its options' datasets
-    for the next part."""
+    """`part` as it may be shown, bare if it cannot be rebuilt. `withdrawn` of None withholds every
+    dataset.
+    """
     if picks is None:
         with Picks() as picks:
             return withhold_part(part, withdrawn, picks, rows=rows)
@@ -509,15 +447,13 @@ def withhold_part(
 
 
 def _options_fault(message: str = _OPTIONS_FAULT) -> Warning:
-    """The warning that names no dataset, since the part's own figures are not left out."""
+    """Names no dataset, since the part's figures stay."""
     return _omission_warning(Reason(WITHDRAWAL_CHECK_FAILED, message), None)
 
 
 def _without_total_years(
     part: Part, withdrawn: frozenset[str] | None, picks: Picks, rows: Rows
 ) -> Part:
-    """`part` with no year of another dataset in the text of a departure, and `part` itself when
-    it states none that is withdrawn."""
     ids = [spec.spec_id for spec in _answering_specs(part)]
     departures = picks.departures(part.departures, ids, withdrawn, rows)
     if departures == part.departures:
@@ -527,7 +463,6 @@ def _without_total_years(
 
 
 def _new_texts(parts: Sequence[Part], departures: Sequence[Sequence[Departure]]) -> dict[str, str]:
-    """The text each departure of `parts` has in `departures`, by the text it had."""
     return {
         old.text: new.text
         for part, shown in zip(parts, departures, strict=True)
@@ -537,7 +472,6 @@ def _new_texts(parts: Sequence[Part], departures: Sequence[Sequence[Departure]])
 
 
 def _reworded(stated: Part | Resolution, texts: Mapping[str, str]) -> dict[str, object]:
-    """The sentence fields of `stated` with each departure's text as `texts` has it."""
     if not stated.sentence_plan or not texts:
         return {}
     plan = [
@@ -564,7 +498,6 @@ def _withhold_part(
         return Withheld(part, reasons, frozenset())
     warned = [_omission_warning(reason, spec_id) for spec_id, reason in reasons.items()]
     if not any(spec.spec_id in reasons for spec in _answering_specs(part)):
-        # Equivalent readings alone are withheld, and the answer keeps its figures.
         shown = part.model_copy(
             update={"warnings": [*part.warnings, *warned], **_beside_twins(part, reasons)}
         )
@@ -582,8 +515,9 @@ def _withhold_part(
 
 
 def _unchecked_refusal(part: NoDataPart) -> Withheld[Part]:
-    """`part`, which names no dataset to check, without the years and counts of the data it says
-    it did not find, such as "The data covers only 1980 to 2025"."""
+    """A part that names no dataset to check loses the years and counts of the data it says it did
+    not find.
+    """
     departures = kept_departures(part.departures)
     warnings = _kept_warnings(part.warnings, {})
     if (len(departures), len(warnings)) == (len(part.departures), len(part.warnings)):
@@ -599,9 +533,7 @@ def withhold(
     *,
     rows: Rows = NO_ROWS,
 ) -> Withheld[ResolveResponse]:
-    """`response` as it may be shown while the datasets `withdrawn` and the source rows `rows` are
-    withdrawn, or every dataset when `withdrawn` is None. A response that names none of them passes unchanged. `picks` is as
-    `withhold_part` has it."""
+    """`response` as it may be shown. `withdrawn` of None withholds every dataset."""
     if picks is None:
         with Picks() as picks:
             return withhold(response, withdrawn, picks, rows=rows)
@@ -616,8 +548,6 @@ def withhold(
     withheld = frozenset(index for index, outcome in enumerate(outcomes) if outcome.parts)
     parts = [outcome.shown for outcome in outcomes]
     if not reasons and not withheld:
-        # What changed is beside the parts' own figures, and of that the sentence states the
-        # departures alone.
         texts = _new_texts(response.parts, [part.departures for part in parts])
         shown = response.model_copy(update={"parts": parts, **_reworded(response, texts)})
         return Withheld(shown, reasons, withheld, picks)
@@ -630,8 +560,6 @@ def withhold(
 
 
 def _bare_answer(response: Resolution, parts: list[Part]) -> Resolution:
-    """The answer of `parts` with the request's echo, their sentences one after another and no
-    warning of its own."""
     plan = [
         token.model_copy(update={"part_index": index})
         for index, part in enumerate(parts)
@@ -662,7 +590,6 @@ def _answer(
     reasons: Reasons,
     withheld: frozenset[int],
 ) -> Resolution:
-    """`response` answering with `parts`, of which `withheld` state no figure."""
     parts = [
         part.model_copy(update={"spec": renderable(part.spec)})
         if isinstance(part, DefinitePart)
@@ -683,7 +610,6 @@ def _answer(
 
 
 def _clean_warnings(parts: Sequence[Part], withheld: frozenset[int]) -> list[Warning]:
-    """The warnings of the `parts` that state their figures."""
     return [
         warning
         for index, part in enumerate(parts)
@@ -694,8 +620,7 @@ def _clean_warnings(parts: Sequence[Part], withheld: frozenset[int]) -> list[War
 
 @dataclass(frozen=True, slots=True)
 class WithheldOptions:
-    """The options of one axis of a dataset as they may be shown. `own` says whether the
-    dataset's own figures are left out, and `warnings` why any are."""
+    """`own` says whether the dataset's figures are left out."""
 
     options: list[SlotOption]
     own: bool = False
@@ -711,17 +636,9 @@ def withhold_options(
     rows: Rows = NO_ROWS,
     dataset_id: str | None = None,
 ) -> WithheldOptions:
-    """The `options` of `axis` of a dataset, listed without an answer, as an answer with that
-    dataset shows them. A `content` that cannot be looked up leaves every figure out as a fault does.
-
-    An option whose pick reads a dataset of `withdrawn` has no row count and no years, and so
-    has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
-    is withdrawn under `dataset_id`, the id it was asked for by, or under any id with the same
-    content (`dataset_content`). A dataset that can have a source row of `rows` is treated as a
-    withdrawn one, the listed dataset and that of a pick alike. Where `content` does not state the
-    listed dataset's variables, each pick is judged alone, since a row of another variable could
-    otherwise empty the whole list. A caller that lists the dataset's own figures, and no options,
-    gives no `axis`. Options that state no figure pass unchanged, with no warning."""
+    """A pick whose dataset is withdrawn, or can have a named row, loses its count and years. A
+    `content` that cannot be looked up withholds all.
+    """
     if (withdrawn == frozenset() and not rows) or (
         axis is not None and not any(map(states_figures, options))
     ):
@@ -762,9 +679,9 @@ def withhold_options(
 async def off_the_loop[T](
     withhold: Callable[[], T], withdrawn: frozenset[str] | None, rows: Rows
 ) -> T:
-    """What `withhold` leaves of an answer while the datasets `withdrawn` and the source rows
-    `rows` are withdrawn, run in a thread unless none is. Each option of a menu takes a millisecond
-    or two to look up, and an answer can hold a hundred."""
+    """Runs `withhold` in a thread unless nothing is withdrawn, since each option takes a
+    millisecond or two to look up.
+    """
     if withdrawn == frozenset() and not rows:
         return withhold()
     return await asyncio.to_thread(withhold)

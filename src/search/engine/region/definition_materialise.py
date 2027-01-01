@@ -1,5 +1,3 @@
-"""Materialise the resubmit over its place context and settle that context."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -57,12 +55,8 @@ type MaterialiseResult = Materialised | NoDataDraft | MaterialisedCandidates | U
 def _raise_candidate_facet_refusal(state: _DefinitionState, draft: NoDataDraft) -> None:
     """Refuse a missing role-bearing facet before returning scoped no-data.
 
-    Source admission can leave the served coverage empty before the normal
-    post-materialisation facet gate runs. A posted pin must still be judged
-    against globally admitted candidate facets at the same role tuples, so
-    an unavailable pin remains a client-correctable ``facet_not_available``.
-    The judgement reads with the identity's unit constraint lifted
-    (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`), as a first answer reads it.
+    Source admission can empty coverage before the later facet gate, and an unavailable pin must
+    remain a client-correctable `facet_not_available`.
     """
     if (
         draft.reason != "no_observations"
@@ -98,13 +92,10 @@ def raise_role_candidate_refusal(
     years: PlanYears,
     no_years: bool = False,
 ) -> None:
-    """Refuse a facet binding that no globally admitted candidate facet of `sv_dcids` at
-    `role_bindings` serves (`facet_refusals.candidate_facet_refusal`).
-
-    A provenance pin is judged on each member's lifetime candidates. Only a method or unit
-    pin is judged on their candidates in `years`, none where `no_years` says the request
-    reads none, so an identity pinning neither reads the index once."""
-    # Import locally to avoid a cycle during region package initialisation.
+    """Refuse a facet binding that no admitted candidate facet serves. A provenance pin is judged
+    over lifetime candidates, method and unit over those in `years`.
+    """
+    # Imported here to avoid a cycle during region package initialisation.
     from search.engine.facet_refusals import candidate_facet_refusal
 
     datasets = elected_datasets(member_facts)
@@ -143,23 +134,18 @@ def raise_role_candidate_refusal(
 
 
 def _graph_labels(graph: EngineGraphClient, dcids: Sequence[str]) -> list[str]:
-    """Label dcids in one batch. An unlabelled dcid displays as itself."""
     graph_labels = graph.node_labels_batch(list(dcids))
     return [graph_labels.get(dcid, dcid) for dcid in dcids]
 
 
 def _draft_grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
-    """Use dcids as labels. Identity projection reads only `.ref`."""
+    """Only `.ref` is read, so dcids serve as labels."""
     if binding is None or binding.kind not in ("value", "set"):
         return []
     return [GraphRef(ref=d, label=d) for d in binding.value_dcids]
 
 
 def _unsupported_definition(state: _DefinitionState) -> dict[str, object]:
-    """Build the unsupported definition from the resubmit's resolved shape, bindings, roles,
-    and posted open roles.
-
-    Display labels are ignored by identity hashing, so no graph reads are needed."""
     roles = state.place.roles.roles
     id_slots = [
         build_slot(
@@ -198,7 +184,6 @@ def _unsupported_definition(state: _DefinitionState) -> dict[str, object]:
 def _unsupported_region(
     state: _DefinitionState, code: str, *, pointer: str, detail: str
 ) -> RegionResult:
-    """Build the unsupported result from the resubmit's resolved shape, bindings, and roles."""
     return RegionResult(
         variable_text=None,
         status="unsupported",
@@ -216,10 +201,6 @@ def _unsupported_region(
 
 
 def _bound_facet_filter(state: _DefinitionState) -> None:
-    """Derive this resubmit's source refs and facet filter once from facets.provenance and
-    facets.measurementMethod/unit, and cache them on state.source_dcids and
-    state.facet_filter for `_phase_ground_build`.
-    """
     _source_dcids = state.source_dcids = _source_dcids_from_facets_provenance(
         state.inp.identity.facets
     )
@@ -235,19 +216,10 @@ def _bound_facet_filter(state: _DefinitionState) -> None:
 def _phase_materialise(state: _DefinitionState) -> RegionResult | None:
     """Materialise the representative `StatVar` over the place context.
 
-    Return a terminal `RegionResult`, or `None` to continue to `_phase_ground_build`.
-    `run_materialise` reads the shape and bindings over the place context. Bound values that
-    together match no member (`retrieve.BoundValuesUnrealisable`) lose a minimal set, each
-    value unbound departing under its name, and the shape is read again
-    (`unrealisable.unbind_posted`), as a fresh request does; grounding then refuses
-    `qualifier_not_bound` on each such value (`definition_ground._ground_build_gates`). A discovered role scope's
-    refusal returns an `unsupported` part, and a no-data outcome returns `no_data`. A `Materialised` answer derives the source refs and facet filter
-    (`_bound_facet_filter`), then settles the place context (`PlaceContext.settled`) and the
-    shape over the role scope's members or the statistical variables the default scope serves. A
-    resubmit whose family neither the index nor the walk settled (`membership_unverified`)
-    cannot name the family's total, so it drops `family_total_absent`. The answer refuses
-    422 `open_role_unavailable` for any open role the posted identity names and the elected
-    members do not serve (`_refuse_unserved_open_roles`)."""
+    Returns a terminal result, or None to go on to `_phase_ground_build`. Bound values that no
+    member has together are unbound, departing by name, and grounding refuses them. An open role the
+    identity names and the members do not serve refuses `open_role_unavailable`.
+    """
     resolved_entities = state.place.roles.resolved_entities
 
     def materialise() -> MaterialiseResult:
@@ -267,30 +239,24 @@ def _phase_materialise(state: _DefinitionState) -> RegionResult | None:
             within=population_members(state.inp.populations),
         )
 
-    # The standard materialise probe uses the representative `StatVar`.
     t0 = now_ms()
     mat_result = materialise()
     while isinstance(mat_result, BoundValuesUnrealisable):
         unbind_posted(state, mat_result)
         mat_result = materialise()
     state.mat_result = mat_result
-    # Preserve timings recorded by earlier phases.
     state.timing["materialise"] = now_ms() - t0
 
-    # Interpret draft outcomes and collect warnings derived from a Materialised result.
     state.opposite_labels = memoised_labels(functools.partial(_graph_labels, state.graph))
     outcome = interpret_materialised(
         mat_result,
         boundary_roles=state.place.roles.roles,
         label_of=state.opposite_labels,
         warnings=state.warnings,
-        # A resubmit has no words of the request, so it names no whole population.
+        # A resubmit has no request words, so it names no whole population.
         unnamed_wholes=(),
     )
-    # A discovered scope's bounds refuse the read
-    # (retrieval/role_scope.py's discover_role_scope). Terminal here, ahead
-    # of every other check below, none of which is meaningful against an
-    # UnsupportedDraft.
+    # Terminal before every other check, none of which applies to an unsupported draft.
     if isinstance(outcome, UnsupportedMaterialise):
         return _unsupported_region(
             state,
@@ -301,7 +267,6 @@ def _phase_materialise(state: _DefinitionState) -> RegionResult | None:
     if isinstance(outcome, NoDataMaterialise):
         if isinstance(mat_result, NoDataDraft):
             _raise_candidate_facet_refusal(state, mat_result)
-        # Keep warnings collected before materialisation.
         return RegionResult(
             variable_text=None,
             status="no_data",
@@ -317,20 +282,13 @@ def _phase_materialise(state: _DefinitionState) -> RegionResult | None:
         )
     assert isinstance(mat_result, Materialised)
 
-    # Derived here, once, so _phase_ground_build's coverage narrowing
-    # reads state.source_dcids/facet_filter without computing it fresh.
     _bound_facet_filter(state)
 
-    # Read the answer over the context its result settles: a discovered role scope's members,
-    # or the default scope of the statistical variables the answer serves.
-    # The open axes narrow to those the elected members serve, and the shape declares their
-    # roles.
+    # Read the answer over the context its result settles.
     state.place = settle_place(state.place, mat_result, state.warnings)
     state.shape_draft = settled_shape(state.shape_draft, mat_result)
 
-    # A resubmit whose family the walk did not settle (`membership_unverified`) cannot name
-    # the family's total, so it does not raise any election warning. One whose family the index or
-    # the walk settled elects among it and warns where the first answer does.
+    # An unsettled family (`membership_unverified`) cannot name its total.
     if mat_result.family_total_absent is not None and not state.family_settled:
         mat_result = state.mat_result = dataclasses.replace(mat_result, family_total_absent=None)
     _refuse_unserved_open_roles(state, mat_result)
@@ -340,11 +298,9 @@ def _phase_materialise(state: _DefinitionState) -> RegionResult | None:
 def _refuse_unserved_open_roles(state: _DefinitionState, mat_result: Materialised) -> None:
     """Refuse `open_role_unavailable` when the answer drops an open role the identity names.
 
-    An open role in an identity is a promise of one observation group per member on that axis, and a
-    posted identity is the whole definition, so one the elected members declare no role on
-    (`Materialised.open_axes`) refuses the resubmit. An answer without the role would include
-    another `spec_id` than the identity posted. The parsed door's `open_roles` are a request,
-    and their drop warns (`result.with_dropped_open_roles`)."""
+    A posted identity is the whole definition, so answering without the role would give another
+    `spec_id`.
+    """
     unserved = sorted(frozenset(state.inp.identity.open_roles or ()) - mat_result.open_axes)
     if not unserved:
         return

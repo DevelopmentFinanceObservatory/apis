@@ -1,40 +1,9 @@
-"""Facts about how a part's answer differs from its request.
+"""Facts, without text, about how a part's answer differs from its request;
+`render.parts.departures` words them.
 
-A `DepartureFact` (`dfo_apis.search.render.facts.departure_fact`) is the engine's record of one departure,
-without text. The part's `Departure` objects (`models.departure.Departure`) are rendered
-from these facts by `dfo_apis.search.render.parts.departures`. Each fact's `binding_ref` equals the
-`binding_ref` of the sentence token whose edit clears it (`when:` for a year,
-`how:<property dcid>` for a measure value, `role_ref` for a role's entities), or is `None`
-when no slot edit clears it.
-
-Facts come from two places. Some are raised mid-pipeline beside the warning that discloses
-them: `measure_not_applied` (`query_qualifier_dropped` on a measure qualifier),
-`breakdown_not_applied` (`query_qualifier_dropped` on an operation over a flow axis the
-answer does not include), `direction_discarded`, `closest_match` (`elected_shape_no_data` and
-`family_total_absent`), and `entity_unavailable` (`un_system_unavailable` on refused places,
-`withheld_by_registry`), and `year_unavailable` for a unit request whose conversion tables
-cover only part of the answer's years (`date_coverage_partial`,
-`conversion_period_fact`) or whose deflators leave out some entities' rows
-(`deflator_missing_omitted`, `deflator_omission_fact`). Each is recorded in a `FactsByWarning`
-table under its warning's `warning_key`. Keep the fact while the warning appears on
-the part or its envelope (`surviving_facts`), so the fact follows
-every filter, merge, and retraction the warning goes through. The other codes are read off
-the Spec the part answers with and the operations it includes (`spec_departure_facts`). A
-no-data answer with observations outside the requested years includes `year_unavailable`
-(`window_gap_fact`), and a no-data answer whose check the engine narrowed includes
-`scope_limited` (`scope_limited_fact`). An answer reading DAC2a's total ODA at a multilateral
-recipient includes `core_contribution_read` (`core_contribution_facts`). An answer binding a
-declared parent code whose data has a child other than the one the parent's name means
-includes `codes_summed` (`_codes_summed_facts`). An answer the pass
-for a dataset declaring `default_after_others` gives in place of the default datasets'
-no-data answer includes `dataset_defaulted` (`dataset_defaulted`,
-`region.pipeline._default_after_others`), and `measure_not_applied` when it shows another
-measure than the default datasets read (`measure_shown_instead`), beside the answer's other
-unwarned departures (`RegionResult.inferred_facts`).
-
-A part states one `entity_unavailable` per role whichever reads raised it
-(`merged_entity_facts`), and only the facts that tell its reader something its heading and
-byline do not (`stated_facts`).
+A fact's `binding_ref` matches the sentence token whose edit clears it, None when no edit does. A
+fact raised mid-pipeline is keyed by its warning and kept only while that warning survives. The rest
+are read off the Spec and its operations.
 """
 
 from __future__ import annotations
@@ -113,13 +82,9 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow
 
 WHEN_REF = "when:"
-"""The `binding_ref` of the `when` token."""
-
 type WarningKey = tuple[str, str]
-"""A warning's `(code, message)`, the key a raised fact is recorded under."""
+"""A warning's `(code, message)`."""
 type FactsByWarning = Mapping[WarningKey, DepartureFact]
-"""Raised departure facts, each under the key of the warning that discloses it."""
-
 _DECLARED_PARENTS: Mapping[tuple[str, str], DeclaredParent] = MappingProxyType(
     {
         (config.code_system, parent.dcid): parent
@@ -127,34 +92,24 @@ _DECLARED_PARENTS: Mapping[tuple[str, str], DeclaredParent] = MappingProxyType(
         for parent in config.declared_parents
     }
 )
-"""Each parent code DFO declares (`CodeSystemConfig.declared_parents`), keyed by its code
-system and dcid."""
-
 NO_ENTITY_WORDS: Mapping[str, str] = MappingProxyType({})
-"""No request words for any entity name, for a part whose door holds none."""
-
 MODELLED_MEASUREMENT_METHODS: frozenset[str] = frozenset({"Modelled", "Estimated"})
-"""The `measurementMethod` dcids whose values are modelled or estimated rather than
-reported. They are DFO's own facet methods, `Modelled` on the ONE Imputed Multilateral
-Sectors series and `Estimated` on projected series."""
+"""DFO's facet methods whose values are modelled or estimated rather than reported."""
 
 OPERATIONS_NOT_RUN: frozenset[OperationVerb] = frozenset(
     {"rank", "aggregate", "growth", "share_of", "forecast"}
 )
-"""The operation verbs that compute a new figure from the part's data. Search runs none
-of them, and the part shows the amounts the operation needs. `explain` and `report`
-compute nothing, so the amounts are the answer."""
+"""The verbs that compute a new figure. Search runs none of them."""
 
 
 def warning_key(warning: Warning) -> WarningKey:
-    """The key a fact raised beside `warning` is recorded under."""
     return warning.code, warning.message
 
 
 def surviving_facts(
     raised: FactsByWarning, warnings: Iterable[Warning]
 ) -> tuple[DepartureFact, ...]:
-    """The facts in `raised` whose warning is still in `warnings`, in `DEPARTURE_ORDER`."""
+    """The raised facts whose warning survives, in `DEPARTURE_ORDER`."""
     return ordered_facts(
         fact for key in dict.fromkeys(map(warning_key, warnings)) if (fact := raised.get(key))
     )
@@ -189,17 +144,13 @@ OPERATION_WORDS: frozenset[str] = frozenset(
         "overview",
     }
 )
-"""Wording for an operation or for what Search shows anyway (a comparison, a series over
-time), case-folded. A dropped phrase holding one is operation wording, which the part's
-operations already record or which needs no departure."""
+"""Words for an operation or for what Search shows anyway; a dropped phrase containing one needs no
+departure.
+"""
 
 
 def names_request(phrase: str) -> bool:
-    """Whether a dropped phrase asks for something the answer could apply: it has a
-    content word (`heading.words.content_words`) and no operation word
-    (`OPERATION_WORDS`). "fragile states" and "through regional development banks" do.
-    "Trend in", "compare the" and "countries have the highest external debt stocks" do
-    not. Whether the answer already states it is the part's to decide (`stated_facts`)."""
+    """Whether a dropped phrase asks for something the answer could apply."""
     words = content_words(phrase)
     return bool(words) and not words & OPERATION_WORDS
 
@@ -207,22 +158,12 @@ def names_request(phrase: str) -> bool:
 def stated_facts(
     facts: Iterable[DepartureFact], *, stated: Sequence[frozenset[str]]
 ) -> tuple[DepartureFact, ...]:
-    """The facts in `facts` a part states, in `DEPARTURE_ORDER`. `stated` has the
-    content words of the heading and byline of each Spec the part shows
-    (`render.tokens.plan_words`): one on a definite part, one per reading on a
-    candidates part.
+    """The facts a part states, in `DEPARTURE_ORDER`, dropping those that tell the reader nothing
+    new.
 
-    Two kinds say nothing the part does not already state, and are left out:
-
-    - a price basis the answer did not apply with no `shown`, because the part's byline
-      states no price basis (a per cent, an index, or a part with no one byline);
-    - a measure qualifier (`measure_not_applied` cleared by a `how` slot, or by none) whose
-      content words already appear in one of `stated`, including source names: "gross" beside "Gross
-      capital formation", "IMF" beside the byline "IMF World Economic Outlook (WEO)", "net"
-      beside a reading of net outbound ODA. A phrase that asked to leave something out
-      (`DepartureFact.left_out`) is never cleared here: a part that states "grants" shows the
-      thing left out. Only an answer that leaves it out withholds the fact, at the door
-      (`RegionResult.met_exclusions`).
+    Dropped: a price basis not applied where the byline states none, and a measure qualifier already
+    in the heading or byline. An exclusion (`left_out`) is never dropped here, since a part stating
+    the words shows the thing left out.
     """
     return ordered_facts(
         fact
@@ -237,8 +178,6 @@ def stated_facts(
 
 
 def _qualifier_stated(fact: DepartureFact, stated: Sequence[frozenset[str]]) -> bool:
-    """Whether one `stated` set includes every content word of an unapplied measure qualifier.
-    Skip unit facts, exclusions and measures shown in place of the default."""
     if fact.code != "measure_not_applied" or fact.binding_ref == UNIT_REF or fact.left_out:
         return False
     if fact.shown is not None:
@@ -248,16 +187,13 @@ def _qualifier_stated(fact: DepartureFact, stated: Sequence[frozenset[str]]) -> 
 
 
 def qualifier_property(named: Sequence[GraphRef]) -> str | None:
-    """The one constraint property the code rows `named` belong to, or `None` when they
-    span several or the index contains none of them."""
     index = get_index()
     properties = {row.code_system for ref in named if (row := index.code_by_dcid(ref.ref))}
     return properties.pop() if len(properties) == 1 else None
 
 
 def measure_not_applied(*, asked: str, property_dcid: str | None) -> DepartureFact:
-    """A measure qualifier the request named as `asked` that the answer does not apply.
-    Editing the slot of `property_dcid` clears it. `None` when no one slot does."""
+    """A measure qualifier the answer does not apply."""
     return DepartureFact(
         code="measure_not_applied",
         binding_ref=f"how:{property_dcid}" if property_dcid else None,
@@ -266,19 +202,16 @@ def measure_not_applied(*, asked: str, property_dcid: str | None) -> DepartureFa
 
 
 def measure_shown_instead(*, read: str, shown: str) -> DepartureFact:
-    """An answer showing the measure labelled `shown` where the part's default datasets
-    read the measure labelled `read` ("net ODA"), from a dataset that publishes the years
-    asked on `shown` alone (`region.pipeline._default_after_others`). It names no request
-    words, so it reads the same on every door, and no slot edit clears it."""
+    """An answer showing measure `shown` where the default datasets read `read`."""
     return DepartureFact(code="measure_not_applied", binding_ref=None, shown=shown, values=(read,))
 
 
 def exclusion_not_applied(
     *, asked: str, kept: Sequence[str] = (), counted: bool = False
 ) -> DepartureFact:
-    """An unapplied exclusion in the original words `asked` ("excluding
-    humanitarian aid"), with the organisations it names that the answer still counts, or
-    may count unless `counted`, as parties to the money, `kept`. No single slot clears it."""
+    """An unapplied exclusion, with the parties it names that the answer still counts, or may count
+    unless `counted`.
+    """
     return DepartureFact(
         code="measure_not_applied",
         binding_ref=None,
@@ -290,26 +223,19 @@ def exclusion_not_applied(
 
 
 def price_basis_not_applied(*, asked: str, shown: str | None) -> DepartureFact:
-    """A price basis the request named as `asked` that the answer does not apply. `shown`
-    is the price basis the byline's unit token states ("current US dollars"), `None` when
-    the raise site does not know the served unit. A part fills it from its byline or leaves
-    the fact out (`stated_facts`). The unit token clears it."""
+    """A price basis not applied. A None `shown` is filled from the byline, or the fact is dropped."""
     return DepartureFact(code="measure_not_applied", binding_ref=UNIT_REF, asked=asked, shown=shown)
 
 
 def breakdown_not_applied(over: RoleAxis, *, asked: str | None) -> DepartureFact:
-    """A breakdown over the flow axis `over`, answered with the total over it. `asked` is
-    the operation's phrase, or `None` for an open role, which has no words. Naming an
-    entity in that role clears it."""
+    """A breakdown over `over` answered with its total."""
     return DepartureFact(
         code="breakdown_not_applied", binding_ref=role_ref(over), asked=asked, over=over
     )
 
 
 def givers_not_marked(role: GivingRole, *, places: int) -> DepartureFact:
-    """The givers the request asked for by `role`, answered by a series that
-    declares no role and names `places` places. The place slot clears it where that is none; a
-    named place is the request's own, which no edit drops."""
+    """Givers asked for by `role`, answered by a series that declares no role."""
     return DepartureFact(
         code="breakdown_not_applied",
         binding_ref=None if places else WHERE_REF,
@@ -320,17 +246,13 @@ def givers_not_marked(role: GivingRole, *, places: int) -> DepartureFact:
 
 
 def direction_discarded(name: str, axis: RoleAxis) -> DepartureFact:
-    """A place `name` the request's words put on the flow `axis` (`DoorRole.stated`),
-    which the answer reads as its subject."""
     return DepartureFact(code="direction_discarded", binding_ref=WHERE_REF, asked=name, over=axis)
 
 
 def direction_inferred(
     name: str, axis: RoleAxis, *, read_by: UndirectedRule, listed_by: str | None = None
 ) -> DepartureFact:
-    """A place `name` the request named without a direction, which the answer reads on the
-    flow `axis` for the reason `read_by` names. `listed_by` names the dataset that declares
-    the place a provider where a declaration settled the axis, for the text alone."""
+    """A place named without a direction, read on the flow `axis`."""
     return DepartureFact(
         code="direction_inferred",
         binding_ref=WHERE_REF,
@@ -344,9 +266,7 @@ def direction_inferred(
 def dataset_defaulted(
     *, shown: str, defaulted_from: Sequence[str], last_year: int
 ) -> DepartureFact:
-    """An answer from the dataset labelled `shown` to a request naming no dataset, whose
-    years start after `last_year`, the last year the datasets labelled `defaulted_from`
-    publish. Naming a source clears it."""
+    """A dataset chosen because the defaults publish nothing as late as the request."""
     return DepartureFact(
         code="dataset_defaulted",
         binding_ref=SOURCE_REF,
@@ -363,28 +283,12 @@ def spec_departure_facts(
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
 ) -> list[DepartureFact]:
-    """The departures read off `spec` and the `operations` its part includes: operations
-    not run, entities the data has no values for, members the one group the answer reads
-    leaves out (`member_unavailable_fact`), years outside the served span,
-    modelled values, groups read as members, and sides read as their whole population. On a
-    flow role a group read as members names the residuals the role binds beside them, and
-    those its total counts that the role leaves out and the served dataset publishes on
-    that role. Its size counts the members alone. A group read as its total
-    departs nothing. A side read whole (`EntityGroup.whole_of`) departs as
-    `whole_total_read`, which names the population and the way back to its members, in the
-    question's words where the part's door asks for members in them (`members_in_words`),
-    and states that nothing was named on it where the request has no words for its
-    population. An
-    `aggregate` over that side still departs as not run: it may filter its members, which
-    the total does not answer. With no `spec`, only the operations not run.
+    """The departures read off `spec` and the part's `operations`.
 
-    A forecast to a target year that a `year_unavailable` fact states departs as that
-    fact alone. Any other forecast departs as `operation_not_applied`. A group, read as
-    members or including members without values, is described in the request's words for
-    it: `entity_words` maps each entity name the request gave to those words
-    (`RegionResult.entity_words`), and a group absent from it is asked by its label. A door
-    that has no words for any entity (a described dataset, `entity_words` `None`) reads none, and its
-    part states its departures without them (`without_request_words`)."""
+    A forecast to a year that a `year_unavailable` fact states departs as that fact alone. An
+    `aggregate` over a side read whole still departs as not run. With `entity_words` None (a
+    described dataset) facts carry no request words.
+    """
     year_facts = _year_facts(spec, operations=operations) if spec is not None else []
     stated_years = {fact.requested_years for fact in year_facts}
     facts = [
@@ -447,10 +351,7 @@ def spec_departure_facts(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Closure:
-    """The parties a group read through its `parentEntity` closure binds
-    (`place_roles._with_party_closures`): their names in the answer's entity order, the
-    labels of the datasets that publish them on the role's axis, and the noun of the role
-    those datasets declare there (`dfo_data_tools.platform.vocabulary.columns.role_noun`)."""
+    """The parties a group binds through its `parentEntity` closure."""
 
     parties: tuple[str, ...]
     sources: tuple[str, ...]
@@ -460,11 +361,10 @@ class _Closure:
 def _party_closure(
     spec: Spec, role: str, group: str | None, *, members: Collection[str] | None = None
 ) -> _Closure | None:
-    """The closure `spec` reads `group` through on `role` (`CodeIndex.reads_party_closure`):
-    on IATI "the UK" binds the Foreign, Commonwealth and Development Office. A party is named
-    by its code index label, else its graph name. `members` are the entities the group stands
-    for on a role that binds other places beside them, every entity of the role without it.
-    `None` for a group read as its members."""
+    """The closure `spec` reads `group` through on `role`, None for a group read as its members.
+
+    `members` restricts it where the role binds other places too.
+    """
     axis = role_key_axis(role)
     index = get_index()
     entities = [
@@ -498,13 +398,9 @@ def _whole_total_fact(
     request_words: bool,
     members_in_words: bool,
 ) -> DepartureFact:
-    """`whole_total_read` for `role`, which reads `group`'s whole population. The request's
-    words for it (`words`, keyed by the group's label) are `asked`; with none on a door that
-    has the request's words (`request_words`), the request named nothing on the side, so
-    the fact is `inferred`. A union of totals (`EntityGroup.total` `None`) names each by its
-    code index label, as the group names a single total. `side_classes` is the group's
-    (`spec_build.with_side_classes`). `members_in_words` is whether the door asks for the
-    side's members in the question's words."""
+    """`whole_total_read` for a role reading a group's whole population; `inferred` when the request
+    named nothing on the side.
+    """
     asked = words.get(group.label)
     parties = get_index().parties
     totals = [entity.ref for entity in spec.resolved.entities if entity.role == role]
@@ -528,8 +424,7 @@ def _whole_total_fact(
 
 
 def role_members(spec: Spec, role: str) -> list[str]:
-    """The entities `spec` binds on `role`, less the residual buckets a summed region binds
-    beside its members (`scope.region.is_residual`). Member counts exclude those buckets."""
+    """The entities bound on `role` without residual buckets, which member counts exclude."""
     index = get_index()
     return [
         entity.ref
@@ -539,9 +434,6 @@ def role_members(spec: Spec, role: str) -> list[str]:
 
 
 def residuals_bound(spec: Spec, role: str) -> tuple[str, ...]:
-    """The labels of the residual buckets `spec` binds on `role` beside a group's members
-    (`scope.region.is_residual`), each by the code index's label, as `members_left_out`
-    names them, else its dcid."""
     index = get_index()
     return tuple(
         index.parties[entity.ref].label or entity.ref
@@ -551,16 +443,13 @@ def residuals_bound(spec: Spec, role: str) -> tuple[str, ...]:
 
 
 def served_datasets(spec: Spec) -> frozenset[str]:
-    """The datasets `spec` is served from (`datasets_served`)."""
     return datasets_served(spec.resolved.facets, spec.resolved.trace.resolved_sources)
 
 
 def datasets_served(
     facets: Mapping[str, ResolvedFacet], sources: Iterable[ProvenanceRef]
 ) -> frozenset[str]:
-    """The datasets an answer stating `facets` and naming `sources` is served from: the
-    provenance its facets bind, the tables of its components for a composite
-    (`dfo_data_tools.indexes.code_index.model.composites`), else every source it names."""
+    """The provenances `facets` bind, a composite's component tables, else every named source."""
     provenance = facets.get("provenance")
     if provenance is not None and provenance.ref is not None:
         return frozenset(provenance_datasets(provenance.ref))
@@ -568,16 +457,9 @@ def datasets_served(
 
 
 def members_left_out(spec: Spec, role: str, group: str | None) -> tuple[tuple[str, ...], bool]:
-    """What the members of `group`, read on `role`, leave out of the group's total, by the
-    code index: the labels of the residuals the total counts beside them
-    (`PartyRow.residuals`) that the role does not bind beside them, and whether the total is
-    a figure that can differ from their sum (`PartyRow.sums_members` false). Each counts only
-    where a dataset `spec` serves publishes the party on the flow axis of `role`
-    (`PartyRow.publishes`).
-
-    Use the role's recorded total (`ResolvedSpec.group_totals`), which a resolver group
-    needs when it lacks a node. Otherwise find the total by `group` in the index. A subject
-    role or a group without a total contributes no departure."""
+    """The residuals the group's total counts that `role` does not bind, and whether the total can
+    differ from the members' sum.
+    """
     index = get_index()
     kept = spec.resolved.group_totals.get(role)
     if kept is not None:
@@ -601,11 +483,9 @@ def members_left_out(spec: Spec, role: str, group: str | None) -> tuple[tuple[st
 
 
 def without_request_words(fact: DepartureFact, *, unasked: bool = False) -> DepartureFact:
-    """`fact` as a part states it on a door that has no words of the request (a resubmit):
-    `asked` is `None`, and a measure value it names (`measure_not_applied`) moves to
-    `values`, so its text still names what the answer left out. `member_unavailable` asks
-    for the Spec's members, which no request words name, and stands. Of a stored dataset
-    described, `unasked`, no request named anything, its members included."""
+    """`fact` without request words, for a resubmit. `unasked` is a described dataset, where nothing
+    was asked.
+    """
     if unasked:
         fact = dataclasses.replace(fact, unasked=True)
         if fact.code == "member_unavailable":
@@ -617,7 +497,6 @@ def without_request_words(fact: DepartureFact, *, unasked: bool = False) -> Depa
 
 
 def _operation_fact(operation: Operation) -> DepartureFact | None:
-    """`operation_not_applied` for an operation Search does not run."""
     if operation.verb not in OPERATIONS_NOT_RUN:
         return None
     return DepartureFact(
@@ -631,21 +510,15 @@ def _operation_fact(operation: Operation) -> DepartureFact | None:
 ENGINE_CHOSEN_PROVENANCES: frozenset[BindingProvenance] = frozenset(
     {"declared_default", "measure_elected"}
 )
-"""The binding provenances of a value the engine supplied without the request's text:
-a code system's declared default, and the elected measure partition. `binder` is the
-bind call's reading of the request, and `text_recognized` a code its text named."""
+"""Binding provenances of values the engine supplied without the request's text."""
 
 
 def scope_limited_fact(spec: Spec) -> DepartureFact | None:
-    """`scope_limited` for a no-data part with engine-supplied how values in `spec`.
-    Report the limits applied beyond what the request named, each as
-    the code index names it (its short name, else its label). Editing the slot of the first
-    limit clears it. `None` when the engine supplied none.
+    """`scope_limited` for a no-data part, naming the limits the engine applied beyond the request;
+    None for none.
 
-    A value counts when its provenance is in `ENGINE_CHOSEN_PROVENANCES` and its axis is not
-    one the measure noun states (`measure_label_axes`). A value with neither a short name
-    nor a graph label (its label is its dcid) is left out, so no dcid reaches prose. A value
-    the `StatVar` declares on an open slot does not constrain that slot."""
+    A value with no name is left out, so no dcid reaches prose.
+    """
     index = get_index()
     consumed = set(spec.resolved.measure_label_axes)
     limits: dict[str, str] = {}
@@ -660,7 +533,7 @@ def scope_limited_fact(spec: Spec) -> DepartureFact | None:
             continue
         for ref in slot_filter.refs:
             row = index.code_by_dcid(ref.ref)
-            # A ref the graph did not give any name includes its dcid as its label.
+            # A ref the graph did not name has its dcid as its label.
             label = ref.label if ref.label != ref.ref else ""
             name = (row.short_name if row is not None else None) or label
             if name:
@@ -675,12 +548,7 @@ def scope_limited_fact(spec: Spec) -> DepartureFact | None:
 
 
 def member_unavailable_fact(spec: Spec) -> DepartureFact | None:
-    """`member_unavailable` for the members with data that the one group `spec`'s answer
-    reads leaves out (`ResolvedSpec.unserved_members`), by label, else by dcid, or `None`
-    when the group serves every member with data. A group is one source, unit and
-    method, so the fact states the source the answer reads as `shown` and its unit as
-    `unit`, both from `ResolvedSpec.facets`. Editing the source slot clears it if bound.
-    Otherwise edit the how slot whose set binding names the members."""
+    """`member_unavailable` for members with data that the answer's one group leaves out."""
     left_out = spec.resolved.unserved_members
     if not left_out:
         return None
@@ -696,8 +564,6 @@ def member_unavailable_fact(spec: Spec) -> DepartureFact | None:
 
 
 def _served_source(spec: Spec) -> str | None:
-    """Label the selected provenance, falling back to its dcid. Return `None` if the
-    resolved facet has no single provenance ref."""
     provenance = spec.resolved.facets.get("provenance")
     if provenance is None or provenance.ref is None:
         return None
@@ -705,9 +571,6 @@ def _served_source(spec: Spec) -> str | None:
 
 
 def _member_binding_ref(slots: Sequence[Slot]) -> str | None:
-    """The ref of the slot whose edit serves a member the answer leaves out: the source
-    slot where the answer binds one, else the first how slot with a set binding, else
-    `None`."""
     for slot in slots:
         if slot.key.axis == "source" and slot.binding.kind != "unbound":
             return SOURCE_REF
@@ -718,8 +581,6 @@ def _member_binding_ref(slots: Sequence[Slot]) -> str | None:
 
 
 def _served_unit(spec: Spec) -> str | None:
-    """Name the selected unit by its plural currency noun (`currency_noun`), label, or dcid. Return `None` when
-    the resolved facet has no single unit ref."""
     unit = spec.resolved.facets.get("unit")
     if unit is None or unit.ref is None:
         return None
@@ -731,10 +592,6 @@ def _served_unit(spec: Spec) -> str | None:
 def _unavailable_entity_facts(
     spec: Spec, *, entity_words: Mapping[str, str]
 ) -> list[DepartureFact]:
-    """`entity_unavailable` for each role naming entities the answer's read plan serves no
-    point at on that role (`ResolvedSpec.unserved_entities`, `unavailable_entity_facts`).
-    On a `latest` request an entity whose data ends before the latest period the answer
-    serves is unserved there (`read_plan.unserved_entities`)."""
     return unavailable_entity_facts(
         spec, unserved=frozenset(spec.resolved.unserved_entities), entity_words=entity_words
     )
@@ -746,22 +603,12 @@ def unavailable_entity_facts(
     unserved: Collection[tuple[str, str]],
     entity_words: Mapping[str, str] = NO_ENTITY_WORDS,
 ) -> list[DepartureFact]:
-    """`entity_unavailable` for each role of `spec` naming entities the data has no
-    values for, `unserved` as `(role, dcid)` pairs, in entity order, under the ref of the
-    token naming the role's entities. An entity unserved on one role and served on another
-    departs on the first alone, since a member of a group named on one role counts towards
-    that group's members. Each names the entities by label, else by dcid. A role the
-    request named as a group (`ResolvedSpec.entity_groups`) is asked as that group, in the
-    request's words for it (`entity_words`, else its label), with its label and member
-    count, since the request named none of its members. Any other role that binds every
-    member of a set the request named (`ResolvedSpec.named_sets`) counts that set's members
-    under the set (`DepartureFact.sets`) and names only the places the request named one by
-    one, a member the request named alone on this role (`ResolvedSpec.named_alone`)
-    included. Apply the same rule to a role whose group includes such a member. A residual
-    bucket a role binds beside the members of its group (`scope.region.is_residual`) or of a
-    set the request named (`scope.region.region_residuals`) is no member, so it neither counts
-    towards the group nor departs, unless the request named the bucket itself. On a `latest` request each
-    names the latest period the answer serves."""
+    """`entity_unavailable` for each role of `spec` naming entities in `unserved`.
+
+    A role judged alone: an entity unserved on one role can be served on another. A group or named
+    set is counted as the request asked for it, and only places named one by one are listed. A
+    residual bucket departs only if the request named it.
+    """
     window = spec.resolved.coverage.window
     latest_years = (
         (window.start_year, window.end_year)
@@ -829,13 +676,9 @@ def unavailable_entity_facts(
 def _unserved_members(
     spec: Spec, role: str, names: Mapping[str, str], *, entity_words: Mapping[str, str]
 ) -> tuple[tuple[UnservedMembers, ...], tuple[str, ...]]:
-    """The sets `role` of `spec` binds whole (`ResolvedSpec.named_sets`) that have one of
-    the unserved entities `names`, dcid to name, each with its members among them, and the
-    names of the entities the request named one by one or that sit in no set. A member the
-    request also named separately on `role` (`ResolvedSpec.named_alone`) is counted under
-    its set and named individually. An entity in several sets counts towards the
-    largest, of equals one with a node before one without, then the first by dcid, then
-    label."""
+    """The named sets with unserved members, and the other unserved names. An entity in several sets
+    counts towards the largest.
+    """
     alone = spec.resolved.named_alone
     named = sorted(
         (
@@ -874,17 +717,11 @@ def _unserved_members(
 
 
 def _asked_entities(entities: Sequence[str], sets: Sequence[UnservedMembers]) -> str:
-    """What the request named on a role with no group: the places it named one by one,
-    then each set it named."""
     return ", ".join((*entities, *(members.asked for members in sets)))
 
 
 def merged_entity_facts(facts: Iterable[DepartureFact]) -> list[DepartureFact]:
-    """`facts` with every `entity_unavailable` fact on one `binding_ref` folded into the
-    first, so a part states one per role whichever reads raised them: the Spec's read plan,
-    a UN front door that refused places, or a registry that withholds every source with
-    values there. The first keeps its place, its group and its latest period, and gains the
-    entities and sources it lacks in the order the others name them."""
+    """One `entity_unavailable` fact per `binding_ref`, whichever reads raised them."""
     merged: list[DepartureFact] = []
     position: dict[str | None, int] = {}
     for fact in facts:
@@ -900,10 +737,7 @@ def merged_entity_facts(facts: Iterable[DepartureFact]) -> list[DepartureFact]:
 
 
 def merged_year_facts(facts: Iterable[DepartureFact]) -> list[DepartureFact]:
-    """`facts` with the plain `year_unavailable` fact on the years asked folded into the
-    side's-total fact on the same years (`whole_total_ended_fact`), so a part states one
-    fact. It gives the total's years, and the years its members' answer shows (`shown`)
-    where the members' data misses some of the years asked too (`_year_facts`)."""
+    """Fold the plain `year_unavailable` fact into the side's-total fact on the same years."""
     facts = list(facts)
     totals = {
         fact.requested_years: fact
@@ -927,8 +761,6 @@ def merged_year_facts(facts: Iterable[DepartureFact]) -> list[DepartureFact]:
 
 
 def _plain_window_fact(fact: DepartureFact) -> bool:
-    """Whether `fact` is `_year_facts`' `year_unavailable` on the years asked: the data's
-    years against them, with nothing else limiting them."""
     return (
         fact.code == "year_unavailable"
         and fact.binding_ref == WHEN_REF
@@ -938,8 +770,6 @@ def _plain_window_fact(fact: DepartureFact) -> bool:
 
 
 def _folded(first: DepartureFact, other: DepartureFact) -> DepartureFact:
-    """`first` naming the entities, set members and sources of `other` too. A fact on no
-    group asks for every entity and set it names."""
     entities = tuple(dict.fromkeys((*first.entities, *other.entities)))
     by_label = {members.label: members for members in first.sets}
     for members in other.sets:
@@ -962,18 +792,9 @@ def _folded(first: DepartureFact, other: DepartureFact) -> DepartureFact:
 
 
 def _modelled_fact(spec: Spec) -> DepartureFact | None:
-    """`modelled_values` when the served method is modelled or estimated. Otherwise, when
-    the answer serves projected years its window opted in to (`HeldBack.served` on
-    `resolved.coverage.held_back`), it fires with those years (`projected_years`) and the
-    sources projecting them. Otherwise it fires with `some_series` set when the answer serves
-    estimates after the reported observations end (`ResolvedSpec.continued`). Use the
-    preview's `SpecObservations.continued` if supplied, as for a composite. Also set
-    `some_series` if a preview group uses a modelled method, serves an estimated point
-    (`ObservationSeries.holds_estimates`), or used a projected exchange rate or deflator
-    (`ObservationSeriesConversion.projected_count`, `deflator_projected`).
-
-    If the coverage window contains only projected years (`_shows_only_projected`),
-    prefer their years and sources to the projection method."""
+    """`modelled_values` when the served values are modelled, estimated or projected. A window of
+    only projected years names those years, not the method.
+    """
     projected = _projected_fact(spec)
     if projected is not None and _shows_only_projected(spec, projected):
         return projected
@@ -993,10 +814,7 @@ def _modelled_fact(spec: Spec) -> DepartureFact | None:
 
 
 def _projected_fact(spec: Spec) -> DepartureFact | None:
-    """`modelled_values` naming the projected years `spec` serves and the sources projecting
-    them, from its coverage's served projected runs clipped to the coverage's window (a run
-    spans every projected year its source provides, whatever the window), or None when it
-    serves none."""
+    """The projected years `spec` serves and their sources, clipped to the coverage window."""
     coverage = spec.resolved.coverage
     runs = [run for run in coverage.held_back or [] if run.kind == "projected" and run.served]
     if not runs:
@@ -1015,9 +833,6 @@ def _projected_fact(spec: Spec) -> DepartureFact | None:
 
 
 def _shows_only_projected(spec: Spec, projected: DepartureFact) -> bool:
-    """Whether every year of `spec`'s coverage window is one of the projected years
-    `projected` names (`_projected_fact`): the window starts at or after the first of them
-    and ends at or before the last, or is open after them."""
     window = spec.resolved.coverage.window
     if window is None or window.start_year is None or projected.projected_years is None:
         return False
@@ -1026,8 +841,6 @@ def _shows_only_projected(spec: Spec, projected: DepartureFact) -> bool:
 
 
 def _holds_estimates(series: ObservationSeries) -> bool:
-    """Whether `series` uses a modelled or estimated method, serves an estimated point,
-    or includes points converted with projected rates or deflators."""
     facet = series.facet.get("measurementMethod")
     if series.holds_estimates or (facet is not None and facet.ref in MODELLED_MEASUREMENT_METHODS):
         return True
@@ -1035,12 +848,9 @@ def _holds_estimates(series: ObservationSeries) -> bool:
 
 
 def _year_facts(spec: Spec, *, operations: Sequence[Operation]) -> list[DepartureFact]:
-    """`year_unavailable` for a named year or range, and for each operation's target year,
-    that falls outside the full span with data (`ResolvedSpec.data_years`), which the projected
-    years the answer serves extend (`_projected_fact`). `shown` is
-    the part of the answer's served span (earliest
-    start to latest end over the Spec's statistical variables, clipped to the window) the request
-    overlaps. None when the answer states no span or the data's years are unknown."""
+    """`year_unavailable` for requested or target years outside the span with data, which served
+    projected years extend.
+    """
     served = _served_span(spec)
     data_years = spec.resolved.data_years
     if served is None or data_years is None:
@@ -1073,16 +883,12 @@ def _year_facts(spec: Spec, *, operations: Sequence[Operation]) -> list[Departur
 _SCOPE_LIMITS: Mapping[str, Literal["imputed_multilateral", "published_total"]] = MappingProxyType(
     {"imputed_coverage": "imputed_multilateral", "option_not_covered": "published_total"}
 )
-"""What leaves out the years a partial scope option does not cover, by its reason."""
 
 
 def _scope_window_facts(spec: Spec) -> list[DepartureFact]:
-    """`year_unavailable` for each scope choice whose active option the request's words
-    asked for (an explicit entry with a text origin) and that covers fewer years than the
-    part asks for (`OptionAvailability.status` partial), so the answer serves the latest
-    run of them, the window its binding sets (`scope.build._compiles_over_window`). A
-    switch to such an option states its years in its label, so it departs nothing.
-    `asked` is the range the part asked for, None for every year."""
+    """`year_unavailable` for each scope option the request asked for that covers only part of its
+    years.
+    """
     scope = spec.resolved.scope_choices
     if scope is None:
         return []
@@ -1120,16 +926,9 @@ def _scope_window_facts(spec: Spec) -> list[DepartureFact]:
 
 
 def core_contribution_facts(spec: Spec) -> list[DepartureFact]:
-    """`core_contribution_read` for each destination the answer names on the multilateral
-    side (`dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side`) of a published total that
-    declares a bilateral source (`dfo_data_tools.indexes.code_index.model.scope_conventions.BILATERAL_SOURCES`), DAC2a's
-    total ODA, read on its dataset: its numbers at that destination are the provider's core
-    contributions to it. The fact follows from the destination, with or without
-    a provider axis, as for every provider's ODA to one agency, and a resubmit states it too.
-    `shown` is the recipient's name in the code index, and `recipient` its kind as a
-    destination of that dataset: an organisation, a total or a residual. An answer binding a
-    composite, or a provenance set naming one (`dfo_data_tools.indexes.code_index.model.composites.binds_composite`), reads
-    no published total, so it includes none."""
+    """`core_contribution_read` for each multilateral destination of DAC2a total ODA, whose figures
+    there are the provider's core contributions. Composites read no published total and get none.
+    """
     identity = spec.definition.identity
     key = next((key for key in identity.entities if role_key_axis(key) == "destination"), None)
     if key is None:
@@ -1161,13 +960,9 @@ def core_contribution_facts(spec: Spec) -> list[DepartureFact]:
 
 
 def _codes_summed_facts(spec: Spec) -> list[DepartureFact]:
-    """`codes_summed` for each how slot binding a declared parent code
-    (`dfo_data_tools.indexes.code_index.model.declarations.DeclaredParent`) whose served data has one of its children
-    other than the one its name means (`DeclaredParent.named_for`): the children the
-    statistical variables with points include (`ResolvedSpec.held_members`), as the code index records
-    their constraints, in the parent's declared order. Data with `named_for` alone, or no child, states nothing, so "IATI
-    disbursements by UNFPA in 2024", which UNFPA files as expenditure alone, says it shows
-    expenditure, and an answer with only type 3 disbursements yields no departure."""
+    """`codes_summed` for each declared parent code whose served data has a child other than the one
+    its name means.
+    """
     held = spec.resolved.held_members
     if not held:
         return []
@@ -1210,18 +1005,13 @@ def _codes_summed_facts(spec: Spec) -> list[DepartureFact]:
 
 
 def _summed_code(row: CodeRow | None, dcid: str) -> SummedCode:
-    """A child of a `codes_summed` departure by its short name, else its label, else its
-    dcid, with its classification code."""
     if row is None:
         return SummedCode(name=dcid, code=None)
     return SummedCode(name=row.short_name or row.label, code=row.code)
 
 
 def window_gap_fact(gap: WindowGap | None) -> DepartureFact | None:
-    """`year_unavailable` for a `no_observations` answer whose elected result contains data at
-    the place but no point in the years read (`Materialised.window_gap`): the years asked,
-    and the first and last years with data, `None` when these are unknown. The answer
-    shows nothing, so `shown` is `None`. None without a gap."""
+    """`year_unavailable` for a no-data answer with data outside the years read."""
     if gap is None:
         return None
     start, end = gap.years.start_year, gap.years.end_year
@@ -1247,12 +1037,9 @@ def whole_total_ended_fact(
     whole_of: tuple[PartyClass, ...],
     total: tuple[str, ...],
 ) -> DepartureFact:
-    """`year_unavailable` for an answer that lists the members of a side because the
-    source's total of the side (`over`, covering the `whole_of` classes) has no point in
-    the `requested` years, though it has `total_years`
-    (`phase_election._settle_places`). The members have the requested years, so the
-    answer shows them. `data_years` are the total's, and `total` its parties, empty where the
-    total is read on other bindings than the members."""
+    """`year_unavailable` for an answer listing a side's members because the side's total has no
+    point in the requested years.
+    """
     return DepartureFact(
         code="year_unavailable",
         binding_ref=WHEN_REF,
@@ -1274,10 +1061,7 @@ def conversion_period_fact(
     requested: tuple[int | None, int | None] | None,
     shown: tuple[int, int],
 ) -> DepartureFact:
-    """`year_unavailable` for an answer a unit request converts over `converted` alone: the
-    years its tables cover inside the `served` years with data. `shown` is the span
-    the narrowed answer serves, and `requested` the range the request named, None for
-    every year."""
+    """`year_unavailable` for an answer a unit request converts over only part of its years."""
     return DepartureFact(
         code="year_unavailable",
         binding_ref=WHEN_REF,
@@ -1293,9 +1077,7 @@ def conversion_period_fact(
 def stale_trailing_fact(
     *, asked: tuple[int, int], data_years: tuple[int, int], shown: tuple[int, int]
 ) -> DepartureFact:
-    """`year_unavailable` for a trailing span whose newest year with data is stale
-    (`region.trailing`). Record the requested calendar years, the full years with data,
-    and the trailing span the answer shows."""
+    """`year_unavailable` for a trailing span whose newest year with data is stale."""
     return DepartureFact(
         code="year_unavailable",
         binding_ref=WHEN_REF,
@@ -1309,12 +1091,9 @@ def stale_trailing_fact(
 def shortened_trailing_fact(
     *, asked: tuple[int, int], shown: tuple[int, int], data_years: tuple[int, int] | None
 ) -> DepartureFact:
-    """`year_unavailable` for a span counted back from now whose range starts after the
-    newest year with data for a higher-ranked member
-    (`region.trailing.settle_trailing`), so it shows fewer years than the span counts: the
-    calendar years the words cover and the years the answer shows. `data_years` is the
-    years with data when its newest year is stale (`stale_trailing_fact`). Otherwise
-    it is None, since the years before the range can contain data."""
+    """`year_unavailable` for a trailing span starting after a higher-ranked member's newest year.
+    `data_years` is None unless stale, since earlier years can have data.
+    """
     return DepartureFact(
         code="year_unavailable",
         binding_ref=WHEN_REF,
@@ -1329,10 +1108,7 @@ def shortened_trailing_fact(
 def deflator_omission_fact(
     omitted: Sequence[tuple[str, tuple[int, ...], tuple[int, ...]]], *, unnamed: int = 0
 ) -> DepartureFact:
-    """`year_unavailable` for an answer whose constant-price conversion leaves out the rows
-    of `omitted` entities, each by name with the years it leaves out and keeps, and of
-    `unnamed` entities without a name. Choosing another unit or base year on the
-    unit token clears it."""
+    """`year_unavailable` for a constant-price answer whose missing deflators leave out rows."""
     return DepartureFact(
         code="year_unavailable",
         binding_ref=UNIT_REF,
@@ -1342,15 +1118,11 @@ def deflator_omission_fact(
 
 
 def deflator_omission_undecided_fact() -> DepartureFact:
-    """`year_unavailable` for a constant-price answer whose conversion may leave out rows a
-    missing deflator lacks, when the loaded tables cannot say whose
-    (`unit.conversion.UNDECIDED`), cleared by another unit or base year on the unit token."""
+    """`year_unavailable` where rows may be left out but the tables cannot say whose."""
     return DepartureFact(code="year_unavailable", binding_ref=UNIT_REF, omission_undecided=True)
 
 
 def _shown_years(start: int | None, end: int | None, *, span: tuple[int, int]) -> tuple[int, int]:
-    """The years an answer over the requested range shows: the part of the data's `span`
-    the range overlaps, or the whole span when they do not share any year."""
     first, last = span
     shown_first = first if start is None else max(start, first)
     shown_last = last if end is None else min(end, last)
@@ -1358,14 +1130,11 @@ def _shown_years(start: int | None, end: int | None, *, span: tuple[int, int]) -
 
 
 def _span_text(years: tuple[int, int]) -> str:
-    """A span of years: one year, or `S to E`."""
     first, last = years
     return str(first) if first == last else f"{first} to {last}"
 
 
 def _served_span(spec: Spec) -> tuple[int, int] | None:
-    """The earliest start year and latest end year over the Spec's statistical variables' served
-    ranges, or None when no `StatVar` states both bounds."""
     starts: list[int] = []
     ends: list[int] = []
     for stat_var in spec.resolved.members:
@@ -1379,13 +1148,10 @@ def _served_span(spec: Spec) -> tuple[int, int] | None:
 
 
 def _outside(start: int | None, end: int | None, *, first: int, last: int) -> bool:
-    """Whether a requested range, either bound open, reaches past the served span."""
     return any(year is not None and not first <= year <= last for year in (start, end))
 
 
 def _range_text(start: int | None, end: int | None) -> str:
-    """A requested range as the request names it: one year, `S to E`, `S or later`, or
-    `E or earlier`."""
     if start is not None and end is not None:
         return str(start) if start == end else f"{start} to {end}"
     if start is not None:

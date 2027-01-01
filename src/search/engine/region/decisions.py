@@ -1,10 +1,4 @@
-"""Pre-pipeline gates for set references and the places a Spec binds.
-
-``PlaceSetRefusedError`` is the refusal of a shape that cannot bind its place sets: its
-places exceed the one bound (``PlaceSetTooLargeError``), or a set has no reading every role
-it fills admits (``PlaceSetNotAdmittedError``).
-``place_scope_defaulted_warning`` words the warning a defaulted scope includes.
-"""
+"""Gates for set references and the places a Spec binds."""
 
 from __future__ import annotations
 
@@ -27,12 +21,8 @@ def detect_set_ref(
     value_dcids: list[str],
     graph: EngineGraphClient,
 ) -> GraphRef | None:
-    """Return the taxonomy parent of a BindingSet that covers all its children.
-
-    Checks one level: each member must have the same sole parent, whose full
-    child set equals the members. Missing or ambiguous parents, partial matches,
-    or an unreadable parent label return ``None``. Callers restrict this check
-    to what/how axes.
+    """The taxonomy parent whose full child set equals the members, else None. Call on what/how axes
+    only.
     """
     if len(value_dcids) < 2:
         return None
@@ -61,14 +51,14 @@ def detect_set_ref(
 
 
 class PlaceSetRefusedError(Exception):
-    """A shape cannot bind its place sets. An elected shape answers with no data, and an
-    alternate, a sibling or a relaxation is dropped."""
+    """A shape cannot bind its place sets. An elected shape answers no data, and any other is
+    dropped.
+    """
 
 
 class PlaceSetTooLargeError(PlaceSetRefusedError):
-    """A shape's places exceed the one bound on the places a Spec binds
-    (``SearchSettings.max_child_places``). ``count`` is the number of places counted against
-    ``bound``, the distinct dcids per role summed over the roles.
+    """A shape's places exceed `SearchSettings.max_child_places`, counted as distinct dcids per role
+    and summed.
     """
 
     def __init__(self, *, count: int, bound: int) -> None:
@@ -78,12 +68,9 @@ class PlaceSetTooLargeError(PlaceSetRefusedError):
 
 
 class PartyReadingWithdrawn(Exception):
-    """A part read with a word naming a party (`place_roles.stated_party_words`) cannot
-    answer from that party: no pooled shape binds it, or another shape reads a phrase the
-    shapes binding it do not (`phase_rank_bind.with_party_reading`), or a read failed. The
-    part is resolved again without the party reading (`pipeline.resolve_variable`), which
-    includes `lost`, the withdrawn reading's record, without the scopes it consulted, which
-    decided nothing the reply contains."""
+    """A party reading cannot answer, so the part is resolved again without it, keeping the record
+    `lost` without the scopes it consulted.
+    """
 
     def __init__(self, *, lost: DegradedReads | None = None) -> None:
         super().__init__("party reading withdrawn")
@@ -91,9 +78,7 @@ class PartyReadingWithdrawn(Exception):
 
 
 class PlaceSetNotAdmittedError(PlaceSetRefusedError):
-    """Sets that no reading can serve. Either a member-by-member request uses a role
-    that excludes the member type or every reading's type is excluded on some
-    role it fills. ``place_sets`` are those sets, in query order."""
+    """No reading of a set's type suits the roles it fills."""
 
     def __init__(self, place_sets: tuple[PlaceSet, ...]) -> None:
         super().__init__(f"no admitted reading for {', '.join(s.name for s in place_sets)}")
@@ -101,7 +86,6 @@ class PlaceSetNotAdmittedError(PlaceSetRefusedError):
 
 
 def place_scope_defaulted_warning(scope: DefaultPlaceScope) -> Warning:
-    """The ``PLACE_SCOPE_DEFAULTED`` warning for a defaulted scope, naming its mode."""
     return Warning(
         code=PLACE_SCOPE_DEFAULTED,
         severity="warn",

@@ -1,22 +1,6 @@
-"""One `datasets.delivery` log line per successful data-serving door call.
-
-The door fills a `Delivery` from facts already in hand and logs its line with `log_delivery` once
-it has built the response. The line is logged only when a spec id is recorded, and a logging fault
-never fails the response.
-
-The line includes the request's `dfo_data_tools.platform.wire.caller.DeliveryIdentity` beside the facts, as
-structured fields (`dfo_data_tools.platform.telemetry.cloud_logging.JSON_FIELDS_ATTR`) and a short message:
-
-- `door`, `trace_id`, and `admission`, `caller`, `caller_source`, `upstream`, `surface`,
-  `client`, `user_agent`, `turn_id`, `mcp_client` from the identity.
-- `spec_id` and `content_version`.
-- `measures`, the sorted bare `StatVar` dcids of the version's `resolved_stat_vars` where the door
-  reads them, else `None`, cut to `MEASURES_CAP` with `measures_truncated` set. `measure_count`
-  wherever the statistical variables are known.
-- `series_count`, `rows_available` (the version's `coverage.rows`) and `rows_served`, the rows that
-  left, `None` where the door records none.
-- `revalidated`, true on a read answered 304 to a matching `If-None-Match`, which
-  does not send any body and so can be left out of a count of deliveries, and false otherwise.
+"""One `datasets.delivery` log line per data-serving door call, logged only with a spec id. A
+logging fault never fails the response. A 304 sends no body, so `revalidated` lets a count of
+deliveries leave it out.
 """
 
 from __future__ import annotations
@@ -34,13 +18,12 @@ from dfo_data_tools.platform.wire.caller import current_delivery_identity
 logger = logging.getLogger("dfo_apis.datasets.runtime.delivery")
 
 MEASURES_CAP = 200
-"""The most StatVars one line lists. Cloud Logging drops an entry over 256 KB."""
+"""Cloud Logging drops an entry over 256 KB."""
 
 
 @dataclass
 class Delivery:
-    """What one door call served, filled as the door comes to each fact. A call that does not set
-    `rows_served` logs null."""
+    """A call that does not set `rows_served` logs null."""
 
     spec_id: str | None = None
     content_version: str | None = None
@@ -53,7 +36,6 @@ class Delivery:
 
 
 def delivery_measures(trace: Mapping[str, Any]) -> tuple[str, ...] | None:
-    """The bare statistical variable references recorded in the trace."""
     entries = trace.get("resolved_stat_vars")
     if not isinstance(entries, list):
         return None
@@ -66,7 +48,7 @@ def delivery_measures(trace: Mapping[str, Any]) -> tuple[str, ...] | None:
 
 
 def log_delivery(door: str, delivery: Delivery) -> None:
-    """Log `delivery`'s line for `door`, if it recorded a spec id. It never raises."""
+    """Never raises."""
     if delivery.spec_id is None:
         return
     try:
@@ -110,7 +92,6 @@ def log_delivery(door: str, delivery: Delivery) -> None:
             extra={JSON_FIELDS_ATTR: fields},
         )
     except Exception as exc:
-        # A log line must not fail the response it describes.
         logger.warning("datasets.delivery line failed: %s", type(exc).__name__)
 
 

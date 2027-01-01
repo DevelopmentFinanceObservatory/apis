@@ -1,48 +1,9 @@
-"""`datasets-maintenance admin write-names [--dry-run]`: write the files with the names for every
-stored v2 version that lacks them.
+"""`admin write-names`: write the files with names for every stored v2 version that lacks them.
+Until then its JSON rows and `parquet` and xlsx files answer `503` `file_pending`.
 
-A build writes the canonical Parquet, the named Parquet (`data`), the CSV and the codebook
-(`files.write_version_files`). A version `admin migrate-pins` or `admin backfill-cited-frames`
-kept has no named Parquet, and neither does one an image without that file built. Until it has
-one, its JSON rows and its `parquet` and xlsx files answer `503` with cause `file_pending`.
-
-The run visits each unexpired version whose `files` lack `data`, in id order, working and kept
-copies alike. For each it reads the canonical Parquet and checks it against its recorded SHA-256,
-reads the graph fields of the nodes the frame names as a build does (`facts.read_build_fields`),
-and writes the named Parquet, the CSV and the codebook to the working bucket under a prefix of
-the run's own, `{cv}/names-{run}.1/`. A kept version's three files are then copied to the pinned
-bucket. The run reads the row again as it starts on the version, and one transaction locks the
-row and, while its `files` are still exactly the ones that read gave, records the canonical
-Parquet with the three new files (`v2_versions.replace_files`), fails the version's
-live xlsx and bundle jobs with `jobs.FILES_REPLACED`, so a running attempt records nothing, and
-queues new ones, which the `recover` task dispatches. An xlsx or bundle recorded before is dropped
-with the CSV it was written from, and the pinned objects a kept version's new `files` do not name
-are logged (`publication.log_orphaned_pinned`) and go with the version. The version's id, its
-canonical Parquet, its `release`, `kept_at`, `expires_at` and `hold` rows and every other fact stay,
-and no version is deleted.
-
-Our graph and the UN's each name their own nodes. When three reads of one of them fail in a row,
-the run asks it for nothing more (`enrichment.NamesByServer`): each later version that needs a
-name from it is left at once, and the versions that need none are written.
-
-The names and codes are those the graph and the code index give when the run reads them. The
-units take the price basis that the version's build stored in its facts.
-
-Each version commits alone and a version with `data` is not visited, so a run can be stopped at
-any point and started again. A version stopped before its transaction keeps the files it had, and
-the objects written for it, which no row names, go with the working bucket's age rule or with the
-version's pinned objects.
-
-A version left as it was is counted under one reason: `withdrawn`, one a takedown withdrew,
-and `expired`, one that expired during the run, both out of scope; `unreadable`, whose canonical
-Parquet is gone, has other bytes or is no canonical frame; `names_unread`, whose names a graph
-server did not give; `changed`, whose `files` another writer changed while the run wrote its own;
-and `failed`, for any other error. The run writes one `datasets_names_unwritten`
-`WARNING` line for each version under the last four, then one `datasets_names_written` line, and
-exits 1 when any version is left under them. A rerun visits those versions again.
-
-`--dry-run` reads the same rows and canonical Parquet files, reads no graph, writes nothing and
-counts what a run would write.
+Files are written under a prefix of the run, and the row takes them only while its `files` are still
+those the run read. Version ids, canonical Parquet and `hold` rows stay. Each version commits alone,
+so the run can be stopped and started again.
 """
 
 from __future__ import annotations
@@ -116,11 +77,8 @@ logger = logging.getLogger(__name__)
 
 TASK = "write-names"
 BATCH = 50
-"""The most version rows one listing reads."""
 NAMES_READ_SECONDS = 60.0
-"""How long the graph read of one version's names may take."""
 WRITTEN: tuple[FileFormat, ...] = ("data", "csv", "codes")
-"""The files the run writes for a version. The canonical Parquet is the one it has."""
 
 
 class GraphReadSettings(BaseSettings):
@@ -146,19 +104,15 @@ class Left(StrEnum):
 
 
 OUT_OF_SCOPE = frozenset({Left.WITHDRAWN.value, Left.EXPIRED.value})
-"""The reasons that do not fail the run: no route serves the files of such a version."""
+"""No route serves the files of such a version, so these do not fail the run."""
 
 
 class FrameUnreadable(Exception):
-    """The version's canonical Parquet is gone, has other bytes or is no canonical frame."""
+    """The canonical Parquet is gone, has other bytes or is no canonical frame."""
 
 
 @dataclass
 class NamesRun:
-    """What a run found and did. `working` and `kept` count the versions without `data` by the
-    copy their files are read from, `written` those that have it now, or would on a dry run, and
-    `left` the rest by reason."""
-
     working: int = 0
     kept: int = 0
     written: int = 0
@@ -176,10 +130,6 @@ class NamesRun:
 
 @dataclass(frozen=True)
 class NameWriter:
-    """What a run reads and writes with: the store, the reads of each bucket, the writes to the
-    working bucket, the copies to the pinned one, the names of the graph servers and the
-    code index."""
-
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
     objects: NamedObjects
@@ -189,8 +139,6 @@ class NameWriter:
 
 
 def write_names(writer: NameWriter, *, dry_run: bool = False) -> NamesRun:
-    """Write the named files of every unexpired version that lacks them, or with `dry_run` count
-    them only, as the module docstring describes."""
     run = NamesRun()
     after = ""
     while True:
@@ -223,9 +171,7 @@ def write_names(writer: NameWriter, *, dry_run: bool = False) -> NamesRun:
 
 
 def _visit(writer: NameWriter, version: Version, *, dry_run: bool) -> tuple[Left | None, str]:
-    """Write the named files of `version`, as its row stands now, and return why it was left with
-    the evidence, `None` when it has them. A row that gained `data` since it was listed is done.
-    An error of one version leaves that version and the run goes on."""
+    """A row that gained `data` since it was listed is done. An error leaves only that version."""
     try:
         with writer.store.transaction() as tx:
             if v2_versions.get_withdrawal(tx, version.version_id) is not None:
@@ -251,10 +197,8 @@ def _expired(tx: Transaction, row: Version) -> bool:
 
 
 def _canonical_frame(reads: Mapping[Tier, NamedReads], version: Version) -> Frame:
-    """The frame in `version`'s canonical Parquet, checked against the recorded SHA-256.
-
-    Raises:
-        FrameUnreadable: The object is gone, has other bytes or is no canonical frame.
+    """Raises:
+    FrameUnreadable: The object is gone, has other bytes or is no canonical frame.
     """
     tier, name = file_location(version, "parquet")
     try:
@@ -273,8 +217,6 @@ def _canonical_frame(reads: Mapping[Tier, NamedReads], version: Version) -> Fram
 
 
 def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
-    """Write the named files of `version`, whose rows are `frame`, and record them."""
-
     def chunks() -> Iterator[Frame]:
         yield frame
 
@@ -321,10 +263,9 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
 def _record(
     writer: NameWriter, version: Version, written: Mapping[FileFormat, RecordedFile]
 ) -> Left | None:
-    """Record `written` on the row, with the canonical Parquet it has, and replace its file
-    jobs, while the row's `files` are exactly `version`'s, the ones the run read. A row with any
-    other files is left for a rerun. A kept row takes them once they are in the pinned bucket, so
-    a version kept since the run read it is copied and its row locked again."""
+    """Only while the row's `files` are exactly those the run read. A version kept since then is
+    copied and locked again.
+    """
     version_id = version.version_id
     files: dict[FileFormat, RecordedFile] = {"parquet": version.files["parquet"], **written}
     kept = version.kept_at is not None
@@ -359,12 +300,9 @@ def _record(
 
 
 def write_names_command(*, dry_run: bool = False) -> int:
-    """Run `write_names` over the runtime store and the two artefact buckets, with the graph, the
-    served release and the published origin catalogue the worker reads, and write the
-    `datasets_names_written` line. Exits 1 for unreadable settings, no graph release to open
-    (`served_release.RELEASE_UNAVAILABLE`) or a run that raised, with one
-    `datasets_maintenance_failed` line, and for a version left under a reason outside
-    `OUT_OF_SCOPE`."""
+    """Exits 1 for unreadable settings, a run that raised, or a version left under a reason outside
+    `OUT_OF_SCOPE`.
+    """
     try:
         reads = GraphReadSettings()
         settings = DatasetsSettings.from_env()
@@ -423,7 +361,6 @@ def write_names_command(*, dry_run: bool = False) -> int:
 
 
 def report_names(run: NamesRun, *, dry_run: bool) -> int:
-    """Write the `datasets_names_written` line of `run` and return its exit code."""
     outcome = run.outcome()
     emit(
         "datasets_names_written",

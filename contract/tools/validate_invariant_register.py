@@ -33,7 +33,6 @@ def baseline_rows(ref: str) -> list[dict]:
 
 
 def definitions(path: Path) -> set[str]:
-    """Read module-level tests and methods of pytest test classes."""
     tests = set()
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     for node in ast.parse(path.read_bytes(), filename=str(path)).body:

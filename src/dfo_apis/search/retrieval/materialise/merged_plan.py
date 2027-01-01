@@ -1,52 +1,10 @@
 """Rebuild a same-shape merged answer's read plan in memory from its members' plans.
 
-A merged answer elects as one answer does: one facet group across every `StatVar` it reads
-(`plan_kinds.PairPlan`, a bulk plan's lead facet), and under `latest` one year for every
-`StatVar` across every entity it names (`PairPlan.elected_years`). Its members' counts
-therefore do not add up to the merged answer's counts. `merged_read_plan` builds the plan a
-resolve of the merged identity builds and runs those elections over it, using the members'
-plans and the request's coverage index. The merged Spec's download, coverage and headline
-come from the same functions used for a single answer. It does not make any graph read.
-
-- A role-bearing per-observation-group plan reads its groups and probes from the coverage index under
-  the union of the members' bound roles (`role_scope.pair_series`, `role_scope.member_probes`),
-  as a resolve reads them. Each `StatVar` then keeps the facets its members' plans kept under
-  their elected datasets and the request's facet filter (`read_plan.in_elected_datasets`,
-  `ReadPlan.narrowed`), each of which keeps or drops a facet by the facet alone. A unit
-  request's units, which an answer elects over its group, are not such a filter, and the
-  caller rebuilds no plan for members narrowed by them (`same_shape._merged_counts`).
-- A standard per-observation-group plan unions the members' groups, already filtered, over the union of
-  their places, and elects over probes built from them (`plan_series.series_probes`), as
-  `read_plan.plan_standard` does.
-- A bulk plan unions the members' candidates, keeps each `StatVar`'s pairs separate, and elects again
-  (`plan_series.role_election`).
-
-The rows a conversion leaves out and the members a unit decision leaves out retain
-(`ReadPlan.omitting`, `ReadPlan.leaving_out`).
-
-A caller whose merged identity reads only some sources passes `admits_source`. Every member's
-candidates of another source are dropped before the merge elects, as a resolve of that identity
-never reads them. A standard merge that dropped one may tie on a variable's whole breadth where
-the members' facets did not. It reads that breadth as the resolve does, so its plan is the one
-the resolve builds, and that is the merge's one graph read.
-
-The plan is None where it cannot be rebuilt without a read the members did not make, or
-where the members' plans do not decide it:
-
-- plans of different kinds, years, places-scope, or role names;
-- a role-bearing per-observation-group plan with an unbound role and an open axis, when its preview
-  counts members kept by the role-class election but absent from every plan.
-- a role-bearing per-observation-group plan whose statistical variables times bound entities, or whose groups, exceed
-  `obs_preview_max_pairs`, which a resolve reads in bulk;
-- a role-bearing `StatVar` with a facet at the merged entities that no member's plan included. No plan records its filtering.
-- a standard merge across places whose members read different statistical variables, when no plan
-  records the groups at the other members' places.
-- a standard plan leaving rows out for a conversion, whose group was elected over the
-  groups it then left out (`PairPlan.omitting`), which the plan does not record;
-- a standard merge at one place whose election ties on a variable's whole breadth
-  (`dfo_data_tools.materialise.facets.candidates.PendingBreadth`), which only a graph read settles;
-- bulk plans at different entities or year lists, sharing a `StatVar`, or leaving rows out for
-  a conversion, which a bulk plan elects before it leaves them out (`BulkPlan.omitting`).
+A merged answer elects one facet group and one `latest` year, so members' counts do not add up to
+its counts. It builds the plan a resolve of the merged identity would, and the plan is None wherever
+that cannot be done from what the members read. A unit request's elected units are not a facet
+filter, so callers rebuild nothing for members narrowed by them. The one graph read is a variable's
+whole breadth, needed when dropping a source leaves a tie.
 """
 
 from __future__ import annotations
@@ -95,11 +53,9 @@ def merged_read_plan(
     admits_source: Callable[[str | None], bool] | None = None,
     deadline: float | None = None,
 ) -> ReadPlan | None:
-    """The read plan of the same-shape merge of the answers `plans` read, one plan each, or
-    None where the module docstring says it cannot be rebuilt. One plan is its merge.
-    `admits_source` says whether the merged identity reads a facet of a provenance, and None
-    admits every one. An election without a facet it refuses reads the variable's whole
-    breadth by `deadline` if a tie needs it."""
+    """The read plan of the merge, or None where it cannot be rebuilt. One plan is its merge.
+    `admits_source` None admits every provenance.
+    """
     dropped = False
     if admits_source is not None:
 
@@ -137,7 +93,6 @@ def merged_read_plan(
 
 
 def _candidates(plan: ReadPlan) -> Iterable[tuple[str, Facet | RoleFacetCandidate]]:
-    """Every candidate `plan` holds, with its statistical variable."""
     if isinstance(plan, BulkPlan):
         for merged in plan.candidates.values():
             for sv, candidates in merged.by_sv.items():
@@ -150,9 +105,7 @@ def _candidates(plan: ReadPlan) -> Iterable[tuple[str, Facet | RoleFacetCandidat
 
 
 def _admitted(plan: ReadPlan, admits: Admits) -> ReadPlan:
-    """`plan` with the candidates `admits` accepts alone, for the merge to elect over. A
-    per-observation-group plan keeps its elections, which the merge does not read, so none
-    runs here."""
+    """A per-observation-group plan keeps its elections, which the merge does not read."""
     if isinstance(plan, BulkPlan):
         return plan.narrowed(admits)
     return replace(
@@ -173,23 +126,18 @@ def _members(plans: Sequence[ReadPlan]) -> tuple[str, ...]:
 
 
 def _family(plans: Sequence[ReadPlan]) -> tuple[str, ...]:
-    """The variables the reads of `plans` confirmed their members from (`PlanRoles.family`)."""
     return tuple(
         dict.fromkeys(sv for plan in plans if plan.roles is not None for sv in plan.roles.family)
     )
 
 
 def _declared(plans: Sequence[ReadPlan]) -> DeclaredPolicies:
-    """The defaults each member of `plans` declares (`PairPlan.declared`), so the merged
-    plan agrees on them over the union's populated members (`PairPlan.declared_defaults`)."""
     return {sv: axes for plan in plans for sv, axes in plan.declared.items()}
 
 
 def _merged_role_pairs(
     plans: Sequence[PairPlan], *, coverage_index: CoverageIndex
 ) -> PairPlan | None:
-    """The role-bearing per-observation-group plan of the merge, read from coverage under the union of
-    the members' bound roles and kept to the facets the members' plans kept."""
     roles = [plan.roles for plan in plans if plan.roles is not None]
     role_names = roles[0].role_names
     if any(set(r.bound) != set(role_names) for r in roles):
@@ -251,12 +199,9 @@ def _refuse_breadth(stat_vars: Sequence[str], *, deadline: float | None) -> NoRe
 def _merged_standard(
     plans: Sequence[PairPlan], *, reads_breadth: bool, deadline: float | None
 ) -> PairPlan | None:
-    """The standard per-observation-group plan of the merge, built from the members' groups over the
-    union of their places and elected over probes built from them. Each probe's whole breadth
-    refuses to read (`_refuse_breadth`), so an election that would read it does not leave any plan,
-    unless `reads_breadth`, when it is read by `deadline` through the request's reader. The plan
-    states the merged answer's counts and is not elected again, so its probes have no
-    breadth a later election could read."""
+    """Without `reads_breadth`, an election needing a variable's whole breadth leaves no plan. The
+    merged plan is not elected again, so its probes have no breadth to read.
+    """
     first = plans[0]
     if any(plan.scope != first.scope or plan.omitted for plan in plans):
         return None
@@ -293,9 +238,7 @@ def _merged_standard(
 
 
 def _merged_bulk(plans: Sequence[BulkPlan]) -> BulkPlan | None:
-    """The bulk plan of the merge of `plans`, which read disjoint statistical variables at the same
-    entities over the same year list. Their candidates are unioned by facet, each `StatVar`'s
-    pairs stay separate, and the facet is elected again."""
+    """The plans must read disjoint statistical variables at the same entities and years."""
     first = plans[0]
     if any(
         plan.roles != first.roles or plan.read_years != first.read_years or plan.omitted

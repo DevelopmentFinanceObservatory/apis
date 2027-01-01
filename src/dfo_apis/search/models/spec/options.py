@@ -165,9 +165,6 @@ class SlotOptions(StrictModel):
     )
 
 
-# EntityOptions: candidates for a directional entity axis
-
-
 class EntityOptions(StrictModel):
     """Candidates for one directional entity axis.
 
@@ -211,9 +208,6 @@ class EntityOptions(StrictModel):
             "already confirmed while resolving this flow axis"
         )
     )
-
-
-# FacetOptions: the candidate set a facet axis was chosen from
 
 
 class FacetOptions(StrictModel):

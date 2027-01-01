@@ -1,20 +1,7 @@
-"""The citation a frame loads with, and what each source it cites documents, read for
-`dfo_apis.presentation.frames.frame_store.LiveFrameStore.load`.
+"""The citation a frame loads with, and what each source it cites documents.
 
-A published `ops_` frame's version stores only its lineage, so `load()` adds a citation as
-`manifest["citation"]`. A frame whose recipe names roots that cite sources is cited as the
-derived manifest cites it, its roots' citations merged (`dfo_apis.datasets.analysis.derived.recipe_citation`),
-and those are filled as a dataset version's stored citation is. A frame with no recipe, or
-whose roots cite nothing, is cited with the sources its `provenance` column names, read from
-the graph. That read covers the first 300 distinct refs in row order. Later refs are cited by
-their ref alone. A dataset version's stored citation is served with its empty documentation and licence fields
-filled from a live read of the sources with an empty field
-(`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`), as a Datasets bundle cites it; a stored
-citation with every field set reads nothing. A frame that has a description record reads
-every cited source, since its card words what each source's document says. Either citation
-read documents each source it reads, one read per load, and the frame includes what each
-source's document says, its publisher, last download and next release, as
-`ResolvedFrame.source_documents`.
+A derived frame is cited by its recipe roots' citations, else by the sources its `provenance` column
+names. A dataset version's stored citation has its empty fields filled from the graph.
 """
 
 from __future__ import annotations
@@ -46,16 +33,12 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 logger = logging.getLogger(__name__)
 
 CITATION_READ_CAP = 300
-"""Distinct source refs `cited_manifest` sends to `read_source_citations` in one `load()` call:
-a derived frame's provenance refs in row order, a root frame's stored citation sources in their
-order. On a derived frame a ref beyond the cap is cited by its ref alone, as a ref the graph does
-not hold is. On a root frame a source beyond the cap keeps its stored fields and documents
-nothing."""
+"""Distinct source refs read per `load()`. A derived frame's ref past the cap is cited by ref alone;
+a root frame's keeps its stored fields and documents nothing.
+"""
 
 
 def _source_documents(live: Mapping[str, SourceCitation]) -> dict[str, SourceDocumentFacts]:
-    """What each documented source's document says, by provenance dcid, as the Datasets
-    description door reads it: its publisher, its last download and its next release."""
     return {
         ref: SourceDocumentFacts(
             publisher=doc.source.ref if doc.source is not None else None,
@@ -68,29 +51,20 @@ def _source_documents(live: Mapping[str, SourceCitation]) -> dict[str, SourceDoc
 
 
 def _documented(live: Mapping[str, SourceCitation]) -> bool:
-    """Whether every documentation read behind `live` answered."""
     return not any(cited.documentation_read_failed for cited in live.values())
 
 
 def cited_manifest(
     deps, frame: ResolvedFrame, *, stored_manifest: Mapping[str, object], deadline: float
 ) -> tuple[Mapping[str, object], dict[str, SourceDocumentFacts], bool]:
-    """The manifest with its live citation, what each cited source's document says, and
-    whether every citation read completed. One documented citation read
-    (`source_citations`) serves both. A derived frame whose recipe roots cite sources
-    (`roots_citation`) is cited with them, filled as a root frame's stored citation is.
-    Any other derived frame cites its provenance refs from the graph. A root frame's stored
-    citation has its empty fields filled
-    (`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`) from a read of its distinct sources with
-    an empty `HEALED_FIELDS` member, or of all its distinct sources when the frame has a
-    description record, whose card words what each source's document says. The read
-    covers the first `CITATION_READ_CAP` of those. A source beyond the cap stands as
-    stored and documents nothing. A root frame with no source to read reads nothing. With no
-    graph, or no stored citation on a root frame, the stored manifest stands, documents
-    nothing and is complete.
+    """The manifest with its live citation, each source's document facts, and whether every read
+    completed.
+
+    With no graph, or no stored citation on a root frame, the stored manifest stands and counts as
+    complete.
 
     Raises:
-        ValueError: a derived frame has no `retrieved_on`, which the frame store always sets.
+        ValueError: A derived frame has no `retrieved_on`, which the frame store always sets.
     """
     frame_ref = frame.frame_ref
     if frame_ref.spec_id.startswith(DERIVED_SPEC_PREFIX):
@@ -133,9 +107,7 @@ def cited_manifest(
 
 
 def roots_citation(deps, frame_ref: FrameRef) -> CitationModel | None:
-    """A derived frame's citation as the derived manifest gives it, its recipe roots'
-    citations merged (`dfo_apis.datasets.analysis.derived.recipe_citation`), or `None` when the store
-    reads no recipes, the frame has no recipe yet, or its roots cite no source."""
+    """`None` when recipes are not read, the frame has none yet, or its roots cite no source."""
     if deps.recipe_reader is None:
         return None
     record = deps.recipe_reader.read_recipe(
@@ -155,19 +127,10 @@ def derived_citation(
     retrieved: datetime.date,
     deadline: float,
 ) -> tuple[Mapping[str, object], dict[str, SourceDocumentFacts], bool]:
-    """`stored_manifest` with the citation of a derived frame's distinct `provenance` refs,
-    in row order, a declared composite's cited by its component tables
-    (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`) as a version of it is, shaped as a dataset
-    version manifest's `citation`, each source with its documentation and the text written
-    for the `retrieved` date; what each source's document says, and whether every read
-    behind them completed. The line routes through the DFO as the steps its description
-    the record's `steps` decide
-    (`dfo_data_tools.description.text.citation.figures_processed`). The read covers the first
-    `CITATION_READ_CAP` refs. With no graph, and for refs beyond the cap, each source is
-    named by its ref alone. A failed or overdue citation read leaves the citation out and
-    is not complete, so `load` retries it. A failed documentation read leaves only that
-    source's `documentation` out and is not complete either. A source the graph documents
-    nothing for is complete.
+    """Cite a derived frame from its `provenance` refs, in the shape of a manifest's `citation`.
+
+    A failed or overdue read leaves the citation or a source's `documentation` out and is not
+    complete, so `load` retries. A source the graph documents nothing for is complete.
     """
     columns = tuple(cast("Sequence[str]", doc["columns"]))
     refs: list[str] = []
@@ -203,10 +166,7 @@ def derived_citation(
 def source_citations(
     deps, refs: Sequence[str], *, frame_ref: FrameRef, deadline: float
 ) -> dict[str, SourceCitation] | None:
-    """Each of `refs` cited with its documentation (`read_source_citations` with
-    `documented`), read from the origin catalogue, else the graph, within the absolute
-    monotonic `deadline` and timed as the call's `citation` phase, or `None` when the read
-    failed, which is logged. The store has a graph."""
+    """`None` when the read failed or passed `deadline` (monotonic), which is logged."""
     assert deps.graph is not None
     try:
         with phase("citation"):

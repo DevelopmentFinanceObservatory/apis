@@ -1,5 +1,3 @@
-"""Read the scope of each text in a batch without a graph or model call."""
-
 from __future__ import annotations
 
 from pydantic import ValidationError
@@ -31,7 +29,7 @@ def read_scopes(body: StatedScopeRequest) -> StatedScopeResponse:
         try:
             stated = read_stated_scope(normalise_query(text))
         except ValidationError as error:
-            # A scope phrase longer than an origin can quote (one unbroken word beside a cue).
+            # One unbroken word beside a cue can exceed the length an origin can quote.
             raise EngineInputError(
                 "A text names a scope phrase too long to quote.",
                 code="request_invalid",

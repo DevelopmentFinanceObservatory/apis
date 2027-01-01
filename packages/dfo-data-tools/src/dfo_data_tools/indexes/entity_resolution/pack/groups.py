@@ -1,12 +1,8 @@
-"""The registry of groups resolvekit's curated membership knows, built once and shared.
+"""The registry of groups resolvekit's curated membership knows, built once and immutable.
 
-Each group's rows are read from the geo store's `member_of` relations, dated where the curated
-data dates them, so `members(projection, as_of)` answers any date without calling resolvekit
-again. 13 of the 55 groups date their rows. The rest are undated lists and refuse `as_of`.
-A group's id is its resolvekit entity id through `regions.identity_to_dcid`.
-
-Build with `build_group_registry` on the thread that opened its resolver, since resolvekit's
-stores are thread-affine. The registry it returns is immutable."""
+Undated groups refuse `as_of`. Build on the thread that opened the resolver, since resolvekit's
+stores are thread-affine.
+"""
 
 from __future__ import annotations
 
@@ -40,8 +36,6 @@ _MEMBER_OF = "member_of"
 
 
 class GroupRegistry:
-    """Group memberships keyed by dcid and by resolvekit entity id."""
-
     def __init__(self, groups: list[Membership], *, sovereignty: Sovereignty) -> None:
         self._by_ref = {group.ref: group for group in groups}
         self._by_entity_id = {group.entity_id: group for group in groups}
@@ -59,22 +53,14 @@ class GroupRegistry:
         return ref in self._by_ref
 
     def get(self, ref: str) -> Membership:
-        """The group with dcid `ref`.
-
-        Raises:
-            UnknownMembership: no group has this dcid.
-        """
+        """Raises `UnknownMembership`."""
         try:
             return self._by_ref[ref]
         except KeyError:
             raise UnknownMembership(ref) from None
 
     def by_entity_id(self, entity_id: str) -> Membership:
-        """The group with resolvekit entity id `entity_id` (a resolve candidate's id).
-
-        Raises:
-            UnknownMembership: no group has this entity id.
-        """
+        """Raises `UnknownMembership`."""
         try:
             return self._by_entity_id[entity_id]
         except KeyError:
@@ -82,10 +68,7 @@ class GroupRegistry:
 
 
 def build_group_registry(resolver: Resolver) -> GroupRegistry:
-    """Read every group `resolver.known_groups()` names, with all its rows.
-
-    Each name resolves the way `members_of` resolves it. A name that does not resolve to one
-    entity raises, so the registry never drops a group silently."""
+    """A name that does not resolve to one entity raises, so no group is dropped silently."""
     store = resolver.store_for(GEO_DOMAIN)
     group_authority = authority(resolver, "resolvekit curated membership")
     entities: list[EntityRecord] = []
@@ -146,11 +129,7 @@ class InvalidSovereignFrom(ValueError):
 
 
 def _declared_sovereign_from(countries: list[EntityRecord]) -> dict[str, date]:
-    """The policy file's `sovereign_from`, checked against resolvekit's countries.
-
-    Raises:
-        InvalidSovereignFrom: a key is no resolvekit country, or resolvekit already dates it.
-    """
+    """Raises `InvalidSovereignFrom`."""
     dated = {
         dcid: e.valid_from for e in countries if (dcid := identity_to_dcid(e.entity_id)) is not None
     }
@@ -166,9 +145,9 @@ def _declared_sovereign_from(countries: list[EntityRecord]) -> dict[str, date]:
 
 
 def _rows(store: EntityStore, group_id: str) -> tuple[tuple[Row, ...], dict[str, str]]:
-    """Every `member_of` row that names `group_id`, whatever its dates, and each member's
-    canonical name by dcid. An undated row has no end date for a member that has left, so one
-    `place_members.json` lists among the group's `past_members` is left out."""
+    """An undated row has no end date for a member that left, so one listed in the group's
+    `past_members` is left out.
+    """
     left = place_members().past.get(to_dcid(group_id), frozenset())
     member_ids = sorted(set(store.get_reverse_relations(group_id, _MEMBER_OF)))
     members = store.bulk_get_entities(member_ids)

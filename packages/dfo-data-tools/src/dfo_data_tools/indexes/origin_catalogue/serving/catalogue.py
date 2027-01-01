@@ -1,58 +1,12 @@
-"""The origin catalogue in memory, and the admission rules that read it.
+"""The origin catalogue in memory: `CatalogueSnapshot` answers every admission question from one
+build's tables with no graph read.
 
-`CatalogueTables` has one build's tables. `CatalogueSnapshot` pairs them
-with the build's manifest and the UN origin setting, and answers every
-admission question from them with no graph read. Request code reads the
-`Catalogue` protocol, which `CatalogueSnapshot` and test doubles implement.
+Admission works on provenance ids, but the registry may also exclude single series of an admitted
+base provenance, which `Catalogue.admit_series` does not see. A figure is therefore admitted by
+`admitted_provenances`, which takes the variable too.
 
-Admission works on provenance ids:
-
-- a DFO provenance is always admitted.
-- a base provenance is admitted when the provenance table lists it. The job
-  lists each registered source's provenances minus DFO's and the entry's
-  exclusions.
-- a UN agency provenance is admitted when the table lists it and the UN
-  origin is enabled.
-
-The registry may exclude single series of an admitted base provenance. An exclusion is a
-pair of a variable and a provenance, and `Catalogue.admit_series` judges provenances alone,
-so every facet a figure is read from is admitted by `admitted_provenances`, which takes the
-variable too. `without_series` takes the same pairs out of a build's tables, which withholds a
-variable no other admitted provenance has.
-
-A UN candidate is admitted when the UN tables have it: a variable of a
-registered agency whose indicator the registry does not exclude, or a topic
-reaching one. `UnTables` has those tables with the lookups request code
-reads them through, so a UN variable's facts do not cost any read of the UN
-deployment.
-
-A base variable had only under a provenance the registry excludes as
-`superseded_by_un_system` is superseded: it is withheld, and where the UN
-tables have a variable standing for it, `Catalogue.successor` names that
-variable. With the UN origin on, a leaf with a successor counts towards a
-base Topic's admission as an admitted leaf does, so search can expand the
-Topic and replace its leaves.
-
-Where a DFO facet and a base facet are both present for a variable and
-place, both are admitted; the facet election picks one origin for the whole
-request (`dfo_data_tools.materialise.facets.facets.dfo_precedence`).
-
-A search candidate in `withheld_variables` is refused unless DFO has it:
-its data at the scan places is known to sit under provenances the catalogue
-does not admit. A base variable
-the base variable table lists, or one that neither the withheld set nor a
-topic names, passes, since every facet read still admits facet by facet, and
-`data_commons` names base for it.
-
-`CatalogueSnapshot` reads its DFO half from the request's graph release
-(`dfo_data_tools.indexes.binding.release.served_origin`): a DFO variable's arcs come from the release's origin
-view, and so do the DFO members of each family, joined to the build's base summaries
-(`families.ReleaseFamilies`), which leave out a base variable already in the release. The build's
-base and schema arcs, and its empty node entries, still answer, and a DFO variable absent from the release is read from the graph.
-
-The build's walk table (`arc_tables.WalkPages` and the `walk` arc table) answers only while
-the bound release comes from the ingestion the build read (`release_walk_current`): a stored
-page lists the DFO variables of that ingestion alone.
+Where DFO and base facets are both present, both are admitted and `dfo_precedence` elects one origin
+for the whole request.
 """
 
 from __future__ import annotations
@@ -106,7 +60,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 STALE_AFTER: Final[timedelta] = timedelta(days=14)
-"""Answers carry a staleness warning once the loaded build is older than this."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,8 +73,7 @@ class SourceRef:
 
 @dataclass(frozen=True, slots=True)
 class DatasetRef:
-    """The `dc/d/*` Dataset a provenance's `isPartOf` arc names, labelled
-    with the Dataset's `name`, else its dcid."""
+    """The `dc/d/*` Dataset a provenance's `isPartOf` arc names."""
 
     ref: str
     label: str
@@ -129,11 +81,9 @@ class DatasetRef:
 
 @dataclass(frozen=True, slots=True)
 class Licence:
-    """A provenance's licence as its arcs state it
-    (`dfo_data_tools.indexes.origin_catalogue.serving.card_facts.licence_of`). `type` is the dcid of its one
-    `licenseType`, `label` that node's `name`, else its dcid, and `url` its
-    one `license` terms page. Each is `None` where the provenance states none
-    or more than one."""
+    """A provenance's licence. Each field is `None` where the provenance states none or more than
+    one.
+    """
 
     type: str | None = None
     label: str | None = None
@@ -142,10 +92,7 @@ class Licence:
 
 @dataclass(frozen=True, slots=True)
 class ProvenanceRow:
-    """One admitted provenance. `segment` is the UN agency's id segment and
-    is set on UN rows only. `dataset` is the provenance's parent Dataset,
-    `None` on UN rows and on rows with no `isPartOf` arc. `licence` is what
-    the provenance's arcs state, on the UN deployment for a UN row."""
+    """One admitted provenance. `segment` is set on UN rows only, and `dataset` never is on them."""
 
     id: str
     data_commons: DataCommons
@@ -158,18 +105,13 @@ class ProvenanceRow:
 
 
 def entry_ref(row: ProvenanceRow) -> str:
-    """The source-index entry `row` belongs to: its parent Dataset, else the
-    provenance itself. `CatalogueTables.dataset_facts` is keyed by it."""
+    """The source-index entry `row` belongs to: its parent Dataset, else the provenance itself."""
     return row.dataset.ref if row.dataset is not None else row.id
 
 
 @dataclass(frozen=True, slots=True)
 class CardFacts:
-    """The facts a source-index entry and its documentation page share, each
-    `None` when the graph gives none (`dfo_data_tools.indexes.origin_catalogue.serving.card_facts`).
-    `license_type` is the licence's label, the `name` of its `licenseType`
-    node. `update_cadence` is the raw ISO 8601 `sourceReleaseFrequency`
-    token, which readers map to a label."""
+    """Facts of a source-index entry. `update_cadence` is a raw ISO 8601 duration token."""
 
     description: str | None = None
     license_type: str | None = None
@@ -214,8 +156,7 @@ class SourceDocumentation:
 
 
 class Undocumented(LookupError):
-    """The catalogue cannot say whether a provenance's import marks a partial period: it has
-    no row for the provenance, or no documentation of its entry that covers it."""
+    """The catalogue cannot say whether a provenance's import marks a partial period."""
 
     def __init__(self, provenance: str) -> None:
         self.provenance = provenance
@@ -223,13 +164,10 @@ class Undocumented(LookupError):
 
 
 def partial_period_of(catalogue: Catalogue, provenance: str) -> str | None:
-    """The period `provenance`'s import has only part of, as its source-index entry's
-    documentation states it (`SourceDocumentation.partial_periods`), `None` when the pipeline
-    marks none.
+    """The period `provenance`'s import has only part of, `None` when none is marked.
 
     Raises:
-        Undocumented: `catalogue` does not list any row for `provenance`, or no documentation of its
-            entry naming it among its `provenances`, so whether it is marked is unknown.
+        Undocumented: no row or entry documentation covers `provenance`, so the answer is unknown.
     """
     row = catalogue.provenance(provenance)
     documentation = None if row is None else catalogue.source_documentation(entry_ref(row))
@@ -240,10 +178,9 @@ def partial_period_of(catalogue: Catalogue, provenance: str) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class BaseVariable:
-    """A variable an admitted base provenance has data for. Bit `i` of
-    `places` is set when an admitted provenance has data at scan place `i`.
-    Which of `provenances` has data at which place is not kept per variable.
-    `CatalogueTables.provenance_places` keeps it per provenance."""
+    """A variable with admitted base data. Bit `i` of `places` is set for scan place `i`, but which
+    provenance has which place is not kept.
+    """
 
     provenances: tuple[str, ...]
     places: int
@@ -251,21 +188,15 @@ class BaseVariable:
 
 @dataclass(frozen=True, slots=True)
 class SeriesAdmission:
-    """The provenances admitted and withheld for one variable at one place,
-    each in first-occurrence order."""
-
     admitted: tuple[str, ...]
     withheld: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class TopicLeaves:
-    """How a topic's leaves stand: `base` as admitted base variables,
-    `dfo_only` as variables found only in DFO, and `superseded` as superseded
-    variables, `with_successor` of them with a UN variable standing for
-    them. A superseded leaf was a base leaf before its provenance was
-    superseded, so `admitted_before_supersession` reads the topic as the
-    bound read it then."""
+    """A topic's leaves by how they stand. `with_successor` counts those `superseded` leaves that a
+    UN variable stands for.
+    """
 
     base: int
     dfo_only: int
@@ -283,11 +214,7 @@ class CatalogueTableError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class BaseTables:
-    """The tables the catalogue job enumerates from base Data Commons: the
-    base variable table, each admitted base provenance's places, the
-    withheld variable set, the topic table, and the scan places and levels
-    the bitsets index. Fields mean what `CatalogueTables`' fields of the
-    same names mean."""
+    """The tables the catalogue job enumerates from base Data Commons, as in `CatalogueTables`."""
 
     base_variables: Mapping[str, BaseVariable]
     provenance_places: Mapping[str, int]
@@ -299,50 +226,15 @@ class BaseTables:
 
 @dataclass(frozen=True, slots=True)
 class CatalogueTables:
-    """One build's tables.
+    """One build's tables. Construction raises `CatalogueTableError` when they disagree.
 
-    `provenances` maps every admitted provenance id to its row.
-    `provenance_places` maps each base provenance with a base variable to
-    a bitset over `scan_places`: bit `i` is set when one of its variables
-    has a facet under it at scan place `i`. `withheld_variables` has each variable our mixer has a facet for at a
-    scan place under a provenance that is neither an admitted base
-    provenance nor DFO's, and none under an admitted base provenance. `topics` maps each Topic on our mixer to
-    every leaf variable search's topic walk reaches from it
-    (`topic_walk.walk_topics`, uncapped). `scan_places` orders the places the
-    variable bitsets index. `scan_levels` records, per source ref, the
-    levels the job scanned beyond every country, Earth and the regional
-    aggregates. `dataset_facts` maps the `entry_ref` of every row to its
-    entry's `CardFacts`, read from the UN deployment for a UN row.
-    `source_documentation` maps the same entry refs to each entry's
-    `SourceDocumentation`. `superseded` maps
-    every withheld variable of a base provenance a UN agency supersedes to
-    the UN variable that stands for it, or to `None` where none does
-    (`dfo_data_tools.indexes.origin_catalogue.tables.successors`).
+    Bit `i` of `provenance_places` is set when one of the provenance's variables has data at
+    `scan_places[i]`. `withheld_variables` have data at a scan place only under provenances that are
+    neither admitted base ones nor DFO's. `superseded` maps a withheld variable to its UN successor,
+    or `None`.
 
-    `topic_leaves` counts each topic's leaves by how they stand, and
-    `admit_topic` answers admission from it. A leaf is admitted when
-    `dfo_variables` has it or `withheld_variables` does not. A topic
-    admitted on an admitted leaf that is not DFO's alone maps to base, and
-    one admitted on DFO-only leaves to DFO. The cap is
-    `TOPIC_EXPAND_MAX_MEMBERS`, the cap search applies after the same
-    admission. The topic table depends on no DFO data, so a build after an
-    ingestion includes it forward and admission follows the new DFO variable
-    set. The member bound counts every
-    superseded leaf as the base leaf it was, so supersession admits no topic
-    the bound refused before it. A topic within the bound is admitted when a
-    leaf stands: an admitted leaf, or, with `successors` set, a leaf with a
-    successor. A topic admitted on such leaves alone maps to the UN System.
-
-    Construction refuses a base variable naming a provenance that is not a
-    base row, a bitset reaching past `scan_places`, a base variable with a
-    place absent from all of its provenances' places, a provenance place absent
-    from every base variable that names it, a variable both in
-    `base_variables` and `withheld_variables`, a UN row with no segment
-    or a non-UN row with one, a UN topic or a topic with no leaves,
-    `dataset_facts` or `source_documentation` keys other than the rows'
-    entry refs, and
-    a superseded variable that is not withheld or that DFO contains, and a
-    successor that is not a UN id.
+    Topic admission counts every superseded leaf against `TOPIC_EXPAND_MAX_MEMBERS` as the base leaf
+    it was, so supersession admits no topic the bound refused before.
     """
 
     provenances: Mapping[str, ProvenanceRow]
@@ -356,18 +248,14 @@ class CatalogueTables:
     dataset_facts: Mapping[str, CardFacts]
     source_documentation: Mapping[str, SourceDocumentation]
     un_blocked_places: frozenset[str] = frozenset()
-    """Places the UN front door refused to have named in an observation GET
-    when the job probed it: UN reads leave them out and answer them empty."""
+    """Places the UN front door refuses in an observation GET, so UN reads answer them empty."""
     superseded: Mapping[str, str | None] = field(default_factory=dict)
     topic_leaves: Mapping[str, TopicLeaves] = field(init=False)
     dfo_provenances: frozenset[str] = field(init=False)
     un_segments: frozenset[str] = field(init=False)
     mixer_domains: tuple[str, ...] = field(init=False)
-    """The URL hostnames of the admitted DFO and base provenances, sorted."""
     scan_place_set: frozenset[str] = field(init=False)
     variables_by_provenance: Mapping[str, tuple[str, ...]] = field(init=False)
-    """Each base provenance a base variable names, mapped to every variable naming it, sorted.
-    The inverse of `base_variables`."""
 
     def __post_init__(self) -> None:
         for provenance_id, row in self.provenances.items():
@@ -490,10 +378,9 @@ class CatalogueTables:
         return counts
 
     def admit_topic(self, topic: str, *, successors: bool) -> DataCommons | None:
-        """The origin that admits `topic`, or `None`: a topic the bound
-        admitted before supersession (`TopicLeaves.admitted_before_supersession`)
-        that has at least one standing leaf. A leaf with a successor stands
-        only when `successors` is set."""
+        """The origin admitting `topic`, or `None`. A leaf with a successor counts only when
+        `successors`.
+        """
         leaves = self.topic_leaves.get(topic)
         if leaves is None or not leaves.admitted_before_supersession:
             return None
@@ -504,14 +391,6 @@ class CatalogueTables:
 
 @dataclass(frozen=True, slots=True)
 class UnTables:
-    """One build's UN tables and the lookups derived from them.
-
-    `series_members` maps each admitted indicator to its member variables,
-    sorted. `nodes` maps each node a variable's arc names (a constraint
-    property, a constraint value, an indicator) to the first arc row naming it,
-    which includes the node's name and types.
-    """
-
     mirror: UnMirror = EMPTY_UN_MIRROR
     series_members: Mapping[str, tuple[str, ...]] = field(init=False)
     nodes: Mapping[str, UnArc] = field(init=False)
@@ -519,7 +398,7 @@ class UnTables:
     def __post_init__(self) -> None:
         object.__setattr__(self, "series_members", self.mirror.series_members())
         nodes: dict[str, UnArc] = {}
-        # Variables share arc rows, so each row is read once.
+        # Variables share arc rows.
         seen: set[int] = set()
         for variable in self.mirror.variables.values():
             for arc in variable.arcs:
@@ -531,7 +410,6 @@ class UnTables:
         object.__setattr__(self, "nodes", nodes)
 
     def is_candidate(self, dcid: str) -> bool:
-        """Whether `dcid` is an admitted variable or a topic reaching one."""
         return dcid in self.mirror.variables or dcid in self.mirror.topics
 
     def superseded_by(self, variable: str) -> str | None:
@@ -540,12 +418,9 @@ class UnTables:
 
 
 EMPTY_UN_TABLES: Final = UnTables()
-"""The UN tables of a build whose registry lists no UN agency."""
 
 
 class Catalogue(Protocol):
-    """What request code reads from one catalogue version."""
-
     @property
     def build_id(self) -> str: ...
 
@@ -554,266 +429,161 @@ class Catalogue(Protocol):
 
     @property
     def ingestion(self) -> Ingestion | None:
-        """The `IngestionHistory` row the build's DFO tables read, which a coverage build
-        records too, or `None` for a build made outside the job."""
+        """`None` for a build made outside the job."""
         ...
 
     @property
-    def un_system_enabled(self) -> bool:
-        """Whether the UN origin is served. With it off, UN dcids are read nowhere."""
-        ...
+    def un_system_enabled(self) -> bool: ...
 
     @property
     def mixer_domains(self) -> tuple[str, ...] | None:
-        """The hostnames sent as `filter.domains` on facet reads to our mixer,
-        or `None` to do not send any filter."""
+        """`None` means send no `filter.domains`."""
         ...
 
     @property
-    def un_blocked_places(self) -> frozenset[str]:
-        """Places the UN front door refuses to have named in an observation
-        GET, as the catalogue job found them."""
-        ...
+    def un_blocked_places(self) -> frozenset[str]: ...
 
-    def is_stale(self, *, now: datetime | None = None) -> bool:
-        """Whether the build is older than `STALE_AFTER`."""
-        ...
+    def is_stale(self, *, now: datetime | None = None) -> bool: ...
 
-    def is_scan_place(self, place: str) -> bool:
-        """Whether the variable table's place bitsets cover `place`."""
-        ...
+    def is_scan_place(self, place: str) -> bool: ...
 
-    def source_documentation(self, ref: str) -> SourceDocumentation | None:
-        """The documentation facts of the source-index entry `ref` (an
-        `entry_ref`), or `None` for one the build does not list."""
-        ...
+    def source_documentation(self, ref: str) -> SourceDocumentation | None: ...
 
-    def provenance(self, provenance_id: str) -> ProvenanceRow | None:
-        """The row for an admitted provenance id: origin, source, name, URL and licence."""
-        ...
+    def provenance(self, provenance_id: str) -> ProvenanceRow | None: ...
 
-    def provenance_rows(self) -> tuple[ProvenanceRow, ...]:
-        """Every admitted provenance's row, in table order."""
-        ...
+    def provenance_rows(self) -> tuple[ProvenanceRow, ...]: ...
 
-    def dataset_facts(self, ref: str) -> CardFacts | None:
-        """The facts of the source-index entry `ref` (an `entry_ref`), or
-        `None` for one the build does not list."""
-        ...
+    def dataset_facts(self, ref: str) -> CardFacts | None: ...
 
     @property
     def scope(self) -> frozenset[str] | None:
-        """The provenances a request allows (a source scope), or `None` for every one.
-        `admit_series` drops a provenance outside it before admission.
-        Every other answer of the catalogue ignores it."""
+        """The provenances a request allows, or `None` for all. Only `admit_series` honours it."""
         ...
 
     def scoped(self, allowed: frozenset[str]) -> Catalogue:
-        """This catalogue with its scope narrowed to `allowed`: the scope is `allowed`, or
-        its intersection with the scope already set. Every other answer is unchanged."""
+        """A copy whose scope is narrowed: it intersects with any scope already set."""
         ...
 
     def unscoped(self) -> Catalogue:
-        """This catalogue with no scope (`scope` None) and no unit filter (`unit_hold` None).
-        Every other answer is unchanged."""
+        """This catalogue with neither scope nor unit filter."""
         ...
 
     @property
-    def unit_hold(self) -> UnitHold | None:
-        """The unit pin restricts each pair's admitted facets to
-        (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`), or `None` for none. `scoped` keeps it and
-        `unscoped` clears it. Every other answer of the catalogue ignores it."""
-        ...
+    def unit_hold(self) -> UnitHold | None: ...
 
-    def holding_unit(self, hold: UnitHold | None) -> Catalogue:
-        """This catalogue with `hold` as its unit filter. Every other answer is
-        unchanged."""
-        ...
+    def holding_unit(self, hold: UnitHold | None) -> Catalogue: ...
 
     def is_admitted(self, provenance_id: str) -> bool:
-        """Whether the provenance is admitted at all. A figure needs `admitted_provenances`,
-        which also knows the series excluded under an admitted provenance."""
+        """Provenance only. A figure needs `admitted_provenances`, which knows excluded series."""
         ...
 
     def admits_in_scope(self, provenance_id: str) -> bool:
-        """Whether `provenance_id` lies in `scope` and is admitted (`is_admitted`). The answer
-        is the provenance's alone, so it decides a figure only for DFO's provenances, which
-        have no excluded series, as the coverage index's rows are read. `admitted_provenances`
-        decides any other."""
+        """Enough to decide a figure only for DFO provenances, which have no excluded series."""
         ...
 
     def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
-        """Admission for the facets of one variable at one place: every admitted provenance
-        (`is_admitted`) in `scope`, whichever origin it comes from. The facet election chooses
-        between DFO and base (`dfo_data_tools.materialise.facets.facets.dfo_precedence`). A provenance outside
-        `scope` is left out of both `admitted` and `withheld`. `admitted` contains exactly the
-        provenances `admits_in_scope` admits, each judged alone, so it does not know the series
-        the registry excludes under one of them (`admitted_provenances`)."""
+        """Which provenances in scope are admitted. Those outside scope appear in neither list, and
+        series exclusions are not applied (`admitted_provenances` does that).
+        """
         ...
 
     def admit_candidate(self, dcid: str) -> DataCommons | None:
-        """The origin that admits a search candidate, or `None` when none does.
-        A base candidate in `withheld_variables` and outside `dfo_variables`
-        is refused: its data at the scan places sits under provenances the
-        catalogue does not admit. A candidate no table lists is refused when the
-        build recorded that the graph has no node for it and the bound graph
-        release does not hold it."""
+        """The origin admitting a search candidate, or `None`."""
         ...
 
     def data_commons(self, variable: str) -> tuple[DataCommons, ...]:
-        """Every origin with admitted data for `variable`, in wire order. It
-        names base for every variable `admit_candidate` admits as base."""
+        """Every origin with admitted data for `variable`, in wire order."""
         ...
 
     def base_places(self, variable: str) -> tuple[str, ...] | None:
-        """The scan places where admitted base provenances have `variable`,
-        or `None` when the variable table does not list it."""
+        """`None` when the variable table does not list `variable`."""
         ...
 
     def variable_provenances(self, variable: str) -> tuple[ProvenanceRow, ...]:
-        """The admitted provenance rows known to have `variable`, in
-        first-occurrence order. Empty for DFO variables and anything the
-        catalogue does not list."""
+        """In first-occurrence order. Empty for DFO variables and unlisted dcids."""
         ...
 
     def provenance_variables(self, provenance: str) -> tuple[str, ...]:
-        """The base variables the variable table lists under `provenance`, sorted. It inverts
-        `variable_provenances` for base rows and is empty for a DFO or UN provenance and for
-        one the table does not name."""
+        """Base variables only, sorted."""
         ...
 
     def un_variable(self, dcid: str) -> UnVariable | None:
-        """The indicator and arcs of a UN variable the UN tables have, or `None`
-        for any other dcid, an excluded variable included, and for every
-        dcid with the UN origin off."""
+        """`None` for any dcid the UN tables do not have, and for every dcid with the UN origin off."""
         ...
 
-    def un_series_members(self, series: str) -> tuple[str, ...]:
-        """Every admitted member variable of a UN indicator, sorted. Empty for a
-        indicator the UN tables do not have and with the UN origin off."""
-        ...
+    def un_series_members(self, series: str) -> tuple[str, ...]: ...
 
     def un_topic_leaves(self, topic: str) -> tuple[str, ...] | None:
-        """The admitted variables the topic walk reaches from a UN topic, in
-        walk order and uncapped, or `None` for a dcid the UN topic table does
-        not contain and with the UN origin off."""
+        """In walk order and uncapped. `None` for an unknown topic or with the UN origin off."""
         ...
 
-    def un_node(self, dcid: str) -> UnArc | None:
-        """An arc row naming `dcid`, which includes the name and types of a
-        node some UN variable's arc points at: a constraint property, a
-        constraint value or an indicator. `None` for any other dcid and with the
-        UN origin off."""
-        ...
+    def un_node(self, dcid: str) -> UnArc | None: ...
 
     def held_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """The `->*` arcs of a DFO variable in the bound graph release, or of a base
-        variable or schema node the arc tables have (`release_held_arcs`): empty for a node
-        stored as empty for a node absent from the graph, and `None` for a dcid absent from both,
-        which is read from the graph."""
+        """The `->*` arcs of `dcid` without a graph read. Empty means the node is stored as having
+        none, and `None` that it must be read from the graph.
+        """
         ...
 
     def arc_answer(self, dcid: str, rows: tuple[UnArc, ...]) -> FrozenArcs:
-        """`dcid`'s `->*` answer from `rows`, the arcs `held_arcs` or `un_variable` gives it
-        (`frozen_arcs.served_arcs`), built on the first read of those rows and served again
-        from this catalogue's build for every later one (`frozen_arcs.ArcAnswers`)."""
+        """The `->*` answer built from `rows`, memoised for the life of the build."""
         ...
 
     def walk_current(self) -> bool:
-        """Whether the build's walk table answers: the bound graph release comes from the
-        ingestion the build read (`release_walk_current`, which raises
-        `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with no release bound and an ingestion
-        recorded) and the build is within `STALE_AFTER`. `walk_arcs` and `walk_page` answer
-        only while it does."""
+        """Whether the walk table may answer. Raises `ReleaseNotBound`."""
         ...
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """The `->*` arcs the walk table has for `dcid`, a subject of a stored walk page no
-        other arc table has or a denominator one of them names (`ArcTables.walk_arcs`), while
-        the bound graph release comes from the build's ingestion (`release_walk_current`).
-        `None` for any other dcid, and for every dcid while the release comes from another
-        ingestion."""
+        """`None` unless the walk table is current and has `dcid`."""
         ...
 
     def walk_page(
         self, dcid: str, *, property: str, filters: Mapping[str, str] | None = None
     ) -> WalkPage | None:
-        """The stored first page of the member walk's reverse read naming `dcid`, `property`
-        and exactly `filters` (`WalkPages.page`), while the bound graph release comes from the
-        build's ingestion (`release_walk_current`). `None` otherwise."""
+        """The stored first page for exactly these `filters`, `None` unless the walk table is
+        current.
+        """
         ...
 
-    def held_family(self, key: FamilyKey) -> FamilySummary | None:
-        """The summary of every variable of family `key` in the bound graph release, then
-        the base arc table's and, with the UN origin on, the UN tables'
-        (`release_held_family`). `None` when they have none."""
-        ...
+    def held_family(self, key: FamilyKey) -> FamilySummary | None: ...
 
-    def arc_target(self, dcid: str) -> UnArc | None:
-        """An arc row naming `dcid` that some node the arc tables have has,
-        which includes the name and types the graph gave `dcid` on that arc
-        (`arc_tables.ArcTables.targets`). `None` for any other dcid."""
-        ...
+    def arc_target(self, dcid: str) -> UnArc | None: ...
 
-    def arc_label(self, dcid: str) -> str | None:
-        """The label `GraphClient.node_label` gives a node an arc the arc
-        tables have names (`arc_tables.ArcTables.labels`). `None` for such a
-        node with no name and for any other dcid."""
-        ...
+    def arc_label(self, dcid: str) -> str | None: ...
 
     def mixer_topic_leaves(self, topic: str) -> tuple[str, ...] | None:
-        """Every leaf variable the topic walk reaches from a Topic of our
-        mixer, in walk order and uncapped, admitted or not
-        (`CatalogueTables.topics`). `None` for a dcid the topic table does
-        not list."""
+        """Every leaf, admitted or not, in walk order and uncapped. `None` for an unlisted topic."""
         ...
 
     def superseded_by(self, variable: str) -> str | None:
-        """The DFO provenance with the data a UN variable is derived
-        from, when the registry excludes the variable's indicator, else
-        `None`. Such a variable is admitted nowhere."""
+        """The DFO provenance a registry-excluded UN variable is derived from, else `None`."""
         ...
 
     def successor(self, dcid: str) -> str | None:
-        """The UN variable that stands for a withheld variable of a base
-        provenance a UN agency supersedes: an admitted variable of the UN
-        tables. `None` for a variable with no successor, for any other
-        dcid, and with the UN origin off."""
+        """The UN variable standing for a superseded one. `None` without one or with the UN origin
+        off.
+        """
         ...
 
     def is_superseded(self, dcid: str) -> bool:
-        """Whether `dcid` is a variable had only under a base provenance a
-        UN agency supersedes, with a successor or without one, or a base
-        Topic that the member bound admitted before supersession and that
-        has no standing leaf since: a Topic refused for its size is not
-        superseded. A superseded variable is withheld with the UN origin on
-        or off."""
+        """Whether `dcid` is withheld as superseded by the UN System, with or without a successor,
+        and with the UN origin on or off. A Topic refused for its size is not superseded.
+        """
         ...
 
     def un_excluded_series_name(self, series: str) -> str | None:
-        """The name of a UN indicator the registry excludes, which the UN tables
-        list though they do not keep any node for it. `None` for any other dcid, for
-        an indicator the registry excludes and the build predates, and with the
-        UN origin off."""
+        """The name of a UN indicator the registry excludes, else `None`."""
         ...
 
 
 @dataclass(frozen=True, slots=True, weakref_slot=True)
 class CatalogueSnapshot:
-    """One loaded catalogue version. `un` has the build's UN tables, `arcs`
-    its arc tables, `families` the family summaries of both and `walk_pages` the first
-    page of the member walk's largest base families (`arc_tables.WalkPages`), whose
-    subjects the `walk` arc table has. `base_families` summarises
-    the `base` arc table alone (`families.summarise_table`), which `held_family` joins to the
-    bound graph release's DFO summaries; it is empty, as it is for `EMPTY_ARC_TABLES`, unless
-    given with `arcs`.
-    `un_system_enabled` gates UN admission; with it off, no UN provenance or
-    candidate is admitted and the UN tables answer nothing.
-    `scope` narrows `admit_series` to a request's allowed provenances (`scoped`), and
-    `unit_hold` restricts admitted facets to an indicator code's unit pin (`holding_unit`).
-    `arc_answers` keeps the `->*` answer its tables give each dcid read (`arc_answer`).
-    `excluded_series` maps each variable the registry excludes under an admitted provenance to
-    those provenances. `tables` and `base_families` are given without them (`without_series`)."""
+    """One loaded catalogue version.
+
+    `base_families` summarises the `base` arc table and must be given with `arcs`. `excluded_series`
+    maps variables to the provenances the registry excludes them under; `tables` and `base_families`
+    are given without those (`without_series`).
+    """
 
     manifest: CatalogueManifest
     tables: CatalogueTables
@@ -862,7 +632,6 @@ class CatalogueSnapshot:
         return self.tables.provenances.get(provenance_id)
 
     def provenance_rows(self) -> tuple[ProvenanceRow, ...]:
-        """UN rows are left out when the UN origin is off, as they are not admitted."""
         return tuple(row for row in self.tables.provenances.values() if self.is_admitted(row.id))
 
     def dataset_facts(self, ref: str) -> CardFacts | None:
@@ -926,8 +695,6 @@ class CatalogueSnapshot:
         return tuple(places[i] for i in range(bits.bit_length()) if bits >> i & 1)
 
     def variable_provenances(self, variable: str) -> tuple[ProvenanceRow, ...]:
-        """Base variables name their rows in the variable table. An admitted
-        `undata/<segment>/...` variable maps to the UN rows of its segment."""
         entry = self.tables.base_variables.get(variable)
         if entry is not None:
             return tuple(self.tables.provenances[pid] for pid in entry.provenances)
@@ -958,12 +725,9 @@ class CatalogueSnapshot:
         return self.arc_answers.answer(dcid, rows)
 
     def walk_current(self) -> bool:
-        """Whether the walk table answers: the bound release's ingestion is the one the pages
-        were read for (`release_walk_current`) and the build is within `STALE_AFTER`. The
-        release check runs first, so with no release bound a stale build that recorded an
-        ingestion raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` too. The
-        public base graph publishes no revision, so age alone bounds how long its stored
-        members serve."""
+        """The release check runs first, so even a stale build raises `ReleaseNotBound`. Age bounds
+        the stored members because the public base graph publishes no revision.
+        """
         release_current = release_walk_current(self.walk_pages, build_id=self.build_id)
         if self.is_stale():
             if _first_stale((self.build_id, _EXPIRED)):
@@ -1037,9 +801,6 @@ class CatalogueSnapshot:
         return self.un.mirror.excluded_series_names.get(series)
 
     def _is_admitted_base(self, dcid: str) -> bool:
-        """A variable the base table lists, or one no table places: not DFO's,
-        not withheld, not a topic, not excluded under a provenance (`excluded_series`) and not
-        recorded as absent (`_is_recorded_absent`)."""
         tables = self.tables
         return dcid in tables.base_variables or not (
             dcid in tables.dfo_variables
@@ -1050,24 +811,21 @@ class CatalogueSnapshot:
         )
 
     def _is_recorded_absent(self, dcid: str) -> bool:
-        """Whether the arc tables hold `dcid` with no arcs, as the build records a subject of a
-        resolver index that the graph has no node for, and the bound graph release does not hold
-        it (`release_held_arcs`). A listed base variable can have such a row too, since our mixer
-        has no node for some, and `_is_admitted_base` admits it first."""
+        """A listed base variable can also be stored with no arcs, since our mixer has no node for
+        some, so `_is_admitted_base` checks the table first.
+        """
         return self.arcs.arcs(dcid) == () and not release_held_arcs(self.arcs, dcid)
 
     def _is_admitted_un_candidate(self, dcid: str) -> bool:
-        """A variable or topic the UN tables have. They have no variable of
-        an excluded indicator and no dcid outside the registered agencies."""
         return self.un_system_enabled and self.un.is_candidate(dcid)
 
 
 def admitted_provenances(
     catalogue: Catalogue, variable: str, provenance_ids: Iterable[str]
 ) -> frozenset[str]:
-    """The provenances of `provenance_ids` a figure of `variable` may be read from: those
-    `catalogue` admits (`Catalogue.admit_series`), less those the packaged registry excludes
-    `variable` under (`base_series_exclusions`), whichever build is bound."""
+    """The provenances a figure of `variable` may be read from: the admitted ones, less the packaged
+    registry's series exclusions, whichever build is bound.
+    """
     excluded = base_series_exclusions().get(variable, frozenset())
     return frozenset(catalogue.admit_series(provenance_ids).admitted) - excluded
 
@@ -1077,10 +835,9 @@ def without_series(
 ) -> CatalogueTables:
     """`tables` with no base variable listed under a provenance `excluded` maps it to.
 
-    A variable left with no provenance is withheld. One that keeps a provenance keeps the
-    places that provenance has data at, since the tables do not say which of a variable's
-    provenances has it where. A provenance keeps the places its remaining variables have.
-    Tables a build enumerated under the same registry come back unchanged."""
+    A variable left with no provenance is withheld. One that keeps a provenance keeps that
+    provenance's places, since the tables do not say which provenance has which place.
+    """
     base = dict(tables.base_variables)
     withheld: set[str] = set()
     narrowed: set[str] = set()
@@ -1117,10 +874,10 @@ def without_series(
 
 
 def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
-    """`dcid`'s arcs from the bound graph release's origin view, else from a build's `arcs`,
-    whose DFO rows give way to the release's. A DFO variable absent from the release is
-    read from the graph. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with no release
-    bound."""
+    """`dcid`'s arcs from the bound graph release, else from `arcs` minus its stale DFO rows.
+
+    Raises `ReleaseNotBound`.
+    """
     released = served_origin().arcs.get(dcid)
     if released is not None:
         return released
@@ -1129,20 +886,14 @@ def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
 
 
 def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
-    """Whether the bound graph release's import is the ingestion `pages` were read for, so the
-    build `build_id`'s walk table answers. A stored page lists the DFO variables of its
-    build's ingestion, so a release from another ingestion may contain a DFO member the page lacks, so until
-    the catalogue rebuilds, the walk reads the graph. A build that records no ingestion never
-    answers. Either case logs one WARNING line, `origin_catalogue_walk_stale` followed by a
-    JSON object. A mismatch logs once per catalogue build and release. A build with no
-    ingestion logs once per build, with `catalogue_ingestion` null and no release fields. Raises
-    `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with no release bound and an ingestion recorded.
+    """Whether `pages` were read for the bound release's ingestion, logging a warning once if not.
 
-    The check covers the DFO import alone. The pages and walk rows were read through our mixer
-    from the public base Data Commons graph, which publishes no revision, so they serve under
-    the same ISO-week base freshness as the `base` arc table: the ISO week in the build identity
-    bounds base staleness to a week. `CatalogueSnapshot.walk_current` adds the build's age
-    bound, `STALE_AFTER`."""
+    A stored page lists that ingestion's DFO variables only, so another release could miss a member.
+    A build with no ingestion never answers. The check covers DFO alone: base pages are bounded by
+    age.
+
+    Raises `ReleaseNotBound` with no release bound and an ingestion recorded.
+    """
     ours = pages.ingestion
     if ours is None:
         if _first_stale((build_id, None)):
@@ -1171,8 +922,6 @@ def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
 
 
 def _first_stale(pair: tuple[str, str | None]) -> bool:
-    """Whether `pair` is a catalogue build and release, `None` for a build with no ingestion,
-    that `release_walk_current` has not logged yet, marking it logged."""
     with _walk_stale_lock:
         if pair in _walk_stale_logged:
             return False
@@ -1181,13 +930,8 @@ def _first_stale(pair: tuple[str, str | None]) -> bool:
 
 
 _EXPIRED: Final = "expired"
-"""The release slot of the `_walk_stale_logged` pair for a build past `STALE_AFTER`."""
-
 _walk_stale_lock = threading.Lock()
 _walk_stale_logged: set[tuple[str, str | None]] = set()
-"""The catalogue build and release pairs `release_walk_current` has logged, release `None` for
-a build with no ingestion, and `_EXPIRED` for a build past `STALE_AFTER` that
-`CatalogueSnapshot.walk_current` has logged."""
 
 
 def release_held_family(
@@ -1199,10 +943,9 @@ def release_held_family(
     base_families: Mapping[FamilyKey, FamilySummary],
     un_system_enabled: bool,
 ) -> FamilySummary | None:
-    """Family `key`'s summary: the bound graph release's DFO members joined to a build's base
-    ones, `base_families` over its `arcs.base`, excluding members in the release, then its UN ones
-    from `families` with the UN origin on. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with
-    no release bound."""
+    """Family `key`'s summary: the release's DFO members, then base ones not in the release, then UN
+    ones with that origin on. Raises `ReleaseNotBound`.
+    """
     origin = served_origin()
     return families.family(
         key,
@@ -1218,8 +961,6 @@ def release_held_family(
 
 
 def _un_segment(variable: str) -> str:
-    """The id segment of a UN variable, `undata/<segment>/...`, which its
-    agency's provenance row includes."""
     return variable[len(UN_ID_PREFIX) :].split("/")[0]
 
 

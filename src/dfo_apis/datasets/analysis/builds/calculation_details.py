@@ -1,11 +1,5 @@
-"""What the `sentence` of a calculation says beside its last step (`calculation_facts`).
-
-The text that a card gives a step (`steps_text`) names what it does and to what. A definition states
-more: which columns a sum keeps apart, the years a ranking reads, how the two sides of a share are
-matched. `step_details` says each member that the text of the step does not, so that two calculations
-over the same data that differ in one member read differently. `whole_sentence` puts these after the
-text of each step, the steps before the last one after it, and at the end the sentence of each dataset
-that the calculation reads, which says everything of that dataset in turn.
+"""What the `sentence` of a calculation says beside the text of its steps: every member the text
+leaves out, so that two calculations differing in one member read differently.
 """
 
 from __future__ import annotations
@@ -28,14 +22,10 @@ from dfo_data_tools.description.text.steps_text import NAMED_LEFT_OUT
 from dfo_data_tools.platform.vocabulary.roles import RoleNoun, named
 
 _NAMED_IN_TEXT = 3
-"""The most members of a filter that the text of the step names (`steps_text`)."""
-
 _MADE_OF_YEARS = {"sum": "total", "mean": "average", "max": "highest value", "min": "lowest value"}
-"""What a ranking makes of several years, by its `operation`."""
 
 
 def named_columns(step: Mapping[str, Any]) -> set[str]:
-    """The columns that `step_details` can name."""
     found = {entry["column"] for entry in step.get("leave_out", ())}
     if step["op"] == "aggregate":
         found.update(by_words(step))
@@ -58,19 +48,14 @@ _LEVELS = {
     "EurostatNUTS2": "NUTS 2 regions",
     "EurostatNUTS3": "NUTS 3 regions",
 }
-"""The places of each level that a filter can keep."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StepNames:
-    """What a sentence calls the things in a definition: a node by its `label`, and a member of a
-    column by its noun in `nouns`, by the word that the definition names the column by."""
-
     label: Callable[[str], str | None]
     nouns: Mapping[str, RoleNoun | None]
 
     def one(self, column: str) -> str:
-        """One member of `column`: "provider", "sector"."""
         noun = self.nouns.get(column)
         return noun.singular if noun else re.sub(r"(?<=[a-z])(?=[A-Z])", " ", column).lower()
 
@@ -83,7 +68,6 @@ class StepNames:
 
 
 def bound_words(bound: object) -> str:
-    """A year of a definition: "2015", "the latest year", "2 years before the latest year"."""
     offset = bound_offset(bound)
     if offset is None:
         return str(bound)
@@ -95,9 +79,9 @@ def bound_words(bound: object) -> str:
 def step_details(
     step: Mapping[str, Any], names: StepNames, *, values: Values | None, spans: bool = False
 ) -> list[str]:
-    """What the canonical `step` states and its text leaves out, each as a sentence without its full
-    stop. `values` is what its result holds (`lines.Lines.values`). `spans` says that each line it
-    reads has one figure for a span of years, as a growth gives, so that it reads no year of them."""
+    """Each detail has no full stop. `spans` says each line read has one figure for a span of years,
+    as a growth gives.
+    """
     match step["op"]:
         case "aggregate":
             details = _aggregate(step, names)
@@ -128,7 +112,7 @@ def _aggregate(step: Mapping[str, Any], names: StepNames) -> list[str]:
         groups.append("year")
     details = [f"One figure for each {join_names(groups)}" if groups else "One figure in all"]
     left_out = step.get("leave_out", ())
-    # The text of the step names as many as this and counts the others.
+    # Must match how many members the step's text names before it counts the others.
     if sum(len(entry["values"]) for entry in left_out) > NAMED_LEFT_OUT:
         details += [
             f"The {names.many(entry['column'])} left out are {names.listed(entry['values'])}"
@@ -206,16 +190,14 @@ def _filter(step: Mapping[str, Any], names: StepNames) -> list[str]:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ReadData:
-    """A dataset that a calculation reads: the `sentence` of the version read, and whether the
-    definition reads that one version at every build (`fixed`)."""
+    """`fixed` says the definition reads that one version at every build."""
 
     sentence: str
     fixed: bool = False
 
 
 def in_order_read(steps: Sequence[Mapping[str, Any]]) -> tuple[list[str], list[str]]:
-    """The steps that the last of `steps` reads, and the inputs they read, by name, each side of a
-    step in the order it states them: what is divided before what it is divided by."""
+    """Each side of a step comes in the order stated: dividend before divisor."""
     by_name = {step["as"]: step for step in steps}
     earlier: list[str] = []
     inputs: list[str] = []
@@ -242,10 +224,6 @@ def whole_sentence(
     years: tuple[int, int] | None,
     unit: str | None,
 ) -> str:
-    """The sentence of the calculation of `steps`. `texts` has the text of each step and `details`
-    what it leaves out, by the name of the step, and `data` each input by its name. `years` are the
-    first and last year of the rows and `unit` the label of their unit, `None` where they have none
-    or several."""
     earlier, inputs = in_order_read(steps)
 
     def said(name: str) -> str:

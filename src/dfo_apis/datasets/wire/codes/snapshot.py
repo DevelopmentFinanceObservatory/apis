@@ -1,6 +1,4 @@
-"""Snapshot, observations, pin and download refusal codes. The doors reuse `codes_core`'s
-`spec_not_found`. `snapshot_not_found`, `snapshot_revoked` and `artifact_not_found` raise from
-`dfo_apis.stores.dataset_records.snapshot.read_servable_version`, so their classes live there."""
+"""Snapshot, observations, pin and download refusal codes."""
 
 from __future__ import annotations
 
@@ -63,8 +61,8 @@ class ArtifactExpired(Refusal):
 class SnapshotSigningFailed(Exception):
     """A signed URL for a stored artefact failed.
 
-    The raise site copies safe error fields outside the caught exception so `__context__` stays
-    unset. `error_class_name` and `status_code` distinguish permanent causes from outages.
+    The raise site copies safe error fields outside the caught exception, so `__context__` stays
+    unset.
     """
 
     def __init__(

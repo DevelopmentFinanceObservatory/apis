@@ -1,13 +1,8 @@
-"""Request and response models for a graph node.
+"""Request and response models for a graph node. Every node is one envelope with a detail block
+named for its kind.
 
-Every node is one envelope: `ref`, `label`, `kind`, `types`, `description`, `links`, `gaps`
-and `built_from`, plus one detail block named for its kind (`dfo_apis.graph.wire.kinds`). `other` has no
-block. Every reference is `{ref, label}`, with the dcid in `ref`. A value this door cannot know
-is `null` and its member path is named in `gaps`. A verified empty list is `[]`.
-
-The `stat_var` block has the variable's `definition` (`dfo_apis.graph.nodes.card_definition`) and its
-`availability` (`dfo_apis.graph.nodes.availability`). A source-family block includes `data_commons`, the
-origin the request's origin catalogue admits for it.
+A value this door cannot know is `null` with its member path in `gaps`, and a verified empty list is
+`[]`.
 """
 
 from __future__ import annotations
@@ -26,20 +21,13 @@ from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 
 LinkRelation = Literal["codes", "children", "members", "countries", "datasets", "variables"]
-"""The list relations a node can link to, each read by
-`dfo_apis.graph.operations.members.read_members_page`."""
-
 BuiltFromTable = Literal["code_index", "origin_catalogue", "coverage_index", "membership"]
-"""The tables a node response can read, as `built_from` names them."""
-
 _MEMBERS_PATH = "/api/graph/node/{ref}/members"
 _PROJECTED_RELATIONS: frozenset[LinkRelation] = frozenset({"members", "countries"})
 
 
 def members_link(ref: str, relation: LinkRelation, *, as_of: date | None = None) -> str:
-    """The link a node's `links` gives for `relation`, which `dfo_apis.v2.graph` replaces with
-    its `/v2/graph/node/members` link. A group's `members` and a region's
-    `countries` name the default projection, and the `as_of` date when the read named one."""
+    """`dfo_apis.v2.graph` replaces this with its `/v2/graph/node/members` link."""
     link = f"{_MEMBERS_PATH.format(ref=ref)}?relation={relation}"
     if relation in _PROJECTED_RELATIONS:
         link += f"&projection={DEFAULT_PROJECTION.value}"

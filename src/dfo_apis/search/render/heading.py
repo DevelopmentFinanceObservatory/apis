@@ -1,10 +1,6 @@
-"""The typed heading and byline a resolved Spec states, built before any text.
+"""The typed heading and byline a resolved Spec states.
 
-`heading_for` reads a Spec and `heading_from_parts` the bind-time parts. Both return a
-`HeadingPlan`. Every phrase is chosen here: the possessive lead, the measure noun and the
-axes it states, the how values, the roles, the subject, the period, and the byline's unit,
-source and bound measurement method. `render.tokens` lays a `HeadingPlan` out as sentence tokens, so casing,
-spacing and punctuation live there alone.
+Every phrase is chosen here. Casing, spacing and punctuation live in `render.tokens` alone.
 """
 
 from __future__ import annotations
@@ -127,8 +123,6 @@ __all__ = [
 
 
 class ShapeLike(Protocol):
-    """Shape fields needed to name the measure before binding completes."""
-
     label: str
     measured_property: GraphRef | None
     population_type: GraphRef | None
@@ -138,26 +132,17 @@ class ShapeLike(Protocol):
 
 
 LATEST_YEAR_LABEL = "Latest year with data"
-"""The byline's opening item for a request that asked for the latest year."""
-
 
 NounKind = Literal["bound", "label", "authored", "stat_var_name", "graph_name"]
-"""Where a measure noun comes from: a bound what value's label, the engine's measure
-label (`ResolvedSpec.measure_label`), an authored IDS or WEO noun (`measure_noun`), one
-StatVar's name, or a graph name from the shape (property, population type, label)."""
+"""Where a measure noun comes from."""
 
 
 @dataclass(frozen=True, slots=True)
 class MeasureNoun:
     """The noun naming the measure and the how axes it states.
 
-    ``measure_axes`` are the measure-partition axes a label or authored noun states and
-    the flow type whose short name it includes ("ODA"). ``named_axes`` are the how axes
-    whose shared value the noun's text names, as its code-index entry declares
-    (`MeasurePartitionLabel.named_values`: "imputed multilateral ODA" names
-    `DAC2aAidType106`). Neither names a value for a graph name, whose values
-    `how_values` reads in its text. ``states`` are the refs the noun's token states
-    besides its slot (`_noun_states`).
+    `named_axes` are the how axes whose shared value the noun's text names. `states` are the refs
+    the noun's token states besides its slot. A graph name's values are read from its text.
     """
 
     text: str
@@ -169,7 +154,6 @@ class MeasureNoun:
 
     @property
     def stated(self) -> bool:
-        """Whether a measure label or authored noun states the measure."""
         return self.kind in ("label", "authored")
 
     @property
@@ -179,21 +163,15 @@ class MeasureNoun:
 
     @property
     def inline_text(self) -> str:
-        """The noun as it reads inside a sentence, its first word lowered when plain
-        Title Case ("external debt stocks")."""
         return lower_first_word(self.text)
 
 
 @dataclass(frozen=True, slots=True)
 class RolePhrase:
-    """A flow role's entities or the subject place, as the heading names them.
+    """A flow role's entities, or the subject place when `axis` is None.
 
-    ``axis`` is the flow role, None for the subject place. ``preposition`` joins the
-    phrase after the noun ("to", "from", "in"). None reads it as body text ("worldwide",
-    "across 78 countries"). ``entity_dcids`` are the named entities in display order,
-    empty for an open role read as a count. ``slot`` backs the phrase, the where slot of
-    the subject or of the destination. ``possessable`` marks one named entity outside a group, which
-    can lead the heading in possessive form.
+    A None `preposition` reads as body text ("worldwide"). Empty `entity_dcids` mean an open role
+    read as a count. `possessable` marks one named entity outside a group.
     """
 
     axis: RoleAxis | None
@@ -206,9 +184,9 @@ class RolePhrase:
 
 @dataclass(frozen=True, slots=True)
 class SourcePhrase:
-    """The byline's source: a bound source constraint or the answer's resolved
-    provenance. ``text`` is empty for an unbound source slot with no provenance, which
-    keeps its place."""
+    """The byline's source. An unbound source slot with no provenance keeps its place with empty
+    `text`.
+    """
 
     text: str
     slot: Slot | None
@@ -216,17 +194,11 @@ class SourcePhrase:
 
 @dataclass(frozen=True, slots=True)
 class Heading:
-    """What the answer is, in possessive order: lead, modifiers, noun, extras, unit,
-    roles, how values, subject, period.
+    """What the answer is, in possessive order: lead, modifiers, noun, extras, unit, roles, how
+    values, subject, period.
 
-    ``lead`` is the possessive actor ("Germany's"). ``modifiers`` are how values before
-    the noun, ``how`` those after the roles, silent ones included. ``extras`` qualify a
-    graph name (stat type, measurement qualifier). ``unit`` is the unit phrase that
-    changes the magnitude ("per capita", `"in percent"`), and ``unit_states`` the refs its
-    token states: `UNIT_REF` when the phrase names the unit (`UnitPhrase.names_unit`).
-    ``roles`` follow the noun, destination first.
-    ``subject`` is the where slot's phrase when no destination names the place.
-    ``when_slot`` backs the period. ``family`` is the flow family the members share.
+    `subject` is the where slot's phrase when no destination names the place. `unit` is set only for
+    a unit that changes the magnitude ("per capita").
     """
 
     lead: RolePhrase | None
@@ -245,12 +217,6 @@ class Heading:
 
 @dataclass(frozen=True, slots=True)
 class Byline:
-    """The byline after the heading: the latest-year label under ``latest``, the currency
-    with its price basis (``unit_text``, "current US dollars", "constant 2024 euros"),
-    the source, and the measurement method the identity binds (``method``, None when it
-    binds none). ``unit_states`` are the refs the unit token states besides `UNIT_REF`:
-    the price-basis axis when ``unit_text`` names one."""
-
     latest: bool
     unit_text: str | None
     source: SourcePhrase | None
@@ -260,22 +226,17 @@ class Byline:
 
 @dataclass(frozen=True, slots=True)
 class HeadingPlan:
-    """A Spec's heading and byline."""
-
     heading: Heading
     byline: Byline
 
 
 class _NormalizedEntity(NamedTuple):
-    """Common dcid, label, and role view of engine and response entity models."""
-
     dcid: str
     label: str | None
     axis: RoleAxis | None  # None for the observationAbout/subject role
 
 
 def _normalize_entities(entities: list[Entity] | list[ResolvedEntity]) -> list[_NormalizedEntity]:
-    """Normalise each engine or response entity to the heading's common view."""
     result: list[_NormalizedEntity] = []
     for e in entities:
         if isinstance(e, Entity):
@@ -288,9 +249,9 @@ def _normalize_entities(entities: list[Entity] | list[ResolvedEntity]) -> list[_
 
 
 def _asks_latest(spec: Spec) -> bool:
-    """Whether `spec` answers a request for the latest year: its identity requests it, or,
-    for a composite whose identity has the latest year it elected
-    (`provider.elect_latest_window`), the request did (`ResolutionTrace.requested_window`)."""
+    """Whether `spec` answers a request for the latest year. A composite's identity has the year its
+    data elected, so the request is read from `ResolutionTrace.requested_window`.
+    """
     return (
         spec.definition.identity.requested_window.kind == "latest"
         or spec.resolved.trace.requested_window == "latest"
@@ -303,20 +264,10 @@ def heading_for(
     axis_declarations: Mapping[str, str] | None = None,
     keep_how_properties: frozenset[str] = frozenset(),
 ) -> HeadingPlan:
-    """The heading and byline a resolved Spec states (`heading_from_parts`).
+    """The heading and byline a resolved Spec states.
 
-    Resolved statistical variables, sources, coverage, scope, facets, open-axis facts, the measure
-    label, entity groups and role-axis facts fill the plan from the answer.
-    ``axis_declarations`` supplies how-property names and ordering, the code index's
-    (`declared_axis_names`) when None. ``keep_how_properties`` keeps
-    sibling-distinguishing constraints visible. The slots the identity's five-tuple pins
-    (`identity_pinned_properties`) state no how clause. The byline states the
-    measurement method the identity binds (`_bound_method_text`), and a unit converted to
-    constant prices whose prices deflated it (`UnitConversion.deflation_basis`). It states
-    the latest-year label when the request specifies the latest year (`_asks_latest`).
-
-    A Spec that shows no figure of its dataset (`ResolvedSpec.figures_withheld`) states no
-    count, and its period is the span of years the request named (`named_window`).
+    `axis_declarations` defaults to the code index's. A Spec with `figures_withheld` states no
+    count, and its period is the span of years the request named.
     """
     resolved = spec.resolved
     withheld = resolved.figures_withheld
@@ -359,9 +310,9 @@ def heading_for(
 
 
 def named_window(spec: Spec) -> TimeWindow | None:
-    """The span of years the request named, from the identity, or None when it named none. A
-    composite answering a request for the latest year binds the year its data elected
-    (`_asks_latest`), which the request did not name."""
+    """The span of years the request named, or None. A year a composite elected for "latest" is not
+    one the request named.
+    """
     window = spec.definition.identity.requested_window
     if window.kind != "range" or _asks_latest(spec):
         return None
@@ -369,15 +320,10 @@ def named_window(spec: Spec) -> TimeWindow | None:
 
 
 NO_STATED_METHOD = "no stated method"
-"""The byline's method text when the identity binds `measurementMethod` to a null ref."""
 
 
 def _bound_method_text(spec: Spec) -> str | None:
-    """The measurement method the identity binds, as the byline states it, or None when
-    it binds none. A null ref reads `NO_STATED_METHOD`. A ref, or a set whose served
-    observations share one method, reads the served facet's label (`ResolvedFacet.label`). A
-    set with per-variable values, or a ref the facets do not label, reads each bound
-    ref's humanised dcid (`humanize_ref`), joined."""
+    """The bound measurement method as the byline states it, or None when the identity binds none."""
     binding = (spec.definition.identity.facets or {}).get("measurementMethod")
     if binding is None:
         return None
@@ -396,21 +342,18 @@ def _bound_method_text(spec: Spec) -> str | None:
 
 
 def declared_axis_names() -> dict[str, str]:
-    """The code index's how-property dcids mapped to their plain names, in declaration
-    order. These are the ``axis_declarations`` every Spec's sentence plan is rendered
-    with."""
+    """How-property dcids mapped to plain names, in declaration order."""
     return {dcid: declaration.plain_name for dcid, declaration in get_index().declarations.items()}
 
 
-# An unbound slot's signature, distinct from every bound value set.
+# Differs from every bound value set.
 _UNBOUND_HOW_SIGNATURE: frozenset[str] = frozenset()
 
 
 def sibling_how_properties(specs: Sequence[Spec]) -> frozenset[str]:
-    """The how properties whose bindings differ across sibling Specs, which each sibling's
-    heading keeps visible (``keep_how_properties``) so folding cannot make two siblings
-    read alike. A bound slot's signature is its values' dcids or literals. An unbound
-    slot's is empty and differs from every bound one."""
+    """The how properties bound differently across sibling Specs. Each sibling's heading keeps them
+    visible (`keep_how_properties`) so folding cannot make two siblings read alike.
+    """
     signatures: dict[str, set[frozenset[str]]] = {}
     for spec in specs:
         for slot in spec.resolved.slots:
@@ -433,13 +376,11 @@ def value_signature(value: SlotValue) -> str:
 
 
 def _unit_request(spec: Spec) -> IdentityUnitRequest | None:
-    """The identity's unit request, when the request converts the answer."""
     unit_binding = (spec.definition.identity.facets or {}).get("unit")
     return unit_binding.request if isinstance(unit_binding, IdentityFacetValueRequest) else None
 
 
 def _national_currency(spec: Spec) -> IdentityCurrencyRole | None:
-    """The role whose entities' currency the identity's unit binds, when it binds one."""
     unit_binding = (spec.definition.identity.facets or {}).get("unit")
     if isinstance(unit_binding, IdentityFacetValueNationalCurrency):
         return unit_binding.national_currency
@@ -474,60 +415,14 @@ def heading_from_parts(
     member_dcids: Sequence[str] = (),
     counted: bool = True,
 ) -> HeadingPlan:
-    """Build a heading in possessive order (actor, measure noun, counterpart, period),
-    then its byline (latest-year label, unit, source).
+    """Build a heading in possessive order, then its byline.
 
-    The actor leads in possessive form when it names one entity: the flow family's
-    possessor role (`RoleWording.possessor`: the provider for aid, the debtor for debt),
-    or the subject place when no flow role applies. "Germany's gross ODA disbursements
-    to Kenya", "Japan's GDP per capita in PPP international dollars". Every other role
-    follows the noun with its family preposition, destination first ("owed to China",
-    "from the 27 EU member states"), and before the how values the heading states ("to
-    Nigeria for basic health care"). Role wording comes from
-    ``dfo_data_tools.platform.vocabulary.roles.role_wording`` for the members' flow family, else
-    ``GENERIC_ROLE_WORDING``, and graph role names do not reach the text. A role of more
-    than three entities reads as a count, a role asked for as a group
-    (``entity_groups``) by the group's size and name, and an open role by its count, or
-    "all" when the answer serves the total.
-
-    The noun is a bound what value's label, else the measure label or authored noun with
-    each shared flow type's short name, else a graph name (`_resolve_noun`). The how axes
-    the noun states (`MeasureNoun.consumed_axes`) are silent. Beside a label or authored
-    noun, open axes whose members agree on one value restrict nothing and are silent too.
-    With a graph name those values describe the indicator ("female fertility rate", "person
-    ... with income") and affect the heading. A bound how value restricts the answer to
-    values allowed by the slot's observed options. Those options are a door's sample, the recalled members on a first
-    answer and the posted members on a resubmit, so a value read as restricting nothing
-    on one door would speak on the other. A unit that changes the magnitude follows the
-    noun (`unit_heading_phrase`). A currency and other units stay out. ``unit_request`` is
-    the identity's unit request, whose currency and price basis belong to the byline's
-    unit, and ``deflated_by`` whose prices deflated its conversion to constant prices.
-
-    The period is the span the answer serves (`served_period`). The byline states "Latest
-    year with data" when ``latest`` marks a request for the latest year, the currency
-    with its price basis (`_byline_unit`), and the source, a bound
-    source constraint or the resolved provenance.
-
-    ``shape`` needs only ``ShapeLike`` fields. ``facts`` are what the served members give
-    (`ResolvedSpec.sentence_facts`), namely one member's name and the flow family.
-    ``served`` is the date range the answer serves over them
-    (`ResolvedStatVars.data_date_range`), which gives the period. ``facts``, ``served``,
-    ``resolved_sources``, ``coverage``, ``scope``, ``facets`` and
-    ``role_axis_facts`` fill resolved values into open slots and roles.
-    Pre-materialisation callers omit them, leaving their slots silent, the unit absent,
-    and open roles unstated. ``keep_how_properties`` preserves sibling-distinguishing
-    constraints that a `StatVar` name or a single value would fold away.
-    ``pinned_properties`` names the slots the identity's five-tuple pins, whose one value
-    cannot distinguish members: they and their open-axis facts are silent.
-    ``open_axis_facts`` supplies the served members' shared values. ``axis_declarations``
-    maps property dcids to code-index names in declaration order. ``measure_label_axes``
-    are the partition axes the measure label states, and ``measure_label_named_values``
-    the code pairs its authored text names. ``entities`` accepts engine
-    ``Entity`` or wire ``ResolvedEntity`` values. ``member_dcids`` are the elected
-    members' `StatVar` dcids, which name the flow family before materialise has served any
-    `StatVar`, so a bind-time heading orders and words its roles as the final one does.
-    With ``counted`` False every phrase that reads as a count names what it counts alone:
-    "the DAC donors", "several donors", "several sources".
+    The facts after `window` come from the served answer. A caller before materialisation omits
+    them, which leaves their slots silent and open roles unstated. `member_dcids` name the flow
+    family before any `StatVar` is served, so a bind-time heading words its roles as the final one
+    does. A bound how value is stated even when it covers every observed option, because the options
+    differ between a first answer and a resubmit. With `counted` False a phrase that would read as a
+    count names what it counts alone ("several donors").
     """
     norm_entities = _normalize_entities(entities)
     constraints = shared_constraint_values(slots, open_axis_facts)
@@ -642,13 +537,8 @@ def _resolve_noun(
     measure_label_named_values: Sequence[tuple[str, str]],
     constraints: Mapping[str, str],
 ) -> MeasureNoun:
-    """Choose the measure noun and the axes it states.
-
-    Prefer bound what labels, then the engine's ``measure_label``, then the authored
-    IDS or WEO noun (`measure_noun`), then ``fallback_what``. A label or noun takes
-    each shared flow type's short name before its head ("gross ODA disbursements") and
-    states that flow-type axis, and states each axis whose value it names
-    (`_stated_noun`).
+    """Choose the measure noun and the axes it states: bound what labels, then `measure_label`, then
+    the authored IDS or WEO noun, then `fallback_what`.
     """
     what_slot = _find_slot(slots, axis="what")
     what_labels = binding_labels(what_slot.binding) if what_slot else []
@@ -686,14 +576,6 @@ def _stated_noun(
     named_values: Sequence[tuple[str, str]],
     constraints: Mapping[str, str],
 ) -> MeasureNoun:
-    """A measure label or authored noun with the shared flow type's short name, and the
-    axes it states.
-
-    The short name goes before the noun's head (`with_short_names`) unless the noun
-    names that flow type itself. Either way the flow-type axis joins the noun's
-    ``measure_axes``. Each of the noun's ``named_values`` that the members share names
-    its property (`MeasureNoun.named_axes`).
-    """
     named = [prop for prop, value in named_values if constraints.get(prop) == value]
     short_names = flow_short_names(constraints)
     measure_axes = (*axes, *(prop for prop, _ in short_names))
@@ -713,10 +595,7 @@ def _noun_states(
     *,
     unit_states: Sequence[str],
 ) -> tuple[str, ...]:
-    """The refs the noun's token states besides its slot: each how value silent
-    because the noun says it (`HowValue.named_by_noun`), then each axis the noun states
-    (`MeasureNoun.consumed_axes`, `axis_ref`). A ref the unit token states
-    (``unit_states``) is the unit's."""
+    """The refs the noun's token states besides its slot. A ref in `unit_states` is the unit's."""
     refs = [value.slot.key.as_ref() for value in values if value.named_by_noun and value.slot]
     refs.extend(axis_ref(prop, slots) for prop in (*noun.measure_axes, *noun.named_axes))
     own = noun.slot.key.as_ref() if noun.slot is not None else None
@@ -733,15 +612,10 @@ def _how_phrases(
     axis_declarations: Mapping[str, str] | None,
     wording: RoleWording,
 ) -> tuple[list[HowValue], list[HowValue]]:
-    """The modifiers before the noun and the how values after the roles (`how_values`).
+    """The modifiers before the noun and the how values after the roles.
 
-    A how slot on one of the noun's ``measure_axes``, or one the identity's five-tuple pins
-    (``pinned_properties``), is silent and follows the other how values. One on the noun's
-    ``named_axes`` is silent in its place. Open-axis facts on a
-    consumed axis say nothing. Beside a label or authored noun, the values the members
-    share restrict nothing, so open-axis facts stay silent unless ``keep_how_properties``
-    names them, and the noun states their slots (``settled_axes``). A `StatVar` name folds
-    other bound how slots unless ``keep_how_properties`` protects them.
+    Beside a label or authored noun, values the members share restrict nothing, so open-axis facts
+    stay silent unless `keep_how_properties` names them.
     """
     measure_axes = frozenset(noun.measure_axes) | pinned_properties
     consumed = noun.consumed_axes | pinned_properties
@@ -793,7 +667,7 @@ _MAX_NAMED_ENTITIES = 3
 # Flow roles in heading order after the noun: "to Kenya from Germany".
 _ROLE_ORDER: tuple[RoleAxis, ...] = ("destination", "origin")
 
-# Coverage dimension labels that count an open role's entities, by the role they count.
+# Coverage dimension labels that count an open role's entities.
 _ROLE_COVERAGE_LABELS: Mapping[str, RoleAxis] = {
     "recipients": "destination",
     "providers": "origin",
@@ -803,9 +677,7 @@ _ROLE_COVERAGE_LABELS: Mapping[str, RoleAxis] = {
 def _entities_text(
     labels: list[str], *, group: EntityGroup | None, plural: str, counted: bool
 ) -> str:
-    """Name a role's entities: by group and count (`group_text`), by count past three,
-    else by name. With ``counted`` False a group reads without its size and more than three
-    entities read as "several"."""
+    """Name a role's entities: by group and count, by count past three, else by name."""
     if group is not None and len(labels) > 1:
         return group_text(len(labels) if counted else None, group)
     if len(labels) > _MAX_NAMED_ENTITIES:
@@ -823,13 +695,11 @@ def _role_entities_text(
     counted: bool,
     datasets: Collection[str],
 ) -> str:
-    """Name the entities a flow role binds (`_entities_text`), its residual members after
-    the others and worded by side (`residual_members_text`), since "Africa, unallocated by
-    country" is no place in Africa: "the 60 countries and territories in Africa and 7 unallocated
-    amounts".
-    `party_split` in ``datasets`` says which are residual, as it does for an open role
-    (`open_role_reading`). Up to three entities with no group read by name, residual or not.
-    With ``counted`` False the residual members read without their number."""
+    """Name a flow role's bound entities, residual members last and worded by side, since "Africa,
+    unallocated by country" is no place in Africa.
+
+    Up to three entities with no group read by name, residual or not.
+    """
     labels = {entity.dcid: entity_name(entity.dcid, entity.label) for entity in entities}
     residuals: tuple[str, ...] = ()
     if len(labels) > 1 and (group is not None or len(labels) > _MAX_NAMED_ENTITIES):
@@ -856,21 +726,11 @@ def open_role_reading(
     states_all: bool,
     datasets: Collection[str] = (),
 ) -> tuple[str, list[_NormalizedEntity]] | None:
-    """Return the text and entities naming an open role, or None when nothing is known.
+    """The text and entities naming an open role, or None when nothing is known.
 
-    The scope's members on that axis split as the role axis fact splits them
-    (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`, in ``datasets``, the provenances of the served statistical variables). A
-    scope of one member names that member, and one whose members leave one party beside
-    its totals and residual members names that party, with its residual members after it
-    ("Ethiopia and 2 unallocated amounts"), where the role's `RoleAxisFact`, when there is
-    one, also counts one party. Otherwise the members are counted by the role's
-    `RoleAxisFact`, else by the scope's split, else by a coverage dimension counting the
-    role, each with its residual members (`BreadthDim.residual_count` on the dimension).
-    The count reads "{n} {plural}", and residual members follow the parties, worded by side
-    (`residual_members_text`): "81 recipients and 10 unallocated amounts", "40 creditors and
-    1 unspecified creditor". A side of residual members alone reads them alone. Otherwise a
-    count of one party with no name says nothing, so it reads nothing. With no count,
-    ``states_all`` reads the role as every entity in it ("all creditors").
+    Sources in order: a scope leaving one party, the role's `RoleAxisFact`, the scope's split, a
+    coverage dimension. `states_all` then gives "all". A count of one party with no name reads
+    nothing.
     """
     members = list(scope.members) if scope is not None and scope.axis == axis else []
     split = _scope_split(axis, members, datasets=datasets) if len(members) > 1 else None
@@ -909,9 +769,9 @@ def open_role_reading(
 
 
 def served_datasets(facts: SentenceFacts | None, member_dcids: Sequence[str]) -> frozenset[str]:
-    """The provenances that publish the served statistical variables (`CodeIndex.statvar_provenances`),
-    the datasets the role axis facts are split in (`spec_build._role_axis_facts`): the
-    served members (`SentenceFacts.members`), else the elected `member_dcids`."""
+    """The provenances of the served members, else of `member_dcids`. Role axis facts are split in
+    these datasets.
+    """
     members = [member.ref for member in (facts.members if facts is not None else ())]
     return get_index().statvar_provenances(members or member_dcids)
 
@@ -919,8 +779,6 @@ def served_datasets(facts: SentenceFacts | None, member_dcids: Sequence[str]) ->
 def _scope_split(
     axis: RoleAxis, members: Sequence[ResolvedEntity], *, datasets: Collection[str]
 ) -> PartySplit:
-    """The scope's `members` on `axis`, split as the role axis fact splits them
-    (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`), in `datasets`, the provenances the answer serves."""
     return party_split(
         [member.ref for member in members],
         axis=axis,
@@ -930,8 +788,6 @@ def _scope_split(
 
 
 def _fact_parties(axis: RoleAxis, role_axis_facts: Sequence[RoleAxisFact]) -> int | None:
-    """The parties the role's `RoleAxisFact` on `axis` counts, its members less its
-    residual members, or None with no fact counting them."""
     for fact in role_axis_facts:
         if fact.role == axis and fact.member_count is not None:
             return fact.member_count - (fact.residual_count or 0)
@@ -945,8 +801,7 @@ def _open_role_counts(
     split: PartySplit | None,
     coverage: Coverage | None,
 ) -> tuple[int, int] | None:
-    """The parties and residual members of the open role on `axis`, read as
-    `open_role_reading` describes, or None when nothing counts them."""
+    """The parties and residual members of the open role, or None when nothing counts them."""
     for fact in role_axis_facts:
         if fact.role == axis and fact.member_count is not None:
             residuals = fact.residual_count or 0
@@ -974,13 +829,10 @@ def _role_phrases(
     datasets: Collection[str] = (),
     counted: bool = True,
 ) -> dict[RoleAxis, RolePhrase]:
-    """Return each flow role's phrase, destination first, with the family's preposition.
+    """Each flow role's phrase, destination first.
 
-    A role with entities names them (`_role_entities_text`). An open role reads its count or
-    "all" (`open_role_reading`). The destination includes the where slot, which it shares
-    with the subject, so a destination with no entities of its that the heading states
-    names the places that slot binds, the subject entities. A destination the role scope
-    default filled (`scope` on the destination) keeps its scope reading.
+    The destination includes the where slot, which it shares with the subject. One with no entities
+    names the slot's places, unless the role scope default filled it (`scope`).
     """
     subject = (
         []
@@ -1049,11 +901,8 @@ def _subject_phrase(
     coverage: Coverage | None,
     counted: bool = True,
 ) -> RolePhrase | None:
-    """Return the where slot's phrase for a heading with no destination, or None.
-
-    Bound places read like a role's entities, with "in", and one place can lead the
-    heading in possessive form. An unbound slot reads coverage ("worldwide", "across 78
-    countries") as body text and has its place with empty text otherwise.
+    """The where slot's phrase for a heading with no destination. An unbound slot reads coverage as
+    body text, else keeps its place with empty text.
     """
     if where_slot is None:
         return None
@@ -1085,12 +934,8 @@ def _flow_family(
     *,
     member_dcids: Sequence[str] = (),
 ) -> FlowFamily | None:
-    """The flow family the members share (`flow_family`), or None.
-
-    The members are the elected ``member_dcids`` when known, else the served members
-    (`SentenceFacts.members`). For statistical variables outside the index, each constraint property
-    list the served members state is one member, valued from the values every member
-    shares. With none, the shared values stand for the one member.
+    """The flow family the members share, or None: from `member_dcids`, else the served members,
+    else the shared constraint values of `StatVar`s outside the index.
     """
     stat_vars = list(member_dcids) or [
         member.ref for member in (facts.members if facts is not None else ())
@@ -1120,30 +965,11 @@ def _byline_unit(
     graph_measure_name: str | None,
     wording: RoleWording,
 ) -> tuple[str, PriceBasis | None]:
-    """The byline's currency with its price basis, or empty when the byline states none,
-    and the price basis it names, None when it names none.
+    """The byline's currency with its price basis, empty when it states none.
 
-    Every currency reads here, by its plural noun (`currency_noun`): "current US dollars",
-    "constant 2024 euros", "current Guatemalan quetzales" (`price_basis_phrase`). The unit
-    facet's ISO code (`ResolvedFacet.currency`) says which currency it is. A unit request
-    for a role's currency names no single unit facet, so it reads as that role's currency
-    (`"constant 2024 donor currency"`, `_role_currency_noun`), as does a unit bound to each
-    entity's currency (``national_currency``) whose served facets name no one currency
-    ("current national currency"). Other units are stated by
-    the heading when they change the magnitude (`unit_heading_phrase`) or needed by no
-    reader. A variable-level unit selection whose entries disagree (``per_series``) reads nothing.
-    The price basis is the unit request's, else the one the unit facet reports as stated in the data
-    (`ResolvedFacet.stated_prices`), with the base year and chaining of a unit the
-    registry prices (`price_basis`). A currency unit no fact prices reads as its currency
-    alone ("US dollars"). A unit request's constant prices also name
-    ``deflated_by``, whose prices deflated the conversion: `"constant 2024 Nigerian naira,
-    donor prices"`.
-
-    ``graph_measure_name`` is the graph name the heading states for the measure, None
-    when an authored noun or measure label states it. Only a graph name is read as text.
-    A name that already states the unit's currency ("gross domestic product at current
-    prices in US dollars", `names_currency`) leaves the byline without a unit, so it
-    reads once.
+    A per-series unit selection that disagrees reads nothing. `graph_measure_name` is passed only
+    for a graph name, the one noun read as text: a name that states the currency leaves the byline
+    without a unit, so it reads once.
     """
     unit = (facets or {}).get("unit")
     unit_class = None
@@ -1185,8 +1011,6 @@ def _byline_unit(
 
 
 def _role_currency_noun(currency: IdentityCurrencyRole, wording: RoleWording) -> str:
-    """The noun of a role's currency: `"donor currency"`, "recipient currency", or
-    "national currency" for the subject."""
     if currency.role == "observationAbout":
         return "national currency"
     return f"{wording.noun(currency.role).singular} currency"
@@ -1195,10 +1019,9 @@ def _role_currency_noun(currency: IdentityCurrencyRole, wording: RoleWording) ->
 def _source_phrase(
     slots: list[Slot], resolved_sources: Sequence[GraphRef] | None, *, counted: bool = True
 ) -> SourcePhrase | None:
-    """The source: a bound source constraint, else the answer's resolved provenance,
-    which no slot backs because source options are not published. An unbound source
-    slot with no provenance has its place with empty text. No slot and no provenance
-    give None."""
+    """The source: a bound source constraint, else the resolved provenance, which no slot backs
+    because source options are not published.
+    """
     source_slot = _find_slot(slots, axis="source")
     source_labels = binding_labels(source_slot.binding) if source_slot else []
     if source_labels:
@@ -1214,7 +1037,6 @@ def _source_phrase(
 
 
 def _find_slot(slots: list[Slot], *, axis: str) -> Slot | None:
-    """The first Slot on `axis`, or None when the shape declares no such slot."""
     for slot in slots:
         if slot.key.axis == axis:
             return slot
@@ -1222,12 +1044,8 @@ def _find_slot(slots: list[Slot], *, axis: str) -> Slot | None:
 
 
 def _resolved_where_text(coverage: Coverage | None) -> str:
-    """Return the resolved place scope label, or empty when unavailable.
-
-    Read ``worldwide``, ``places``, or ``countries`` from exact or breadth coverage. A
-    role's count reads through `open_role_reading`. ``worldwide`` renders as-is. Other
-    labels use "across N <label>" when count exceeds one. Omit count one because
-    coverage has no entity name. Other coverage types and dimensions produce no text.
+    """The resolved place scope label, or empty. A count of one is omitted because coverage has no
+    entity name.
     """
     if coverage is None or not isinstance(coverage, (CoverageExact, CoverageBreadth)):
         return ""
@@ -1244,11 +1062,8 @@ def _resolved_where_text(coverage: Coverage | None) -> str:
 def _resolved_source_text(
     resolved_sources: Sequence[GraphRef] | None, *, counted: bool = True
 ) -> str:
-    """Render one to three resolved sources by name, or four or more as a count, "several"
-    with ``counted`` False.
-
-    Humanise each source before joining so raw import identifiers are split
-    individually. No sources returns empty text.
+    """Up to three resolved sources by name, else a count. Each is humanised before joining so raw
+    import identifiers split individually.
     """
     if not resolved_sources:
         return ""

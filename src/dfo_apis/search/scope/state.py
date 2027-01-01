@@ -1,5 +1,4 @@
-"""The scope state one part's binders share: the entries they read and the records they
-write back."""
+"""The entries one part's binders read and the records they write back."""
 
 from __future__ import annotations
 
@@ -14,12 +13,7 @@ _PRECEDENCE = {"explicit": 0, "carried": 1}
 
 @dataclass(frozen=True, kw_only=True)
 class AxisRecord:
-    """What a binder settled on one axis.
-
-    `rule` names the declared rule it applied, `active` the option id the part's identity
-    now selects and `provenance` what settled it. `entry` is the explicit or included entry the
-    binder applied, None for a default, and `concept` the concept the axis was asked for
-    ('health'), None when the axis has none."""
+    """What a binder settled on one axis. `entry` is None for a default."""
 
     axis: ScopeAxis
     rule: str
@@ -37,16 +31,12 @@ class AxisRecord:
 
 @dataclass(frozen=True, slots=True)
 class ScopeIntake:
-    """The scope a request posts for one part, before its binders run.
+    """The scope a request posts for one part.
 
-    `entries` are the explicit entries read from the part's words and the conversation's
-    included entries. `total` is whether the words ask for a total ("total health aid"),
-    which the provider default reads. It is a fact about the request and sits outside the
-    entries. `sums_providers` is whether the explicit provider entry was read from words
-    summing the bilateral and multilateral lines and naming no imputed share ("bilateral
-    plus multilateral ODA"), which the part's dataset reads as the option summing the two
-    (`provider.with_summed_provider`). `text` is the text the part's words were read from,
-    the one every text origin of the part indexes (`models.TextOrigin`)."""
+    `total` is a fact about the request, so it sits outside `entries`. `sums_providers` marks a
+    provider entry read from words summing the bilateral and multilateral lines with no imputed
+    share. Every text origin of the part indexes `text`.
+    """
 
     entries: tuple[Entry, ...] = ()
     total: bool = False
@@ -54,7 +44,6 @@ class ScopeIntake:
     text: str = ""
 
     def state(self) -> ScopeState:
-        """A fresh state for one resolution of the part."""
         return ScopeState(
             entries=self.entries,
             total=self.total,
@@ -65,14 +54,10 @@ class ScopeIntake:
 
 @dataclass(slots=True)
 class ScopeState:
-    """The scope entries one part resolves with, and the record of every axis its binders
-    settle.
+    """The entries one part resolves with, and one record for every axis its binders settle.
 
-    `entries` are the part's explicit and included entries. A binder reads those on its axis
-    (`entries_on`) and applies precedence itself, then writes one `AxisRecord` (`write`).
-    `total` is the request's total intent (`ScopeIntake.total`), `sums_providers` whether
-    its provider entry sums the bilateral and multilateral lines (`ScopeIntake.sums_providers`)
-    and `text` the text the part's words were read from (`ScopeIntake.text`)."""
+    Binders apply precedence themselves.
+    """
 
     entries: tuple[Entry, ...] = ()
     records: dict[ScopeAxis, AxisRecord] = field(default_factory=dict)
@@ -81,9 +66,7 @@ class ScopeState:
     text: str = ""
 
     def origin_of(self, words: str) -> TextOrigin:
-        """The origin of an entry read from `words`: their first occurrence in `text`,
-        matched without regard to case or runs of whitespace, as `text` writes them. Words
-        words absent from `text` have an empty span at its start."""
+        """The first occurrence of `words` in `text`, ignoring case and spacing, else an empty span."""
         pattern = r"\s+".join(map(re.escape, words.split()))
         found = re.search(pattern, self.text, re.IGNORECASE) if pattern else None
         if found is None:
@@ -91,9 +74,9 @@ class ScopeState:
         return TextOrigin(text=found.group(), start=found.start(), end=found.end())
 
     def entries_on(self, axis: ScopeAxis, *, concept: str | None = None) -> tuple[Entry, ...]:
-        """The entries on `axis`, explicit before included, each in posted order. With
-        `concept`, an entry made for another concept is left out; one made for no concept
-        is kept."""
+        """Explicit before included. `concept` leaves out entries made for another concept, not for
+        none.
+        """
         return tuple(
             sorted(
                 (
@@ -106,22 +89,17 @@ class ScopeState:
         )
 
     def write(self, record: AxisRecord) -> None:
-        """Record what a binder settled. Raises `ValueError` when the axis already has a
-        record, since one part settles each axis once."""
+        """Raises `ValueError` for an axis already settled."""
         if record.axis in self.records:
             raise ValueError(f"the {record.axis!r} axis is already settled")
         self.records[record.axis] = record
 
     def attached(self) -> tuple[Entry, ...]:
-        """The entries that attach to the part: those on an axis a binder settled, and of
-        those made for a concept, the ones whose concept is the one the axis was asked for,
-        then, on a part whose binders settled some axis, every explicit entry made for no
-        concept on an axis the part has no record of. An entry on another axis the part does
-        not have, or for another concept ("health" on an education part, or on a recipient's
-        total with no sector axis), is not the part's, so it neither applies nor is reported
-        as dropped. A stated word with no concept on an axis the part lacks ("net" on a part
-        no basis rule reads) belongs to that part, which serves no option for it, so it is
-        reported."""
+        """The entries that belong to the part, which apply or are reported as dropped.
+
+        An entry for another axis or concept is not the part's. An explicit entry with no concept on
+        an axis the part lacks still belongs to it, so it is reported.
+        """
         return tuple(
             entry
             for entry in self.entries

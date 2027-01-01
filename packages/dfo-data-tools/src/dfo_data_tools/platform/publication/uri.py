@@ -1,12 +1,7 @@
 """Reads and writes artefact bytes for `gs://` and `file://` URIs.
 
-GCS libraries load lazily. `gs://` deployments need `dfo-data-tools[coverage]`. One client
-serves every `gs://` call in the process (`_client`).
-Missing paths raise `FileNotFoundError`. Failed conditional writes return
-`False`. Listing a missing prefix returns an empty map, and deleting one is a
-no-op. Serving code reads artefacts. The publishing jobs
-(`dfo_data_tools.indexes.origin_catalogue.build.job`, `dfo_data_tools.release.jobs.job`, `search.catalogue.job`) write
-and prune them.
+Missing paths raise `FileNotFoundError`, and failed conditional writes return `False`. `gs://` needs
+`dfo-data-tools[coverage]`.
 """
 
 from __future__ import annotations
@@ -26,20 +21,17 @@ if TYPE_CHECKING:
 
 
 class ArtifactUriError(ValueError):
-    """Raised for unsupported URI schemes or GCS URIs with no bucket."""
+    """An unsupported URI scheme, or a GCS URI with no bucket."""
 
 
 _POOL_CONNECTIONS: Final = 16
-"""The connections the client keeps open: a server start reads up to 8 release parts beside
-8 catalogue files."""
+"""Covers the parallel reads of a server start."""
 
 _client_lock = threading.Lock()
 
 
 def _client() -> storage.Client:
-    """The process's one storage client, built on the first `gs://` call, so its credentials,
-    token and connections are reused. The lock keeps concurrent first calls from building
-    two. A failed build is not kept."""
+    """One client per process, built under a lock; a failed build is not kept."""
     with _client_lock:
         return _build_client()
 
@@ -50,14 +42,12 @@ def _build_client() -> storage.Client:
     from requests.adapters import HTTPAdapter
 
     client = storage.Client()
-    # The library has no public setting for the pool size. Its default keeps 10 connections
-    # and closes any read beyond them after use, with a warning for each.
+    # The library has no public pool size setting, and its default closes connections beyond 10.
     client._http.mount("https://", HTTPAdapter(pool_maxsize=_POOL_CONNECTIONS))
     return client
 
 
 def join_uri(base_uri: str, *parts: str) -> str:
-    """Appends path segments with one `/`, preserving a `gs://` scheme."""
     joined = base_uri.rstrip("/")
     for part in parts:
         joined = f"{joined}/{part.strip('/')}"
@@ -65,9 +55,7 @@ def join_uri(base_uri: str, *parts: str) -> str:
 
 
 def read_uri_bytes(uri: str) -> bytes:
-    """Reads the object in full. Invalid schemes or an empty GCS bucket raise
-    `ArtifactUriError`. Missing files or objects raise `FileNotFoundError`.
-    """
+    """Raises `ArtifactUriError` or `FileNotFoundError`."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         return Path(parsed.path).read_bytes()
@@ -91,10 +79,6 @@ def _read_gs(*, bucket: str, object_name: str) -> bytes:
 
 
 def write_uri_bytes(uri: str, data: bytes) -> None:
-    """Writes all bytes, creating missing parent directories for `file://`.
-
-    Invalid schemes or an empty GCS bucket raise `ArtifactUriError`.
-    """
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         path = Path(parsed.path)
@@ -118,10 +102,7 @@ def _write_gs(*, bucket: str, object_name: str, data: bytes) -> None:
 
 
 def download_uri_to_path(uri: str, path: Path) -> None:
-    """Writes the object to `path`, overwriting it. A `gs://` object is held in
-    memory until it is written. Missing files or objects raise
-    `FileNotFoundError`, and invalid schemes or an empty GCS bucket raise
-    `ArtifactUriError`."""
+    """A `gs://` object is held in memory until written."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         shutil.copyfile(parsed.path, path)
@@ -147,11 +128,7 @@ def _download_gs(*, bucket: str, object_name: str, path: Path) -> None:
 
 
 def read_uri_bytes_and_generation(uri: str) -> tuple[bytes, str] | None:
-    """Returns bytes and a version token from one read, or `None` if absent.
-
-    GCS uses the object's generation. Local files use SHA-256. Other read
-    failures propagate, and unsupported schemes raise `ArtifactUriError`.
-    """
+    """Bytes and version token from one read, `None` if absent. Local files use SHA-256."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         path = Path(parsed.path)
@@ -168,12 +145,7 @@ def read_uri_bytes_and_generation(uri: str) -> tuple[bytes, str] | None:
 
 
 def read_uri_bytes_and_epoch(uri: str) -> tuple[bytes, int] | None:
-    """Returns bytes and the object's storage epoch from one read, or `None` if absent.
-
-    The epoch rises on every write of the object. GCS uses the object's generation. Local
-    files, which have none, use their modification time in nanoseconds. Other read failures
-    propagate, and unsupported schemes raise `ArtifactUriError`.
-    """
+    """Bytes and storage epoch, which rises on every write. Local files use mtime in nanoseconds."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         path = Path(parsed.path)
@@ -213,13 +185,10 @@ def _read_gs_with_generation(*, bucket: str, object_name: str) -> tuple[bytes, s
 
 
 def write_uri_bytes_if_unchanged(uri: str, data: bytes, *, expected_generation: str | None) -> bool:
-    """Writes only when the current token matches `expected_generation`.
-    `None` requires absence. Returns whether the write landed.
+    """Write only when the token matches `expected_generation`; `None` requires absence.
 
-    Build files use create-only writes. `current.json` uses a generation
-    token. GCS checks atomically. Identical bytes after a precondition failure
-    mean this write committed but its response was lost. Local files recheck
-    the token before writing and use one write attempt.
+    Identical bytes after a GCS precondition failure mean the write committed and its response was
+    lost.
     """
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
@@ -239,8 +208,7 @@ def write_uri_bytes_if_unchanged(uri: str, data: bytes, *, expected_generation: 
 
 
 def _write_file_if_unchanged(path: Path, data: bytes, *, expected_generation: str | None) -> bool:
-    # The generation check and local write run once, so no retry can obscure
-    # whether this write landed.
+    # One attempt, so no retry can obscure whether this write landed.
     if _read_file_generation(path) != expected_generation:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -260,9 +228,8 @@ def _write_gs_if_unchanged(
     try:
         blob.upload_from_string(data, if_generation_match=match)
     except PreconditionFailed:
-        # GCS retries uploads by default. If the first conditional write commits
-        # but its response is lost, the retry fails against the identical bytes.
-        # Matching bytes confirm this write. Missing or different bytes return False.
+        # GCS retries uploads, so a committed write whose response was lost fails its retry.
+        # Matching bytes confirm it.
         try:
             current = _read_gs(bucket=bucket, object_name=object_name)
         except FileNotFoundError:
@@ -272,11 +239,7 @@ def _write_gs_if_unchanged(
 
 
 def list_uri_object_times(uri: str) -> dict[str, float]:
-    """Maps each object under `uri` to its relative path and write time.
-
-    GCS uses `time_created` from one recursive list. Local files use `st_mtime`.
-    A missing prefix returns an empty mapping.
-    """
+    """A missing prefix gives an empty mapping."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         return _list_file_object_times(Path(parsed.path))
@@ -310,13 +273,7 @@ def _list_gs_object_times(*, bucket: str, prefix: str) -> dict[str, float]:
 
 
 def list_uri_object_generations(uri: str) -> dict[str, tuple[float, str]]:
-    """Maps each object under `uri` to its relative path, write time and the
-    version token `delete_uri_if_unchanged` takes, without downloading it.
-
-    GCS reads both from one recursive list. Local files use `st_mtime` and
-    stream each file through SHA-256. A missing prefix returns an empty
-    mapping.
-    """
+    """The token is what `delete_uri_if_unchanged` takes. A missing prefix gives an empty mapping."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         return _list_file_object_generations(Path(parsed.path))
@@ -352,10 +309,7 @@ def _list_gs_object_generations(*, bucket: str, prefix: str) -> dict[str, tuple[
 
 
 def delete_uri_if_unchanged(uri: str, *, expected_generation: str) -> bool:
-    """Deletes one object only while its token equals `expected_generation`.
-    Returns whether this call deleted it, so an absent or replaced object
-    returns `False`. GCS checks atomically. Local files recheck the token
-    before unlinking."""
+    """`False` for an absent or replaced object."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         path = Path(parsed.path)
@@ -388,11 +342,7 @@ def _delete_gs_if_unchanged(*, bucket: str, object_name: str, expected_generatio
 
 
 def delete_uri_prefix(uri: str) -> None:
-    """Deletes a `versions/<build_id>/` tree for job pruning.
-
-    GCS lists and deletes each blob. Local paths remove the directory tree.
-    Missing prefixes are no-ops.
-    """
+    """A missing prefix is a no-op."""
     parsed = urlsplit(uri)
     if parsed.scheme == "file":
         path = Path(parsed.path)
@@ -414,11 +364,7 @@ def _delete_gs_prefix(*, bucket: str, prefix: str) -> None:
 
     prefix = prefix.rstrip("/") + "/"
     for blob in _client().list_blobs(bucket, prefix=prefix):
-        # A concurrent prune of the same build can delete this blob between
-        # this listing and this delete -- the docstring's "two prune
-        # runs racing the same build is not an error" guarantee, so a
-        # blob already gone by the time we get here is a no-op, not a
-        # propagated `NotFound`.
+        # A concurrent prune of the same build may have deleted it, which is not an error.
         with contextlib.suppress(NotFound):
             blob.delete()
 

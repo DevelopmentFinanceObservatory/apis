@@ -1,7 +1,4 @@
-"""Unify recall-sourced arcs and index-sourced rows behind one member-facts API.
-
-Both resolvers use the same readers. Index rows use typed fields directly.
-"""
+"""One member-facts API over fetched arcs and code index rows."""
 
 from __future__ import annotations
 
@@ -26,8 +23,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 
 
 class MemberFacts(Protocol):
-    """Read one member's identity, constraints, and declared roles."""
-
     def read_five_tuple(self) -> FiveTuple: ...
     def constraints_known(self) -> bool: ...
     def read_constraints(self) -> dict[str, str]: ...
@@ -39,35 +34,26 @@ class MemberFacts(Protocol):
 
 @per_index
 def _elections(_index: CodeIndex) -> dict[tuple[str, tuple[str, ...]], ElectedDataset]:
-    """The elected datasets read so far (`IndexMemberFacts.read_dataset`), by elected dataset
-    and the datasets a row is recorded under. The rows of an index share a few of each."""
     return {}
 
 
 def asserted_constraint_properties(facts: MemberFacts) -> frozenset[str] | None:
-    """Return every constraint property the member asserts, with or without a resolved value.
-
-    ``None`` when the member's constraints are unknown, which differs from the empty
-    set of a member known to assert none.
-    """
+    """`None` when the constraints are unknown, which differs from asserting none."""
     if not facts.constraints_known():
         return None
     return frozenset(facts.read_constraints()) | facts.read_unresolved_constraints()
 
 
 def member_name(dcid: str, facts: MemberFacts) -> str | None:
-    """The graph name of member `dcid` whose fetched arcs are in `facts` (`ArcsMemberFacts`).
-    None for a member with no name arc and for a code index row, which includes none."""
+    """`None` for a code index row."""
     return read_name(facts.arcs, dcid) if isinstance(facts, ArcsMemberFacts) else None
 
 
 @dataclass(frozen=True, slots=True)
 class ArcsMemberFacts:
-    """Read a member's fetched graph arcs.
-
-    `dataset` is set for a posted member that is a row of the family the code index elects
-    for its identity (`bound_values.shape_member_facts`), so a resubmit reads it from the
-    dataset its first answer and a mint read it from."""
+    """`dataset` is set for a posted member of the elected family, so a resubmit reads the dataset
+    its first answer did.
+    """
 
     arcs: dict
     dataset: ElectedDataset | None = None
@@ -76,8 +62,7 @@ class ArcsMemberFacts:
         return read_five_tuple(self.arcs)
 
     def constraints_known(self) -> bool:
-        """An empty mapping has no facts. A full ``->*`` read lists only the arcs a
-        node has, so a non-empty one without ``constraintProperties`` asserts none."""
+        """A non-empty `->*` read without `constraintProperties` asserts none."""
         return bool(self.arcs)
 
     def read_constraints(self) -> dict[str, str]:
@@ -93,13 +78,11 @@ class ArcsMemberFacts:
         return read_declared_roles(self.arcs)
 
     def read_dataset(self) -> ElectedDataset | None:
-        """None for a recall-sourced member, which belongs to no elected dataset."""
         return self.dataset
 
 
 def walked_member_facts(five_tuple: MemberFiveTuple, member: Member) -> ArcsMemberFacts:
-    """The facts of a `member` the mint's walk confirmed for `five_tuple`. An unresolved
-    denominator is a target with no dcid, as `read_five_tuple` reads one."""
+    """An unresolved denominator is a target with no dcid."""
     arcs = {
         "populationType": five_tuple.population_type,
         "measuredProperty": five_tuple.measured_property,
@@ -123,11 +106,7 @@ def walked_member_facts(five_tuple: MemberFiveTuple, member: Member) -> ArcsMemb
 
 @dataclass(frozen=True, slots=True)
 class IndexMemberFacts:
-    """Read a code index row. Rows have no unresolved-arc state.
-
-    `dataset` is the provenance of the dataset elected for the family the row was read
-    into (`dfo_data_tools.indexes.code_index.views.members.DatasetFamily.provenance`), or None for a row read outside
-    an election."""
+    """`dataset` is `None` for a row read outside an election."""
 
     row: StatVarRow
     dataset: str | None = None
@@ -139,8 +118,7 @@ class IndexMemberFacts:
             stat_type=self.row.stat_type or "",
             measurement_qualifier=self.row.measurement_qualifier,
             measurement_denominator=self.row.measurement_denominator,
-            # Index rows come from resolved graph reads. shape_member_facts
-            # excludes unresolved-denominator shapes before index sourcing.
+            # Unresolved-denominator shapes are excluded before index sourcing.
             denominator_unresolved=False,
         )
 
@@ -160,9 +138,7 @@ class IndexMemberFacts:
         return self.row.observation_properties or ("observationAbout",)
 
     def read_dataset(self) -> ElectedDataset | None:
-        """The elected dataset as a mint of the member includes it
-        (`dfo_apis.datasets.identities.adapter.resolve_definition_members`), each dataset's member
-        provenances read from the bound code index (`dfo_data_tools.indexes.code_index.model.shared.get_index`)."""
+        """The elected dataset as a mint of the member has it."""
         if self.dataset is None:
             return None
         index = get_index()

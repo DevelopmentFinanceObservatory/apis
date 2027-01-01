@@ -1,23 +1,8 @@
 """Serve reads of components, on routers mounted independently of durable writes.
 
-`components_router` serves routes 17 and 18. Route 18 takes no `view=`, which answers `400
-request_invalid` naming the parameter. `component_drawing_router` serves the first-party
-`GET /internal/presentation/components/{id}/drawing?revision=&expand=items`: the component body
-with its saved drawing, and with `expand=items` the drawings of a page's items too. It answers in
-the `no-store` class, to a caller whose principal has the `refresh` grant
-(`service.first_party_route_class`). The visitor token beside the principal names the reader, so
-an owner reads an unpublished component. An old component id answers `308` to the drawing of the id
-it maps to. Route 18's JSON leaves out `payload.chart`, which only the drawing serves. Every
-response has a source's dataset as a dataset reference, `{id, href}`, where a request has its
-id.
-
-`component_legacy_router` serves the first-party
-`GET /internal/presentation/components/{id}/legacy?revision=`, under the same grant: the
-original public drawing of a component mapped from a v1 card (`legacy_card_projection`), in
-the `no-store` class. It takes the component's id or the card's old `cmp_` id, whose saved
-revision it translates, and answers both with the same body and no redirect. It reads public
-components only, so it needs no visitor token, and answers `404 not_found` for a private
-component, an old id that is not a card's, and a component with no exact original drawing.
+The drawing and legacy operations are first party and `no-store`. The drawing reads the visitor
+token as the reader, so an owner reads an unpublished component. The legacy read takes public
+components only.
 """
 
 from __future__ import annotations
@@ -126,27 +111,22 @@ LEGACY_PATH = "/internal/presentation/components/{component_id}/legacy"
 
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
 _TOO_LARGE = "The component response must fit in 2 MiB."
-# The longest a read waits to state `drawn_on.stale`, inside its own deadline.
+# The longest a read waits to state `drawn_on.stale`, inside its deadline.
 _FRESHNESS_SECONDS = 1.0
 
 logger = logging.getLogger(__name__)
 
 
 def component_href(component_id: str) -> str:
-    """The public component read path."""
     return f"/v2/components/{component_id}"
 
 
 @dataclass(slots=True)
 class ReadAccess:
-    """What a read of one component resolved before it drew anything: the revision its body
-    shows and, for a caller who may write the component, its withdrawal validator."""
-
     component: ComponentRevision | None = None
     validator: str | None = None
 
     def resolve(self, component: ComponentRevision, caller: V2Caller) -> None:
-        """Record that `caller` may read `component`."""
         self.component = component
         if may_write(caller, component):
             self.validator = withdrawal_validator(component.id, component.state_seq)
@@ -155,10 +135,8 @@ class ReadAccess:
 async def serve_component(read: Callable[..., Response], **kwargs: Any) -> Response:
     """Run `read`, which answers with one component, passing it a `ReadAccess` as `access`.
 
-    Once the read has resolved the access of a caller who may write the component, every
-    problem it answers has the withdrawal validator in `ETag` and `current`, so its owner can
-    take down a component that cannot be drawn. This applies to a drawing's problem, the components
-    timeout and a connection borrow that times out alike, for every form of the read.
+    Once a caller who may write the component is resolved, every problem has the withdrawal
+    validator in `ETag` and `current`, so its owner can take down a component that cannot be drawn.
     """
     access = ReadAccess()
     try:
@@ -261,8 +239,7 @@ def _list(
 
 
 def _bodiless[**P](read: Callable[P, Response]) -> Callable[P, Response]:
-    """`read`, whose problems name no `pointer`: a component read has no request body for
-    one to point into, even where the failing check is the one a write's body runs."""
+    """A component read has no request body for a `pointer` to point into."""
 
     @functools.wraps(read)
     def bodiless(*args: P.args, **kwargs: P.kwargs) -> Response:
@@ -277,18 +254,11 @@ def _bodiless[**P](read: Callable[P, Response]) -> Callable[P, Response]:
 
 def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntime) -> None:
     """State `drawn_on.stale` on each of `cards` that follows its dataset's latest version.
-    `cards` are bodies of current reads. The member says whether the card draws another version
-    than the latest one, or the dataset's head is stale, by the rule route 6 states as
-    `latest_version.stale` (`staleness.dataset_stale_reasons`). A drawn version that the pinned map
-    names as the latest one (`pinned_map.pinned_versions_under`) is that version. One transaction
-    answers every card, in a number of reads that does not grow with the cards. A card whose
-    dataset has no latest version, or a withdrawn one, states nothing, as route 6 then has no
-    `latest_version`. While the refusal of the dataset's next version stands
-    (`StaleReason.REFUSED`), `drawn_on.stale_reason` states why (`shared_amounts.REFUSED_REASONS`).
 
-    The member is a note about a drawing that is already made, so the reads for it have
-    `_FRESHNESS_SECONDS`, and when the store cannot answer them in that time no card states
-    it."""
+    A card whose dataset has no latest version, or a withdrawn one, states nothing, as route 6 then
+    has no `latest_version`. It is a note about a drawing already made, so when the store cannot
+    answer within `_FRESHNESS_SECONDS` no card states it.
+    """
     following = [
         (card["drawn_on"], dataset)
         for card in cards
@@ -323,7 +293,6 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
                 and (refusal := Refusal.of(head.dataset)) is not None
                 and refusal.cause in REFUSED_REASONS
             }
-            # The dataset and drawn version of each card that draws the latest version's data.
             drawn_versions = {
                 (dataset, drawn["version"]) for drawn, dataset in following if dataset in latest_of
             }
@@ -481,16 +450,14 @@ def _get(
         return result
     if "payload" in body and selected.current:
         body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
-    # The validator of a caller who may write the component, its owner or a curator of a
-    # public one, leads with the stored state, which writes compare alone, so no shared cache
-    # may store it. Anyone else's is the body digest, which a hidden change of state leaves
+    # A writer's validator leads with the stored state, which writes compare alone, so no shared
+    # cache may store it. Anyone else's is the body digest, which a hidden change of state leaves
     # alone.
     etag_state = (
         state_part(selected.id, selected.state_seq) if may_write(caller, selected) else None
     )
-    # Drawn rows carry labels read from the graph when served, so a response with rows, an
-    # older revision's CSV or PNG included, is short-lived. A page with an item that a later read
-    # can draw is not stored, so its problem reaches one reader.
+    # Rows have labels read from the graph when served, so a response with rows is short-lived. A
+    # page with an item a later read can draw is not stored, so its problem reaches one reader.
     passing = any(problem["action"] == "retry" for problem in body.get("problems", ()))
     cache = (
         CacheClass.NO_STORE
@@ -549,24 +516,23 @@ def _get(
 
 
 def _component_json(response: dict[str, Any]) -> bytes | None:
-    """`response` as JSON, `None` where one component is over its bound (`json_within_bound`). The
-    items of an expanded page are held to theirs as they are drawn, and the rest of it is small."""
+    """`None` where one component is over its bound. A page's items are bounded when drawn."""
     if any(isinstance(item, dict) for item in response.get("items", ())):
         return encoded(response)
     return json_within_bound(response)
 
 
 def _fits(raw: bytes, *, counted: Callable[[], bytes]) -> bool:
-    """Whether the response `raw` is within the 2 MiB bound, which leaves out the variable name
-    of its rows. `counted` encodes the same response without those names, and runs only for a
-    response over the bound with them."""
+    """The bound leaves out the variable name of each row. `counted` encodes without those names and
+    runs only for a response over the bound with them.
+    """
     return len(raw) <= ROW_ENVELOPE_BYTES or len(counted()) <= ROW_ENVELOPE_BYTES
 
 
 def search_part_references(payload: object) -> dict[int, set[VersionReference]] | None:
-    """The saved versions each part of a search share's `payload` names, by the part's position,
-    or `None` for a payload that no reader can open: one without its lists of parts, or with a
-    part that has no position of its own."""
+    """The saved versions each part of a search share names, by position, or `None` for a payload no
+    reader can open.
+    """
     if not isinstance(payload, Mapping):
         return None
     groups = ("parts", "version_parts") if "version_parts" in payload else ("parts",)
@@ -594,7 +560,6 @@ def _withhold_search_parts(
     document: dict[str, object],
     withdrawn: Callable[[Set[VersionReference]], Set[VersionReference]],
 ) -> None:
-    """Check all saved versions together and keep the original positions of surviving parts."""
     payload = document["payload"]
     by_position = search_part_references(payload)
     if by_position is None:
@@ -604,8 +569,8 @@ def _withhold_search_parts(
     if not references or not (removed := withdrawn(references)):
         return
     lost = {index for index, refs in by_position.items() if not refs.isdisjoint(removed)}
-    # A live answer can also include a pinned copy for older readers. Withdrawing
-    # that copy leaves the live reference subject to the current dataset check.
+    # A live answer can also include a pinned copy for older readers. Withdrawing that copy leaves
+    # the live reference subject to the current dataset check.
     kept = dict(payload)
     live = {
         part["part_index"]: part["spec_id"]
@@ -647,7 +612,7 @@ def _stored_share(
     window: Window,
     runtime: DatasetsRuntime,
 ) -> Response:
-    """Open a pre-component share. Authorisation never implies that its data still stands."""
+    """Authorisation never implies that a share's data still stands."""
     if not re.fullmatch(r"[A-Za-z0-9]{8}", share_id):
         raise missing()
     shares = LiveShareStore(store=store)
@@ -696,10 +661,8 @@ def _legacy(
 def saved_drawing(
     *, store: DatasetStore, component_id: str, revision: int | None, runtime: DatasetsRuntime
 ) -> tuple[dict[str, object], list[str]]:
-    """Read an original revision by capability ID or verify an exact, public mapping.
-
-    A card that has no mapping, or one behind its last revision, uses its original ID and
-    revision alone (`saved_card_record`).
+    """A card with no mapping, or one behind its last revision, uses its original id and revision
+    alone.
     """
     if not (
         COMPONENT_ID.fullmatch(component_id)
@@ -731,7 +694,6 @@ def saved_drawing(
 def _refuse_saved_frame(
     runtime: DatasetsRuntime, record: RevisionRecord, component_id: str
 ) -> None:
-    """Refuse the card when its saved frame, or a version it was computed from, may not be shown."""
     frame = record.stored_intent.get("frame_ref")
     if frame is None:
         return
@@ -750,9 +712,9 @@ def _refuse_saved_frame(
 
 
 async def run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
-    """Run `fn(**kwargs)` on a worker thread under the components timeout, bound as the request
-    deadline, so every store transaction it opens ends its connection borrow by that deadline
-    (`request_deadline.bounded_deadline`) and a timed-out read gives up its executor slot."""
+    """Run `fn` on a worker thread under the components timeout, bound as the request deadline, so
+    that a timed-out read gives up its connection borrows and executor slot.
+    """
 
     def read() -> Response:
         runtime = kwargs.get("runtime")
@@ -779,7 +741,6 @@ def components_router(
     datasets: Callable[[], DatasetsRuntime],
     legacy_frames: Callable[[], LegacyFrames | None],
 ) -> APIRouter:
-    """The read side of routes 17 and 18."""
     router = APIRouter()
 
     @router.get("/v2/components")
@@ -842,8 +803,6 @@ def component_drawing_router(
     legacy_frames: Callable[[], LegacyFrames | None],
     principals: Callable[[], Principals],
 ) -> APIRouter:
-    """`GET /internal/presentation/components/{id}/drawing?revision=&expand=items`, admitting a
-    principal of `principals` with the `refresh` grant."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get(DRAWING_PATH, include_in_schema=False)
@@ -897,8 +856,7 @@ def _sample(
 def component_sample_router(
     *, presentation: Callable[[], DatasetStore], principals: Callable[[], Principals]
 ) -> APIRouter:
-    """The replay job's private component sample, outside the public contract. It admits a
-    principal of `principals` with the `verify` grant."""
+    """The replay job's private component sample, outside the public contract."""
     router = APIRouter(route_class=first_party_route_class(principals, grant=Grant.verify))
 
     @router.get(SAMPLE_PATH, include_in_schema=False)
@@ -943,8 +901,6 @@ def component_legacy_router(
     datasets: Callable[[], DatasetsRuntime],
     principals: Callable[[], Principals],
 ) -> APIRouter:
-    """`GET /internal/presentation/components/{id}/legacy?revision=`, admitting a principal
-    of `principals` with the `refresh` grant."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get("/internal/presentation/shares/{share_id}", include_in_schema=False)

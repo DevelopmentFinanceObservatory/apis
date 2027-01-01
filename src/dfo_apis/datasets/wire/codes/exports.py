@@ -1,9 +1,4 @@
-"""Refusal codes the exports door owns, and its refusals.
-
-`provenance_unavailable` and `licence_not_redistributable` belong to the door. Its other refusals
-reuse codes defined by other doors: `over_ceiling` (`codes_materialise`), and the platform's
-`not_found` and `allowance_exhausted`.
-"""
+"""Refusal codes the exports door owns, and its refusals."""
 
 from __future__ import annotations
 

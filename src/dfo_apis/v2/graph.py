@@ -1,20 +1,6 @@
 """The v2 Graph routes, over the composed Graph surface's release-bound readers.
 
-`graph_router` serves routes 13 to 15. Route 13 answers one of three bodies, each naming its
-`mode`: `batch` for `id=`, `lookup` for `name=` and `browse` for `kind=`. A looked-up name is
-`found`, `ambiguous` or `not_held`, which names the held nodes with a near name. Routes 13 and 14
-take no `view=`, which answers `400 request_invalid` naming the parameter.
-
-`internal_graph_router` serves the first-party graph operations in the `no-store` class,
-for a caller whose principal holds the `refresh` grant (`service.first_party_route_class`):
-
-- `GET /internal/graph/nodes?id=` answers route 13's batch with each held node's public facts
-  in `detail` (`_typed_detail`).
-- `GET /internal/graph/codes?code_system=&name=` resolves code names within one system.
-- `GET /internal/graph/names?name=&expand_members=` answers route 13's lookup over places,
-  organisations and groups, each node with its exact `entity_kind` and each name with the
-  resolver's full `resolution`, near matches for a name with no match, and the members of a
-  group or region inline when `expand_members` is true.
+The internal operations are first party and `no-store`.
 """
 
 from __future__ import annotations
@@ -196,12 +182,10 @@ def _invalid(parameter: str, detail: str) -> ProblemError:
 
 
 _GRAPH_PARAMETERS = {"/dcid": "id", "/cursor": "page_token", "/limit": "page_size"}
-"""The `/v2` query parameter for each shared graph input whose name differs."""
 
 
 def _parameter(pointer: str | None) -> str | None:
-    """The `/v2` query parameter a shared graph failure `pointer` names. Every `/v2` graph
-    operation reads its query alone, so each pointer names a query parameter."""
+    """Every `/v2` graph operation reads only its query, so a pointer names a query parameter."""
     if pointer is None:
         return None
     return _GRAPH_PARAMETERS.get(pointer, pointer.removeprefix("/"))
@@ -284,9 +268,9 @@ def _read(
     classifier: Callable[[BaseException], ProblemError | None] = _classify_node,
     sends_ids: bool = False,
 ) -> Generator[GraphRuntime]:
-    """Bind the same served catalogue and release as v1 for the entire Graph request.
-    `sends_ids` marks a read of the caller's `id`s, whose text the graph's front door can
-    refuse."""
+    """Bind the same served catalogue and release as v1 for the entire Graph request. `sends_ids`
+    marks a read of the caller's `id`s, whose text the graph's front door can refuse.
+    """
     try:
         runtime = cell.get()
         with runtime.request_scope():
@@ -368,14 +352,12 @@ def _summary(
 
 
 def _place_type(kind: Kind | None) -> dict[str, str]:
-    """The `place_type` member of a node of the engine's `kind`, or none for any but a place."""
     return {"place_type": kind.removeprefix("place_")} if kind in PLACE_KINDS else {}
 
 
 @lru_cache(maxsize=1)
 def _source_entries(build: str) -> dict[str, dict[str, Any]]:
-    """Each publisher's catalogue entry, its datasets merged across the origins serving them. Each
-    dataset and provenance states its own origin, since the entry's is the first one's."""
+    """Each dataset and provenance states its origin, since the entry's is the first one's."""
     catalogue = SourceCatalogue.model_validate_json(frozen_source_catalogue(build).identity)
     entries: dict[str, dict[str, Any]] = {}
     for source in catalogue.sources:
@@ -458,7 +440,6 @@ _LINK_RELATIONS = {value: key for key, value in _RELATIONS.items()} | {"countrie
 
 
 def _typed_detail(node: NodeResponse) -> dict[str, Any]:
-    """Project the public node, replacing internal navigation with v2 links."""
     detail = node.model_dump(mode="json")
     links = {}
     for key in node.links:
@@ -479,7 +460,6 @@ def _typed_detail(node: NodeResponse) -> dict[str, Any]:
 
 
 def _public_availability(availability: Availability) -> dict[str, Any]:
-    """`availability` with the `/v2` detail link of each source as its `documentation`."""
     body = availability.model_dump(mode="json")
     for entry in [body["default"], *body["sources"]]:
         if entry is not None and (source := entry["source"]) is not None:
@@ -560,8 +540,9 @@ _RESOLUTION_STATUS: dict[str, str] = {
     "not_found": "not_found",
     "not_held": "not_found",
 }
-"""The `NameResolution.status` of each resolver status. A name whose entity the graph holds
-no node for is `not_found` there, with the entity kept, and `not_held` on its item."""
+"""A name whose entity the graph has no node for is `not_found`, with the entity kept, and
+`not_held` on its item.
+"""
 
 
 async def _lookup(
@@ -595,7 +576,6 @@ async def _lookup(
         expand=["members"] if expand_members else [],
     )
     resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=typed)
-    # The typed lookup states the resolver's own near matches as they are.
     near = [
         [] if typed or result.status != "not_found" else (result.near_matches or [])
         for result in resolved.results
@@ -876,11 +856,8 @@ async def _place_coverage(
 
 
 async def _refuse_unknown_place(runtime: GraphRuntime, place: str) -> None:
-    """Refuse a place the graph does not have, whose empty coverage would read as a real place
-    without data.
-
-    Raises:
-        ProblemError: `404 not_found` naming `place`.
+    """An unknown place's empty coverage would read as a real place without data. Raises
+    `ProblemError`.
     """
     try:
         await build_node_response(runtime, place, None, with_availability=False)
@@ -1061,8 +1038,8 @@ async def _place_members(
         table.at_place, node_id, catalogue=bound.catalogue, coverage=bound.coverage.index
     )
     page, token = variable_page(rows, binding, after, page_size)
-    # Presence is indexed only for the base scan and the covered provider and
-    # recipient roles. The index cannot rule out other indicators at any place.
+    # Presence is indexed only for the base scan and the covered provider and recipient roles. The
+    # index cannot rule out other indicators at any place.
     return _page_body([{"id": r.ref, "label": r.label or r.ref} for r in page], token) | {
         "gaps": list(dict.fromkeys((*table.gaps, "variables_not_indexed"))),
     }
@@ -1112,7 +1089,6 @@ async def _lookup_response(
 def graph_router(
     cell: GraphDepsCell, *, artifacts: Callable[[], ArtifactStore] | None = None
 ) -> APIRouter:
-    """Routes 13 to 15. Parquet redirects need storage from the Datasets surface."""
     router = APIRouter()
 
     @router.get(_PATH)
@@ -1190,8 +1166,8 @@ def graph_router(
                     except SourceDocumentNotFound:
                         pass
                     else:
-                        # v1's documentation also sends the block as `license`; /v2 sends
-                        # it once, as `licence`.
+                        # v1's documentation also sends the block as `license`; /v2 sends it once,
+                        # as `licence`.
                         body["documentation"] = doc.model_dump(mode="json", exclude={"license"})
                         cut |= doc_cut
                 return _json(request, body, no_store=cut)
@@ -1264,7 +1240,6 @@ def graph_router(
 
 
 def _private_response(response: Response) -> Response:
-    """Keep the shared body's validator without caching an authenticated response."""
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -1272,8 +1247,6 @@ def _private_response(response: Response) -> Response:
 def internal_graph_router(
     cell: GraphDepsCell, *, principals: Callable[[], Principals]
 ) -> APIRouter:
-    """Typed node, name, and code lookups, admitting a principal of
-    `principals` with the `refresh` grant (`service.first_party_route_class`)."""
     router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get(NODES_PATH, include_in_schema=False)

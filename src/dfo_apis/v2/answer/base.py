@@ -1,16 +1,7 @@
-"""Route 4's answer for a body that names a stored definition: `{"base"}`
-(`request_map.BaseRequest`).
+"""Route 4's answer for a body that names a stored definition (`{"base"}`).
 
-The base is promoted into the registry first (`builds.stored_dataset`), since the answer
-names it as a dataset a version request builds. The answer is the dataset's described part
-(`described.described_part`, without option coverage, with the observations and skills an
-answer to a question reads), projected as a one-part answer. Its question, and its part's,
-is the base id. The describe posts no words. Its scope options are the ones the dataset has,
-so every rule axis's active option is `settled_by: held`. It calls no model and reserves no
-spend, and route 7 shares its cached parts. A derived base, one that names one variable, or one
-the engine refuses, is a one-part
-`unsupported` answer (`description_unavailable`).
-
+The base is promoted into the registry first, since the answer names it as a dataset to build. It
+calls no model and reserves no spend.
 """
 
 from __future__ import annotations
@@ -66,27 +57,15 @@ async def base_answer(
     checks: edit_checks.EditChecks,
     on_described: Callable[[], None] = lambda: None,
 ) -> Projected:
-    """The one-part answer for `request`, the described dataset. `named` keeps the base's
-    stored definition and every id the projection mints, and every edit it offers is checked
-    by `checks`, route 5's (`project_checked`).
+    """The one-part answer for the described dataset. Call inside `bound_search_deps`.
 
-    Call inside `bound_search_deps`. `store` has the stored definitions. The answer waits
-    for the describe until the hard deadline of `budget`, the request's one budget, which route 4
-    builds and enforces. The describe runs under it too, or under that of the request whose
-    run it joins (`described_part`). `on_described` is called once it ends, before the projection.
-
-    A base the id map lists under an old id is answered for the id the map gives, so the
-    answer names the new id.
-
-    Raises:
-        ProblemError: `dataset_unknown` when neither the registry nor a definition row records
-            the base, or the registry has no readable definition of it, and
-            `identity_quarantined` when its definition is quarantined.
+    An id-mapped old id answers under its new id. Raises `dataset_unknown` or
+    `identity_quarantined`.
     """
     try:
         await asyncio.to_thread(stored_dataset, store, request.base)
     except DatasetMoved as moved:
-        # An old id the id map lists answers for its identity version 2 id, with no redirect.
+        # No redirect.
         request = replace(request, base=moved.new_id)
         await asyncio.to_thread(stored_dataset, store, request.base)
     try:
@@ -119,7 +98,7 @@ async def base_answer(
     )
     resolution: ResolveResponse = described.resolution
     if deps.withdrawn_datasets is not None:
-        # The describe is served from a cache too, so its figures are decided on here.
+        # The describe is cached, so withdrawal is decided here.
         withdrawn = await deps.withdrawn_datasets.current()
         rows = deps.withdrawn_datasets.rows()
         held = await off_the_loop(
@@ -127,7 +106,6 @@ async def base_answer(
         )
         resolution = held.shown
     projected = await project_checked(resolution, context=context, named=named, checks=checks)
-    # The part states its question beside its index and status, where a question part does.
     projected.answer["parts"] = [
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
         for part in projected.answer["parts"]
@@ -136,18 +114,13 @@ async def base_answer(
 
 
 _CHECKS_S = 5.0
-"""Seconds the graph reads of one answer's edit checks may take. On dev the one batched read
-of a population answer's 24 sources took 0.25 to 1.9 s, the slow ones while other reads of the
-same process were running."""
+"""Bounds the graph reads of one answer's edit checks."""
 
 _REST_OF_ANSWER_S = 1.0
-"""Seconds before the request's deadline at which the edit checks stop reading, left for the
-rest of the projection and the writes of the answer's rows."""
+"""Left for the rest of the projection and the row writes."""
 
 
 def _checks_deadline() -> float:
-    """When the graph reads of one answer's edit checks end: `_CHECKS_S` from now, or
-    `_REST_OF_ANSWER_S` before the bound request deadline when that comes first."""
     budget = time.monotonic() + _CHECKS_S
     request = bounded_deadline(None)
     return budget if request is None else min(budget, request - _REST_OF_ANSWER_S)
@@ -160,14 +133,11 @@ async def project_checked(
     named: Named,
     checks: edit_checks.EditChecks,
 ) -> Projected:
-    """`project_named` in a worker thread, so the route 5 option checks (`edits.options_edit`)
-    leave the event loop free. It runs inside `edits.option_checks`, which reads every base's
-    stored scope once, and inside `edit_checks.checking` over `checks`, the checks route 5
-    stores by, so every edit the answer offers is checked as route 5 checks it.
+    """`project_named` in a worker thread, with option checks as route 5 makes them.
 
-    The edits are an extra, so their graph reads end at `_checks_deadline`. An answer whose
-    reads fail or run out of time leaves without the edits they check: each switch says
-    `service_unavailable`, and every other edit is left out."""
+    The edits are an extra: if their reads fail or time out, switches say `service_unavailable` and
+    other edits are left out.
+    """
 
     def checked() -> Projected:
         with (
@@ -182,7 +152,6 @@ async def project_checked(
 def refused_answer(
     *, question: str, release: str, as_of: date, refusal: Mapping[str, Any], named: Named
 ) -> Projected:
-    """The one-part `unsupported` answer whose part has `refusal`."""
     part = {"index": 0, "status": "unsupported", "refusal": dict(refusal)}
     answer = {
         "release": release,
@@ -195,13 +164,9 @@ def refused_answer(
 
 
 async def withhold_quarantined(answer: dict[str, Any], *, store: DatasetStore) -> None:
-    """Replace, in `answer`, every part that names a quarantined dataset id (`quarantined_named`,
-    the quarantine route 6 applies) with an `unsupported` part whose refusal is
-    `identity_quarantined`, so no event names the id. The answer's status follows its parts,
-    and its `next` stays only while a part has steps and a dataset.
+    """Replace each part naming a quarantined id with an `unsupported` part, so no event names it.
 
-    Raises:
-        ProblemError: `upstream_unavailable` when the quarantine cannot be read.
+    Raises `upstream_unavailable` when the quarantine cannot be read.
     """
     refused = await asyncio.to_thread(quarantined_named, store, answer)
     if not refused:
@@ -225,9 +190,7 @@ async def withhold_quarantined(answer: dict[str, Any], *, store: DatasetStore) -
 
 
 def description_unavailable(exc: NotDescribed) -> dict[str, Any]:
-    """The refusal of a base `describe` cannot state: the engine's code for an identity
-    it refuses outright, when route 4 lists that code as a refusal, else
-    `description_unavailable`, naming the routes that serve the dataset."""
+    """The engine's code where route 4 lists it as a refusal, else `description_unavailable`."""
     cause = exc.cause
     if (
         exc.kind == "engine"

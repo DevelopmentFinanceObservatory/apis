@@ -1,16 +1,8 @@
 """The parser contract: what a raw query reads as, and how it reaches the parsed door.
 
-Two readers turn a raw_text query into a `Target`: the fine-tuned parser service and, when
-it cannot answer, Gemini with the prompt the parser's teacher labelled its training data
-with (`parser_fallback`). `to_parsed` maps either reading onto a parsed-door `ParsedInput`,
-so both take one path from there.
-
-The models are a copy of `parser.target` in search-ft, descriptions verbatim, since the
-descriptions are what a model reads. search-ft exports the contract with `python -m
-parser.contract export DIR`: `schema.json` (the JSON schema of `Target`) and `prompt.md`
-(the fallback's system prompt, `PROMPT`), both committed beside this module. A test fails
-when the models' schema differs from `schema.json`, so a change to the parser's target
-reaches this copy before it reaches production.
+The fine-tuned parser and the Gemini fallback both produce a `Target`, which `to_parsed` maps onto
+`ParsedInput`. The models copy `parser.target` in search-ft, descriptions verbatim since a model
+reads them. A test fails when their schema differs from the committed `schema.json`.
 """
 
 import copy
@@ -37,38 +29,31 @@ SCHEMA_FILE = "schema.json"
 PROMPT_FILE = "prompt.md"
 
 TargetKind = Literal["resolution", "catalogue", "out_of_scope", "requires_analysis"]
-# The kinds whose answers have parts: measures, or a catalogue's topics.
 PART_KINDS: tuple[TargetKind, ...] = ("resolution", "catalogue")
 Analysis = Literal["none", "helpful", "needed"]
-# The Studio routing value apis takes for each analysis value.
 STUDIO_ROUTES: dict[Analysis, str] = {
     "none": "none",
     "helpful": "offer",
     "needed": "auto",
 }
 Side = Literal["origin", "destination"]
-# The axes on which a part's answer gives one value per member.
 MemberAxis = Literal["origin", "destination", "place"]
 MEMBER_AXES: tuple[MemberAxis, ...] = get_args(MemberAxis)
 DateKind = Literal["point", "range", "latest", "recent"]
 QuantityForm = Literal["per_person", "per_head_base", "per_area", "rate", "share"]
 YEAR_PATTERN = r"^(19|20)\d{2}$"
-# The quantity forms that take a base, and those that take a scale.
 BASE_FORMS: tuple[QuantityForm, ...] = ("rate", "share")
 SCALE_FORMS: tuple[QuantityForm, ...] = ("per_head_base",)
-# The characters of a publisher's indicator code, such as DT.TDS.DEGG.CD, and
-# its length bounds. The upper bound is the cap on `ParsedPart.source_code`.
+# The upper bound is the cap on `ParsedPart.source_code`.
 CODE_CHARS = "A-Za-z0-9._-"
 CODE_PATTERN = rf"^[A-Za-z0-9][{CODE_CHARS}]*$"
 CODE_MIN_LENGTH = 2
 CODE_MAX_LENGTH = 64
-# An OECD CRS purpose code: three digits for a sector, five for a purpose.
 PURPOSE_PATTERN = r"^\d{3}(\d{2})?$"
 
 
 def _refused(reason: str) -> PydanticCustomError:
-    """A reading the contract's rules refuse. A live client raises it as `LLMOutputInvalid`
-    (`llm_clients.parse`), which no memo stores, so the next read of the query is a new one."""
+    """A rule refusal. A live client raises it as `LLMOutputInvalid`, which no memo stores."""
     return PydanticCustomError("contract_refusal", "{reason}", {"reason": reason})
 
 
@@ -454,7 +439,6 @@ class Target(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _analysis_defaults_to_kind(cls, data: Any) -> Any:
-        """Read a requires_analysis answer that leaves analysis out as needed."""
         if (
             isinstance(data, dict)
             and data.get("kind") == "requires_analysis"
@@ -463,21 +447,19 @@ class Target(BaseModel):
             return {**data, "analysis": "needed"}
         return data
 
-    # The words of dropped fields that no part has a place for (`_drops_malformed_fields`).
     _unread: tuple[str, ...] = PrivateAttr(default=())
 
     @property
     def unread(self) -> tuple[str, ...]:
-        """The words of the reading that were dropped as malformed and that no part has, for the
-        answer to say it does not apply them."""
+        """Words of dropped malformed fields that no part has, for the answer to say it does not
+        apply them.
+        """
         return self._unread
 
     @model_validator(mode="wrap")
     @classmethod
     def _drops_malformed_fields(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
-        """Read `data` without the fields that break a rule (`_without_malformed`), so one bad
-        field does not lose the reading. A malformed place, an unknown key, or a rule on the
-        whole reading still refuses it."""
+        """Drop the fields that break a rule, so one bad field does not lose the reading."""
         if not isinstance(data, dict):
             return handler(data)
         unread: list[str] = []
@@ -518,14 +500,10 @@ class Target(BaseModel):
 
     @model_validator(mode="after")
     def _repeated_scopes_move_to_the_parts(self) -> Self:
-        """State a resolution's scopes part by part when a part repeats a top-level entry.
+        """Move top-level scopes onto the parts when a part repeats one.
 
-        A part that repeats a top-level entity (by text) or date has a non-empty list, which
-        replaces the top-level one for that part. The top-level list then applies only to
-        the parts with an empty list, so it moves to each of them and the top level empties.
-        With no part left empty the list applies to no part: it empties when every entry
-        appears in some part. Otherwise it stays, and `_scopes_are_unambiguous` refuses the
-        reading, so no entry is lost.
+        A part's non-empty list replaces the top-level one, so the top-level list moves to the parts
+        with none. It stays, to be refused, if that would lose an entry.
         """
         if self.kind != "resolution":
             return self
@@ -553,12 +531,7 @@ class Target(BaseModel):
 
     @model_validator(mode="after")
     def _scopes_are_unambiguous(self) -> Self:
-        """Refuse a catalogue part entry that repeats a top-level one, and unused top entries.
-
-        A part's entities or dates replace the top-level ones for that part, so a
-        top-level list that every part replaces applies to nothing. A resolution's repeats
-        have moved to its parts by now (`_repeated_scopes_move_to_the_parts`).
-        """
+        """Refuse a catalogue part that repeats a top-level entry, and top-level lists no part uses."""
         places = {entity.text for entity in self.entities}
         for part in self.parts:
             if repeated := sorted(places & {entity.text for entity in part.entities}):
@@ -576,8 +549,6 @@ class Target(BaseModel):
         return self
 
 
-# The lists of a part that narrow it or split it, and what a dropped entry of each reads as
-# among the part's qualifiers.
 _NARROWING_LISTS = {
     "purpose": "{}",
     "qualifiers": "{}",
@@ -591,15 +562,11 @@ _NARROWING_LISTS = {
 def _without_malformed(
     data: dict[str, Any], errors: Sequence[ErrorDetails], unread: list[str]
 ) -> dict[str, Any] | None:
-    """`data`, a reading, without the fields that `errors` name, or None where one of them is no
-    code, date, unit, form, source, qualifier, breakdown, member axis or part.
+    """`data` without the fields `errors` name, or None where one cannot be dropped safely.
 
-    The words of a dropped field go to the qualifiers of its part, which the door applies or
-    says it does not: "tourism" as a purpose code is a sector's name, and "120" as a year may be a
-    purpose code. A form keeps what it takes (`_formless`). A code alone in a part is its measure.
-    A part with no measure left is dropped. Its words, and those of a date with no part, join
-    `unread`. None too where the reading's own dates would replace a part's last, or where a
-    source may be one to leave out."""
+    A dropped field's words become qualifiers of its part, so the answer says what it does not
+    apply.
+    """
     data = copy.deepcopy(data)
     parts = data.get("parts")
     parts = parts if isinstance(parts, list) else []
@@ -622,7 +589,7 @@ def _without_malformed(
             case _:
                 return None
     said: list[tuple[int, list[str]]] = []
-    # The last entry of a list first, so the positions of the others hold.
+    # The last entry of a list first, so the other positions stay valid.
     for i, field, at in sorted(drops, key=lambda drop: str(drop[2]).zfill(6), reverse=True):
         if i is None:
             words = _taken(data, field, at)
@@ -639,7 +606,7 @@ def _without_malformed(
                 part["measure"] = words[0]
             else:
                 said.append((i, [_NARROWING_LISTS.get(field, "{}").format(w) for w in words]))
-    # Every dropped value has left its part by now, so what a part holds has the shape it should.
+    # Every dropped value has left its part by now, so the rest has the right shape.
     for i, words in said:
         _qualify(parts[i], words)
     if data.get("dates") and any(not parts[i].get("dates") for i in dated):
@@ -650,9 +617,9 @@ def _without_malformed(
 
 
 def _formless(part: dict[str, Any], at: str | None) -> list[str]:
-    """What the malformed `quantity` of `part` says beside the form it keeps, and that quantity
-    without its member `at`, or without the base or scale its form does not take. With no form
-    left the quantity is dropped, and its words are the form's own: "share of aid"."""
+    """Drop the malformed member `at` of a quantity, or the whole quantity when no form is left,
+    returning its words.
+    """
     quantity = part.get("quantity")
     if isinstance(quantity, dict) and (form := quantity.get("form")) in get_args(QuantityForm):
         at = at or ("base" if quantity.get("base") and form not in BASE_FORMS else "scale")
@@ -661,7 +628,6 @@ def _formless(part: dict[str, Any], at: str | None) -> list[str]:
             value = int(value)
         match at, value:
             case "scale", 100 if form == "share":
-                # A share in per cent.
                 return []
             case "scale", int(scale):
                 return [f"per {scale:,}"]
@@ -678,21 +644,19 @@ def _formless(part: dict[str, Any], at: str | None) -> list[str]:
 
 
 def _taken(holder: dict[str, Any], field: str, at: int | str | None) -> list[str]:
-    """The words of `field` of `holder`, or of its entry `at`, which is dropped."""
     held = holder.get(field)
     if isinstance(held, list) and isinstance(at, int):
         return _words(held.pop(at))
     if isinstance(held, dict) and at in held:
         return _words(held.pop(at))
     if isinstance(held, list) and any(isinstance(entry, str) and entry for entry in held):
-        # A rule on the list's entries, which an empty one breaks.
+        # An empty entry breaks a rule of the list.
         holder[field] = [entry for entry in held if entry]
         return []
     return _words(holder.pop(field, None))
 
 
 def _words(value: Any) -> list[str]:
-    """What a dropped `value` of a reading says, in words."""
     match value:
         case None | bool() | "":
             return []
@@ -714,8 +678,6 @@ def _words(value: Any) -> list[str]:
 
 
 def _qualify(part: dict[str, Any], words: Iterable[str]) -> None:
-    """Add to the qualifiers of `part` each of `words` that its measure, codes and qualifiers do
-    not have."""
     held = part.get("qualifiers") or []
     said = " ".join(map(str, (part.get("measure"), *(part.get("purpose") or ()), *held)))
     said_words = set(said.casefold().split())
@@ -723,18 +685,12 @@ def _qualify(part: dict[str, Any], words: Iterable[str]) -> None:
 
 
 def part_scopes(target: Target) -> list[tuple[list[TargetEntity], list[TargetDate]]]:
-    """Return the entities and dates that apply to each part, in part order.
-
-    A part's non-empty list replaces the top-level one, and an empty one takes it.
-    """
+    """Each part's entities and dates; a non-empty part list replaces the top-level one."""
     return [(part.entities or target.entities, part.dates or target.dates) for part in target.parts]
 
 
 def door_unit(unit: TargetUnit | None) -> dict[str, Any] | None:
-    """Return `unit` as a parsed-door part's `unit`, or None when it states nothing.
-
-    A base year belongs to constant prices only, so current prices drop it.
-    """
+    """`unit` as the door takes it. A base year belongs to constant prices only."""
     if unit is None:
         return None
     if unit.prices == "current":
@@ -743,11 +699,7 @@ def door_unit(unit: TargetUnit | None) -> dict[str, Any] | None:
 
 
 def door_date(date: TargetDate) -> dict[str, Any] | None:
-    """Return `date` as an entry of a parsed-door part's `dates`, or None.
-
-    Years become integers. A point takes its year from `start`, else `end`. A
-    point or range with no year and a recent span with no count have no entry.
-    """
+    """`date` as a door `dates` entry, or None when it states no year or count."""
     match date.kind:
         case "latest":
             return {"kind": "latest"}
@@ -762,15 +714,10 @@ def door_date(date: TargetDate) -> dict[str, Any] | None:
 
 
 def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
-    """Return `dates` as a parsed-door part's `dates` (`door_date`), within the door's cap.
+    """`dates` as door entries within the door's cap.
 
-    Past `PARSED_MAX_PART_DATES` entries, the earliest points and ranges fold into one
-    range from their earliest start to their latest end, and the latest ones stay as posted,
-    as many as the cap leaves room for: the window the door reads from them
-    (`dates.dates_to_request`) is the same, and a wholly future year stays a separate entry, so
-    the forecast it asks for (`operations.forecast_reading`) survives the fold. A latest
-    entry leaves, since the door reads latest only when no date has a year. Recent spans
-    stay. With no point or range, repeated entries leave.
+    Over the cap, the earliest points and ranges fold into one range, leaving the window the door
+    reads unchanged and a future year separate, so its forecast survives.
     """
     entries = [entry for entry in map(door_date, dates) if entry]
     if len(entries) <= PARSED_MAX_PART_DATES:
@@ -786,16 +733,12 @@ def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
 
 
 def _last_year(entry: dict[str, Any]) -> float:
-    """The last year a point or range entry reads: a point's year, a range's end, and an
-    open-ended range after every bounded one."""
     if entry["kind"] == "point":
         return entry["start"]
     return entry.get("end", float("inf"))
 
 
 def _folded(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`entries`, points and ranges, as the one range from their earliest start to their
-    latest end. A single entry stays as posted."""
     if len(entries) <= 1:
         return entries
     # A point posts its year as `start` alone, and it bounds the window at both ends.
@@ -813,9 +756,7 @@ def _folded(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [folded]
 
 
-# The role word the door's lexicon reads back to each side
-# (`dfo_data_tools.platform.vocabulary.roles.ROLE_TEXT_AXES`), which a part's restatement
-# echoes as the query could write it.
+# The role word the door's lexicon reads back to each side.
 SIDE_ROLE_TEXT: dict[Side, str] = {"origin": "from", "destination": "to"}
 
 
@@ -830,10 +771,9 @@ def _door_entity(entity: TargetEntity, *, members: bool = False) -> dict[str, An
 
 
 def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`posted`, a part's door entities, with the mentions of one place on one side folded
-    into one entity: the same text, role and exclusion. The folded entity asks for its
-    members when any mention does, since the door refuses one end that both asks and does
-    not ask for them. First-seen order."""
+    """Fold mentions of one place on one side into one entity, asking for members if any mention
+    does, since the door refuses a mix.
+    """
     folded: dict[tuple[Any, ...], dict[str, Any]] = {}
     for entity in posted:
         key = (entity["text"], entity.get("role_text"), entity.get("excluded", False))
@@ -845,22 +785,17 @@ def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def names_axis(entity: TargetEntity) -> bool:
-    """Whether `entity` holds the contract's word for an axis (`MEMBER_AXES`) as its text, as
-    the parser writes "destination" for the recipients of "exports of every recipient". It
-    names no place."""
+    """Whether the entity's text is an axis word such as "destination", which names no place."""
     return entity.text in MEMBER_AXES
 
 
 def _door_members(
     entities: list[TargetEntity], members: list[MemberAxis]
 ) -> tuple[list[dict[str, Any]], list[Side]]:
-    """Return a part's door entities and `open_roles` for its `members`.
+    """A part's door entities and `open_roles`.
 
-    An entity whose axis (its role, or place without one) is listed asks for its members,
-    unless the query leaves it out. A listed side that no included entity binds is an open
-    role, since the door refuses an open role an entity binds; an excluded entity binds no
-    side, so "aid to each recipient except Kenya" keeps destination open. Mentions of one
-    place on one side post as one entity (`_folded_entities`).
+    A listed side that no included entity binds is an open role; the door refuses an open role an
+    entity binds.
     """
     posted = _folded_entities(
         [
@@ -874,33 +809,17 @@ def _door_members(
 
 
 def to_parsed(target: Target, *, query: str) -> ParsedInput:
-    """Return `target` as a parsed-door request (`door_request`).
-
-    Raises:
-        pydantic.ValidationError: The door refuses the request, as for more parts or longer
-            texts than its caps admit.
+    """Raises:
+    pydantic.ValidationError: the door refuses the request, as when it exceeds its caps.
     """
     return ParsedInput.model_validate(door_request(target, query=query))
 
 
 def door_request(target: Target, *, query: str) -> dict[str, Any]:
-    """Return `target` as a parsed-door request body, unvalidated, so a caller can clamp it
-    to the door's caps first (`parser_read.clamped`).
+    """`target` as an unvalidated parsed-door body, so a caller can clamp it first.
 
-    A resolution posts one part per part of the target, each with the entities and dates that
-    apply to it (`part_scopes`, dates through `door_date`). Any other kind posts its
-    `target_kind` and its entities at the top, for the answer's place, and a catalogue its
-    topics as parts as well. `query` goes to `raw_query` and to `user_message`, which supplies
-    scope words such as net and bilateral. Fields at their defaults are left out, so the
-    request has only what the target states. `analysis` goes at the top as its Studio
-    routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
-    and to `variable_text` as well when the part has no measure, and its purpose codes to
-    `purpose_codes`. A part's `members` goes to its entities' `members` and to its
-    `open_roles` (`_door_members`). Every entity posts `members`, true or false, so the
-    reading decides whether the door lists a set, also where its words name members ("DAC
-    members" in a total reads whole). A part's mentions of one place on one side post as one
-    entity (`_folded_entities`), each side as the role word the door reads back to it,
-    "from" or "to" (`SIDE_ROLE_TEXT`).
+    Fields at their defaults are left out. Every entity posts `members`, true or false, so the
+    reading and not the words decides whether the door lists a set.
     """
     body: dict[str, Any] = {"kind": "parsed", "raw_query": query, "user_message": query}
     if target.analysis != "none":
@@ -953,17 +872,12 @@ def _read(name: str) -> str:
 
 
 PROMPT = _read(PROMPT_FILE)
-"""The fallback's system prompt as search-ft exports it, to which `parser_fallback` adds a rule."""
-
-# The fallback's user message: the current year, then the query as a JSON string.
 MESSAGE_TEMPLATE = "The current year is {year}.\n\n{query}"
 
 
 def exported_schema() -> dict[str, Any]:
-    """The committed `schema.json`: the JSON schema of search-ft's `Target`."""
     return json.loads(_read(SCHEMA_FILE))
 
 
 def fallback_message(query: str, *, year: int) -> str:
-    """The fallback's user message for `query`, asked in `year`."""
     return MESSAGE_TEMPLATE.format(year=year, query=json.dumps(query, ensure_ascii=False))

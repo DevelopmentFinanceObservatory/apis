@@ -28,8 +28,9 @@ from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 
 class PlaceYear(NamedTuple):
-    """A place and the first and last year of a period of its amounts. `until` is the last year
-    before its currency, where the period starts no later than that."""
+    """`until` is the last year before the place's currency, where the period starts no later than
+    that.
+    """
 
     place: str
     start: int
@@ -38,13 +39,11 @@ class PlaceYear(NamedTuple):
 
 
 def years_of(period: str) -> tuple[int, int]:
-    """The first and last year of a `time_period` cell."""
     span = parse_time_period(period)
     return int(span.start[: len("YYYY")]), int(span.end[: len("YYYY")])
 
 
 def place_rows(table: pa.Table, currencies: Mapping[str, PlaceCurrency]) -> tuple[PlaceYear, ...]:
-    """The distinct places and periods of `table`, dated by the currency each place has."""
     columns = [PLACE_ROLE, TIME_PERIOD_COLUMN]
     pairs = table.select(columns).group_by(columns, use_threads=False).aggregate([])
     rows = []
@@ -60,10 +59,9 @@ def place_rows(table: pa.Table, currencies: Mapping[str, PlaceCurrency]) -> tupl
 def places_together(
     op_spec: OpSpecVariant, inputs: Mapping[str, Input], rows: Collection[PlaceYear]
 ) -> dict[int | None, set[PlaceYear]]:
-    """The `rows` that `op_spec` puts into one figure, or ranks or sets against each other, by the
-    year they start in where it keeps the years apart, else under `None`. `rows` are what its
-    `inputs` are of. Empty for a step that keeps each place apart. A ranking reads the periods
-    inside its window, and every one where none is inside."""
+    """The `rows` that `op_spec` adds, ranks or sets against each other, by start year where it
+    keeps years apart, else under `None`.
+    """
     match op_spec:
         case FilterOpSpec() | GrowthOpSpec():
             return {}
@@ -104,9 +102,7 @@ def at_one_place(
     first_place: str | None,
     second_place: str | None,
 ) -> bool:
-    """Whether `op_spec` takes its two sides together at one place: it pairs them by place, or the
-    rows of both are of one and the same. `first_place` and `second_place` are the place of a side
-    whose rows no longer name it."""
+    """Whether `op_spec` pairs its sides by place, or the rows of both are of one place."""
     sides = _places_of_sides(op_spec, first, second, first_place, second_place)
     if sides is None:
         return False
@@ -121,8 +117,6 @@ def shared_places(
     first_place: str | None,
     second_place: str | None,
 ) -> frozenset[str]:
-    """The places at which `op_spec` takes its two sides together (`at_one_place`): those that the
-    rows of both have where it pairs them by place, else the one place of both."""
     sides = _places_of_sides(op_spec, first, second, first_place, second_place)
     if sides is None:
         return frozenset()
@@ -139,8 +133,9 @@ def _places_of_sides(
     first_place: str | None,
     second_place: str | None,
 ) -> tuple[bool, frozenset[str | None], frozenset[str | None]] | None:
-    """Whether `op_spec` pairs its two sides by place, and the places of each. `None` for a call that
-    compares no two sides."""
+    """Whether `op_spec` pairs its sides by place, and the places of each. `None` for a call
+    comparing no two sides.
+    """
     match op_spec:
         case CompareOpSpec() | SumOfOpSpec():
             entities = (op_spec.left_entity, op_spec.right_entity)
@@ -160,7 +155,6 @@ def _places_of_sides(
 def _places(
     frame: Frame, entity: Mapping[str, str], *, stated: str | None
 ) -> frozenset[str | None]:
-    """The places of the rows of `frame` that `entity` names, and `stated` where they name none."""
     if PLACE_ROLE in entity:
         found = {entity[PLACE_ROLE]}
     elif PLACE_ROLE in frame.columns:

@@ -1,11 +1,5 @@
-"""Apply a mint request's `scope` to a stored identity-core document.
-Supplied members replace their whole stored value. Unset members include
-forward. The caller canonicalises and hashes the result, then writes it
-when its id changes.
-
-A scope that binds a role on the axis of one of the identity's `open_roles` closes it, and
-the role leaves `open_roles`. Every other open role stays (`open_roles_left_open`), and
-the scoped identity elects under it, open, beside the scope's bound keys.
+"""Applies a mint request's `scope` to a stored identity-core document. A supplied member replaces
+the stored value whole. A scope binding a role on an open axis closes it.
 """
 
 from __future__ import annotations
@@ -19,19 +13,14 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
 def open_roles_left_open(identity: Mapping[str, object], bound_roles: Collection[str]) -> list[str]:
-    """`identity`'s open roles less each one whose axis a key of `bound_roles` names."""
     bound_axes = {role_key_axis(role) for role in bound_roles}
     open_roles = cast("Sequence[str]", identity.get("open_roles", ()))
     return [role for role in open_roles if role not in bound_axes]
 
 
 def apply_scope_surgery(identity: Mapping[str, object], *, scope: Scope) -> dict[str, object]:
-    """Replace supplied scope members and preserve unset ones.
-
-    `scope.window` maps to `requested_window`. Empty entities clear all
-    bound roles and leave open roles open. An open role the scope binds leaves
-    `open_roles`, which is removed when none stays. Empty facets remove the key,
-    matching fresh identity documents.
+    """Empty entities clear all bound roles and leave open roles open. Empty facets remove the key,
+    as in fresh identity documents.
     """
     document = dict(identity)
 

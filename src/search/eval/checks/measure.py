@@ -1,13 +1,4 @@
-"""``measure``: the answer's five-tuple, slot bindings and, where pinned, statistical variables.
-
-A measure matches when one of its forms (one per family, or the inline shape) matches on
-every shape key it gives, every bound slot (a value, or a list for a set binding), every
-open slot, and the exact `StatVar` set when it pins one. On a candidates part, one candidate
-must match the shape and slots, and each pinned `StatVar` must be served by a distinct
-candidate. Extra candidates pass and their count is not asserted. The shape and slots are read
-from the stored definition of each dataset the part names (``native.slot_bindings``) and the
-members from ``ScoreContext.members``. Slots the form does not name are not asserted.
-"""
+"""`measure`: one expected form must match. Extra candidates pass."""
 
 from __future__ import annotations
 
@@ -54,7 +45,6 @@ def _bound(
 def measure(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The answer matches one of the expected measure's forms."""
     expected = block.measure
     if expected is None:
         return NA
@@ -62,7 +52,6 @@ def measure(
 
 
 def _native_measure(forms: list[MeasureForm], part: PartView, ctx: ScoreContext) -> Result:
-    """Score the stored definitions and exact membership of the datasets the part names."""
     if ctx.datasets is None:
         return unverifiable("measure: no public dataset reader")
     ids = dataset_ids(part)

@@ -1,5 +1,4 @@
-"""Writes component revisions transactionally: `write_revision`, and `remint_component`, the
-revise a maintenance job makes."""
+"""Write component revisions transactionally."""
 
 from __future__ import annotations
 
@@ -37,10 +36,6 @@ def utc_now() -> datetime.datetime:
 def series_coordinates_for_storage(
     *, series: Sequence[ResolvedSeries]
 ) -> tuple[dict[str, object], ...]:
-    """Stores one `{id, coordinates}` entry per resolved observation group, in source order.
-
-    Fact summaries use these coordinates. Table rows use `series_id` to
-    recover the same entries on readback."""
     return tuple({"id": one.id, "coordinates": dict(one.coordinates)} for one in series)
 
 
@@ -49,11 +44,10 @@ def series_coordinates_equal(
     candidate: Sequence[Mapping[str, object]],
     stored: Sequence[Mapping[str, object]] | None,
 ) -> bool:
-    """Checks candidate coordinates against stored entries in order.
+    """Check candidate coordinates against stored entries in order.
 
-    Candidate fields must match. Extra stored fields are allowed. `None` is
-    empty, so coordinate-free members compare equal while real observation group require
-    stored coordinates."""
+    Extra stored fields are allowed, and `None` counts as empty.
+    """
     stored_entries = tuple(stored or ())
     if len(candidate) != len(stored_entries):
         return False
@@ -76,19 +70,14 @@ def remint_component(
     apply: bool = False,
     clock: Callable[[], datetime.datetime] = utc_now,
 ) -> WriteReply:
-    """Revise the component at `component_id` with an empty patch, as an owner's revise
-    that changes nothing does, so its head is minted again over today's frame, description
-    records and words. A head that comes out equal in everything a reader sees is a no-op, and
-    the reply includes the head (`_structurally_equal`). Otherwise the reply includes the next
-    revision.
+    """Revise the component with an empty patch, minting its head again over today's frame and
+    words.
 
-    The write path is `write_revision`'s. Without `apply` the revision is minted inside
-    the write transaction and not appended, so the reply shows what an apply would store and
-    nothing is written. Its `composition_revision` is `None`.
+    Without `apply` nothing is written and the reply shows what an apply would store.
 
     Raises:
-        DraftNotFound: No component has `component_id`.
-        ReleaseMismatch: The head was minted under a newer catalogue release.
+        DraftNotFound: no component has `component_id`.
+        ReleaseMismatch: the head was minted under a newer catalogue release.
     """
     return write_revision(
         intent={},
@@ -115,28 +104,16 @@ def write_revision(
 ) -> WriteReply:
     """Revise the component at `component_id`.
 
-    The revision written includes its description, worded from `vocabulary_source`, when it
-    draws observation group from a frame whose version has a description record
-    (`dfo_data_tools.assembler.pipeline.candidate`). Without a
-    `vocabulary_source` no revision includes one. A revise whose envelope equals the head's in
-    everything a reader sees is a no-op (`_structurally_equal`). One that gains, loses or
-    rewords a description, or changes a source, citation or warning, writes a revision.
+    A revise equal to the head in everything a reader sees is a no-op. A write pins nothing. Without
+    a `vocabulary_source` no revision includes a description. With `rehearse` the revision is minted
+    and not appended.
 
-    A write pins nothing. A card's frame stays in the working tier for 30 days from when DFO
-    stored it, until a share first includes the card.
-    Each revision stores the rendering of the frame it draws (`RevisionRecord.frame_rendering`).
-    A revise draws the current revision's frame, since `frame_ref` is create-only, so it keeps
-    the rendering the component was created with, `None` for a component created before
-    renderings were recorded.
-
-    A revise whose head was minted under a newer catalogue release than this deployment's
-    raises `ReleaseMismatch` before any frame work, and again if a concurrent write moves the
-    head to a newer release before this one commits.
-
-    With `rehearse` the revision is minted and not appended."""
+    Raises:
+        ReleaseMismatch: the head is from a newer catalogue release, checked before any frame
+            work and again at commit.
+    """
     _check_intent_size(intent=intent)
     release = release_registry.pinned()
-    # An unknown `component_id` raises `DraftNotFound` here, before any frame work.
     current = revision_store.read_current(component_id=component_id)
     if current is None:
         raise EditConflict
@@ -196,10 +173,8 @@ def write_revision(
             and series_coordinates_equal(
                 candidate=series_coordinates, stored=current.series_coordinates
             )
-            # Two intents can mint one envelope on this frame and differ on a later one:
-            # a stated window beside an omitted one, a label beside the relative period
-            # resolving to it, a listed select beside the default that draws the same
-            # values. The head must store the intent only sent.
+            # Two intents can mint one envelope on this frame and differ on a later one, such as an
+            # omitted and a stated window, so the head must store the intent just sent.
             and candidate.stored_intent == current.stored_intent
         ):
             is_noop = True
@@ -232,7 +207,6 @@ def write_revision(
 
     if is_noop:
         # Membership lookup uses a separate transaction, so it follows this commit.
-        # A no-op reply uses the stored head envelope and its generation timestamp.
         if noop_composition_id is not None:
             membership = revision_store.composition_of(component_id=noop_component_id)
         else:
@@ -262,9 +236,9 @@ def write_revision(
 def require_release_not_behind(*, head: RevisionRecord, release: CatalogueRelease) -> None:
     """Raise `ReleaseMismatch` when `head` was minted under a newer release than `release`.
 
-    Writing would move the head back to an older release, whose intent schema may refuse the
-    head's stored intent. This happens on an instance left behind by a rollback. The write
-    succeeds once the newer release serves again."""
+    An instance left behind by a rollback would move the head back to a release whose intent schema
+    may refuse the stored intent.
+    """
     if _calver(head.catalog_version) <= _calver(release.catalog_version):
         return
     raise ReleaseMismatch(
@@ -278,7 +252,6 @@ def require_release_not_behind(*, head: RevisionRecord, release: CatalogueReleas
 
 
 def _calver(catalog_version: str) -> tuple[int, ...]:
-    """Split a `YYYY.M.N` catalogue version, the envelope schema's pattern, into integers."""
     return tuple(int(part) for part in catalog_version.split("."))
 
 
@@ -300,9 +273,7 @@ _REVISION_NAMING_DESCRIPTION_MEMBERS = ("describes", "cite")
 def _excluding_volatile(
     payload: Mapping[str, object], *, volatile: Sequence[str]
 ) -> dict[str, object]:
-    """`payload` without the members that move when its content does not: its `revision`,
-    the provenance members in `volatile`, and its description's `built_from` and the revision
-    its `describes` and `cite` name."""
+    """`payload` without the members that move when its content does not."""
     stripped = {
         key: value for key, value in payload.items() if key not in _VOLATILE_ENVELOPE_FIELDS
     }
@@ -321,36 +292,27 @@ def _excluding_volatile(
 
 
 def _without_revision(member: object) -> object:
-    """A description member naming the card revision, without that revision."""
     named = cast("Mapping[str, object]", member)
     return {key: value for key, value in named.items() if key != "revision"}
 
 
 def _structurally_equal(candidate: Mapping[str, object], head: Mapping[str, object]) -> bool:
-    """Compares payloads in everything a reader sees (`changed_members`), stopping at the
-    first difference."""
     return next(_reader_visible_differences(candidate, head), None) is None
 
 
 def changed_members(candidate: Mapping[str, object], head: Mapping[str, object]) -> tuple[str, ...]:
-    """The dotted paths of the members `candidate` and `head` differ in, everything a reader
-    sees, descending through mappings, sorted. Ignored is what moves on every write of the
-    same content: `revision`, `provenance.generated_at`, the card revision a description
-    names, and the description's `built_from`, whose vocabulary revision moves with every
-    graph generation while its words stay put. The words themselves are compared, so a
-    description gained, lost or reworded, and a changed source, citation or warning, make the
-    revise a revision.
+    """The sorted dotted paths where `candidate` and `head` differ in what a reader sees.
 
-    A head whose `provenance.execution_ref` is null equals a candidate whatever replay key the
-    candidate names, since cards issued before provenance named a derived frame's replay key
-    store null there. Catalogue and schema versions remain part of the comparison."""
+    Ignores what moves on every write of the same content, such as the description's `built_from`,
+    which moves with each graph generation. A head with a null `provenance.execution_ref` equals any
+    candidate, since older cards store null there.
+    """
     return tuple(sorted(_reader_visible_differences(candidate, head)))
 
 
 def _reader_visible_differences(
     candidate: Mapping[str, object], head: Mapping[str, object]
 ) -> Iterator[str]:
-    """The differing paths `changed_members` describes, unsorted and produced lazily."""
     head_provenance = cast("Mapping[str, object]", head.get("provenance") or {})
     volatile: tuple[str, ...] = ("generated_at",)
     if head_provenance.get("execution_ref") is None:
@@ -362,7 +324,6 @@ def _reader_visible_differences(
 
 
 def _differing_paths(a: object, b: object, prefix: str = "") -> Iterator[str]:
-    """The dotted paths at which `a` and `b` differ, descending while both are mappings."""
     if isinstance(a, Mapping) and isinstance(b, Mapping):
         left, right = cast("Mapping[object, object]", a), cast("Mapping[object, object]", b)
         for key in left.keys() | right.keys():

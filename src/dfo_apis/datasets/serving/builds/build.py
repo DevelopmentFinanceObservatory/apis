@@ -1,61 +1,9 @@
-"""`build_and_publish`: builds a v2 version of a dataset from the build core and publishes it.
+"""`build_and_publish`: build a v2 version of a dataset and publish it.
 
-The build starts at `serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
-or artefact inventory row. It reads one graph release from start to end, the one bound to the
-calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
-as `read_at`. Under one ledger reservation of the build's charge (`build_charge`: the flat
-build charge, or a party-totals cut's price by its estimated rows), every step that reads the
-frame runs in `_build_version`: it materialises the definition, cuts the group totals out of a
-definition that leaves party totals out (`without_party_totals`), mints the `cv_` from the
-dataset id and the canonical rows (`version_id.base_version_id`), compares the rows with the
-source rows an operator named (`withheld.refused_rows`), registers the names its
-files take (`write_grants.register`), which stops at a withdrawn `cv_` before it uploads
-anything, reads the graph fields of every node the frame names once
-(`facts.read_build_fields`), which the named files, the codebook and the facts all read, and
-whose failure fails the attempt retryable, writes the attempt's files
-(`files.write_version_files`), where a name a takedown's tombstone took stops the build as
-withdrawn (`publication.fenced_withdrawal`), takes the preview rows, describes
-the build as v1 describes a version (`facts.describe_build`) and computes the version's facts
-(`facts.version_facts`). It returns a `BuiltVersion`, which has no frame, so the frame is
-freed before the reservation's bytes go back to the ledger. Publication then runs on that
-value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
-`publication.publish_version` with the v1 manifest facts the description gives, encoded as
-v1's version record stores them (`build_record.BuildRecord`), which Presentation's v1
-doors load the version from, and with the version's description record under its `cv_`
-(`BuiltVersion.description`).
-
-A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `without_party_totals`
-rendering (`dfo_apis.datasets.frames.party_totals`): for each open party role of the query
-(`open_party_roles`), the rows whose party the code index declares a total in the row's dataset
-leave the frame, cell by cell. The cut replaces the materialisation's result before any read of
-it, so the `cv_`, the files, the preview, the `series_statistics`, the coverage counts, the
-output profile and the v1 manifest all describe the cut rows (`leave_party_totals_out`). The v1
-manifest's trace lists the totals left out under `party_totals_left_out`, the key a v1 cut
-version records, and the facts name each party left out (`party_totals_left_out`). A cut that
-leaves nothing out keeps the frame, so its rows are those a `kept` definition's frame gives. A
-build whose uncut rows make a withdrawn version of the `kept` definition, or of its own dataset, is
-refused, as v1 refuses a cut of a withdrawn version (`BuiltVersion.uncut_versions`).
-
-Before that cut, the rows of figures that are known to be wrong leave the frame in the same way
-(`leave_wrong_figures_out`), and the version names their places and years.
-
-The version records the release id and the instant the release read the graph
-(`release_read_time`). The activation of the pointer that named the release, with `read_at`,
-is the build's observation for the dataset's head (`release_observation`),
-each source it read with its revision and how the revision was known (`VersionSource`), the
-window its definition resolved from the clock and the periods a `latest` read elected. A
-source is known by the release when the origin catalogue lists every member provenance of its
-dataset as DFO's (`dfo_source`), whatever else the build read. Its
-revision is the one the release gives it (`Release.source_revision`): the revision of the
-provenances it reads where the release records one per provenance, the imported-data digest
-where it does not. Otherwise a source with a refresh date is known by it, and one without by
-its age. The same revisions go with the build's observation of the dataset's head
-(`publication.publish_version`), which the staleness rule reads.
-
-`JobProgress` is the row counter an attempt's build reports to: a writer thread writes the rows
-written, the estimate and the instance's memory use over its limit every `interval`, each
-write renewing the attempt's lease (`LiveJobStore.progress`). A write the fence refuses, or
-an inline attempt's stop (`v2_jobs.InlineStop`), cancels the build at its next chunk.
+A build reads one graph release from start to end, and every step that reads the frame runs under
+one ledger reservation. Rows of known wrong figures and of left-out party totals are cut from the
+materialisation before anything else reads it, so the `cv_`, the files and every fact describe the
+cut rows. A build whose uncut rows make a withdrawn version is refused too.
 """
 
 from __future__ import annotations
@@ -190,26 +138,20 @@ from dfo_data_tools.release.serving.service import Release
 
 logger = logging.getLogger(__name__)
 
-# How often an attempt writes its progress, which renews its 120 s lease.
+# Each write renews the attempt's 120 s lease.
 PROGRESS_WRITE_SECONDS = 1.5
 
 
 class JobDispatch(Protocol):
-    """Creates the task of a `pending` job, to run `delay_seconds` ahead."""
-
     def __call__(self, job: Job, /, *, delay_seconds: int = 0) -> object: ...
 
 
 @dataclass(frozen=True)
 class BuildServices:
-    """What a v2 build writes to besides the build core's reads: the dataset store its
-    publication transaction runs on and the working bucket its files go to.
+    """What a v2 build writes to besides the build core's reads.
 
-    A file job (`later_files`) also reads a version's stored files through `reads`, by the
-    tier `keeping.file_location` gives, copies a kept version's file to the pinned bucket
-    through `copies`, and links its bundle under `site_url`, else under
-    `DFO_PUBLIC_SITE_URL`. `dispatch` creates the task of a file job the publication left
-    `pending` (`dispatch.dispatch_job_if_due`). Without it the `recover` task dispatches them."""
+    Without `dispatch`, a file job the publication leaves `pending` waits for the `recover` task.
+    """
 
     store: DatasetStore
     objects: NamedObjects
@@ -220,18 +162,17 @@ class BuildServices:
 
 
 def memory_fraction() -> float:
-    """This process's resident memory over the instance's memory limit, 0.0 where the limit
-    is unknown."""
+    """This process's resident memory over the instance's limit, 0.0 where the limit is unknown."""
     limit = container_memory_limit()
     return 0.0 if not limit else rss_bytes() / limit
 
 
 class JobProgress(RowProgress):
-    """The progress of one build attempt. `add` counts rows in memory; while `writing` runs,
-    a writer thread writes the count, the estimate and `memory` every `interval` seconds,
-    fenced on the attempt. A write the fence refuses cancels the build, and so does `stopped`
-    once it answers true: an inline attempt's request stopped waiting for it. A store failure
-    is logged and the next write tries again."""
+    """The progress of one build attempt, written by a thread that also renews the lease.
+
+    A write the fence refuses cancels the build, as does `stopped` answering true. A store failure
+    is logged and the next write tries again.
+    """
 
     def __init__(
         self,
@@ -268,7 +209,6 @@ class JobProgress(RowProgress):
 
     @contextmanager
     def writing(self) -> Generator[None]:
-        """Run the writer thread for the block, with one write as it ends or as `stop` runs."""
         self.start()
         try:
             yield
@@ -276,7 +216,6 @@ class JobProgress(RowProgress):
             self.stop()
 
     def start(self) -> None:
-        """Start the writer thread, or start it again after `stop`."""
         self._stopping.clear()
         self._writer = threading.Thread(
             target=self._write_until_stopped, name=f"progress-{self._job.id}", daemon=True
@@ -284,9 +223,11 @@ class JobProgress(RowProgress):
         self._writer.start()
 
     def stop(self) -> None:
-        """Make the writer's last write and wait for it. `build_and_publish` stops the writer
-        before publication, which ends the job's `running` state, so every write the fence
-        refuses means another attempt took the job."""
+        """Make the writer's last write and wait for it.
+
+        This must happen before publication, which ends the `running` state: the fence would then
+        refuse the writer.
+        """
         self._stopping.set()
         if self._writer is not None:
             self._writer.join()
@@ -299,7 +240,6 @@ class JobProgress(RowProgress):
                 return
 
     def write(self) -> None:
-        """Write the progress once, cancelling the build when the fence refuses it."""
         try:
             written = self._job_store.progress(
                 self._job.id,
@@ -333,18 +273,13 @@ def build_and_publish(
     services: BuildServices,
     progress: JobProgress | None = None,
 ) -> Publication:
-    """Build the version of `job.dataset` that `stored` and its resolved `requests` define, under
-    `job`'s claimed attempt, and publish it (`publication.publish_version`), replacing the files of
-    a row that lost one (`keeping.lost_files`). `stored` is the job's dataset's definition, served
-    at version 1 and registered at version 2, whose id the `cv_` hashes. The build core reads its
-    query (`engine_query.definition_to_build`), and the v1 manifest facts record that query
-    under `stored`'s id, the form v1 readers parse. A definition stating `party_totals: left_out`
-    builds the frame `leave_party_totals_out` cuts.
+    """Build the version of `job.dataset` that `stored` defines, under `job`'s claimed attempt, and
+    publish it. `stored`'s id is the one the `cv_` hashes and v1 readers parse.
 
-    Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
-    what the build core raises for the definition: an estimate over the async limits
-    refuses with `OverCeilingError` before any fetch, and materialisation refusals propagate,
-    as does `MaterialisationCancelled` once the attempt lost its job."""
+    Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read,
+    `OverCeilingError` before any fetch for an estimate over the async limits, materialisation
+    refusals, and `MaterialisationCancelled` once the attempt has lost its job.
+    """
     release = current_release()
     read_at = began_reading_at(services.store, job)
     snapshot = deps.coverage.snapshot()
@@ -424,7 +359,7 @@ def build_and_publish(
             ),
             sound=sound,
         )
-    # Read after the last heartbeat, so a release that flips while it writes reaches the
+    # Read after the last heartbeat, so a release that flips during that write is still seen by
     # publication's revision comparison.
     served = release.service.snapshot() if release.service is not None else release
     with phase("publish"):
@@ -441,14 +376,11 @@ def build_and_publish(
 def build_charge(
     stored: StoredDefinition, *, rows: int, deps: DefinitionDeps, ledger: ByteLedger | None
 ) -> pricing.Price:
-    """The bytes a build of `stored`, estimated at `rows`, reserves: the build charge, or for a
-    definition that leaves party totals out, the cut's price by its rows
-    (`pricing.party_totals_cut_build`), checked against the class cap of `ledger`, the ledger
-    of the process the build runs in.
+    """The bytes a build reserves.
 
     Raises:
-        CapacityOverCeiling: a cut past the ledger's class cap, refused before the build
-            reserves or reads anything.
+        CapacityOverCeiling: a party-totals cut past the ledger's class cap, refused before the
+            build reserves or reads anything.
     """
     if stored.identity.get("party_totals") == "left_out":
         return pricing.party_totals_cut_build(
@@ -461,10 +393,7 @@ def build_charge(
 
 @dataclass(frozen=True)
 class _Withdrawn:
-    """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
-    `scope_unsettled` and `uncut_versions` are `BuiltVersion`'s. `rows` are source rows it read
-    that an operator named, where those refuse it, and `rows_sha256` the digest of its rows, where a
-    version with the same rows does. `knows_source` is `takedown_causes.Build`'s."""
+    """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
@@ -489,11 +418,9 @@ def _build_version(
     estimate: Estimate,
     progress: JobProgress | None,
 ) -> BuiltVersion | _Withdrawn:
-    """Every step of `build_and_publish` that reads the frame, run under its reservation:
-    materialise, cut the party totals, mint the `cv_`, refuse a withdrawn one, read the labels,
-    write the files, take the preview, describe the build and compute its facts. The
-    `BuiltVersion` it returns has no frame, so the frame is freed before the reservation's
-    bytes go back to the ledger."""
+    """The steps of `build_and_publish` that read the frame. The result has no frame, so the frame
+    is freed before the reservation's bytes go back to the ledger.
+    """
     serve = serve_deps(deps)
     materialised = materialise_definition(
         stored=query,
@@ -508,7 +435,6 @@ def _build_version(
     variables = [request.stat_var for request in requests]
     right, refused = leave_wrong_figures_out(materialised.result, variables=variables, deps=deps)
     materialised = replace(materialised, result=right)
-    # The rows before each cut, and the datasets that a version of them can be of.
     uncut = dict.fromkeys((uncut_rows, right.frame_sha256))
     uncut_of = (job.dataset,) if refused else ()
     if stored.identity.get("party_totals") == "left_out":
@@ -558,7 +484,7 @@ def _build_version(
     cut = result.frame_sha256 != uncut_rows
     inputs = sorted(set(_recorded_inputs(job).values()))
     build = takedown_causes.Build(read_at=read_at, knows_source=cut or bool(inputs))
-    # A withdrawn cv_ is refused before its bytes reach the bucket again.
+    # A withdrawn `cv_` is refused before its bytes reach the bucket again.
     with services.store.transaction() as tx:
         withdrawn = takedown_causes.uncut_withdrawal(tx, uncut_versions, read_at=read_at)
         grant = withdrawn or write_grants.register(
@@ -722,8 +648,6 @@ def _build_version(
 def _not_final_cautions(
     facts: Mapping[str, object], *, described: Described, result: MaterialisationResult
 ) -> list[dict[str, object]]:
-    """The warnings of the figures of `result`, with the stored `facts`, that are not final
-    (`years_not_final`)."""
     coverage = cast("Mapping[str, int | None]", facts["coverage"])
     records = [each for each in result.member_conversion_records.values() if each is not None]
     cautions = (
@@ -743,8 +667,7 @@ def _not_final_cautions(
 def leave_wrong_figures_out(
     result: MaterialisationResult, *, variables: Iterable[str], deps: DefinitionDeps
 ) -> tuple[MaterialisationResult, WrongYears]:
-    """`result`, of `variables`, less its figures that are known to be wrong (`wrong_figures`), and
-    their places and years. One with none of them is `result` itself.
+    """`result` less its figures known to be wrong, and their places and years.
 
     Raises:
         FiguresKnownWrong: it has no other rows.
@@ -767,15 +690,12 @@ def leave_party_totals_out(
     identity: Mapping[str, object],
     parties: Mapping[str, PartyRow],
 ) -> tuple[MaterialisationResult, tuple[PartyTotalsLeftOutModel, ...]]:
-    """`result` less the group totals of the open party roles of the query `identity`, as v1's
-    `without_party_totals` rendering cuts them (`party_totals.cut_party_totals`), with kinds from
-    the code index's `parties`, and the cut's trace entries (`PartyTotalsCut.trace_entries`).
+    """`result` less the group totals of the open party roles of `identity`, and the cut's trace
+    entries.
 
-    The cut result reads the cut frame alone: its chunks, hash and `content_version`, its
-    coverage counts and refs, its `series_statistics`, counted with the continuations its trace
-    records, and its output
-    profile. Every other member describes the materialisation's reads, which the cut leaves as
-    they were. A frame with no rows, or no total to cut, is `result` itself with no entries."""
+    Only what describes the rows (chunks, hash, coverage, statistics, profile) follows the cut. The
+    rest still describes the materialisation's reads. With nothing to cut it is `result`.
+    """
     first = next(iter(result.frame_chunks()), None)
     if first is None:
         return result, ()
@@ -797,7 +717,6 @@ def _of_rows(
     *,
     parties: Mapping[str, PartyRow],
 ) -> MaterialisationResult:
-    """`result` with the rows `frame_chunks` passes over, some of its own, in their place."""
     entity_columns = frame_entity_columns(next(result.frame_chunks()).columns)
     sha256 = stream_frame_sha256(frame_chunks())
     labels = [
@@ -841,17 +760,15 @@ def _of_rows(
 
 
 def _left_out_refs(entries: Sequence[PartyTotalsLeftOutModel]) -> tuple[str, ...]:
-    """Each party the cut's trace `entries` name, once, in entry order."""
     return tuple(dict.fromkeys(ref for entry in entries for ref in entry["entities"]))
 
 
 def under_recorded_window(
     requests: Sequence[MaterialisationRequest], window_end: Mapping[str, object] | None
 ) -> tuple[MaterialisationRequest, ...]:
-    """`requests` as a rebuild of a recorded version reads them: a range whose definition left
-    the end unstated ends at the year the version recorded (`window_end`, as `build_and_publish`
-    writes it) in place of the year the clock gives today. Every other window, and every request
-    of a version that recorded no window end, stays as it is."""
+    """`requests` as a rebuild of a recorded version reads them: a range with no stated end ends at
+    the year the version recorded, in place of the year the clock gives today.
+    """
     recorded = window_end.get("window") if window_end is not None else None
     end_year = recorded.get("end_year") if isinstance(recorded, Mapping) else None
     if not isinstance(end_year, int):
@@ -870,9 +787,6 @@ def _resolved_periods(
     fields: Mapping[str, Mapping[str, str]],
     left_out: LeftOut,
 ) -> dict[str, object] | None:
-    """The `resolved_periods` of a base version: what each `latest` read resolved (`latest_years`, which
-    `under_recorded_periods` reads), and what a reader gets of them (`resolved_period_facts`).
-    `None` where nothing was read so."""
     if not dependencies.latest_years:
         return None
     served = resolved_period_facts(dependencies, fields=fields, left_out=left_out)
@@ -885,23 +799,13 @@ def _resolved_periods(
 def under_recorded_periods(
     requests: Sequence[MaterialisationRequest], resolved_periods: Mapping[str, object] | None
 ) -> tuple[MaterialisationRequest, ...]:
-    """`requests` as a rebuild of a recorded version reads them: each `latest` request whose
-    `StatVar` the version recorded (`resolved_periods`, as `build_and_publish` writes it)
-    repeats that read (`RequestedWindow.recorded`, a `RecordedRead`), so every reader sends
-    the same exact periods and checks the same expectation.
+    """`requests` as a rebuild of a recorded version reads them, repeating each recorded `latest`
+    read so that every reader sends the same periods and checks the same expectation.
 
-    A `StatVar` the version served reads the year its rows had and the one period they had
-    in it (`served_period`), and expects rows at that period alone, so a newer month of the
-    same year does not displace it. It states again the newer year the version gave up. A `StatVar` the version served nothing of sat out of its
-    group, its component's members in a composite: it reads the year and the periods its
-    siblings in that group served and expects no row, so a rebuild that now finds a row for
-    it there refuses, and a row at another period is not read. With no sibling serving a
-    year it reads the year the index elected, and none when it elected none either.
-
-    A version recorded before reads recorded their period carries a year and no period: its
-    rebuild reads the whole recorded year, as the version's own read did, and checks only
-    that an unserved `StatVar` still has no row. Every other request, and every request of a
-    version that recorded no periods, stays as it is."""
+    A served `StatVar` expects its recorded period alone, so a newer month of the same year does not
+    displace it. One that served nothing expects no row, so a rebuild that finds one refuses. A
+    version recorded without periods reads the whole recorded year.
+    """
     recorded = resolved_periods.get("latest_years") if resolved_periods is not None else None
     served: dict[str, tuple[int, str | None]] = {}
     newer: dict[str, tuple[str, tuple[str, ...]]] = {}
@@ -929,10 +833,8 @@ def under_recorded_periods(
         )
         for stat_var, (year, period) in served.items()
     }
-    # Each component of a composite materialises as its own group, and a group serves one
-    # year: a `StatVar` that served nothing reads the year and the periods its own group's
-    # siblings served in it. A sibling recorded with no period makes the record one that
-    # predates periods, read by the year alone.
+    # Each component of a composite materialises as its own group, and a group serves one year. A
+    # sibling recorded with no period makes the whole record read by year alone.
     component = {request.stat_var: request.component for request in requests}
     for stat_var, elected_year in elected.items():
         group = [
@@ -961,18 +863,16 @@ def under_recorded_periods(
 
 
 def release_read_time(release: Release) -> datetime:
-    """When `release` read the graph, its manifest's `read_timestamp` in UTC. Releases are
-    built in the order they read, so a later instant names a newer release."""
+    """When `release` read the graph, in UTC. Releases are built in read order, so a later instant
+    names a newer release.
+    """
     return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
 
 
 def release_observation(
     release: Release, *, read_at: datetime, scope_unsettled: bool = False
 ) -> v2_versions.Observation:
-    """A build's observation for the dataset's head: the activation of the pointer that named
-    `release` (`Release.activation`), then `read_at`, when the build began reading its
-    sources, and whether it took the countries for the full list of places
-    (`Dependencies.scope_unsettled`)."""
+    """A build's observation for the dataset's head."""
     return v2_versions.Observation(
         activation=release.activation,
         read_at=read_at,
@@ -982,12 +882,11 @@ def release_observation(
 
 
 def version_sources(dependencies: Dependencies, *, release: Release) -> tuple[VersionSource, ...]:
-    """Each source and rate-table source the build read, with its revision and how the
-    revision was known, sorted by source. A source is known by `release`, the release the
-    build read under, when it is DFO's (`dfo_source`) or the whole run is keyed on the import
-    (`Dependencies.imported_data`), and its revision is the one `release` gives it
-    (`Release.source_revision`). A DFO source keeps that classification when the run also read
-    a base or UN source, or ranked one as an alternative, which leaves the run unkeyed."""
+    """Each source and rate-table source the build read, with its revision, sorted by source.
+
+    A DFO source stays known by the release when the run also read a base or UN source, which leaves
+    the run unkeyed.
+    """
     tokens = dict(dependencies.sources) | dict(dependencies.conversion_sources)
     keyed = dependencies.imported_data is not None
     return tuple(
@@ -1001,9 +900,9 @@ def version_sources(dependencies: Dependencies, *, release: Release) -> tuple[Ve
 
 
 def dfo_source(source: str, *, release: Release) -> bool:
-    """Whether the bound origin catalogue lists every member provenance of `source`'s dataset
-    in `release`'s code index as DFO's, so an import into the graph moves its rows. `False`
-    with no catalogue bound, and for a source with a member the catalogue does not list."""
+    """Whether the bound origin catalogue lists every member provenance of `source`'s dataset as
+    DFO's, so an import into the graph moves its rows.
+    """
     try:
         catalogue = current_catalogue()
     except CatalogueNotBound:
@@ -1017,8 +916,6 @@ def dfo_source(source: str, *, release: Release) -> bool:
 
 
 def _recorded_inputs(job: Job) -> Mapping[str, str]:
-    """The input versions the attempt recorded on the job row, by input name. A base
-    dataset's build records none."""
     if not job.inputs:
         return {}
     return {name: str(version) for name, version in job.inputs.items()}

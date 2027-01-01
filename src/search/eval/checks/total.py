@@ -1,11 +1,6 @@
-"""``total``: a definite answer to a question asking for one total is one total.
+"""`total`: a definite answer to a question asking for one total serves one total.
 
-Asserted by ``total: true`` on a ``definite`` block. The answer fails when its part has
-a ``family_total_absent`` warning (``parts[].warnings[].code``: the member it names is not
-its family's total), or when it serves more than one indicator (``parts[].members.served``).
-A composite whose components are summed or spliced into one indicator, which a
-``sums_components`` or ``splices_components`` warning states, serves one total, so its count
-is not tested. A part that states no count is unverifiable.
+A composite that sums or splices components into one indicator counts as one.
 """
 
 from __future__ import annotations
@@ -40,7 +35,6 @@ def _warning_codes(part: PartView, ctx: ScoreContext) -> set[str]:
 def total(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The definite answer serves one total."""
     if not isinstance(block, DefiniteExpect) or block.total is None:
         return NA
     if part.status != "definite":
@@ -51,7 +45,6 @@ def total(
 
 
 def _native_total(part: PartView, ctx: ScoreContext) -> Result:
-    """The dataset has one member, or declares that its members sum or splice into one."""
     if not _warning_codes(part, ctx).isdisjoint(_COMPOSITE_FLAGS):
         return PASS
     members = part.body.get("members")

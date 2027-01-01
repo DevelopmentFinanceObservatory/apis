@@ -1,70 +1,11 @@
-"""Route 4, `POST /v2/search/resolve`: the answer, buffered or as the five-event stream.
+"""Route 4, `POST /v2/search/resolve`: the answer, buffered or as a stream of events.
 
-`answer_events` is the one sequence both transports drain. It sends `accepted` and builds the
-request's one budget (`request_budget`). Its absolute deadlines bound whichever leg runs. The legs
-are the describe of a `base`, or for a question or parts the engine run, buffered with its
-observations under the caller's spend scope, and the readings of every ambiguous name
-(`expand.expand_candidates`). The readings stop at the soft deadline. The answer waits for every
-leg until the hard deadline, the one a describe it starts ends at too. A describe it joined can go
-on for the request that started it (`described.DescribedParts.run_or_join`). It projects the answer
-once, off the event loop (`base.project_checked`), and sends `interpretation`, then every part in
-order, the same object as `result.parts[i]`, and last `result`, the answer and the buffered body.
-The projection, the definition-row writes and the daily count start only before the hard deadline
-and stop being awaited at it (`_by_deadline`), so no step runs the answer past its budget.
-
-One event leaves before the run ends. When the engine reads a question or parts before its
-fan-out (`resolve_async`'s `on_interpretation`), `interpretation` is sent at once. It has every
-part's question as the engine reads it, and the route of a Studio offer that preceded it, and
-is not sent again. A run that has no interpretation to send, such as a cached answer, sends it from
-the answer.
-
-Before the interpretation or any part leaves, a part that names a quarantined dataset id, which
-route 6 refuses, becomes an `unsupported` part with the `identity_quarantined` refusal
-(`base.withhold_quarantined`), so no event names the id.
-
-Every event leaves through `emitted`, the one emit function. It walks the event's data for
-every dataset id it names (part datasets, candidates, alternatives, edit bases, refusal and
-base links). It takes every one's definition row from the request's `naming.Named` map, which the
-projection and the described base fill. It writes the rows the request has not yet written
-before the event leaves. An id missing from the map is logged and fails the answer with `500
-internal_error`, and no event naming it is sent. The engine's response
-cache takes the answer when its run completes, before projection and before its names are
-read, so it holds neither a timed-out run nor a partial reading of the names.
-
-The stream sends every event as `event: <kind>` and one line of JSON, and a comment every
-`KEEPALIVE_S` seconds. A failure after `accepted` that would have made the buffered response
-a non-2xx status is the `error` event, a problem, and ends the stream; a failure before it is
-a problem response on either transport. A refusal of the question or a part stays inside the
-answer. The buffered body is the `result` event's data, or the problem with its status.
-
-The run is a task outside the request, so it writes its definition rows after a client
-disconnects. Every instance bounds two things apart from the version request's
-open waits. One is the answers whose work runs (`WorkClass.answer`), buffered and streamed alike. Every
-answer keeps its permit until its run's events end, a run whose client has gone included, and until
-every worker thread and shared describe the run started has ended, one it left at a deadline included
-(`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open
-answer streams (`WorkClass.stream`), a stream taking a slot until its socket closes.
-
-Before any work the route screens the caller (`admission.Admission.screen`): `401 unauthenticated`
-for a caller principal that fails its check, and `429 rate_limited` for an empty per-minute bucket,
-neither taking a token. It then takes its place in the instance, a work permit and, for a stream, a
-socket slot, so a `503 capacity_exhausted` charges nothing. It then admits the request
-(`admission.Admission.admit`) as its metered class: `answer` for a question or parts, `read-heavy`
-for a base. Admission takes the per-minute token before the body is parsed. A base adds one to the
-caller's daily `read-heavy` count once its body passes the schema, so a malformed body is not
-counted. It then refuses `skip_cache` from a caller without the `publish` grant with `403
-forbidden`, and maps the body to the engine's request (`mapped_request`, `400 request_invalid` with
-a pointer for a body the engine's request models refuse). The parts an answer asks are counted in
-the caller's daily `answer` count by the answer's first reservation, in the same statement
-(`RequestSpend`). Parts no reservation counted are those of an answer that did not call a model and
-a question's parts past its first. They are counted under the hard deadline on either transport, a
-part at a time after the answer's rows are written and before its `part` event leaves. Every count
-is a reservation. The run owns the count. Every exit of the answer, a failure, a cut or a success,
-settles it to the parts the response delivered once the response has ended (`_Run`, `Delivery`). So
-an answer is charged the parts it delivered, a stream whose client left is charged the `part` frames
-sent before it left. A buffered answer that fails or whose client left before the body is charged
-none. Every admitted response has the bucket's `X-RateLimit-*` headers. A capacity refusal takes
-nothing from the bucket and has none.
+No event naming a dataset id leaves before the id's definition row is stored (`emitted`). The caller
+is screened and then takes its place in the instance before any token or count is taken, so that a
+refusal at capacity charges nothing. An answer is charged the parts its response delivered. The run
+is a task outside the request, so it goes on after a client disconnects. A failure after `accepted`
+is the stream's `error` event, and one before it a problem response on either transport. A refusal
+of the question or a part stays inside the answer.
 """
 
 from __future__ import annotations
@@ -165,9 +106,6 @@ _ROUTE_CODES = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class AnswerEvent:
-    """One event of the answer sequence: `kind` is `accepted`, `interpretation`, `part` or
-    `result`, and `data` its contract object."""
-
     kind: str
     data: Mapping[str, Any]
 
@@ -175,9 +113,6 @@ class AnswerEvent:
 def dumps(data: object) -> str:
     """The one JSON text of an event's data and of the buffered body."""
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-
-
-# ---------------------------------------------------------------- the sequence
 
 
 async def answer_events(
@@ -194,20 +129,14 @@ async def answer_events(
     user_agent: str | None = None,
     dropped_edits: Sequence[Edit] = (),
 ) -> AsyncGenerator[AnswerEvent]:
-    """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
-    schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
-    `base` body reads its stored definition from the dataset store `store` returns. The
-    definition rows go to `definitions`. Every edit the answer offers is checked by the checks
-    `checks` returns, route 5's. The model calls reserve through `spend`, which counts every
-    part of a question or parts body before its event leaves. The run settles the count
-    (`_Run`). The engine's end and every stage after it are marked on `record` (`ResolveRecord.mark`).
-    `dropped_edits` are a saved link's edits, each of which the answer warns that it dropped
-    (`restore.warn_dropped_edits`).
+    """The answer to `body`, mapped to `request` (`mapped_request`), as its events.
 
-    Raises:
-        ProblemError: the failure the buffered response answers with, and the stream's
-            `error` event after `accepted`.
-        Exception: an unexpected failure, which the route answers `internal_error`.
+    The answer waits for every leg until the hard deadline, and the readings of ambiguous names stop
+    at the soft one. A part naming a quarantined id, which route 6 refuses, is withheld before any
+    event leaves, so no event names the id.
+
+    Raises `ProblemError`, which the buffered response answers with and the stream sends as its
+    `error` event, and any unexpected exception, which the route answers `internal_error`.
     """
     named = Named()
     budget = request_budget(
@@ -268,8 +197,7 @@ async def answer_events(
                     await run
     answer = projected.answer
     parts = answer["parts"]
-    # The quarantine read's statement and borrow run under the deadline too
-    # (`quarantined_named`).
+    # The quarantine read's statement and borrow run under the deadline too.
     with request_deadline(budget.hard):
         await _by_deadline(withhold_quarantined(answer, store=definitions), budget.hard)
     warn_dropped_edits(answer, dropped_edits)
@@ -283,10 +211,9 @@ async def answer_events(
         if "route" in answer:
             interpretation["route"] = answer["route"]
         yield await emit("interpretation", interpretation)
-    # A question's or parts body's answer counts every part before its event leaves, on
-    # either transport. A `base` is a `read-heavy` read, counted at admission.
+    # A question's or parts body's answer counts every part before its event leaves. A `base` is a
+    # `read-heavy` read, counted at admission.
     metered = not isinstance(request, BaseRequest)
-    # One write stores every part's rows, before the first part leaves.
     await stored_rows("part", parts, named=named, definitions=definitions, deadline=budget.hard)
     record.mark("stored_rows")
     for position, part in enumerate(parts):
@@ -301,25 +228,19 @@ async def answer_events(
 
 
 def _asked_parts(body: Mapping[str, Any]) -> int:
-    """The parts a body asks before the engine reads it: none for a `base`, which is a
-    `read-heavy` read, one for a question, and one per part of a `parts` body."""
     if "base" in body:
         return 0
     return len(body["parts"]) if "parts" in body else 1
 
 
 def _interpretation_parts(texts: Sequence[str | None], question: str) -> list[dict[str, Any]]:
-    """The `interpretation` event's parts: every part's question is the text the part answers,
-    the engine's `variable_text` that the projection puts on `result.parts[i]`, or `question`,
-    the answer's question, for a part with none."""
     return [{"index": i, "question": text or question} for i, text in enumerate(texts)]
 
 
 class _EarlyInterpretation:
-    """The `interpretation` event the engine's reading gives before its fan-out. It has every part's
-    question from the text the part will answer (`InterpretationEvent.part_texts`), as the
-    answer's parts state it. It also has the route of the Studio offer that preceded it, projected as
-    the answer projects it. `interpretation` resolves on the first reading."""
+    """The `interpretation` event the engine's reading gives before its fan-out, projected as the
+    answer projects it.
+    """
 
     def __init__(self, *, question: str) -> None:
         self._question = question
@@ -343,8 +264,8 @@ class _EarlyInterpretation:
 async def _by_deadline[T](work: Coroutine[Any, Any, T], deadline: float) -> T:
     """What `work` returns, or `TimeoutError` at `deadline`, a `time.monotonic` instant.
 
-    Work due after `deadline` is never started. A worker thread still going at it cannot be
-    stopped and runs to its end, and the answer keeps its permit until then (`WorkClaims`).
+    Work due after `deadline` is never started. A worker thread still going at it runs to its end,
+    and the answer keeps its permit until then (`WorkClaims`).
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -362,13 +283,11 @@ async def emitted(
     definitions: DatasetStore,
     deadline: float,
 ) -> AnswerEvent:
-    """The event `kind` with `data`, once the definition row of every dataset id `data` names
-    is stored (`stored_rows`).
+    """The event `kind` with `data`, once the definition row of every dataset id `data` names is
+    stored.
 
-    Raises:
-        ProblemError: `upstream_unavailable` when the rows cannot be written, and
-            `internal_error`, logged, when `data` names an id missing from `named`.
-        TimeoutError: the rows were not written by `deadline`.
+    Raises `ProblemError` (`upstream_unavailable` when the rows cannot be written, `internal_error`
+    for an id missing from `named`) and `TimeoutError` at `deadline`.
     """
     await stored_rows(kind, data, named=named, definitions=definitions, deadline=deadline)
     return AnswerEvent(kind, data)
@@ -382,14 +301,8 @@ async def stored_rows(
     definitions: DatasetStore,
     deadline: float,
 ) -> None:
-    """Store the definition row of every dataset id `data`, a `kind` event's data, names:
-    the rows `named` has not yet written go to `definitions` in one statement, bounded by
-    `deadline` (`_by_deadline`).
-
-    Raises:
-        ProblemError: `upstream_unavailable` when the rows cannot be written, and
-            `internal_error`, logged, when `data` names an id missing from `named`.
-        TimeoutError: the rows were not written by `deadline`.
+    """Store, in one statement bounded by `deadline`, the rows of the ids `data` names that `named`
+    has not yet written. Raises as `emitted` does.
     """
     try:
         rows = named.unwritten(data)
@@ -401,7 +314,6 @@ async def stored_rows(
             "internal_error", detail="The answer names a dataset it cannot store."
         ) from exc
     if rows:
-        # The write's statement runs under the deadline too (`write_definition_rows`).
         await _by_deadline(
             asyncio.to_thread(write_named, definitions, rows, deadline=deadline), deadline
         )
@@ -421,19 +333,9 @@ async def _engine_answer(
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None],
 ) -> Projected:
     """The projected answer to `request`, with every id the projection mints put into `named`.
-    The run fills `record`, the request's `resolve` line (`_Run`), and marks the projection on
-    it. The line's request counts and processor time cover the readings too
-    (`ResolveRecord.measuring`). The run and the readings share `budget`. The readings stop at
-    its soft deadline and both end at its hard one.
-    `on_interpretation` gets the engine's reading, and any Studio offer before it, while the
-    run goes on (`resolve_async`). The projection starts only before the hard deadline and is
-    awaited at most as long as it (`_by_deadline`). The graph reads its edit checks make run
-    under the same deadline (`request_deadline`), so a cut projection's worker thread ends
-    its reads, and gives up the answer's permit, at the deadline too.
 
-    A refusal of the ledger raises here even where code between this call and the model
-    caught it, since every model call runs under a reservation. The run answers under
-    `answer_profile.V2`, and on a parts body it warns of a posted base it reads no base from.
+    A refusal of the ledger raises here even where code between this call and the model caught it,
+    since every model call runs under a reservation.
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -476,7 +378,8 @@ async def _engine_answer(
                     functools.partial(withheld, expanded, withdrawn, rows=rows), withdrawn, rows
                 )
     record.mark("engine")
-    # The edit checks read the graph, so their reads keep the request deadline.
+    # The edit checks read the graph, so the projection's worker thread ends its reads, and gives up
+    # the answer's permit, at the deadline.
     with request_deadline(budget.hard):
         projected = await _by_deadline(
             project_checked(expanded, context=context, named=named, checks=checks()),
@@ -487,13 +390,10 @@ async def _engine_answer(
 
 
 _PHASES = {None: "engine", "engine": "projection"}
-"""The phase of an answer that ends after each stage `ResolveRecord.stages` can end on, the
-rest being the writes of its rows."""
+"""The phase of an answer that ends after each stage `ResolveRecord.stages` can end on."""
 
 
 def _log_timeout(record: ResolveRecord) -> None:
-    """Log the phase the deadline ended an answer in, the milliseconds from the request's
-    start to that end, and those of every stage before it."""
     last = record.stages[-1][0] if record.stages else None
     logger.warning(
         "route 4's answer ran out of time in its %s phase after %d ms; stages ended: %s",
@@ -507,8 +407,9 @@ _OUT_OF_TIME = TimeoutError | GraphDeadlineExceededError
 
 
 def _log_failure(exc: Exception, problem: ProblemError, record: ResolveRecord) -> None:
-    """Log the cause of an answer that ends in a 5xx, which the caller is not told. The alert on
-    searches counts the lines of a model or graph failure by their event."""
+    """Log the cause of a 5xx, which the caller is not told. The alert on searches counts the lines
+    of a model or graph failure by their event.
+    """
     if isinstance(exc, _OUT_OF_TIME):
         _log_timeout(record)
     if isinstance(exc, EngineInfraError):
@@ -525,7 +426,6 @@ def _log_failure(exc: Exception, problem: ProblemError, record: ResolveRecord) -
 
 
 def problem_of(exc: BaseException) -> ProblemError:
-    """The `/v2` problem route 4 answers for `exc`."""
     if isinstance(exc, ProblemError):
         return exc
     if isinstance(exc, EngineInputError):
@@ -560,9 +460,6 @@ def _served_code(exc: Exception) -> str:
     return problem_of(exc).code
 
 
-# ---------------------------------------------------------------- the run
-
-
 @dataclass(frozen=True, slots=True)
 class _Failed:
     problem: ProblemError
@@ -571,21 +468,15 @@ class _Failed:
 type _Item = AnswerEvent | _Failed
 
 _RUNS: set[asyncio.Task[None]] = set()
-"""Runs in flight, held so a run whose request has gone is not collected."""
+"""Runs in flight, held so that a run whose request has gone is not collected."""
 
 
 @dataclass(slots=True)
 class Delivery:
     """The parts of one answer its response has delivered, and whether the response is done.
 
-    Delivered means, on a stream, that the server's `send` of the part's `part` frame
-    returned (`_frames`), and in a buffered answer, that the response's sends returned
-    without raising (`_BufferedAnswer`). Neither proves the bytes reached the client: a
-    server buffers what it was handed, and a client can go after its last send. `sending` is
-    the parts of a `send` that has not returned. `progress` counts the items the response has
-    taken from the run and the parts it has sent. `closed` is set when the response has
-    ended, however it ended, or when the run stops waiting for it (`DELIVERY_WAIT_S`), which
-    ends the response before it sends another part.
+    Delivered means that the server's `send` returned, which does not prove the bytes reached the
+    client. `sending` is the parts of a `send` that has not returned.
     """
 
     sent: int = 0
@@ -595,22 +486,18 @@ class Delivery:
 
 
 DELIVERY_WAIT_S = 5.0
-"""How long a run whose events have ended waits for its response to make progress
-(`Delivery.progress`) before it ends the response (`Delivery.closed`) and settles."""
+"""How long a run whose events have ended waits for its response to make progress before it ends the
+response and settles.
+"""
 
 
 class _Run:
     """One answer's events, produced by a task outside the request that keeps `permit`.
 
-    The permit bounds compute: the run gives it back when its events, and every worker thread and
-    shared describe they started, have ended. The run owns the answer's part count. Once its events
-    end, on every path, it waits for the response to end (`Delivery.closed`), as long as the
-    response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the
-    parts `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
-    caller is charged the parts it was sent and no others. Model spend settles once, to what every
-    call cost, when the events end, whatever is delivered (`RequestSpend.close`). `line` wraps the
-    run and the settlement, and writes the request's `resolve` line (`resolve_line`) after both,
-    with `record`'s stages.
+    The permit bounds compute: it is given back once the events, and every worker thread and shared
+    describe they started, have ended. The part count settles to the parts the response delivered,
+    so a caller is charged the parts it was sent. Model spend settles to what every call cost,
+    whatever is delivered.
     """
 
     def __init__(
@@ -671,21 +558,17 @@ class _Run:
                     await self._settle()
 
     def _note_metrics(self) -> None:
-        """Note the resolve's fields on the request's metrics before the response leaves,
-        since the metrics are logged when the response ends and the line comes later."""
+        """The metrics are logged when the response ends and the `resolve` line comes later."""
         if isinstance(self._request, ResolveRequest):
             note_metrics(self._request, self.record)
 
     async def _close_spend(self) -> None:
-        """Settle the answer's model spend once its events have ended, before the response
-        has delivered them (`RequestSpend.close`)."""
         try:
             await self._spend.close()
         except Exception:
             logger.exception("route 4's model spend was not settled")
 
     async def _settle(self) -> None:
-        """Settle the parts counted to those delivered once the response has ended."""
         delivery = self.delivery
         sent = await self._delivered()
         if sent is None:
@@ -715,8 +598,7 @@ class _Run:
             )
 
     async def _delivered(self) -> int | None:
-        """The parts delivered once the response has ended, or None when there was no progress
-        for `DELIVERY_WAIT_S`."""
+        """`None` when there was no progress for `DELIVERY_WAIT_S`."""
         delivery = self.delivery
         while True:
             seen = delivery.progress
@@ -730,19 +612,14 @@ class _Run:
             return delivery.sent
 
     async def next(self, timeout: float | None = None) -> _Item:
-        """The next event or the failure, or `TimeoutError` after `timeout` seconds."""
         async with asyncio.timeout(timeout):
             return await self._queue.get()
 
 
-# ---------------------------------------------------------------- the route
-
-
 def _line_fields(spend: RequestSpend, record: ResolveRecord) -> dict[str, object]:
-    """What the answer adds to its request's `v2_request` line (`mount.RequestLine`), read when
-    the response ends: its model use, its response cache outcome, who read the question and with
-    what corrections (`ResolveRecord.reading_fields`), and on a stream the milliseconds to its
-    first part. A run whose client has left goes on after the line is written."""
+    """What the answer adds to its request's `v2_request` line, read when the response ends. A run
+    whose client has left goes on after the line is written.
+    """
     sent = next((ms for stage, ms in record.stages if stage == "first_part_sent"), None)
     return {
         **spend.log_fields(),
@@ -766,9 +643,7 @@ class _Slot:
 
 
 class _AnswerStream(StreamingResponse):
-    """The answer stream, which gives its slot back and ends its delivery however the
-    response ends: its frames finished, the client gone before the first frame, or the send
-    cancelled."""
+    """Gives its slot back and ends its delivery however the response ends."""
 
     def __init__(
         self,
@@ -791,11 +666,12 @@ class _AnswerStream(StreamingResponse):
 
 
 class _BufferedAnswer(Response):
-    """The buffered answer's `200` body, which delivers its `parts` parts when its sends return
-    without raising (`Delivery`); a send that raises, as a server's does for a client that
-    has gone, delivers none. A run that stopped waiting for it before it started
-    (`DELIVERY_WAIT_S`) answers `service_unavailable` instead, so no part leaves
-    uncharged."""
+    """The buffered answer's `200` body, which delivers its parts when its sends return without
+    raising.
+
+    A run that stopped waiting for it before it started answers `service_unavailable` instead, so no
+    part leaves uncharged.
+    """
 
     def __init__(self, body: bytes, *, parts: int, delivery: Delivery, headers: Mapping[str, str]):
         super().__init__(body, media_type="application/json", headers=headers)
@@ -820,8 +696,6 @@ class _BufferedAnswer(Response):
 
 @dataclass(frozen=True, slots=True)
 class AnswerCallers:
-    """How route 4 knows its caller, from the Datasets principals and the caller settings."""
-
     principals: Principals
     caller: CallerSettings
 
@@ -839,7 +713,6 @@ class AnswerCallers:
         return address_caller(request, self.caller, grants=self.principals.parse(request).grants)
 
     def first_party(self, request: Request, caller: V2Caller) -> bool:
-        """Whether the caller may use the first-party answer options (`callers.publishes`)."""
         return publishes(request, caller, principals=self.principals)
 
 
@@ -850,13 +723,10 @@ def _bound_release_id() -> str | None:
 
 @dataclass(frozen=True, kw_only=True)
 class AnswerServices:
-    """What route 4 reads besides Search's dependencies. Every instance keeps one.
+    """What route 4 reads besides Search's dependencies.
 
-    `definitions` returns the store the definition rows go to. Omitted, the rows go to the
-    dataset store the route reads a `base` body from, the Datasets runtime's store, which the
-    `/v2` app's lifespan builds once over a borrow of the shared pool and releases. `checks`
-    returns the checks every offered edit is checked by; omitted, they are the Datasets
-    runtime's, route 5's (`definitions.stored_edit_checks`). Routes 4 and 7 read the same.
+    Omitted, `definitions` is the dataset store a `base` body is read from, and `checks` the
+    Datasets runtime's, route 5's (`definitions.stored_edit_checks`).
     """
 
     callers: AnswerCallers
@@ -868,7 +738,6 @@ class AnswerServices:
 
     @property
     def admission(self) -> Admission:
-        """The search group's admission over these callers, buckets and ledger."""
         return Admission(
             caller_of=self.callers.caller_of,
             address_of=self.callers.address_of,
@@ -878,7 +747,6 @@ class AnswerServices:
 
 
 def _accepts_sse(request: Request) -> bool:
-    """Whether `Accept` names `text/event-stream` with a nonzero `q`."""
     for item in request.headers.get("accept", "").split(","):
         media, *params = (piece.strip() for piece in item.split(";"))
         if media.lower() != "text/event-stream":
@@ -902,11 +770,7 @@ def _request_validator() -> jsonschema.protocols.Validator:
 
 
 def _check_schema(body: object) -> Mapping[str, Any]:
-    """`body` when it passes the contract's `AnswerRequest` schema.
-
-    Raises:
-        ProblemError: `request_invalid`, with the pointer of the member that fails.
-    """
+    """Raises `ProblemError` (`request_invalid`) with the pointer of the member that fails."""
     error = jsonschema.exceptions.best_match(_request_validator().iter_errors(body))
     if error is not None:
         if isinstance(body, Mapping) and (over := over_part_cap(body)):
@@ -918,12 +782,7 @@ def _check_schema(body: object) -> Mapping[str, Any]:
 
 
 def mapped_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
-    """The engine request `body`, a body that passed the schema, asks (`to_resolve_request`).
-
-    Raises:
-        ProblemError: `request_invalid`, with the pointer of the member the engine's request
-            models refuse.
-    """
+    """Raises `ProblemError` (`request_invalid`) pointing at the member the engine refuses."""
     try:
         return to_resolve_request(body)
     except RequestInvalid as exc:
@@ -931,10 +790,9 @@ def mapped_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
 
 
 def _branch_error(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
-    """The error inside the one `oneOf` branch whose required members the object has, such
-    as the `base` branch for a body with `base`, so the pointer names the member that fails
-    there. An object that has the required members of no branch or of several keeps the
-    `oneOf` error."""
+    """The error inside the one `oneOf` branch whose required members the object has, so that the
+    pointer names the member that fails there.
+    """
     if error.validator != "oneOf" or not isinstance(error.instance, Mapping):
         return error
     branches = [
@@ -952,8 +810,6 @@ def _branch_error(error: jsonschema.ValidationError) -> jsonschema.ValidationErr
 
 
 def _pointer(error: jsonschema.ValidationError) -> str:
-    """The JSON pointer of the member `error` refuses: a missing required member or an
-    unexpected one by name, any other by the path to it."""
     path = [str(step) for step in error.absolute_path]
     if isinstance(error.instance, Mapping):
         if error.validator == "required":
@@ -965,8 +821,6 @@ def _pointer(error: jsonschema.ValidationError) -> str:
 
 
 def _headers(window_headers: Mapping[str, str]) -> dict[str, str]:
-    """The headers of every route 4 response: `no-store` and the rate-limit headers, exposed
-    to browser scripts."""
     return {
         "Cache-Control": CacheClass.NO_STORE.cache_control,
         **window_headers,
@@ -975,7 +829,6 @@ def _headers(window_headers: Mapping[str, str]) -> dict[str, str]:
 
 
 def _problem(problem: ProblemError, headers: Mapping[str, str]) -> Response:
-    """The problem response for `problem`, with `headers` overridden by the problem's headers."""
     merged = dict(headers) | dict(problem.headers or {})
     return problem_response(
         problem.code,
@@ -1007,13 +860,11 @@ def _frame(event: AnswerEvent) -> str:
 
 
 async def _frames(first: AnswerEvent, run: _Run) -> AsyncIterator[str]:
-    """The stream's frames, from `first` to `result` or `error`, with a comment every
-    `KEEPALIVE_S` seconds. Leaving early closes the stream and leaves the run going.
+    """The stream's frames. Leaving early closes the stream and leaves the run going.
 
-    A `part` frame is delivered when the generator resumes after yielding it, which is when
-    the server's `send` of it returned (`Delivery`). A run that stopped waiting for the
-    stream (`DELIVERY_WAIT_S`) has settled, so the stream ends with `service_unavailable`
-    before any later event."""
+    A `part` frame is delivered when the generator resumes after yielding it. A run that stopped
+    waiting has settled, so the stream ends with `service_unavailable` before any later event.
+    """
     delivery = run.delivery
     yield _frame(first)
     while True:
@@ -1046,7 +897,6 @@ async def _frames(first: AnswerEvent, run: _Run) -> AsyncIterator[str]:
 
 
 async def _buffered(run: _Run, headers: Mapping[str, str]) -> Response:
-    """The buffered response: the `result` event's data, or the failure's problem."""
     while True:
         item = await run.next()
         if isinstance(item, _Failed):
@@ -1068,11 +918,7 @@ def answer_router(
     checks: Callable[[], EditChecks],
     allowed_origins: frozenset[str],
 ) -> APIRouter:
-    """Route 4 over the Search dependencies in `cell`, reading the stored definition a
-    `base` body names from the dataset store `store` returns. The definition rows go to
-    `services.definitions`, or to `store` when it is omitted, and every offered edit is
-    checked by the checks `checks` returns. A store that is unavailable answers its problem
-    before any work."""
+    """A store that is unavailable answers its problem before any work."""
     router = APIRouter()
     checked_body = json_body(allowed_origins=allowed_origins)
     definitions_store = services.definitions or store
@@ -1118,8 +964,8 @@ def answer_router(
     @router.post(PATH)
     async def post_answer(
         request: Request,
-        # A default parameter, since the module's postponed annotations cannot name this
-        # function's local `checked_body` inside `Annotated`.
+        # A default parameter, since the module's postponed annotations cannot name this function's
+        # local `checked_body` inside `Annotated`.
         body: object = Depends(checked_body),
     ) -> Response:
         return await serve(request, body, restoring=False)
@@ -1127,8 +973,8 @@ def answer_router(
     async def serve(request: Request, body: object, *, restoring: bool) -> Response:
         metered = ANSWER_CLASS if restoring else metered_class(body)
         streamed = _accepts_sse(request)
-        # A caller that fails its check, or whose bucket is empty, is refused first, and
-        # capacity next, before the token is taken, so a refusal at capacity charges nothing.
+        # A caller that fails its check, or whose bucket is empty, is refused first, and capacity
+        # next, before the token is taken, so a refusal at capacity charges nothing.
         try:
             caller = services.admission.screen(request, metered)
         except ProblemError as refused:
@@ -1169,7 +1015,6 @@ def answer_router(
             except ProblemError as refused:
                 return _problem(refused, headers)
             user_agent = request.headers.get("user-agent")
-            # The run settles the parts `spend` counts once the response has delivered them.
             spend = RequestSpend(
                 ledger=ledger, caller=caller, parts=_asked_parts(checked), per_answer=True
             )

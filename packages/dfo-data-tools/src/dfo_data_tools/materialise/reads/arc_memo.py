@@ -1,17 +1,8 @@
-"""A `GraphReader` that remembers node arcs and reverse-arc pages for one request.
+"""A `GraphReader` that memoises node arcs and reverse-arc pages for one request.
 
-Conversion decisions read the same few nodes for every member: the table
-provenance and its dataset, the native and target currency nodes, and the
-currencies of the entities a role-shaped target serves. `MemoGraphReader`
-serves a repeat `node_arcs_many` or `node_subjects` read of a property it was
-told to remember from memory, so a request over thousands of members reads
-each distinct node once. A read of any other property passes through, so a
-change signal such as `lastDataRefreshDate`, which the rate-table version
-guard reads on both sides of a fetch, always reaches the graph. Facet, label,
-and policy reads pass through unchanged.
-
-The memo stores graph state for the life of one request and has no expiry, so
-build a fresh reader per request, and per retry after revision drift.
+Only the properties asked for at construction are memoised, so change signals such as
+`lastDataRefreshDate` always reach the graph. Nothing expires: build a fresh reader per request and
+per retry after revision drift.
 """
 
 from __future__ import annotations
@@ -29,15 +20,8 @@ type _SubjectKey = tuple[str, str, tuple[tuple[str, str], ...], int]
 
 
 class MemoGraphReader:
-    """Wraps a `GraphReader`, memoising `node_arcs_many` per node and property
-    and `node_subjects` per query, for reads confined to `properties`. A
-    memoised `node_arcs_many` call fetches only the dcids missing a requested
-    property, in one call to the wrapped reader. Thread-safe: members planned
-    or applied on pool threads share one memo.
-
-    `batch` names nodes read together: the first memoised `node_arcs_many`
-    read of any of them fetches `batch_properties` for all of them, together with that
-    read's nodes and properties, in one call. Reading a batch node triggers the batch call. Cache each fetched node for the union of the properties.
+    """Thread-safe. The first read of any node in `batch` fetches `batch_properties` for all of
+    them.
     """
 
     def __init__(
@@ -62,9 +46,7 @@ class MemoGraphReader:
     def _read_batch(
         self, dcids: Sequence[str], properties: Sequence[str], deadline: float | None
     ) -> None:
-        """Fetch the batch once, on the first read touching one of its nodes, folding in
-        that read's `dcids` and `properties`. A concurrent read waits for the batch rather
-        than fetching its node."""
+        """A concurrent read waits for the batch rather than fetching its node."""
         if not self._batch_pending or set(dcids).isdisjoint(self._batch):
             return
         with self._batch_lock:
@@ -118,7 +100,7 @@ class MemoGraphReader:
     def _store(
         self, dcid: str, wanted: frozenset[str], arcs: dict[str, tuple[str, ...]] | None
     ) -> None:
-        """Merge one fetched node into the memo. Caller keeps the lock."""
+        """Caller keeps the lock."""
         self._fetched[dcid] = self._fetched.get(dcid, frozenset()) | wanted
         if arcs is None:
             self._nodes.setdefault(dcid, None)
@@ -128,7 +110,7 @@ class MemoGraphReader:
         self._nodes[dcid] = merged
 
     def _view(self, dcid: str, wanted: frozenset[str]) -> dict[str, tuple[str, ...]] | None:
-        """The memoised node narrowed to `wanted`. Caller keeps the lock."""
+        """Caller keeps the lock."""
         node = self._nodes.get(dcid)
         if node is None:
             return None

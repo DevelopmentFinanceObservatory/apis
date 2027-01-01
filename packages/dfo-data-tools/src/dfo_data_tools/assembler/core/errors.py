@@ -23,35 +23,21 @@ __all__ = [
 
 
 def escape_pointer_segment(segment: str) -> str:
-    """Escapes one RFC 6901 segment, replacing `~` before `/`.
-
-    Dimension names may contain both characters, so callers must escape
-    them before building refusal pointers."""
     return segment.replace("~", "~0").replace("/", "~1")
 
 
 def pointer_from_path(path: Sequence[object]) -> str:
-    """One RFC 6901 JSON Pointer joined from a `jsonschema` validator's
-    `absolute_path` segments, each escaped via `escape_pointer_segment`;
-    `"/"` for an empty path."""
+    """`"/"` for an empty path."""
     if not path:
         return "/"
     return "/" + "/".join(escape_pointer_segment(str(segment)) for segment in path)
 
 
 class AssemblerRefusal(Exception):
-    """Base for every refusal below. `pointer` names the offending field of
-    the *submitted intent* -- a raise site working against the resolved
-    component subtree (a constraint check, say) is responsible for
-    translating its component-relative pointer into an intent-relative
-    one before raising. The one exception is a `SchemaInvalid` raised on
-    minted output, which points into the envelope a write or render mints,
-    from its root. A pointer with a segment below `/component`,
-    `/description` or `/provenance` marks a minted fault; a bare one of
-    those, an envelope scalar or `/` can come from either side
-    (`dfo_data_tools.assembler.mint.validate`). `detail` is the
-    human-readable explanation the wire's `detail` field passes through
-    unchanged.
+    """Base for every refusal below.
+
+    `pointer` names a field of the submitted intent, so a check on the component subtree translates
+    its pointer. A `SchemaInvalid` on minted output points into the minted envelope instead.
     """
 
     def __init__(self, *, pointer: str, detail: str) -> None:
@@ -61,12 +47,7 @@ class AssemblerRefusal(Exception):
 
 
 class BindingInvalid(AssemblerRefusal):
-    """Selector resolution failed against the frame.
-
-    `dimension` is empty for frame-wide refusals. `legal_values` and
-    `truncated` describe the offending dimension. An unknown dimension gets
-    the frame's dimension names. `structural_view` is set for an unbound facet
-    that splits an observation group. `labels` maps refs to frame labels, with refs as the fallback."""
+    """Selector resolution failed against the frame."""
 
     def __init__(
         self,
@@ -88,10 +69,7 @@ class BindingInvalid(AssemblerRefusal):
 
 
 class ResourceExhausted(AssemblerRefusal):
-    """A pre-resolution or resolved quantity exceeds a maximum `dfo_data_tools.assembler.catalogue.limits` names.
-    `resolve.py` raises this for the selector-count cap, checked before any selector is
-    matched against frame rows, and for the observation group a select resolves, counted once every
-    binding resolves. `limit_name` is a name listed in the spec-kit limit registry (`dfo_data_tools.platform.wire.codes.RegisteredLimitName`)."""
+    """`limit_name` is a name in the spec-kit limit registry (`RegisteredLimitName`)."""
 
     def __init__(self, *, pointer: str, limit_name: RegisteredLimitName, detail: str) -> None:
         super().__init__(pointer=pointer, detail=detail)
@@ -99,12 +77,7 @@ class ResourceExhausted(AssemblerRefusal):
 
 
 class SchemaInvalid(AssemblerRefusal):
-    """The intent, or the envelope minted from it, fails its catalogue schema. A missing
-    required intent field includes `minimal_intent`, and a missing or unknown type gets the
-    catalogue's closed type union as `minimal_intent`. Other intent errors include the intent's
-    legal top-level fields as `legal_fields`. A failure in the minted envelope points into it
-    and includes the field names of the component's or envelope's schema as `legal_fields`
-    (`dfo_data_tools.assembler.mint.validate`)."""
+    """The intent, or the envelope minted from it, fails its catalogue schema."""
 
     def __init__(
         self,
@@ -123,9 +96,7 @@ class SchemaInvalid(AssemblerRefusal):
 
 
 class ConstraintViolation(AssemblerRefusal):
-    """A blocking catalogue constraint failed. `pointer` addresses the submitted intent.
-
-    `fix` includes corrective text."""
+    """A blocking catalogue constraint failed."""
 
     def __init__(self, *, constraint_id: str, pointer: str, detail: str, fix: str) -> None:
         super().__init__(pointer=pointer, detail=detail)
@@ -134,11 +105,9 @@ class ConstraintViolation(AssemblerRefusal):
 
 
 class ReleaseMismatch(Exception):
-    """A write would move a newer head back to this deployment's older release, or a stored
-    payload's shape differs from its release schema.
-
-    `catalog_version` names the head's release on a write and the stored release on a read.
-    Details identify the two releases or the stored payload shape."""
+    """A write would move a newer head back to an older release, or a stored payload differs from
+    its release schema.
+    """
 
     def __init__(self, *, catalog_version: str, detail: str) -> None:
         self.catalog_version = catalog_version
@@ -147,11 +116,9 @@ class ReleaseMismatch(Exception):
 
 
 class RevisionNotFound(Exception):
-    """No revision numbered `revision` exists for `component_id`.
-
-    `get_component` raises `EditConflict` when no current revision exists. `detail`, which a door
-    answers the caller with, names the component. The message, which a log prints, does not,
-    since the id opens the component."""
+    """No such revision. The log message leaves out the component id, since the id opens the
+    component. `detail` names it.
+    """
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id

@@ -1,39 +1,9 @@
 """The edit form of route 5: a stored base definition with `set` and `clear` applied.
 
-`apply_edit` is pure. `set` merges `roles` and `facets` by key, so a named role or facet axis
-is replaced whole and every other one stays, and replaces `shape`, `window`, `unit`,
-`open_roles` and `party_totals` whole. `null` inside `facets` is a binding and is kept.
-`clear` lists paths, `roles.<role>`, `open_roles.<role>` or `facets.<axis>`, and returns each
-role or axis it names to unstated. One already unstated stays so. A role is named in the
-grammar of a definition's role names (`stores.specs.v2._role_dcid`), so it may contain a slash,
-a hyphen, a dot or any letter, and is matched in its NFC form, the form a canonical definition
-stores: each role key of `set.roles` is read in that form once, for the merge and for the check
-against `clear`, and two keys of one form are refused. A facet axis is ASCII letters, digits
-and underscores. `unit` and `facets.unit` state the one unit facet
-(`definition.engine_definition` reads both into it), so setting either replaces the other and
-clearing `facets.unit` clears both. A path both set and cleared is refused.
-
-`set.slots` merges into the base shape's `slots` by property, so a named constraint slot is
-replaced whole and the measure and every other slot stay: the shape-preserving way to pick a
-code on one slot. Every slot takes one code, the form route 7 offers, which the code's
-descendants answer too; `null`, a set and an exact binding, which no Search door reads, are
-refused. A base whose shape names a variable has no slots to set, and an edit that sets both
-`slots` and `shape` is refused.
-
-`changes_shape` compares the measure of a set shape with the base's, the shape without its
-`slots`, in canonical form, so a node alias or a spelling the canonicaliser normalises is no
-change. An edit changes slots and keeps the measure.
-
-The window and unit checks are the canonicaliser's (`v2.canonicalize`), which every edited
-definition passes before it is stored: an upper-case ISO 4217 currency, prices `current` or
-`constant`, an integer `base_year` exactly when prices are `constant`, and a range window with
-a `from` or a `to` no later than it.
-
-`public_base` gives the definition an edit applies to: an identity version 2 definition as
-stored, and a spec1 one imported under the cutover taxonomy (`import_v1.import_publishable`),
-the import route 5's import form runs. `edited_definition` applies an edit to it and gives the
-id and bytes route 5 stores, the one path by which route 5 stores an edit and route 4 checks
-every edit it offers.
+`set` merges `roles`, `facets` and `shape.slots` by key and replaces every other member whole.
+`null` inside `facets` is a binding and is kept. `unit` and `facets.unit` state the one unit facet,
+so setting either replaces the other. `edited_definition` is the one path by which route 5 stores an
+edit and route 4 checks every edit it offers.
 """
 
 from __future__ import annotations
@@ -66,16 +36,13 @@ _MERGED = ("roles", "facets")
 _CLEAR_MEMBERS = ("roles", "open_roles", "facets")
 _FACET_AXIS = r"^[A-Za-z0-9_]+$"
 _MAX_SLOTS = 64
-"""The most slots a set binds (`DefinitionSet.slots` maxProperties)."""
+"""`DefinitionSet.slots` maxProperties."""
 
 
 def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, Any]:
-    """`base`, a canonical public base definition, with the edit's `set` and `clear` applied.
+    """`base`, a canonical public base definition, with the edit's `set` and `clear` applied. Pure.
 
-    Raises:
-        ProblemError: `400 request_invalid` at the member at fault for a `set` or `clear` of
-            the wrong form, two role keys of one NFC form, a path both set and cleared, or an
-            edit with neither member.
+    Raises `ProblemError` (`400 request_invalid`).
     """
     changes = edit.get("set", {})
     paths = edit.get("clear", [])
@@ -116,11 +83,11 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
 
 
 class NamedIdentityMismatch(Exception):
-    """An answer names a dataset by an id its stated identity does not hash to. Ids and wire
-    bytes are both the canonical public definition (`runtime.engine_bytes`), so this marks a
-    fault in the answer, and the request fails. Route 4 checks each named identity before it
-    keeps the document as the id's definition row (`naming.Named.put`), so the fault writes no
-    row."""
+    """An answer names a dataset by an id its stated identity does not hash to, a fault in the
+    answer.
+
+    Route 4 checks before it keeps the document as a definition row, so the fault writes none.
+    """
 
     def __init__(self, *, dataset_id: str, hashed: str) -> None:
         super().__init__(f"the answer identity named {dataset_id!r} hashes to {hashed!r}")
@@ -129,13 +96,7 @@ class NamedIdentityMismatch(Exception):
 
 
 def named_public(document: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
-    """The public definition of the version 2 document `document` that an answer names by
-    `dataset_id`, read by its RFC 8785 bytes with no rule read.
-
-    Raises:
-        NamedIdentityMismatch: the bytes hash to another id, logged at error with both ids.
-        IdentityError: `document` is no identity version 2 definition.
-    """
+    """Raises `NamedIdentityMismatch` (logged) and `IdentityError`."""
     shape = document.get("shape")
     try:
         public = (
@@ -155,19 +116,12 @@ def named_public(document: Mapping[str, Any], dataset_id: str) -> dict[str, Any]
 def public_base(
     document: Mapping[str, Any], *, rules: IdentityRules, dataset_id: str | None = None
 ) -> dict[str, Any]:
-    """The identity version 2 public definition an edit of the engine identity `document`
-    applies to. A version 2 document an answer names by `dataset_id` is that definition, read
-    by its bytes (`identity.stored_identity`) with no rule read. A version 2 document with no
-    id, a new definition such as an alternative's target, is its canonical public definition
-    (`runtime.registry_bytes`). A spec1 document is imported under the cutover taxonomy of
-    `rules` (`import_v1.import_publishable`).
+    """The identity version 2 public definition an edit of the engine identity `document` applies
+    to.
 
-    Raises:
-        ProblemError: `422` with the importer's reason as the code for a spec1 document the
-            import refuses.
-        IdentityError: `document` is no identity the rules read.
-        NamedIdentityMismatch: a version 2 `document` named by `dataset_id` hashes to another
-            id.
+    A version 2 document named by `dataset_id` is read by its bytes, with no rule read. A spec1 one
+    is imported under the cutover taxonomy. Raises `ProblemError`, `IdentityError` and
+    `NamedIdentityMismatch`.
     """
     if document.get("identity_version") == 2:
         if dataset_id is not None:
@@ -186,9 +140,9 @@ def public_base(
 
 
 def without_declared_unit(definition: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The public base `definition` with no `unit` where it asks for the one that its series is
-    declared in (`declared_unit`), since its figures are in that unit with nothing converted.
-    Any other definition, one of a wrong form included, as it is."""
+    """`definition` without a `unit` that asks for the one its series is declared in, as its figures
+    are in that unit with nothing converted.
+    """
     unit, shape = definition.get("unit"), definition.get("shape")
     if not isinstance(unit, dict) or not isinstance(shape, dict):
         return definition
@@ -201,18 +155,8 @@ def without_declared_unit(definition: Mapping[str, Any]) -> Mapping[str, Any]:
 def edited_definition(
     base: Mapping[str, Any], edit: Mapping[str, Any], *, base_id: str, rules: IdentityRules
 ) -> tuple[str, bytes]:
-    """The id and canonical bytes of `base`, the public base definition of the dataset
-    `base_id`, with the edit's `set` and `clear` applied (`apply_edit`), stored as a new
-    definition is stored, without a unit its series is in already (`without_declared_unit`). They
-    are the base's id and bytes when the edit changes nothing, a base stored with that unit included.
-
-    Raises:
-        ProblemError: as `apply_edit` raises, `422 edit_changes_shape` at `/set/shape` for a
-            set shape of another measure (`changes_shape`). It is `422 edit_changes_shape` at `/base`, naming the
-            families, for a changed edit of a base stored without a family that the taxonomy
-            has families for. An edit cannot set a family. It is `400 request_invalid` at
-            `/set`, or at `/clear` for an edit with no `set`, for an edited definition the
-            canonicaliser refuses.
+    """The id and canonical bytes of the edit as route 5 stores it. An edit that changes nothing
+    gives the base's, even a base stored with a declared unit. Raises `ProblemError`.
     """
     asked = apply_edit(base, edit)
     edited = without_declared_unit(asked)
@@ -249,13 +193,7 @@ def edited_definition(
 
 
 def changes_shape(base: Mapping[str, Any], shape: object, *, rules: IdentityRules) -> bool:
-    """Whether the measure of `shape`, an edit's set shape, differs from `base`'s, each in
-    canonical form.
-
-    Raises:
-        ProblemError: `400 request_invalid` at `/set/shape` for a shape the canonicaliser
-            refuses.
-    """
+    """Compared in canonical form, so that a node alias is no change. Raises `ProblemError`."""
     try:
         measure = _measure(shape, rules=rules)
     except IdentityError as exc:
@@ -264,7 +202,6 @@ def changes_shape(base: Mapping[str, Any], shape: object, *, rules: IdentityRule
 
 
 def _measure(shape: object, *, rules: IdentityRules) -> object:
-    """The canonical shape of `shape` without its slots."""
     if not isinstance(shape, dict):
         raise IdentityError("schema_violation", "The shape is a JSON object.")
     bare = {key: value for key, value in shape.items() if key != "slots"}
@@ -273,13 +210,9 @@ def _measure(shape: object, *, rules: IdentityRules) -> object:
 
 
 def _checked_set(changes: object) -> dict[str, Any]:
-    """`changes` with every key of its `roles` in NFC form, the form a canonical base stores,
-    after refusing a set of the wrong form, its bounds in the contract's `DefinitionSet`
-    included.
+    """`changes` with its role keys in NFC form, the form a canonical base stores.
 
-    Raises:
-        ProblemError: `400 request_invalid` at the member of the wrong form, or at the second
-            of two role keys of one NFC form.
+    Raises `ProblemError`, as for two role keys of one form.
     """
     if not isinstance(changes, dict):
         raise _invalid("The set is a JSON object.", pointer="/set")
@@ -311,12 +244,7 @@ def _checked_set(changes: object) -> dict[str, Any]:
 
 
 def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """The member and name of each clear path, a role name in its NFC form.
-
-    Raises:
-        ProblemError: `400 request_invalid` at the path for one of the wrong form or one the
-            edit also sets.
-    """
+    """Raises `ProblemError` for a path of the wrong form or one the edit also sets."""
     if not isinstance(paths, list) or not paths:
         raise _invalid("The clear is a list of at least one path.", pointer="/clear")
     cleared = []
@@ -342,7 +270,6 @@ def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str,
 
 
 def _clear_path(path: object) -> tuple[str, str] | None:
-    """The member and name `path` clears, or `None` for a path of the wrong form."""
     if not isinstance(path, str) or "." not in path:
         return None
     member, name = path.split(".", 1)
@@ -357,7 +284,6 @@ def _clear_path(path: object) -> tuple[str, str] | None:
 
 
 def _drop(definition: dict[str, Any], member: str, key: str) -> None:
-    """Remove `key` from the object `member` of `definition`, and the member once empty."""
     if key not in definition.get(member, {}):
         return
     remaining = {name: value for name, value in definition[member].items() if name != key}
@@ -368,7 +294,6 @@ def _drop(definition: dict[str, Any], member: str, key: str) -> None:
 
 
 def escaped(token: str) -> str:
-    """`token` as one JSON Pointer reference token (RFC 6901)."""
     return token.replace("~", "~0").replace("/", "~1")
 
 

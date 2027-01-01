@@ -62,15 +62,12 @@ def _confirm_axes_against_family(
     ft: FiveTuple,
     measurement_qualifiers: frozenset[str | None],
 ) -> dict[str, list[str]]:
-    """Return sampled values for axes declared by exact-family members.
+    """Values of the axes that exact-family members declare, in graph order.
 
-    Reverse-filter results need client confirmation for `populationType`, `statType`,
-    `measurementQualifier`, and `measurementDenominator`; `five_tuple_arcs_match` checks them.
-    The query fixes `measuredProperty`.
-    An axis is confirmed when `constraintProperties` names it, even if its values are
-    unresolved. Return resolved values in graph order, excluding `UNRESOLVED_NODE`. Samples
-    span the shape family without place scoping and may be incomplete when the subject page
-    is truncated."""
+    Reverse-filter results need client confirmation (`five_tuple_arcs_match`). An axis counts as
+    declared when `constraintProperties` names it, even if its values are unresolved. Samples are
+    not scoped by place and may be incomplete when the subject page is truncated.
+    """
     confirmed: dict[str, list[str]] = {}
     for arcs in arcs_by_dcid.values():
         if arcs is None:
@@ -100,40 +97,34 @@ def _confirm_axes_against_family(
 
 
 def _reads_slot_taxonomy(shape: ShapeDraft) -> bool:
-    """Whether grounding builds `shape`'s slot options from its slot taxonomy. A shape the
-    code index includes (`slot_taxonomy_index_sourced`) takes level-scoped index menus
-    instead, so nothing reads its taxonomy."""
+    """An index-sourced shape takes level-scoped index menus, so nothing reads its slot taxonomy."""
     return not shape.slot_taxonomy_index_sourced
 
 
 def _listed_axis_values(
     state: _DefinitionState, axes: Sequence[str]
 ) -> dict[str, list[str]] | None:
-    """The values of `axes` across the shape's whole five-tuple family
-    (`measure_election.listed_axis_values`, whose rows are those the filters of
-    `_family_axis_sample` read, in the order a graph sample gives), or None where the code
-    index does not list it whole. A family with an unresolved qualifier can have variables
-    the index leaves out, since its five-tuple does not state it."""
+    """The `axes` values across the whole five-tuple family, or None when the code index does not
+    list it whole. It can omit variables with an unresolved qualifier, which the five-tuple does
+    not state.
+    """
     if state.family_measurement_qualifiers != {state.ft.measurement_qualifier}:
         return None
     return listed_axis_values(state.ft, axes)
 
 
 class _FamilyAxisValues(NamedTuple):
-    """Values by axis, and whether they are those of the whole five-tuple family."""
-
     by_axis: dict[str, list[str]]
     whole: bool
 
 
 def _family_axis_sample(state: _DefinitionState, axes: Sequence[str]) -> _FamilyAxisValues:
-    """The non-empty values of `axes` across the shape's five-tuple family: those of the whole
-    family when the code index lists it (`_listed_axis_values`), else those its first
-    `resubmit_axis_sample` variables confirm (`_confirm_axes_against_family`), read with one
-    `node_subjects` and one `node_arcs_many` call. The graph has no page size, so the reverse
-    read returns the whole family. The batch read follows `nextToken` and
-    EngineGraphClient's batch read does not. A failed read fails the request, so it waits up
-    to the request deadline. A missing materialise client raises `EngineInfraError`."""
+    """The `axes` values across the five-tuple family, whole from the index else from a sample of
+    variables.
+
+    The batch read follows `nextToken`, which EngineGraphClient's batch read does not. A failed read
+    fails the request, and a missing materialise client raises `EngineInfraError`.
+    """
     if state.materialise_graph is None:
         raise EngineInfraError(
             "materialise graph client not initialised; cannot confirm "
@@ -188,34 +179,22 @@ def _family_axis_sample(state: _DefinitionState, axes: Sequence[str]) -> _Family
 
 
 def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
-    """Rebuild the ShapeDraft from resolved members' arcs.
+    """Rebuild the ShapeDraft from the resolved members' arcs.
 
-    Fold constraints across resolved statistical variables, limited to posted slot properties. Preserve
-    every posted key. Axes outside resolved declarations stay unbound. Build the shape with
-    observed-union taxonomy. For a shape whose slot taxonomy grounding reads, one the code
-    index does not include (`_reads_slot_taxonomy`), those axes receive the values a family
-    sample confirms (`_family_axis_sample`). The sample is skipped when `measuredProperty` is
-    absent, and for an answer that lists no slot menu (`AnswerProfile.lists_no_slot_menu`). When the answer counts its options under a profile that counts bound options
-    (`AnswerProfile.counts_bound_options`), each bound slot of such a shape also receives
-    the values the family includes beside the other bound slots (`read_bound_options`). Role
-    sets the election cannot order return `no_data(role_signature_incompatible)`.
-    The shape has the family the mint resolves (`elected_role_class_shape`), whose arcs join `resolved_arcs`. A family
-    the mint's walk does not settle stays as elected, under a warning."""
+    Every posted slot key is preserved, and axes that no resolved member declares stay unbound. The
+    shape has the family the mint resolves. A family the mint's walk does not settle stays as
+    elected, under a warning. Role sets the election cannot order return `no_data`.
+    """
     t0 = now_ms()
     try:
-        # This phase's warnings join those earlier phases raised, and a no_data return
-        # includes them all.
         warnings = state.warnings
 
-        # Use the first resolved member as representative. Build shape facts from the full
-        # resolved set. This draft is needed before place expansion to identify role shapes.
+        # Place expansion needs this draft to identify role shapes.
         state.rep_sv = state.resolved_stat_var_dcids[0]
 
-        # Union constraints across resolved members. A representative may omit an axis the
-        # shape declares. Preserve first-seen order.
-        #
-        # Declared keys come from the posted identity. Other member constraints remain open
-        # axes.
+        # A representative may omit an axis the shape declares, so union constraints across all
+        # resolved members. Declared keys come from the posted identity, and other member
+        # constraints stay open axes.
         identity_slots = state.inp.identity.slots
         posted_slot_props = {identity_slot.property for identity_slot in identity_slots}
         prop_observed_values: dict[str, list[str]] = {}
@@ -226,9 +205,8 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
                     continue
                 prop_observed_values.setdefault(prop, []).append(val)
 
-        # Keep every posted slot in the shape and its identity hash. Confirm axes absent
-        # from resolved members against the family. Their samples feed slot taxonomy separately
-        # because `sv_arc_facts` stays scoped to resolved members.
+        # Family samples feed slot taxonomy separately because `sv_arc_facts` stays scoped to
+        # resolved members.
         declared_props = declared_props_from_arcs(
             sv_dcids=state.resolved_stat_var_dcids, arcs_by_sv=state.resolved_arcs
         )
@@ -239,15 +217,14 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
                 continue
             unconfirmed_axes.append(prop)
 
-        # Preserve unbound slots in the identity hash. Resolved-member values stay empty for
-        # axes those members do not assert.
+        # Unbound slots stay in the identity hash.
         for identity_slot in identity_slots:
             prop_observed_values.setdefault(identity_slot.property, [])
 
         constraint_props = list(prop_observed_values.keys())
 
-        # The family the catalogue's tables contain, keyed as derive keys the representative's
-        # group, names a shape the index does not decide (`walked_family_label`).
+        # A family the catalogue's tables contain, keyed as derive keys it, names a shape the index
+        # does not decide.
         held = None
         if state.index_family is None:
             rep_arcs = state.resolved_arcs[state.rep_sv]
@@ -255,9 +232,6 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
             role_bearing, _family = member_group_class(state.rep_sv, five_tuple, rep_arcs)
             held = current_catalogue().held_family(FamilyKey.from_shape(five_tuple, role_bearing))
 
-        # Read slot-property labels from the graph, with the population type's when the
-        # index family labels the shape, and with the population type's and the shared
-        # values' when a family without a total may read as them.
         label_dcids = constraint_props.copy()
         if state.index_family is not None:
             label_dcids.append(state.ft.population_type or "")
@@ -267,8 +241,6 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
                 for dcid in ((state.ft.population_type or ""), *held.shared, *held.shared.values())
                 if dcid not in label_dcids
             )
-        # The same read labels the resolved members' constraint values, which open axes and
-        # residence readings label from (`ShapeDraft.value_labels`).
         member_values = list(
             dict.fromkeys(
                 value
@@ -291,10 +263,7 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
         except RoleSignatureError:
             return _no_data_region("role_signature_incompatible", warnings=tuple(warnings))
 
-        # Label a shape as derive does: an index shape by its family's rows, any other by
-        # its family (`walked_family_label`), the representative's name first among the
-        # resolved members', with the standard label as fallback. The shape id includes
-        # identity. `_shape_with_taxonomy` supplies slot options.
+        # Label a shape as derive does. The shape id includes the identity.
         pop_type = state.ft.population_type or ""
         if state.index_family is not None:
             shape_label = index_shape_label(
@@ -327,7 +296,6 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
                 prop_observed_values=prop_observed_values,
                 sv_arc_facts=sv_arc_facts,
                 value_labels=value_labels_of(member_values, prop_label_map),
-                # These arcs form the complete elected family.
                 sv_arc_facts_complete=True,
                 declared_roles=roles.declared,
                 optional_roles=roles.optional,
@@ -338,9 +306,8 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
             )
         )
 
-        # Grounding reads slot taxonomy only for a shape the code index does not include, so
-        # only such a shape pays for the family sample of its unconfirmed axes. The sample
-        # fills slot menus alone, so an answer that lists none does not read it.
+        # Only a shape the code index does not include pays for the family sample. It fills slot
+        # menus alone, so an answer that lists none skips it.
         family_axes = _FamilyAxisValues({}, whole=False)
         if (
             unconfirmed_axes
@@ -350,8 +317,8 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
         ):
             family_axes = _family_axis_sample(state, unconfirmed_axes)
 
-        # The mint serves the antichain-minimal members of the family its walk resolves, so
-        # the shape has that family.
+        # The mint serves the antichain-minimal members of its walk's family, so the shape has that
+        # family.
         try:
             served = elected_role_class_shape(
                 state.shape_draft,
@@ -373,7 +340,6 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
         state.walked = served.walked
         state.resolved_arcs = {**(served.value.sv_arc_facts or {}), **state.resolved_arcs}
 
-        # Merge family samples for axes absent from the resolved members into slot taxonomy.
         if family_axes.by_axis:
             additions = {
                 f"{slot_key.axis}:{slot_key.property_dcid}": values
@@ -386,9 +352,8 @@ def _phase_build_shape(state: _DefinitionState) -> RegionResult | None:
                 whole_taxonomy_keys=frozenset(additions) if family_axes.whole else frozenset(),
             )
 
-        # The resolved members include only the value a slot is bound to. Its other values
-        # take further reads, so only an answer that counts its options, inside a block that
-        # counts bound options (`AnswerProfile.counts_bound_options`), asks for them.
+        # Resolved members include only the value a slot is bound to, and reading the others costs
+        # extra reads.
         counts_options = answer_profile.current().counts_bound_options and (
             state.include_option_coverage
         )

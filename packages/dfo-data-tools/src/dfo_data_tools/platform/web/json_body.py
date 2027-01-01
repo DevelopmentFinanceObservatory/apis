@@ -22,9 +22,7 @@ class _CheckedRequest(Request):
 
 
 class CheckedBodyRoute(APIRoute):
-    """A route whose JSON body, parsed by FastAPI for a declared model, is refused as a
-    `RequestValidationError` naming the member that holds text the store cannot hold
-    (`json_text.loads`)."""
+    """A route that refuses a JSON body holding text the store cannot hold, naming the member."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()

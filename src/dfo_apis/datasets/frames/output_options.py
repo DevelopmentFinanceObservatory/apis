@@ -1,7 +1,5 @@
-"""Joins a frame's `OutputProfile` with current deployment capabilities for the wire response.
-
-Frame facts are computed at materialisation. Formats, enabled enrichments, and pivot caps are
-joined at each read. Disabled enrichments and single-distinct pivot pairs are omitted.
+"""Joins a frame's `OutputProfile`, computed at materialisation, with the deployment's current
+capabilities at each read.
 """
 
 from __future__ import annotations
@@ -40,8 +38,6 @@ from dfo_data_tools.materialise.output.projection import (
 from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, PARTY_KIND_FIELD
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
-# `dfo_data_tools.materialise.output.formats.FORMAT_COLUMN_CAPS` keys its Excel entry "excel".
-# The wire uses "xlsx".
 _FORMAT_COLUMN_CAP_KEYS: dict[str, str] = {"csv": "csv", "xlsx": "excel", "parquet": "parquet"}
 
 _CAPABILITY_UNAVAILABLE_REASON = "capability_unavailable"
@@ -61,16 +57,8 @@ def derive_output_options(
     datasets: Collection[str],
     code_systems: Collection[str] | None,
 ) -> OutputOptionsModel:
-    """Builds `output_options` from the frame profile, the definition's `identity` and
-    capabilities.
-
-    Summability declarations come through `capabilities`, avoiding a second deployment read.
-    `long_layout_totals` names the roles whose total rows a long CSV or XLSX can move out of
-    its main table (`movable_totals_roles`, the rule the render splits by), from `identity`, the
-    code index's `parties` and the provenances the definition read, `datasets`. `groupby` lists
-    the summable axes among `code_systems`, the code systems the frame's statistical variables include
-    (`frame_code_systems`), so a CRS frame does not offer any IATI transaction type. `None`, for a
-    trace that records no statistical variables or none the index has, lists every summable axis.
+    """`output_options` from the profile, identity and capabilities. `code_systems` of `None`, for a
+    trace recording no known statistical variables, lists every summable axis.
     """
     role_columns = [column.name for column in profile.columns if column.kind == "role"]
     long_layout_tokens = long_layout_written_tokens(
@@ -116,20 +104,12 @@ def movable_totals_roles(
     parties: Mapping[str, PartyRow],
     datasets: Collection[str],
 ) -> tuple[str, ...]:
-    """The roles of `dfo_data_tools.materialise.output.projection.totals_roles` that can have a total, and so the
-    roles whose total rows a long CSV or XLSX moves out of its main table. The options
-    document's `long_layout_totals` and the render's split (`render._TotalRows`) both read this
-    function, so a render drops rows only on a role the options document names.
+    """The roles whose total rows a long CSV or XLSX moves out of its main table. The options
+    document and the render's split both read this, so a render drops rows only on a role the
+    document names.
 
-    A role bound to several entities qualifies when one of them is a total on the role's axis
-    as the kind cell reads it (`PartyRow.kinds_over` over `parties`). A party with one kind is
-    a total wherever some dataset publishes it there, and a party with a kind per dataset only
-    in one of `datasets` that publishes it there, so the split and the kind cell agree. An open
-    role qualifies when `parties` lists a party that one of `datasets` publishes on its axis and that is a total in
-    one of them there (`PartyRow.publishes`, `PartyRow.kinds_over`), or any total some dataset
-    publishes on its axis when `datasets` is empty, as for a definition whose read selected no
-    provenance. The index builds those rows from the coverage that lists each provenance's parties,
-    so a total an open role can include in a covered provenance is one this rule names."""
+    It must agree with the party kind cell, and with no `datasets` any total on the axis counts.
+    """
     axes = totals_axes(identity)
     read = set(datasets)
     publishing = read or ANY_DATASET
@@ -164,10 +144,9 @@ def _bundle_option(bundle_active: bool) -> BundleOptionModel:
 
 
 def _party_field_coverages(coverage: EnrichmentCoverage) -> tuple[EnrichmentCoverage, ...]:
-    """`coverage`, and for a `party_kind` pair the same counts for every party field
-    (`PARTY_FIELDS`). One code-index row gives a party all three cells, so a party covered for
-    its kind is covered for its class and whole cell too. A profile stores the kind alone, so
-    the options of a version stored before the other fields existed list them as well."""
+    """One code-index row gives all the party cells, so coverage of the kind is coverage of the
+    others, including for profiles stored with the kind alone.
+    """
     if coverage.field != PARTY_KIND_FIELD:
         return (coverage,)
     return tuple(dataclasses.replace(coverage, field=field) for field in PARTY_FIELDS)
@@ -179,9 +158,7 @@ def _enrichment_option(
     capabilities: DatasetsCapabilities,
     long_layout_tokens: Collection[str],
 ) -> EnrichmentOptionModel | None:
-    # Disabled fields appear in the capability document, not frame-specific options. A stored
-    # profile can list a subject column's kind, which the columns option refuses
-    # (`enrichment_qualifies`).
+    # A stored profile can list a subject column's kind, which the columns option refuses.
     if coverage.field not in capabilities.enrichment_fields or not enrichment_qualifies(
         coverage.column, coverage.field
     ):
@@ -206,10 +183,8 @@ def _enrichment_option(
 def _pivot_option(
     analysis: PivotFeasibility, *, capabilities: DatasetsCapabilities
 ) -> PivotOptionModel:
-    """Duplicate keys precede homogeneity checks, which precede a stringification collision.
-
-    A collision, where distinct `columns` values share an output column name, is unavailable as
-    `pivot_not_unique` with no `varying`, since no duplicate key group exists to name.
+    """A collision of stringified `columns` values has no `varying`, since there is no duplicate key
+    group.
     """
     if analysis.duplicate_keys:
         return PivotOptionModel(
@@ -258,10 +233,6 @@ def _pivot_option(
 def _pivot_format_refusal(
     analysis: PivotFeasibility, format_name: str, *, capabilities: DatasetsCapabilities
 ) -> str | None:
-    """Returns the first refusal code, checking the format column cap before the shared cell cap.
-
-    Only the Excel column cap is finite. Returns `None` when neither cap is exceeded.
-    """
     column_cap = FORMAT_COLUMN_CAPS[_FORMAT_COLUMN_CAP_KEYS[format_name]]
     if column_cap is not None and analysis.width > column_cap:
         return _PIVOT_OVER_COLUMN_CAP_REASON

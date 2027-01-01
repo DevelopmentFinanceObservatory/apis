@@ -8,9 +8,8 @@ from dfo_apis.search.models.terms.base import StrictModel
 # StatedScopeRequest/StatedScopeResponse: the stated-scope door
 # (POST /internal/search/stated-scope)
 
-# The count cap is a local literal, as for the parsed door, so importing dfo_apis.search.models does not need any
-# engine. A test checks it against `dfo_apis.search.runtime.config.SEARCH_MAX_STATED_SCOPE_TEXTS`. The
-# route checks each text's length against the raw-text door's `max_query_chars`.
+# A local copy of `SEARCH_MAX_STATED_SCOPE_TEXTS`, so importing the models does not need the engine;
+# a test checks it. The route checks each text's length.
 STATED_SCOPE_MAX_TEXTS = 64
 
 
@@ -28,7 +27,7 @@ class StatedScopeRequest(StrictModel):
     @field_validator("texts")
     @classmethod
     def _encode(cls, texts: list[str]) -> list[str]:
-        """Text containing a lone surrogate does not encode as UTF-8, so it is refused here."""
+        """Refuse a lone surrogate, which does not encode as UTF-8."""
         for text in texts:
             try:
                 text.encode("utf-8")

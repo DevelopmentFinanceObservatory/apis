@@ -1,23 +1,9 @@
-"""What a build of a base dataset had read when it was refused, kept on its failed job, so that the
-next request for the same build is refused before it reads the source again.
+"""What a refused build had read, kept on its failed job, so that the next request for the same
+build is refused before it reads the source again.
 
-Only the rows a build has read tell that it would give a withdrawn version, or that they hold one an
-operator named (`stores.database.withheld_rows`). A build that ends with a latest version in place is
-spaced by the dataset's row (`staleness.judge`): one that found the withdrawn rows, and one that
-named rows refused over a version that is given again (`publication.sound_head`). After any other
-refusal nothing spaces the builds, so each request would read the source in full. The build of a base
-dataset (`build.build_and_publish`) and that of a calculation (`analysis.builds.build.build_derived`)
-therefore record a `RefusedRead` on the job they fail (`jobs.fail_job`), and `standing_refusal`
-answers route 8 and the worker (`execution.v2_jobs`) with that job's problem while the refusal still
-stands.
-
-It stands while what refused the build still would: the named rows are in force, or the withdrawal
-holds against a build that begins now. A lift, a `--reissue` or other named rows end it at once, and
-so do a later graph release and a stale mark. A source can change with no new release, so a build is
-due `staleness.SCOPE_RETRY` after the last refusal in any case, the wait of a withdrawn latest
-version. The refusal of a calculation stands only while a build would read the same versions again:
-each dataset that it follows, and those under them, has the latest version it had, with no `latest`
-build of it due (`staleness.judge`), or with one that its own refusal stands against.
+It stands only while what refused the build still would. A lift, a `--reissue`, other named rows, a
+later release or a stale mark end it, and it lapses after `staleness.SCOPE_RETRY`, since a source
+can change with no new release.
 """
 
 from __future__ import annotations
@@ -42,12 +28,9 @@ from dfo_apis.stores.database.withheld_rows import WithheldRows
 
 @dataclass(frozen=True, slots=True)
 class RefusedRead:
-    """A build that began to read at `read_at`, by the database's clock, under the release of
-    `activation`. Its rows gave `version_id`, `None` for a calculation refused before it was computed,
-    and `uncut` are the ids they had before a cut. `knows_source` is `takedown_causes.Build`'s. `rows`
-    are the named ones it read, `None` where a withdrawal refused it, and `rows_sha256` the digest of
-    what it read where a version with the same rows did. `followed` is the version it
-    read of each dataset whose latest version a calculation follows."""
+    """A build that began to read at `read_at` and was refused. `rows` are the named rows it read,
+    `None` where a withdrawal refused it.
+    """
 
     version_id: str | None
     uncut: Sequence[str]
@@ -94,8 +77,7 @@ class RefusedRead:
         serving: ServingRelease,
         now: datetime,
     ) -> bool:
-        """Whether a build of `dataset_id` that begins at `now` under `build_rule` and `serving` and
-        reads the same is refused."""
+        """Whether a build of `dataset_id` that begins at `now` and reads the same is refused."""
         if self.rows is not None:
             return self.rows in withheld_rows.refusing(tx, read_at=None) and all(
                 _reads_again(
@@ -118,12 +100,9 @@ class RefusedRead:
 def standing_refusal(
     tx: Transaction, dataset_id: str, *, mode: str, build_rule: str, serving: ServingRelease
 ) -> Mapping[str, object] | None:
-    """The problem that a build of `dataset_id` in `mode` failed with, while one that begins now under
-    `serving` would fail the same way (the module docstring), and `None` where a
-    build is to be tried. A refusal for named rows answers whatever the latest version is, until a
-    later build has moved it. One for a withdrawal does not answer for a dataset whose latest version
-    can be served, and for one whose latest version is withdrawn only while its own row says that no
-    build is due."""
+    """The problem a build of `dataset_id` would fail with again, `None` where a build is to be
+    tried.
+    """
     job = last_refused_job(
         tx, dataset=dataset_id, mode=mode, build_rule=build_rule, within=SCOPE_RETRY
     )
@@ -156,9 +135,9 @@ def _reads_again(
     serving: ServingRelease,
     now: datetime,
 ) -> bool:
-    """Whether a calculation that follows `dataset_id` would read `version_id` again, or be refused
-    before it reads. It asks for a build of the dataset only where a `latest` one is due
-    (`execution.v2_jobs`), and that build is refused while its own refusal stands."""
+    """Whether a calculation following `dataset_id` would read `version_id` again, or be refused
+    before it reads.
+    """
     head = v2_versions.get_head(tx, dataset_id)
     if head is None or head.dataset.latest_version != version_id:
         return False
@@ -171,8 +150,6 @@ def _reads_again(
 
 
 def _withdrawal_answers(tx: Transaction, dataset: v2_versions.Dataset, *, now: datetime) -> bool:
-    """Whether a build of `dataset` refused for a withdrawal answers for the next one: the latest
-    version cannot be served, and where it is withdrawn no build of it is due."""
     latest = dataset.latest_version
     version = None if latest is None else v2_versions.get_version(tx, latest)
     if version is None:

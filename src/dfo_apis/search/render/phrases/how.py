@@ -1,5 +1,3 @@
-"""Render bound and open how-axis values, including adjectival folds and redundancy checks."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -22,9 +20,8 @@ from dfo_data_tools.indexes.code_index.views.labels import (
 )
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleWording
 
-# A public-sector debtor's debt is public, so "public or publicly guaranteed" says nothing
-# beside one. The graph identifies which debtor types are public-sector: `IDSDebtorTypePS` and the
-# values whose `specializationOf` chain reaches it (`CodeIndex.value_ancestors`).
+# A public-sector debtor's debt is public, so "public or publicly guaranteed" says nothing beside
+# it. The public-sector types are `IDSDebtorTypePS` and what specialises it in the graph.
 _DEBTOR_TYPE = "idsDebtorType"
 _PUBLIC_SECTOR_DEBTOR = "IDSDebtorTypePS"
 _GUARANTEE_STATUS = "guaranteeStatus"
@@ -34,9 +31,7 @@ _PUBLIC_OR_PUBLICLY_GUARANTEED = "PublicOrPubliclyGuaranteed"
 def _implied_properties(
     slots: list[Slot], open_axis_facts: Sequence[OpenConstraintAxisFact]
 ) -> frozenset[str]:
-    """The how properties whose one shared value another shared value implies, so the
-    sentence omits it: the guarantee status "public or publicly guaranteed" beside a
-    public-sector debtor type."""
+    """The how properties whose one shared value another shared value implies."""
     shared = shared_constraint_values(slots, open_axis_facts)
     debtor = shared.get(_DEBTOR_TYPE)
     if debtor is None or shared.get(_GUARANTEE_STATUS) != _PUBLIC_OR_PUBLICLY_GUARANTEED:
@@ -48,7 +43,6 @@ def _implied_properties(
 
 
 def is_adjectival(slot: Slot) -> bool:
-    """Whether a how-slot's constraint property reads as a pre-noun modifier."""
     prop_dcid = slot.key.property.ref if slot.key.property else None
     return prop_dcid is not None and HOW_CONNECTIVES.get(prop_dcid) == ""
 
@@ -57,13 +51,9 @@ def is_adjectival(slot: Slot) -> bool:
 class HowValue:
     """One how value a heading states, or a silent slot with its place.
 
-    ``text`` is the value's phrase, empty for a slot that states nothing and keeps its
-    wire-visible token. ``connective`` is the text before a value that follows the noun
-    (" for ", " as ", or " " when the phrase opens with its preposition), empty on a
-    modifier before the noun and on a silent value. ``slot`` backs the value. A value an
-    open axis alone settles has none and includes its ``property``. ``named_by_noun``
-    marks a silent value the measure noun says instead, so the noun's token states its
-    slot (`SentenceToken.states`).
+    Empty `text` states nothing and keeps its wire-visible token. A value an open axis alone settles
+    has no `slot`, only its `property`. `named_by_noun` marks a silent value the measure noun says
+    instead, so the noun's token states its slot.
     """
 
     property: str | None
@@ -87,36 +77,10 @@ def how_values(
 ) -> tuple[list[HowValue], list[HowValue]]:
     """Split how-axis values into pre-noun modifiers and post-noun values.
 
-    Bound adjectival slots go before the noun in slot order. Other bound slots and
-    unbound placeholders follow it. ``used_sv_name`` folds bound how slots to silent
-    values because the `StatVar` name already names their constraints.
-    ``keep_how_properties`` preserves sibling differences and bypasses boolean
-    suppression. A slot whose property is in ``named_axes`` is silent in its place,
-    since the measure noun is named after its value (`MeasureNoun.named_axes`).
-    ``settled_axes`` are the open axes whose agreed value a label or authored noun stands
-    for. Their facts reach no value here, and their unbound slots are the noun's.
-
-    ``graph_name`` is the measure's graph name when one states the measure, None when an
-    authored noun or measure label does. Only a graph name is read as text, and a value
-    label it already contains (`already_named_in`) is omitted.
-
-    Process declared slots and ``open_axis_facts`` together. An open fact with one
-    agreed value states that humanised value, unless ``used_sv_name`` folds it as it
-    folds a bound slot. Varying or valueless facts stay silent. A slot-backed silence
-    keeps a silent value with its slot. Fact-only silence has none. Post-noun values
-    sort bound values before fact-derived values, then by declaration order and property
-    dcid. Modifiers retain slot order.
-
-    Boolean members are omitted, except kept booleans. Adjectival folds disappear if any
-    member is omitted. Post-noun values keep and join surviving members. Each property's
-    connective is declared once (`how_connective`). A silent value the noun says instead
-    (a named or settled axis, a `StatVar` name's fold, or every member already in the
-    graph name) is marked `HowValue.named_by_noun`. A value of a role-class property
-    reads as that role's entities in ``wording`` ("owed to bilateral creditors",
-    `role_class_text`). A value label ending in its property's name in brackets
-    ("bilateral (IDS creditor type)") reads without it. A value another shared value
-    implies (`_implied_properties`) is silent in its place unless ``keep_how_properties``
-    names its property.
+    `graph_name` is None when an authored noun or measure label states the measure. Only a graph
+    name is read as text, and a value it already contains is omitted. `keep_how_properties`
+    preserves sibling differences and bypasses boolean suppression. An adjectival fold disappears if
+    any member is omitted, while post-noun values keep the survivors.
     """
     declarations = axis_declarations or {}
     order_index = {dcid: i for i, dcid in enumerate(declarations)}
@@ -128,7 +92,6 @@ def how_values(
     implied = _implied_properties(slots, open_axis_facts) - keep_how_properties
 
     pre: list[HowValue] = []
-    # Sort post-noun values by origin, declaration order, then property dcid.
     entries: list[tuple[tuple[int, int, str], HowValue]] = []
     unresolved_props: list[str | None] = []
 
@@ -185,7 +148,6 @@ def how_values(
                 value = HowValue(prop_dcid, "", "", slot, named_by_noun=named)
         entries.append((sort_key, value))
 
-    # Include properties represented only by open-axis facts.
     for prop_dcid in facts_by_property:
         if prop_dcid not in slots_by_property and prop_dcid not in unresolved_props:
             unresolved_props.append(prop_dcid)
@@ -221,18 +183,15 @@ def how_values(
                 or (agreed and named_by_stat_var)
             )
             entries.append((sort_key, HowValue(prop_dcid, "", "", slot, named_by_noun=named)))
-        # Fact-only properties without an agreed value state nothing.
 
     entries.sort(key=lambda item: item[0])
     return pre, [value for _, value in entries]
 
 
-# Boolean literal or dcid-tail values are omitted case-insensitively.
 _BOOLEAN_MEMBER_TEXT = frozenset({"true", "false"})
 
 
 def _is_boolean_member(value: SlotValue) -> bool:
-    """Return whether a literal or dcid tail is "true" or "false", case-insensitively."""
     if value.literal is not None:
         return value.literal.strip().lower() in _BOOLEAN_MEMBER_TEXT
     if value.ref is not None:
@@ -248,13 +207,8 @@ def _how_member_text(
     prop_dcid: str | None = None,
     property_label: str | None = None,
 ) -> str | None:
-    """Return a member's text (`_how_value_text`), or None when it should be omitted.
-
-    Boolean members are omitted unless ``bypass_boolean`` is true. Labels already in
-    the measure's ``graph_name`` are always omitted. An authored noun or measure label
-    (``graph_name`` None) is not read. Kept properties bypass the boolean filter to
-    preserve sibling differences. Adjectival callers discard the whole fold if any
-    member returns None. Post-noun callers keep surviving labels.
+    """A member's text, or None when it is omitted: a boolean, unless `bypass_boolean`, or a label
+    the graph name already has.
     """
     if not bypass_boolean and _is_boolean_member(value):
         return None
@@ -275,8 +229,9 @@ def _named_by_graph_name(
     prop_dcid: str | None = None,
     property_label: str | None = None,
 ) -> bool:
-    """Whether the graph name already names every member (`already_named_in`), so the
-    noun says the whole value. A boolean member the filter drops is named by nothing."""
+    """Whether the graph name already names every member. A boolean the filter drops is named by
+    nothing.
+    """
     if graph_name is None or not values:
         return False
     for value in values:
@@ -295,8 +250,6 @@ def _named_by_graph_name(
 def _how_value_text(
     dcid: str, label: str | None, prop_dcid: str | None, property_label: str | None
 ) -> str:
-    """A how value's text (`dfo_data_tools.indexes.code_index.views.labels.how_value_text`), over its label or, without
-    one, its humanised dcid."""
     return how_value_text(
         dcid,
         humanize_ref(dcid, label),
@@ -309,7 +262,7 @@ def _how_value_text(
 def _adjectival_fold_text(
     values: list[SlotValue], graph_name: str | None, *, bypass_boolean: bool = False
 ) -> str:
-    """Join all labels. Return empty if any member drops, avoiding partial modifiers."""
+    """Empty if any member drops, which avoids a partial modifier."""
     labels: list[str] = []
     for value in values:
         text = _how_member_text(value, graph_name, bypass_boolean=bypass_boolean)
@@ -322,12 +275,7 @@ def _adjectival_fold_text(
 def shared_constraint_values(
     slots: list[Slot], open_axis_facts: Sequence[OpenConstraintAxisFact]
 ) -> dict[str, str]:
-    """Return the constraint values every served member shares, property dcid to value dcid.
-
-    A how slot bound to one graph value, and an open axis whose members agree on one
-    value, each give one entry. A property bound to several values or varying across
-    members is left out.
-    """
+    """The constraint values every served member shares, property dcid to value dcid."""
     shared: dict[str, str] = {}
     for slot in slots:
         values = binding_values(slot.binding)

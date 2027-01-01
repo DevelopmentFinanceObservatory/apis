@@ -1,8 +1,6 @@
-"""The last read of an answer: whether it shows what the question asks for.
-
-Every step before this one reads a part of the question, so a fault in one of them can reach
-the answer with nothing to say so. `unconfirmed_facts` gives Jev the question and the sentence
-the answer is served with, and states a departure for each way the two differ."""
+"""The last read of an answer: whether it shows what the question asks for. Jev reads the question
+against the answer's sentence, to catch faults of earlier steps that nothing else states.
+"""
 
 from __future__ import annotations
 
@@ -26,12 +24,10 @@ from dfo_apis.search.runtime.degraded_reads import note_cut_read, note_words_rea
 logger = logging.getLogger(__name__)
 
 UNCONFIRMED_BAR: Final = 0.85
-"""The least yes probability at which an answer states a difference. Of 296 recorded answers
-judged right, 5 reach it, and of 20 judged wrong with nothing said, 9."""
+"""The least yes probability at which an answer states a difference."""
 
 CHECK_S: Final = 1.0
-"""The seconds the check may take, and the seconds it leaves the steps after it. Of 120 checks
-the slowest twentieth took over 0.2 s."""
+"""The seconds the check may take, and the seconds it leaves the steps after it."""
 
 _READ: Final = "answer_check"
 
@@ -98,7 +94,6 @@ _STATED: Final[dict[str, frozenset[DepartureCode]]] = {
         {"measure_not_applied", "breakdown_not_applied", "operation_not_applied"}
     ),
 }
-"""The departures that already tell the reader of each difference."""
 
 
 def _stated(question: str, part: DefinitePart) -> bool:
@@ -112,8 +107,6 @@ def _stated(question: str, part: DefinitePart) -> bool:
 
 
 def _table(sentence: str, parts: Sequence[DefinitePart]) -> str:
-    """`sentence` and the places the parts show, which a heading counts past a few
-    ("4 recipients")."""
     places = dict.fromkeys(
         entity.label for part in parts for entity in part.spec.resolved.entities if entity.label
     )
@@ -124,10 +117,10 @@ async def unconfirmed_facts(
     query: str, response: ResolveResponse, *, binder: Binder | None, deadline: float | None
 ) -> tuple[DepartureFact, ...]:
     """What the definite parts of `response` leave unconfirmed of `query`, less what they state
-    already: one fact, which names the difference where there is one part and one difference.
-    Empty under a profile that checks nothing (`AnswerProfile.checks_answer`), where a part is
-    not definite, since it says what it lacks, and where no Jev binds. An
-    answer that went unchecked stands as it is, and no cache stores it (`note_cut_read`)."""
+    already.
+
+    An answer that went unchecked stands as it is, and no cache stores it (`note_cut_read`).
+    """
     if not answer_profile.current().checks_answer:
         return ()
     jev = binder.primary if isinstance(binder, FallbackBinder) else binder

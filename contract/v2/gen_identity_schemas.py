@@ -32,8 +32,6 @@ def components() -> dict:
 
 
 def _named(filename: str, name: str) -> dict:
-    """The schema of `contract/identity-v2/<filename>.schema.json` as the component `name`, and
-    each of its definitions as `<name>_<definition>`."""
     path = HERE.parent / "identity-v2" / f"{filename}.schema.json"
     # Promote local references, including the discriminator mappings.
     text = path.read_text().replace('"#/$defs/', f'"#/components/schemas/{name}_')
@@ -77,7 +75,6 @@ def intents() -> dict:
 
 
 def render(source: str) -> str:
-    """`source`, the text of `openapi.yaml`, with its generated schemas written again."""
     before, rest = source.split(START)
     _, after = rest.split(END)
     generated = yaml.safe_dump(components(), sort_keys=False, width=100)

@@ -1,8 +1,7 @@
 """Coordinate the two-layer response cache.
 
-`CacheScope` sequences lookups, writes, and release for eligible raw-text and parsed
-requests. Callers do not re-check its `active` conditions. It looks up layer 1 before
-layer 2, preventing a lease-order cycle.
+`CacheScope` sequences lookups, writes and release, and callers do not re-check `active`. Layer 1 is
+looked up before layer 2, which prevents a lease-order cycle.
 """
 
 from __future__ import annotations
@@ -54,71 +53,57 @@ from search.engine.response_cache_keys import (
 logger = logging.getLogger(__name__)
 
 MAX_PLAIN_ENTRY_BYTES = 8 * 1024 * 1024
-"""The largest answer the response cache stores, in bytes before compression: what one hit
-loads into memory at once. The cache's own caps count the compressed bytes it keeps."""
+"""Bytes before compression, which is what one hit loads into memory. The cache's caps count
+compressed bytes.
+"""
 
-# zlib's fastest level. An answer repeats its keys and names, so it packs well at any level.
+# An answer repeats its keys and names, so the fastest level packs it well.
 _COMPRESSION_LEVEL = 1
 
 type NotStored = Literal["timed_out", "degraded_leg", "read_cut", "size", "not_cacheable"]
-"""Why the response cache did not store an answer (`CacheScope.not_stored`)."""
 
-
-# What a hit spends: no model call runs.
 _NO_USAGE = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
 
 @dataclass(frozen=True)
 class _Final:
-    """A request's cache entry once its bytes are final, and the verdict both layers publish
-    it under (`CacheScope._finalise`): why it may not be stored, None when it may, and the
-    timeout and degraded-leg status of this run or the leader it followed."""
+    """A request's final cache entry and the verdict both layers publish it under."""
 
     response: ResolveResponse
     refused: NotStored | None
     timed_out: bool
     degraded_leg: bool
-    # Whether the bytes keep the source rows' identities (`ResponseCache.row_identities`).
     row_identities: bool = False
 
     @cached_property
     def encoded(self) -> tuple[bytes, int]:
-        """The entry's bytes and size, encoded once for both layers."""
         return to_entry(self.response, row_identities=self.row_identities)
 
     @cached_property
     def compressed(self) -> bytes:
-        """The bytes the response cache keeps and hands to followers, compressed once, so both
-        layers publish one object and the cache charges it once. It runs on the event loop,
-        as the encoding does, and takes a fraction of its time."""
+        """Compressed once, so both layers publish one object and the cache charges it once."""
         return zlib.compress(self.encoded[0], _COMPRESSION_LEVEL)
 
     @property
     def fits(self) -> bool:
-        """Whether the entry's plain size is within `MAX_PLAIN_ENTRY_BYTES`."""
         return self.encoded[1] <= MAX_PLAIN_ENTRY_BYTES
 
 
 def _folded(text: str) -> str:
-    """Fold whitespace to single spaces for the cache key."""
     return " ".join(text.split())
 
 
 def _held_texts(texts: Iterable[str], stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
-    """`texts`, each as given and less the provider phrases a part's stated scope reads
-    (`stated_scope.without_scope_phrases`), as the part's pass reads it (`fanout`),
-    whitespace folded. A key that has the texts and the scopes has every such text."""
+    """Each text as given and without the provider phrases its stated scope reads, as the part's
+    pass reads it.
+    """
     given = set(texts)
     stripped = {without_scope_phrases(text, intake) for text in given for intake in stated_scopes}
     return frozenset(_folded(text) for text in given | stripped if text)
 
 
 def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
-    """The texts in a parsed request's layer-2 key (`parsed_key`): each part's role
-    query (`role_text.parsed_role_query`) and bind query (`parsed_fields.parsed_bind_query`) as
-    `_held_texts` reads them. The key leaves out
-    the user's message and the included entries, so a text read from them is none of
-    these."""
+    """The texts in the layer-2 key, which excludes the user's message and included entries."""
     return _held_texts(
         (
             text
@@ -130,46 +115,13 @@ def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> 
 
 
 class CacheScope:
-    """One request's access to the two-layer response cache.
+    """One request's access to the two-layer response cache. Inactive methods return None.
 
-    `active` is fixed at construction. Inactive methods return `None`. A raw-text or
-    parsed request is active when the cache is enabled. It stores its response, taken at the
-    `ResponseEvent` (`observe`), and a hit sends it through `hit_events`.
-    The generation stamp is read once and sets both the key
-    and entry lifetime. New stamps produce new keys, leaving old entries unreachable.
-    `binder` is the binder the request was routed to. Its name and model join the key,
-    so answers two binders give never share one. Each layer-2 key tracks the text versions
-    it covers, before and after removing stated provider phrases (`_held_texts`): a
-    parsed request tracks each part's role and bind queries (`_parsed_texts`). Its key excludes
-    the user's message and included entries apart from their stated scope.
-    An answer that reads text absent from its key abandons its layer-2 lease.
-    `degraded_reads.note_words_read` records this when a house move reads a part's
-    `query_text` or `bind_query`, when the check of the answer reads the question, or when a catalogue answer for several parts uses their
-    places and sources from the full text. Neither the key nor a follower of another wording
-    then takes an answer that wording would not give
-    (`_publish`). A follower of the same wording joined the leader on layer 1, which a
-    raw-text request looks up first.
-    `fallbacks` is the request's record of calls its binder served from a fallback
-    (`binders.fallback.recording_fallbacks`). A request that has any stores nothing, since its
-    answer is not the one its key names. `request_reads` is the request's record of the
-    reads it lost or cut (`degraded_reads`). If the request's fail-open budget cuts a read,
-    the answer remains uncached because the loss of evidence is unmarked. The caller's coverage
-    snapshot contributes its stamp to the same scope, and this class does not read the
-    coverage service again. The revision of the conversion catalogue and the
-    build and UN System setting of the origin catalogue the request bound join the scope
-    too, so an answer computed under one catalogue is never served once another is live.
-    Layer 2 is published at the `ResponseEvent` and layer 1 at the `DoneEvent`. Cache clearing
-    belongs to app wiring.
-    Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
-    stores its answer only when that reader read it (`note_reader`). A fallback reading
-    therefore never serves a request the parser reads, nor a parser reading one the fallback
-    reads. A raw_text query has no layer-2 entry: layer 2 keys a client's parsed request alone
-    (`lookup_parsed_input`).
-    `studio_routing` is whether the request routes to Studio (`studio_routing.routes`), and
-    joins the scope, so routed and unrouted answers never serve each other.
-    `skills_index_incomplete` is whether the request named skills and read them from an
-    index snapshot that may omit published skills, which keeps its answer out of the cache
-    (`is_storable`).
+    An answer that read text absent from its layer-2 key abandons that lease, so no other wording is
+    served it. A request served by a fallback binder, or that cut a read on the fail-open budget,
+    stores nothing. Layer 1 keys a raw_text query on its expected reader and stores only if that
+    reader read it; layer 2 keys parsed requests alone. Layer 2 publishes at the `ResponseEvent`,
+    layer 1 at the `DoneEvent`.
     """
 
     def __init__(
@@ -201,7 +153,6 @@ class CacheScope:
         self._deadline = deadline
         # Read once, so one stamp gives the key and the maximum age.
         self._stamp = generation.stamp()
-        # The catalogues this request's scope bound, which every answer it computes reads.
         conversion = current_conversion_catalogue()
         origin = current_catalogue()
         self.active = (
@@ -211,7 +162,6 @@ class CacheScope:
         )
         # Read once, so the key and the stored bytes agree.
         self._row_identities = cache is not None and cache.row_identities
-        # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
         self._scope = (
             scope_document(
@@ -242,56 +192,37 @@ class CacheScope:
             else None
         )
         self._layer1_lease: Lease | None = None
-        # The reader layer 1 was looked up under (`lookup_raw`).
         self._layer1_reader: str | None = None
         self._layer2_lease: Lease | None = None
-        # Normalised texts covered by the layer-2 key, set during key construction.
         self._keyed_texts: frozenset[str] = frozenset()
         self._timed_out = False
         self._degraded_leg = False
         self._served_timed_out = False
         self._served_degraded_leg = False
         self._served_storable = True
-        # The entry both layers publish and its verdict, taken once its bytes are final
-        # (`_finalise`).
         self._final: _Final | None = None
-        # Whether the cache refused the answer for its size.
         self._oversized = False
         self._outcome: str = "inactive" if not self.active else "miss"
 
     @property
     def outcome(self) -> str:
-        """Return this request's `inactive`, `miss`, `hit layer1`, or `hit layer2` result.
-
-        Per-request state avoids inferring outcomes from concurrent global counters.
-        """
+        """Per-request, since global counters could not tell concurrent outcomes apart."""
         return self._outcome
 
     @property
     def not_stored(self) -> NotStored | None:
-        """Why this process's response cache keeps no entry of a `miss`'s answer: the answer's
-        own verdict (`_finalise`), else `size` when the cache refused its size, plain or
-        compressed. The verdict is `timed_out`, `degraded_leg`, `read_cut` (a read lost to the
-        fail-open budget) or `not_cacheable`, any other failed check, such as an unstorable
-        warning.
-
-        None when the cache keeps the answer, a cache served it, this cache is off or the run
-        ended before its answer was final. None too for an answer that passed its checks and
-        that this request could not store, such as one without a lease or one that ended
-        before `done`."""
+        """Why a `miss`'s answer is not kept. None when it is kept, served from cache, or this
+        request could not store an answer that passed its checks.
+        """
         if not self.active or self._outcome != "miss" or self._final is None:
             return None
         return self._final.refused or ("size" if self._oversized else None)
 
     async def _acquire(self, key: str) -> tuple[bytes | None, Lease | None]:
-        """Return `key`'s value, compressed (`_Final.compressed`), or `None` with the leader
-        lease it acquired.
+        """Return `key`'s compressed value, or None with the leader lease.
 
-        A follower waits for its leader within this request's deadline and takes the
-        leader's verdict with its value. If the deadline expires, the caller proceeds
-        unleased (`(None, None)`) and cannot publish this key. If the leader abandons,
-        the caller re-bids and waits again under the same deadline, so one concurrent
-        caller still leads rather than every one of them redoing the pipeline.
+        A follower past its deadline proceeds unleased (`(None, None)`) and cannot publish. If the
+        leader abandons, followers bid again, so only one redoes the pipeline.
         """
         assert self._cache is not None
         value, lease = await self._cache.acquire(key)
@@ -317,13 +248,7 @@ class CacheScope:
         return None, lease
 
     async def lookup_raw(self, query: str, *, reader: str) -> ResolveResponse | None:
-        """Look up layer 1 by normalised query and the reader expected to read it
-        (`parser_read.expected_reader`).
-
-        A hit restores the response. The first miss gets the leader lease
-        (`_acquire`), which publishes only when that reader reads the query
-        (`note_reader`).
-        """
+        """Look up layer 1 by normalised query and expected reader. The first miss takes the lease."""
         self._layer1_reader = reader
         if not self.active:
             return None
@@ -334,9 +259,9 @@ class CacheScope:
         return self._hit(zlib.decompress(value), query=query) if value is not None else None
 
     async def note_reader(self, reader: str) -> None:
-        """Record the reader that read the query. One other than the reader layer 1 was
-        looked up under, such as the fallback after a parser call failed, abandons the
-        layer-1 lease, so its answer is never stored under another reader's key."""
+        """A different reader, such as a fallback, abandons the layer-1 lease, so its answer is
+        never stored under another reader's key.
+        """
         if self._layer1_lease is None or reader == self._layer1_reader:
             return
         assert self._cache is not None
@@ -347,10 +272,9 @@ class CacheScope:
             logger.exception("response cache abandon failed")
 
     def _hit(self, value: bytes, *, query: str) -> ResolveResponse:
-        """Restore a layer-1 entry, decompressed.
-
-        A lookup expands and loads its entry in one step on the event loop, so the process
-        holds one expanded entry at a time, however many hits arrive together."""
+        """Lookups decompress and load on the event loop, so the process has one expanded entry at a
+        time.
+        """
         self._outcome = "hit layer1"
         return self._restore(
             value,
@@ -367,12 +291,8 @@ class CacheScope:
         *,
         stated_scopes: Sequence[ScopeIntake] = (),
     ) -> ResolveResponse | None:
-        """Look up layer 2 by a client's parsed request's input (`parsed_key`) and the
-        scope each part is posted with, `stated_scopes`, in part order
-        (`stated_scope.part_scope_intakes`).
-
-        A hit skips binding, keeps the stored echo and reports no tokens. The first miss
-        owns the layer-2 lease (`_acquire`).
+        """Look up layer 2 by the parsed input and each part's stated scope, in part order. The
+        first miss takes the lease.
         """
         if not self.active:
             return None
@@ -397,30 +317,19 @@ class CacheScope:
         )
 
     def note_health(self, *, timed_out: bool = False, degraded_leg: bool = False) -> None:
-        """Accumulate the timeout and degraded-leg flags. Each stays true once set. Neither
-        reaches the wire."""
+        """Flags stay set once set. Neither reaches the wire."""
         self._timed_out = self._timed_out or timed_out
         self._degraded_leg = self._degraded_leg or degraded_leg
 
     @property
     def served_unstored(self) -> bool:
-        """Whether a lookup served a leader's answer that the leader did not store."""
         return not self._served_storable
 
     async def observe(self, event: Event) -> None:
-        """Take one event of the run. Publish the answer once it is complete.
+        """Publish the answer once it is complete.
 
-        The response is published to layer 2 at the `ResponseEvent` and to layer 1 at the
-        `DoneEvent`. The entry and its storability verdict are taken once, at the
-        `ResponseEvent`, whether or not the request has a lease there (`_finalise`), and both
-        layers publish that one value.
-
-        Followers always receive the answer, even when `is_storable` rejects it; that
-        verdict controls storage, not delivery. Fresh runs use `note_health`. Hits include
-        the leader's verdict because degraded-leg status is absent from response bytes. A
-        hit is storable only when both its served verdict and this response's checks allow
-        it. Published timeout and degraded-leg status combine this run's and the leader's
-        flags.
+        Followers always get the answer, since storability controls storage, not delivery. A hit
+        includes the leader's verdict, because degraded status is not in the bytes.
         """
         if isinstance(event, ResponseEvent):
             self._final = self._finalise(event.response)
@@ -429,10 +338,7 @@ class CacheScope:
             await self._publish(layer=1, final=self._final)
 
     def _finalise(self, response: ResolveResponse) -> _Final:
-        """`response` with the verdict both layers publish it under: storable when it has no
-        fallback, no read cut, a stored verdict that allows it where it served a hit, and
-        passes `is_storable`. A check that raises is logged and stores nothing. An
-        inactive scope judges nothing."""
+        """A storability check that raises is logged and stores nothing."""
         timed_out = self._timed_out or self._served_timed_out
         degraded_leg = self._degraded_leg or self._served_degraded_leg
         final = _Final(
@@ -469,25 +375,17 @@ class CacheScope:
         return replace(final, refused="read_cut") if self._request_reads.cut else final
 
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:
-        """Publish `final` to this request's lease on `layer`, if it has one.
-
-        Cache errors are logged and never reach the pipeline. Both layers publish the one
-        entry and verdict (`_finalise`). An answer whose plain size is over
-        `MAX_PLAIN_ENTRY_BYTES` reaches followers under its own verdict and is not stored.
-        Layer 2 abandons its lease when the answer used request text absent from the key
-        (`_unkeyed_words`). Entry lifetime comes from the generation stamp
-        captured before lookup.
+        """Cache errors are logged and never reach the pipeline. An oversized answer still reaches
+        followers. Layer 2 abandons its lease when the answer used text absent from the key.
         """
         if not self.active:
             return
         assert self._cache is not None
         lease = self._layer1_lease if layer == 1 else self._layer2_lease
         if lease is None:
-            # No lease means this request cannot publish a cache entry on this layer.
             return
         try:
             if layer == 2 and self._unkeyed_words():
-                # The answer used text absent from the key. Followers rerun with their wording.
                 self._layer2_lease = None
                 await self._cache.abandon(lease)
                 return
@@ -513,18 +411,12 @@ class CacheScope:
             logger.exception("response cache store failed; serving the fresh answer uncached")
 
     def _unkeyed_words(self) -> list[str]:
-        """Request texts a model call read that are absent from the layer-2 key.
-        Whitespace is folded for the comparison."""
         return [
             text for text in self._request_reads.words if _folded(text) not in self._keyed_texts
         ]
 
     async def release(self) -> None:
-        """Abandon unpublished leases to wake all waiters. Called from `finally`, so it runs
-        on every exit.
-
-        Safe after `observe` has published, which clears the published leases.
-        """
+        """Abandon unpublished leases to wake waiters. Called from `finally`."""
         await self._abandon_leases()
 
     async def _abandon_leases(self) -> None:
@@ -557,15 +449,8 @@ class CacheScope:
         )
 
     def hit_events(self, response: ResolveResponse, *, offers_route: bool = False) -> list[Event]:
-        """The events a cache hit sends for the `response` a lookup returned.
-
-        With `offers_route`, a response whose route offers Studio is preceded by the
-        `RouteEvent` a fresh run sends before it. Layer 1 sets it. Layer 2 runs after the
-        live route decision and reuses any route event already sent.
-
-        A follower's `DoneEvent` reports its leader's timeout and degraded-leg verdicts. A
-        stored layer-1 or layer-2 hit has no leader and reports neither, and neither applies:
-        no layer stores a timed-out or degraded answer (`is_storable`).
+        """The events a cache hit sends. With `offers_route` (layer 1 only), a `RouteEvent` comes
+        first, since layer 2 reuses one already sent.
         """
         route = response.route
         offer = (

@@ -1,21 +1,11 @@
 """Build Search's `Surface` or a standalone FastAPI app. The lifespan publishes `SearchDeps`.
-Requests before startup receive `service_unavailable` (503).
 
-Resolve answers in one JSON body. Options requests resolve identity and role checks before
-cache lookup.
+Refusals are RFC 9457 problems. Infrastructure details stay server-side, and code-less routing
+failures use generic details to prevent ID probing.
 
-The surface returns RFC 9457 refusals. Infrastructure details stay server-side. Code-less
-routing failures use generic details to prevent ID probing. Query length is checked before LLM
-or graph calls, and unsupported doors return 501.
-
-Resolve has one budget per request (`request_budget`): a soft deadline `request_timeout_s` from
-its start, where the fan-out answers with what it has, and a hard cap `finalise_grace_s` later
-(at least `resubmit_full_read_timeout_s` for a dataset_resubmit, whose member walk may run past
-the soft deadline). The hard cap ends the request with a 504 and bounds every graph and
-SDMX read it makes.
-Options shares one deadline across two worker-thread hops. Cancellation
-detaches a running thread, which keeps its executor slot until it finishes.
-Upstream timeouts bound stalled calls.
+A resolve has a soft deadline, where the fan-out answers with what it has, and a later hard cap that
+ends it with a 504 and bounds every graph and SDMX read. A cancelled worker thread keeps its
+executor slot until it finishes, so upstream timeouts bound stalled calls.
 """
 
 from __future__ import annotations
@@ -169,9 +159,8 @@ class _SearchCapacity(Exception):
 
 
 def classify_search_exception(exc: BaseException) -> ProblemSpec | None:
-    """Return a Search `ProblemSpec`, naming the line it logs, or defer to platform
-    classification. It logs nothing: the platform logs the line. Platform classification handles routing 404/405
-    errors.
+    """The Search `ProblemSpec`, or None for platform classification. It logs nothing, since the
+    platform logs the line.
     """
     if isinstance(exc, _SearchCapacity):
         return ProblemSpec(
@@ -198,9 +187,7 @@ def _register(
     clear: Callable[[], None],
     after_release_serve: bool = False,
 ) -> None:
-    """Register a cache with `generation`. `after_release_serve` marks a clear that starts a
-    reload binding the served release, which a provider following the release runs once the
-    new release serves (`GraphGeneration.register`)."""
+    """`after_release_serve` marks a clear that starts a reload binding the served release."""
     handle = (
         generation.register(name, stats=stats, clear=clear, after_release_serve=True)
         if after_release_serve and isinstance(generation, GraphGeneration)
@@ -222,8 +209,7 @@ def _build_response_cache(
         generation_config.GRAPH_CACHE_MAX_AGE_SECONDS,
         generation_config.GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
     )
-    # Refresh invokes clear from a worker thread. Schedule clear on this loop because the cache
-    # lock is loop-bound.
+    # Refresh invokes clear from a worker thread, and the cache lock is loop-bound.
     loop = asyncio.get_running_loop()
 
     def _stats() -> Mapping[str, int]:
@@ -252,9 +238,7 @@ async def _build_resolver() -> SharedResolver:
 
 
 def _withdrawn_datasets(owned: AsyncExitStack) -> WithdrawnReader | None:
-    """The reader of the withdrawn datasets, closed with `owned`, its first read started. None
-    where the process has no Datasets store (`stores.database.provider.shared_pool`), which
-    then serves no stored version."""
+    """None where the process has no Datasets store, which then serves no stored version."""
     if not os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
         logger.warning(
             "withdrawn_datasets_unchecked: DATASET_STORE_RUNTIME_DB_USER is unset, so answers "
@@ -291,13 +275,13 @@ async def _open_search_deps(
     conversion_catalogue: ConversionCatalogueService | None,
     warm_before_ready: bool = False,
 ) -> SearchDeps:
-    """Build missing dependencies and return the bundle. The `owned` stack closes clients in
-    reverse registration order. Exit generation registrations first so refresh callbacks cannot
-    reach closed caches. Injected instances are neither registered nor released.
+    """Build missing dependencies and return the bundle.
+
+    Generation registrations must exit before `owned`, so refresh callbacks cannot reach closed
+    caches. Injected instances are neither registered nor released.
     """
-    # The Gemini key check runs beside the rest of startup and is awaited before the app
-    # serves. A startup step that fails first cancels it. The done callback reads its outcome
-    # so that a failed check left unawaited logs nothing.
+    # The Gemini key check runs beside startup and is awaited before serving. The done callback
+    # reads its outcome, so a failed check left unawaited logs nothing.
     key_check: asyncio.Task[None] | None = None
     if llm is None:
         key_check = asyncio.create_task(_llm_mod.warm())
@@ -319,21 +303,16 @@ async def _open_search_deps(
         )
         logger.info("graph generation provider acquired (service base: %s)", settings().graph_base)
 
-    # The code index's views are built on first read, so build them before serving, from the
-    # index a request would read. `to_thread` includes the binding into the worker thread.
-    # Each release the service swaps in builds the rows its sources mint from before it
-    # serves (`_warm_sources`).
+    # Build the code index's views before serving, from the index a request would read. `to_thread`
+    # includes the binding into the worker thread.
     with bound_served_release(release) as served:
         await asyncio.to_thread(prepare_index_views)
         await asyncio.to_thread(_warm_sources, served)
     owned.callback(release.before_serve(_warm_sources))
 
-    # The parser entity guard's country and region names, read once; startup fails when they cannot be.
     await asyncio.to_thread(entity_guard.place_names)
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
-        # The resolver's entity pack has the served release's records, and follows each swap
-        # that brings other records.
         with bound_served_release(release):
             shared_resolvekit = await _build_resolver() if warm_before_ready else acquire_shared()
         owned.callback(_logged, "EntityResolver released", release_shared, shared_resolvekit)
@@ -353,7 +332,6 @@ async def _open_search_deps(
         materialise_sdmx = caching_materialise_sdmx
 
     if sdmx is None:
-        # Share one process-wide SDMX cache across resolve, options, and resubmit.
         caching_sdmx = CachingSdmxClient(LiveSdmxClient(), generation=generation)
         owned.callback(_logged, "LiveSdmxClient closed", caching_sdmx.close)
         logger.info("LiveSdmxClient started (graph: %s)", settings().graph_base)
@@ -370,8 +348,7 @@ async def _open_search_deps(
     if graph is None:
         live_graph = LiveGraphClient.from_search_settings(settings(), generation=generation)
         owned.callback(_logged, "LiveGraphClient closed", live_graph.close)
-        # Naming the graph target at boot makes a wrong graph_base visible
-        # before it surfaces as opaque 503s mid-request.
+        # Makes a wrong `graph_base` visible before it surfaces as opaque 503s.
         logger.info("LiveGraphClient started (graph: %s)", settings().graph_base)
         _register(
             registrations,
@@ -386,7 +363,6 @@ async def _open_search_deps(
         rate_cache = RateTableCache()
         logger.info("RateTableCache built")
 
-    # Runs beside the rest of startup; waited for, within a bound, before the app serves.
     conversion_loading = _start_conversion_catalogue_load(
         owned,
         registrations,
@@ -400,8 +376,7 @@ async def _open_search_deps(
         rate_cache=rate_cache,
     )
 
-    # The default place scope's memo is process-wide and keys on the generation stamp, so a
-    # clear only frees its entries.
+    # The memo is process-wide and keys on the generation stamp, so a clear only frees its entries.
     _register(
         registrations,
         generation,
@@ -455,7 +430,6 @@ async def _open_search_deps(
             clear=population_memo.clear,
         )
 
-    # A missing or unreadable catalogue leaves the service empty, so startup never waits on it.
     search_catalogue = await asyncio.to_thread(search_catalogue_service)
     if search_catalogue is not None:
         owned.callback(_logged, "SearchCatalogueService closed", search_catalogue.close)
@@ -486,27 +460,24 @@ async def _open_search_deps(
         )
 
     if skills_index is None:
-        # EngineGraphClient satisfies SkillsGraph structurally, but the two
-        # Protocols name separately defined SubjectsPage classes.
+        # `EngineGraphClient` satisfies `SkillsGraph` structurally, but the two Protocols name
+        # separately defined `SubjectsPage` classes.
         skills_index = await acquire_shared_index(
             graph=graph,  # ty: ignore[invalid-argument-type]
             catalogue=catalogue.snapshot,
             release=release,
-            # The first build runs beside serving, so the Datasets and Graph surfaces answer
-            # without waiting for it. A resolve that asks for skills waits for it (`resolve`).
+            # Do not hold Datasets and Graph back for the first build. A resolve that needs skills
+            # waits.
             wait_for_first_build=False,
         )
-        # Stop the index refresh task before closing the graph it reads.
+        # Stop the refresh task before closing the graph it reads.
         owned.push_async_callback(_release_skills_index, skills_index)
         logger.info("SharedSkillsIndex started")
 
     variable_breadth: VariableBreadthReader | None = None
     if live_graph is not None and materialise_graph is None:
-        # An answer naming one place breaks a facet tie on each facet's places across the
-        # whole variable, read from these profiles as a Datasets mint reads them.
-        # The process's shared profile cache, shared with Graph and Datasets when they name
-        # the same roots, reads Search's graph root for both graph and SDMX availability, as
-        # `materialise_sdmx` does.
+        # The process's shared profile cache, shared with Graph and Datasets when they name the same
+        # roots.
         api_root = f"{settings().graph_base.rstrip('/')}/core/api"
         profiles = acquire_shared_profiles(
             source=ProfileSource(
@@ -528,15 +499,13 @@ async def _open_search_deps(
 
     if llm is None:
         assert key_check is not None
-        # A missing key, or one Gemini rejects, fails startup, so Cloud Run keeps serving the
-        # previous revision. Any other failure of the check logs a WARNING and the app serves,
-        # its searches answering 503 until Gemini answers (`llm.warm`).
+        # A missing or rejected key fails startup, so Cloud Run keeps the previous revision. Any
+        # other check failure only warns, and searches answer 503 until Gemini answers.
         try:
             await key_check
         except LLMInfraError:
             logger.critical("LLM warm-up failed; check GEMINI_API_KEY", exc_info=True)
             raise
-        # A zero memo limit disables the memo.
         llm = LLM(memo=build_memo())
         logger.info(
             "LLM memo built (max_bytes=%d max_entry_bytes=%d ttl_s=%.0f)",
@@ -570,21 +539,17 @@ async def _open_search_deps(
 
 
 def _note_breadth_fallback() -> None:
-    """Note a tie the whole-variable breadth would have decided, left to the unit's name
-    because the breadth was not read, so the resolution's region is marked degraded and its
-    answer is not cached (`dfo_data_tools.materialise.facets.candidates.bound_variable_breadth`'s `on_fallback`). The
-    fallback does not say why the breadth was not read, so the answer is not `unfinished`."""
+    """The fallback does not say why the breadth was not read, so the answer is degraded and
+    uncached but not `unfinished`.
+    """
     note_degraded_read("whole-variable breadth")
 
 
 _CONVERSION_CATALOGUE_LOAD_S = 120.0
-"""The bound on one conversion catalogue load's graph and SDMX reads."""
-
 _CONVERSION_CATALOGUE_STARTUP_WAIT_S = 15.0
-"""How long startup waits for the first conversion catalogue load to end: about eight times
-a cold load's 1.9 s, so a slow upstream delays boot by 15 s at most. When the load fails or
-outlasts the wait, the app serves, its currency answers warn `unit_conversion_unavailable`,
-and the load goes on, retried, in the background."""
+"""A slow upstream delays boot by this much at most. The app then serves with currency answers
+warning `unit_conversion_unavailable` while the load retries.
+"""
 
 
 def _start_conversion_catalogue_load(
@@ -600,10 +565,9 @@ def _start_conversion_catalogue_load(
     sdmx: MaterialiseSdmxClient,
     rate_cache: RateTableCache,
 ) -> ConversionCatalogueService | None:
-    """Start loading the conversion catalogue on the service's thread, register a reload on
-    graph generation changes, and stop the thread when `owned` closes. Return the service,
-    or None when there is no service to load, or no graph reader to load it with, which
-    logs an ERROR: answers then state no unit_conversion."""
+    """Returns None, logging an ERROR, without a graph reader, and answers then state no
+    `unit_conversion`.
+    """
     if service is None:
         return None
     if reader is None:
@@ -634,8 +598,6 @@ def _start_conversion_catalogue_load(
 
 
 async def _wait_for_conversion_catalogue(service: ConversionCatalogueService) -> None:
-    """Wait at most `_CONVERSION_CATALOGUE_STARTUP_WAIT_S` for the first catalogue load to
-    end, and log a WARNING when the app starts serving without a catalogue."""
     if not await asyncio.to_thread(service.wait_first_load, _CONVERSION_CATALOGUE_STARTUP_WAIT_S):
         logger.warning(
             "conversion catalogue not loaded at startup (bound %.0f s); serving without it "
@@ -651,17 +613,15 @@ def _request_scope(
     conversion_catalogue: ConversionCatalogueService | None,
     variable_breadth: VariableBreadthReader | None,
 ) -> Generator[None]:
-    """Bind the origin catalogue's and the conversion catalogue's loaded snapshots, the
-    served graph release, and the process's whole-variable breadth reader, for one request,
-    and run it `UNMETERED`. `/v2`'s answer route sets its own spend scope inside."""
+    """Bind the loaded snapshots, served release and breadth reader for one request, run
+    `UNMETERED`. `/v2`'s answer route sets its spend scope inside.
+    """
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None
     with (
         unmetered(),
         bound_catalogue(catalogue.snapshot()),
         bound_served_release(release),
         bound_conversion_catalogue(conversion),
-        # Search stores no election, so a tie an unread breadth would have decided falls
-        # back to the unit's name and marks the answer degraded.
         bound_variable_breadth(
             variable_breadth, refuse_unread=False, on_fallback=_note_breadth_fallback
         ),
@@ -675,9 +635,9 @@ async def _release_skills_index(skills_index: SharedSkillsIndex) -> None:
 
 
 def _warm_sources(release: Release) -> None:
-    """Build the rows `release`'s sources mint from (`sources.mint.warm_target_rows`) before
-    the release serves, so its first request mints from memory. A failure is logged and the
-    release still serves: each mint then builds the rows it reads."""
+    """A failure is logged and the release still serves, since each mint then builds the rows it
+    reads.
+    """
     try:
         with bound_release(release):
             warm_target_rows(release.views.code_index)
@@ -686,8 +646,7 @@ def _warm_sources(release: Release) -> None:
 
 
 def _require_jev_key() -> None:
-    """Refuse to serve when `Settings.binder` is ``jev`` or ``shadow`` and no TypeSafe key
-    is set, since every call routed to Jev would then fall back to Gemini."""
+    """Without the key every call routed to Jev would silently fall back to Gemini."""
     config = settings()
     if config.binder in ("jev", "shadow") and not config.jev_api_key.get_secret_value():
         raise RuntimeError(f"SEARCH_BINDER={config.binder} needs TYPESAFE_API_KEY; it is unset")
@@ -695,17 +654,12 @@ def _require_jev_key() -> None:
 
 @collection_paused()
 def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
-    """The origin catalogue and graph release services, the release loading on a daemon thread
-    under the caller's context while the catalogue loads on this one, since each first load
-    downloads its artefact.
+    """Load the origin catalogue on this thread and the release on a daemon thread, together.
 
-    A failing or interrupted catalogue load raises at once and abandons the release load, which process
-    exit does not wait for. When an abandoned load finishes, it gives back the release service
-    it acquired, or logs its error as `search_startup_stage_failed`. A failing release
-    load raises its error once the catalogue has loaded and gives back the catalogue service.
-
-    The garbage collector is off until this returns or raises (`collection_paused`), so an
-    abandoned release load goes on with it on."""
+    A failing catalogue load raises at once and abandons the release load, which process exit does
+    not wait for and which gives back its lease when it finishes. The garbage collector is off until
+    this returns or raises, so an abandoned load runs with it on.
+    """
     release: Future[ReleaseService] = Future()
     context = contextvars.copy_context()
 
@@ -721,8 +675,7 @@ def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
     try:
         catalogue = _timed_load("origin_catalogue", get_catalogue_service)
     except BaseException:
-        # An interrupt abandons the load too, so a process that retries startup has no
-        # second release lease.
+        # An interrupt abandons the load too, so a startup retry has no second release lease.
         release.add_done_callback(_abandon_release_load)
         raise
     try:
@@ -733,7 +686,6 @@ def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
 
 
 def _abandon_release_load(release: Future[ReleaseService]) -> None:
-    """Gives back the service an abandoned release load acquired, or logs its error."""
     if (error := release.exception()) is None:
         release_release_service(release.result())
         return
@@ -748,7 +700,6 @@ def _abandon_release_load(release: Future[ReleaseService]) -> None:
 
 
 def _timed_load[T](stage: str, load: Callable[[], T]) -> T:
-    """`load()`, logged as one `search_startup_stage` line with its duration."""
     started = time.monotonic()
     result = load()
     log_event(
@@ -779,12 +730,10 @@ async def _warm_skills(index: SharedSkillsIndex, *, deadline: float | None) -> N
 
 
 _FIRST_SEARCH = "population of Kenya"
-"""The question startup resolves (`_run_first_search`). It is a common one, and its family is
-among the largest a search reads."""
+"""A common question whose family is among the largest a search reads."""
 
 _FIRST_SEARCH_TIMEOUT_S = 20.0
-"""How long startup waits for the first search. With the family's walk read live it takes about
-9 s, and the service listens about 75 s into a startup probe of 240 s."""
+"""Well inside the startup probe's budget."""
 
 
 async def _run_first_search(
@@ -793,17 +742,11 @@ async def _run_first_search(
     *,
     deadline: float | None,
 ) -> None:
-    """Resolve `_FIRST_SEARCH` before the app serves, so the family tables and the member walk
-    that a process's first search fills are in memory for the first visitor. The parser and
-    Jev clients close a connection idle for 30 s, so a later visitor may dial those again.
+    """Resolve `_FIRST_SEARCH` before serving, so the first visitor finds its reads in memory.
 
-    The run asks what route 4 of `/v2` asks of a question, under its profile.
-
-    The answer is dropped. The run reads and writes no cached response or LLM memo
-    (`pipeline_deps`) and has no caller, so it does not count against any limit.
-    A failure, or a cancellation raised inside the search, is logged, and the app serves. A
-    cancellation of startup itself propagates. The search ends after `_FIRST_SEARCH_TIMEOUT_S`
-    or at `deadline`, the startup's, whichever comes first, and none runs past `deadline`."""
+    It reads and writes no cache or memo and counts against no limit. A failure is logged and the
+    app serves, but a cancellation of startup propagates.
+    """
     started = time.monotonic()
     limit = started + _FIRST_SEARCH_TIMEOUT_S
     if deadline is not None:
@@ -864,30 +807,17 @@ def search_surface(
 ) -> Surface:
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
 
-    With `first_search`, the lifespan resolves one fixed question before the app serves
-    (`_run_first_search`), unless the graph did not answer at startup.
-
-    `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
-    Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
-
-    Arguments inject dependencies. The lifespan builds and releases missing dependencies.
-    Injected instances remain caller-owned. `materialise_graph` defaults to the live graph
-    client. The process-wide generation provider rejects duplicate cache registrations, so
-    concurrent apps need separate injected generation providers. Each request binds the origin
-    catalogue's and the conversion catalogue's loaded snapshots for its whole run, and the
-    release service's served release. An injected `conversion_catalogue` is served as loaded.
-    without one the lifespan loads a new one.
+    Injected dependencies stay caller-owned, and the lifespan builds and releases the rest.
+    Concurrent apps need separate generation providers, which reject duplicate cache registrations.
 
     Raises:
-        RuntimeError: `Settings.binder` sends calls to Jev and ``TYPESAFE_API_KEY`` is
-            unset (`_require_jev_key`).
+        RuntimeError: `Settings.binder` uses Jev and ``TYPESAFE_API_KEY`` is unset.
     """
     _require_jev_key()
     # Fail during construction when an artefact or the graph release is missing or unreadable.
     catalogue, release = _load_catalogue_and_release()
     owns_conversion = conversion_catalogue is None
     conversions = conversion_catalogue or ConversionCatalogueService()
-    # The lifespan sets the reader it builds, so each request binds it (`_request_scope`).
     variable_breadth: VariableBreadthReader | None = None
 
     def request_scope() -> AbstractContextManager[None]:
@@ -902,8 +832,7 @@ def search_surface(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         nonlocal variable_breadth
-        # `registrations` exits before `owned`, on startup failure and on
-        # shutdown alike.
+        # `registrations` exits before `owned`, on startup failure and on shutdown alike.
         async with AsyncExitStack() as owned:
             with ExitStack() as registrations:
                 deps = await _open_search_deps(
@@ -940,8 +869,8 @@ def search_surface(
                 if deps_cell is not None:
                     deps_cell.set(deps, request_scope=request_scope)
                 try:
-                    # Without a conversion catalogue the graph did not answer at startup, so
-                    # a search would only wait on it.
+                    # No conversion catalogue means the graph did not answer, so a search would only
+                    # wait on it.
                     if first_search and conversions.snapshot() is not None:
                         await _run_first_search(deps, request_scope, deadline=warm_deadline)
                     yield
@@ -1014,10 +943,7 @@ def create_app(
     generation: GenerationProvider | None = None,
     deps_cell: SearchDepsCell | None = None,
 ) -> FastAPI:
-    """Build a standalone Search app for tests and local runs. Deployed services compose
-    `search_surface()` with the other API surfaces. `deps_cell` receives the `SearchDeps` the
-    lifespan publishes (`search_surface`).
-    """
+    """A standalone Search app for tests and local runs."""
     return platform_create_app(
         [
             search_surface(

@@ -1,4 +1,4 @@
-"""Import legacy references using the cutover taxonomy alone for placement."""
+"""Imports legacy references, placing them by the cutover taxonomy alone."""
 
 import json
 from collections.abc import Mapping
@@ -47,16 +47,12 @@ class Held(Exception):
 
 
 def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
-    """The version 2 draft of `ref`'s legacy definition, placed in one family of the frozen
-    taxonomy `frozen`, with every property of that family the definition omits written absent.
+    """The version 2 draft of a legacy definition, placed in one family of the frozen taxonomy.
 
-    The family is the one that has the variables the definition reads (`select_family`). A
-    provenance it binds keeps the families publishing it. Among several admitting families,
-    a slot, bound or unbound, that only one of their schemas has names that family. That follows a
-    version 1 source row, which states every property of the dataset it reads. With no such slot,
-    an opt-in family is left out beside another. A definition no single family has,
-    because its slots name several or its variables fall in several families or in none, is
-    set aside as `placement_error` and placed in no default family."""
+    A slot only one admitting family's schema has names that family, following a version 1 source
+    row, which states every property of its dataset. A definition no single family has is set aside
+    as `placement_error`, never given a default family.
+    """
     if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
         raise Held("placement_error")
     doc = project_v1(ref.definition, rules)
@@ -83,8 +79,7 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     families = frozen.families_for(doc["shape"])
     if families:
         try:
-            # A composite with a recorded anchor places as a fresh read of it places
-            # (`runtime.import_search_query`).
+            # A composite with a recorded anchor places as a fresh read of it does.
             family = select_family(doc, families, allow_composite=True)
         except identity.IdentityError as error:
             raise Held("placement_error") from error
@@ -93,14 +88,12 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
 
 
 _RULES: Final[LruMemo[tuple[int, int, frozenset[tuple[str, str]]], IdentityRules]] = LruMemo(1)
-"""The rules of the last import, by the identity of its two taxonomies and the content of its
-aliases. The rules hold both taxonomies, so an id in the key names a live object. A process
-imports under one loaded snapshot, and the next import under another replaces the entry."""
+"""Keyed on object ids, which the cached rules keep alive. One entry, since a process imports under
+one snapshot.
+"""
 
 
 def _import_rules(frozen: Taxonomy, working: Taxonomy, aliases: Mapping[str, str]) -> IdentityRules:
-    """The rules an import runs under, built and checked once for a taxonomy pair and alias
-    table (`_RULES`)."""
     key = (id(frozen), id(working), frozenset(aliases.items()))
     if (rules := _RULES.get(key)) is None:
         rules = IdentityRules(baseline=frozen, working=working, aliases=aliases)
@@ -116,7 +109,6 @@ def import_base(
 
 
 def import_under(ref: Reference, rules: IdentityRules) -> bytes:
-    """`import_base` under `rules`, whose baseline is the frozen taxonomy."""
     draft = import_v1(ref, rules.baseline, rules)
     projection = canonical_projection(draft, rules=rules)
     doc = public_definition(projection)
@@ -128,12 +120,11 @@ _PARTY_TOTALS = ("kept", "left_out")
 
 
 def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules) -> frozenset[str]:
-    """The version 2 ids that the version 1 `definition` stored under `spec_id` imports to, with
-    party totals kept and, where a party is open or unstated, left out. A definition the importer
-    does not publish (`import_publishable`) has its ids too, since a definition post accepts it.
+    """The version 2 ids of a version 1 definition, with party totals kept and, where possible, left
+    out. An unpublishable definition has ids too, since a definition post accepts it.
 
     Raises:
-        `Held`: `import_base` cannot import the definition.
+        `Held`: The definition cannot be imported.
     """
     ref = Reference(key=spec_id, spec_id=spec_id, definition=dict(definition))
     try:
@@ -163,12 +154,8 @@ def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules)
 
 
 def import_publishable(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]) -> bytes:
-    """The canonical bytes `ref` imports to under the cutover taxonomy `frozen`
-    (`import_base`), when they can be published.
-
-    Raises:
-        `Held`: `pinned_variable` for a definition pinned to one variable, `no_family` for one
-            whose shape has no family in `frozen`, and `placement_error` from `import_v1`.
+    """Raises:
+    `Held`: `pinned_variable`, `no_family` or `placement_error`.
     """
     data = import_base(ref, frozen, frozen, aliases)
     stored = json.loads(data)
@@ -182,7 +169,6 @@ def import_publishable(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]
 def grouped_definition(
     base_id: str, options: dict, *, aliases: Mapping[str, str] | None = None
 ) -> dict:
-    """Translate a legacy sum when a single aggregate preserves its checks."""
     try:
         group = GroupbyOptions.model_validate(options)
     except ValidationError as error:

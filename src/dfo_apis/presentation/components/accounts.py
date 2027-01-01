@@ -32,17 +32,13 @@ _MOVE_RETRIES = 5
 
 @dataclass(frozen=True, slots=True)
 class AccountMove:
-    """Acknowledged component moves and cancelled guest intents."""
-
     moved: int
     cancelled: int
 
 
 @dataclass(frozen=True, slots=True)
 class AccountDeletion:
-    """Acknowledged component withdrawals and cancelled account intents. `erased` is False
-    while the deletion is unfinished, as after a failure, whose counts are 0, or while a v1 share of
-    the account is not taken down. `finish_deletions` returns to it."""
+    """`erased` is False while the deletion is unfinished or a v1 share of the account is still up."""
 
     withdrawn: int
     cancelled: int
@@ -51,8 +47,6 @@ class AccountDeletion:
 
 @dataclass(frozen=True, slots=True)
 class FinishedDeletions:
-    """How many cut-off account deletions one run finished, and how many failed again."""
-
     finished: int = 0
     failed: int = 0
 
@@ -65,7 +59,7 @@ def move_guest(
     guest: str,
     user: str,
 ) -> AccountMove:
-    """Move a guest's components to the user. Retry to resume an interrupted move."""
+    """Retry to resume an interrupted move."""
     source = Owner(kind="guest", subject=guest)
     target = Owner(kind="user", subject=user)
     with presentation.transaction() as tx:
@@ -92,11 +86,11 @@ def move_guest(
 def delete_account(
     *, presentation: DatasetStore, datasets: DatasetStore, user: str
 ) -> AccountDeletion:
-    """Close the account (`v2_components.fence_subject`), then delete what it owns
-    (`_delete_owned`). Closing it ends public access at the origin, since a component read counts a
-    component of a closed account as withdrawn (`v2_component_reads.withdrawn_or_closed`). So a
-    later failure is logged and left to `finish_deletions`, and the caller may forget the account. A
-    failure to close it is raised."""
+    """Close the account, then delete what it owns.
+
+    Closing ends public access at once, so a later failure is logged and left to `finish_deletions`
+    and the caller may forget the account. A failure to close is raised.
+    """
     with presentation.transaction() as tx:
         v2_components.fence_subject(tx, Owner(kind="user", subject=user))
     try:
@@ -112,11 +106,10 @@ def delete_account(
 def _delete_owned(
     *, presentation: DatasetStore, datasets: DatasetStore, user: str
 ) -> AccountDeletion:
-    """Withdraw every component of the closed account, forget its daily counts and model spend,
-    and erase what the person wrote (`presentation.erase_account_text`). One component that fails
-    leaves the others to go, and its error is raised after them, with the counts and the text
-    kept. The spend row is named by a digest that needs `DFO_CALLER_HMAC_KEY`. A process without
-    the key leaves that row to the sweep of old counts."""
+    """One failed component leaves the others to go, and its error is raised after them, keeping the
+    counts and text. The spend row's digest needs `DFO_CALLER_HMAC_KEY`; without it the old-count
+    sweep removes the row.
+    """
     hmac_key = CallerSettings.from_env().caller_hmac_key.get_secret_value()
     spend_key = account_key(user, hmac_key=hmac_key) if hmac_key else None
     owner = Owner(kind="user", subject=user)
@@ -152,8 +145,6 @@ def _delete_owned(
 def finish_deletions(
     *, presentation: DatasetStore, datasets: DatasetStore, limit: int = 100
 ) -> FinishedDeletions:
-    """Delete again up to `limit` deleted accounts whose deletion did not finish. An account that
-    fails is logged and counted, and the others still run."""
     finished = failed = 0
     for user in _unfinished_deletions(presentation, limit=limit):
         try:
@@ -168,7 +159,7 @@ def finish_deletions(
 
 
 def _unfinished_deletions(presentation: DatasetStore, *, limit: int) -> list[str]:
-    """The deleted accounts whose text is not erased, the last step of `_delete_owned`."""
+    """Erasing the text is the last step of `_delete_owned`."""
     with presentation.transaction() as tx:
         if (
             tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_subject') IS NOT NULL")

@@ -27,18 +27,14 @@ _BILATERAL_ROWS = frozenset(
     for word in dataset.stated_words
     if word.word == "bilateral" and not word.where
 )
-"""The tables whose every row of a measured property is a bilateral flow."""
-
 _MULTILATERAL_TOTALS = frozenset(
     word.party
     for dataset in DATASETS
     for word in dataset.party_words
     if word.word == "multilateral"
 )
-"""The parties that a table publishes as the total of the multilaterals."""
-
 _CONTRIBUTING_MULTILATERALS = frozenset(each.provider for each in REDISTRIBUTED_PROVIDERS)
-"""The multilaterals that pay core contributions to others, as a government does."""
+"""Multilaterals that pay core contributions to others, as a government does."""
 
 
 def counted_provider_scope(
@@ -51,13 +47,10 @@ def counted_provider_scope(
     recipients: Collection[str],
     index: CodeIndex,
 ) -> ProviderScope | None:
-    """What the rows of the table `dataset` count, read from `provenance` where the definition pins
-    one, `codes` its one code in each code system. `None` for a table that declares nothing of it, and
-    where one of `providers` is private or a multilateral other than the EU institutions, since those pay no
-    core contributions of aid.
-
-    A published total that counts core contributions counts none for a country or region among
-    `recipients`, so a definition that names one has no scope of its own to state."""
+    """What the rows of `dataset` count. `None` for a table that declares nothing, or a provider
+    that is private or a multilateral other than the EU institutions, which pay no core
+    contributions of aid.
+    """
     if any(_is_no_government(index, provider, dataset) for provider in providers):
         return None
     if provenance is not None and provenance in _COMPOSITE_SCOPES:
@@ -77,8 +70,6 @@ def counted_provider_scope(
 
 
 def _is_no_government(index: CodeIndex, provider: str, dataset: str) -> bool:
-    """Whether `provider` is private, a multilateral that pays no core contributions, or the
-    published total of the multilaterals."""
     if provider in _CONTRIBUTING_MULTILATERALS:
         return False
     row = index.parties.get(provider)

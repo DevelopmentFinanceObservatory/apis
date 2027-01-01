@@ -1,37 +1,9 @@
-"""What a stored calculation says of its figures, and the two records by which it is stated again:
-how its amounts were checked, and which cautions of its inputs it repeats. Each has a rule of its
-own, and both wait alike after a rebuild that failed (`staleness.restating_reason`, which says when
-a version is due).
+"""What a stored calculation says of its figures and the two records by which it is stated again
+under its own `cv_`: how its amounts were checked, and which cautions of its inputs it repeats.
 
-The check of its amounts (`stored_facts.CheckFacts`): a build of a derived version checks whether
-its values count the same amounts twice (`dfo_apis.datasets.analysis.builds.shared_series`), and
-states in its facts how that ended. `rules` is the engine's `SHARED_AMOUNTS_RULES` at the build. A
-version that states an earlier one, or none, was checked by rules that may have let a double count
-through (`checked_before`), and is checked again. `tries` is how many builds under today's rules
-left the check open for a cause that a later one may not meet, such as a graph that did not answer.
-It is absent where the last one settled the check.
-
-The cautions of its inputs: a calculation repeats them, and an input can state others at the same
-`cv_`. The calculation records a digest of those it was made with
-(`stored_facts.BuildFacts.input_cautions`), and is to be stated again once an input states others
-(`inputs_restated`). An input whose row is gone is left out of the comparison. Only a build that
-states the cautions, its own checks finished, writes the digests. `cautions_tried` is how many
-rebuilds in a row did not, and when the last one ended. One that computed nothing, since a version
-under this one could not be stated again, counts too (`publication.finish_as_stored`).
-
-A version is stated again by a rebuild under its own `cv_`, which changes nothing else of it. One
-that gives the version again publishes both records with it. Any other end is written by
-`record_unmade_check`, in the transaction that ends the job (`jobs`). It counts a try of the
-cautions whatever the cause, since an operator can lift a refusal, so no caution of an input is
-given up. The check, where it was to be made again, ends by the cause:
-
-- A failure that a retry can clear counts a try. The version keeps the `rules` it was checked
-  under, with `tried_under` and `tried_at` for the rules and the time of the try.
-- A rebuild refused for amounts in unlike units or for ratios added up over years or of different
-  wholes (`shared_amounts.STORED_FAULTS`) is the last one: the version takes today's rules and a
-  caution of that fault. No new calculation reads such a version (`input_cautions.certain_fault`).
-- Any other failure, and a rebuild that gives another `cv_`, is the last one: the version takes
-  today's rules and the caution that the check could not be made.
+A failed check that a retry can clear counts a try; any other failure is the last, and the version
+states the fault or that the check could not be made. A failed statement of the cautions is always
+only a try, since an operator can lift a refusal.
 """
 
 from __future__ import annotations
@@ -68,8 +40,6 @@ from dfo_apis.stores.database.stored_facts import (
 from dfo_apis.stores.database.v2_versions import Version
 
 MOST_TRIES = 3
-"""The tries after which the next one waits longer. No record counts more."""
-
 _NOT_MADE = Caution(
     {
         "code": AMOUNTS_OVERLAP,
@@ -78,21 +48,18 @@ _NOT_MADE = Caution(
     },
     FindingFacts(kind=FindingKind.AMOUNTS_NOT_CHECKED),
 )
-"""The caution of a stored version whose amounts were checked under earlier rules and cannot be
-checked again."""
 
 
 def stored_fault(cause: str) -> Caution:
-    """The caution of a stored calculation that has the fault `cause`, of `STORED_FAULTS`."""
     finding = FindingFacts(kind=FindingKind.STORED_FAULT, cause=cause)
     return Caution(stored_fault_caution(STORED_FAULTS[cause]), finding)
 
 
 @dataclass(frozen=True, slots=True)
 class AmountsCheck:
-    """The check that a version's facts state, or the `rules` 0 of one that states none. `tries` are
-    those under today's rules, and `tried_at` is when the last one ended, `None` where that is the
-    build that wrote the row."""
+    """The check that a version's facts state, `rules` 0 where they state none. `tried_at` is `None`
+    where the last try is the build that wrote the row.
+    """
 
     rules: int = 0
     tries: int = 0
@@ -110,20 +77,16 @@ class AmountsCheck:
 
     @classmethod
     def after(cls, stored: Version | None, *, settled: bool) -> AmountsCheck:
-        """The check of a build that gives the version `stored`, or a new one, and that `settled`
-        it or left it open."""
         if settled:
             return cls(rules=SHARED_AMOUNTS_RULES)
         tried = 0 if stored is None else cls.of(stored.facts).tries
         return cls(rules=SHARED_AMOUNTS_RULES, tries=min(tried + 1, MOST_TRIES))
 
     def failed(self, at: datetime) -> AmountsCheck:
-        """This check after one more try that failed `at` a time for a cause a retry can clear."""
         return AmountsCheck(rules=self.rules, tries=min(self.tries + 1, MOST_TRIES), tried_at=at)
 
     @property
     def stated(self) -> CheckFacts:
-        """This check as a version's facts state it."""
         return CheckFacts(
             rules=self.rules,
             tries=self.tries,
@@ -133,27 +96,22 @@ class AmountsCheck:
 
 
 def checked_before(version: Version) -> bool:
-    """Whether `version` is a calculation whose amounts were checked under earlier rules, or none."""
     return bool(version.inputs) and AmountsCheck.of(version.facts).rules < SHARED_AMOUNTS_RULES
 
 
 def cautions_read(inputs: Iterable[Version]) -> dict[str, str]:
-    """The digest of the cautions that each of the `inputs` of a calculation states, by its id,
-    without one that states none (`BuildFacts.input_cautions`)."""
     digests = {each.version_id: cautions_digest(each.facts) for each in inputs}
     return {version_id: digest for version_id, digest in digests.items() if digest}
 
 
 def states_others(inputs: Iterable[Version], *, than: Mapping[str, str]) -> bool:
-    """Whether one of the `inputs` states other cautions `than` were read of it
-    (`cautions_read`)."""
     return any(cautions_digest(each.facts) != than.get(each.version_id, "") for each in inputs)
 
 
 def inputs_restated(version: Version, inputs: Collection[Version]) -> bool:
-    """Whether an input of `version` states other cautions than those the version was made with.
-    `inputs` are the rows that its inputs still have. A version that records none is such a one
-    where an input states a caution, or where it repeats one and each input has its row."""
+    """Whether an input of `version` states other cautions than it was made with. An input whose row
+    is gone is left out.
+    """
     recorded = build_facts(version.facts).input_cautions
     if recorded is not None:
         return states_others(inputs, than=recorded)
@@ -164,9 +122,9 @@ def inputs_restated(version: Version, inputs: Collection[Version]) -> bool:
 
 
 def tried_again(tried: TriedFacts, *, at: datetime, began: datetime | None = None) -> TriedFacts:
-    """The record of the cautions after one more rebuild that ended `at` a time without them. It stays
-    as it is where another try ended since this one `began`: tries that ran at the same time count as
-    one."""
+    """The record of the cautions after one more failed rebuild. Tries that ran at the same time
+    count as one.
+    """
     if began is not None and tried.tried_at is not None and tried.tried_at >= began:
         return tried
     return TriedFacts(tries=min(tried.tries + 1, MOST_TRIES), tried_at=at)
@@ -180,13 +138,11 @@ def record_unmade_check(
     began: datetime,
     problem: Mapping[str, object] | None = None,
 ) -> None:
-    """Record on the stored `version_id` that the rebuild of it, whose job `began` then, did not
-    give it again, for a cause a retry can clear (`retryable`) or not, as the module docstring
-    describes. `problem` is the one that the job failed with. Tries that ran at the same time count
-    as one. A version that is not a calculation and a withdrawn one stay as they are.
+    """Record that the rebuild of `version_id` did not give it again.
 
-    The caller has locked the job's row, and this locks the version's: a transaction locks job rows
-    first, then version rows in id order."""
+    The caller has locked the build job's row and this locks the version's: a build job's row comes
+    before version rows, which are locked in id order.
+    """
     row, withdrawal = v2_versions.lock_version(tx, version_id)
     if row is None or withdrawal is not None or not row.inputs:
         return
@@ -203,8 +159,6 @@ def record_unmade_check(
 
 
 def _given_up(statement: Statement, problem: Mapping[str, object] | None) -> Statement:
-    """The `statement` of a version whose check cannot be made again, since its rebuild failed with
-    `problem`."""
     stated = statement.cautions
     settled = AmountsCheck(rules=SHARED_AMOUNTS_RULES).stated
     cause = None if problem is None else certain_cause(problem)

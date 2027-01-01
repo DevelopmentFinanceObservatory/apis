@@ -1,6 +1,4 @@
-"""``_read_by_phases``'s fourth phase: resolve the answering `StatVar`
-survivor set from the elected members (region/definition_phases.py).
-"""
+"""Narrow the elected members to the `StatVar` survivors that answer the posted identity."""
 
 from __future__ import annotations
 
@@ -12,11 +10,11 @@ from search.engine.region.result import RegionResult
 
 
 def _narrowed_members(state: _DefinitionState) -> list[str]:
-    """The elected members that include, for every edited property, one of its requested
-    values or a descendant of one, as a binding widens a value (`members_by_value`) and as
-    the menu counted the option, and assert every untouched bound property. Empty when a
-    requested value is included, with its descendants, by no member, or no member
-    qualifies."""
+    """Elected members that include a requested value, or a descendant, for every edited property.
+
+    Each must also assert every untouched bound property. Empty when some requested value is
+    included by no member.
+    """
     constraints = {sv: read_constraints(state.confirmed_arcs[sv]) for sv in state.stat_var_dcids}
     admitted = set(constraints)
     for prop, vals in state.edits.items():
@@ -37,11 +35,6 @@ def _narrowed_members(state: _DefinitionState) -> list[str]:
 
 
 def _phase_resolve_survivors(state: _DefinitionState) -> RegionResult | None:
-    """Resolve the members that answer the posted identity.
-
-    These are the elected members, narrowed to those including a requested value when some
-    member asserts a value outside them (`_narrowed_members`). Return `None` once the
-    survivor set is stored on state."""
     t0 = now_ms()
     try:
         state.resolved_stat_var_dcids = state.stat_var_dcids

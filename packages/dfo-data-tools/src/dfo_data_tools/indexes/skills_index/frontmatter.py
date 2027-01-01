@@ -1,16 +1,7 @@
-"""Reads a skill's YAML front matter from the decoded text of its `SKILL.md`.
+"""Reads a skill's YAML front matter from its `SKILL.md`.
 
-The block opens on the text's first line with `---` and closes at the next
-line that is `---`. It parses with YAML's base loader, which reads every
-scalar as a string, so `version: 1.10` stays `"1.10"`. A block with an anchor
-or alias, or nesting deeper than `MAX_NESTING_DEPTH` collections, is refused
-before any value is built: aliases let a few bytes expand into an unbounded
-value, and composing deep nesting recurses once per level. Any other failure
-to parse is also `FrontMatterInvalid`, so a malformed block costs only the
-malformed skill. The parsed mapping must contain a string `name` equal to the skill id and a
-string `description`, and must serialise to JSON as the Skills API wire model's
-`frontmatter` field, `dict[str, FrontMatterValue]`, so every admitted mapping
-can be served.
+The text is untrusted. Anchors, aliases and deep nesting are refused before any value is built, and
+any parse failure costs only that skill. The base loader keeps every scalar a string.
 """
 
 from __future__ import annotations
@@ -23,35 +14,28 @@ from pydantic import TypeAdapter
 
 from dfo_data_tools.indexes.skills_index.types import FrontMatterValue
 
-# The closing line's newline belongs to the match, so `end()` is the offset the
-# block's verbatim text stops at.
+# The closing line's newline belongs to the match, so `end()` is where the verbatim block stops.
 _FRONT_MATTER_BLOCK = re.compile(
     r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE
 )
 
 
-# Agent Skills front matter is a flat mapping with an occasional list or
-# `metadata` map, two or three levels deep. 32 leaves wide room for that and
-# stays far below the depth at which PyYAML's recursive composer exhausts
-# CPython's default 1,000-frame limit, a few frames per level.
+# Far above real front matter, and far below the depth that exhausts PyYAML's recursive composer.
 MAX_NESTING_DEPTH = 32
 
-# The wire model's `frontmatter` field has this type. Validating and dumping
-# through it at build is the check the list door's JSON response repeats.
+# Repeats at build the check the list door's JSON response makes.
 _WIRE_FRONT_MATTER: TypeAdapter[dict[str, FrontMatterValue]] = TypeAdapter(
     dict[str, FrontMatterValue]
 )
 
 
 class FrontMatterInvalid(ValueError):
-    """The text has no usable front matter. The message indicates why."""
+    """The text has no usable front matter."""
 
 
 @dataclass(frozen=True, slots=True)
 class ParsedFrontMatter:
-    """The whole parsed `mapping`, with its string `name` and `description`, and
-    `end`, the offset in the parsed text only past the closing `---` line and the
-    newline after it. `text[:end]` is the block verbatim."""
+    """`text[:end]` is the front matter block verbatim."""
 
     name: str
     description: str
@@ -60,11 +44,10 @@ class ParsedFrontMatter:
 
 
 def _refuse_unbounded_events(source: str) -> None:
-    """Raises `FrontMatterInvalid` at the first anchor or alias, or at nesting past
-    `MAX_NESTING_DEPTH`. Reads parser events, which build no values."""
+    """Reads parser events, which build no values."""
     depth = 0
     for event in yaml.parse(source, Loader=yaml.BaseLoader):
-        # An alias event includes the name it refers to in `anchor`.
+        # An alias event names its target in `anchor`.
         if isinstance(event, yaml.NodeEvent) and event.anchor is not None:
             raise FrontMatterInvalid("front matter uses a YAML anchor or alias")
         if isinstance(event, yaml.CollectionStartEvent):
@@ -78,13 +61,10 @@ def _refuse_unbounded_events(source: str) -> None:
 
 
 def read_front_matter(text: str, *, skill_id: str) -> ParsedFrontMatter:
-    """Returns the front matter at the head of `text`.
+    """The front matter at the head of `text`.
 
     Raises:
-        FrontMatterInvalid: the block is missing, does not parse, uses a YAML
-            anchor or alias, or nests too deep, the parsed value is not a mapping,
-            `name` or `description` is not a string, `name` differs from
-            `skill_id`, or the mapping does not serialise as the wire model.
+        FrontMatterInvalid: the block is missing, unsafe, malformed or disagrees with `skill_id`.
     """
     if (block := _FRONT_MATTER_BLOCK.match(text)) is None:
         raise FrontMatterInvalid("does not open with a '---' delimited front matter block")
@@ -95,8 +75,8 @@ def read_front_matter(text: str, *, skill_id: str) -> ParsedFrontMatter:
     except FrontMatterInvalid:
         raise
     except Exception as exc:
-        # The source is untrusted author text, so any parser failure, a
-        # `RecursionError` included, is a fault of this skill's block alone.
+        # Untrusted author text: any parser failure, `RecursionError` included, is this skill's
+        # fault alone.
         raise FrontMatterInvalid(f"front matter does not parse as YAML: {exc}") from exc
     if not isinstance(parsed, dict):
         raise FrontMatterInvalid("front matter is not a mapping")

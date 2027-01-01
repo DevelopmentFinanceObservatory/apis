@@ -1,15 +1,8 @@
-"""Whether the frame a stored card revision draws was taken down, for every reader that gives out
-what the revision stores, and which of the frames a share's payload names were.
+"""Whether the frame a stored card revision draws was taken down.
 
-A card revision keeps the numbers, the title and the text it was drawn with, so a takedown of its
-version leaves them in the row. `LivePresentationStore` asks here after it loads a revision, and
-the legacy drawing of a mapped component (`v2/component_compatibility.py`) asks in the transaction
-it already has. A share read asks for every frame its payload names at once
-(`withdrawn_among`). `ops_proofs.withdrawn_frame` judges a card's frame. A frame counts as
-withdrawn when its version is, when a v1 pair it names is revoked or mapped to a withdrawn version
-(`pinned_map.withdrawn_references`), and, for an analysis frame, when any version it was computed
-from at any depth is (`recipe_roots_of`). An analysis frame whose inputs the store cannot name is
-refused too, since none of them can be checked (`frames_without_inputs`).
+A revision keeps the numbers and text it was drawn with, so every reader that gives them out must
+ask. A frame is withdrawn when its version or a pair it names is, and an analysis frame when any
+version it was computed from is, or when its inputs cannot be named.
 """
 
 from __future__ import annotations
@@ -27,18 +20,16 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
-# The protection this module gives. The rollback check (`stores/database/migrate.py`) refuses an
-# image without this line once a version is withdrawn, so it goes when the protection does.
+# The rollback check (`stores/database/migrate.py`) refuses an image without this line once a
+# version is withdrawn, so it goes when the protection does.
 HONOURS = "withdrawn_versions_in_components"
 
-# How long a card read waits for a datasets connection, and at most how long each statement that
-# reads the withdrawals on it then runs. One that stalls would hold a thread of the door.
+# Bounds the connection wait and each statement, since a stalled one ties up a door thread.
 _WITHDRAWALS_WAIT_SECONDS = 2.0
 
 
 def withdrawn_among(tx: Transaction, references: Set[VersionReference]) -> set[VersionReference]:
-    """The `references` that name a withdrawn version, or an analysis frame, as a pair, computed
-    at any depth from one. References with no such frame cost no read of the recipes."""
+    """References with no analysis frame cost no read of the recipes."""
     analysed = {ref for ref in references if not isinstance(ref, str) and ref[1].startswith("ocv_")}
     named: dict[tuple[str, str], set[VersionReference]] = {
         frame: {*roots, *(version for _, version in roots)}
@@ -53,13 +44,11 @@ def withdrawn_among(tx: Transaction, references: Set[VersionReference]) -> set[V
 
 
 def draws_withdrawn(tx: Transaction, frame: FrameRef) -> bool:
-    """Whether `frame` is withdrawn, or is an analysis whose inputs cannot be named, read in a
-    datasets transaction."""
+    """Read in a datasets transaction. Unnameable analysis inputs count as withdrawn."""
     return withdrawn_frame(tx, [(frame.spec_id, frame.content_version)]) is not None
 
 
 def withheld_frames(tx: Transaction, frames: Set[FrameRef]) -> set[FrameRef]:
-    """The `frames` for which `draws_withdrawn` is true. When none is, they are read together."""
     named = [(frame.spec_id, frame.content_version) for frame in frames]
     if not named or withdrawn_frame(tx, named) is None:
         return set()
@@ -67,15 +56,11 @@ def withheld_frames(tx: Transaction, frames: Set[FrameRef]) -> set[FrameRef]:
 
 
 def refusing_withdrawn(datasets: DatasetStore) -> FrameCheck:
-    """The check of each frame a card is drawn on, over `datasets`. `LivePresentationStore` runs
-    it on the frame of a revision it loads, a share's slot on the frame it serves, and a share's
-    create on the frames of all its cards. It opens one transaction however many frames it is
-    given, and none for no frame.
+    """The check of each frame a card is drawn on, in one transaction.
 
     The check raises:
-        FrameUnavailable: A frame is withdrawn (`revoked`), or is an analysis whose inputs
-            cannot be named (`unknown`).
-        DatasetsStoreUnavailable: The withdrawals could not be read, so nothing is served.
+        FrameUnavailable: `revoked` for a withdrawn frame, `unknown` for unnameable inputs.
+        DatasetsStoreUnavailable: Withdrawals could not be read, so nothing is served.
     """
 
     def check(*frames: FrameRef) -> None:

@@ -1,8 +1,5 @@
-"""Finds the codes that the steps of a run lack where they add codes up (`absent_codes`).
-
-A sum over codes that lacks one of them in a year is refused where their code system is declared
-summable, and otherwise has a warning (`findings.CodesLacking`). The run keeps the rows that a sum
-read (`run.CodeRows`). They are checked once the tree shows which of them its steps keep.
+"""Finds the codes that the steps of a run lack where they add codes up. The run's rows are checked
+once the tree shows which of them its steps keep.
 """
 
 from __future__ import annotations
@@ -35,14 +32,11 @@ from dfo_apis.datasets.analysis.runner.computing import (
 def codes_lacking(
     source: StoredVersions, computed: Computed, *, chooses: bool = False
 ) -> AbsentCodes:
-    """The codes that the steps of `computed`, and the totals they read (`Run.total_rows`), lack
-    where they add codes up (`absent_codes`), in the rows they keep alone. `chooses` says that
-    a step chooses rows by their values. A row it cut off may rest on a group total, so no group
-    total is taken as left out. A calculation among the inputs that could not be computed again
-    (`inputs_again`) is not checked, and the check of its amounts says so.
+    """`chooses` says a step chooses rows by value: a row it cut may rest on a group total, so no
+    group total is taken as left out.
 
     Raises:
-        RollupNotSummableError: A total lacks a code of a system that is declared summable.
+        RollupNotSummableError: A total lacks a code of a summable system.
     """
     tree = ComputedTree(computed.evaluation.tree, computed.roots)
     added, missed = summed_codes(tree, stored=source.shared.tree_of)
@@ -86,8 +80,7 @@ def codes_lacking(
 
 
 def _totals_left_out(source: StoredVersions, evaluation: Evaluation) -> LeftOut | None:
-    """The group totals that the steps of `evaluation`, and those of the calculations it reads,
-    left out of their sums, `None` where there are none or the rows it counts are not known."""
+    """`None` where there are none or the rows counted are not known."""
     parties = left_out_totals(evaluation.steps)
     for again in source.shared.computed_again.values():
         for role, totals in ({} if again is None else again.totals).items():

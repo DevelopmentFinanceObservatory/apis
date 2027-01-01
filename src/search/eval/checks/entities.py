@@ -1,12 +1,5 @@
-"""``entities``: the exact set of (dcid, role) pairs the answer binds.
-
-Reads ``roles`` in the stored definition of each dataset the part names and, for an entity
-marked ``expands``, ``parts[].names[].{node,kind,member_of,total_of}``: a group read as members
-passes when a name bound on its role states it is a member of that group. A group named by
-``label`` is the membership registry's group of that label, ignoring case and surrounding
-space. A group the answer reads as its published total is not read as members, so it fails
-unless ``or_total`` names that total and it alone is bound on the role. The members on a
-group's role are left out of the exact comparison.
+"""`entities`: the exact (dcid, role) pairs the answer binds. Members on a group's role are left
+out.
 """
 
 from __future__ import annotations
@@ -42,7 +35,6 @@ def _same_label(a: object, b: str) -> bool:
 def entities(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The answer binds exactly the expected entities on their roles."""
     expected = block.entities
     if expected is None:
         return NA
@@ -94,10 +86,9 @@ def _native_entities(expected: list[ExpectedEntity], part: PartView, ctx: ScoreC
 
 
 def _native_group(entity: ExpectedEntity, roles: Mapping[str, list[str]], part: PartView) -> Result:
-    """Whether the part reads `entity` as its members. A bound party's name states the group
-    it was expanded from (``member_of``) or is the published total of (``total_of``), so a
-    name stating another group, or this group's total, contradicts the case. With neither the
-    answer has no evidence of the group."""
+    """Whether the part reads `entity` as its members. A name stating another group, or this group's
+    total, contradicts the case, and no name at all is no evidence.
+    """
     role = ROLES[str(entity.role)]
     bound = roles.get(role, [])
     if entity.or_total is not None and bound == [entity.or_total]:

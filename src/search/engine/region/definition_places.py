@@ -1,5 +1,3 @@
-"""Bind the posted places to the resubmit's shape and derive its place context."""
-
 from __future__ import annotations
 
 from dfo_apis.search.families.places.place import read_default_presence
@@ -19,12 +17,9 @@ from search.engine.region.state import definition_stat_vars, identity_served_sta
 
 
 def _posted_entities(state: _DefinitionState) -> dict[str, list[str]] | None:
-    """Map the posted entities to the shape's role names, or `None` when one has no role.
-
-    A directional shape reads the destination and origin refs. An observationAbout ref on it
-    raises `role_incompatible` (422). A subject shape reads the observationAbout refs. A
-    destination or origin ref on it raises `role_incompatible` (422). An entity on an axis the
-    shape declares no role on returns `None`."""
+    """The posted entities by the shape's role names, or None when one is on an axis with no role.
+    Refs on the wrong kind of shape raise `role_incompatible`.
+    """
     if is_role_bearing(state.shape_draft):
         if state.identity_entities.get("observationAbout"):
             detail = "observationAbout entity references are not valid for a directional shape"
@@ -71,12 +66,7 @@ def _posted_entities(state: _DefinitionState) -> dict[str, list[str]] | None:
 def _posted_place_roles(
     state: _DefinitionState, resolved_entities: dict[str, list[str]]
 ) -> PlaceRoles:
-    """The posted identity's binding of its places to the shape.
-
-    A directional shape binds its destinations as the where places and keeps its origins. A
-    subject shape binds every posted place as its subject, the anchor first. An identity
-    has no direction, so no direction is dropped. A directional shape leaves open the
-    axes the identity's `open_roles` name."""
+    """Bind the posted places to the shape. An identity has no direction, so none is dropped."""
     where_dcids = state.standard_where_dcids
     if is_role_bearing(state.shape_draft):
         return PlaceRoles(
@@ -103,24 +93,18 @@ def _posted_place_roles(
 
 
 def _phase_where_places(state: _DefinitionState) -> RegionResult | None:
-    """Bind the posted places to the shape and derive its place context (`place_context`).
+    """Bind the posted places to the shape and derive its place context.
 
-    Every read the context drives names the posted dcids themselves. A posted continent or
-    subregion is read at its node, as the Datasets mint reads it. Confirm every entity
-    ref. A subject shape with no posted place reads the default-scope presence of its
-    statistical variables. Missing refs raise `invalid_role_ref` (422), as does a role-bearing shape's ref
-    whose kind its role does not take (`refuse_wrong_kind`), and a ref on a role the shape
-    cannot take raises `role_incompatible` (422). An entity on an axis the shape declares no
-    role on returns `no_data` with `role_incompatible`, including the place warnings."""
+    A posted continent or subregion is read at its node, as the Datasets mint reads it.
+
+    Raises:
+        EngineInputError: `invalid_role_ref` or `role_incompatible`.
+    """
     t0 = now_ms()
     try:
-        # entity_dcid and the complete role member list were read directly from
-        # identity.entities in _phase_validate. The identity core canonicalises
-        # these values, so no slot-level reconstruction is needed here.
         standard_where_dcids = state.standard_where_dcids
 
-        # Confirm every posted entity role ref, including the full where set. Missing refs
-        # raise `invalid_role_ref` (422). Constraint values come from confirmed SV arcs.
+        # Confirm every posted ref. Constraint values come from confirmed arcs.
         role_dcids = {
             role: dcids
             for role, dcids in state.identity_entities.items()
@@ -139,10 +123,8 @@ def _phase_where_places(state: _DefinitionState) -> RegionResult | None:
                 pointer_prefix="/input/identity",
             )
 
-        # A subject shape with no posted place probes the countries where its statistical variables,
-        # the resubmit's membership, have data. The shape has its family exactly, so the
-        # read covers every member, whatever bindings unbinding leaves. It consults the
-        # members the identity serves, whose scopes the place context takes.
+        # The shape has its family exactly, so the presence read covers every member whatever
+        # unbinding leaves.
         takes_presence = not standard_where_dcids and not is_role_bearing(state.shape_draft)
         served = (
             identity_served_stat_vars(state.inp.identity, state.shape_draft)
@@ -161,8 +143,8 @@ def _phase_where_places(state: _DefinitionState) -> RegionResult | None:
             else None
         )
 
-        # An unplaced entity refuses once the place warnings are on the state, so its no-data
-        # answer includes them.
+        # An unplaced entity refuses after the place warnings are recorded, so its answer includes
+        # them.
         resolved_entities = _posted_entities(state)
         place = place_context(
             state.shape_draft,

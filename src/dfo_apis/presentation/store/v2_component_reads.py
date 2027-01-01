@@ -1,5 +1,3 @@
-"""Read immutable component revisions and their current Presentation state."""
-
 from __future__ import annotations
 
 import re
@@ -13,30 +11,26 @@ from pydantic import BaseModel, ConfigDict
 
 from dfo_apis.stores.database.store import Transaction
 
-# The protection `withdrawn_or_closed` gives. The rollback check (`stores/database/migrate.py`)
-# refuses an image without this line while a closed account has a component left to withdraw.
+# The rollback check (`stores/database/migrate.py`) refuses an image without this line while a
+# closed account has a component left to withdraw.
 HONOURS = "closed_accounts_in_components"
 
 type OwnerKind = Literal["user", "guest", "first_party"]
 type LegacyCard = tuple[str, int]
-"""A v1 card and its revision."""
 type ItemRef = tuple[str, int | None]
-"""A component and one of its revisions, or `None` for the current one: how a page refers to an
-item, and what `component_revisions` reads."""
+"""A component and one of its revisions, or `None` for the current one."""
 
 COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
-"""The id of a component, matched whole."""
-
 ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
-"""The kinds of a component that draws rows of a dataset version."""
 
 
 def withdrawn_or_closed(component: str) -> str:
-    """The SQL condition that the `v2_component` row `component` is withdrawn. Closing the account
-    that owns it, or that its guest owner moved to, withdraws it at once
-    (`v2_components.fence_subject`), before its own withdrawal is recorded. The owner is read as a
-    scalar, one index probe a row, since the planner answers an `EXISTS` in a listing with a scan of
-    every subject."""
+    """The SQL condition that the `v2_component` row `component` is withdrawn.
+
+    Closing the owning account (or the one its guest owner moved to) withdraws it at once, before
+    the withdrawal is recorded. The owner is a scalar read because the planner answers an `EXISTS`
+    in a listing with a scan of every subject.
+    """
     return f"""({component}.withdrawn_at IS NOT NULL OR COALESCE((
         SELECT 'deleted' IN (owner.state, COALESCE(account.state, ''))
         FROM presentation.component_subject owner
@@ -65,14 +59,13 @@ class ComponentRevision(BaseModel):
     history: list[dict[str, Any]]
     created_at: datetime
     withdrawn: bool
-    """Whether it is withdrawn, or the account that owns it is closed (`withdrawn_or_closed`)."""
+    """Also true when the owning account is closed (`withdrawn_or_closed`)."""
     share_code: str | None = None
     share_code_behind: bool = False
-    """Whether the code is the id of a v1 share that changed since the page was made from it, so that
-    the id leads to the share and not to the page."""
+    """The code is the id of a v1 share that changed since, so it leads to the share, not the page.
+    """
     code_share: dict[str, Any] | None = None
-    """The `kind` of the v1 share whose id the code is, and the part of its `payload` that
-    `share_layout.shows_more` reads, where the payload may hold more than the page does."""
+    """Set only where the share's payload may hold more than the page does."""
     revision: int
     editing_state: dict[str, Any]
     drawn_version: str | None
@@ -119,14 +112,11 @@ class SavedDrawing(BaseModel):
     truncated: bool = False
 
 
-# The raw served frames read for one slot. Withdrawn and repeated frames among them leave room
-# for older ones under the public limit of 50, and a longer timeline is marked truncated.
+# Above the public limit of 50, so withdrawn and repeated frames leave room for older ones.
 MAX_SLOT_DRAWINGS = 200
 
-# The part of a share's payload that `share_layout.shows_more` reads. A payload can be megabytes long
-# and a listing reads up to 500 of them, so a card keeps what identifies it and leaves out its rows,
-# and a note, title or view keeps the id of its card alone. When `shows_more` or `shown_cards` reads
-# another field of the payload, or of a card, this list or the card's needs it too.
+# Payloads can be megabytes and listings read hundreds, so only identifying fields are read. When
+# `shows_more` or `shown_cards` reads another field of the payload or a card, add it here.
 _SHOWN_PAYLOAD = """(
     SELECT jsonb_object_agg(field.key, CASE
         WHEN field.key IN ('widgets', 'textCards') THEN (
@@ -150,9 +140,6 @@ _SHOWN_PAYLOAD = """(
         'removedIds', 'owedRemovals', 'pinnedIds', 'graceIds', 'graceTurn')
 )"""
 
-# `share_code_behind` applies `mapping.current_alias` to the code of a page made from a v1 share.
-# `code_share` is read only for a payload with something that `share_layout.shows_more` counts, on
-# a shown card or a hidden one.
 _PROJECTION = f"""
 SELECT c.*, {withdrawn_or_closed("c")} AS withdrawn, r.revision, r.editing_state, r.drawn_version,
        c.share_code IS NOT NULL AND EXISTS (
@@ -186,7 +173,6 @@ _PAGE_ITEM_FIELDS = "item_id, item_revision, frame_spec_id, frame_content_versio
 def component_revision(
     tx: Transaction, component_id: str, *, revision: int | None = None
 ) -> ComponentRevision | None:
-    """The one revision that `component_revisions` reads for a component."""
     ref = (component_id, revision)
     return component_revisions(tx, [ref]).get(ref)
 
@@ -194,8 +180,7 @@ def component_revision(
 def component_revisions(
     tx: Transaction, refs: Collection[ItemRef]
 ) -> dict[ItemRef, ComponentRevision]:
-    """The selected or current revision that each of `refs` names, with the visibility of its
-    component, for those that exist. One statement reads them all."""
+    """Read in one statement. A ref that names nothing is absent from the result."""
     if not refs:
         return {}
     ids, revisions = zip(*dict.fromkeys(refs), strict=True)
@@ -216,15 +201,14 @@ def component_revisions(
 
 
 def legacy_card(component: ComponentRevision) -> LegacyCard | None:
-    """The v1 card revision that `component` copies, `None` once an edit changed what it draws."""
+    """`None` once an edit changed what the component draws."""
     state = component.editing_state
     card, revision = state.get("legacy_component_id"), state.get("legacy_revision")
     return (card, revision) if isinstance(card, str) and isinstance(revision, int) else None
 
 
 def may_come_from_card(component: ComponentRevision) -> bool:
-    """Whether `legacy_cards` can find a card for `component`. A first revision with none in its
-    state was made in v2."""
+    """A first revision with no card in its state was made in v2."""
     return component.kind != "page" and (
         legacy_card(component) is not None or component.revision > 1
     )
@@ -233,9 +217,9 @@ def may_come_from_card(component: ComponentRevision) -> bool:
 def legacy_cards(
     tx: Transaction, components: Iterable[ComponentRevision]
 ) -> dict[tuple[str, int], LegacyCard]:
-    """The v1 card revision each of `components` comes from, by component id and revision. An edit
-    of the selection or the source drops the card from the editing state, so the card of an edited
-    component is that of the last mapped revision before it."""
+    """An edit of the selection or source drops the card from the editing state, so an edited
+    component takes the card of the last mapped revision before it.
+    """
     cards: dict[tuple[str, int], LegacyCard] = {}
     edited: list[ComponentRevision] = []
     for each in components:
@@ -270,8 +254,7 @@ def legacy_cards(
 
 
 def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: int) -> int | None:
-    """The revision of `component_id` mapped from `revision` of the v1 card or share `old_id`,
-    `None` where there is none. It is found even when the head has since changed."""
+    """Found even when the head has since changed."""
     row = tx.fetch_one(
         """
         SELECT revision FROM presentation.v2_component_revision
@@ -287,8 +270,7 @@ def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: i
 
 
 def mapped_page_versions(tx: Transaction, component_id: str) -> set[str]:
-    """The versions that the revisions of a page mapped from a v1 share saved, up to the one the
-    mapping made last. They stay kept once the page is edited in v2."""
+    """The versions of mapped page revisions, which stay kept once the page is edited in v2."""
     return {
         cast(str, row["version_id"])
         for row in tx.fetch_all(
@@ -304,7 +286,6 @@ def mapped_page_versions(tx: Transaction, component_id: str) -> set[str]:
 def _entries(
     tx: Transaction, revisions: Iterable[ComponentRevision]
 ) -> dict[str, list[RevisionEntry]]:
-    """The history of each component of `revisions` as it stood at its head, by component id."""
     heads: dict[str, int] = {}
     for each in revisions:
         heads[each.id] = max(each.current_revision, heads.get(each.id, 0))
@@ -325,14 +306,12 @@ def _entries(
 
 
 def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPageItem]:
-    """Return the items from exactly one page revision in saved order."""
     return _recorded_items(tx, [(component_id, revision)])[component_id, revision]
 
 
 def _recorded_items(
     tx: Transaction, pages: Collection[tuple[str, int]]
 ) -> dict[tuple[str, int], list[ReadPageItem]]:
-    """The items of each of `pages`, a page and one of its revisions, in saved order."""
     items: dict[tuple[str, int], list[ReadPageItem]] = {page: [] for page in pages}
     if not items:
         return items
@@ -350,11 +329,10 @@ def _recorded_items(
 
 
 def live_pages(tx: Transaction, pages: Mapping[str, Iterable[ItemRef]]) -> set[str]:
-    """The pages with an item that has no fixed revision, directly or through a page they contain.
+    """The pages with an item that has no fixed revision, directly or through a contained page.
 
-    The references are the recorded ones (`page_items`), so a page reads live exactly when a
-    strict fix of the same references is refused. An empty page is fixed. A fixed item that is a
-    page counts by the items recorded for that revision, so the result does not change.
+    It reads the recorded references, so a page reads live exactly when a strict fix of the same
+    references is refused. An empty page is fixed.
     """
     refs = [(page, *ref) for page, items in pages.items() for ref in items]
     live = {page for page, _, revision in refs if revision is None}
@@ -385,8 +363,6 @@ def item_refs(items: Iterable[ReadPageItem]) -> list[ItemRef]:
 def external_legacy_slots(
     tx: Transaction, item_ids: Sequence[str], *, page_id: str | None
 ) -> set[str]:
-    """Those of `item_ids` that are v1 live slots which a different page's legacy edit can
-    retire."""
     if not item_ids:
         return set()
     rows = tx.fetch_all(
@@ -411,8 +387,7 @@ def _shown_items(
     pages: Sequence[ComponentRevision],
     recorded: Mapping[tuple[str, int], list[ReadPageItem]],
 ) -> dict[tuple[str, int], list[ReadPageItem]]:
-    """The items each of `pages` shows, by its id and revision: those `recorded` for it, or the
-    saved members of a past revision or of a retired live projection."""
+    """A past revision or a retired live projection shows its saved members, not those recorded."""
     items = {(page.id, page.revision): recorded[page.id, page.revision] for page in pages}
     projected = [
         (page, share)
@@ -452,15 +427,12 @@ def _shown_items(
 
 
 def _legacy_share(page: ComponentRevision) -> tuple[str, int] | None:
-    """The v1 share and its revision that `page` was mapped from."""
     share = page.editing_state.get("legacy_share_id")
     revision = page.editing_state.get("legacy_share_revision")
     return (share, revision) if isinstance(share, str) and isinstance(revision, int) else None
 
 
 def _snapshots(tx: Transaction, shares: Mapping[str, str]) -> set[str]:
-    """The pages of `shares`, share ids by page id, whose share is a snapshot that v1 still
-    writes."""
     if not shares:
         return set()
     rows = tx.fetch_all(
@@ -476,9 +448,9 @@ def _snapshots(tx: Transaction, shares: Mapping[str, str]) -> set[str]:
 def _recovered(
     tx: Transaction, shares: Collection[tuple[str, int]]
 ) -> dict[tuple[str, int], list[ReadPageItem | None]]:
-    """The saved card and frame of each slot of `shares`, a v1 share and its revision, in slot
-    order, `None` for a card that has none. A mapper that recorded only the moving slot id left
-    them to the append-only v1 slots and the canonical card's immutable revision."""
+    """For a mapper that recorded only the moving slot id, reads the append-only v1 slots and card
+    revisions. A card with no frame is `None`.
+    """
     slots: dict[tuple[str, int], list[ReadPageItem | None]] = {share: [] for share in shares}
     if not slots:
         return slots
@@ -512,8 +484,7 @@ def _recovered(
 
 
 def _still_shared(tx: Transaction, shares: Collection[str]) -> dict[str, set[str]]:
-    """The cards that each of `shares` still shows, by share id. The mapper can refuse a share's
-    newest revision, and its page then stands at an earlier one."""
+    """The mapper can refuse a share's newest revision, and its page then stands at an earlier one."""
     shown: dict[str, set[str]] = {}
     if not shares:
         return shown
@@ -533,8 +504,6 @@ def _still_shared(tx: Transaction, shares: Collection[str]) -> dict[str, set[str
 
 @dataclass(frozen=True, slots=True)
 class StoredComponent:
-    """One revision of a component with the listed entries, items and `live` state it is read by."""
-
     revision: ComponentRevision
     entries: list[RevisionEntry]
     items: list[ReadPageItem]
@@ -544,8 +513,7 @@ class StoredComponent:
 def stored_revisions(
     tx: Transaction, revisions: Sequence[ComponentRevision]
 ) -> list[StoredComponent]:
-    """Each of `revisions` with its entries, and for a page its items, in a number of statements
-    that does not grow with them."""
+    """The number of statements does not grow with `revisions`."""
     entries = _entries(tx, revisions)
     pages = {(each.id, each.revision): each for each in revisions if each.kind == "page"}
     recorded = _recorded_items(tx, pages.keys())
@@ -565,7 +533,7 @@ def stored_revisions(
 
 
 def stored_component(tx: Transaction, component_id: str) -> StoredComponent:
-    """The current revision of a component that exists, withdrawn or not."""
+    """Withdrawn or not."""
     revision = component_revision(tx, component_id)
     assert revision is not None
     return stored_revisions(tx, [revision])[0]
@@ -574,13 +542,12 @@ def stored_component(tx: Transaction, component_id: str) -> StoredComponent:
 def historical_page_drawings(
     tx: Transaction, page: ComponentRevision, *, before: datetime | None
 ) -> dict[int, list[SavedDrawing]]:
-    """Read the v1 and v2 live slot timelines inside the saved membership interval."""
     old_id = page.editing_state.get("legacy_share_id")
     old_revision = page.editing_state.get("legacy_share_revision")
     if not isinstance(old_id, str) or not isinstance(old_revision, int):
         return {}
-    # A legacy edit can precede projection of the next page. A v2 edit can end
-    # the interval without writing a legacy revision at all.
+    # A legacy edit can precede projection of the next page, and a v2 edit can end the interval
+    # without writing a legacy revision.
     rows = tx.fetch_all(
         """
         WITH membership AS (
@@ -688,7 +655,7 @@ def list_components(
     limit: int,
     after: tuple[datetime, str] | None,
 ) -> list[ComponentRevision]:
-    """List live components for an owner, or the published Library, using a stable cursor."""
+    """Live components of an owner, or the published Library when `owner` is `None`."""
     scope = "c.published AND c.listed" if owner is None else "c.owner_kind = %s AND c.owner = %s"
     params: list[object] = list(owner or ())
     cursor = ""
@@ -716,8 +683,7 @@ def sample_components(
     created_before: datetime | None,
     pages_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """Draw a bounded random sample of published current components. Those of a closed account are
-    left out once it is drawn, so the draw reads no owner of the rest."""
+    """Closed accounts are filtered after the draw, so it reads no other owners."""
     rows = tx.fetch_all(
         f"""
         WITH sample AS MATERIALIZED (

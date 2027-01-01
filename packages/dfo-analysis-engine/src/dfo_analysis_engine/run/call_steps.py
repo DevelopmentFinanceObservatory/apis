@@ -1,18 +1,7 @@
-"""The step record of one verb call (`steps.Step`): what the call did to its inputs, built from
-its engine result as each of dfo-ai's verb tools built it (`steps.build_step`).
+"""The step record (`steps.Step`) of one verb call, built as dfo-ai's verb tools built it.
 
-A call's step names its inputs by the frame pairs its op-spec's slots have, its id is the
-call's `ops_` id, and its policy is the verb's one fixed policy (`VERB_POLICIES`). A call's
-values are a ratio already when its derived marker says so (`calls.DerivedMarker`): a
-single-input verb and `sum_of` read the call's marker, and `compare` and `join` each
-input's, since their sides keep their units.
-
-`compare` and `sum_of` paired member by member (`engine.paired`) record the periods both sides
-match, the paired keys, and the keys either side has that the other does not match,
-or that occur in no shared period, as entities.
-
-A step list over a byte bound sheds its coverage members, largest first, until it fits
-(`shed_coverage`), as dfo-ai's publisher sheds the list it sends.
+The step id is the call's `ops_` id. A step list over its byte bound sheds coverage members, as
+dfo-ai's publisher does.
 """
 
 from __future__ import annotations
@@ -79,11 +68,10 @@ VERB_POLICIES: Mapping[str, str] = {
     "quotient_of": "quotient_of_intersect_periods",
     "join": "join_inner",
 }
-"""Each verb's one fixed policy, as dfo-ai's verb tools name it on a trace."""
+"""As dfo-ai's verb tools name them on a trace."""
 
 COVERAGE_MEMBERS = ("entity_coverage", "period_coverage")
-"""The step members a list over its byte bound sheds, in the order it sheds them. A coverage
-member restates per entity or per period what `kept` counts."""
+"""In shedding order. A coverage member restates what `kept` counts."""
 
 
 @dataclass
@@ -98,8 +86,6 @@ class _Record:
 
 @dataclass(frozen=True, kw_only=True)
 class _CallTrace:
-    """What `build_step` reads of a call (`steps.Trace`)."""
-
     op_spec_hash: str
     applied_policy: _Policy
     execution_record: _Record
@@ -115,18 +101,8 @@ def call_step(
     input_ratios: Sequence[bool],
     total_members: TotalMembers | None = None,
 ) -> Step:
-    """The step of the call that ran `op_spec` and gave `result`, its engine result.
-
-    Args:
-        op_spec: The call's op-spec, its slots with its inputs' pairs.
-        result: The engine's result for `op_spec`.
-        op_spec_hash: The call's `ops_` id.
-        canonical_op_spec: The op-spec's RFC 8785 canonical JSON text.
-        ratio: Whether the call's values are a ratio already (its derived marker).
-        input_ratios: The same of each input, the first slot first.
-        total_members: The members of each party total, by which a rank counts the members
-            of the totals it leaves out that it does not rank and the totals with no
-            declared group (`steps.unranked_counts`). `None` counts none.
+    """`ratio` and `input_ratios` say whether values are ratios already. With `total_members` None,
+    a rank counts no unranked members.
     """
     trace = _CallTrace(
         op_spec_hash=op_spec_hash,
@@ -162,18 +138,14 @@ def call_step(
 def shed_coverage(
     steps: Sequence[Mapping[str, Any]], *, size: int, max_bytes: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """`steps`, which take `size` bytes as JCS (RFC 8785) UTF-8 JSON, less the coverage members
-    it sheds to fit `max_bytes`, with how many it shed.
+    """`steps` with coverage members shed, largest first, until they fit, and how many were shed.
 
-    The list sheds each step's `entity_coverage`, then each step's `period_coverage`, the
-    largest of a kind first, until it fits. No other member is ever shed, so a list still over
-    the bound with no coverage left stays over it. `steps` itself is left as it is.
+    Nothing else is shed, so the list may stay over the bound.
     """
     fitted = [dict(step) for step in steps]
     shed = 0
     for member in COVERAGE_MEMBERS:
-        # A member's bytes in its step: `"name":value` and the comma before it, since no step
-        # has it alone.
+        # A member's bytes: `"name":value` and the comma before it.
         sizes = {
             index: len(rfc8785.dumps({member: step[member]})) - 1
             for index, step in enumerate(fitted)
@@ -189,12 +161,10 @@ def shed_coverage(
 
 
 def _two(first: FrameRef, second: FrameRef | None) -> tuple[FrameRef, FrameRef]:
-    """A two-sided call's sides, the first read twice when the op-spec names no second."""
     return first, second or first
 
 
 def _one_sided(left: Sequence[str], right: Sequence[str]) -> list[LeftOut]:
-    """The periods one side alone reports, as one count when there are any."""
     count = len(set(left) ^ set(right))
     return [LeftOut(reason="period_unmatched", count=count, of="periods")] if count else []
 
@@ -204,7 +174,7 @@ def _aggregate(
 ) -> Step:
     params = caller_params(trace.execution_record.content)
     if result.leaving_out is not None:
-        # The names as the caller chose them, without the coverage the runner filled.
+        # The names as the caller chose them, without coverage the runner filled.
         params["leave_out"] = [
             {"column": one.column, "values": list(one.values)} for one in op_spec.leave_out
         ]
@@ -234,17 +204,7 @@ def _aggregate(
 
 
 def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
-    """What `leave_out` did to a sum, as counts in its step's `kept`, none of them zero and none
-    for a sum without it. The kit's step has no member for the refs and periods themselves, which
-    `evaluate.EvaluatedStep.leaving_out` has.
-
-    `left_out_refs` counts the distinct cells whose rows went, `left_out_groups` the names read
-    by their members, `periods_short_of_left_out` the sum's periods in which a member of a
-    column it adds across has no figure, less a member with none in any
-    (`WITHOUT_FIGURES_PARAM`), `left_out_residuals` the unallocated residuals the
-    sum still adds in the party columns named, `left_out_unstated` the cells for no stated
-    code it still adds in the others, and `groups_left_empty` the result's groups with no row
-    left (`LeavingOut.groups_left_empty`)."""
+    """`leave_out`'s non-zero counts for a step's `kept`."""
     if leaving_out is None:
         return {}
     members = leaving_out.members
@@ -267,8 +227,7 @@ def _leaving_out_counts(leaving_out: LeavingOut | None) -> dict[str, int]:
 
 
 def left_out_before(leaving_out: LeavingOut, core_contributors: Sequence[str]) -> dict[str, Any]:
-    """One side's entry of `LEFT_OUT_BEFORE_PARAM`, empty where nothing is to be stated. The step
-    that listed the column states the rest, which rests on the members alone."""
+    """Empty where nothing is to be stated."""
     dropped = replace(
         leaving_out, members=tuple(replace(one, at="") for one in leaving_out.members)
     )
@@ -317,9 +276,6 @@ def _rank(
     ratio: bool,
     total_members: TotalMembers | None,
 ) -> Step:
-    """A rank's step. Each `party_total` entry on a role it ranks states `unranked_members`
-    and `undeclared_totals` when `total_members` is given, counted against the whole ranking,
-    the `limit` aside."""
     params = window_params(caller_params(trace.execution_record.content))
     params["order"] = "ascending" if params.pop("ascending", False) else "descending"
     ranking = result.entity_ranks
@@ -355,10 +311,7 @@ def _counted_totals(
     rank_by: Sequence[str],
     total_members: TotalMembers | None,
 ) -> list[LeftOut]:
-    """`left_out` with each `party_total` entry on a role of `rank_by` stating
-    `unranked_members`, the members of its totals with a declared group that `result`'s whole
-    ranking does not rank in that role, and `undeclared_totals`, its totals with none;
-    `left_out` as it is when `total_members` is `None`."""
+    """Counted against the whole ranking, the `limit` aside."""
     if total_members is None:
         return left_out
     ranked: dict[str, set[str]] = {role: set() for role in rank_by}
@@ -381,8 +334,6 @@ def _counted_totals(
 
 
 def _kit_predicate(predicate: JsonValue) -> JsonValue:
-    """One canonical predicate as a step names it: its kind left implicit in its members, and
-    a threshold's `value` as its `operand`."""
     assert isinstance(predicate, dict)
     return {
         "operand" if name == "value" else name: value

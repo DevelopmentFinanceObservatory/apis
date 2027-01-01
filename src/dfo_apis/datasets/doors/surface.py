@@ -1,7 +1,5 @@
-"""The Datasets surface: the lifespan that opens the shared `Deps` (`dfo_apis.datasets.execution.deps`)
-`/v2` and Presentation's live share slots read, as one `dfo_data_tools.platform.web.app.Surface`.
-
-It serves no route. The prefix stays reserved, so a request under it answers the platform's 404.
+"""The Datasets surface: the lifespan that opens the shared `Deps`. It serves no route, and the
+prefix stays reserved, so a request under it answers the platform's 404.
 """
 
 from __future__ import annotations
@@ -65,29 +63,10 @@ def datasets_surface(
 ) -> Surface:
     """Build the Datasets `Surface`.
 
-    `settings` defaults to `DatasetsBuildSettings.from_env()` and sizes the read and work
-    executors and the byte ledger. Each dependency keyword replaces the live one the
-    lifespan would build (`dfo_apis.datasets.execution.deps.open_deps`). The caller owns what it passes. A
-    store left out is built over one `dataset_store` pool borrow shared by every omitted store.
-    `now` is the clock every reader of the `Deps` shares.
-
-    A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
-    `get_index()`, which can change between requests.
-    `coverage` defaults to the
-    bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
-    `rate_cache` defaults to a separate cache. Pass Search's when composing both.
-
-    Each request binds `catalogue`'s loaded snapshot. It defaults to the process-wide service,
-    so a missing or unloadable `ORIGIN_CATALOGUE_URI` fails startup. Without an injected `graph`,
-    the lifespan acquires the process-wide graph generation the live graph client keys its
-    caches on, and registers the default-scope memo on it.
-
-    Each request also binds `release`'s served release, and a swap has the whole
-    ledger. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
-    an unreadable release fails startup.
-
-    `deps_cell` is the cell the lifespan sets the surface's `Deps` in, given when another
-    surface reads them too (`dfo_apis.app` gives Presentation's live share slots the same cell).
+    A dependency left out is built live by the lifespan, and the caller owns what it passes. A
+    missing or unloadable `ORIGIN_CATALOGUE_URI` or `GRAPH_RELEASE_URI` fails startup. Share
+    Search's `rate_cache` when composing both. `deps_cell` is given when another surface reads the
+    `Deps` too.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _catalogue = catalogue if catalogue is not None else get_catalogue_service()
@@ -121,7 +100,7 @@ def datasets_surface(
     async def lifespan(_app: FastAPI):
         async with open_deps(settings=_settings, overrides=overrides, catalogue=_catalogue) as deps:
             # The bundle stays in the cell after shutdown, so a late request meets the shut-down
-            # executors and refuses with its route's backpressure refusal.
+            # executors and refuses with backpressure.
             cell.set(deps)
             yield
 

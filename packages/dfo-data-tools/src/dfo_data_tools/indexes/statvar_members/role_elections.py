@@ -29,31 +29,21 @@ from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
 @dataclass
 class Conflict:
-    """A conflicted candidate as `_Confirmer` records it."""
-
     error: MultiValuedConstraint
     keys: frozenset[str]
     observation_properties: tuple[str, ...] = ()
     trusted: bool = False
-    """Set once a read that holds the candidate's arcs whole has shown the conflict: a read
-    alone, or a read whose reader holds its arcs complete. Such a read holds the
-    `observationProperties` arc whole too."""
+    """A read with the candidate's arcs whole has shown the conflict."""
     contradicted: bool = False
-    """Set when a read alone of the candidate found no node, or found it a member
-    (`_Confirmer.read_alone`), though an earlier read showed its conflicting arc."""
+    """A read alone disagreed with the read that showed the conflict."""
     unread: bool = False
-    """Set when a pass needed a read alone of the candidate and its budget left it unread
-    (`_Confirmer.read_alone`), so the conflict rests on a batch read."""
+    """A budget left it unread, so the conflict rests on a batch read."""
 
     @property
     def left_undismissed(self) -> bool:
-        """Whether the walk leaves the conflict to a later read: its read alone contradicted
-        the read that showed it, or no read alone reached it."""
         return self.contradicted or self.unread
 
     def note_roles(self, arcs: Mapping[str, tuple[str, ...]], *, trusted: bool) -> None:
-        """Join the `observationProperties` `arcs` name, marking the conflict `trusted` when
-        the read has the candidate's arcs whole."""
         self.observation_properties += tuple(
             name
             for name in arcs.get("observationProperties", ())
@@ -63,13 +53,11 @@ class Conflict:
 
     @property
     def roles_known(self) -> bool:
-        """Whether a read showed the declared roles: a present arc, since a read never adds
-        a value, or an empty one a trusted read returned."""
+        """A read never adds a value, so a present arc is proof; an empty one needs a trusted read."""
         return self.trusted or bool(self.observation_properties)
 
     def declares_role_class(self, role_keys: Collection[str]) -> bool:
-        """Whether the roles the candidate declares are ones the elected role class covers
-        (`role_class_covers`). Degenerate `observationProperties` cover none."""
+        """Degenerate `observationProperties` cover no roles."""
         if OBSERVATION_ABOUT in self.observation_properties:
             return False
         roles = self.observation_properties or (OBSERVATION_ABOUT,)
@@ -78,9 +66,7 @@ class Conflict:
     def moves_election(
         self, dcid: str, election: Election, slots: Mapping[str, SlotBinding]
     ) -> bool:
-        """Whether this root-keyed conflict could change `election`: its roles are unknown or
-        degenerate, or the election read with the candidate as a member with the bound
-        value of each of its keys differs from the one read without it."""
+        """True when its roles are unknown, or adding it with the bound values changes the election."""
         if not self.roles_known or OBSERVATION_ABOUT in self.observation_properties:
             return True
         constraints = {name: cast(tuple[str, str], slots[name])[1] for name in self.keys}
@@ -92,9 +78,6 @@ class Conflict:
 
 @dataclass
 class Election:
-    """The walk's final election inputs, for `Conflict.moves_election` to read with one more
-    member. The election without it is run once, on first use."""
-
     confirmed: Sequence[Member]
     readings: Mapping[str, AbsentReading]
     role_keys: frozenset[str]
@@ -102,7 +85,6 @@ class Election:
     _without: tuple[object, ...] | None = field(default=None, init=False, repr=False)
 
     def moved_by(self, member: Member) -> bool:
-        """Whether adding `member` changes the family, members, role keys or tie."""
         if self._without is None:
             self._without = self._outcome(self.confirmed)
         others = [kept for kept in self.confirmed if kept.stat_var != member.stat_var]
@@ -121,20 +103,11 @@ class Election:
 def is_rereadable(
     dcid: str, *, single_reads: SingleReads, arcs_complete: Callable[[str], bool]
 ) -> bool:
-    """Whether a later walk can settle `dcid`, a candidate this walk left undismissed,
-    otherwise (`MemberGroup.undismissed_rereadable`).
+    """Whether a later walk can settle an undismissed candidate otherwise.
 
-    Not when the reader has its arcs complete. A trusted read is a read alone
-    (`SingleReads.arcs`) or a read with no probe budget that did not find any node
-    (`SingleReads.absent`). One that did not find any node, or has no definition arc
-    (`is_stub`), settles the candidate unless another read showed a definition arc
-    (`SingleReads.defined`), as `_read_root_twins` trusts such a read. A read alone that
-    includes a definition arc settles it too: a pass that leaves a candidate so read
-    undismissed does so because the read contradicts the reverse index, which named the
-    candidate under arcs that read lacks. The exception is a candidate a pass needed to read
-    alone again and left past its budget (`SingleReads.budget_left`). That candidate, and one
-    no trusted read reached, rests on a batch read, which can drop an arc, so a later walk,
-    whose budgets may reach it, can settle it."""
+    A trusted read settles it. A batch read does not, nor does a candidate a budget left unread, nor
+    a bare trusted read beside one that showed a definition arc.
+    """
     if arcs_complete(dcid):
         return False
     if dcid in single_reads.arcs:
@@ -157,9 +130,7 @@ def five_tuple_arcs_match(
     measurement_denominator: str | None,
     denominator_unresolved: bool = False,
 ) -> bool:
-    """Check the five-tuple arcs exactly. A `None` field requires an empty candidate arc.
-    unresolved denominators match `UNRESOLVED_NODE`. Pass `None` for fields already
-    proven by the lead reverse arc. Scalar arguments support other tuple types."""
+    """A `None` field requires an empty arc. Pass `None` for fields the lead reverse arc proves."""
     if not _matches_optional_arc(arcs, "populationType", population_type):
         return False
     if not _matches_optional_arc(arcs, "measuredProperty", measured_property):
@@ -185,24 +156,11 @@ def antichain_proven_complete(
     readings: Mapping[str, AbsentReading],
     role_keys: frozenset[str],
 ) -> bool:
-    """A confirmed root member proves that unseen members with extra constraint keys
-    would be dominated, whether they sit past a truncated page or behind a read that
-    could not be trusted. Same-keyset twins may remain unseen.
+    """Whether a confirmed root proves that unseen members with extra constraint keys are dominated.
 
-    Let `B` be the `value`-bound slot keys. Every member includes `B`. A confirmed
-    member with exactly those keys dominates members with extra keys when each
-    extra property reads `aggregate`. This covers unbound slots because their
-    keys can only extend `B`.
-
-    The root must cover `role_keys` (`role_class_covers`). The election reduces constraint
-    keys among the covering members only, so a root outside them dominates nothing, and an
-    unread member that covers would replace it.
-
-    The argument compares constraint keys. An unseen member of equal keys that declares
-    fewer roles than the root would be elected over it, so a truncated page also needs
-    `_root_elects_role_class`.
-
-    Returns `False` when `root_can_prove_complete` rules the argument out for these slots."""
+    The root must have exactly the `value`-bound keys and cover `role_keys`, and extra properties
+    must read `aggregate`. Same-keyset twins may stay unseen.
+    """
     if not root_can_prove_complete(slots=slots, readings=readings):
         return False
     return any(
@@ -213,18 +171,9 @@ def antichain_proven_complete(
 def root_covers_bound_keys(
     confirmed: Sequence[Member], *, slots: Mapping[str, SlotBinding], role_keys: frozenset[str]
 ) -> bool:
-    """Whether a root among `confirmed` covers the bound `role_keys` (`role_class_covers`),
-    so that no unread candidate changes which open keys join them.
-
-    The open keys join by what the election under the bound keys alone reads
-    (`electing_role_keys`). A root that covers the bound keys is a candidate of that
-    election and dominates every candidate with more constraint keys, under the bindings
-    `antichain_proven_complete` accepts. The election then reads members of the root's
-    constraint map whatever sits unread, and the members that place an open key for it
-    have that map too. A root that covers the elected keys covers a bound key among
-    them. With no bound key only a subject-only root does: beside a role-bearing root
-    alone, an unread subject-only member of more constraint keys would be read in its
-    place, and an open key would join only if a twin of that member placed it."""
+    """Whether a root covers the bound `role_keys`, so no unread candidate changes which open keys
+    join.
+    """
     return any(
         role_class_covers(root.declared_roles, role_keys) for root in roots(confirmed, slots=slots)
     )
@@ -238,17 +187,12 @@ def confirm_member(
     slots: Mapping[str, SlotBinding],
     trust_type_of: bool = False,
 ) -> Confirmation:
-    """Exclude candidates whose five-tuple or slot bindings fail, required arcs are
-    absent, or undeclared constraints appear. A slot with a value that `constraintProperties` does
-    not name counts as an absent arc, so a batch that lost the name is read again alone. Identity slots require resolvable
-    refs, so unbound unresolved markers fail. A constraint with multiple values passes its
-    binding when any of them does, whatever their order. Every other check applies as well, so
-    a candidate any of them rejects is rejected. One that would otherwise confirm yields no
-    member and includes its first multi-valued constraint (`Confirmation.conflict`), which
-    the walk settles after its final election (`_Confirmer.settle`).
+    """Whether one candidate matches the five-tuple and slots.
 
-    Check `typeOf` only when `trust_type_of=True`, on trusted winner re-reads.
-    Missing `typeOf` in a batch remains inconclusive."""
+    A slot value that `constraintProperties` does not name counts as an absent arc, so it is
+    re-read. Multi-valued constraints pass if any value does and are reported as a conflict.
+    `typeOf` is checked only with `trust_type_of`.
+    """
     matches, absence_caused = _matches_five_tuple(arcs, five_tuple)
     if not matches:
         return Confirmation(None, absence_rejected=absence_caused)
@@ -257,7 +201,7 @@ def confirm_member(
         return Confirmation(None, absence_rejected=False)
     constraints: dict[str, str] = {}
     conflict: MultiValuedConstraint | None = None
-    # A value on a slot that `constraintProperties` does not name shows that the read lost that arc.
+    # The read lost that name.
     absent = any(arcs.get(name) for name in slots if name not in constraint_names)
     for name in constraint_names:
         values = arcs.get(name, ())
@@ -292,10 +236,9 @@ def confirm_member(
 def read_alone(
     graph: MemberArcReader, dcids: Sequence[str], *, properties: Sequence[str]
 ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-    """Read each of `dcids` alone, `SINGLE_READ_CONCURRENCY` at a time, each read under a
-    copy of the caller's context (`dfo_data_tools.platform.runtime.executor.map_in_threads`), and return the
-    reads by dcid. On a failed read no further read starts, the started ones finish, and the
-    failure of the earliest dcid raises, as a loop over `dcids` would raise it."""
+    """Reads each dcid alone, concurrently. On failure the earliest dcid's error raises, as a loop
+    would.
+    """
 
     def read(dcid: str) -> dict[str, tuple[str, ...]] | None:
         return graph.node_arcs_many([dcid], properties=properties).get(dcid)
@@ -314,18 +257,11 @@ def election_suspects(
     *,
     readings: Mapping[str, AbsentReading],
 ) -> list[Member]:
-    """The subject-only members whose place in `election`, run over `members`, would
-    change if their `observationProperties` arc had a role.
+    """Subject-only members whose place in the election would change if they had a role.
 
-    When a subject-only member does not cover the election's keys and another member does,
-    coverage drops it. A member any winner's constraint keys dominate
-    (`dominates_constraint_keys`) falls to that winner whatever it declares. Every other
-    one is a suspect. When a subject-only member covers, which does not need any role key or
-    `observationAbout` alone, a subject-only winner is a suspect once some member declares
-    a role: declaring one would take it out of the class. A family in which every member
-    reads subject-only offers the election no other class and yields no suspect, since
-    reading each of its winners alone would cost one request per winner, up to
-    `DEFAULT_MEMBER_CAP`."""
+    A family that is all subject-only yields none, since re-reading every winner would cost a
+    request each.
+    """
     role_keys = election.role_keys
     by_dcid = {member.stat_var: member for member in members}
     winners = [by_dcid[dcid] for dcid in election.members]
@@ -350,19 +286,14 @@ def election_suspects(
 def _matches_optional_arc(
     arcs: Mapping[str, tuple[str, ...]], property: str, expected: str | None
 ) -> bool:
-    """Match one value exactly. `None` represents an empty arc tuple."""
+    """`None` means an empty arc."""
     return arcs.get(property, ()) == ((expected,) if expected else ())
 
 
 def _matches_five_tuple(
     arcs: Mapping[str, tuple[str, ...]], five_tuple: FiveTuple
 ) -> tuple[bool, bool]:
-    """Return `(matches, absence_caused)`. For unresolved-denominator asks, an empty
-    denominator arc sets `absence_caused=True`. Reverse filters establish value
-    presence, while candidate reads establish absence. `UNRESOLVED_NODE` is a value.
-    Unresolved asks match only markers, and concrete dcids reject them;
-    `_ProvisionalDenominatorReader` has already written the marker for a target typed
-    exactly `ProvisionalNode`."""
+    """Returns `(matches, absence_caused)`. `UNRESOLVED_NODE` is a value."""
     if not _matches_optional_arc(arcs, "populationType", five_tuple.population_type):
         return False, False
     if not _matches_optional_arc(arcs, "measuredProperty", five_tuple.measured_property):
@@ -390,12 +321,7 @@ def _matches_five_tuple(
 
 
 def constraints_resolve(declared: Collection[str], constraints: Mapping[str, str]) -> bool:
-    """Whether every constraint property in `declared`, the properties a member lists in
-    `constraintProperties`, includes a value in `constraints` that resolves to a node.
-
-    The walk admits no member that declares a constraint property with no value, or whose
-    value reads as `UNRESOLVED_NODE`, bound or not (`confirm_member`). Search applies this
-    same test to the members an answer lists."""
+    """Every declared constraint property has a value that resolves. Search applies this same test."""
     return all(constraints.get(name, UNRESOLVED_NODE) != UNRESOLVED_NODE for name in declared)
 
 
@@ -410,8 +336,9 @@ def _binding_allows(binding: SlotBinding, value: str) -> bool:
 
 
 def declared_roles(stat_var: str, observation_properties: tuple[str, ...]) -> tuple[str, ...]:
-    """Mirrors `dfo_data_tools.platform.vocabulary.declared_roles.declared_roles`'s contract exactly
-    (defined here to keep this package independent of `dfo_data_tools.materialise`)."""
+    """Must match `platform.vocabulary.declared_roles.declared_roles`; copied to keep this package
+    independent of `materialise`.
+    """
     if not observation_properties:
         return (OBSERVATION_ABOUT,)
     if OBSERVATION_ABOUT in observation_properties:
@@ -423,9 +350,7 @@ def declared_roles(stat_var: str, observation_properties: tuple[str, ...]) -> tu
 
 @dataclass(frozen=True, eq=False)
 class RoleClass:
-    """What `elect_role_class` reads of the ids that declare one role tuple and one set of
-    constraint keys. `role_class_facts` builds one instance per pair, so instances compare
-    by identity."""
+    """Compared by identity: `role_class_facts` builds one per role tuple and constraint-key set."""
 
     roles: tuple[str, ...]
     role_set: frozenset[str]
@@ -434,27 +359,18 @@ class RoleClass:
 
 @dataclass(frozen=True)
 class RoleClassFacts:
-    """The per-id facts `elect_role_class` reads, built once (`role_class_facts`) so that
-    elections over any subset of the ids read them."""
-
     class_of: Mapping[str, RoleClass]
-    """Each id's role class."""
     twin_of: Mapping[str, tuple[frozenset[tuple[str, str]], frozenset[str]]]
-    """Each id that may have a role twin, mapped to its constraint map and role set: the
-    ids whose constraint map other ids hold under another role set."""
+    """Constraint map and role set, for ids whose map appears under another role set."""
     smaller: Mapping[tuple[frozenset[tuple[str, str]], frozenset[str]], tuple[frozenset[str], ...]]
-    """For each such constraint map and role set, the role sets held under that map that
-    are strict subsets of it: the twins that displace it."""
+    """The strict-subset role sets under each such map, which displace it."""
 
 
 def role_class_facts(
     constraints_by_id: Mapping[str, Mapping[str, str]],
     roles_by_id: Mapping[str, tuple[str, ...]],
 ) -> RoleClassFacts:
-    """Return the facts `elect_role_class_of` reads for the ids of `roles_by_id`.
-
-    Twin candidates group by constraint map, and each group compares its distinct role
-    sets, so the work grows with the number of distinct sets, not the number of ids."""
+    """Built once, so elections over any subset are cheap."""
     classes: dict[tuple[tuple[str, ...], frozenset[str]], RoleClass] = {}
     class_of: dict[str, RoleClass] = {}
     map_of: dict[str, frozenset[tuple[str, str]]] = {}
@@ -486,10 +402,9 @@ def role_class_facts(
 
 
 def displaced_twins(facts: RoleClassFacts, order: Sequence[str]) -> set[str]:
-    """The ids of `order` a role twin among `order` displaces: one with the same constraint
-    map and a role set that is a strict subset of theirs. The id declaring the strict
-    superset is a breakdown over the extra roles and the other is its total, so the
-    breakdown is displaced. The result does not depend on the order given."""
+    """Ids displaced by a twin with the same constraint map and a strict subset of roles: the total
+    wins over its breakdown.
+    """
     twins = [(dcid, facts.twin_of[dcid]) for dcid in order if dcid in facts.twin_of]
     present = {twin for _dcid, twin in twins}
     return {
@@ -503,11 +418,7 @@ def displaced_twins(facts: RoleClassFacts, order: Sequence[str]) -> set[str]:
 
 
 def covers_role_keys(declared_roles: tuple[str, ...], role_keys: Collection[str]) -> bool:
-    """Return whether `declared_roles` places every key of `role_keys`.
-
-    A key is a declared role name or a flow-axis alias, resolved by
-    `dfo_data_tools.platform.vocabulary.roles.declared_role_for`, the resolver the mint's reproducibility check
-    and Search's role path apply."""
+    """A key is a role name or flow-axis alias, resolved as the mint and Search resolve it."""
     return all(declared_role_for(key, declared_roles) is not None for key in role_keys)
 
 
@@ -519,20 +430,11 @@ def electing_role_keys(
     open_role_keys: Collection[str],
     readings: Mapping[str, AbsentReading],
 ) -> frozenset[str]:
-    """Return the role keys an election over the ids of `order` reads.
+    """The bound keys plus the largest set of open keys that one published id, or its role twin,
+    covers.
 
-    `role_keys` are bound and `open_role_keys` open. An open key guides the election as a
-    preference, and joins the bound keys only where the ids the bound keys alone elect
-    publish an indicator by it: one of those ids, or an id of `order` with the constraint
-    map of one, its role twin, places it. A by-creditor twin places an open creditor and
-    displaces its total. A two-role id of other constraint values is a twin of no total,
-    so it places nothing for a question the totals answer, and the key is set aside.
-
-    The keys are `role_keys` and the largest subset of `open_role_keys` that one such id
-    covers together with them (`role_class_covers`). When two or more different subsets
-    of that largest size are covered, no open key outranks another and the keys are
-    `role_keys` alone, as they are when no such id covers any open key, so the election
-    runs as it would were the role unnamed."""
+    A tie between different largest sets adds none.
+    """
     bound = frozenset(role_keys)
     open_keys = frozenset(open_role_keys) - bound
     if not open_keys:
@@ -555,14 +457,7 @@ def admitting_roles(
     role_keys: Collection[str],
     readings: Mapping[str, AbsentReading],
 ) -> set[tuple[str, ...]]:
-    """Return the role tuples of the indicator the ids of `order` publish for a question that
-    binds `role_keys`: those of the ids `role_keys` alone elect, every id the election
-    leaves when it ties, and those of the ids of `order` that have the constraint map of
-    one of them under another role set, its role twins.
-
-    A key one of these tuples places is one the ids have an indicator by, so it joins an
-    election as an open key (`electing_role_keys`). Asked with no role key, they are the
-    roles a dataset publishing the ids declares."""
+    """Role tuples of the ids `role_keys` alone elect and of their role twins."""
     class_of = facts.class_of
     twin_of = facts.twin_of
     reading = _elect_under(facts, order, frozenset(role_keys), readings=readings).members
@@ -577,22 +472,13 @@ def admitting_roles(
 
 @dataclass(frozen=True)
 class RoleClassElection:
-    """The role class `elect_role_class` elects and its reduction."""
-
     family: tuple[str, ...]
-    """Ids of the elected class before antichain reduction, in the order given: the
-    covering ids that declare the elected role set. Every covering id when the election
-    ties."""
+    """Ids of the elected class before reduction; every covering id on a tie."""
     members: tuple[str, ...]
-    """The antichain of `family` over constraint keys, in the order given. Every id the
-    constraint antichain and the role-twin collapse leave when the election ties."""
     tied: bool
-    """Whether the ids the antichain and the twin collapse leave declare more than one role
-    set and no one of them is elected, which the caller refuses."""
+    """No one role set is elected, which the caller refuses."""
     role_keys: frozenset[str]
-    """The keys the election ran under: the bound ones and the open ones that joined
-    (`electing_role_keys`). An election over the same ids that binds these keys and
-    leaves none open elects the same family and members."""
+    """Bound keys plus the open ones that joined."""
 
 
 def elect_role_class(
@@ -604,41 +490,14 @@ def elect_role_class(
     open_role_keys: Collection[str] = (),
     readings: Mapping[str, AbsentReading],
 ) -> RoleClassElection:
-    """Elect the role class that answers `role_keys` among matched members.
+    """Elect the role class that answers `role_keys` among `order`, ids that already match every
+    binding.
 
-    `order` lists the ids that already match the five-tuple and every binding, with
-    their constraint maps in `constraints_by_id` and declared roles in `roles_by_id`.
-
-    `open_role_keys` join `role_keys` where the ids `role_keys` alone elect, or a role twin
-    of one, place them, and are set aside otherwise (`electing_role_keys`).
-    `RoleClassElection.role_keys` has the keys the election ran under. Role coverage
-    runs first: an id whose roles do not place every key (`covers_role_keys`) is dropped.
-    When no id covers them, every id stays, and the caller's reproducibility check names
-    the roles no member declares. An identity that binds no role key is about its
-    subject, the role an entity named without one takes, so the subject-only ids cover
-    it, and every id stays when none is subject-only.
-
-    The antichain over constraint keys under `readings` then keeps the least-constrained
-    ids, and role twins among them collapse to the total (`displaced_twins`): of two
-    ids with equal constraint maps whose role sets nest, the one declaring fewer roles
-    survives. A recipient-only total displaces its by-creditor twin when only the
-    recipient is bound, and the twin alone covers a bound creditor.
-
-    Of the role sets the ids left declare, the smallest is elected when every other one
-    contains it and the constraint keys of each id left that declares it are among those
-    of each id left that declares another: an id declaring a role the keys do not ask for
-    leaves when ids with fewer roles and its constraint keys can answer. A
-    by-creditor indicator with no total at its constraint values leaves for the totals
-    with other values of the same keys, and answers once the creditor is bound. The
-    family is every covering id of the elected role set and the members are the antichain
-    of the family alone, since an id of a role set the election does not read dominates
-    nothing. Role sets none of which sits inside all the others all survive, as do nested
-    role sets whose ids use other constraint keys: an indicator with fewer roles is the
-    total of none that breaks down by another property. `tied` reports both. Nested role
-    sets on other keys elect the smallest when twins prove it the totals
-    (`_twin_proven_totals`): each id left that declares it displaced its twin, and no
-    other id left has one. Recipient-only IDS disbursements elect so, where the walk and
-    the Datasets mint refused them with `MemberRoleDisagreement`."""
+    Ids not covering the keys drop, unless none covers. The constraint antichain then keeps the
+    least constrained, and twins collapse to the total. The smallest role set is elected when all
+    others contain it and its constraint keys are among theirs, or when twins prove it the totals;
+    otherwise the election is `tied`.
+    """
     return elect_role_class_of(
         role_class_facts(
             {dcid: constraints_by_id[dcid] for dcid in order},
@@ -659,11 +518,7 @@ def elect_role_class_of(
     open_role_keys: Collection[str] = (),
     readings: Mapping[str, AbsentReading],
 ) -> RoleClassElection:
-    """`elect_role_class` over ids whose facts `role_class_facts` built, for a caller that
-    elects over many subsets of one set of ids. Coverage, the antichain and the family
-    are decided once per role class, so an election reads each id a few times, and an
-    election with open keys runs twice: under the bound keys, then under the keys that
-    joined."""
+    """`elect_role_class` over prebuilt facts, for many subsets of one set of ids."""
     return _elect_under(
         facts,
         order,
@@ -681,7 +536,6 @@ def _elect_under(
     *,
     readings: Mapping[str, AbsentReading],
 ) -> RoleClassElection:
-    """`elect_role_class_of` under `role_keys` alone, with no open key."""
     class_of = facts.class_of
     present = {class_of[dcid] for dcid in order}
     covering = {
@@ -748,20 +602,12 @@ def _twin_proven_totals(
     displaced: Collection[str],
     role_set: frozenset[str],
 ) -> bool:
-    """Whether the survivors declaring `role_set` are totals their dataset publishes over
-    the roles the other survivors add, and those others are indicators it publishes only by
-    those roles.
+    """Whether the survivors of `role_set` are totals the dataset publishes both ways and no other
+    survivor has a twin.
 
-    Each survivor declaring `role_set` displaced a role twin among the ids elected over
-    (`displaced_twins`), so the dataset publishes its constraint map both ways. No other survivor
-    has a role twin among those ids, so none is a breakdown of a total the election reads.
-    World Bank IDS publishes its recipient totals of disbursements by creditor type, debtor
-    type, maturity, guarantee and netting, each beside its by-creditor twin, and two
-    by-creditor indicator keyed on the financing resource that have one lender each, the
-    International Monetary Fund and the International Development Association. A question
-    binding the recipient alone elects the totals. One binding the creditor too elects the
-    lender's indicator, which alone place it. A recipient-only indicator with no twin proves no
-    total, so a guaranteed debt total beside debt by creditor still ties."""
+    World Bank IDS does this for its recipient totals. Without a twin nothing proves a total, so the
+    election ties.
+    """
     displaced_maps = {facts.twin_of[dcid][0] for dcid in displaced}
     totals = False
     for dcid in survivors:
@@ -776,17 +622,13 @@ def _twin_proven_totals(
 
 
 def _keys_inside(classes: Collection[RoleClass], role_set: frozenset[str]) -> bool:
-    """Whether the constraint keys of each class of `classes` declaring `role_set` are
-    among those of each class declaring another role set, the test under which
-    `elect_role_class` reads the first as totals of the second."""
     own = {role_class.keys for role_class in classes if role_class.role_set == role_set}
     others = {role_class.keys for role_class in classes if role_class.role_set != role_set}
     return all(keys <= other for keys in own for other in others)
 
 
 def role_class_covers(declared_roles: tuple[str, ...], role_keys: Collection[str]) -> bool:
-    """`elect_role_class`'s coverage: `declared_roles` place every role key
-    (`covers_role_keys`), or with no role key, they declare the subject alone."""
+    """With no role key, only a subject-only member covers."""
     if role_keys:
         return covers_role_keys(declared_roles, role_keys)
     return declared_roles == (OBSERVATION_ABOUT,)
@@ -799,7 +641,6 @@ def elect(
     role_keys: frozenset[str],
     open_role_keys: frozenset[str] = frozenset(),
 ) -> RoleClassElection:
-    """Run `elect_role_class` over confirmed members, keyed by `StatVar`."""
     by_dcid = {member.stat_var: member for member in members}
     return elect_role_class(
         {dcid: member.constraints for dcid, member in by_dcid.items()},
@@ -812,7 +653,7 @@ def elect(
 
 
 def sorted_members(members: Sequence[Member], kept: Sequence[str]) -> tuple[Member, ...]:
-    """Return the members named in `kept`, sorted by NFC-normalised `StatVar`."""
+    """Sorted by NFC-normalised `StatVar`."""
     by_dcid = {member.stat_var: member for member in members}
     return tuple(
         sorted(
@@ -829,16 +670,6 @@ def minimal_antichain(
     role_keys: frozenset[str] = frozenset(),
     open_role_keys: frozenset[str] = frozenset(),
 ) -> tuple[Member, ...]:
-    """Keep the members `elect_role_class` leaves minimal under `role_keys` and
-    `open_role_keys`.
-    A proper subset of constraint keys dominates when each added property reads
-    `aggregate`, and among survivors with equal constraint maps a proper subset of
-    roles displaces its superset.
-    `not_declared` properties represent distinct populations.
-
-    An `unbound` slot selects the least-constrained member that covers it, while
-    `set` expands across values. Equal key sets remain together because domination
-    requires a proper subset. The shared reducer preserves order and keys by `StatVar`."""
     return sorted_members(
         members,
         elect(
@@ -853,8 +684,7 @@ def antichain_minimal_ids(
     *,
     readings: Mapping[str, AbsentReading],
 ) -> tuple[str, ...]:
-    """Retain ordered ids that survive domination. Keep unkeyed ids and ignore key sets
-    outside `order`. Compare distinct key sets once, then apply results to matching ids."""
+    """Keeps unkeyed ids."""
     ids_with_keys = frozenset(keys_by_id)
     distinct_key_sets = frozenset(
         keys_by_id[item_id] for item_id in order if item_id in ids_with_keys
@@ -880,9 +710,7 @@ def dominates_constraint_keys(
     *,
     readings: Mapping[str, AbsentReading],
 ) -> bool:
-    """Return whether `dominator_keys` is a proper subset and every missing property
-    reads `aggregate`. Unspecified properties default to `aggregate`. Any
-    `not_declared` property blocks domination."""
+    """Any `not_declared` missing property blocks domination."""
     if not dominator_keys < dominated_keys:
         return False
     return all(

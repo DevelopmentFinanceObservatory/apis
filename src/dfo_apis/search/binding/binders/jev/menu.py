@@ -1,10 +1,6 @@
-"""The bind menu as the Jev binder reads it: what each shape offers, indexed for questions.
+"""The bind menu as the Jev binder reads it.
 
-`jev_menu` reads a `BindRequest` the way the bind prompt lists it: each shape's fixed
-values, tie groups and candidate menus (`bind._qualifier_menu`), its listed constraint
-slots (`bind._listed_slots`) and the values it offers on each, and the union of offered
-values per slot across the menu. The request builder and the assembler both index slot
-values by position in that union (`asked_values`), so they read one list.
+The request builder and the assembler index slot values by position, so both read `asked_values`.
 """
 
 from __future__ import annotations
@@ -38,12 +34,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import MeasureValueRow
 
 type Prop = tuple[Axis, str]
-"""A constraint slot: its axis and property dcid."""
-
-# Slot values requested per property, from the start of the union.
 VALUE_CAP = 60
 
-# The ShapeDraft field each shape-kind measure axis reads.
 AXIS_FIELDS: dict[str, str] = {
     "populationType": "pop_type_dcid",
     "measuredProperty": "meas_prop_dcid",
@@ -53,14 +45,7 @@ AXIS_FIELDS: dict[str, str] = {
 
 @dataclass(frozen=True, slots=True)
 class JevMenu:
-    """What the bind menu offers, per shape and per slot.
-
-    `menus` has each shape's fixed values, tie groups and candidate menus, `listed` its
-    listed slots in order, and `offered` the values it offers on each. `properties` maps
-    every slot any shape lists to its label and the union of offered values, shape by
-    shape in menu order. `labels` maps a value dcid to its label, and `refused` has the
-    indices into `BindRequest.refused` of the readings a pinned part refused.
-    """
+    """`refused` indexes `BindRequest.refused`, the readings a pinned part refused."""
 
     request: BindRequest
     menus: tuple[_QualifierMenu, ...]
@@ -72,11 +57,6 @@ class JevMenu:
 
 
 def jev_menu(request: BindRequest) -> JevMenu:
-    """The bind menu for `request`.
-
-    A shape offers on each listed slot its displayed taxonomy values (at most
-    `bind._MAX_TAXONOMY_VALUES_SHOWN`), then the candidate menu's codes for that slot.
-    """
     shapes = request.shapes
     menus = tuple(
         _qualifier_menu(
@@ -130,13 +110,11 @@ def _value_label(shape: ShapeDraft, dcid: str) -> str | None:
 
 
 def asked_values(menu: JevMenu, prop: Prop) -> list[str]:
-    """The values of `prop` a question asks about, each at its position in the union: the
-    first `VALUE_CAP` the menu offers."""
+    """The values of `prop` a question asks about, each at its position in the union."""
     return menu.properties[prop][1][:VALUE_CAP]
 
 
 def prop_id(prop: Prop) -> str:
-    """The question-id form of a slot, ``axis:property``."""
     return f"{prop[0]}:{prop[1]}"
 
 
@@ -148,15 +126,10 @@ def describe(
     definition: bool = False,
     served: Sequence[str] = (),
 ) -> str:
-    """One shape as a question quotes it: its label, then what its five-tuple, fixed values
-    and the values `bindings` restrict it to (`restricting`) state beyond the label, and the
-    slots left that select parts of it. A bound value reads by
-    `stated_words_read.bound_values_label`: a declared grouping by its label, another
-    set's values joined by "or". With
-    `definition`, it also quotes the values the measure's definition fixes on properties
-    `bindings` leave unrestricted (`stated_words_read.implied_values`), as the stated-word
-    questions and Gemini's stated-words prompt do. It also quotes the `served` readings when their names differ from the label (`stated_words_read.serves_beyond_label`,
-    `stated_words_read.served_series`)."""
+    """One shape as a question quotes it.
+
+    `definition` also quotes the values the measure's definition fixes on unrestricted properties.
+    """
     reading = stated_reading(shape)
     parts = [f"{reading.measured_property} of {reading.population_type}"]
     if reading.qualifier:
@@ -184,9 +157,7 @@ def describe(
 
 
 def measure_values(shapes: Sequence[ShapeDraft]) -> list[MeasureValueRow]:
-    """Measure values on the shapes' five-tuple axes, each as its
-    canonical reading (`MeasureIndex.canonical_reading`), less each axis's default (the
-    first of its ``prefer``), in the measure index's order."""
+    """Canonical measure values on the shapes' axes, less each axis's default."""
     index = get_measure_index()
     held = {
         index.canonical_reading(getattr(shape, AXIS_FIELDS[axis.axis]) or "")

@@ -1,42 +1,11 @@
-"""Standalone ASGI app for `POST /internal/datasets/operations/{operation_id}/run`.
+"""Standalone ASGI app that runs queued jobs, at `POST /internal/datasets/operations/{id}/run`.
 
-The worker is a separate deployment: `dfo_apis.app` builds this app instead of the API surfaces
-when `DFO_WORKER_SURFACE` is truthy, and the main app never mounts it. It bypasses `Surface`,
-whose prefixes must start with `/api/`, so the route sits under `/internal/` for Cloud Run's
-internal ingress and has no problem-details envelope or trace id. Cloud Tasks uses HTTP status
-only. A 2xx ends a delivery. Other statuses retry. Cloud Run concurrency 1 allows one request per
-instance.
+It is a separate Cloud Run deployment with concurrency 1, selected by `DFO_WORKER_SURFACE`. Cloud
+Tasks reads only the status: 2xx ends a delivery and anything else retries.
 
-The lifespan builds the dependencies every run shares once per process: one artefact store, one
-graph client, one SDMX client, the whole-variable breadth reader over the process's facet profile
-cache (`dfo_apis.datasets.runtime.profile_breadth`), and one byte ledger that admits one build at a time
-(`ledger.ByteLedger.single`), which every job's materialisation reserves from. Each run's
-`DefinitionDeps` pairs them with the code index read under the run's bindings. Materialisation runs in a worker thread.
-
-Before it claims a job, the route waits for a due recheck of the graph
-release and then of the origin catalogue (`ReleaseService.refresh`, `CatalogueService.refresh`),
-so a swap runs while the delivery is open and Cloud Run gives the instance CPU. The two share `REFRESH_TIMEOUT_SECONDS`.
-A recheck that fails keeps what the process serves, and one that outlasts the cap runs on
-beside the run. While the release's is still running the catalogue's does not start, so no
-catalogue loads beside a release's view build. The delivery claims its row in every case. Both
-services recheck only there (`recheck_only_on_refresh`), since a swap that starts during a run
-can still be running after the response, when the instance has no CPU.
-
-A run's log lines have the Cloud Trace ID its task includes (`task_client`), the one of the request
-that queued it.
-
-The route verifies the OIDC token and claims the job for the task's submission
-(`operations.jobs.LiveJobStore.claim`), then runs the entry point for the job's kind, under one
-catalogue version and one release. A release swap has the run's permit. A delivery that finds the
-job inside another attempt's lease answers 409, and one that finds it finished or moved to a later
-submission answers 200. The job's runner settles the run's failures and retries. A run that crashes
-leaves its lease to lapse and answers 500.
-
-A task for an id without `JOB_ID_PREFIX` names an operation v1 queued, which nothing runs. The
-route logs it and answers 200, so the queue drops the task.
-
-Tests can inject every dependency. With dependencies omitted, `build_worker_app` resolves live
-services in its lifespan from shared and worker-specific settings.
+Release and catalogue are rechecked only before a job is claimed, since a swap started during a run
+could still be running after the response, when the instance has no CPU. A task whose id lacks
+`JOB_ID_PREFIX` names a v1 operation, which nothing runs, and answers 200 so the queue drops it.
 """
 
 from __future__ import annotations
@@ -135,15 +104,12 @@ from dfo_data_tools.release.serving.service import ReleaseService, get_release_s
 
 logger = logging.getLogger(__name__)
 
-# The clock the refresh cap is counted on.
 monotonic = time.monotonic
 
 WORKER_PLACE_SCOPE_MEMO_NAME = "datasets_worker.default_place_scope"
-"""The default-scope memo's registration name on the shared graph generation."""
-
 REFRESH_TIMEOUT_SECONDS = 120.0
-"""The longest a delivery waits for the release and catalogue rechecks before it claims. With
-`lease.RUN_DEADLINE_SECONDS` it stays under Cloud Tasks' 1,800-second dispatch deadline."""
+"""With `lease.RUN_DEADLINE_SECONDS` this stays under Cloud Tasks' 1,800-second dispatch deadline.
+"""
 
 RUN_ROUTE_PATH = "/internal/datasets/operations/{operation_id}/run"
 
@@ -151,8 +117,7 @@ RUN_ROUTE_PATH = "/internal/datasets/operations/{operation_id}/run"
 def _file_job_dispatch(
     job_store: LiveJobStore, task_client: TaskClient | None
 ) -> JobDispatch | None:
-    """The dispatch of the file jobs a publication leaves, on `task_client`, or `None`
-    without one, which leaves them to the `recover` task."""
+    """`None` without a task client, which leaves the file jobs to the `recover` task."""
     if task_client is None:
         return None
     return partial(dispatch_job_if_due, job_store=job_store, task_client=task_client)
@@ -169,26 +134,15 @@ def live_deps_factory(
     variable_breadth: VariableBreadthReader | None = None,
     settings: DatasetsBuildSettings | None = None,
 ) -> partial[DefinitionDeps]:
-    """Assembles a run's dependencies without I/O, and returns the `DefinitionDeps` partial
-    that a run completes with the code index it reads (`code_index=`).
+    """Assemble a run's dependencies without I/O, as a partial that a run completes with
+    `code_index=`.
 
-    The ceiling, member concurrency, build and capability version match the mint and definition
-    doors, keeping admission estimates and execution limits aligned and recording each run
-    under the release that produced it. A
-    run breaks a single-place facet tie on `variable_breadth`, as an inline build does, so both
-    elect one facet.
-
-    The factory has no code index, so a run reads the one its bindings give
-    (`build_worker_app`), party kinds included.
-
-    Its runs fold up to `worker_groupby_fold_max_rows`, the ceiling of a process with
-    one frame at a time (`ByteLedger.single`), the worker's and a maintenance run's, in place
-    of the serving surface's `groupby_fold_max_rows`, which the settings keep within a ledger
-    class cap. The copy skips that check, which bounds a shared ledger alone.
+    The settings must match the mint and definition doors, so admission estimates and execution
+    limits agree. The fold ceiling is the larger worker one, safe only with one frame at a time
+    (`ByteLedger.single`).
 
     Raises:
-        DatasetsConfigError: `worker_groupby_fold_max_rows` is set below `async_max_rows`
-            (`DatasetsBuildSettings.one_holder_fold_max_rows`).
+        DatasetsConfigError: `worker_groupby_fold_max_rows` is below `async_max_rows`.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings = _settings.model_copy(
@@ -274,7 +228,6 @@ def _live_build_services(
     settings: DatasetsBuildSettings,
     task_client: LiveTaskClient | None,
 ) -> BuildServices:
-    """The dataset store, the buckets a v2 build reads and writes, and the file job dispatch."""
     return BuildServices(
         store=store,
         objects=artifact_store.named_objects(Tier.working),
@@ -295,16 +248,13 @@ def _bearer_token(request: Request) -> str | None:
 
 
 async def _task_submission_count(request: Request) -> int | None:
-    """Returns a non-negative integer `submission_count`, or `None` if missing or malformed.
-
-    Booleans are invalid counts. The route rejects malformed bodies with 400.
-    """
+    """The `submission_count`, or `None` if missing or malformed."""
     try:
         body = await request.json()
     except ValueError:
         return None
     value = body.get("submission_count") if isinstance(body, dict) else None
-    # Python treats booleans as integers, but task counts require JSON integers.
+    # `bool` is a subclass of `int`.
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
     return value
@@ -324,30 +274,12 @@ def build_worker_app(
     build_services: BuildServices | None = None,
     on_close: Callable[[], None] | None = None,
 ) -> FastAPI:
-    """Builds the worker app, resolving omitted dependencies in its lifespan.
+    """Build the worker app, resolving omitted dependencies in its lifespan.
 
-    Tests can inject all dependencies. `catalogue` defaults to the process-wide service, so a
-    missing or unloadable `ORIGIN_CATALOGUE_URI` fails construction. `release` defaults to the
-    process-wide graph release service, so an unset `GRAPH_RELEASE_URI` or an unreadable release
-    fails construction. A
-    lifespan that builds live dependencies builds a task client on `DFO_TASKS_QUEUE`, with
-    `DFO_TASKS_BACKGROUND_QUEUE` as its background queue, if it is set. Injected `deps` serve every run as given. Deps the
-    lifespan builds take the code index each run reads under its bindings, since it can change
-    between runs. The lifespan reads it once under the served release, so a missing or malformed
-    index fails startup, and keeps none. A `worker_groupby_fold_max_rows` set below `async_max_rows`
-    fails construction (`DatasetsBuildSettings.one_holder_fold_max_rows`). A lifespan that builds
-    live dependencies first refuses a one-holder ledger that, beside the idle process, passes the
-    container's memory limit (`config.refuse_ledger_past_memory`), and logs one
-    `datasets_memory_limit_unknown` line where the limit is unknown.
-
-    The route claims a job through `job_store` (`LiveJobStore.claim`) with the kinds
-    `job_runners` names, and runs the entry point for its kind, with the run's deps and
-    `build_services`. `job_store`
-    defaults to a `LiveJobStore` on the lifespan's store, and `build_services` to that store,
-    the working bucket of the lifespan's artefact store (`LiveArtifactStore.named_objects`) for
-    writes, both buckets for reads, the copies to the pinned bucket, and the dispatch of file
-    jobs on the task client when the lifespan builds one. `on_close` runs as the
-    lifespan closes what it opened, for what a runner of `job_runners` opened itself.
+    A missing or unloadable `ORIGIN_CATALOGUE_URI` or `GRAPH_RELEASE_URI`, or a
+    `worker_groupby_fold_max_rows` below `async_max_rows`, fails construction. Startup also fails on
+    a missing or malformed code index, or a ledger past the container's memory limit. Injected
+    `deps` serve every run as given.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings.one_holder_fold_max_rows()
@@ -403,7 +335,7 @@ def build_worker_app(
                         )
 
                 if _deps is None and _deps_for_index is None:
-                    # Refuse a ledger the container cannot store before any pool or client opens.
+                    # Refuse a ledger the container cannot hold before any pool or client opens.
                     if refuse_ledger_past_memory(_settings) is None:
                         logger.warning(
                             "Datasets worker: the container memory limit is unknown, so the "
@@ -416,8 +348,8 @@ def build_worker_app(
                                 }
                             },
                         )
-                    # With the URL and invoker injected, only the optional queue is read
-                    # from the environment, so the required pair is never demanded.
+                    # With the URL and invoker injected, the required pair is not demanded from the
+                    # environment.
                     queues = (
                         worker_settings
                         if worker_settings is not None
@@ -479,20 +411,15 @@ def build_worker_app(
                         holders=materialise_ledger.most_holders,
                         pool_size=_settings.store_pool_size,
                     )
-                    # A release swap has the run's ledger, as on the API surface. The run
-                    # confirms that the service still serves its bound release before and
-                    # while it waits for its bytes and once it has them, so it builds its
-                    # frame beside the one release the service serves and refuses within one
-                    # wait slice of the swap (`admission.STALE_CHECK_SECONDS`). Before it waits, a run can
-                    # have a replaced release for as long as its head checks, its graph reads,
-                    # member resolution, the estimate and the budget decision take.
+                    # A release swap takes the whole ledger, so a run builds its frame beside one
+                    # release only. A run confirms its bound release before and after it waits for
+                    # bytes.
                     stack.callback(_release.register_swap_guard(materialise_ledger.exclusive))
                     # Parsed now, so a missing or malformed index fails startup.
                     with bound_served_release(_release):
                         get_index()
                     if _build_services is None:
-                        # The working bucket's handle is made at a job's first run, so
-                        # startup does not touch the artefact store.
+                        # Made at a job's first run, so startup does not touch the artefact store.
                         _make_build_services = partial(
                             _live_build_services,
                             store=store,
@@ -527,8 +454,9 @@ def build_worker_app(
                 _close_live()
 
     def _refresh_serving() -> None:
-        """Waits for a due release recheck, then a due catalogue recheck, under one cap. Leaves
-        the catalogue's to a later delivery while the release's is still running."""
+        """A release recheck still running at the cap leaves the catalogue's to a later delivery, so
+        no catalogue loads beside a release's view build.
+        """
         started = monotonic()
         if not _release.refresh(timeout=REFRESH_TIMEOUT_SECONDS):
             return
@@ -540,14 +468,13 @@ def build_worker_app(
         app.add_middleware(RequestMetricsMiddleware)
 
     async def _run_job(job_id: str, *, submission_count: int) -> JSONResponse:
-        """Claims a v2 job of a kind `job_runners` names for this delivery and runs its kind's
-        entry point. A delivery that finds the job terminal or moved to a later submission
-        answers 200, so the task stops, and one that finds it failed, as the claim's settle of
-        a lapsed lease leaves it at its attempt cap, first dispatches the jobs that wait on it
-        (`dispatch_waiters`). One for a job of a kind no entry point runs answers 200
-        `unsupported` and leaves the job as it was: no claim, no attempt, no failure, so an
-        image that runs the kind takes it. One inside another attempt's lease answers 409. An
-        entry point that raises answers 500 and leaves its lease to lapse."""
+        """Claim a job and run its kind's entry point.
+
+        A terminal or superseded job answers 200, so the task stops, and a failed one first
+        dispatches its waiters. A kind no entry point runs answers 200 without a claim, so an image
+        that runs it can take it. A live lease answers 409. A crash answers 500 and leaves the lease
+        to lapse.
+        """
         nonlocal _build_services
         if _build_services is None and _make_build_services is not None:
             with _lock:
@@ -588,8 +515,8 @@ def build_worker_app(
             job.attempt_count,
         )
         try:
-            # One catalogue version and one release serve the whole build. `to_thread`
-            # includes the bindings.
+            # One catalogue version and one release serve the whole build. `to_thread` carries the
+            # bindings.
             with bound_catalogue(_catalogue.snapshot()), bound_served_release(_release):
                 if _deps is not None:
                     run_deps = _deps
@@ -641,14 +568,13 @@ def build_worker_app(
             return JSONResponse({"status": "unsupported"}, status_code=200)
         submission_count = await _task_submission_count(request)
         if submission_count is None:
-            # Reject malformed tasks before claiming.
             logger.error(
                 "Datasets worker: task for operation %r has no valid submission_count",
                 operation_id,
             )
             return JSONResponse({"detail": "missing or invalid submission_count"}, status_code=400)
-        # Before the claim, so the wait spends none of the lease, and before the run reserves
-        # from the ledger, which a release swap takes whole. Both services recheck only here.
+        # Before the claim, so the wait spends none of the lease, and before the ledger reservation,
+        # which a release swap takes whole.
         await asyncio.to_thread(_refresh_serving)
         return await _run_job(operation_id, submission_count=submission_count)
 

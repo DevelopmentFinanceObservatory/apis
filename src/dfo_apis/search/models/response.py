@@ -217,9 +217,9 @@ class PartSource(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated because pydantic publishes a wrap serialiser's return annotation as
-        # the model's serialisation schema. The v1 wire leaves `identity`, `spec_id` and `served`
-        # out. A caller that reads them passes `ROW_IDENTITY_CONTEXT`.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema. v1 omits `identity`, `spec_id` and `served` unless the caller passes
+        # `ROW_IDENTITY_CONTEXT`.
         data = handler(self)
         if not (info.context and info.context.get(ROW_IDENTITY)):
             return data
@@ -405,7 +405,8 @@ class _AnsweredPart(_PartBase):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated for the reason `PartSource._serialize` gives.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema.
         data = handler(self)
         if self.search_unfinished and info.context and info.context.get(ROW_IDENTITY):
             data["search_unfinished"] = True
@@ -588,8 +589,7 @@ class Skill(StrictModel):
 
 
 def _kind_required(schema: dict[str, Any]) -> None:
-    """List `kind` as required in a response kind's JSON schema, since every serialised
-    response includes its discriminator while the constructor keeps its default."""
+    """Every serialised response includes `kind`, though the constructor defaults it."""
     required = schema.setdefault("required", [])
     if "kind" not in required:
         required.append("kind")
@@ -833,9 +833,4 @@ ResolveResponse = Annotated[
     Resolution | CatalogueAnswer | DeclinedAnswer,
     Field(discriminator="kind"),
 ]
-"""One resolve response, discriminated on `kind`: a `Resolution` carries parts
-and a computed `status`; a `CatalogueAnswer` and a `DeclinedAnswer` carry a
-scope and no parts."""
-
 RESOLVE_RESPONSE_ADAPTER: TypeAdapter[ResolveResponse] = TypeAdapter(ResolveResponse)
-"""Validates and serialises a `ResolveResponse` and publishes its JSON schema."""

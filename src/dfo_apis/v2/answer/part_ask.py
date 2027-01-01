@@ -1,12 +1,7 @@
-"""The phrases a route 4 part states in its members and not in its words:
-`unwritten_phrases`, and `NotAskable` for a v1 re-ask that a route 4 body cannot state.
+"""The phrases a route 4 part states in its members and not in its words.
 
-A part's `qualifiers`, `breakdowns` and `purpose_codes` each read as a phrase acting on its
-measure (`parsed_fields.read_qualifiers`): a qualifier as written, a breakdown as
-"by <breakdown>", a purpose code as "purpose code <number>". A place the part leaves out
-reads as "except <place>". The engine finds a left-out phrase or place in the request's
-query (`parsed_fields.parsed_exclusions`), so the query writes each phrase the part's
-`text` does not already write, and none twice.
+The engine finds a left-out phrase or place in the request's query
+(`parsed_fields.parsed_exclusions`), so the query writes each one, and none twice.
 """
 
 from collections.abc import Mapping
@@ -21,9 +16,6 @@ class NotAskable(ValueError):
 
 
 def unwritten_phrases(part: Mapping[str, Any]) -> list[str]:
-    """The phrases the route 4 `part` states in its members that its `text` does not write
-    as whole words, compared casefolded (`word_runs.writes_words`), in member order and
-    each once."""
     text = part["text"]
     phrases = [
         *(part.get("qualifiers") or ()),

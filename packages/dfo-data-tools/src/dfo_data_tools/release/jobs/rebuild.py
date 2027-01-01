@@ -1,42 +1,11 @@
-"""`python -m dfo_data_tools.release.jobs.rebuild --source DIR --dest DIR` rebuilds a stored release's DFO layer
-with the running code's declarations, base-party read and code-index export.
+"""`python -m dfo_data_tools.release.jobs.rebuild --source DIR --dest DIR` rebuilds a stored
+release's DFO layer with the running code, never writing `--source`.
 
-It opens the release `DIR/format-<FORMAT>/current.json` names under `--source`, or, where
-`--source` has no release of `FORMAT` and the running code declares `UPGRADES_FROM`, the
-release of that earlier format, whose platform parts this format reads unchanged. It reads the base
-parties its platform parts and `DECLARATIONS` name (`base_party_ids`) and each place's national
-currency (`read_national_currency_blob`) from the graph, as the builder does, builds the DFO
-parts (`build_dfo_parts`), and writes
-under `--dest` a release root whose pointer names a manifest with the stored platform parts and
-the new DFO parts, as a release of `FORMAT`. The stored `base_parties` and `national_currencies`
-parts are never read, so a tree that reads other arcs for its base parties builds its code index
-from its read. It reads no bucket. Every part
-file under `--dest` is a hard link into `--source` except the DFO parts the build changed, which
-are new files, so `--source` is never written. The manifest keeps the stored fields, `gates` and
-`builder_code_hash` included, apart from `format`, `parts` and `declarations_hash`. With unchanged
-declarations, base parties and export code it is the stored manifest byte for byte, under the
-stored release id.
+The eval gate copies this file and runs it in each checkout (`scripts/stage_eval_data.py`), so it
+imports only the DFO layer, the graph client and their errors, and reads every name a tree may lack
+with `getattr`.
 
-The graph is `DATASETS_GRAPH_BASE_URL` (the graph service's API root, `/core/api` included),
-with `DATASETS_GRAPH_TOKEN` as its optional token, as the apps read them; a `*.run.app` host
-gets a Cloud Run ID token from Application Default Credentials. The declarations are
-`DECLARATIONS` less the datasets `GRAPH_RELEASE_WITHHOLD_DATASETS` withholds, read as the
-builder reads it, so a release built with datasets withheld rebuilds under the same setting.
-
-It prints the rebuilt release id. It exits `GRAPH_UNAVAILABLE_EXIT` (3) when the graph read
-fails, answers no node for a base party, has an entity population past its ceiling, or
-truncates its listing of currency units (`GraphReadError`, `GraphCapExceededError`,
-`MissingBaseParties`, `EntityPopulationOverCeiling`, `UpstreamResponseError`). Otherwise a release the running code cannot open or rebuild raises:
-`ReleaseFormatError` when `--source` has no release of `FORMAT` or of a declared
-`UPGRADES_FROM`, and for a release this reader refuses, and `PlatformRefusal` where the
-declarations refuse the release.
-
-The eval gate copies this file outside its checkouts and runs it as a script in each tree's
-environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
-the graph client and its errors, `dfo_data_tools.materialise.vocabulary.errors` and
-`dfo_data_tools.indexes.origin_catalogue.serving.graph_options`, each from the tree's own
-layout, reads every name a tree may lack with `getattr`, and each app serves the code index
-its tree builds.
+It exits `GRAPH_UNAVAILABLE_EXIT` when the graph read fails or comes back incomplete.
 """
 
 from __future__ import annotations
@@ -84,7 +53,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 GRAPH_UNAVAILABLE_EXIT: Final = 3
-"""The exit status when the graph cannot answer the base parties."""
 GRAPH_BASE_URL_ENV: Final = "DATASETS_GRAPH_BASE_URL"
 GRAPH_TOKEN_ENV: Final = "DATASETS_GRAPH_TOKEN"
 _GRAPH_TIMEOUT_SECONDS: Final = 120.0
@@ -94,15 +62,11 @@ _GRAPH_ERRORS: Final = (
     GraphCapExceededError,
     MissingBaseParties,
     UpstreamResponseError,
-    # Read where it exists: a tree whose code predates it runs this file too.
     *filter(None, [getattr(dfo_module, "EntityPopulationOverCeiling", None)]),
 )
 
 
 class RebuildGraph(Protocol):
-    """The graph reads a rebuild makes: the base parties (`dfo_data_tools.release.parts.dfo.ArcReader`) and each place's
-    national currency (`read_national_currency_blob`). `dfo_data_tools.datacommons.graph.client.GraphClient` implements them."""
-
     def node_subjects(
         self,
         dcid: str,
@@ -125,13 +89,9 @@ def rebuild_dfo_layer(
     graph: RebuildGraph,
     declarations: Declarations = DECLARATIONS,
 ) -> Manifest:
-    """Writes under `dest` the release `source`'s pointer names, its DFO layer rebuilt under
-    `declarations` with the base parties and national currencies `graph` answers, and returns
-    its manifest. See the module docstring.
+    """Write under `dest` the release `source` points at, with its DFO layer rebuilt.
 
-    Raises `FileExistsError` when `dest` exists and is not empty, and what `open_release`,
-    `dfo_inputs`, `read_base_parties`, `read_national_currency_blob` and `build_dfo_parts`
-    raise.
+    Raises `FileExistsError` when `dest` exists and is not empty.
     """
     if dest.exists() and any(dest.iterdir()):
         raise FileExistsError(f"{dest} is not empty")
@@ -160,7 +120,6 @@ def rebuild_dfo_layer(
     del loaded
     inputs = dfo_inputs(platform, declarations)
     base_parties = read_base_parties(base_party_ids(inputs), graph=graph)
-    # Read where it exists: a tree whose code predates it runs this file too.
     read_currencies = getattr(dfo_module, "read_national_currency_blob", None)
     if read_currencies is None:
         built = build_dfo_parts(inputs, base_parties)
@@ -202,11 +161,10 @@ def rebuild_dfo_layer(
 
 
 def source_release_format(source: Path) -> int:
-    """The format of the release `rebuild_dfo_layer` rebuilds under `source`: `FORMAT` where
-    `source` has a pointer of it, else the running code's `UPGRADES_FROM` where `source` contains
-    a pointer of that. Raises `ReleaseFormatError` naming the formats `source` has otherwise.
-    `UPGRADES_FROM` is read where it exists, since a tree whose code predates it runs this file
-    too (`scripts/stage_eval_data.py`) and declares none."""
+    """`FORMAT` where `source` has a pointer of it, else `UPGRADES_FROM`.
+
+    Raises `ReleaseFormatError` when it has neither.
+    """
     if (source / pointer_path(format_version=FORMAT)).exists():
         return FORMAT
     earlier = getattr(format_module, "UPGRADES_FROM", None)
@@ -222,10 +180,6 @@ class _GraphClientOptions(TypedDict, total=False):
 
 
 def _graph_client_options() -> _GraphClientOptions:
-    """The `GraphClient` options the running tree's builders set from the environment:
-    `duplicate_lone_node_reads` from `dfo_data_tools.indexes.origin_catalogue.serving.graph_options.DUPLICATE_LONE_NODE_READS_ENV`, read
-    where the tree has it, since a tree whose code predates the setting runs this file too and
-    its `GraphClient` does not take any such argument."""
     from_env = getattr(origin_graph, "duplicate_lone_node_reads_from_env", None)
     if from_env is None:
         return _GraphClientOptions()
@@ -235,10 +189,7 @@ def _graph_client_options() -> _GraphClientOptions:
 
 
 def _running_declarations() -> Declarations:
-    """`DECLARATIONS` less the datasets the builder's setting withholds, resolved as the builder
-    resolves it (`dfo_data_tools.release.parts.declarations.withhold_setting`), so a rebuild under the
-    builder's environment rebuilds what it built. Read where it exists: a tree whose code
-    predates the setting runs this file too and withholds nothing."""
+    """`DECLARATIONS` less the datasets the builder's setting withholds."""
     withhold = getattr(declarations_module, "withhold_setting", None)
     env = getattr(declarations_module, "WITHHOLD_DATASETS_ENV", None)
     if withhold is None or env is None:

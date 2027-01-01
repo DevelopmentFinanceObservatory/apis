@@ -1,28 +1,8 @@
 """Admission of new pinned copies against the daily pin budgets.
 
-Every new pinned copy a caller asks for spends here: `copy_to_pinned` for the pin door's named
-artefact and each frame and derived root a share's create or snapshot conversion pins
-(`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`). A keep of a v2 version spends the
-same units in the transaction that writes its `hold` row, which records them as its charge
-(`spend_keep_units`). The serving-frame copies a pin makes (`doors.pin`) and the canonical frames
-`maintenance` renders again copy without it and spend nothing. A copy spends one unit of the day's
-pin budget (`AllowanceKind.pin_budget`, `DATASETS_PIN_DAILY_MAX`) and, for an open caller, one unit
-of the open callers' budget (`AllowanceKind.open_pin_budget`, `DATASETS_PIN_OPEN_DAILY_MAX`) and one
-of the caller's `pin` limit (`DATASETS_PIN_DAILY_ALLOWANCE`), all in one transaction before the
-copy, so a refusal by one spends none of the others. A spent budget refuses `PinBudgetExhausted` or
-`OpenPinBudgetExhausted`, 503 with `retryable: true` and `Retry-After` naming the reset at the
-next UTC midnight, and a spent limit `AllowanceExhausted`, 429. A unit charged to a keep that has
-not finished can come back, so its limit refuses `PinUnitHeld`, 503 with `retryable: true` and a
-`Retry-After` of `allowance.UNFINISHED_KEEP_RETRY_SECONDS`.
-
-The units pay for the copy that stands. A deduplicated copy, made by a concurrent pin whose units
-pay for it, gives them back, and so does one whose working bytes are gone. A copy that fails
-otherwise reads the pinned object: absent gives them back, and present or unreadable keeps them. A
-copy that stands keeps its units through any later failure of the write that asked for it, since
-the pinned bytes stay. A caller that skips the copy for an artefact already pinned spends nothing.
-
-A process that dies during the copy, or a refund that cannot be written, leaves the units spent
-until the day's limits reset at the next UTC midnight, one copy's units at most.
+All of a copy's units are spent in one transaction before it, so a refusal by one spends none. The
+units pay for the copy that stands and are given back when none does. A process that dies in the
+copy leaves them spent until the next UTC midnight.
 """
 
 from __future__ import annotations
@@ -121,7 +101,6 @@ _BUDGET_REFUSALS = {
 
 
 def _pin_spends(caller: Caller | None) -> list[Spend]:
-    """The units one new pinned copy takes for `caller`, in the order they refuse."""
     spends = [Spend(BUDGET_KEY, AllowanceKind.pin_budget)]
     if caller is not None:
         spends += [
@@ -132,8 +111,6 @@ def _pin_spends(caller: Caller | None) -> list[Spend]:
 
 
 def _spend_refusal(exhausted: AllowanceExhausted) -> Refusal:
-    """The refusal of the spend `exhausted` stopped: `PinUnitHeld` when an unfinished
-    keep has the unit, else the copy's for the day that spent it."""
     if exhausted.held_for is not None:
         return PinUnitHeld(retry_after=exhausted.held_for)
     budget = _BUDGET_REFUSALS.get(exhausted.kind)
@@ -141,7 +118,6 @@ def _spend_refusal(exhausted: AllowanceExhausted) -> Refusal:
 
 
 def _absent(artifacts: ArtifactStore, digest: str) -> bool:
-    """Whether the pinned object of `digest` was read and does not exist."""
     try:
         return not artifacts.exists(digest, tier=Tier.pinned)
     except Exception:
@@ -152,9 +128,9 @@ def _absent(artifacts: ArtifactStore, digest: str) -> bool:
 def _give_back(
     allowances: SharedAllowanceLedger, spends: Sequence[Spend], *, spent_at: datetime
 ) -> None:
-    """Refund `spends`. The copy's outcome stands, so a refund that fails is logged and not raised.
-    It is not tried again: one whose connection broke can have been committed, and a second would
-    give back a unit that another copy spent."""
+    """A failed refund is logged, not raised or retried: one whose connection broke can have
+    committed, and a second would give back a unit another copy spent.
+    """
     try:
         allowances.refund_units(spends, spent_at=spent_at)
     except Exception:
@@ -173,21 +149,14 @@ def copy_to_pinned(
     caller: Caller | None,
     clock: Clock,
 ) -> StoredArtifact:
-    """Copy `artifact_digest` from its working copy at `source`, a bucket and object name, to the
-    pinned tier, spending the units one new pinned copy takes (see the module docstring), and
-    return the pinned copy. `caller` names an open caller, and `None` a caller with the pin grant
-    or a service write, which spends the pin budget alone. `allowances=None` copies without
-    spending, for an operator's run.
+    """Copy `artifact_digest` from its working copy at `source` to the pinned tier, spending its
+    units. A failed copy keeps its units unless the pinned object is read as absent.
 
     Raises:
-        PinBudgetExhausted: The day's pin budget is spent. Nothing is copied.
-        OpenPinBudgetExhausted: The open callers' budget is spent. Nothing is copied.
-        AllowanceExhausted: The caller's `pin` limit is spent. Nothing is copied.
-        PinUnitHeld: An unfinished keep has the last unit. Nothing is copied.
+        PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: Nothing copied.
         DatasetsStoreUnavailable: The units could not be spent. Nothing is copied.
-        ArtifactNotFoundError: The working bytes are gone. The units are given back.
-        ArtifactWriteError, ArtifactInventoryError: The copy failed. The units are given back
-            when the pinned object is absent.
+        ArtifactNotFoundError: The working bytes are gone.
+        ArtifactWriteError, ArtifactInventoryError: The copy failed.
     """
 
     def copy() -> StoredArtifact:
@@ -220,17 +189,10 @@ def spend_keep_units(
     caller: Caller | None,
     clock: Clock,
 ) -> HoldCharge | None:
-    """Spend the units one new pinned copy takes for `caller`, as `copy_to_pinned` spends them,
-    in `tx`, the transaction of a keep of a v2 version that writes its holder's `hold` row on an
-    unkept version (`keeping.keep`), and return them as the charge the keep records on that
-    row. The units commit with the `hold` row, so one keep
-    per holder and version pays. The transaction that ends the row on a version still unkept
-    refunds the charge (`v2_versions.release_unkept_holds`, `v2_versions.release_hold`).
-    `allowances=None` spends nothing and returns `None`, for an operator's run.
+    """Spend a pinned copy's units inside `tx`, the keep's transaction that writes its `hold` row.
 
-    Raises:
-        PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
-            `copy_to_pinned`. Raised out of `tx`, they roll its spends back.
+    The units commit with the row, which records them as its charge, and ending the row on an unkept
+    version refunds them. Refusals raised out of `tx` roll the spends back.
     """
     if allowances is None:
         return None

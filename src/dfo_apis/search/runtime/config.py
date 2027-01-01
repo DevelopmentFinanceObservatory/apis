@@ -1,9 +1,5 @@
-"""Environment-backed settings for the Search engine.
-
-One ``SearchSettings`` object is built at import, so invalid values fail at
-startup. Consumers read fields through ``settings()`` at use time, allowing
-fixtures to replace the object and every caller to see the same settings.
-This module does not make any LLM or graph calls.
+"""Environment-backed settings for the Search engine, built at import so invalid values fail at
+startup. Read them through `settings()` at use time, so fixtures can replace the object.
 """
 
 import functools
@@ -39,15 +35,12 @@ from dfo_data_tools.materialise.rates.recipe_bodies import (
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 
-# Accepted values for SEARCH boolean flags. Whitespace is significant.
+# Whitespace is significant.
 _SEARCH_BOOL_TRUTHY = frozenset({"1", "true", "yes"})
 
 
 def _load_dotenv() -> None:
-    """Load unquoted, uninterpolated ``KEY=VALUE`` lines from ``.env``.
-
-    Existing environment values take precedence. Blank and comment lines are skipped.
-    """
+    """Load unquoted `KEY=VALUE` lines from `.env`; existing environment values win."""
     env_file = Path(__file__).resolve().parents[4] / ".env"
     if not env_file.is_file():
         return
@@ -61,58 +54,43 @@ def _load_dotenv() -> None:
 
 _load_dotenv()
 
-# ---------------------------------------------------------------------------
 # Fixed module constants without environment overrides.
-# ---------------------------------------------------------------------------
 
-# User-Agent identifying DFO API traffic in the graph's request logs.
+# Identifies DFO API traffic in the graph's request logs.
 USER_AGENT: str = "dfo-apis (+https://github.com/DevelopmentFinanceObservatory/apis)"
 
-# Fixed parsed-door caps duplicated as Pydantic ``Field(max_length=...)``
-# literals in dfo_apis.search.models, which avoids an engine import cycle and engine-extra dependency.
-# Oversized parsed input raises
-# Parsed inputs raise ``request_invalid``. ``max_variables`` clamps with a warning.
-# Keeping these values out of the environment keeps model and capability caps aligned.
+# Duplicated as `Field(max_length=...)` literals in `dfo_apis.search.models`, and not overridable,
+# so model and capability caps agree.
 SEARCH_MAX_PARTS: int = 6
-# Parsed-request part cap when every part names a `source_code`. Recall reads the
-# statistical variables a code names in place of matching variable_text, so a code part is cheap: six took
-# 1.0 s of server time on dfo-dev. Legs past `max_variable_concurrency` queue for a permit.
-# A request with any part lacking a code keeps SEARCH_MAX_PARTS.
+# The part cap when every part names a `source_code`, which is cheap to recall.
 SEARCH_MAX_CODE_PARTS: int = 32
 SEARCH_MAX_PART_ENTITIES: int = 16
 SEARCH_MAX_VARIABLE_TEXT_CHARS: int = 200
 SEARCH_MAX_ENTITY_TEXT_CHARS: int = 128
-# Text cap per stated-scope request, duplicated as the Field literal in
-# dfo_apis.search.models.stated_scope. Each text may have up to `max_query_chars` characters.
+# Duplicated as the `Field` literal in `models.stated_scope`.
 SEARCH_MAX_STATED_SCOPE_TEXTS: int = 64
 SEARCH_MAX_ROLE_TEXT_CHARS: int = 64
 SEARCH_MAX_TIME_TEXT_CHARS: int = 100
 SEARCH_MAX_UNIT_TEXT_CHARS: int = 100
 SEARCH_MAX_SOURCE_TEXT_CHARS: int = 200
 
-# Resolve doors in contract order, which capability_version hashes.
+# capability_version hashes this order.
 SEARCH_RESOLVE_DOORS: tuple[str, ...] = ("raw_text", "parsed")
 
-# Unserved contract doors, which capability_version hashes.
-# Empty while every contract-defined door is live.
+# capability_version hashes these.
 SEARCH_UNIMPLEMENTED_DOORS: frozenset[str] = frozenset()
 
-# Capability markers for native unit refs, whose currency roster comes from a graph read.
-# The hash records its source and the native ``current`` prices vocabulary. Constant
-# prices and other currencies come from conversion recipes.
+# Hashed by capability_version.
 SEARCH_UNIT_REF_SOURCE: str = "graph:currency_units"
 SEARCH_UNIT_REF_PRICES_VOCABULARY: tuple[str, ...] = ("current",)
 
-# The conversion recipe members this deployment applies, the sorted keys of
-# dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_BODIES. capability_version hashes them.
+# Hashed by capability_version.
 SEARCH_RECIPE_CLASSES: tuple[str, ...] = _MATERIALISE_RECIPE_CLASSES
 
-# Cap on NoData.unit_alternatives. The binder's largest candidate set is three, either
-# the three currencies for "francs" or "kr" or the three spec roles.
+# Cap on `NoData.unit_alternatives`.
 SEARCH_MAX_UNIT_ALTERNATIVES: int = 10
 
-# Connection limit for the Jev client's pool (`binders.jev_client._LIMITS`). The binder's
-# slots stay below it (`_validate_bounds`).
+# The binder's slots must stay below this pool limit.
 JEV_POOL_CONNECTIONS = 100
 
 
@@ -137,478 +115,268 @@ class SearchSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="SEARCH_", extra="forbid")
 
-    # -- LLM ------------------------------------------------------------
-    # Concrete default ties local evaluation baselines to one model. CI pins its value.
+    # A concrete id ties evaluation baselines to one model.
     engine_model: str = "gemini-3.5-flash-lite"
 
-    # The binder that reads each part's stated quantity and elects its shape
-    # (`dfo_apis.search.binding.binder_choice.configured_binder`): "gemini"; "jev", Jev with Gemini as its
-    # fallback on the `jev_traffic_pct` share of queries and Gemini on the rest, or
-    # "shadow", Gemini answering with Jev run beside it on `jev_shadow_sample` of calls. The
-    # response cache keys each answer on the binder its request was routed to and its model.
-    # The default is "jev", the binder dfo-dev and dfo-prod run, so a local run or corpus
-    # eval binds as production does. It needs TYPESAFE_API_KEY, without which the app
-    # refuses to start (`app._require_jev_key`); SEARCH_BINDER=gemini runs without it, as
-    # CI and the tests do.
+    # "jev" falls back to Gemini and needs TYPESAFE_API_KEY, without which the app refuses to start.
+    # "shadow" answers with Gemini and runs Jev beside it. The default matches dev and prod.
     binder: Literal["gemini", "jev", "shadow"] = "jev"
 
-    # Best-effort Gemini seed. Repeated identical queries matched on the pinned model.
-    # Defaults to 1. An explicit empty string selects unseeded sampling.
+    # An empty string selects unseeded sampling.
     llm_seed: int | None = 1
 
-    # Overrides the model-derived thinking level where that config is supported.
     llm_thinking_level: str | None = None
 
-    # Gemini API key for LLM calls. Reads unprefixed GEMINI_API_KEY.
     gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY")
 
-    # The Gemini Decisions API model the Gemini route asks the house move's ``split|P`` and
-    # ``narrow|P`` questions (`binders.gemini_decision`), whose answers decide the move
-    # (`region.phase_rank_bind._move_verdict`). Empty asks nothing and the house rule still
-    # applies on the Gemini route: a move with no slot to ask about stands, and a move that
-    # needs a question keeps the elected table, as an unanswered or failed question does.
+    # Asks the house move's `split|P` and `narrow|P` questions on the Gemini route. Empty asks
+    # nothing.
     move_decision_model: str = "gemini-decision-1"
 
-    # -- Jev ------------------------------------------------------------
-    # TypeSafe's System One model the Jev binder asks (`binders.jev_client`). A versioned id:
-    # the `jev-latest` alias moves when a release ships, and the Jev thresholds are fitted
-    # on this version.
+    # A versioned id: the `jev-latest` alias moves, and the Jev thresholds are fitted on this
+    # version.
     jev_model: str = "jev-1.13.0"
 
-    # TypeSafe API key. Reads unprefixed TYPESAFE_API_KEY, the SDK's variable.
     jev_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="TYPESAFE_API_KEY")
 
-    # Keys the `query_hmac` of the `resolve` log line. Empty leaves that field null.
+    # Empty leaves the log's `query_hmac` null.
     query_hmac_key: SecretStr = SecretStr("")
 
-    # Seconds one Jev call may take in all, from the wait for a concurrency slot through
-    # its retry and every chunk of a split request. Jev per part ran p50 281 ms and p95
-    # 622 ms, and chunked requests p95 about 1.1 s.
+    # One Jev call in all: slot wait, retry and every chunk.
     jev_ceiling_s: float = 2.5
 
-    # Jev requests in flight per event loop, chunks of a split request included. One
-    # search runs up to 8 legs at once, each with a Jev call in flight, so 64 serves 8
-    # concurrent searches without a slot wait. It stays below the client's 100-connection
-    # pool (`jev_client._LIMITS`): a call past the cap waits here and fails as `slot_wait`
-    # or `queued_timeout`, which the breaker ignores, where a wait in the pool would fail
-    # as `timeout` and open it.
+    # Per event loop. Below the 100-connection pool, since a wait here is ignored by the breaker and
+    # a wait in the pool would open it.
     jev_max_concurrency: int = 64
 
-    # Percent of queries, 0 to 100, `binder="jev"` routes to Jev, picked by a hash of the
-    # normalised query so a repeated query keeps its binder. The rest go to Gemini. Read only
-    # under `binder="jev"`, where every query goes to Jev unless a partial rollout sets it
-    # below 100.
+    # Percent of queries `binder="jev"` routes to Jev, by hash of the normalised query, so a repeat
+    # keeps its binder.
     jev_traffic_pct: int = 100
 
-    # Share of bind calls, 0 to 1, `binder="shadow"` also sends to Jev to compare with
-    # Gemini's answer.
     jev_shadow_sample: float = 0.0
 
-    # Share of those shadowed calls, 0 to 1, that ask Gemini a second time in place of Jev,
-    # so the comparison measures Gemini's disagreement with itself as its control.
+    # Share of shadowed calls that ask Gemini twice, to measure its disagreement with itself.
     jev_shadow_control: float = 0.05
 
-    # Shadow calls, Jev and control alike, in flight per event loop; a sampled call made
-    # while this many run goes unshadowed. Control calls take a Gemini pool of this many
-    # connections per event loop, separate from the served pool (`clients.llm.detached`), so a control never
-    # waits for a connection and never takes one from a served call.
+    # Per event loop. Control calls use a separate Gemini pool so they never take a served
+    # connection.
     jev_shadow_max_inflight: int = 4
 
-    # -- Studio router -----------------------------------------------------
-    # Whether a raw_text request that sets `studio_routing` is routed to Studio
-    # (`search.engine.entry.studio_routing`): "on" routes on the reading's analysis. "off"
-    # answers such a request as one without the field, which turns routing off without a
-    # client deploy.
+    # "off" disables Studio routing without a client deploy.
     studio_router: Literal["off", "on"] = "on"
 
-    # -- Query parser service ----------------------------------------------
-    # Base URL of the fine-tuned query parser (`clients.parser_service`). Set, a raw_text
-    # query is read by POSTing it to `{url}/parse` and answered through the parsed door,
-    # and the Gemini fallback on the parser's contract (`clients.parser_fallback`) reads a
-    # query the service does not answer. Empty, the default, reads every query with the
-    # fallback.
+    # Base URL of the query parser. Empty reads every query with the Gemini fallback.
     parser_service_url: str = ""
 
-    # Seconds one parser call may take. Under 10, so a query the service fails still has
-    # time to fall back to Gemini.
+    # Under 10, to leave time to fall back to Gemini.
     parser_service_timeout_s: float = 2.0
 
-    # Consecutive failed parser calls that open the client's circuit breaker
-    # (`parser_service.ParserBreaker`), and the seconds it then stays open, sending every
-    # query to the fallback without calling the service.
     parser_breaker_failures: int = 5
     parser_breaker_open_s: float = 30.0
 
-    # The id of the model pair the parser service serves, as its `/parse` and `/health`
-    # replies report it. The eval bank keys recorded parser replies on it.
+    # The eval bank keys recorded parser replies on it.
     parser_service_model: str = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 
-    # The Gemini model that reads a query when the parser service cannot
-    # (`clients.parser_fallback`), with the parser's prompt and target schema.
     parser_fallback_model: str = "gemini-3.5-flash-lite"
 
-    # -- Graph ------------------------------------------------------------
-    # Bare host of the Data Commons service, from SEARCH_GRAPH_BASE. Required, so
-    # a process with no graph target fails at import rather than reading another
+    # Required, so a process with no graph target fails at import instead of reading another
     # environment's graph.
     graph_base: str
 
-    # Optional x-graph-token secret. The WAF challenges data-centre IPs with browser checks.
-    # A matching token exempts trusted clients. Empty values omit the header.
+    # The WAF challenges data-centre IPs; a matching `x-graph-token` exempts the client.
     graph_token: str = ""
 
-    # The UN System Data Commons API root, which serves `undata/` dcids. It does not take any token.
-    # Reads unprefixed UN_GRAPH_BASE_URL, like every other surface and the catalogue job.
+    # Takes no token. The env name is unprefixed, as on every other surface.
     un_graph_base_url: str = Field(default=UN_BASE_URL, validation_alias=UN_BASE_URL_ENV)
 
-    # -- SDMX ------------------------------------------------------------
-    # Client-side /data caps. Data Commons leaves response-size limits to clients.
-    # Broad ODA health reads returned 154,839 rows/43.9 MiB. Peak measured response was
-    # Largest measured response reached 58.29 MiB.
-    # The 200,000-row/64-MiB caps admit those reads with margin.
-    # Preview reads use obs_preview_max_rows.
+    # Client-side `/data` caps, since Data Commons leaves response size to clients.
     sdmx_max_rows: int = 200_000
     sdmx_max_bytes: int = 64 * 1024 * 1024
 
-    # Per-call width for chunked SDMX reads. Defaults to dfo_data_tools.datacommons.sdmx's 8 and is bounded by the total.
     sdmx_chunk_concurrency: int = 8
 
-    # Both SDMX clients share the process-wide GET semaphore from clients/sdmx.py.
-    # Three runs of 520 GETs showed little benefit past 16. P95 rises 65% at 24.
-    # No errors occurred through 32.
-    # Must exceed sdmx_chunk_concurrency (8) so one call can use its full worker width and a
-    # reserve of at least 1 remains. It is the most GETs in flight: the place scope's reserve
-    # (place_scope.AWAITED_RESERVE, 4, fewer where it would leave ordinary GETs under
-    # sdmx_chunk_concurrency) is part of it (clients.sdmx.total_slots). At 20, 16 slots stay
-    # ordinary and 4 serve GETs a caller waits on. An explicit value is the whole cap including
-    # the reserve: 16 means 16 in flight.
+    # Process-wide cap on SDMX GETs in flight, including the place scope's reserve. Must exceed
+    # `sdmx_chunk_concurrency`. Little gain past 16; P95 rises at 24.
     sdmx_total_concurrency: int = 20
 
-    # Maximum role_series cache entries. 0 disables caching. A 26-facet, 8-role,
-    # 40-point entry measured about 35 KB, or about 18 MB at the 512-entry default.
-    # This worst case is small against the 150-266 MB process baseline on a 1 GiB instance.
+    # 0 disables caching.
     sdmx_facet_cache_size: int = 512
 
-    # Arrow bytes the materialise SDMX client keeps of completed observation reads, in total and
-    # per read. 0 disables caching. A read over the per-read cap is served and not kept, so one
-    # large preview cannot evict the rest.
+    # In total and per read, so one large preview cannot evict the rest. 0 disables.
     materialise_sdmx_cache_max_bytes: int = 64 * 1024 * 1024
     materialise_sdmx_cache_max_entry_bytes: int = 8 * 1024 * 1024
 
-    # A preview keeps up to this many rows per returned observation group. The raw
-    # fetch cap is this limit times the number of planned groups. Broad reads and
-    # inline display use separate caps.
+    # Rows per returned observation group.
     obs_preview_max_rows: int = 20_000
 
-    # Open-axis discovery filters the release's coverage view without a member-count cap.
-    # Its year floor and window-length cap are `dfo_apis.search.models.terms.scope_window.ScopeWindowSettings`.
-    # region_max_members bounds alt-shape observation-facet prewarming.
-    # The options candidate probe passes its `StatVar` set to the facet read.
+    # Bounds alt-shape facet prewarming only; open-axis discovery has no member cap.
     region_max_members: int = 700
 
-    # -- Timeouts ------------------------------------------------------------
-    # Passed to httpx.Client(timeout=...) as one number, which sets the
-    # connect, read, write, and pool timeouts alike.
+    # Sets httpx connect, read, write and pool timeouts alike.
     graph_timeout_s: float = 30
 
-    # Seconds the graph reads of one site on the request's critical path may take when their
-    # failure is swallowed, so the answer stands without them and notes the lost read
-    # (`degraded_reads.fail_open_reads`). When this budget itself ran out first the answer
-    # stands unwarned, and no cache stores it. It bounds the place-availability probe, menu
-    # and breakdown availability, the withheld re-read and its label read, a resubmit's named
-    # groups' label and type reads, and the label read of a value the bind drafted off the
-    # elected shape. The place probe's reads took 15 to 253 ms against dfo-dev, and the
-    # resubmit's label and type reads under 250 ms, so this leaves about eight times that. A
-    # stalled read then costs the request at most this long. A read that fails closed keeps
-    # the request deadline, as `convertibility._dated_plan` does, because a healthy read
-    # slower than this budget would turn a served answer into a gap.
+    # Budget for a site's graph reads whose failure is swallowed. A read that fails closed keeps the
+    # request deadline, since a slow healthy read would otherwise turn an answer into a gap.
     fail_open_read_budget_s: float = 2.0
 
-    # Seconds the nearest-real probe of a no-data answer may take in all: its relaxations'
-    # member walks, its presence read and its suggestions' reads
-    # (`phase_place_materialise._nearest_real_for`). On a buffered request each suggestion's
-    # preview runs afterwards under `fail_open_read_budget_s`. Probes against
-    # dfo-dev took 0.6 s at the median and 4.2 s at the 95th percentile. This budget would
-    # have cut 5 of 47, slow walks over gendered or age-banded population shapes, which then
-    # answer with no suggestion. A read cut by this budget notes no lost read, so those
-    # answers have no warning, and no cache stores them.
+    # Bounds the nearest-real probe of a no-data answer. A read cut by it notes no lost read, so the
+    # answer has no warning and is not cached.
     nearest_real_budget_s: float = 3.0
 
-    # Gemini HTTP timeout in seconds. genai expects milliseconds. This bounds each call so
-    # pipeline deadline handling can proceed.
+    # `genai` takes milliseconds.
     llm_timeout_s: float = 30
 
-    # clients/llm.py limits each event loop to this many HTTP/1.1 connections.
-    # Requests over the cap wait for a free connection up to llm_timeout_s.
+    # Per event loop; excess requests wait up to `llm_timeout_s`.
     llm_max_concurrency: int = 32
 
-    # Resolve's soft deadline in seconds from request start. The fan-out stops waiting for
-    # unfinished variables then and answers with what it has (`diagnostics.timed_out`).
+    # Soft deadline: the fan-out stops waiting and answers with what it has.
     request_timeout_s: float = 45
 
-    # Seconds past the soft deadline before resolve's hard cap ends the request with a 504.
-    # The hard cap also bounds every graph and SDMX
-    # read the request makes (`dfo_data_tools.platform.runtime.request_deadline`). Cancelling unfinished
-    # variables and assembling the partial answer take milliseconds, so the grace covers
-    # that work only. The `ai` repository's data-mcp gives up on a resolve at 50 s.
+    # Grace before the hard 504. The `ai` repository's data-mcp gives up on a resolve at 50 s.
     finalise_grace_s: float = 2
 
-    # Deadline from request start for a resubmit whose member walk reads the whole filtered
-    # set (`resubmit_subject_ceiling`). The full read of a deep-root family such as
-    # Person/count with gender=Female takes about 30 s on top of the capped walk, so 45 s
-    # does not leave any room for grounding and observations. Every other resubmit keeps
-    # request_timeout_s.
+    # For a resubmit whose member walk reads the whole filtered set, which 45 s does not cover.
     resubmit_full_read_timeout_s: float = 90
 
-    # -- Unit completion ---------------------------------------------------
-    # ISO 4217 code a unit phrase that names no currency completes to.
     unit_default_currency: str = "USD"
 
-    # -- Directional place constraint (PAC) ------------------------------
-    # Server default for place-as-constraint (PAC). When on, recipients bind directionally.
-    # Every request uses this server-side default. The wire has no override.
+    # Place-as-constraint: recipients bind directionally. The wire has no override.
     seam_default: bool = True
 
-    # -- Qualifier coverage -------------------------------------------------
-    # Sets what happens to a word of the variable no reader covers, beside a recognised
-    # code or rated unread beside none (`phase_rank_bind._coverage_records`). "refuse"
-    # records it, so the part refuses qualifier_not_bound with the near match. "log" logs
-    # the record it would add, with the binder's ratings, and answers as if it were absent.
+    # What an unread qualifier word does: "refuse" refuses the part as qualifier_not_bound, "log"
+    # only logs it.
     qualifier_coverage: Literal["log", "refuse"] = "refuse"
-    # The probability below which a word the coverage readers leave unread beside no code
-    # is unread: the binder rates how likely the selected reading states what the
-    # word names (`Binder.rate_words_stated`), and a word rated below it is a record. A
-    # word rated at or above it, or not rated, reads as stated.
+    # A word the binder rates below this is unread.
     stated_word_bar: float = Field(default=0.3, ge=0, le=1)
 
-    # -- Security / prompt safety ------------------------------------------
-    # FastAPI rejects longer queries with 422 before any LLM or graph call.
+    # Longer queries are refused before any LLM or graph call.
     max_query_chars: int = 2000
 
-    # -- Shape discovery ------------------------------------------------------
-    # /v2/resolve scope, passed verbatim as the request body's "target" field.
-    # "base_only" searches core Data Commons only, "custom_only" searches ONE's custom
-    # data only, "base_and_custom" searches both. The accepted set is exactly the
-    # mixer's ResolveTarget* constants (datacommonsorg/mixer,
-    # internal/server/v2/resolve/resolve.go).
+    # Must be one of the mixer's ResolveTarget values.
     resolve_target: str = "base_and_custom"
 
-    # Timeout in seconds for the UN System Data Commons resolve, which starts beside ours in
-    # recall. It is the HTTP call's hard deadline. How long a part waits for it is
-    # un_first_pass_wait_s. The UN resolve measured p50 0.73 s and p95 0.98 s.
-    # SEARCH_REQUEST_TIMEOUT_S still bounds the whole request.
+    # Hard deadline of the UN resolve; how long a part waits is `un_first_pass_wait_s`.
     un_resolve_timeout_s: float = 3.0
 
-    # How long a part waits for the UN leg, its resolve and the derivation of its shapes,
-    # from the start of derivation, in seconds. The UN derivation runs beside ours, and only
-    # a part whose DFO pass returns `no_data` or answers on a pick its binder doubted waits for
-    # it, or with un_on_first_menu one whose best shape is weak. Past it that part keeps our
-    # answer and includes un_system_unavailable. Run beside ours against the live UN
-    # deployment, ten queries' UN legs finished 0.89 to 1.57 s after derivation began; a
-    # 1.0 s wait missed one of the ten. The `un_derive` log line gives each derivation's
-    # time. Must be in (0, un_resolve_timeout_s].
+    # How long a part waits for the UN leg. Past it the part keeps our answer with
+    # un_system_unavailable. Must be in (0, un_resolve_timeout_s].
     un_first_pass_wait_s: float = 1.5
 
-    # Whether our pass's menu also has the UN leg's shapes, each meeting the same admission
-    # and its pool's floor (`phase_intake._merge_un_pool`). Only a part whose best shape
-    # scores below `phase_intake.UN_MERGE_WEAK_SCORE` takes them, waiting for the UN leg up
-    # to un_first_pass_wait_s. The UN shapes take the seats ours leave (`seating.seat_menu`).
-    # A part whose merged pass ends no_data still runs the UN pass, and one whose binder
-    # doubted its answer runs it over the UN shapes the menu did not select.
+    # Whether a weak first menu also seats the UN leg's shapes.
     un_on_first_menu: bool = False
 
-    # Timeout in seconds for a definite answer's related-measures reads (`related`), which
-    # start beside the answer's other post-election reads. Past it the answer states
-    # related_measures as null. Three graph reads, two of them side by side, measured
-    # 0.5-0.8 s on dfo-dev. A cold read beside a heavy answer's took up to 2 s, and this
-    # bound keeps that time from the answer.
+    # Past it related_measures is null.
     related_measures_timeout_s: float = 1.0
 
-    # Number of top-scoring detect_svs candidates kept after sorting descending by
-    # Client-side cap on top-scoring detect_svs candidates.
-    # unknown_score_threshold gates query-level abstention.
+    # Cap on `detect_svs` candidates kept by score.
     detect_k: int = 80
 
-    # Resolver scores span about 0.55-0.95. Calibration: France 0.6065 (unresolved),
-    # Kenya 0.7493, India 0.7628, GDP 0.9084, Spain 0.8226 (resolved), Brazil forest area
-    # 0.8230 versus 0.8184 (margin 0.0046).
-    # Scores below 0.65 are dropped. A query with no eligible shape returns variable_not_resolved.
+    # Shapes scoring below this are dropped. Resolver scores span about 0.55 to 0.95.
     unknown_score_threshold: float = 0.65
 
-    # The same floor for shapes the UN System Data Commons resolver recalls, independently
-    # scale. Its matches for the same variables score 0.69 to 0.91 against the same texts, and an
-    # unrelated control tops at 0.53.
+    # The same floor on the UN resolver's independent score scale.
     un_unknown_score_threshold: float = 0.65
 
-    # Minimum score for a recalled SV to be treated as confident (non-weak).
-    # Only used below as the lower bound of the RETRIEVAL_SCORE_WEAK info-warning band.
-    # Equal to unknown_score_threshold. Weak-match warnings start above this cutoff.
+    # Lower bound of the weak-score warning band.
     relevance_threshold: float = 0.65
 
-    # Scores between relevance_threshold and this value trigger RETRIEVAL_SCORE_WEAK, a
-    # warning that lowers confidence and does not set any status.
+    # Scores below this warn and lower confidence.
     weak_score_threshold: float = 0.75
 
-    # Maximum number of candidate specs returned in a CandidatesPart: the elected reading
-    # and its rivals under the status rule, in menu order.
     max_candidates: int = 6
 
-    # Variables above this post-extraction cap are dropped with a VARIABLES_CLAMPED warning.
     max_variables: int = 6
 
-    # Raw entity count checked before deduplication or span scanning. Overflow raises
-    # request_invalid because dropping an entity would hide a place from every variable.
-    # The cap 96 matches the parsed door's 6 parts x 16 entities and admits ordinary G20 asks.
-    # Resolvekit costs about 0.3-0.4 ms per entity. 96 takes tens of milliseconds of the
-    # 45-s request budget. The cap bounds work on the process's single shared resolver thread.
-    # The parsed door refuses past it too, counting the distinct dcids its parts pin and the
-    # names they resolve (`entity_checks.check_entity_count`).
+    # Counted before deduplication; overflow is refused, since dropping an entity would hide a
+    # place. 96 is the parsed door's 6 parts of 16 and bounds work on the single resolver thread.
     max_entities: int = 96
 
-    # Truncated phrases retain coded qualifiers because the matcher reads their leading text.
-    # The 200-character cap matches SEARCH_MAX_VARIABLE_TEXT_CHARS.
+    # Matches SEARCH_MAX_VARIABLE_TEXT_CHARS; truncation keeps the leading text the matcher reads.
     max_dropped_qualifier_length: int = 200
 
-    # Maximum number of candidate shapes (across all families) presented to the universal
-    # choose+bind prompt. Retrieval ranks shapes. The LLM elects the winner.
-    # 4 seats lose 21 elections on 399 definite dev items (97.5% to 93.0%).
-    # No acceptable shape ranks below 8: recall found an expected shape for 131 parts, the
-    # menu seated one for 127, and policy refused the other 4.
-    # Seating all 255 shapes fills more than 8 on 123 menus, gains nothing, adds 300 ms at
-    # p95, and sends up to 60,010 tokens against a 64k request ceiling.
+    # Shapes offered to choose+bind. 4 seats lose elections; seating all gains nothing and nears the
+    # 64k ceiling.
     bind_top_k: int = 8
 
-    # A Topic expands when its score is within this margin of the pool top, including the
-    # best non-topic candidate. This lets a specific SDG indicator Topic survive broader
-    # distractor Topics and higher-scoring non-topic candidates.
+    # Lets a specific Topic within this margin of the top survive broader distractors.
     topic_expand_margin: float = 0.05
 
-    # Drop roots above this leaf count. The per-root cap leaves other roots available.
-    # Topic and StatVarPeerGroup nodes can contain 1,700-5,200+ members.
+    # Topic and StatVarPeerGroup nodes can have thousands of members.
     topic_expand_max_members: int = TOPIC_EXPAND_MAX_MEMBERS
 
-    # Maximum independent Topic roots expanded per query, bounding BFS traversals.
     topic_expand_max_roots: int = 3
 
-    # Each BFS level costs one batched node_arcs call, independent of frontier width.
-    # Four levels cover the deepest observed SDG chain: indicator Topic, associated variable Topic,
-    # StatVarPeerGroup, then leaf StatisticalVariable (3 container hops).
+    # Four levels cover the deepest observed SDG chain.
     topic_expand_max_depth: int = TOPIC_EXPAND_MAX_DEPTH
 
-    # The one bound on the places a Spec binds, counted as distinct dcids per role and
-    # summed over the Spec's roles. The probe list a region expands to falls under the same
-    # bound. Only the subject list is sliced to the SDMX URL budget and flow-role filters
-    # travel whole, so the sum across roles must fit one request. Entity filters cost 4,399
-    # of the 7,800 URL bytes at 256 dcids, and 256 on each of two roles would exceed the
-    # budget. At 256 the bound covers all countries under Earth and 33 resolvekit groups.
-    # The UN is the largest, with 193 members. A first answer over the bound is `no_data`
-    # with `entity_set_too_large`, and a resubmit over it is refused `request_invalid`.
+    # Distinct places per Spec, summed over roles. Entity filters travel whole in the SDMX URL,
+    # whose budget 256 on each of two roles would exceed.
     max_child_places: int = 256
 
-    # Sample size per shape family across unasserted axes, for a family the code index does not
-    # list whole. One asserting `StatVar` confirms an axis.
-    # Truncated pages may omit unconfirmed axes from slot_options. Posted keys remain valid.
+    # One asserting `StatVar` confirms an axis; truncated pages may omit axes from slot_options.
     resubmit_axis_sample: int = 50
 
-    # Subjects a resubmit's or the options door's member walk reads when its first page
-    # truncates without proof. The Datasets mint shares the default, so all hit the same
-    # cached groups.
+    # The Datasets mint shares this default, so both hit the same cached groups.
     resubmit_subject_ceiling: int = DEFAULT_SUBJECT_CEILING
 
-    # Presence-check cap for raw options candidates, separate from resolve fan-out.
-    # At 500 it covers 256 Earth countries, 8 continents, and dozens of regions per country.
+    # Presence-check cap for raw options candidates.
     max_options: int = 500
 
-    # -- Variable pipeline concurrency ------------------------------------
-    # Concurrent variable legs per request. The limit must cover max_variables.
-    # Entity resolution uses one separate call for the full unique-entity set (up to
-    # max_entities).
+    # Must cover max_variables.
     max_variable_concurrency: int = 8
 
-    # -- Client-side caches (per-LiveGraphClient, cleared on restart) -----
-    # Observation-facet LRU entries keyed by (stat_var, entity, needs_dates). Cleared on restart.
     obs_cache_size: int = OBS_CACHE_SIZE
 
-    # detect_svs LRU entries use (generation stamp, catalogue build, UN setting, query,
-    # resolve_target, detect_k) as the key.
     detect_cache_size: int = 256
 
-    # node_arcs and node_arcs_batch share an LRU keyed by dcid. Cleared on restart.
     arcs_cache_size: int = ARCS_CACHE_SIZE
 
-    # LRU entries for node_observation_properties_batch, separate from the full-arc cache.
-    # Only live reads use this cache. Mirrored variables use the catalogue's arc tables.
+    # Only live reads use it; mirrored variables use the catalogue's arc tables.
     obs_properties_cache_size: int = OBS_PROPERTIES_CACHE_SIZE
 
-    # -- Response cache (process-wide, shared across requests) ------------------
-    # Enable raw-text response caching. The deployed model/seed pin preserves behaviour.
     response_cache_enabled: bool = True
 
-    # Bytes of stored answers retained before LRU eviction. The cache stores each answer
-    # compressed, and both caps count the compressed bytes.
+    # Compressed bytes.
     response_cache_max_bytes: int = 64 * 1024 * 1024
 
-    # Compressed bytes of one answer. A larger one is served without storage, protecting other
-    # entries from eviction, and so is one whose plain size is over
-    # `search.engine.response_cache_flow.MAX_PLAIN_ENTRY_BYTES` (8 MiB).
+    # Compressed bytes of one answer.
     response_cache_max_entry_bytes: int = 2 * 1024 * 1024
 
-    # OptionsPopulation memo, one per search_surface(), keyed by (identity.shape, identity.slots).
-    # Defaults on, like response_cache_enabled.
     options_population_cache_enabled: bool = True
 
-    # Maximum distinct (identity.shape, identity.slots) populations cached before LRU eviction.
     options_population_cache_max_entries: int = Field(default=256, ge=1)
 
-    # Process-wide options cache, keyed after resolve_options_target and enabled by default.
-    # Cache warning-free responses only. Run validation and role/anchor refusals on each request.
-    # A hit skips response building.
+    # Caches warning-free responses only; validation and refusals still run on each request.
     options_response_cache_enabled: bool = True
 
-    # Maximum distinct options-response keys cached before LRU eviction.
     options_response_cache_max_entries: int = Field(default=512, ge=1)
 
-    # LLM memo lifetime. Cached answers have no graph-generation stamp.
+    # Cached answers have no graph-generation stamp.
     llm_memo_ttl_s: float = 3600
 
-    # Exact retained JSON-byte cap before LRU eviction. 0 disables memoisation.
+    # 0 disables memoisation.
     llm_memo_max_bytes: int = 16 * 1024 * 1024
 
-    # Oversized answers are served without storage, protecting other memo entries from eviction.
     llm_memo_max_entry_bytes: int = 256 * 1024
 
-    # -- Observation values ------------------------------------------------
-    # Worker cap for one preview fetch. 1 runs its pairs sequentially.
-    # Each variable leg has a preview pool. obs_preview_total_concurrency caps aggregate fetches.
+    # Per variable leg; 1 runs pairs sequentially.
     obs_preview_concurrency: int = 8
 
-    # Process-wide semaphore caps preview pair fetches.
     obs_preview_total_concurrency: int = 32
 
-    # On dev, 139 node-arc chunks took 5.9 s at 8 threads.
-    # At 16 threads they took 2.75 s, with no errors or continuation tokens.
     node_arc_call_concurrency: int = 16
 
-    # Process-wide cap on node-arc batch POSTs, including halving retries.
-    # Node label/type reads are outside this bound. Each batch POST has one permit.
-    # Must be at least node_arc_call_concurrency.
+    # Covers halving retries. Must be at least node_arc_call_concurrency.
     node_arc_total_concurrency: int = 32
 
-    # Process-wide cap for materialise facet-probe POSTs. Also limits each call's worker pool.
+    # Also limits each call's worker pool.
     facet_probe_total_concurrency: int = 8
 
-    # -- Recall quality, acronym canonicalisation, and relevance floor --------
-    # Expand the code index's variable aliases before bare-variable detection. Other fields
-    # keep their input.
     acronym_canonicalize: bool = True
 
-    # Drop candidates below 0.30 before shape derivation. Topic candidates are exempt.
-    # Correct fixture scores include GDP at 0.619 and life expectancy in Kenya at 0.562.
-    # Unresolvable queries score well below 0.3. Query-level unknown_score_threshold is 0.65.
+    # Topic candidates are exempt. Correct matches score as low as 0.56.
     recall_score_floor: float = 0.30
 
-    # -- Eval-harness build fingerprint -------------------------------------
-    # Eval fingerprint for comparing runs. Diagnostics expose the image commit separately.
     engine_build: str = "search-engine-dev"
 
     # SEARCH_CAPABILITY_VERSION overrides `capability_version`. Empty derives it.
@@ -619,7 +387,6 @@ class SearchSettings(BaseSettings):
     @field_validator("llm_seed", mode="before")
     @classmethod
     def _seed_empty_string_opts_out(cls, value: object) -> object:
-        """An explicit empty string opts back out to unseeded sampling (None)."""
         if isinstance(value, str) and value.strip() == "":
             return None
         return value.strip() if isinstance(value, str) else value
@@ -659,20 +426,18 @@ class SearchSettings(BaseSettings):
 
     @functools.cached_property
     def capability_version(self) -> str:
-        """Capability token stated in problem details and every Spec's trace, distinct from
-        `schema_version`: `SEARCH_CAPABILITY_VERSION` where set, otherwise the ``cap_`` hash
-        (`_compute_capability_version`). The hash reads the served schema and so the code
-        index, so it is computed on first read, once per settings object."""
+        """`SEARCH_CAPABILITY_VERSION` where set, else a hash. Computed on first read, since the
+        hash reads the code index.
+        """
         return self.capability_version_override or self._compute_capability_version()
 
     def _capability_version_payload(self) -> dict:
-        # Imported here: the schema module reads the models and the code index, which load
-        # after this module's settings.
+        # Imported here: the schema module reads the models and code index, which load after these
+        # settings.
         from dfo_apis.search.models import capability_schema as schema
 
         return {
-            # The served schema without its prose: a field's name, type, `enum`, `const` or
-            # `default` moves the token, a reworded description does not.
+            # Annotations are stripped, so a reworded description does not move the token.
             "wire_schema": strip_schema_annotations(schema.schema_payload()),
             "doors": {
                 door: door not in SEARCH_UNIMPLEMENTED_DOORS for door in SEARCH_RESOLVE_DOORS
@@ -709,15 +474,8 @@ class SearchSettings(BaseSettings):
         }
 
     def _compute_capability_version(self) -> str:
-        """Deterministic `capability_version` token: a short content hash over
-        this deployment's stable capability fields (per-door liveness, the
-        place-as-constraint default, and the caps) and the engine's request and response
-        schema (`dfo_apis.search.models.capability_schema.schema_payload`,
-        without annotations), so a wire change or a config
-        change mints a new token while repeated boots of the identical config
-        agree on the same one. The running image's commit sha is excluded
-        from this hash, so a rebuild with no behaviour change mints no new
-        token.
+        """A hash of the stable capability fields and the wire schema. The image's commit sha is
+        left out, so a rebuild alone mints no new token.
         """
         canonical = json.dumps(
             self._capability_version_payload(), sort_keys=True, separators=(",", ":")
@@ -727,7 +485,6 @@ class SearchSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_bounds(self) -> "SearchSettings":
-        """Startup validation: raises ValueError at import, before the port binds."""
         self._validate_retrieval_bounds()
         self._validate_score_and_candidate_bounds()
         self._validate_bind_and_cache_bounds()
@@ -738,7 +495,6 @@ class SearchSettings(BaseSettings):
         return self
 
     def _validate_retrieval_bounds(self) -> None:
-        """SDMX read caps, observation-preview caps, and the region member cap."""
         if self.sdmx_max_rows < 1:
             raise ValueError(f"SEARCH_SDMX_MAX_ROWS must be >= 1; got {self.sdmx_max_rows!r}")
         if self.sdmx_max_bytes < 1:
@@ -780,7 +536,6 @@ class SearchSettings(BaseSettings):
             )
 
     def _validate_score_and_candidate_bounds(self) -> None:
-        """Score thresholds and the resolved-`StatVar`/candidate/variable/entity ceilings."""
         if not (0 < self.relevance_threshold <= 1):
             raise ValueError(
                 f"SEARCH_RELEVANCE_THRESHOLD must be in (0, 1]; got {self.relevance_threshold!r}"
@@ -797,7 +552,6 @@ class SearchSettings(BaseSettings):
             raise ValueError(f"SEARCH_MAX_ENTITIES must be >= 1; got {self.max_entities!r}")
 
     def _validate_bind_and_cache_bounds(self) -> None:
-        """Dropped-qualifier limits, bind/detect caps, and read-cache sizes."""
         if self.max_dropped_qualifier_length < 1:
             raise ValueError(
                 "SEARCH_MAX_DROPPED_QUALIFIER_LENGTH must be >= 1; got "
@@ -816,7 +570,6 @@ class SearchSettings(BaseSettings):
             )
 
     def _validate_topic_and_place_bounds(self) -> None:
-        """Resolve-target mode, topic-expand bounds, and place/option caps."""
         if self.resolve_target not in {"base_only", "custom_only", "base_and_custom"}:
             raise ValueError(
                 "SEARCH_RESOLVE_TARGET must be one of 'base_only', 'custom_only', "
@@ -865,7 +618,6 @@ class SearchSettings(BaseSettings):
             raise ValueError(f"SEARCH_MAX_OPTIONS must be >= 1; got {self.max_options!r}")
 
     def _validate_timeout_and_preview_bounds(self) -> None:
-        """Graph/LLM/Jev/request timeouts, Gemini, Jev and observation-preview concurrency."""
         if self.graph_timeout_s <= 0:
             raise ValueError(f"SEARCH_GRAPH_TIMEOUT_S must be > 0; got {self.graph_timeout_s!r}")
         if self.fail_open_read_budget_s <= 0:
@@ -970,8 +722,6 @@ class SearchSettings(BaseSettings):
             )
 
     def _validate_concurrency_and_deployment_bounds(self) -> None:
-        """Graph-read concurrency, the recall score floor, and deployment
-        identity bounds (LLM thinking level, graph base URL scheme)."""
         if self.node_arc_call_concurrency < 1:
             raise ValueError(
                 "SEARCH_NODE_ARC_CALL_CONCURRENCY must be >= 1; got "
@@ -1003,9 +753,7 @@ class SearchSettings(BaseSettings):
                 f"got {self.llm_thinking_level!r}"
             )
         graph_base_parsed = urlparse(self.graph_base)
-        # https:// is allowed for any host. http:// is allowed only for the loopback
-        # dev hosts, compared by exact hostname so spoofs like http://localhost.evil.com
-        # or http://127.0.0.1.attacker are rejected.
+        # http is allowed only for loopback hosts, compared by exact hostname to stop spoofs.
         if not (
             graph_base_parsed.scheme == "https"
             or (
@@ -1019,7 +767,6 @@ class SearchSettings(BaseSettings):
             )
 
     def _validate_cache_and_memo_bounds(self) -> None:
-        """Response-cache and LLM-memo settings."""
         if self.response_cache_max_bytes < 1:
             raise ValueError(
                 "SEARCH_RESPONSE_CACHE_MAX_BYTES must be >= 1; got "
@@ -1061,10 +808,4 @@ SETTINGS: SearchSettings = SearchSettings()
 
 
 def settings() -> SearchSettings:
-    """Return the process-wide SearchSettings object.
-
-    Constructed once at import (`SETTINGS` above). A test fixture installs a
-    different constructed instance for its duration via
-    `monkeypatch.setattr(dfo_apis.search.runtime.config, "SETTINGS", SearchSettings(...))`.
-    """
     return SETTINGS

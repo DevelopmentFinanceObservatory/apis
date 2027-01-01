@@ -1,15 +1,8 @@
-"""Whether an answer can have a source row that an operator named as wrong
-(`stores.database.withheld_rows`), and whether a preview shows one.
+"""Judge whether an answer can have, or a preview shows, a source row an operator named as wrong.
 
-`can_have_one` judges a dataset by its definition and the variables it serves. No data is read, so
-an answer from the cache, a candidate and a near match are judged like a fresh answer, and so is a
-dataset that an answer names or that a pick of an option reads. The years and the source take no
-part. An answer over some years can still state how far all the data go, and one that pins no source
-can read another source over other years.
-
-`shows_one` judges a preview. A series states what `datasets.frames.withheld` compares in a build:
-its variable, the nodes of its roles, the date of each point and the source. The unit and the value
-take no part, so a converted figure is found too."""
+Datasets are judged by definition and variables alone, so cached answers and picks are judged like
+fresh ones. Units and values take no part, so a converted figure is found too.
+"""
 
 from __future__ import annotations
 
@@ -29,7 +22,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
 if TYPE_CHECKING:
-    # Search loads no database module when its own stores are off.
+    # Search loads no database module when its stores are off.
     from dfo_apis.stores.database.withheld_rows import WithheldRows
 
 type Rows = frozenset[WithheldRows]
@@ -39,7 +32,6 @@ _OBSERVATION_ABOUT = "observationAbout"
 
 
 def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRows]) -> bool:
-    """Whether a point of `observations` is one of `rows`. With no row nothing is read."""
     if not rows or observations is None:
         return False
     return any(_is_of(series, each) for series in observations.series for each in rows)
@@ -48,10 +40,7 @@ def shows_one(observations: SpecObservations | None, rows: Collection[WithheldRo
 def can_have_one(
     identity: BaseIdentity, served: Collection[str] | None, rows: Collection[WithheldRows]
 ) -> bool:
-    """Whether the data of `identity` can have one of `rows`: it serves the row's variable, and its
-    definition leaves a role for each node of the row (`_has_room`). `served` are its variables.
-    Where they are not known (None), it can serve each one that its measure does not rule out
-    (`_can_measure`). With no row nothing is read."""
+    """Where `served` is None, the dataset can serve any variable its measure does not rule out."""
     if not rows:
         return False
     names = None if served is None else set(map(_bare, served))
@@ -67,9 +56,6 @@ def can_have_one(
 
 
 def _can_measure(identity: BaseIdentity, variable: str) -> bool:
-    """Whether `variable` can be one that `identity` reads. A pinned variable is the only one its
-    identity reads. Any other identity reads none that the code index lists with another population
-    or measured property than it has itself, or gives a component of its composite."""
     shape = identity.shape
     if isinstance(shape, IdentityShapePin):
         return _bare(shape.id) == variable
@@ -86,8 +72,6 @@ def _can_measure(identity: BaseIdentity, variable: str) -> bool:
 def _measures(
     identity: BaseIdentity, shape: IdentityShapeSchema
 ) -> set[tuple[str | None, str | None]]:
-    """The population and measured property of `identity`, whose shape is `shape`, and those that
-    each component of a composite it names reads in their place."""
     source = (identity.facets or {}).get("provenance")
     refs = {getattr(source, "ref", None), *getattr(source, "refs", ())}
     measures = {(shape.population_type, shape.measured_property)}
@@ -105,12 +89,9 @@ def _measures(
 
 
 def _has_room(entities: Mapping[str, frozenset[str]], row: WithheldRows) -> bool:
-    """Whether a source row with every node of `row` can be of a definition that binds `entities`.
-
-    A source row has one node in each role its variable declares. So each node of `row` needs a
-    role of its own, one that the definition binds to that node or leaves unbound. A key that names
-    no declared role binds none. A row with more nodes than declared roles contradicts what is known
-    of the variable, so it is taken to have room."""
+    """Whether every node of `row` can have a separate role that the definition binds to it or
+    leaves unbound. A row with more nodes than declared roles is taken to have room.
+    """
     roles = _declared_roles(row.stat_var, entities)
     if roles is None or len(row.nodes) > len(roles):
         return True
@@ -131,9 +112,9 @@ def _has_room(entities: Mapping[str, frozenset[str]], row: WithheldRows) -> bool
 def _declared_roles(
     variable: str, entities: Mapping[str, frozenset[str]]
 ) -> tuple[str, ...] | None:
-    """The roles `variable` declares, None where they are not known. For a variable outside the code
-    index they are known only where the definition binds `observationAbout`, which no variable
-    declares beside another role (`dfo_data_tools.platform.vocabulary.declared_roles`)."""
+    """Outside the code index, roles are known only where the definition binds `observationAbout`,
+    which no variable declares beside another role.
+    """
     listed = get_index().statvar_by_dcid(variable)
     if listed is not None:
         return listed.observation_properties or (_OBSERVATION_ABOUT,)

@@ -19,10 +19,6 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_data_tools.description.text.blocks import documentation_link
 from dfo_data_tools.platform.vocabulary.window import in_window as in_window
 
-# ---------------------------------------------------------------------------
-# Leaf types
-# ---------------------------------------------------------------------------
-
 
 class GraphRef(StrictModel):
     """Every graph identifier in the contract."""
@@ -80,8 +76,7 @@ class ProvenanceRef(GraphRef):
 
 
 type HeldKind = Literal["partial", "projected"]
-"""A class of years a read holds back unless its window opts in to them: a source's partly
-reported period, and projected rows (`dfo_data_tools.indexes.source_facts.held_back`)."""
+"""Years a read leaves out unless the window opts in: a partly reported period, and projections."""
 
 
 def _absent(value: object) -> bool:
@@ -113,7 +108,6 @@ class TimeWindow(StrictModel):
     def at_least_one_bound(self) -> TimeWindow:
         if self.start_year is None and self.end_year is None:
             raise ValueError("TimeWindow needs at least one of start_year or end_year.")
-        # Normal form: sorted, without repeats, absent when empty.
         normal = sorted(set(self.include)) if self.include else None
         if normal != self.include:
             self.include = normal
@@ -121,19 +115,16 @@ class TimeWindow(StrictModel):
 
     @property
     def opt_in(self) -> frozenset[HeldKind]:
-        """The kinds of excluded years this window serves (`include`)."""
         return frozenset(self.include or ())
 
 
 RequestedWindow = TimeWindow | Literal["latest"]
-"""An explicit ``latest`` request stays distinct from a bounded window and no date signal,
-so resubmission resolves the latest year again instead of pinning the original year.
+"""An explicit "latest" stays distinct from no date, so a resubmit resolves the latest year again.
 """
 
 
 def in_years(date_str: str, years: frozenset[int]) -> bool:
-    """Return whether a date's leading year is one of `years`. Include unparseable dates, as
-    `in_window` does."""
+    """Unparseable dates count as inside, as in `in_window`."""
     try:
         return int(str(date_str)[:4]) in years
     except (ValueError, TypeError):
@@ -169,11 +160,7 @@ class SlotKey(StrictModel):
     label: str = Field(description="human label, e.g. purpose, donor")
 
     def as_ref(self) -> str:
-        """Return the ``axis:property_dcid`` key used by sentence tokens and slot options."""
         return f"{self.axis}:{self.property.ref if self.property else ''}"
-
-
-# The four Binding arms
 
 
 class BindingValue(StrictModel):
@@ -266,11 +253,6 @@ class Slot(StrictModel):
             "value-bound slot reads alike. Spec identity does not hash it."
         ),
     )
-
-
-# ---------------------------------------------------------------------------
-# Shape
-# ---------------------------------------------------------------------------
 
 
 class ShapeUpstream(StrictModel):
@@ -390,9 +372,6 @@ class Shape(StrictModel):
             "members the origin catalogue places under exactly one source"
         ),
     )
-
-
-# SentenceToken: the ordered token plan the confirmation sentence is built from
 
 
 class SentenceToken(StrictModel):

@@ -1,5 +1,3 @@
-"""What a public base definition counts of a provider's aid, in the words of an answer's options."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -11,8 +9,7 @@ from dfo_data_tools.indexes.code_index.views.provider_scope import counted_provi
 
 
 def provider_scope_words(definition: Mapping[str, Any]) -> str | None:
-    """What the figures of the public base `definition` count of a provider's aid, such as
-    "bilateral flows only". `None` for a dataset that declares nothing of it."""
+    """None for a dataset that declares nothing of it."""
     table, _, _ = str(definition.get("family") or "").partition("@")
     roles = definition.get("roles") or {}
     shape = definition.get("shape") or {}

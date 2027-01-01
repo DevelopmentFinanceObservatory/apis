@@ -89,8 +89,6 @@ def _standing(tx: Transaction, dataset_id: str, version_id: str) -> None:
 
 
 def _no_calculation(version_id: str) -> ProblemError:
-    """The refusal of a stored version that has no calculation on record, such as one read
-    straight from its source."""
     return ProblemError("not_found", detail=f"Version {version_id} has no recorded calculation.")
 
 

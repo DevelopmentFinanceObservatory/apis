@@ -37,11 +37,7 @@ class SavedSearch(BaseModel):
 
     @classmethod
     def read(cls, body: object) -> Self:
-        """The saved search `body` states.
-
-        Raises:
-            ProblemError: `request_invalid` for a malformed link.
-        """
+        """Raises `ProblemError` (`request_invalid`) for a malformed link."""
         try:
             return cls.model_validate(body)
         except ValidationError:
@@ -49,9 +45,9 @@ class SavedSearch(BaseModel):
 
 
 def _edited_part(parts: Sequence[Mapping[str, Any]], edit: Edit) -> int | None:
-    """The index of the part `edit` changed: the one that asks its words, first the one at the
-    saved index, since a new reading can order the parts differently, or the one at that index
-    where the link stored no words."""
+    """The part `edit` changed, found by its words and by the saved index first, since a new reading
+    can order the parts differently.
+    """
     asked = [part.get("question") for part in parts]
     if edit.part < len(parts) and (
         not edit.variable_text or asked[edit.part] == edit.variable_text
@@ -65,8 +61,6 @@ def _edited_part(parts: Sequence[Mapping[str, Any]], edit: Edit) -> int | None:
 
 
 def warn_dropped_edits(answer: dict[str, Any], dropped: Sequence[Edit]) -> None:
-    """Attach a `saved_edit_stale` warning for each edit in `dropped` to the part it changed
-    (`_edited_part`), or to the answer where it has no such part."""
     parts = answer["parts"]
     for edit in dropped:
         found = _edited_part(parts, edit)

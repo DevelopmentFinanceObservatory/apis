@@ -1,9 +1,5 @@
-"""Revise saved cards so their descriptions carry the words today's composer writes.
-
-A card revision keeps the description it was issued with, so a release that raises
-`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION` leaves every saved card with the
-earlier words until it is revised. `datasets-maintenance remint-card-descriptions --all` revises
-each described card through the write path an owner's revise takes.
+"""Revise saved cards so their descriptions carry the words today's composer writes. A card revision
+otherwise keeps the description it was issued with.
 """
 
 from __future__ import annotations
@@ -38,17 +34,8 @@ def run_remint_card_descriptions(
     vocabulary_source: VocabularySource,
     apply: bool = False,
 ) -> int:
-    """Revise each card whose head revision includes a description, emit one line per card and
-    the counts, and return how many cards failed.
-
-    Each is revised through `dfo_data_tools.assembler.pipeline.write.remint_component`, an
-    owner's revise with an empty patch. Without `apply` the revision is minted and not
-    appended. A card whose revision is unchanged in everything a reader sees is a no-op, logged
-    as `presentation_card_remint_unchanged`, so a card already worded by today's composer
-    (`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`), including one this task
-    revised, writes nothing. A card whose mapped v2 component is withdrawn takes no revision, so
-    it is logged as `presentation_card_remint_skipped` and counted as skipped, which is not a
-    failure. Heads are read a page at a time (`described_heads`).
+    """Revise each described card through the write path of an owner's revise, and return how many
+    failed. Without `apply` nothing is appended.
     """
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store.revisions import described_heads
@@ -82,8 +69,8 @@ def run_remint_card_descriptions(
             )
             continue
         except Exception as exc:
-            # The head was read from the store, so the card exists, and its component or the
-            # version it draws is withdrawn.
+            # The head was read from the store, so the card exists, and its component or version is
+            # withdrawn.
             if isinstance(exc, DraftNotFound) or (
                 isinstance(exc, FrameUnavailable) and exc.reason == "revoked"
             ):
@@ -95,7 +82,6 @@ def run_remint_card_descriptions(
                     reason="withdrawn",
                 )
                 continue
-            # One card that fails is skipped and the run continues with the others.
             failed += 1
             emit(
                 "presentation_card_remint_failed",
@@ -141,8 +127,6 @@ def run_remint_card_descriptions(
 
 
 def _card_words(payload: Mapping[str, object]) -> dict[str, str | None]:
-    """The `title`, `cite.text` and `about.measure.label` of the description `payload`
-    includes."""
     description = cast("Mapping[str, Any]", payload.get("description") or {})
     measure = (description.get("about") or {}).get("measure") or {}
     return {
@@ -153,7 +137,6 @@ def _card_words(payload: Mapping[str, object]) -> dict[str, str | None]:
 
 
 def remint_card_descriptions(apply: bool) -> int:
-    # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
@@ -162,14 +145,13 @@ def remint_card_descriptions(apply: bool) -> int:
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
-    # Each card's frame loads as the Presentation service loads it, under one catalogue
-    # snapshot and the served graph release.
+    # Each frame loads as the Presentation service loads it, under one catalogue snapshot and graph
+    # release.
     with (
         bound_catalogue(get_catalogue_service().snapshot()),
         bound_served_release(get_release_service()),
     ):
-        # The datasets pool is borrowed twice, once by the frame store and once for the
-        # withdrawal check, so each borrow has its `close_shared_pool()` below.
+        # The datasets pool is borrowed twice, so each borrow has a `close_shared_pool()`.
         live = build_live_frame_store(settings=PresentationSettings.from_env(), allowances=None)
         try:
             datasets = LiveDatasetStore(connections=shared_pool())

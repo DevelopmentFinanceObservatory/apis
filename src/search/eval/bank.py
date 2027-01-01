@@ -18,14 +18,13 @@ from unittest.mock import patch
 
 import httpx
 
-# Let the watchdog fire before Search's internal cutoffs, including the
-# three-second reserve for a UN pass. Still bound workers after cancellation.
+# Lets the watchdog fire before Search's internal cutoffs, and still bounds workers after
+# cancellation.
 CASE_SECONDS = 600
 READ_SECONDS = CASE_SECONDS + 10
 
 
 def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bool:
-    """Keep the refusals that Graph handles by splitting the batch."""
     from dfo_data_tools.datacommons.graph.transport import NODE_PATH, is_front_door_refusal
 
     path = request.url.path
@@ -43,7 +42,6 @@ def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bo
 
 
 def canonical(value: object) -> str:
-    """Preserve list order except when forming an upstream read key."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -60,7 +58,7 @@ def _unordered(value: object) -> object:
 
 
 def read_key(request: httpx.Request) -> str:
-    """Key the representation, never store the request, its headers or URL."""
+    """Key the representation, never storing the request, its headers or URL."""
     content = request.read()
     try:
         body = _unordered(json.loads(content)) if content else None
@@ -74,7 +72,8 @@ def read_key(request: httpx.Request) -> str:
             url.host,
             url.port,
             url.path,
-            # The SDMX mixer receives each c[...] filter as a comma-separated OR.
+            # The SDMX mixer reads each c[...] filter as a comma-separated OR, so order does not
+            # matter.
             sorted(
                 (name, sorted(value.split(",")) if name.startswith("c[") else [value])
                 for name, value in url.params.multi_items()
@@ -86,7 +85,6 @@ def read_key(request: httpx.Request) -> str:
 
 
 def neutral(value: object) -> object:
-    """Compare the complete buffered answer, ignoring only ephemeral fields."""
     if isinstance(value, dict):
         return {
             key: neutral(item)
@@ -103,8 +101,6 @@ class BankError(RuntimeError):
 
 
 class _CaptureStream(httpx.SyncByteStream):
-    """Check raw chunks even when compression buffers the decoded bytes."""
-
     def __init__(self, stream: httpx.SyncByteStream, check: Callable[[], None]) -> None:
         self.stream = stream
         self.check = check
@@ -119,11 +115,9 @@ class _CaptureStream(httpx.SyncByteStream):
 
 
 class Bank:
-    """The first recorded response for a key also serves repeats during recording.
+    """The first recorded response for a key serves repeats too.
 
-    A `top_up` bank records over the reads already at `path`. A recorded key serves its
-    recording, and only a key the bank lacks is fetched live and added (`added`). `save`
-    then replaces the file, every earlier recording unchanged.
+    A `top_up` bank fetches only the keys it lacks and leaves earlier recordings unchanged.
     """
 
     def __init__(self, path: Path, *, recording: bool, top_up: bool = False) -> None:
@@ -134,7 +128,6 @@ class Bank:
         self.top_up = top_up
         self._lock = Lock()
         self._faults: set[str] = set()
-        # Model calls share one app loop. Graph and SDMX reads use worker threads.
         self._journal: Path | None = None
         self._samples: dict[str, asyncio.Lock] = {}
         self._requests: dict[str, Lock] = {}
@@ -145,7 +138,6 @@ class Bank:
 
     @property
     def added(self) -> list[str]:
-        """The keys this run recorded that the bank did not have when it opened."""
         with self._lock:
             return sorted(self._reads.keys() - self._recorded)
 
@@ -168,7 +160,7 @@ class Bank:
         return None
 
     def resume_recording(self, inputs: dict[str, Any]) -> None:
-        """Reuse only captured inputs after interruption. Always recompute answers."""
+        """Reuse only captured inputs after an interruption, and recompute answers."""
         if not self.recording:
             raise BankError("cannot resume a replay")
         folder = self.path.parent / ".recording"
@@ -204,16 +196,13 @@ class Bank:
             return self._reads.setdefault(key, value)
 
     def snapshot(self, key: str, value: object) -> None:
-        """Check derived inputs alongside the requests that built them."""
         saved = self.remember(key, value) if self.recording else self.lookup(key)
         if canonical(saved) != canonical(value):
             self.fail(f"derived input changed: {key}")
 
     async def sample(self, key: str, fetch: Callable[[], Awaitable[object]]) -> Any:
-        """Serialize identical model calls, leaving unrelated stages independent.
-
-        A cancelled waiter leaves the owner running. When the owner is cancelled
-        before the sample arrives, the next waiter can take its place.
+        """Serialise identical model calls. If the owner is cancelled before the sample arrives, the
+        next waiter takes over.
         """
         if not self.recording:
             return self.lookup(key)
@@ -224,7 +213,6 @@ class Bank:
             try:
                 value = await fetch()
             except Exception as exc:
-                # A fallback must not turn a missing sample into a recording.
                 with self._lock:
                     self._faults.add(
                         f"model failure on {key} ({type(exc.__cause__ or exc).__name__})"
@@ -233,8 +221,7 @@ class Bank:
             return self.remember(key, value)
 
     def save(self, to: Path | None = None) -> None:
-        """Write every read to `to`, by default the file the bank opened. A recording writes a
-        file that does not exist yet. A top-up replaces `to` whole."""
+        """A recording writes a new file. A top-up replaces `to` whole."""
         self.check()
         target = self.path if to is None else to
         payload = gzip.compress(canonical(self._reads).encode(), mtime=0)
@@ -288,8 +275,7 @@ class Bank:
         fetch: Callable[[], httpx.Response],
         check: Callable[[], None],
     ) -> dict[str, object]:
-        # These are read-only graph and SDMX requests. A transient failure
-        # must neither enter the archive nor force a restart of the corpus.
+        # Reads are idempotent, so a transient failure is retried and never archived.
         for delay in (0, 1, 3):
             check()
             if delay:
@@ -303,7 +289,6 @@ class Bank:
                         continue
                     if response.status_code in {401, 429}:
                         self.fail(f"upstream HTTP {response.status_code} on {key}")
-                    # Capture reads the body before the Graph and SDMX stream guards.
                     assert isinstance(response.stream, httpx.SyncByteStream)
                     response.stream = _CaptureStream(response.stream, check)
                     check()
@@ -321,7 +306,7 @@ class Bank:
                 failure = f"transport failure on {key}"
         else:
             self.fail(failure)
-        # read() has decoded compression. Do not copy auth, cookies or request ids.
+        # Do not copy auth, cookies or request ids.
         return {
             "status": response.status_code,
             "headers": {
@@ -335,11 +320,7 @@ class Bank:
 
 @contextmanager
 def data_reads(bank: Bank) -> Generator[None]:
-    """Capture sync Data Commons traffic, including startup, skills and rate table reads.
-
-    Install only inside the isolated eval process. Streaming SDMX responses must still
-    expose an unread stream to the client.
-    """
+    """Capture sync Data Commons traffic. Install only inside the isolated eval process."""
     import cachetools
 
     from dfo_apis.search.retrieval.clients import sdmx_cache
@@ -353,8 +334,8 @@ def data_reads(bank: Bank) -> Generator[None]:
     from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
     from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 
-    # Shared caches turn a batch into a race-dependent subset of its items.
-    # Cache identical whole requests in the bank instead, in both modes.
+    # Shared caches would make a batch a race-dependent subset of its items, so identical whole
+    # requests are cached in the bank instead.
     init = GraphClient.__init__
 
     def uncached(client: GraphClient, **options: Any) -> None:
@@ -365,39 +346,31 @@ def data_reads(bank: Bank) -> Generator[None]:
 
     def uncached_subjects(client: LiveGraphClient, **options: Any) -> None:
         search_init(client, **options)
-        # Search also caches individual subject pages above the shared client.
         client._subjects_cache = cachetools.TLRUCache(  # noqa: SLF001 - isolated eval process only
             maxsize=1, ttu=lambda _key, _page, now: now
         )
 
     def whole_batches(**options: Any) -> SingleFlightCache:
-        # NodeArcReads clamps capacity to one before constructing its flight.
-        # Record whole batches even when callers overlap on one id.
+        # `NodeArcReads` clamps capacity to one, so that whole batches are recorded.
         options["maxsize"] = 0
         return SingleFlightCache(**options)
 
     def expire(_key: object, _value: object, now: float) -> float:
         return now
 
-    # Place checks share both completed and in-flight results across batches.
-    # Keep overlapping probes in separate batches.
+    # Overlapping probes stay in separate batches.
     place_checks = cachetools.TLRUCache(maxsize=1, ttu=expire)
-    # A settled variable can also remove its entire list before the node
-    # batches form. Both modules reference the same scope cache.
     scopes = cachetools.TLRUCache(maxsize=1, ttu=expire)
     batches = itertools.count()
 
     def batch_scope(scope: frozenset[str] | None) -> str:
-        # A probe already running for another batch costs nothing towards the
-        # interactive cap. Separate batches so timing cannot
-        # change which variables fit. Identical HTTP reads still share the bank.
+        # Separate batches so that timing cannot change which variables fit under the cap.
         return f"{place_scope.scope_digest(scope)}:{next(batches)}"
 
     every_place = default_presence.every_place
 
     def capture_places(*args: Any, deadline: float, **kwargs: Any) -> place_scope.Outcome:
-        # The settle pool detaches from the request. Forward the settle deadline
-        # through to the recorder, including time spent waiting for a duplicate.
+        # The settle pool detaches from the request, so forward the settle deadline to the recorder.
         with request_deadline(deadline):
             return every_place(*args, deadline=deadline, **kwargs)
 
@@ -407,7 +380,6 @@ def data_reads(bank: Bank) -> Generator[None]:
     read_errors = (GraphInfraError, GraphReadError, GraphCapExceededError, TimeoutError)
 
     def bounded_probe(*args: Any, window: float, **kwargs: Any) -> frozenset[str] | None:
-        # A queued check cannot inspect its deadline until a slot opens.
         bound = bounded_deadline(window)
         assert bound is not None
         return probe_outcome(*args, window=bound, **kwargs)
@@ -417,8 +389,7 @@ def data_reads(bank: Bank) -> Generator[None]:
             outcomes = await_outcomes(*args, **kwargs)
         except read_errors:
             bank.fail("incomplete place listing")
-        # Only the selected reads reach this join. Probes beyond the cap
-        # deliberately use countries and are absent from this mapping.
+        # Probes beyond the cap use countries and are absent from this mapping.
         if place_scope.Fallback.TRANSIENT in outcomes.values():
             bank.fail("incomplete place listing")
         return outcomes
@@ -432,7 +403,6 @@ def data_reads(bank: Bank) -> Generator[None]:
                 with request_deadline(deadline):
                     checks = check_lists(*args, **kwargs)
         except read_errors:
-            # Search can otherwise keep its elected answer after an alternate fails.
             bank.fail("incomplete place node check")
         if None in checks.values():
             bank.fail("incomplete place node check")
@@ -454,14 +424,12 @@ def data_reads(bank: Bank) -> Generator[None]:
         patch.object(place_scope, "_checks", place_checks),
         patch.object(place_scope, "memo", scopes),
         patch.object(default_presence, "memo", scopes),
-        # A late availability list changes every subsequent typeOf chunk.
-        # Join both phases under the case watchdog, as for other auxiliary
-        # reads in bank_cli. Keep the per-read transport limits and probe cap.
+        # A late availability list changes every later typeOf chunk, so both phases join under the
+        # case watchdog.
         patch.object(default_presence, "scope_digest", batch_scope),
         patch.object(
             default_presence, "every_place", capture_places if bank.recording else every_place
         ),
-        # Warming unselected scopes serves no later case with the memo off.
         patch.object(default_presence, "MAX_QUEUED_SETTLES", 0),
         patch.object(default_presence, "await_outcomes", complete_listings),
         patch.object(default_presence, "check_lists", complete_checks),

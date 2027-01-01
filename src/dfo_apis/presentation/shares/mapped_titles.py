@@ -1,14 +1,8 @@
-"""Closes a mapped v2 component with its v1 card, and leaves out its title once what that was written
-on may not be shown.
+"""Close a mapped v2 component with its v1 card, and drop its title once the data it was written on
+may not be shown.
 
-The mapping copies two titles into v2. The page of a `card` share has the share's, which is a copy of
-its one card's, and the component of a v1 card or slot has the card's own. A share given more cards
-since is a `canvas` one, and can keep the first card's title. Either can state a figure
-of the data the card was written on, and the page and a live slot stay readable after that data is
-withdrawn. So a page loses the title when a read of the share does (`withdrawn_cards.withhold`), and a
-card or slot when the frame its card revision was written on is withdrawn, as the v1 slot does
-(`slots.ShownRevision`). An edit in v2 of what a slot draws leaves the title as the card's. A title
-that an edit changed is the editor's own, and stays.
+A copied title can state a figure of that data, and the page stays readable after a withdrawal. A
+title changed by an edit is the editor's and stays.
 """
 
 from __future__ import annotations
@@ -47,23 +41,21 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
-# The most payload text one statement asks for. A share of a public list can have 10 MiB, and a list
-# has up to 500 of them. A larger payload is asked for alone.
+# The most payload text one statement asks for. A larger payload is asked for alone.
 _PAYLOAD_BYTES = 10 * 1024 * 1024
 
-# How many batches an instance holds in memory, for lists and for the read of one page together. In
-# Python a batch of rows of figures takes about 100 MB. One payload at `MAX_SHARE_PAYLOAD_BYTES` made
-# only of small objects takes about 250 MB, and up to 520 MB while it is searched, so two take at
-# most about 1 GB. A batch outlives its connection, so the pool does not limit them.
+# Batches held per instance. One share's maximum payload of small objects takes up to 520 MB while
+# searched, so two take about 1 GB. A batch outlives its connection, so the pool does not limit
+# them.
 _BATCHES_HELD = threading.BoundedSemaphore(2)
 
 
 def closed_with_card(
     tx: Transaction, components: Sequence[ComponentRevision]
 ) -> set[tuple[str, int]]:
-    """The id and revision of each of `components` that comes from a v1 card whose own component an
-    operator or owner withdrew. No reader may see one: a live slot has a component apart from the
-    card's, and the v1 slot routes answer 404 for it."""
+    """No reader may see a component from a v1 card whose component was withdrawn: a live slot has a
+    separate one, and the v1 slot routes answer 404 for it.
+    """
     cards = legacy_cards(tx, components)
     closed = closed_cards(tx, {card for card, _ in cards.values()})
     return {place for place, (card, _) in cards.items() if card in closed}
@@ -72,8 +64,7 @@ def closed_with_card(
 def without_withdrawn_titles(
     components: Sequence[ComponentRevision], *, presentation: DatasetStore, datasets: DatasetStore
 ) -> list[ComponentRevision]:
-    """`components` in order, each without its title when that may not be shown. Components with
-    no title, and first revisions made in v2, cost no read."""
+    """Untitled components and first revisions made in v2 cost no read."""
     pages = sorted({each.id for each in components if each.kind == "page" and _title(each)})
     drawings = [each for each in components if _title(each) and may_come_from_card(each)]
     if not pages and not drawings:
@@ -87,7 +78,7 @@ def without_withdrawn_titles(
             if (card := mapped.get((each.id, each.revision))) is not None
         }
         written = _written_on(tx, sorted(set(cards.values())))
-    # Only a title that is still the card's own has the card's frame to answer for.
+    # Only a title that is still the card's has the card's frame to answer for.
     copied = {
         key: frame
         for each in components
@@ -127,10 +118,9 @@ def _untitled(component: ComponentRevision) -> ComponentRevision:
 
 
 def _titled_shares(tx: Transaction, pages: Sequence[str]) -> dict[str, Row]:
-    """The share each of `pages` was mapped from whose title can be a card's, by the page's id: a
-    `card` one, or a `canvas` one titled as a card one of its slots was given. Judging a share
-    reads its payload and several tables, so no other `canvas` share is taken. One that was deleted
-    counts too, since an edited page outlives its share."""
+    """The share each page was mapped from whose title can be a card's, deleted ones included, since
+    an edited page outlives its share. Judging is costly, so other `canvas` shares are left out.
+    """
     if not pages:
         return {}
     rows = tx.fetch_all(
@@ -147,19 +137,14 @@ def _titled_shares(tx: Transaction, pages: Sequence[str]) -> dict[str, Row]:
 
 
 def _readings(presentation: DatasetStore, shares: Sequence[Row]) -> dict[str, PayloadReading]:
-    """What the payload of each of `shares` names, by share id. A share whose payload did not come
-    back has no entry.
+    """What each share's payload names; a share whose payload did not come back has no entry.
 
-    A version can stand at any depth of a payload, so each is read whole, in batches of at most
-    `_PAYLOAD_BYTES` of text. Only what a batch names is kept when the next one is read. Each
-    statement has a transaction of its own, and a batch is searched after its transaction has
-    closed, so other requests can use the connection in between. An instance holds two batches at
-    once, and a third waits. No statement starts after the request deadline or runs past it.
+    Each statement has a separate transaction and a batch is searched after it closes, so other
+    requests can use the connection.
 
     Raises:
-        DeadlinePassed: the request deadline ended a wait for a connection, a statement or a
-            batch's turn.
-        PoolTimeoutError: no connection freed up within the store's own limit.
+        DeadlinePassed: The request deadline ended a wait, a statement or a batch's turn.
+        PoolTimeoutError: No connection freed up within the store's limit.
     """
     by_id = {cast(str, share["id"]): share for share in shares}
 
@@ -197,8 +182,8 @@ def _readings(presentation: DatasetStore, shares: Sequence[Row]) -> dict[str, Pa
         for row in stored
         if row["size"] is None
     }
-    # The text of a payload is larger than what is stored, which is compressed. Measuring it
-    # unpacks the payload, so one statement measures only a group that is small as stored.
+    # Measuring payload text unpacks the compressed payload, so one statement measures a small
+    # group.
     for group in _batches([row for row in stored if row["size"] is not None]):
         texts = fetch(
             "SELECT id, octet_length(payload::text) AS size FROM presentation.share "
@@ -211,8 +196,7 @@ def _readings(presentation: DatasetStore, shares: Sequence[Row]) -> dict[str, Pa
 
 
 def _batches(rows: Sequence[Row]) -> list[list[str]]:
-    """The ids of `rows` in order, in batches whose sizes add up to at most `_PAYLOAD_BYTES`, or of
-    one larger share."""
+    """A larger share gets a separate batch."""
     batches: list[list[str]] = []
     room = 0
     for row in rows:
@@ -228,7 +212,6 @@ def _batches(rows: Sequence[Row]) -> list[list[str]]:
 def _written_on(
     tx: Transaction, cards: Sequence[LegacyCard]
 ) -> dict[LegacyCard, tuple[str | None, FrameRef | None]]:
-    """The title of each of `cards` and the frame its author wrote it on, `None` for a note."""
     if not cards:
         return {}
     rows = tx.fetch_all(
@@ -256,9 +239,7 @@ def _written_on(
 def _without_title(
     shares: Mapping[str, Row], *, presentation: DatasetStore, datasets: DatasetStore
 ) -> set[str]:
-    """The keys of the `shares` whose own read leaves out the title or withholds the share whole,
-    and of those whose payload could not be read. Each store read opens one transaction, however
-    many shares there are, and the payloads one for each batch."""
+    """Includes shares whose payload could not be read. Each store read opens one transaction."""
     if not shares:
         return set()
 

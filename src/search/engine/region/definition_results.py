@@ -45,15 +45,8 @@ def _no_data_region(
 ) -> RegionResult:
     """Build a `no_data` result for an unresolved identity or slice.
 
-    The default reason is `variable_not_resolved`. Refine failures use `no_matching_slice`.
-    Pass accumulated warnings through unchanged. `no_observations` may include a flagged spec
-    and gate so the client sees the requested identity marked unavailable. Pass elected
-    statistical variables after materialisation. `_elected_stat_vars` returns `None` for other outcomes.
-    `window_gap_fact` is the years asked that have no point (`RegionResult.window_gap_fact`),
-    `cause` says why the reason fired (`RegionResult.cause`), and `unbound_qualifiers` are
-    the terms a `qualifier_not_bound` refusal names.
-
-    Resubmits omit `nearest_real` because their definitions come from the client."""
+    Resubmits omit `nearest_real` because their definitions come from the client.
+    """
     return RegionResult(
         variable_text=None,
         status="no_data",
@@ -74,8 +67,7 @@ def _no_data_region(
 def _scope_too_broad_region(
     identity: BaseIdentity, reason: str, *, warnings: tuple[Warning, ...] = ()
 ) -> RegionResult:
-    """Build the `scope_too_broad` part for a family the mint refuses as too broad to
-    settle. It points at the posted identity, which its definition restates."""
+    """The `scope_too_broad` part for a family the mint refuses as too broad to settle."""
     return RegionResult(
         variable_text=None,
         status="unsupported",

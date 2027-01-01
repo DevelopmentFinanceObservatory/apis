@@ -1,30 +1,8 @@
-"""The artefact facts a trace includes beyond identity: which rows a verb's
-narrowing dropped and why (`Exclusion`), and whether the output's
-`time_period` names a genuine single observation or stands for a collapsed
-span of more than one real period (`Observation`/`Interval`).
+"""What a trace records beyond identity: rows a verb dropped and why, and whether `time_period` is
+one observation or a span.
 
-`ExclusionReason` is the closed set of narrowing steps found across every
-engine (`dfo_analysis_engine.verbs`): `narrow_and_resolve`'s unit narrowing
-(`unit_unbound`, `unit_not_selected`) and entity narrowing
-(`entity_not_selected`), `growth`'s and `rank`'s window filters
-(`outside_window`), `growth`'s entities lacking a row in either endpoint
-year (`endpoint_missing`), with a zero or sign-crossing base under a relative
-change (`zero_or_sign_crossing_base`), or overflowing to a non-finite value
-(`non_finite`), `filter`'s predicate loop (`predicate`), `join`'s
-unmatched-key sets (`unmatched_key`), `compare`'s unintersected periods
-(`period_unmatched`), `rank`'s limit (`beyond_limit`), `quotient_of`'s
-matched cells whose denominator sums to zero (`zero_denominator`), and the
-flow parties a sum or a rank leaves out because they total other parties
-(`party_total`) or, on a ranked role, because they are unallocated residuals
-(`party_residual`). A heterogeneous facet always refuses
-(`dfo_analysis_engine.kernel.common.FacetHeterogeneousError`). This set includes no
-facet reason.
-
-`entity_not_selected` and `period_unmatched` are recorded here and in
-`structuredContent` but never rendered in the digest's exclusions block
-(dfo-ai's verb digests): a caller's `entity` binding asked for those rows
-to go, and an unmatched period already has its single digest
-representation (`compare`'s coverage line).
+`entity_not_selected` and `period_unmatched` are recorded but not rendered in the digest's
+exclusions (dfo-ai's verb digests): the first were asked for, the second show in coverage.
 """
 
 from __future__ import annotations
@@ -35,8 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_analysis_engine.kernel.common import ExclusionReason, ExclusionSide
 
-# Per-role-column cap on `Exclusion.entities`, mirroring
-# `dfo_analysis_engine.kernel.common._ENTITY_CAP`.
+# Must match `kernel.common._ENTITY_CAP`.
 ENTITY_CAP = 20
 
 

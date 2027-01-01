@@ -43,7 +43,6 @@ from search.engine.region.result import RegionResult
 
 
 def _family_measurement_qualifier(arcs: dict) -> str | None:
-    """Return the qualifier value that the family arc reader will expose."""
     value = value_for(arcs, "measurementQualifier")
     if value is not None:
         return value
@@ -52,11 +51,9 @@ def _family_measurement_qualifier(arcs: dict) -> str | None:
 
 
 def _index_family_members(state: _DefinitionState, query: FamilyQuery) -> list[str] | RegionResult:
-    """The rows of the family the code index resolves for `query`, an index-decided
-    identity's query, read through `dfo_data_tools.indexes.code_index.views.members.index_family` as the mint reads
-    it (`shape_member_facts`), or `no_matching_slice` when the family has no row."""
-    # A synthetic shape has no members, so it must not read as an exact elected set,
-    # which `shape_member_facts` would return as its (empty) members.
+    """The family's indexed rows for an index-decided identity, or `no_matching_slice` when none."""
+    # A synthetic shape has no members, so it must not read as an exact elected set, whose empty
+    # members `shape_member_facts` would return.
     shape = replace(
         synthetic_shape_for_identity(cast(IdentityShapeSchema, state.inp.identity.shape)),
         sv_arc_facts_complete=False,
@@ -68,23 +65,14 @@ def _index_family_members(state: _DefinitionState, query: FamilyQuery) -> list[s
 
 
 def _elected_members(state: _DefinitionState) -> list[str] | RegionResult:
-    """The members of the family the posted identity resolves, as the Datasets mint elects
-    them: the code index's family when it decides the identity, binding each open measure axis to the value the measure-family
-    election chooses, else the
-    antichain-minimal members of the mint's graph walk (`RoleClassWalks.family` in its
-    resubmit mode), which reads the whole filtered set up to the subject ceiling when its
-    first page truncates without proof. A family containing a row the index lists outside its
-    code systems, as IDS families do, is elected from the index with no graph read
-    (`dfo_data_tools.indexes.code_index.views.members.listed_group`).
+    """Elect the members of the posted identity's family as the Datasets mint does, or return its
+    refusal.
 
-    An index family with no row and a settled walk that does not find any member return
-    `no_matching_slice`, where the mint refuses `spec_not_exportable`. A family the mint
-    refuses as too broad returns `scope_too_broad`. Role sets the election cannot order
-    return `no_data` `role_signature_incompatible`. A member at fault, a query with no
-    measured property and a walk whose reads leave a candidate undismissed return `no_data`
-    `variable_not_resolved`. A walk past its deadline or a failed graph read raises,
-    failing the request. A walk that runs the full read raises `state.deadline` to the
-    bound it ran to, so the phases after it share that bound."""
+    An index family with no row and a settled walk with no member return `no_matching_slice`, where
+    the mint refuses `spec_not_exportable`. A walk past its deadline or a failed graph read raises
+    and fails the request. A walk that runs the full read raises `state.deadline` to the bound it
+    ran to, so later phases share that bound.
+    """
     identity = state.inp.identity
     query = identity_query(identity)
     if identity_names_measure_family(identity, get_measure_index().axes):
@@ -97,11 +85,9 @@ def _elected_members(state: _DefinitionState) -> list[str] | RegionResult:
         )
         if election is None:
             return _no_data_region()
-        # The election chooses a value for each slot the identity leaves unbound. The
-        # members are the index family of the identity with those values bound, so they
-        # equal the mint's family for the Spec stated with them. The elected partition's
-        # rows declare only slot keys (`_measure_family_rows`), so every forced axis is
-        # one the identity has a slot for.
+        # The index family with the elected values bound equals the mint's family for the Spec
+        # stated with them. The elected partition's rows declare only slot keys, so every forced
+        # axis has a slot.
         forced = election.forced
         state.measure_elected_properties = frozenset(prop for prop, _value in forced)
         for prop, value in forced:
@@ -127,13 +113,10 @@ def _elected_members(state: _DefinitionState) -> list[str] | RegionResult:
     group = walked.value.group
     if group.full_read and walked.value.bound is not None:
         state.deadline = walked.value.bound
-    # The walk's antichain-minimal members are what the mint serves. The shape phase records
-    # the whole family (`elected_role_class_shape`).
     return [member.stat_var for member in group.members]
 
 
 def _members_absent_warning(absent: list[str]) -> Warning:
-    """Name the elected members the graph has no arcs for, which the answer leaves out."""
     return Warning(
         code=MEMBERS_ABSENT_FROM_GRAPH,
         severity="warn",
@@ -145,18 +128,14 @@ def _members_absent_warning(absent: list[str]) -> Warning:
 
 
 def _phase_reread_arcs(state: _DefinitionState) -> RegionResult | None:
-    """Elect the identity's members, re-read their arcs, verify the shared five-tuple, and
-    regenerate the shape.
+    """Elect the identity's members, verify their shared five-tuple and regenerate the shape.
 
-    Members come from `_elected_members`, and an election that settles none returns its
-    refusal. Members whose arcs the graph does not contain drop under a
-    `members_absent_from_graph` warning naming them, and `no_data` returns if none
-    remain. Mixed five-tuples raise `request_invalid`. A regenerated shape mismatch
-    raises `shape_mismatch` (422). Errors propagate unchanged.
+    Members with no arcs in the graph drop under a warning, and `no_data` returns if none remain.
+    Mixed five-tuples raise `request_invalid` and a regenerated shape mismatch raises
+    `shape_mismatch` (422).
 
-    Timing splits in two disjoint steps: `walk` times `_elected_members`, and
-    `reread_arcs` times the rest of the phase (arc batch, five-tuple check, shape
-    regeneration), so the two sum to the phase's wall time."""
+    The `walk` and `reread_arcs` timings are disjoint, so they sum to the phase's wall time.
+    """
     t0 = now_ms()
     try:
         try:
@@ -167,7 +146,6 @@ def _phase_reread_arcs(state: _DefinitionState) -> RegionResult | None:
             return elected
         state.stat_var_dcids = elected
 
-        # Re-read arcs for every elected SV.
         arcs_map = state.graph.node_arcs_batch(state.stat_var_dcids)
         absent = [sv for sv in state.stat_var_dcids if arcs_map.get(sv) is None]
         if absent:
@@ -175,11 +153,9 @@ def _phase_reread_arcs(state: _DefinitionState) -> RegionResult | None:
         state.stat_var_dcids = [sv for sv in state.stat_var_dcids if arcs_map.get(sv) is not None]
         if not state.stat_var_dcids:
             return _no_data_region(warnings=tuple(state.warnings))
-        # Every remaining member has confirmed arcs.
         confirmed_arcs: dict[str, dict] = {sv: a for sv, a in arcs_map.items() if a is not None}
         state.confirmed_arcs = confirmed_arcs
 
-        # Extract a five-tuple for every SV and require them to share one.
         five_tuples = {sv: read_five_tuple(confirmed_arcs[sv]) for sv in state.stat_var_dcids}
         unique_fts = set(five_tuples.values())
         if len(unique_fts) > 1:
@@ -197,9 +173,8 @@ def _phase_reread_arcs(state: _DefinitionState) -> RegionResult | None:
             _family_measurement_qualifier(arcs) for arcs in confirmed_arcs.values()
         )
 
-        # Rebuild the identity shape from its five-tuple. Structural equality verifies the
-        # identity. The shape id is the one derive gives the members' group, read from the
-        # members alone (`group_ids.group_shape_id`), so a resubmit keeps its answer's id.
+        # Structural equality verifies the identity. The shape id comes from the members alone, as
+        # derive gives it, so a resubmit keeps its answer's id.
         classes = [member_group_class(dcid, ft, arcs) for dcid, arcs in confirmed_arcs.items()]
         families = {family.properties if family else None for _role_bearing, family in classes}
         state.index_family = classes[0][1] if len(families) == 1 else None

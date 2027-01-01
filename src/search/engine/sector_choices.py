@@ -1,13 +1,5 @@
-"""The names of `SECTOR_CHOICES` a part asks for aid by.
-
-A part names one where its words name an official flow ("aid", "ODA") and nothing else is left
-of them but names of the table (`named_choices`): "democracy aid", "aid to schools and
-hospitals". Purposes' own names may stand in one list with them: "aid for basic nutrition and
-hospitals". Names of one reading are replaced by its codes (`with_added_codes`), and a purpose's
-name stays in the words, which the bind reads. A name of several refuses the part with the sectors
-it can mean (`choice_terms`), and `/v2` asks each reading as its own question (`sector_readings`).
-A posted code, a purpose's full name and a longer phrase ("community justice aid") are no name of
-the table.
+"""Read the `SECTOR_CHOICES` names a part asks for aid by. A name with one reading becomes its
+codes, and one with several refuses the part.
 """
 
 import itertools
@@ -53,14 +45,12 @@ _THE = frozenset({"the"})
 _JOINING = FUNCTION_WORDS | UNION_CONNECTIVES
 _PLAIN = _JOINING | AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | TIME_WORDS
 
-# The combinations of meanings a part is read in, past which it refuses by its names.
+# Past this many combinations of meanings, a part refuses by its names.
 _MOST_COMBINATIONS = 64
 
 
 @dataclass(frozen=True)
 class NamedChoice:
-    """A row of the table and the words that name it."""
-
     text: str
     choice: SectorChoice
 
@@ -74,7 +64,6 @@ _NAMES = sorted(
     key=lambda name: -len(name[0]),
 )
 CHOICE_WORDS = frozenset(word for name, choice in _NAMES if not choice.beyond for word in name)
-"""The folded words of the table's names that mean sectors alone."""
 
 
 def _named(words: Sequence[str]) -> list[tuple[int, int, SectorChoice]]:
@@ -96,9 +85,6 @@ def _flow_names(index: CodeIndex) -> tuple[tuple[str, ...], ...]:
 
 @dataclass(frozen=True)
 class _Read:
-    """A text's words, the table's names and the `official` names of purposes among them, and
-    whether it names an official flow and says nothing else."""
-
     text: str
     tokens: Sequence[Token]
     names: Sequence[tuple[int, int, SectorChoice]]
@@ -107,13 +93,11 @@ class _Read:
     alone: bool
 
     def span(self, start: int, end: int) -> QualifierSpan:
-        """The words from `start` up to `end`."""
         first, last = self.tokens[start].start, self.tokens[end - 1].end
         return QualifierSpan(self.text[first:last], first, last, ())
 
     @property
     def listed(self) -> list[QualifierSpan]:
-        """The table's names and the official ones, in order."""
         spans = [*(self.span(*name[:2]) for name in self.names), *self.official]
         return sorted(spans, key=lambda span: span.start)
 
@@ -127,7 +111,6 @@ def _purpose_dcids(span: QualifierSpan) -> list[str]:
 
 
 def _meant(span: QualifierSpan) -> frozenset[str]:
-    """The purposes the bind reads an official name as: 120 and 130 for "health"."""
     grouping = concept_grouping(_PURPOSE_SYSTEM, span.matched_text)
     return frozenset(grouping.codes if grouping else _purpose_dcids(span))
 
@@ -164,8 +147,6 @@ def _read(text: str) -> _Read:
 
 
 def _asking(text: str, qualifiers: Iterable[str]) -> list[_Read]:
-    """A measure's `text` and those of its `qualifiers` that ask for aid by names of the table.
-    Empty where the text names no official flow or says more."""
     if not _named(_folded(" ".join([text, *(qualifiers := [*qualifiers])]))):
         return []
     measure = _read(text)
@@ -183,20 +164,16 @@ def _choices(asking: Iterable[_Read]) -> tuple[NamedChoice, ...]:
 
 
 def named_choices(text: str, qualifiers: Iterable[str] = ()) -> tuple[NamedChoice, ...]:
-    """The names a measure's `text` and its `qualifiers` ask for aid by, once each. Empty where
-    the text names no official flow or says more."""
+    """Empty where the text names no official flow or says more."""
     return _choices(_asking(text, qualifiers))
 
 
 def name_words(text: str) -> frozenset[str]:
-    """The folded words of the table's names in `text`."""
     words = _folded(text)
     return frozenset(word for start, end, _ in _named(words) for word in words[start:end])
 
 
 def _without_names(read: _Read, kept: Collection[QualifierSpan]) -> str:
-    """The text of `read` with the official names in `kept` alone in place of its list of names,
-    else the words that are left without the list."""
     listed = read.listed
     if official := " and ".join(span.matched_text for span in read.official if span in kept):
         return read.text[: listed[0].start] + official + read.text[listed[-1].end :]
@@ -213,8 +190,6 @@ def _without_names(read: _Read, kept: Collection[QualifierSpan]) -> str:
 def _with_codes(
     part: ParsedPart, codes: Iterable[str], asking: Iterable[_Read], kept: Collection[QualifierSpan]
 ) -> ParsedPart:
-    """`part` asking for `codes`, and the official names in `kept`, in place of the names of
-    `asking`."""
     reads = {read.text: read for read in asking}
     measure = reads.get(part.variable_text)
     qualifiers = [
@@ -228,14 +203,12 @@ def _with_codes(
 
 
 def with_added_codes(part: ParsedPart) -> ParsedPart:
-    """`part` with the names it asks by read as their codes, where they have one reading."""
     _, readings = sector_readings(part)
     return readings[0][1] if len(readings) == 1 else part
 
 
 def names_read(text: str, codes: Collection[str]) -> list[tuple[int, int]]:
-    """The characters of each name of the table in `text` that has one of `codes`, purposes'
-    dcids, among its meanings: "secondary education" for 113."""
+    """Character spans of the names in `text` that have one of `codes` among their meanings."""
     tokens = word_tokens(text)
     return [
         (tokens[start].start, tokens[end - 1].end)
@@ -254,7 +227,6 @@ def _sectors(choices: Iterable[SectorChoice]) -> list[GraphRef]:
 
 
 def choice_terms(named: Iterable[NamedChoice]) -> tuple[ResolvedQualifier, ...]:
-    """The terms a refusal states for `named`, each with the sectors its name can mean."""
     return tuple(
         ResolvedQualifier(
             text=name.text, named=_sectors([name.choice]), slot=None, disposition="unbound"
@@ -264,16 +236,13 @@ def choice_terms(named: Iterable[NamedChoice]) -> tuple[ResolvedQualifier, ...]:
 
 
 def choice_sectors(words: Collection[str]) -> list[GraphRef]:
-    """The sectors the table gives the names among `words`, in query order: those of "democracy"
-    for "democracy promotion"."""
     return _sectors(choice for *_, choice in _named(_folded(" ".join(words))))
 
 
 def _widest(
     picked: Sequence[Sequence[str]], official: Sequence[QualifierSpan]
 ) -> tuple[list[list[str]], list[QualifierSpan]]:
-    """The codes `picked` for each name, once each, and the `official` names beside them, without
-    those that lie inside another. An official name stands for a picked code that is its own."""
+    """The codes picked and the official names, without those that lie inside another."""
     index = get_index()
     dcids = {
         code: row.dcid
@@ -305,11 +274,7 @@ def _widest(
 def sector_readings(
     part: ParsedPart,
 ) -> tuple[tuple[NamedChoice, ...], list[tuple[str, ParsedPart]]]:
-    """The names `part` asks by, and each combination of their meanings: its sectors, in quotes,
-    and the part that asks for them. A sector inside another of its combination is left out of it
-    (`_widest`), and combinations left with the same sectors, or the same names of them, are one.
-    Empty where a name also
-    means what is no sector, where the part posts a code, and past `_MOST_COMBINATIONS`."""
+    """Empty where a name also means no sector, the part posts a code, or past `_MOST_COMBINATIONS`."""
     asking = [] if part.purpose_codes else _asking(part.variable_text, part.qualifiers)
     named = _choices(asking)
     if any(name.choice.beyond for name in named):

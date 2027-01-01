@@ -1,5 +1,3 @@
-"""Commit one withdrawal and deliver its release to Datasets."""
-
 from __future__ import annotations
 
 import logging
@@ -23,11 +21,9 @@ def release_withdrawal(
     datasets: DatasetStore,
     component_id: str,
 ) -> bool:
-    """Deliver an unacknowledged release and mark it delivered, after those of the slots of a
-    mapped share and of the items withdrawn with a page.
+    """Deliver an unacknowledged release, after those of a mapped share's slots and page items.
 
-    A release that the request's deadline cuts stays unacknowledged for
-    `recover_component_writes` to deliver.
+    A release cut by the request's deadline is left for `recover_component_writes`.
     """
     with presentation.transaction() as tx:
         pending = tx.fetch_one(
@@ -102,11 +98,11 @@ def withdraw_component(
     expected_empty_slot: tuple[str, int] | None = None,
     drawing: Sequence[str] | None = None,
 ) -> bool:
-    """Withdraw one component, optionally only at the sequence read by the caller, or only while
-    it counts as drawing on one of the versions `drawing` (`v2_components.STILL_DRAWS`). An
-    operator's `cause` takes over a withdrawal made for another one
-    (`v2_components.raise_to_operator`). Any other cause leaves an earlier one as it is. The
-    result is whether this call withdrew the component or took its withdrawal over.
+    """Withdraw one component, optionally only at a read sequence or while it draws one of
+    `drawing`.
+
+    An operator's `cause` takes over an earlier withdrawal; others leave it. Returns whether this
+    call withdrew it or took it over.
 
     Raises:
         NoLongerDrawn: The component draws on none of `drawing`.
@@ -173,14 +169,11 @@ def _still_draws(tx: Transaction, component_id: str, versions: Sequence[str]) ->
 def purge_tags(
     *, versions: Iterable[str] = (), components: Iterable[str] = (), pages: Iterable[str] = ()
 ) -> tuple[str, ...]:
-    """Collect the origin cache tags of a withdrawal."""
     return tuple(sorted({*versions, *components, *pages}))
 
 
 @dataclass(frozen=True, slots=True)
 class TakedownImpact:
-    """The component and page ids found by a Dataset takedown."""
-
     versions: tuple[str, ...]
     components: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
@@ -190,14 +183,12 @@ class TakedownImpact:
 
     @property
     def tags(self) -> tuple[str, ...]:
-        """The origin tags that cover every affected representation."""
         return purge_tags(
             versions=self.versions, components=[*self.components, *self.moving], pages=self.pages
         )
 
 
 def pages_referencing(tx: Transaction, component_ids: Sequence[str]) -> dict[str, set[str]]:
-    """Page ancestors of each id across immutable page revisions."""
     if not component_ids:
         return {}
     rows = tx.fetch_all(
@@ -226,14 +217,10 @@ def withdraw_drawn_on(
     cause: str,
     by: str,
 ) -> TakedownImpact:
-    """Withdraw components indexed on these versions and collect affected page tags.
+    """Withdraw components indexed on these versions. Pages stay readable with their withdrawn ids.
 
-    Pages stay readable. Their withdrawn items stay as ids in every saved revision.
-    The immutable index covers prior drawings and components that never wrote a `hold` row. A
-    live chart that shows another version by the time it is locked stays up
-    (`v2_components.STILL_DRAWS`). One that shows a withdrawn version and that the component pass
-    can still move stays up too, and its pass job is queued
-    (`component_retention.moving_components`). Its reads refuse the withdrawn version until then.
+    A live chart the component pass can still move stays up and its job is queued; its reads refuse
+    the withdrawn version until then.
     """
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:

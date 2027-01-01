@@ -1,15 +1,5 @@
-"""``disposition``: the kind of answer, its status, and a catalogue or declined scope.
-
-Reads the root ``status`` (``mixed`` when parts differ), or with ``expect.parts`` the part
-count and each ``parts[].status``. For a catalogue answer, a ``declined`` one whose refusal is
-``catalogue_question``, it reads the scope place from the one read the refusal's ``next``
-names when the case sets ``scope_place``, where null asserts the answer names no place.
-
-A body with no ``kind`` that includes a string ``code`` and an integer ``status`` is an RFC
-9457 problem document (``dfo_data_tools.platform.wire.problem.ProblemDetails``), the answer a door gives when it
-refuses the request. Its kind is ``problem`` and its ``code`` is compared with the case's
-``problem.code``. The problem document is the platform's contract, outside the Search
-response schema, so its ``code`` is read without a schema lookup.
+"""`disposition`: the kind of answer, its status and scope. A problem document is outside the
+response schema, so its `code` is read without a schema lookup.
 """
 
 from __future__ import annotations
@@ -47,7 +37,6 @@ def _resolution(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> R
 
 @register("disposition")
 def disposition(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """The answer is an accepted kind, with an accepted status or scope place."""
     expect = case.expect
     code = problem_code(response)
     kind = answer_kind(response, ctx)

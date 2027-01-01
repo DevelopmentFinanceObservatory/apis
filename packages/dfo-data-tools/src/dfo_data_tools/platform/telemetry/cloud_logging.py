@@ -1,18 +1,6 @@
 """One JSON object per log line on stdout, in the shape Cloud Logging parses.
 
-uvicorn applies this once per process through `--log-config log-config.json`
-(see the Dockerfile CMD), whose root handler is `stdout_handler`. Each line
-includes `severity`, `message`, `logger`, and `time`. A line logged while a
-request is in flight also includes `logging.googleapis.com/trace`, built from
-the Cloud Trace ID that `dfo_data_tools.platform.web.app.trace_id_dispatch` binds, so Cloud
-Logging groups the line under that request. A record logged with
-`extra={JSON_FIELDS_ATTR: {...}}` has those keys merged into its entry as top-level
-JSON fields (`dfo_data_tools.platform.wire.caller` logs one per request this way). `log_event` logs a
-line whose fields name an `event`.
-
-The trace resource names the Google Cloud project, read from the
-`GOOGLE_CLOUD_PROJECT` environment variable. Without it the lines omit the
-trace field and the handler logs one WARNING when uvicorn applies the config.
+The trace field needs `GOOGLE_CLOUD_PROJECT`.
 """
 
 from __future__ import annotations
@@ -38,9 +26,7 @@ _messages_withheld: ContextVar[bool] = ContextVar("exception_messages_withheld",
 
 @contextmanager
 def withholding_exception_messages() -> Generator[None]:
-    """Log each exception in the block, and in the tasks it starts, by its type and frames.
-    An exception's message can quote the text it failed on: a validation error quotes its
-    input, and a model client's error can quote the prompt."""
+    """A message can quote its input, such as a validation error's input or a model client's prompt."""
     token = _messages_withheld.set(True)
     try:
         yield
@@ -49,8 +35,6 @@ def withholding_exception_messages() -> Generator[None]:
 
 
 def _without_messages(exc: BaseException) -> str:
-    """`exc`'s traceback, with those of its causes and a group's members, naming each
-    exception's type in place of its message."""
     parts: list[str] = []
     seen: set[int] = set()
     waiting: list[BaseException | None] = [exc]
@@ -77,20 +61,13 @@ def log_event(
     exc_info: BaseException | None = None,
     **fields: object,
 ) -> None:
-    """One `level` line on `logger` whose message is `event` and whose JSON entry includes
-    `event` and `fields` as top-level fields, with `exc_info`'s traceback when given."""
     logger.log(
         level, event, exc_info=exc_info, extra={JSON_FIELDS_ATTR: {"event": event, **fields}}
     )
 
 
 class JsonFormatter(logging.Formatter):
-    """Format a record as one JSON object, with a traceback folded into `message`.
-
-    Cloud Error Reporting reads a stack trace from the `message` field, so the
-    traceback goes there and has no separate field. Inside `withholding_exception_messages`
-    the traceback has no exception messages.
-    """
+    """Cloud Error Reporting reads a stack trace only from `message`."""
 
     def __init__(self, *, project: str | None) -> None:
         super().__init__()
@@ -122,11 +99,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def stdout_handler() -> logging.Handler:
-    """Build the stdout handler `log-config.json` installs on the root logger.
-
-    Warns once, through the handler itself, when `GOOGLE_CLOUD_PROJECT` is
-    unset, since no logger has a handler yet while `dictConfig` runs.
-    """
+    """Warns through the handler itself, since no logger has one while `dictConfig` runs."""
     project = os.environ.get(PROJECT_ENV) or None
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter(project=project))

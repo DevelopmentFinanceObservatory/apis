@@ -1,20 +1,6 @@
-"""Classify failures from direct writes to `dataset_store`.
-
-`LiveArtifactReferenceWriter` wraps driver errors as `DatasetsStoreUnavailable`.
-SQLSTATE class determines whether a failure is permanent. Transient writes retry
-safely because artefact-reference upserts are idempotent. Permanent errors map to
-non-retryable 500 responses. Other failures map to retryable 503 responses.
-
-A spec registry read or write that fails in its store raises
-`SpecRegistryStoreError`, which maps to a retryable 503 response on every door.
-
-A Datasets reader takes a version's stored frame through `read_stored_frame`, its rows
-through `stored_frame_table`, or one column's distinct cells through `stored_frame_distinct`
-(after `stored_frame_row_count` has bounded them), and each refuses a stored frame that does not read as one with
-`StoredFrameUnreadable`.
-
-A read that decides whether a stored version may be served runs under `store_answering`, so a
-store that cannot answer refuses the request.
+"""Classify store failures. Permanent SQLSTATE classes answer a non-retryable 500 and others a
+retryable 503. A read that decides whether a stored version may be served runs under
+`store_answering`, so a store that cannot answer refuses the request.
 """
 
 from __future__ import annotations
@@ -37,14 +23,8 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_fa
 
 
 class DatasetsStoreUnavailable(Exception):
-    """Safe summary of a store failure, with its SQLSTATE class.
-
-    Wrap sites raise after leaving the driver's `except` block, so the
-    The original exception and its bound SQL parameters stay out of caller
-    and log text. `sqlstate` is `None` when the driver supplied none. The classifier
-    maps permanent failures to non-retryable 500 and transient failures to
-    retryable 503 responses. `connection_broken` says the connection itself failed
-    (`dataset_store.default_is_broken`), so a retry on a fresh one can pass.
+    """Safe summary of a store failure. Raise it after leaving the driver's `except` block, so that
+    the exception and its bound SQL parameters stay out of caller and log text.
     """
 
     def __init__(
@@ -57,8 +37,7 @@ class DatasetsStoreUnavailable(Exception):
 
 @contextmanager
 def store_answering(action: str) -> Generator[None]:
-    """Raise a failure of the store inside the block as `DatasetsStoreUnavailable`, which names
-    `action` and leaves the driver's text out. Any other exception propagates."""
+    """Raise a store failure as `DatasetsStoreUnavailable` without the driver's text."""
     try:
         yield
     except (DatasetStoreError, pg8000.exceptions.Error, OSError) as exc:
@@ -73,9 +52,9 @@ def store_answering(action: str) -> Generator[None]:
 
 
 class StoredFrameUnreadable(Exception):
-    """A stored frame artefact does not read as a frame (`read_stored_frame`), a stored-artefact
-    fault. It is classified by no door, so it answers `internal_error` as a stored canonical
-    frame that does not decode does, and its message names only the digest."""
+    """A stored frame does not read as a frame. No door classifies it, so it answers
+    `internal_error`, and its message names only the digest.
+    """
 
     def __init__(self, *, digest: str) -> None:
         self.digest = digest
@@ -84,9 +63,9 @@ class StoredFrameUnreadable(Exception):
 
 @contextmanager
 def _decoding(digest: str) -> Generator[None]:
-    """Refuse a failure of the block to decode the stored frame at `digest` as
-    `StoredFrameUnreadable`. `MemoryError`, which `pa.ArrowMemoryError` subclasses, says nothing
-    about the bytes and propagates."""
+    """`MemoryError`, which `pa.ArrowMemoryError` subclasses, says nothing about the bytes and
+    propagates.
+    """
     try:
         yield
     except MemoryError:
@@ -96,24 +75,20 @@ def _decoding(digest: str) -> Generator[None]:
 
 
 def read_stored_frame(data: bytes, *, media_type: str, digest: str) -> Frame:
-    """A version's stored frame `data`, at `digest`, as a `Frame`: its frame1 document when
-    `media_type` names one, read by `read_frame1`, else its canonical frame. The one way a
-    Datasets reader reads a stored frame, so every door refuses the same artefact alike.
+    """The one way a Datasets reader reads a stored frame, so every door refuses alike.
 
     Raises:
-        StoredFrameUnreadable: The bytes do not decode as a stored frame (`_decoding`).
+        StoredFrameUnreadable: the bytes do not decode.
     """
     with _decoding(digest):
         return formats.read_stored_frame(data, media_type=media_type)
 
 
 def stored_frame_row_count(data: bytes, *, media_type: str, digest: str) -> int | None:
-    """The rows of a version's stored canonical frame `data`, at `digest`, from its Parquet
-    metadata alone, with no cell decoded. `None` for a frame1 document, whose rows are known
-    only once it is decoded.
+    """Rows from Parquet metadata alone, `None` for a frame1 document, which must be decoded.
 
     Raises:
-        StoredFrameUnreadable: The bytes do not read as Parquet (`_decoding`).
+        StoredFrameUnreadable: the bytes do not read as Parquet.
     """
     if media_type == formats.FRAME1_MEDIA_TYPE:
         return None
@@ -124,11 +99,8 @@ def stored_frame_row_count(data: bytes, *, media_type: str, digest: str) -> int 
 def stored_frame_distinct(
     data: bytes, *, media_type: str, digest: str, column: str
 ) -> list[object]:
-    """The distinct cells of `column` in a version's stored frame `data`, at `digest`: of its
-    frame1 document read by `read_frame1`, or of its canonical frame's `column` alone.
-
-    Raises:
-        StoredFrameUnreadable: The bytes do not decode as a stored frame (`_decoding`).
+    """Raises:
+    StoredFrameUnreadable: the bytes do not decode.
     """
     with _decoding(digest):
         if media_type == formats.FRAME1_MEDIA_TYPE:
@@ -141,12 +113,10 @@ def stored_frame_distinct(
 
 
 def stored_frame_table(data: bytes, *, media_type: str, digest: str) -> pa.Table:
-    """A version's stored frame `data`, at `digest`, as a table without its `status` column: its
-    frame1 document read by `read_frame1`, or its canonical frame read by
-    `read_canonical_frame_table`, the check Presentation reads one by.
+    """The stored frame as a table without its `status` column, read by the check Presentation uses.
 
     Raises:
-        StoredFrameUnreadable: The bytes do not decode as a stored frame (`_decoding`).
+        StoredFrameUnreadable: the bytes do not decode.
     """
     with _decoding(digest):
         if media_type == formats.FRAME1_MEDIA_TYPE:

@@ -1,27 +1,10 @@
-"""The frame materialisation library: the frame grammar, canonical frame
-bytes, `content_version` minting and recompute, and the published
-`FRAME_GRAMMAR_VERSION`.
+"""The frame grammar, canonical frame bytes and `content_version`.
 
-This package publishes the grammar's executable form together with its
-golden vector suite: see `docs/frame-grammar-v1.md` for the normative,
-language-neutral specification and `src/dfo_frame_grammar/vectors/frame/` for
-the conformance vectors.
+`contract/docs/frame-grammar-v1.md` is the normative specification. `FRAME_VERSION` is hashed into
+frame bytes. `FRAME_GRAMMAR_VERSION` is the document's semver, moves on every revision of it and is
+never hashed.
 
-Two version-shaped strings are exported here for different jobs,
-and a caller assembling a trace must pick the right one: `FRAME_VERSION`
-(`"frame1"`, from `dfo_frame_grammar.grammar`) is the byte-rule domain
-separator hashed into every canonical frame document, and only a byte-rule
-generation change ever moves it. `FRAME_GRAMMAR_VERSION` is the published semver
--- from the grammar's first release it moves on every revision to
-`docs/frame-grammar-v1.md`, including a
-prose-only patch that changes no byte rule at all, and it is never hashed
-into anything. It travels on `FrameTrace.frame_grammar_version` purely as a
-caller-facing label of which revision of the document described the code
-that produced a given frame.
-
-Dependency budget: the standard library, `pyarrow`, `rfc8785`, and
-`dfo_spec_kit`. Arrow is required because a `Frame` retains its canonical
-columnar table.
+Dependencies are limited to the standard library, `pyarrow`, `rfc8785` and `dfo_spec_kit`.
 """
 
 from __future__ import annotations

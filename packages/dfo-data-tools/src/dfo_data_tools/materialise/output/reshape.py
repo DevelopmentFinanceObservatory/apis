@@ -1,11 +1,6 @@
-"""Pure engines for decode, groupby, column selection, enrichment, and pivot.
-`apply_reshapes` runs these steps in a fixed order before format writing. Graph,
-code-index, hierarchy, and format-cap inputs arrive as parameters; the engines perform no I/O
-and do not keep any identity state. The input frame's content version is minted before reshape.
+"""Pure engines for decode, groupby, column selection, enrichment and pivot.
 
-Engines accept a structural `TableLike` with `.columns` and `.rows`. Reshape
-results use this module's frozen `Table` because grouping and pivoting can break
-`Frame`'s long-form identity invariants.
+They do no I/O and keep no identity state: the content version is minted before reshape.
 """
 
 from __future__ import annotations
@@ -35,10 +30,7 @@ from dfo_data_tools.platform.vocabulary.columns import (
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
 
-# Mirrors dfo_frame_grammar.grammar's fixed column names (frame_build.py's
-# `_STAT_VAR_REF_PREFIX` is this same codebase's precedent for mirroring a
-# grammar constant here rather than importing dfo_frame_grammar for it --
-# this module's independence rule forbids that import).
+# Mirrors the grammar's column names, as this module must not import `dfo_frame_grammar`.
 STAT_VAR_COLUMN = "stat_var"
 _TIME_PERIOD_COLUMN = "time_period"
 VALUE_COLUMN = "value"
@@ -48,37 +40,20 @@ MEASUREMENT_METHOD_COLUMN = "measurementMethod"
 _FACET_IDENTITY_COLUMNS: tuple[str, ...] = (MEASUREMENT_METHOD_COLUMN, PROVENANCE_COLUMN)
 
 SUPPORTED_ENRICHMENTS: frozenset[str] = frozenset({"iso2", "iso3", "label", "type", *PARTY_FIELDS})
-"""The closed enrichment field vocabulary this engine can fill. Capabilities
-publishing reads this constant directly rather than duplicating it."""
+"""Published capabilities read this directly."""
 
 TABLE_WIDE_ENRICHMENTS: frozenset[str] = frozenset(PARTY_FIELDS)
-"""The enrichment fields a bare token requests for every party role of the
-table (`dfo_data_tools.materialise.reads.enrichment.is_party_role`): `party_kind`, `party_class` and
-`party_whole`. A sum across any party role needs each party's kind, so a caller
-asks for it without knowing which roles the table carries. Every other field
-needs its entity-column prefix."""
+"""A bare token requests these for every party role, as a sum across parties needs each one's kind.
+"""
 
 MAX_NAMED_DUPLICATE_KEYS = 10
-"""Cap on how many duplicate pivot keys a `pivot_not_unique` message names,
-mirroring `facets._MAX_ALTERNATIVES_PER_ISSUE`'s capped-list convention."""
-
 MAX_HOMOGENEITY_VALUES_PER_GROUP = 3
-"""Cap on how many distinct values `pivot`'s homogeneity check tracks per
-`(column, index_value)` group as it scans the table. `len(values) > 1` is
-the only thing the check itself needs, so a cap at or above 2 preserves the
-check exactly; the extra room above 2 gives `pivot_not_homogeneous`'s own
-message a small, genuine sample of the offending values rather than just
-proof that more than one exists."""
+"""The check needs only two values; the rest give the refusal message a sample."""
 
 
 class TableLike(Protocol):
-    """The structural table contract every reshape engine accepts: the
-    grammar `Frame` satisfies this as-is, without either side
-    importing the other. Declared as read-only properties rather than
-    plain attributes -- a plain-attribute `Protocol` member is implicitly
-    read-write, which a frozen dataclass (this module's `Table`, and
-    the grammar `Frame`) can never satisfy since neither allows attribute
-    assignment at all.
+    """Properties, as a plain-attribute `Protocol` member is read-write and frozen classes cannot
+    match.
     """
 
     @property
@@ -90,11 +65,7 @@ class TableLike(Protocol):
 
 @dataclass(frozen=True)
 class Table:
-    """The module-local table shape every reshape engine returns: exactly
-    `.columns`/`.rows`, matching `TableLike`. A grouped or pivoted table
-    cannot satisfy `Frame`'s long-form invariants, so this is always the
-    module's type, never a `Frame`.
-    """
+    """A grouped or pivoted table cannot satisfy `Frame`'s invariants."""
 
     columns: tuple[str, ...]
     rows: tuple[tuple[object, ...], ...]
@@ -102,16 +73,7 @@ class Table:
 
 @dataclass(frozen=True)
 class ColumnClassification:
-    """Classify actual table column names, independent of declared roles.
-    `facet_axis_columns` contains present `unit`, `measurementMethod`, and
-    `provenance` fields; groupby refuses these axes. `non_droppable_columns`
-    contains grain, unit, and provenance, while `measurementMethod` can be
-    dropped after homogeneity checks. `attribute_columns` contains a present
-    `reporting_organisation`, an attribute of each observation: it is out of the
-    grain and droppable, a sum keeps its cell on a total whose rows share one and
-    nulls it on any other, and a pivot drops it unchecked. `apply_reshapes`
-    derives this before decoding, so decoded annotations stay droppable.
-    """
+    """`attribute_columns` are outside the grain: a sum nulls a mixed cell and a pivot drops it."""
 
     facet_axis_columns: frozenset[str]
     non_droppable_columns: frozenset[str]
@@ -119,9 +81,6 @@ class ColumnClassification:
 
 
 def classify_columns(columns: Sequence[str]) -> ColumnClassification:
-    """Classify the table's present names, even after earlier column selection.
-    Every nonfixed, nonfacet, nonattribute column belongs to the grain.
-    """
     present = set(columns)
     facet_axis_columns = frozenset(
         name for name in (_UNIT_COLUMN, *_FACET_IDENTITY_COLUMNS) if name in present
@@ -142,8 +101,7 @@ def classify_columns(columns: Sequence[str]) -> ColumnClassification:
     )
 
 
-# The Datasets mint `options` keys that request each reshape step. A refusal points at the key
-# whose value it refuses.
+# A refusal points at the `options` key whose value it refuses.
 _GROUPBY_POINTER = "/options/groupby"
 _COLUMNS_POINTER = "/options/columns"
 _PIVOT_POINTER = "/options/pivot"
@@ -254,7 +212,6 @@ class PivotNotUniqueError(MaterialisationError):
         truncated: bool,
         varying: tuple[tuple[str, int], ...] = (),
     ) -> None:
-        # One issue per duplicate key, then one per column varying inside the key groups.
         super().__init__(
             *args,
             issues=(
@@ -381,9 +338,6 @@ RESHAPE_CODE_CATALOGUE: CodeCatalogue = {
         "method's dcid, and its empty cells never raise this warning.",
     ),
 }
-"""This module's own code-catalogue fragment. A later integration can merge
-this into the served catalogue alongside `MATERIALISE_CODE_CATALOGUE`,
-`FORMATS_CODE_CATALOGUE`, and `BUNDLE_CODE_CATALOGUE`."""
 
 
 class EnrichmentUnavailableWarning(MaterialisationWarning):
@@ -400,16 +354,7 @@ class EnrichmentUnavailableWarning(MaterialisationWarning):
 
 
 def enrichment_unavailable_warning(*, column: str, count: int) -> EnrichmentUnavailableWarning:
-    """Builds one `enrichment_unavailable` warning naming `column` (the
-    request's `f"{entity_column}_{field}"` output name) and `count`
-    (how many rows left that column's cell empty). Public: `fill_lookup_columns`
-    is the whole-table caller, and `dfo_apis.datasets.render.streaming.stream_bare_pivot`
-    is a second caller that never builds a `Table` for `fill_lookup_columns`
-    to scan -- a streamed pivot's enrichment request only ever needs this
-    warning (`pivot`'s docstring: the enrichment column itself never
-    survives into a pivot's output), gathered from the distinct refs and
-    per-ref row counts it collects during its one pass instead.
-    """
+    """Public because a streamed pivot warns without building a `Table`."""
     _title, detail = RESHAPE_CODE_CATALOGUE["enrichment_unavailable"]
     return {
         "code": "enrichment_unavailable",
@@ -421,12 +366,7 @@ def enrichment_unavailable_warning(*, column: str, count: int) -> EnrichmentUnav
 
 
 def cell_sort_key(cell: object) -> tuple:
-    """A lightweight local collation for reshape output row order --
-    independent of the grammar's `cell_sort_key` (imported nowhere in
-    this module). A reshaped table is not a `Frame`,
-    and no reshape output's row order includes identity meaning (see the
-    module docstring). `None` sorts first. Every other cell sorts by `str(cell)`.
-    """
+    """Output row order only, with no identity meaning. `None` sorts first."""
     if cell is None:
         return (0, "")
     return (1, str(cell))
@@ -435,10 +375,7 @@ def cell_sort_key(cell: object) -> tuple:
 def _first_ancestor_in(
     hierarchy: Mapping[object, object], start: object, candidates: frozenset[object]
 ) -> object | None:
-    """Return the first ancestor of `start` in `candidates`, excluding
-    `start`, or `None`. The visited set stops cycles and self-loops. Reusing
-    `candidates` avoids a copy for every value in one group.
-    """
+    """The visited set stops cycles."""
     visited: set[object] = set()
     current = start
     while current in hierarchy:
@@ -454,16 +391,7 @@ def _first_ancestor_in(
 
 @dataclass(frozen=True)
 class ExpectedPopulation:
-    """Graph-declared population for a `groupby_sum` axis, scoped by named
-    columns. `columns` includes the collapsed axis and may include grouping
-    columns that scope members to each output group. `members` includes
-    declared members with no input row, allowing absent observations to be
-    distinguished from undeclared entities.
-
-    Construction requires unique, non-empty column names and one value per
-    column in each member. `groupby_sum` checks that these columns apply to
-    its axis and grouping keys.
-    """
+    """`members` includes declared members with no input row, to tell absent from undeclared."""
 
     columns: tuple[str, ...]
     members: frozenset[tuple[object, ...]]
@@ -485,11 +413,9 @@ class ExpectedPopulation:
 
 
 def _estimated_total(column: str, values: Set[object]) -> str | None:
-    """The `measurementMethod` a total includes when the rows it sums have an observation group's method
-    and the estimated method continuing it (`facets.continuation`): the estimated one
-    (`is_estimated_method`), since a total containing an estimate is an estimate. `None` for
-    another column, or for any other mix, such as no estimated method, two, or two other
-    methods beside one, which stays refused (`facet_homogeneity`)."""
+    """An observation group's method summed with its estimated continuation takes the estimated one.
+    Any other mix stays refused.
+    """
     if column != MEASUREMENT_METHOD_COLUMN or len(values) != 2:
         return None
     estimated = {v for v in values if is_estimated_method(v)}
@@ -497,13 +423,10 @@ def _estimated_total(column: str, values: Set[object]) -> str | None:
 
 
 def is_estimated_method(method: object) -> TypeGuard[str]:
-    """Whether `method`, a `measurementMethod` cell, is a method
-    `method_status.method_status_classes` classes as estimated."""
     return isinstance(method, str) and method_status_classes().get(method) == "estimated"
 
 
 def unique_grain_violation(*, axis: str, value_column: str) -> RollupNotSummableError:
-    """`unique_input_grain`: two rows share every cell but `value_column`."""
     return RollupNotSummableError(
         f"groupby axis {axis!r} refused: input rows are not uniquely keyed by "
         f"their full grain (excluding {value_column!r})",
@@ -515,7 +438,6 @@ def unique_grain_violation(*, axis: str, value_column: str) -> RollupNotSummable
 def facet_homogeneity_violation(
     *, axis: str, column: str, values: Set[object]
 ) -> RollupNotSummableError:
-    """`facet_homogeneity`: the rows one group sums have `values` in `column`."""
     return RollupNotSummableError(
         f"groupby axis {axis!r} refused: column {column!r} is not "
         "homogeneous across the rows this axis would collapse together "
@@ -526,7 +448,6 @@ def facet_homogeneity_violation(
 
 
 def undescribed_group_error(*, columns: Sequence[str], values: Sequence[object]) -> ValueError:
-    """A group whose `values` in the expected population's kept `columns` match no member."""
     group_key = tuple(zip(columns, values, strict=True))
     return ValueError(
         f"expected_population has no member for group {group_key!r} on its kept "
@@ -536,7 +457,6 @@ def undescribed_group_error(*, columns: Sequence[str], values: Sequence[object])
 
 
 def null_member_violation(*, axis: str) -> RollupNotSummableError:
-    """`missing_members`: a null `axis` cell where missing members do not read as zero."""
     return RollupNotSummableError(
         f"groupby axis {axis!r} refused: a null/suppressed member is present "
         "and the source has not declared missing members as zero",
@@ -548,8 +468,6 @@ def null_member_violation(*, axis: str) -> RollupNotSummableError:
 def absent_members_violation(
     *, axis: str, absent: Set[object], columns: Sequence[str], values: Sequence[object]
 ) -> RollupNotSummableError:
-    """`missing_members`: the group whose `values` in the population's kept `columns` lacks
-    the expected `absent` members. Names the first `MAX_NAMED_DUPLICATE_KEYS` of them."""
     named = sorted(absent, key=cell_sort_key)
     truncated = len(named) > MAX_NAMED_DUPLICATE_KEYS
     named = named[:MAX_NAMED_DUPLICATE_KEYS]
@@ -565,7 +483,6 @@ def absent_members_violation(
 
 
 def non_finite_violation(*, axis: str, total: float) -> RollupNotSummableError:
-    """`finite_total`: a group's sum is infinite or not a number."""
     return RollupNotSummableError(
         f"groupby axis {axis!r} refused: the summed total for this slice is not a "
         f"finite number ({total!r})",
@@ -575,14 +492,10 @@ def non_finite_violation(*, axis: str, total: float) -> RollupNotSummableError:
 
 
 SUM_FOLD_VERSION = 10
-"""The version of the rules by which a groupby sum refuses `rollup_not_summable`: `groupby_sum`
-here, its fold over codes (`groupby_codes`), and the checks `datasets_api.groupby` and
-`datasets_api.render` make around them. A record of a refused sum keys on it
-(`datasets.version_sum_refusal.fold_version`), so
-raising it when those rules change folds again every sum refused under the earlier rules.
-`tests/apis/datasets/test_analysis_roots.py` pins it to a fingerprint of every function in those
-modules that raises `RollupNotSummableError` and of every repository function it calls, in
-any module."""
+"""Raise it when the rules for refusing `rollup_not_summable` change, here or in the callers.
+
+Records of refused sums key on it, and a test pins it to a fingerprint of the refusing functions.
+"""
 
 
 def groupby_sum(
@@ -596,28 +509,13 @@ def groupby_sum(
     expected_population: ExpectedPopulation | None = None,
     value_column: str = VALUE_COLUMN,
 ) -> Table:
-    """Sum `value_column` by the remaining grain columns, each group's total the
-    `summed_total` of its values. Facet columns and `status` pass through and must be
-    homogeneous within each output group, except that a group mixing one estimated
-    `measurementMethod` with other methods sums to a total with the estimated one
-    (`_estimated_total`). An attribute column (`ColumnClassification.attribute_columns`) is
-    no group key: a total keeps the common cell when every summed row agrees, and uses null
-    otherwise.
-    Parent-child overlap in `hierarchy` refuses a group that would double-count
-    an ancestor.
+    """Sum `value_column` by the remaining grain columns.
 
-    `expected_population.columns` must include `axis` and may include other
-    grouping columns. Every output group must match a population key, even when
-    missing members count as zero. The population detects suppressed members
-    absent from the table. Missing or null axis members raise
-    `rollup_not_summable` unless `missing_declared_as_zero=True`. Then both
-    count as zero. Refusal reports name at most 10 absent members.
-
-    `RollupNotSummableError` checks in order: facet axis, missing or
-    non-summable axis, duplicate input grain, inhomogeneous pass-through
-    columns, ancestor overlap, missing members, and non-finite totals. A
-    missing `value_column` raises `ColumnUnknownError` before row processing.
-    Invalid population columns or undescribed group keys raise `ValueError`.
+    Facet columns and `status` must be homogeneous within a group, bar an estimated continuation.
+    Refusals run in order: facet axis, non-summable axis, duplicate grain, mixed pass-through
+    columns, ancestor overlap, missing members, non-finite total. `expected_population` detects
+    suppressed members. A missing value column raises `ColumnUnknownError`, and bad population input
+    `ValueError`.
     """
     if axis in classification.facet_axis_columns:
         raise RollupNotSummableError(
@@ -689,9 +587,6 @@ def groupby_sum(
         other_member_positions = tuple(
             expected_population.columns.index(c) for c in other_population_columns
         )
-        # Position of each kept column WITHIN a group's key tuple
-        # (`grouping_positions` order), so a group's key can be projected
-        # onto the same columns without re-deriving them per group.
         population_other_key_positions = tuple(
             grouping_positions.index(grouping_column_names[c]) for c in other_population_columns
         )
@@ -718,10 +613,7 @@ def groupby_sum(
             elif len(values) > 1:
                 raise facet_homogeneity_violation(axis=axis, column=columns[pos], values=values)
         if hierarchy:
-            # Built ONCE per group and reused across every value's walk below
-            # -- `_first_ancestor_in` excludes `start` from a match inline,
-            # so this same frozenset is passed as-is to every call rather
-            # than a fresh `axis_values - {value}` copy built per value.
+            # Built once per group, as `_first_ancestor_in` excludes `start` itself.
             axis_values = frozenset(
                 row[axis_pos] for row in rows_in_group if row[axis_pos] is not None
             )
@@ -737,10 +629,8 @@ def groupby_sum(
                     )
 
     if expected_population is not None and other_population_columns:
-        # Runs regardless of `missing_declared_as_zero`: a row group the
-        # population has no member for at all is not a missingness question
-        # -- the population does not describe this table -- so it is
-        # refused here even when absent members elsewhere count as zero.
+        # Checked even when absent members read as zero: the population does not describe this
+        # table.
         for key in group_order:
             group_key_values = tuple(key[i] for i in population_other_key_positions)
             if group_key_values not in population_index:
@@ -791,12 +681,6 @@ def groupby_sum(
 
 @dataclass(frozen=True)
 class GroupbySumFoldPlan:
-    """The facts a `groupby_sum` stage of `groupby_codes.collapse_codes` reads by column
-    before it codes any row: the grouping columns' positions, the output columns, and (when
-    `expected_population` is given) the population lookup its membership check reads from.
-    Built by `plan_groupby_sum_fold`.
-    """
-
     columns: tuple[str, ...]
     grouping_positions: tuple[int, ...]
     output_columns: tuple[str, ...]
@@ -813,19 +697,8 @@ def plan_groupby_sum_fold(
     value_column: str,
     expected_population: ExpectedPopulation | None,
 ) -> GroupbySumFoldPlan:
-    """Validates `axis`/`value_column` against `columns`, the two
-    row-content-independent preconditions `groupby_sum` checks before any
-    row is read (`not_declared_summable`: `axis` absent from `columns` or not
-    in `summable_axes`; a missing `value_column`), and derives the column
-    positions a fold stage reads.
-
-    `expected_population`, when given, must include `axis` among its
-    columns and no column outside this call's grouping columns (raises
-    `ValueError` otherwise). `population_index` is then
-    `expected_population.members` keyed by each member's non-axis column
-    values, with every axis member sharing a key collected under that key: what a membership check
-    reads to tell "this member never
-    appeared" from "this member was never expected".
+    """Checks the preconditions that need no rows. Raises `ValueError` for a population over a
+    column that is not grouping.
     """
     if axis not in columns or axis not in summable_axes:
         raise RollupNotSummableError(
@@ -896,10 +769,7 @@ def plan_groupby_sum_fold(
 def select_columns(
     table: TableLike, *, keep: Sequence[str], classification: ColumnClassification
 ) -> Table:
-    """Select columns in `keep` order. Missing names raise `ColumnUnknownError`.
-    omitted present grain, unit, or provenance columns raise
-    `ColumnNotDroppableError` in table-column order.
-    """
+    """Raises `ColumnUnknownError` for missing names and `ColumnNotDroppableError` for omitted ones."""
     present = set(table.columns)
     for name in keep:
         if name not in present:
@@ -930,21 +800,10 @@ def fill_lookup_columns(
     parties: Mapping[str, PartyRow] | None = None,
     per_row: bool = True,
 ) -> tuple[Table, tuple[MaterialisationWarning, ...]]:
-    """Append one `{entity_column}_{field}` column per request, in request
-    order. Missing refs or fields become empty cells. Each affected request
-    gets an `enrichment_unavailable` warning with its empty-cell count.
-    Callers validate entity columns, field names, and duplicate requests.
+    """Append one `{entity_column}_{field}` column per request; callers validate the requests.
 
-    With `parties` (the code index's rows), a party field's cell (`PARTY_FIELDS`) is `party_cell` of
-    the row's party on its entity column's axis (`row_party_cell`) for the row's `provenance` and
-    the year of its `time_period`, so `party_whole` reads `true` only in the dataset and years a
-    whole total's marker applies (`PartyRow.whole`). With `per_row` false every row of a party
-    takes one cell, as a pivot reads it (`pivot_party_cell`): its kind and class over the
-    `provenance` cells of the table's rows with that party, and `party_whole` for no dataset and
-    year. Where a table has no `provenance` or `time_period`
-    column, or a row no readable value in one, the `party_whole` cell of a party with whole markers
-    is empty (`dfo_data_tools.materialise.reads.enrichment.whole_cell`). Without `parties` the cell comes from `lookup`
-    like every field. Only a cell `lookup_cell` reads as absent counts as missing.
+    A missing ref or field is an empty cell with a warning. With `parties`, party fields are read
+    per row's dataset and year, or with `per_row=False` once per party, as a pivot needs.
     """
     entity_positions = {
         entity_column: table.columns.index(entity_column) for entity_column, _field in requests
@@ -965,8 +824,7 @@ def fill_lookup_columns(
         else {}
     )
     missing_counts: dict[tuple[str, str], int] = {}
-    # A table repeats each party, year and provenance across rows, so each party cell is read
-    # once per table.
+    # Memoised, as a table repeats each party, year and provenance.
     party_cells: dict[tuple[str, str, object, int | None, str | None], str | None] = {}
     new_rows = []
     for row in table.rows:
@@ -1031,9 +889,6 @@ def _party_datasets(
     requests: Sequence[tuple[str, str]],
     entity_positions: Mapping[str, int],
 ) -> dict[tuple[str, object], set[str]]:
-    """The `provenance` cells of the rows of `table` containing each ref, by (entity column,
-    ref), for the entity columns `requests` asks a party field of. Empty for a table without
-    a `provenance` column."""
     if PROVENANCE_COLUMN not in table.columns:
         return {}
     provenance_at = table.columns.index(PROVENANCE_COLUMN)
@@ -1052,10 +907,7 @@ def _party_datasets(
 def lookup_cell(
     lookup: Mapping[str, Mapping[str, str]], ref: object, field_name: str
 ) -> str | None:
-    """The `field_name` cell `lookup` gives `ref`. `None` when it gives none: a `ref` that is not
-    text, or one `lookup` lacks or has no such field for. An empty string is a value, such as
-    the `party_class` of a total with no single class, so it counts as
-    no miss."""
+    """An empty string is a value, not a miss."""
     if not isinstance(ref, str):
         return None
     return lookup.get(ref, {}).get(field_name)

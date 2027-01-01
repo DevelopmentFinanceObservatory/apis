@@ -1,17 +1,17 @@
-"""SQL for the current version of a dataset behind `/api`, whose versions are in no v2 table, and for
-the datasets a takedown left without a clean one.
+"""SQL for the current `/api` version of a dataset and for datasets a takedown left with no clean
+one.
 
-`v2_versions.read_withdrawn_datasets` and the rollback check of `migrate` build their queries from
-it, so Search and a deploy agree on which datasets are withheld. This module imports nothing of the
-package, since the migration jobs load `migrate`."""
+Search and the deploy rollback check both build from it, so they agree. It imports nothing from the
+package, since the migration jobs load `migrate`.
+"""
 
 from __future__ import annotations
 
 
 def api_latest(column: str) -> str:
-    """A SQL expression for the current version behind `/api` of the dataset whose id is in
-    `column`: the one its head names, and without a head the newest stored one that groups or cuts
-    no other. NULL for a dataset with no such version."""
+    """SQL for the current `/api` version of the dataset in `column`: its head, else the newest
+    stored version that does not group or cut another. NULL for none.
+    """
     return f"""coalesce(
         (SELECT h.content_version FROM datasets.subject_head h WHERE h.subject_id = {column}),
         (SELECT v.content_version FROM datasets.version_record v
@@ -26,14 +26,11 @@ OTHER_IDS = """
     UNION ALL SELECT a.served_spec_id FROM datasets.spec_alias a WHERE a.posted_spec_id = {of}
     UNION ALL SELECT a.posted_spec_id FROM datasets.spec_alias a WHERE a.served_spec_id = {of}
 """
-"""The other ids of the dataset `{of}`: the one the id map moved it to or from, and those
-`spec_alias` binds it to, since a posted id and its canonical one build the same rows."""
+"""The dataset's other ids: a posted id and its canonical one build the same rows."""
 
 
 def v1_version(rows_sha256: str) -> str:
-    """A SQL expression for the id version 1 gives the rows with the digest `rows_sha256`
-    (`dfo_frame_grammar.mint_content_version`). A `/v2` id has the dataset in it too, so the same
-    rows have another one there."""
+    """A `/v2` version id includes the dataset, so the same rows have another id there."""
     return f"""'cv_' || left(encode(sha256(convert_to(
         '{{"frame_sha256":"' || ({rows_sha256}) || '","identity_version":"cv2"}}', 'UTF8'
     )), 'hex'), 32)"""
@@ -88,23 +85,12 @@ REVOKED_BEHIND_API = f"""
               )
        )
 """
-"""The datasets with a block, standing or lifted, whose current version behind `/api` is revoked.
+"""Datasets with a block, standing or lifted, whose current `/api` version is revoked.
 
-One whose served id has moved is left out once another id of it has a head that is not revoked and
-was built after the revocation. A build moves the head of the id served today, and an export of the
-code index can change that id, so nothing writes the head of the earlier one again. The other ids
-are those `spec_alias` binds to it, directly or through the id both were posted as.
+A dataset is left out once another of its ids has a newer unrevoked head, or `/v2` has a sound
+version: not withdrawn, read after every takedown and lift, and without the rows of a still revoked
+v1 version, which would mean the source was not corrected. One such `/v2` dataset is enough. Rows
+are matched by digest and by id; a `cv1` version with no digest matches neither.
 
-One is left out too once `/v2` has a sound version of it, since no build moves a head behind
-`/api` once version 1 is gone. That is the latest version of a `/v2` dataset that `id_map` and
-`spec_alias` lead to (`OTHER_IDS`), when it is not withdrawn, its build began reading after every
-takedown and lift of the dataset, and it does not have the rows of a v1 version of it that is
-still revoked. A build that finds those read a source that was not corrected, and no withdrawal has
-its `/v2` id. Rows are told by their digest and by the id it gives. A version named under the
-earlier rule (`cv1`) and stored without a digest is told by neither.
-One such dataset is enough where there are several: an export of the code index can move a
-`/v2` id as well, and nothing builds the earlier one again. An id from which no row leads to a
-`/v2` dataset stays.
-
-A standing block is the caller's to add. It withholds the content of its dataset whatever this
-leaves out."""
+A standing block is the caller's to add.
+"""

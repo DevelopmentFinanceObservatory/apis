@@ -1,38 +1,9 @@
 """Answer one stored dataset from its definition, with no question and no model call.
 
-A described dataset (`entry.describe.DescribeEntry`) is read as stored. No containing total,
-bilateral line or latest window is chosen for it as a fresh search would choose. Its members
-are elected from its identity (`region.definition_read.resolve_definition`), and its Spec is minted
-as its definition, under its id (`DefinitionPayload.minted_as`). Its scope sets every
-axis to the option the definition selects and compiles to the definition (`_described_scope`).
-
-A composite definition reads the table identity its option was set on
-(`identity_edit.composite_table_identity`) with no observation preview and mints its Spec as
-the composite (`DefinitionPayload.composite`). The composite's preview reads each of its
-components (`composite_answer`), where the request embeds observations. Before it, and on a
-request reading no preview, each component's read plan resolves with no row read, and the part
-states the continuation and excluded runs those plans serve
-(`composite_answer.settled_composite`). A definite part read as its identity states the
-`bilateral_reading_unavailable` warning a fresh answer of it states (`_with_withheld_reading`).
-
-An `EngineInputError` is the engine's refusal of the definition. A timeout or an
-infrastructure error fails the request. Any other outcome is a part.
-
-The definition read elects its members as the Datasets mint does. A member walk whose first page
-truncates without proof reads the whole filtered set under a deadline
-`resubmit_full_read_timeout_s` (90 s) from request start, and the definition read's later phases share
-it. The wait for the definition read is bound by that deadline, since its reads end at
-`params.deadline` (45 s) unless its walk ran the full read. A composite's component reads and
-the sources listing run to `RegionResult.reads_deadline`, so they keep the request deadline
-unless the definition read ran the full read.
-
-The part books the time `_described_scope` and `_as_composite` take under the `served_entry` and
-`as_composite` steps of its `timing_by_step`, a composite preview's read under
-`composite_preview`, and the component-plan resolves under `composite_plans`, beside the steps
-`resolve_definition` books.
-
-A part whose answer stands on less than a later request may read (`RegionResult.degraded`)
-marks the `DoneEvent` `degraded_leg`, as the parsed door does.
+The dataset is read as stored, and its Spec is minted under its id. A composite reads the table
+identity its option was set on, and its components' read plans are resolved even with no preview. An
+`EngineInputError` is the engine's refusal of the definition, while a timeout or infrastructure
+error fails the request. A degraded answer marks the `DoneEvent` `degraded_leg`.
 """
 
 from __future__ import annotations
@@ -85,17 +56,12 @@ from search.engine.sources.wire import listed_sources
 
 
 def full_read_deadline_for(deadline: float) -> float:
-    """The monotonic deadline of a described dataset whose member walk runs the full read, for
-    a request whose deadline is `deadline`: `resubmit_full_read_timeout_s` from request
-    start where `deadline` is `request_timeout_s` from it."""
+    """The deadline of a member walk that runs the full read, counted from request start."""
     return deadline + settings().resubmit_full_read_timeout_s - settings().request_timeout_s
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _ReadDefinition:
-    """A stored definition as read: the scope it has, the table identity it read, the region
-    and the ms its scope took to read (`_described_scope`)."""
-
     scope: PartScope
     read: BaseIdentity
     region: RegionResult
@@ -105,8 +71,6 @@ class _ReadDefinition:
 def _described_scope(
     identity: BaseIdentity, *, identity_version: IdentityVersion, coverage: CoverageSnapshot
 ) -> PartScope:
-    """The scope of the stored definition `identity` as stored (`StoredScope.compile` with no
-    entry)."""
     built = read_stored_scope(
         identity, identity_version=identity_version, coverage=coverage
     ).compile(())
@@ -117,10 +81,6 @@ def _described_scope(
 def _as_composite(
     region: RegionResult, identity: BaseIdentity, *, reads: ComponentReads
 ) -> RegionResult:
-    """`region`, whose Spec `resolve_definition` minted as composite `identity`
-    (`DefinitionPayload.composite`), including the composite's preview still to be read
-    per component over `reads` (`composite_answer.CompositePreview`), which
-    `composite_answer.settled_composite` reads."""
     assert region.spec.definition.identity == identity, "the definition read minted another Spec"
     return dataclasses.replace(
         region, pending_preview=CompositePreview(spec=region.spec, reads=reads)
@@ -134,11 +94,7 @@ def _with_withheld_reading(
     identity_version: IdentityVersion,
     coverage: CoverageSnapshot,
 ) -> RegionResult:
-    """`region`, a definite answer read as its identity, including the
-    `bilateral_reading_unavailable` warning a fresh answer of that identity includes where
-    the bilateral default reaches it and cannot apply on a part with no provider axis
-    (`scope_decision.bilateral_withheld_warning`), read over the facts its Spec states and
-    the entries of its scope."""
+    """Adds the `bilateral_reading_unavailable` warning a fresh answer of the identity would have."""
     spec = region.spec
     warning = bilateral_withheld_warning(
         spec.spec_id,
@@ -168,7 +124,6 @@ async def handle(
     params: EntryParams,
     rate_cache: RateTableCache | None = None,
 ) -> AsyncGenerator[Event]:
-    """The events of the answer to one stored dataset (module docstring)."""
     identity = inp.entry.identity
     # One request-scoped semaphore bounds the definition read and a composite's component reads.
     sem = bounded_semaphore()
@@ -196,8 +151,7 @@ async def handle(
     )
 
     def _read() -> _ReadDefinition:
-        """The definition read in one worker thread. Its scope and its members both read
-        coverage and scan families."""
+        """In one worker thread, since scope and members both read coverage and scan families."""
         # A composite its components cannot serve refuses before its scope compiles.
         table = composite_table_identity(
             identity, pointer="/input/identity", coverage=params.coverage
@@ -222,8 +176,7 @@ async def handle(
             graph=graph,
             sdmx=sdmx,
             coverage=params.coverage,
-            # A composite's preview reads its components (`_as_composite`), so the table
-            # identity it is resolved for reads none.
+            # The table identity of a composite reads no preview, since its components do.
             options=(
                 dataclasses.replace(options, include_observations=False)
                 if is_composite
@@ -243,7 +196,6 @@ async def handle(
         is_composite = described.read is not identity
         steps = {"served_entry": described.served_entry_ms}
         if definite and not is_composite:
-            # It reads coverage and scans families, so it runs off the event loop.
             region = await asyncio.to_thread(
                 _with_withheld_reading,
                 region,
@@ -253,8 +205,7 @@ async def handle(
             )
         if definite and is_composite:
             started = now_ms()
-            # The components read to the deadline the definition read's reads ran to, the
-            # full-read bound where its member walk ran the full read.
+            # Components read to the deadline the definition read ran to.
             reads = (
                 component_reads
                 if region.reads_deadline is None
@@ -269,7 +220,6 @@ async def handle(
             scope_choices=described.scope if definite else None,
             posted_identity=True,
         )
-        # The official providers its dataset reads.
         answered = stating_wholes(answered, params.coverage.index, {})
         # Refused before a composite's components are read.
         if (refused := unserved_scope_refusal(answered)) is not None:
@@ -283,7 +233,8 @@ async def handle(
             )
         return answered
 
-    # A definition read that ran no full read ends by its reads' deadline, `params.deadline`.
+    # The wait uses the full-read bound, since a read with no full walk already ends at
+    # `params.deadline`.
     region = await await_bounded(_resolve(), deadline=full_read_deadline)
     response = assemble_region(
         region,

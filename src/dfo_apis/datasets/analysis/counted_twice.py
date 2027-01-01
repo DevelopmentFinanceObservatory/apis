@@ -1,14 +1,6 @@
-"""What a run tells the engine of the places and parties it adds up.
-
-`run_memberships` gives `dfo_analysis_engine.run.evaluate.Policy.memberships`, by which an evaluation
-states two places or parties that a value of its result adds up although both include the same
-amounts, such as Kenya and the World (`Evaluation.counted_twice`).
-
-Most runs read no graph for this, since the declared lists tell countries apart. The comparisons
-have `CHECK_BUDGET_S`, and what the end of the time leaves unknown the finding says. A derived build
-of `/v2` stores what it finds with the version, for as long as the version lasts, so a graph read
-that fails ends the build for a retry, unless the finding is certain without it
-(`builds.build.build_derived`).
+"""What a run tells the engine of the places and parties it adds up, so an evaluation can state two
+that include the same amounts, such as Kenya and the World. A `/v2` build stores what is found,
+so a failed graph read ends it for a retry unless the finding is certain without it.
 """
 
 from __future__ import annotations
@@ -75,21 +67,19 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 logger = logging.getLogger(__name__)
 
 CHECK_BUDGET_S = 5.0
-"""The most seconds one run spends comparing what its sums count twice, its graph reads apart. Past
-them an overlap is not known."""
+"""Graph reads do not count. Past this budget an overlap is not known."""
 
 
 _DAY_NOT_KNOWN = "9999-12-31"
-"""The day of joining of a member that no source dates, which is after every period."""
+"""After every period."""
 
 
 @dataclass(kw_only=True)
 class BuildReads:
-    """The time of one run's check, `CHECK_BUDGET_S` from the first read or the first question
-    whether it is `spent`, and the check's graph reads, `place_overlaps.PlaceReads` over
-    `enrichment`. Each read has until `deadline`, the run's own, and takes none of
-    `CHECK_BUDGET_S`, so that a slow graph is no reason to leave an overlap unknown. `unread` is the
-    first error of a read, one past its byte cap included, after which the run reads no more."""
+    """The time of one run's check, and its graph reads. A read does not count against
+    `CHECK_BUDGET_S`, so a slow graph does not leave an overlap unknown. After the first read
+    error no more are made.
+    """
 
     enrichment: EnrichmentLookup
     deadline: float | None = None
@@ -97,7 +87,6 @@ class BuildReads:
     _ends_at: float | None = None
 
     def spent(self) -> bool:
-        """Whether the time of the check is over."""
         return monotonic() >= self._end()
 
     def _end(self) -> float:
@@ -112,10 +101,8 @@ class BuildReads:
         return self._read(lambda: self.enrichment.containers(refs, deadline=self.deadline))
 
     def _read[T](self, read: Callable[[], T]) -> T:
-        """What `read` gives.
-
-        Raises:
-            GraphReadError: This read or an earlier one of the run failed.
+        """Raises:
+        GraphReadError: This read or an earlier one of the run failed.
         """
         if self.unread is not None:
             raise self.unread
@@ -134,11 +121,9 @@ def run_memberships(
     codes: CodeIndex,
     reads: BuildReads,
 ) -> Memberships:
-    """The members of each party total `codes` declares, the places that overlap by the declared
-    lists and the graph `reads`, and the kind and class of each party.
-
-    `Memberships.series` is `None`, so that no two series are compared, no years and no shares. A
-    caller that has words for each fault puts `series_facts` there."""
+    """`Memberships.series` is `None`, so no series, years or shares are compared. A caller with
+    words for each fault puts `series_facts` there.
+    """
     overlaps = PlaceOverlaps(reads=reads)
     parties = _Parties(codes=codes)
 
@@ -162,9 +147,7 @@ def run_memberships(
 
 
 def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) -> SeriesFacts:
-    """What `codes` and the declared definitions tell of the series of a run, with those of the
-    variables it does not list, by the bare dcid of each, from the graph. One in neither is not
-    known to be a flow, a stock or a part of any other."""
+    """A series in neither is not known to be a flow, a stock or a part of any other."""
     relations, parties = SeriesRelations(codes, unlisted), _Parties(codes=codes)
     return SeriesFacts(
         relate=relations,
@@ -180,9 +163,9 @@ def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) 
 
 
 def funders_in(provider: str, period: str) -> frozenset[str] | None:
-    """The countries that pay for what `provider` gives in any part of `period`: the members of the
-    group that funds it (`REDISTRIBUTED_PROVIDERS`) and the `OUTSIDE_FUNDERS`. `None` where no group
-    is declared for it, or no period named."""
+    """The countries paying for `provider` in `period`, or `None` where no funding group is declared
+    or no period named.
+    """
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import members_between
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
@@ -205,12 +188,10 @@ def funders_in(provider: str, period: str) -> frozenset[str] | None:
 
 
 def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
-    """The parties and unallocated residuals the code index and the membership policy declare
-    inside the party total `total`, with those `PARTIES_COUNTED_IN_TOTALS` adds, or the donors
-    of its class (`donors_in`), `None` where they declare none. A regional total includes aid to states outside the United Nations, to
-    territories and to former states, so the members come from every country projection
-    (`countries_of`). The policy is imported here, as `requests.policy_members` imports it, since
-    building it loads resolvekit."""
+    """`None` where none are declared. A regional total includes aid to non-members of the United
+    Nations, territories and former states, so every country projection is used. The policy is
+    imported here because building it loads resolvekit.
+    """
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import countries_of
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
@@ -228,8 +209,6 @@ def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
 def _places_overlapping(
     overlaps: PlaceOverlaps, places: Collection[str]
 ) -> Iterator[PlaceOverlap | PlacesNotTold]:
-    """The overlaps of `places`, those the lists give and leave open where the graph cannot be
-    read."""
     try:
         yield from overlaps(places)
     except Exception:
@@ -238,9 +217,6 @@ def _places_overlapping(
 
 @dataclass(kw_only=True)
 class _Parties:
-    """What the parties of `codes` include, for telling whether two share one in a period, and still
-    do beside others that are taken away."""
-
     codes: CodeIndex
     _days: dict[str, JoinDays] = field(default_factory=dict, init=False)
     _groups: dict[str, Group] = field(default_factory=dict, init=False)
@@ -252,9 +228,9 @@ class _Parties:
     )
 
     def shared_in(self, one: str, other: str, shared: str, period: str) -> PlaceOverlap | None:
-        """`dfo_analysis_engine.kernel.memberships.SharedIn` for two parties. A total whose every
-        member is in the other is what the two share (`with_the_inner`), and else a country before
-        an unallocated amount."""
+        """A total whose every member is in the other is what the two share, else a country comes
+        before an unallocated amount.
+        """
         start = first_day(period)
         group, beside = self._group(one), self._group(other)
         both = {*group.members, one} & {*beside.members, other}
@@ -269,7 +245,6 @@ class _Parties:
         return with_the_inner(overlap, one=group, other=beside, start=start)
 
     def _group(self, ref: str) -> Group:
-        """What is known of the members of `ref`, none for a party that is no total."""
         from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
             all_stated,
             all_that_left,
@@ -291,16 +266,16 @@ class _Parties:
     def left_over(
         self, one: str, other: str, taken: Collection[str], period: str | None
     ) -> str | None:
-        """A party in both of two from before `period` on, or in both today with no period named, or
-        that is one of them, and that none of `taken` includes, in any year, or may include: one of
-        the two before another, and `None` where none is known."""
+        """A party in both of two (or one of them) that none of `taken` includes or may include, or
+        `None`.
+        """
         key = one, other, frozenset(taken)
         if key not in self._left:
             self._left[key] = self._outside(*key)
         left: Collection[str] = self._left[key]
         if left and period is not None:
             days = self._join_days(one), self._join_days(other)
-            # Of a party and a total that may lack it, `shared_in` says that they may overlap.
+            # `shared_in` says a party and a total that may lack it may overlap.
             unsure = {
                 ref
                 for ref in (one, other)
@@ -310,7 +285,6 @@ class _Parties:
         return min(left, key=lambda ref: (ref not in (one, other), ref), default=None)
 
     def _outside(self, one: str, other: str, taken: frozenset[str]) -> frozenset[str]:
-        """The parties in both of two today that no year of `taken` reaches."""
         reached = set[str]()
         for ref in taken:
             if (held := self._reach(ref)) is None:
@@ -319,10 +293,10 @@ class _Parties:
         return (self._members(one) & self._members(other)) - reached
 
     def _join_days(self, ref: str) -> JoinDays:
-        """The day each member of `ref` joined it. What a total counts beside its group's members
-        is in it in every year, and so are those that began the group, since a total with a figure
-        from before that has them or nobody. A member of a donor total whose day no source gives has
-        `_DAY_NOT_KNOWN`, since a total such as non-DAC countries may lack it in any year."""
+        """What a total counts beside its group's members, and those that began the group, are in
+        every year. A donor total may lack a member with no known day in any year, so it gets
+        `_DAY_NOT_KNOWN`.
+        """
         from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
             countries_of,
             join_days,
@@ -345,14 +319,11 @@ class _Parties:
         return self._days[ref]
 
     def may_meet(self, one: str, other: str) -> bool:
-        """Whether two parties may include the same amounts in any year."""
         held, beside = self._reach(one), self._reach(other)
         return one == other or held is None or beside is None or not held.isdisjoint(beside)
 
     def funds(self, donor: str, provider: str, period: str) -> Pays:
-        """`dfo_analysis_engine.kernel.memberships.Funds` by the declared funders of a provider
-        (`funders_in`). A total pays where a funder is in it from before `period` on. Of an agency,
-        and of a total with no such member, it is not known."""
+        """Unknown for an agency and for a total with no funder as member."""
         key = donor, provider, period
         if key not in self._pays:
             self._pays[key] = self._paying(*key)
@@ -372,15 +343,13 @@ class _Parties:
         return Pays.NOT_KNOWN if funders.isdisjoint(members) else Pays.YES
 
     def _members(self, ref: str) -> frozenset[str]:
-        """The parties in `ref` today, none of them a total."""
         if ref not in self._inside:
             held = {ref} if self.is_party(ref) else total_members(self.codes, ref)
             self._inside[ref] = frozenset(filter(self.is_party, held or ()))
         return self._inside[ref]
 
     def _reach(self, ref: str) -> frozenset[str] | None:
-        """The parties `ref` includes any amount of in any year, `None` where it may include others.
-        A party reaches its own parts, such as an agency of a country, and what it is a part of."""
+        """`None` where `ref` may include others. A party reaches its parts and what it is part of."""
         if ref not in self._reached:
             self._reached[ref] = self._parties_reached(ref)
         return self._reached[ref]
@@ -402,7 +371,6 @@ class _Parties:
         return members | past_countries(shared_membership_policy(), row.totals) | {ref}
 
     def is_party(self, ref: str) -> bool:
-        """Whether `ref` is one party in every dataset."""
         row = self.codes.parties.get(ref)
         return row is not None and {row.kind, *(kind for _, kind in row.dataset_kinds)} == {"party"}
 
@@ -431,8 +399,6 @@ def _party(
 
 @per_index
 def _class_of_members(codes: CodeIndex) -> Mapping[str, str]:
-    """The class of each party total whose declared members are all of one, unallocated amounts
-    apart."""
     found: dict[str, str] = {}
     for total in codes.parties:
         members = (codes.parties.get(ref) for ref in total_members(codes, total) or ())

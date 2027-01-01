@@ -68,24 +68,19 @@ class Verdict(StrEnum):
     FAIL = "fail"
     UNVERIFIABLE = "unverifiable"
     UNREACHED = "unreached"
-    """The expectation asserts the check, but the response's status or kind is one the case
-    does not accept, or an expected part is missing, so the check never ran."""
+    """The response's status or kind is not accepted, or a part is missing, so the check never ran.
+    """
     NA = "n/a"
 
 
 @dataclass(frozen=True)
 class Result:
-    """A check's verdict with the reason a report shows beside it."""
-
     verdict: Verdict
     detail: str = ""
     infra: bool = False
-    """The check could not read the graph or coverage it scores against (``infra_error``).
-    The verdict is UNVERIFIABLE, and the driver reports the sample as infrastructure."""
+    """A graph or coverage read failed. The sample is reported as infrastructure."""
     parts: Mapping[int, Verdict] | None = field(default=None, hash=False)
-    """On a case with ``expect.parts``, the verdict of each expected part that did not pass,
-    by position, as a read-only copy. None when the verdict concerns the whole answer, and
-    on a pass or n/a. Hashing leaves it out, so equal results still hash alike."""
+    """With `expect.parts`, the verdicts of failed parts by position. Left out of the hash."""
 
     def __post_init__(self) -> None:
         if self.parts is None:
@@ -94,7 +89,6 @@ class Result:
         object.__setattr__(self, "parts", None if held is None else MappingProxyType(held))
 
     def at(self, prefix: str) -> Result:
-        """The same verdict with ``prefix`` leading the detail of a failure."""
         if self.verdict in (Verdict.PASS, Verdict.NA):
             return self
         detail = f"{prefix}: {self.detail}" if self.detail else prefix
@@ -114,7 +108,6 @@ def unverifiable(detail: str) -> Result:
 
 
 def infra_error(detail: str) -> Result:
-    """A read of the graph or coverage failed, so the check scored nothing."""
     return Result(Verdict.UNVERIFIABLE, detail, infra=True)
 
 
@@ -124,13 +117,10 @@ READ_ERRORS: tuple[type[Exception], ...] = (
     httpx.HTTPError,
     CoverageArtifactError,
 )
-"""What a failed graph or coverage read raises. A check scores these as ``infra_error``
-and lets anything else propagate, so a bug in a check stops the run."""
+"""Checks score these as `infra_error` and let anything else propagate, so a bug stops the run."""
 
 
 def all_of(results: Iterable[Result]) -> Result:
-    """Every assertion must pass: the first failure, else the first unverifiable, else the
-    first unreached, else a pass when anything passed, else n/a."""
     collected = list(results)
     for verdict in (Verdict.FAIL, Verdict.UNVERIFIABLE, Verdict.UNREACHED):
         found = next((r for r in collected if r.verdict == verdict), None)
@@ -140,8 +130,6 @@ def all_of(results: Iterable[Result]) -> Result:
 
 
 def any_of(results: Iterable[Result]) -> Result:
-    """One alternative must pass: return the first pass, else the first unverifiable (it may pass), else
-    the first failure, else the first unreached, else n/a."""
     collected = list(results)
     for verdict in (Verdict.PASS, Verdict.UNVERIFIABLE, Verdict.FAIL, Verdict.UNREACHED):
         found = next((r for r in collected if r.verdict == verdict), None)
@@ -151,30 +139,21 @@ def any_of(results: Iterable[Result]) -> Result:
 
 
 _ANY: Any = True
-"""The JSON schema ``true``: every path below it exists."""
 
 
 @dataclass
 class WireSchema:
-    """The schema of one app's answers.
-
-    Paths are dotted property names from the response root, with ``[]`` after a property
-    whose value is an array to step into its items (``parts[].spec.definition``). A key
-    under an object whose ``additionalProperties`` names a schema is any key, so
-    ``resolved.facets.provenance`` exists wherever ``facets`` maps axes to facets.
-    """
+    """Paths are dotted names from the response root, with `[]` to step into array items."""
 
     response: Mapping[str, Any]
     _known: dict[str, bool] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_openapi(cls, document: Mapping[str, Any]) -> WireSchema:
-        """Read the ``Answer`` schema and its references from the served OpenAPI."""
         schemas = document["components"]["schemas"]
         return cls(response={**schemas["Answer"], "$defs": schemas})
 
     def has(self, path: str) -> bool:
-        """Whether some branch of the response schema declares ``path``."""
         if path not in self._known:
             self._known[path] = self._walk(path)
         return self._known[path]
@@ -193,7 +172,6 @@ class WireSchema:
         return True
 
     def _branches(self, node: Any) -> list[Any]:
-        """``node`` with every ``$ref`` followed and every union arm listed."""
         if node is True or node == {}:
             return [_ANY]
         if not isinstance(node, Mapping):
@@ -225,17 +203,10 @@ class WireSchema:
 
 
 class MembersReader(Protocol):
-    """Reads the statistical variables a Datasets mint of a Spec serves, as bare dcids."""
-
     def __call__(self, spec_id: str, definition: Mapping[str, Any]) -> list[str]: ...
 
 
 class MembersRefused(Exception):
-    """The members reader refused a definition, with its machine-readable code and detail.
-
-    Checks interpret the refusal according to the reader's version and contract.
-    """
-
     def __init__(self, *, code: str, detail: str) -> None:
         super().__init__(f"the members door refuses the definition: {code}: {detail}")
         self.code = code
@@ -245,43 +216,31 @@ class MembersRefused(Exception):
 @dataclass(frozen=True)
 class ScoreContext:
     schema: WireSchema
-    """The responding app's answer schema."""
     graph: GraphClient | None = None
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
     catalogue: Any | None = None
     side: Literal["head", "base"] = "head"
     guide_index_complete: bool | None = None
-    """Whether the native app proved a complete guide index for this run. None when the run
-    has no such proof by design, as against a deployed app."""
+    """None when the run has no proof by design, as against a deployed app."""
     datasets: Callable[[str], Mapping[str, Any]] | None = None
-    """The native public dataset reader, scoped to one case."""
     parser_calls: int | None = None
-    """Observed parser calls attributable to this native request, or unknown."""
+    """None when unknown."""
     parser_observer: str | None = None
-    """The parser server that counts each request's calls. None when the run has none by
-    design, as against a deployed app, whose parser the eval cannot reach."""
+    """None against a deployed app, whose parser the eval cannot reach."""
     source_url: str | None = None
     records_headers: Mapping[str, str] | None = field(default=None, repr=False)
-    """The proof of the ``records`` grant for a test app. A deployed app takes the
-    token ``apis_auth`` sends."""
     first_party_headers: Mapping[str, str] | None = field(default=None, repr=False)
-    """The proof of the ``publish`` grant for a test app, sent with every question.
-    A deployed app takes the token ``apis_auth`` sends. The ``records`` grant proves no
-    first-party caller (``Principals.resolve``), so an account that holds it alone asks as a
-    guest, which a daily cap on model spend stops."""
+    """Proof of the `publish` grant for a test app. The `records` grant proves no first-party
+    caller, so such an account asks as a guest, whom a daily model spend cap stops.
+    """
 
     members: MembersReader | None = None
-    """The responding app's member read (``v2_members.members_reader``): the wire states how
-    many StatVars a dataset serves, and the read names them. None leaves a check that needs
-    them unverifiable."""
+    """None leaves checks that need member names unverifiable."""
     run_agreement: tuple[int, int] | None = None
-    """``(agreeing, completed)`` for the run of samples the scored sample belongs to: the
-    size of its modal answer group (``runner.modal_sample``) and how many of its samples
-    completed. None when the sample is scored alone."""
+    """None when the sample is scored alone."""
 
     def for_case(self) -> ScoreContext:
-        """Give one case fresh deduplicated native resource readers."""
         if self.source_url is None:
             return self
         from search.eval.v2_datasets import dataset_reader
@@ -295,8 +254,6 @@ class ScoreContext:
 
 
 class Unverifiable(Exception):
-    """A check read a path the responding app's schema does not declare."""
-
     def __init__(self, path: str, side: str):
         super().__init__(f"{path} is not in the {side} schema")
         self.path = path
@@ -307,13 +264,8 @@ def join(at: str, path: str) -> str:
 
 
 def read_path(node: Any, path: str, ctx: ScoreContext, *, at: str = "") -> Any:
-    """The value at dotted ``path`` under ``node``, where ``at`` is ``node``'s schema path.
-
-    Returns None when the body omits the field or one of its parents, since the wire
-    omits None fields.
-
-    Raises:
-        Unverifiable: the schema declares no ``at.path``.
+    """Raises:
+    Unverifiable: the schema declares no such path.
     """
     full = join(at, path)
     if not ctx.schema.has(full):
@@ -326,7 +278,6 @@ def read_path(node: Any, path: str, ctx: ScoreContext, *, at: str = "") -> Any:
 
 
 def guarded(assertion: Callable[[], Result]) -> Result:
-    """Run ``assertion``, scoring a read of an undeclared path as unverifiable."""
     try:
         return assertion()
     except Unverifiable as exc:
@@ -334,7 +285,6 @@ def guarded(assertion: Callable[[], Result]) -> Result:
 
 
 def unconfirmed(*values: object) -> bool:
-    """Whether any expected value is a ``gl`` marker the grounding pass has yet to fill."""
     return any(
         isinstance(v, Gl) or (isinstance(v, list) and any(isinstance(x, Gl) for x in v))
         for v in values
@@ -342,7 +292,6 @@ def unconfirmed(*values: object) -> bool:
 
 
 def pairs_one_to_one(rows: int, cols: int, admits: Callable[[int, int], bool]) -> bool:
-    """Whether every row pairs with a distinct column it admits (augmenting paths)."""
     owner: dict[int, int] = {}
 
     def claim(row: int, seen: set[int]) -> bool:
@@ -360,38 +309,27 @@ def pairs_one_to_one(rows: int, cols: int, admits: Callable[[int, int], bool]) -
 
 @dataclass(frozen=True)
 class PartView:
-    """One response part, its position, and its status."""
-
     index: int
     body: Mapping[str, Any]
     status: str
 
     path = "parts[]"
-    """The schema path of every part."""
 
 
 type CheckFn = Callable[[Case, Mapping[str, Any], ScoreContext], Result]
-"""Scores one case against one raw response."""
 type PartCheckFn = Callable[[StatusExpect, PartView, Mapping[str, Any], ScoreContext], Result]
-"""Scores one response part against the status block that applies to it."""
-
 _CHECKS: dict[CheckName, CheckFn] = {}
 _PART_CHECKS: dict[CheckName, PartCheckFn] = {}
 _MODAL_ONLY: set[CheckName] = set()
 
 CHECKS: Mapping[CheckName, CheckFn] = MappingProxyType(_CHECKS)
-"""Every registered case check by name. ``scripts/eval_corpus.py`` reads its keys."""
+"""`scripts/eval_corpus.py` reads its keys."""
 PART_CHECKS: Mapping[CheckName, PartCheckFn] = MappingProxyType(_PART_CHECKS)
-"""Every registered part check by name. The ``parts`` check runs them on each part."""
 MODAL_ONLY_CHECKS: AbstractSet[CheckName] = _MODAL_ONLY
-"""Checks the driver runs on a case's modal sample alone, registered with ``modal_only``;
-other samples pass them to ``score(..., skip=...)``."""
 
 
 def register(name: CheckName, *, modal_only: bool = False) -> Callable[[CheckFn], CheckFn]:
-    """Register a case check under ``name``, once per name. A ``modal_only`` check
-    joins ``MODAL_ONLY_CHECKS``: it reads the graph or coverage, so the driver runs it on
-    the modal sample alone."""
+    """A `modal_only` check reads the graph or coverage, so it runs on the modal sample alone."""
 
     def decorate(fn: CheckFn) -> CheckFn:
         if name in _CHECKS:
@@ -407,9 +345,9 @@ def register(name: CheckName, *, modal_only: bool = False) -> Callable[[CheckFn]
 def register_part(
     name: CheckName, *, case_check: bool = True
 ) -> Callable[[PartCheckFn], PartCheckFn]:
-    """Register a part check under ``name``, and with ``case_check`` the case check that
-    runs it over every part (``over_parts``). A check that also reads the response root
-    passes ``case_check=False`` and registers its case check."""
+    """Pass `case_check=False` for a check that also reads the response root and registers its case
+    check separately.
+    """
 
     def decorate(fn: PartCheckFn) -> PartCheckFn:
         if name in _PART_CHECKS:
@@ -423,7 +361,6 @@ def register_part(
 
 
 def response_parts(response: Mapping[str, Any], ctx: ScoreContext) -> list[PartView]:
-    """A resolution's parts. A catalogue or declined answer has none."""
     if answer_kind(response, ctx) != "resolution":
         return []
     parts = read_path(response, "parts", ctx) or []
@@ -434,7 +371,6 @@ def response_parts(response: Mapping[str, Any], ctx: ScoreContext) -> list[PartV
 
 
 def problem_code(response: Mapping[str, Any]) -> str | None:
-    """The registry code of a problem document, or None for any other body."""
     code = response.get("code")
     if "kind" in response or not isinstance(code, str):
         return None
@@ -442,7 +378,6 @@ def problem_code(response: Mapping[str, Any]) -> str | None:
 
 
 def answer_kind(response: Mapping[str, Any], ctx: ScoreContext) -> object:
-    """The root ``kind``, or ``problem`` for a problem document (``problem_code``)."""
     if problem_code(response) is not None:
         return "problem"
     status = read_path(response, "status", ctx)
@@ -458,29 +393,19 @@ def answer_kind(response: Mapping[str, Any], ctx: ScoreContext) -> object:
 
 @dataclass(frozen=True)
 class ExpectedPart:
-    """One expected part paired with the response: the expectation that applies to it, its
-    position, the response part there, and the status block that part's status picks."""
-
     expectation: Expect | PartExpect
     index: int
     part: PartView | None
     block: StatusExpect | None
-    """None when the part pairs with no block, for the reason ``missed`` gives."""
     missed: str = ""
-    """Why the part pairs with no block: ``kind: got 'problem'`` for an answer of a kind the
-    case does not accept, else the status the response returned or the part it did not."""
 
 
 def expected_parts(
     case: Case, response: Mapping[str, Any], ctx: ScoreContext
 ) -> list[ExpectedPart]:
-    """Each expected part paired with the response, in one pass.
-
-    Without ``expect.parts``, each response part reads the root status against the case's
-    expectation, so a ``mixed`` block applies to each part of a mixed answer; with them,
-    each expected part reads the part at its position. An answer of another kind the case
-    accepts has no expected part. One the case does not accept leaves every expected part
-    unpaired."""
+    """Pair each expected part with the response. Without `expect.parts` every response part reads
+    the case's expectation.
+    """
     expect = case.expect
     kind = answer_kind(response, ctx)
     if kind != "resolution":
@@ -514,11 +439,8 @@ def _at_position(
 
 
 def asks_which_entity(part: PartView, ctx: ScoreContext) -> bool:
-    """Whether a native part refuses to choose between the entities one asked name matches.
-
-    The corpus names such an answer no data for ``entity_ambiguous``. The answer is a candidates
-    part whose every reading is there because the name is ambiguous, and which binds the
-    asked name to no node. An ambiguous sector is another reason, and its name is a slot's.
+    """Whether the part is candidates only because an asked name is ambiguous, which the corpus
+    names `entity_ambiguous` no data.
     """
     if part.status != "candidates":
         return False
@@ -543,8 +465,6 @@ def asks_which_entity(part: PartView, ctx: ScoreContext) -> bool:
 def _block(
     expectation: Expect | PartExpect, status: object, part: PartView, ctx: ScoreContext
 ) -> StatusExpect | None:
-    """``status_block``, and the ``no_data`` block that accepts ``entity_ambiguous`` for a part
-    that asks which entity a name means."""
     block = status_block(expectation, status)
     if block is not None or status != part.status or not asks_which_entity(part, ctx):
         return block
@@ -555,21 +475,16 @@ def _block(
 
 
 def part_pairs(expected: Iterable[ExpectedPart]) -> list[tuple[StatusExpect, PartView]]:
-    """Each response part with the status block that applies to it, leaving out the parts
-    that pair with none: ``disposition`` and ``parts`` fail those."""
     return [(e.block, e.part) for e in expected if e.block is not None and e.part is not None]
 
 
 def asserted(expectation: Expect | PartExpect, check: CheckName) -> bool:
-    """Whether the ``expectation`` block for an accepted status asserts ``check``."""
     blocks = (expectation.for_status(s) for s in expectation.accepted_statuses)
     return any(block is not None and check in assertion_checks(block) for block in blocks)
 
 
 def unreached(case: Case, expected: Iterable[ExpectedPart], *, check: CheckName) -> Result:
-    """UNREACHED when an expected part pairs with no block while an applicable expectation
-    block asserts ``check``, else n/a. The detail says why the first such part
-    missed, and with ``expect.parts`` the result names them all."""
+    """UNREACHED when an unpaired part's expectation asserts `check`, else n/a."""
     missed = {
         e.index: e.missed for e in expected if e.block is None and asserted(e.expectation, check)
     }
@@ -581,8 +496,6 @@ def unreached(case: Case, expected: Iterable[ExpectedPart], *, check: CheckName)
 
 
 def by_part(case: Case, scored: Iterable[tuple[int, Result]], missed: Result) -> Result:
-    """``all_of`` over each scored part's result and the ``unreached`` result, naming the
-    parts that did not pass when the case has ``expect.parts``."""
     scored = list(scored)
     combined = all_of([*(result for _index, result in scored), missed])
     if case.expect.parts is None:
@@ -592,9 +505,9 @@ def by_part(case: Case, scored: Iterable[tuple[int, Result]], missed: Result) ->
 
 
 def status_block(expectation: Expect | PartExpect, status: object) -> StatusExpect | None:
-    """The block ``expectation`` for a returned ``status``, or None when it does not
-    accept that status. A definite answer to an expectation with candidates and no
-    ``definite`` block meets the candidate set (``definite_from_candidates``)."""
+    """A definite answer to a candidates expectation with no `definite` block meets the candidate
+    set.
+    """
     key = next((key for key in STATUS_KEYS if key == status), None)
     if key is None:
         return None
@@ -604,10 +517,6 @@ def status_block(expectation: Expect | PartExpect, status: object) -> StatusExpe
 
 
 def over_parts(fn: PartCheckFn, *, name: CheckName) -> CheckFn:
-    """The case check running ``fn``, registered as ``name``, on every part that has a status
-    block, and reading UNREACHED for a part that has none where a block it could have
-    asserts ``name``."""
-
     def check(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
         expected = expected_parts(case, response, ctx)
         scored = (
@@ -627,7 +536,6 @@ def run_part(
     response: Mapping[str, Any],
     ctx: ScoreContext,
 ) -> Result:
-    """``fn`` on one part, its failure detail led by the part's position."""
     return guarded(lambda: fn(block, part, response, ctx)).at(f"parts[{part.index}]")
 
 
@@ -638,8 +546,6 @@ def score_results(
     *,
     skip: Collection[CheckName] = (),
 ) -> dict[str, Result]:
-    """Every registered check's result with its detail, in ``CHECK_NAMES`` order, leaving
-    out the checks in ``skip``."""
     return {
         name: _run(_CHECKS[name], case, response, ctx)
         for name in CHECK_NAMES
@@ -654,8 +560,6 @@ def score(
     *,
     skip: Collection[CheckName] = (),
 ) -> dict[str, Verdict]:
-    """Every registered check's verdict for ``case`` on one raw response, leaving out the
-    checks in ``skip``."""
     results = score_results(case, response, ctx, skip=skip)
     return {name: result.verdict for name, result in results.items()}
 
@@ -665,19 +569,11 @@ def _run(fn: CheckFn, case: Case, response: Mapping[str, Any], ctx: ScoreContext
 
 
 ANSWER = "answer"
-"""The derived check ``answer_result`` scores. It has no registered function, and no case may
-list it in ``known_failure.checks``."""
+"""Derived by `answer_result`, so no case may list it in `known_failure.checks`."""
 
 
 def answer_result(results: Mapping[str, Result], *, known: Collection[str]) -> Result:
-    """The derived ``answer`` check on one sample, from the individual check results.
-
-    Leaving out the checks in ``known``: a failure when any fails, else unverifiable when
-    any is, else unreached when any is, else a pass. n/a counts as a pass. The detail names
-    the first check behind the verdict, and the result is infra when any check's read failed.
-    The parts behind it are those the checks that did not pass name, or None when one of
-    them concerns the whole answer.
-    """
+    """The derived `answer` check over the other results, leaving out `known`. n/a counts as a pass."""
     counted = {name: r for name, r in results.items() if name not in known}
     infra = any(r.infra for r in counted.values())
     for verdict in (Verdict.FAIL, Verdict.UNVERIFIABLE, Verdict.UNREACHED):
@@ -706,8 +602,6 @@ def score_with_answer(
     *,
     skip: Collection[CheckName] = (),
 ) -> dict[str, Result]:
-    """``score_results`` with the derived ``answer`` check last, leaving out the case's
-    ``known_failure.checks``."""
     results = score_results(case, response, ctx, skip=skip)
     known = case.known_failure.checks if case.known_failure else ()
     results[ANSWER] = answer_result(results, known=known)

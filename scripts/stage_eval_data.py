@@ -78,13 +78,11 @@ _UPGRADE_PROGRAM = "from dfo_data_tools.release import format\nprint(getattr(for
 
 
 class MissingRootError(Exception):
-    """A deployed root or the release has no pointer, or a pointer names a build with no
-    objects."""
+    """A pointer is missing, or names a build with no objects."""
 
 
 class RebuildFailedError(Exception):
-    """A tree's ``python -m dfo_data_tools.release.jobs.rebuild`` failed. ``tree`` is ``head`` or ``base``;
-    ``graph_unavailable`` is true when the graph could not answer the tree's base parties."""
+    """`graph_unavailable` is true when the graph could not answer the tree's base parties."""
 
     def __init__(self, tree: str, message: str, *, graph_unavailable: bool) -> None:
         super().__init__(message)
@@ -93,10 +91,10 @@ class RebuildFailedError(Exception):
 
 
 def checkout_catalogue_root(checkout: Path) -> str:
-    """Ask ``checkout``'s own environment which origin catalogue format root its code reads.
+    """Asked in `checkout`'s environment.
 
     Raises:
-        subprocess.CalledProcessError: the checkout's environment cannot import the schema.
+        subprocess.CalledProcessError: it cannot import the schema.
     """
     return subprocess.run(
         ["uv", "run", "--no-sync", "python", "-c", _ROOT_PROGRAM],
@@ -108,10 +106,8 @@ def checkout_catalogue_root(checkout: Path) -> str:
 
 
 def checkout_release_format(checkout: Path) -> int:
-    """Ask ``checkout``'s own environment which graph release format its code reads.
-
-    Raises:
-        subprocess.CalledProcessError: the checkout's environment cannot import the format.
+    """Raises:
+    subprocess.CalledProcessError: the checkout cannot import the format.
     """
     return int(
         subprocess.run(
@@ -125,12 +121,10 @@ def checkout_release_format(checkout: Path) -> int:
 
 
 def checkout_release_upgrade(checkout: Path) -> int | None:
-    """Ask ``checkout``'s own environment which earlier release format its rebuild upgrades
-    (``dfo_data_tools.release.format.UPGRADES_FROM``), ``None`` where it declares none or its code
-    predates the declaration.
+    """`None` where `checkout` declares no upgrade or predates the declaration.
 
     Raises:
-        subprocess.CalledProcessError: the checkout's environment cannot import the format.
+        subprocess.CalledProcessError: it cannot import the format.
     """
     declared = subprocess.run(
         ["uv", "run", "--no-sync", "python", "-c", _UPGRADE_PROGRAM],
@@ -146,11 +140,7 @@ RUNNER_FILE = "graph_release_rebuild.py"
 
 
 def copy_rebuild_runner(directory: Path) -> Path:
-    """Copy this tree's ``dfo_data_tools/release/jobs/rebuild.py`` into ``directory``, outside every checkout,
-    as ``RUNNER_FILE``, and return its path. Run as a script, it imports the DFO layer
-    (``dfo_data_tools.release.parts.dfo``, the declarations and the code-index export) from whichever
-    environment runs it, so a tree whose code predates ``dfo_data_tools.release.jobs.rebuild`` still
-    rebuilds with its own DFO code."""
+    """Outside every checkout, so a tree that predates the module still rebuilds with its DFO code."""
     directory.mkdir(parents=True, exist_ok=True)
     runner = directory / RUNNER_FILE
     shutil.copyfile(rebuild_module.__file__, runner)
@@ -158,16 +148,11 @@ def copy_rebuild_runner(directory: Path) -> Path:
 
 
 def checkout_rebuild(checkout: Path, source: Path, dest: Path, *, runner: Path) -> str:
-    """Rebuild the DFO layer of the release under ``source`` into ``dest`` by running
-    ``runner`` (``copy_rebuild_runner``) in ``checkout``'s own environment, so the DFO code is
-    the checkout's own, and return the rebuilt release id. Its log reaches this process's
-    stderr.
+    """Rebuild the release's DFO layer with `checkout`'s code.
 
     Raises:
-        subprocess.CalledProcessError: the checkout cannot rebuild the release, as when its
-            DFO functions do not fit the runner, with return code
-            ``rebuild_module.GRAPH_UNAVAILABLE_EXIT`` when the graph cannot answer its base
-            parties.
+        subprocess.CalledProcessError: the rebuild fails, with `GRAPH_UNAVAILABLE_EXIT` when the
+            graph cannot answer.
     """
     return subprocess.run(
         [
@@ -189,19 +174,14 @@ def checkout_rebuild(checkout: Path, source: Path, dest: Path, *, runner: Path) 
 
 
 def stage_root(source_uri: str, root: str, dest: Path) -> str:
-    """Copy the build ``<source_uri>/<root>/current.json`` names into ``dest/<root>``.
-
-    Returns the staged build id.
-
-    Raises:
-        MissingRootError: the root has no pointer, or the build it names has no objects.
+    """Raises:
+    MissingRootError: the root has no pointer, or its build has no objects.
     """
     source_root = join_uri(source_uri, root)
     try:
         pointer = read_uri_bytes(join_uri(source_root, POINTER_FILE))
     except FileNotFoundError as exc:
         raise MissingRootError(f"no {POINTER_FILE} at {source_root}") from exc
-    # The pointer names its build directory by `build_id`; its other fields stay as published.
     build_id = json.loads(pointer)["build_id"]
     build_uri = join_uri(source_root, VERSIONS_PREFIX, build_id)
     objects = sorted(list_uri_object_times(build_uri))
@@ -217,12 +197,7 @@ def stage_root(source_uri: str, root: str, dest: Path) -> str:
 
 
 def _part_file_names(manifest: bytes, pointer: str) -> list[str]:
-    """The part file names, ``<sha256><suffix>``, the release ``manifest`` lists. Only those two
-    fields of each entry are read, since every release format names its parts by them.
-
-    Raises:
-        MissingRootError: the manifest ``pointer`` names does not list its parts so.
-    """
+    """Only `sha256` and `suffix` are read, since every release format has them."""
     try:
         return [f"{entry['sha256']}{entry['suffix']}" for entry in json.loads(manifest)["parts"]]
     except (ValueError, KeyError, TypeError) as exc:
@@ -230,18 +205,10 @@ def _part_file_names(manifest: bytes, pointer: str) -> list[str]:
 
 
 def stage_release(source_uri: str, dest: Path, *, format_version: int) -> str:
-    """Copy the release ``format-<format_version>/current.json`` names under ``source_uri``,
-    its manifest and every part the manifest lists into ``dest``, and the pointer beside
-    them. A manifest or part already in ``dest`` is left as copied.
-
-    The manifest is read as plain JSON, so a manifest of any release format reads, and each
-    part is named by its ``sha256`` and ``suffix``.
-
-    Returns the staged release id.
+    """Copy the release the pointer names, its manifest and parts. Files already in `dest` are kept.
 
     Raises:
-        MissingRootError: no release of that format is published under ``source_uri``, or its
-            manifest does not name its parts.
+        MissingRootError: no release of that format, or its manifest does not name its parts.
     """
     pointer = read_pointer(source_uri, format_version=format_version)
     if pointer is None:
@@ -276,19 +243,12 @@ def stage(
     upgrade_of: Callable[[Path], int | None],
     rebuild: Callable[[Path, Path, Path], str],
 ) -> dict[str, str]:
-    """Stage the graph release of every format and every catalogue root the trees read,
-    rebuild the release's DFO layer in each tree, and return the environment that reads them.
-
-    The deployed releases stage under ``dest/graph-release``, each tree's rebuild under
-    ``dest/graph-release-<tree>``, and the catalogue under ``dest/origin-catalogue``. A
-    format or root two trees share is copied once. Where no release of a tree's format is
-    deployed, the deployed release of the earlier format the tree declares it upgrades
-    (``upgrade_of``) stages in its place.
+    """Stage and rebuild the releases and catalogues both trees read, and return the environment
+    that reads them.
 
     Raises:
-        MissingRootError: see ``stage_root`` and ``stage_release``, and a format with no
-            deployed release that no tree reading it declares an upgrade for.
-        RebuildFailedError: a tree's ``rebuild`` failed.
+        MissingRootError: a pointer or an upgradeable release is missing.
+        RebuildFailedError: a tree's rebuild failed.
     """
     trees = {"head": head, "base": base}
     release_dir = dest / "graph-release"

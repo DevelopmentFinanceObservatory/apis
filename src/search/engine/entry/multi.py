@@ -42,16 +42,11 @@ async def combined_answer_events(
     scope: CacheScope | None = None,
     asked: str | None = None,
 ) -> AsyncGenerator[Event]:
-    """Combine regions into the response, then report the request's health.
+    """Combine regions into the response, then report the request's health, which decides cache
+    eligibility.
 
-    `timed_out` and the regions' health (`any_degraded`) are the request's cache health.
-    `scope` records it, and the `DoneEvent` includes it. `is_storable` decides cache
-    eligibility from this report and the response. A same-shape merge reads its preview through `preview_reads`, the request's clients, and a
-    merge's read that leaves its region degraded (`RegionResult.degraded`) marks the
-    leg degraded.
-
-    `asked` is the question a reader read, which the combined answer is checked against
-    (`unconfirmed_facts`). The first part states what the check finds.
+    A merge's degraded preview read marks the leg degraded. `asked` is the question a reader read,
+    which the combined answer is checked against.
     """
     degraded_leg = any_degraded(regions)
     if scope is not None:
@@ -104,7 +99,6 @@ async def combined_answer_events(
             asked, response, binder=params.binder, deadline=params.deadline
         )
     ):
-        # The same object stands in both lists for a region no merge took in.
         stating = {
             id(region): dataclasses.replace(
                 region, inferred_facts=(*region.inferred_facts, *unconfirmed)

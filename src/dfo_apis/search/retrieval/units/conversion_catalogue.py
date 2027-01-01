@@ -1,25 +1,8 @@
-"""The conversion catalogue: the facts every answer's unit conversion offer and the period
-a unit request shows (`unit.conversion`) read, loaded once.
+"""The facts behind every unit conversion offer, loaded once from the graph and the conversion
+tables so that answers add no network reads.
 
-`ResolvedSpec.unit_conversion` needs four facts that live in the graph and the conversion
-tables: which recipe each provenance converts under (`conversionRecipe`, on the provenance
-or the first of its Datasets declaring one, as `dfo_data_tools.materialise.rates.recipes.elect_recipe` elects
-it), the years each currency's exchange rate, each entity's deflator, and the deflator's actual values cover in each
-recipe's tables, the base year the tables declare, and each place's one national currency
-(`nationalCurrencyOf`). Reading them per answer would add network reads to every answer,
-so the app loads them once at startup (`load_conversion_catalogue`) and each request reads
-the loaded catalogue from memory.
-
-`ConversionCatalogueService` has the loaded catalogue. The app's lifespan starts its load
-beside its other startup work, waits for it at most a bounded time, and requests a reload
-when the graph generation changes, since every fact here is in the graph. One daemon
-thread runs the loads in order, retrying a failed one with backoff until a load succeeds.
-A failed load logs an ERROR and leaves the last loaded catalogue in place, or none. The
-app's request scope binds the service's catalogue for each request
-(`bound_conversion_catalogue`), None while none has loaded, and the engine reads it with
-`current_conversion_catalogue`. `conversion_catalogue_unavailable` is true for a request
-whose scope bound no catalogue, whose answers then state that offers are unavailable, and
-false for code that runs outside any request scope, as tests that bind none do.
+A failed load keeps the last catalogue, or none, and is retried. A graph generation change reloads
+it. Each request binds one catalogue for its lifetime.
 """
 
 from __future__ import annotations
@@ -66,30 +49,21 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 logger = logging.getLogger(__name__)
 
 type _TableKey = tuple[RateTableKind, str, str]
-"""A conversion table: its kind, StatVar, and table provenance."""
-
 _RECIPE_PROPERTY = "conversionRecipe"
 _DATASET = "Dataset"
 _RECIPE_NODE_PROPERTIES = (*DATASET_RECIPE_PROPERTIES, "isPartOf", "typeOf")
-"""What the catalogue reads of each node a recipe election consults. `typeOf` tells a
-Dataset from a provenance and keeps every live node from coming back with no arcs."""
+"""`typeOf` tells a Dataset from a provenance and keeps every live node from coming back with no
+arcs.
+"""
 _MAX_SUBJECTS = 5000
-"""The most subjects one reverse read lists: the provenances or Datasets naming a recipe,
-or the provenances of one Dataset. A truncated read fails the load."""
+"""The most subjects one reverse read lists; a truncated read fails the load."""
 
 
 @dataclass(frozen=True, slots=True)
 class RecipeTables:
-    """Year coverage for one recipe's tables. Its exchange-rate years have a rate the
-    recipe converts with for each ISO code a unit request accepts, the years its deflator
-    table has a value the recipe converts with for each entity it has any row for (none
-    for an entity whose every row is under a facet the recipe refuses), and the first and
-    last years that table has an actual value for. A rate or deflator the recipe converts
-    with is under one of `dfo_data_tools.materialise.conversion.convert.converted_facets`.
-
-    `currencies` has the ISO codes the exchange-rate table has a rate for, sorted, and
-    `years` every year either table has a value the recipe converts with in. Both are
-    computed once, when the tables load."""
+    """Year coverage of one recipe's tables, counting only rates and deflators under
+    `converted_facets`.
+    """
 
     rate_years: Mapping[str, frozenset[int]]
     deflator_years: Mapping[str, frozenset[int]]
@@ -104,24 +78,17 @@ class RecipeTables:
         object.__setattr__(self, "years", years)
 
     def deflator_years_of(self, entity: str, *, fallback: str | None) -> frozenset[int]:
-        """The years a conversion deflates `entity`'s rows in: those of the key a conversion
-        reads for it (`dfo_data_tools.materialise.conversion.convert.deflator_key`), the entity's key, or the `fallback` key when the table lacks the entity."""
         key = deflator_key(entity, fallback_entity=fallback, held=self.deflator_years)
         return self.deflator_years.get(key, frozenset())
 
 
 @dataclass(frozen=True, slots=True)
 class ConversionCatalogue:
-    """The recipe of each provenance that names one, each recipe's `RecipeTables`, the ISO
-    code of each place's one national currency, the tables' declared base year, and the
-    graph name of each entity listed in a deflator table and of each place with a national
-    currency, by which an answer names the entities whose rows a missing deflator leaves
-    out. A served entity outside both, such as a multilateral provider or a regional
-    aggregate, has no name here, and the answer counts it among the others.
+    """Recipes by provenance, their tables, place currencies and names.
 
-    `revision` is a SHA-256 digest of those facts, so two catalogues share a revision
-    exactly when they have the same facts. The response cache keys an answer on the
-    revision its request bound (`search.engine.response_cache_flow.CacheScope`)."""
+    `revision` digests these facts and keys the response cache. An entity with no name here is
+    counted among the others.
+    """
 
     recipes: Mapping[str, str]
     tables: Mapping[str, RecipeTables]
@@ -134,23 +101,17 @@ class ConversionCatalogue:
         object.__setattr__(self, "revision", _revision(self))
 
     def recipe(self, provenance: str) -> ConversionRecipe | None:
-        """The recipe `provenance` converts under, as a mint resolves it
-        (`dfo_data_tools.materialise.rates.recipes.resolve_recipe`). For a declared dataset's id or a member's, that
-        is the dataset node's recipe, else the one every member names
-        (`dfo_data_tools.indexes.source_facts.member_folds.dataset_recipe_id`). None when it names none."""
+        """The recipe `provenance` converts under, as a mint resolves it, or None."""
         recipe_id = dataset_recipe_id(provenance, recipe_of=self.recipes.get)
         return RECIPE_BODIES[recipe_id] if recipe_id is not None else None
 
     def served_recipe(self, provenances: Iterable[str]) -> ConversionRecipe | None:
-        """The one recipe every provenance in `provenances` names, None when they name none
-        or several."""
+        """The one recipe every provenance names, None when none or several."""
         recipes = {self.recipe(provenance) for provenance in provenances}
         return next(iter(recipes)) if len(recipes) == 1 else None
 
 
 def _revision(catalogue: ConversionCatalogue) -> str:
-    """The SHA-256 digest of `catalogue`'s facts, each mapping and year set sorted."""
-
     def years(by_key: Mapping[str, frozenset[int]]) -> list[tuple[str, list[int]]]:
         return [(key, sorted(found)) for key, found in sorted(by_key.items())]
 
@@ -181,14 +142,14 @@ def load_conversion_catalogue(
     cache: RateTableCache,
     deadline: float | None = None,
 ) -> ConversionCatalogue:
-    """Read the catalogue, its independent reads at once on a pool under the caller's
-    context: each distinct table through `cache`, one reverse read per recipe (and per
-    Dataset naming one) with up to three node reads for the recipe election, one reverse and one node read for the currency units, and the
-    declared base year (`declared_base_year`, read through `graph`), then one name read for
-    every entity listed in a deflator table and every place with a national currency. Every
-    other read goes through `reader`. Raises the first failed read's error,
-    `RateTableInvalidError` for a deflator table with no actual value, and
-    `UpstreamResponseError` for a truncated listing."""
+    """Read the catalogue, its independent reads in parallel.
+
+    Raises the first failed read's error.
+
+    Raises:
+        RateTableInvalidError: a deflator table has no actual value.
+        UpstreamResponseError: a listing was truncated.
+    """
     table_keys = sorted({key for recipe in RECIPE_BODIES.values() for key in _table_keys(recipe)})
 
     def table(key: _TableKey) -> RateTable:
@@ -245,7 +206,6 @@ def load_conversion_catalogue(
 
 
 def _table_keys(recipe: ConversionRecipe) -> tuple[_TableKey, _TableKey]:
-    """The keys of `recipe`'s exchange-rate and deflator tables."""
     return (
         ("exchange_rate", recipe.exchange_rate_variable, recipe.table_provenance),
         ("deflator", recipe.deflator_variable, recipe.table_provenance),
@@ -260,13 +220,9 @@ def _subjects(reader: GraphReader, dcid: str, prop: str, deadline: float | None)
 
 
 def _provenance_recipes(reader: GraphReader, deadline: float | None) -> dict[str, str]:
-    """Each provenance's recipe, and each Dataset's that names one, as the materialiser elects
-    it (`elect_recipe`) from the same arcs `resolve_recipe` reads. A provenance can elect a
-    recipe only when it or one of its Datasets identifies one with a body, so the candidates are
-    the nodes naming such a recipe and the provenances of every Dataset among them. A Dataset
-    naming one keeps it under its id, which a declared dataset's answer reads
-    (`ConversionCatalogue.recipe`). A candidate the materialiser would refuse, such as one
-    naming two recipes, has none."""
+    """The recipe of each provenance and Dataset, elected as the materialiser elects it; one it
+    would refuse has none.
+    """
     naming = sorted(
         {
             subject
@@ -300,7 +256,6 @@ def _read_missing(
     dcids: Sequence[str],
     deadline: float | None,
 ) -> dict[str, NodeArcs]:
-    """`arcs` with those of each of `dcids` it lacks, read in one node read."""
     missing = [dcid for dcid in dcids if dcid not in arcs]
     if not missing:
         return arcs
@@ -342,8 +297,6 @@ def _recipe_tables(
 
 
 _UNBOUND = object()
-"""The scope of code no request scope wraps, as in tests that bind no catalogue."""
-
 _BOUND: ContextVar[ConversionCatalogue | object | None] = ContextVar(
     "conversion_catalogue", default=_UNBOUND
 )
@@ -353,8 +306,7 @@ _BOUND: ContextVar[ConversionCatalogue | object | None] = ContextVar(
 def bound_conversion_catalogue(
     catalogue: ConversionCatalogue | None,
 ) -> Generator[ConversionCatalogue | None]:
-    """Binds `catalogue` for the body of the `with` block. None binds a scope whose service
-    has loaded no catalogue."""
+    """Bind `catalogue` for the block; None binds a scope with nothing loaded."""
     token = _BOUND.set(catalogue)
     try:
         yield catalogue
@@ -363,32 +315,24 @@ def bound_conversion_catalogue(
 
 
 def current_conversion_catalogue() -> ConversionCatalogue | None:
-    """The catalogue bound to this request, None where none is bound or none loaded."""
     bound = _BOUND.get()
     return bound if isinstance(bound, ConversionCatalogue) else None
 
 
 def conversion_catalogue_unavailable() -> bool:
-    """Whether this request's scope bound no catalogue because its service has loaded none:
-    the load is still running or has failed. False outside any request scope."""
+    """Whether this request's scope bound no catalogue. False outside any request scope."""
     return _BOUND.get() is None
 
 
 _RETRY_DELAYS_S: tuple[float, ...] = (5.0, 15.0, 60.0, 300.0)
-"""The waits before each retry of a failed load, the last repeating for every later retry."""
+"""The last delay repeats."""
 
 
 class ConversionCatalogueService:
     """The process's loaded `ConversionCatalogue`.
 
-    `start` keeps a loader and requests a load; `reload_in_background` requests another, as
-    a graph generation change does. One daemon thread runs the loads in order: a request
-    made while a load runs sets a pending flag, and the thread runs one more load once the
-    current one ends, so loads run one at a time and the last load requested is the last to
-    publish. A failed load logs an ERROR, keeps the catalogue already loaded, or none, and
-    is retried after `retry_delays_s` (then every last delay), or at once when a new request
-    arrives, until a load succeeds. `wait_first_load` blocks until the first load ends, and
-    `close` stops the thread after its current load.
+    One daemon thread runs loads one at a time, so the last load requested is the last to publish. A
+    failed load keeps the previous catalogue and is retried until one succeeds.
     """
 
     def __init__(self, *, retry_delays_s: Sequence[float] = _RETRY_DELAYS_S) -> None:
@@ -410,14 +354,12 @@ class ConversionCatalogueService:
         return {"loaded": int(self._catalogue is not None)}
 
     def start(self, loader: Callable[[], ConversionCatalogue]) -> None:
-        """Keep `loader` for every later load and request the first."""
         with self._state:
             self._loader = loader
         self.reload_in_background()
 
     def reload_in_background(self) -> None:
-        """Request a load with the kept loader. It runs on the loading thread, at once when
-        no load runs, else after the running one; a retry waiting out its delay runs now."""
+        """Request a load, which also ends any retry delay."""
         with self._state:
             if self._loader is None or self._closed:
                 return
@@ -429,13 +371,11 @@ class ConversionCatalogueService:
         threading.Thread(target=self._run, name="conversion-catalogue", daemon=True).start()
 
     def wait_first_load(self, timeout_s: float) -> bool:
-        """Wait at most `timeout_s` for the first load to succeed or fail, and return
-        whether a catalogue is loaded."""
+        """Wait at most `timeout_s` for the first load to end; return whether a catalogue is loaded."""
         self._attempted.wait(timeout_s)
         return self._catalogue is not None
 
     def close(self) -> None:
-        """Stop the loading thread once its current load ends. Later requests do nothing."""
         with self._state:
             self._closed = True
             self._state.notify_all()
@@ -461,8 +401,7 @@ class ConversionCatalogueService:
         try:
             catalogue = loader()
         except Exception:
-            # A process boundary. Conversion offers are an enrichment, so a failed load
-            # leaves answers without one and the app running.
+            # A process boundary. Offers are an enrichment, so a failed load leaves the app running.
             logger.exception(
                 "conversion catalogue load failed; answers state unit_conversion_unavailable "
                 "until a load succeeds, and the load is retried"

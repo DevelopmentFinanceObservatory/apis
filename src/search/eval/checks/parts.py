@@ -1,10 +1,5 @@
-"""``parts``: each expected part, in query order, scored with every part check.
-
-The response must be a resolution with one part per expected part, or another kind the case
-accepts, which leaves the check n/a. Each part must return a
-status its block accepts, and then pass every registered part check (``PART_CHECKS``, in
-``CHECK_NAMES`` order) under that status's block. The first part that fails decides the
-verdict.
+"""`parts`: each expected part, in query order, passes every part check. The first failing part
+decides.
 """
 
 from __future__ import annotations
@@ -30,7 +25,6 @@ from search.eval.checks.base import (
 
 @register("parts")
 def parts(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Result:
-    """Every expected part returns, with an accepted status, and passes every part check."""
     expected = case.expect.parts
     if expected is None:
         return NA

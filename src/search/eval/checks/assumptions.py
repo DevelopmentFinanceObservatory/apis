@@ -1,9 +1,4 @@
-"""``assumptions``: the part's assumptions in clause order.
-
-Reads ``parts[].assumptions[].{code,about,detail}``. Each expected assumption asserts its
-kind (``code``), and its ``binding_ref`` (``about``) and ``text`` (``detail``) when the case
-sets them. ``[]`` asserts none.
-"""
+"""`assumptions`: the part's assumptions in clause order. `[]` asserts none."""
 
 from __future__ import annotations
 
@@ -30,7 +25,6 @@ _FIELDS = ("kind", "binding_ref", "text")
 def assumptions(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part includes the expected assumptions, in order."""
     expected = block.assumptions
     if expected is None:
         return NA

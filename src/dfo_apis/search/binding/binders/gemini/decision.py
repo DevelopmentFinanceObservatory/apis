@@ -1,12 +1,6 @@
-"""Gemini Decision 1 asked the house move's questions on the Gemini route.
+"""The house move's questions asked of the Gemini Decisions API.
 
-On the Gemini route the engine asks the house move's ``split|P`` and ``narrow|P`` nouls
-(`jev_request.move_questions`) of the decision model `SearchSettings.move_decision_model`
-on the Gemini Decisions API (`decide`), as it asks Jev them on the Jev route
-(`phase_rank_bind._judge_move`).
-
-The API takes question ids of letters, digits, ``_`` and ``-`` only, so ``split|P`` goes out
-as ``split-P`` and comes back under its id.
+The API takes only letters, digits, `_` and `-` in question ids, so `split|P` is sent as `split-P`.
 """
 
 from __future__ import annotations
@@ -30,12 +24,10 @@ from dfo_data_tools.platform.telemetry.trace import outbound_trace_headers
 
 DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 
-# Seconds one call may take. Google states 150 to 250 ms end to end. The bind's Jev
-# call has 2.5 s (`SearchSettings.jev_ceiling_s`).
+# Seconds per call. Google states 150 to 250 ms end to end.
 CEILING_S = 2.5
 
-# US dollars per input token, the Decisions API's list price of $0.10 per million input
-# tokens. Output tokens are free and always zero.
+# List price per input token. Output tokens are free.
 USD_PER_INPUT_TOKEN = 0.10 / 1_000_000
 
 _CLIENTS: LoopLocal[httpx.AsyncClient] = LoopLocal()
@@ -43,9 +35,7 @@ _CLIENTS: LoopLocal[httpx.AsyncClient] = LoopLocal()
 
 @dataclass(frozen=True, slots=True)
 class DecisionAnswers:
-    """The decision model's yes probabilities by question id (``split|P``, ``narrow|P``),
-    the input tokens it billed, the call's wall time in milliseconds and its list cost.
-    The tokens and cost are None when the reply states no ``total_input_tokens``."""
+    """Token count and cost are `None` when the reply states no `total_input_tokens`."""
 
     nouls: dict[str, float]
     input_tokens: int | None
@@ -57,11 +47,9 @@ class DecisionAnswers:
 
 
 class DecisionFailure(Exception):
-    """A decision call that did not give any answer (`decide`): `error` names the failure, the class
-    of the error behind it (``HTTPStatusError``, ``ConnectError``, ``TimeoutError``,
-    ``ValueError``), and `sent` says whether the request's headers began to go out, so a
-    call that never reached the API bills and counts nothing
-    (`phase_rank_bind._MoveJudgement.usage`)."""
+    """A call with no answer. `sent` says whether headers went out, since an unsent call bills
+    nothing.
+    """
 
     def __init__(self, error: str, *, sent: bool) -> None:
         super().__init__(f"decision call failed: {error}")
@@ -76,9 +64,7 @@ def _wire_id(qid: str) -> str:
 def decision_body(
     state: Mapping[str, str], questions: Mapping[str, JevQuestion], *, model: str
 ) -> dict:
-    """The Decisions API request asking `questions` of `model`: `state` as JSON in one
-    shared input, and each noul's instructions and criteria as the Jev bind words them, so
-    the two vendors answer the same text."""
+    """Worded as the Jev bind words them, so both vendors answer the same text."""
     return {
         "model": f"models/{model}",
         "input": json.dumps(state),
@@ -102,9 +88,9 @@ def _noul_ids(questions: Mapping[str, JevQuestion]) -> list[str]:
 
 
 def _provider_failed(failure: Exception, ceiling: float) -> bool:
-    """Whether the API failed a sent call (`spend.is_provider_fault`), or gave no answer in the
-    whole `CEILING_S`. The model writes no output, so no question makes it take that long. A
-    shorter `ceiling` is what the answer had left."""
+    """A full `CEILING_S` without answer is the API's fault, since the model writes no output. A
+    shorter ceiling is what the deadline had left.
+    """
     if isinstance(failure, TimeoutError | httpx.TimeoutException):
         return ceiling >= CEILING_S
     status = failure.response.status_code if isinstance(failure, httpx.HTTPStatusError) else None
@@ -118,31 +104,15 @@ async def decide(
     settings: SearchSettings,
     deadline: float | None = None,
 ) -> DecisionAnswers:
-    """The decision model `SearchSettings.move_decision_model`'s answers to the nouls of
-    `questions` over `state`, keyed by the ids in `questions`. One `asyncio.timeout` bounds
-    the whole call, connection, upload, wait and read together: `CEILING_S`, or the time
-    left before `deadline` (`time.monotonic`, the part's `ResolveState.deadline`) where
-    that is less (`deadline.call_ceiling`). With less than `deadline.MIN_CALL_S` remaining, the request is skipped. The key goes with each request, so the loop's one client serves
-    whatever key the settings contain when it is called. The request is sent once its headers
-    begin to go out, as the transport reports through httpx's ``trace`` extension
-    (``send_request_headers.started``), so a stall while the connection opens leaves it
-    unsent.
+    """The decision model's answers, bounded by `CEILING_S` or the time left before `deadline`.
 
-    The call runs under the request's spend scope (`spend.active_scope`), and raises
-    `NoSpendScope` unsent outside one. Under a metered scope a call with time to be sent first
-    reserves the most it can cost, priced from the request body's length, which bounds its
-    input tokens. It settles to the input tokens the reply bills. The API does not bill
-    output, so the call does not send an output-token cap. A call never sent releases its
-    reservation, by any failure or by cancellation. One sent that fails, or whose reply states
-    no input tokens, keeps it.
+    A metered scope reserves the maximum cost first. A call never sent releases it, and one sent
+    that fails or states no tokens keeps it.
 
     Raises:
-        DecisionFailure: Too little time was left to send the call (``deadline``), the
-            call failed, answered an error status or overran its ceiling
-            (`httpx.HTTPError`, `TimeoutError`), or the reply is not the shape
-            the API states, or a question came back unanswered (`ValueError`, `_answers`).
-        ProblemError, SpendExhausted, CountExhausted, LedgerUnavailable: the spend scope
-            refused the reservation, and nothing was sent.
+        DecisionFailure: Too little time, a failed or late call, or a bad or incomplete reply.
+        NoSpendScope: Outside a spend scope.
+        ProblemError, SpendExhausted, CountExhausted, LedgerUnavailable: Reservation refused.
     """
     ceiling = call_ceiling(CEILING_S, deadline)
     if ceiling is None:
@@ -186,7 +156,7 @@ async def decide(
         raise DecisionFailure(type(exc).__name__, sent=sent) from exc
     finally:
         if scope is not None and hold is not None and not sent:
-            # Shielded, so the release runs even when a cancellation ended the call.
+            # Shielded, so the release runs even when cancellation ended the call.
             await asyncio.shield(spend.release(scope, hold))
     if scope is not None and hold is not None and input_tokens is not None:
         await scope.settle(hold, input_tokens=input_tokens, output_tokens=0, calls=1)
@@ -198,15 +168,7 @@ async def decide(
 
 
 def _answers(reply: object, ids: Sequence[str]) -> tuple[dict[str, float], int | None]:
-    """The yes probability of each question in `ids` and the billed input tokens in
-    `reply`, a Decisions API reply: an object whose ``answers`` maps each wire id to an
-    object with ``noul``, a number from 0 to 1, and whose optional ``usage`` contains
-    ``total_input_tokens``, a whole number. The tokens are None when the reply states
-    none, so the part counts the call under `clients.llm.UNCOUNTED_CALLS`.
-
-    Raises:
-        ValueError: `reply` is any other shape, or lacks an answer to one of `ids`.
-    """
+    """Raises `ValueError` for any other reply shape or a missing answer. Tokens may be `None`."""
     if not isinstance(reply, dict) or not isinstance(answers := reply.get("answers"), dict):
         raise ValueError("decision reply holds no answers object")
     nouls: dict[str, float] = {}

@@ -1,5 +1,3 @@
-"""Ground the resolved answer, build its Spec, and apply no-data and facet gates."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -176,16 +174,14 @@ logger = logging.getLogger(__name__)
 
 
 def _decide_unit_convertibility(state: _DefinitionState, mat_result: Materialised) -> None:
-    """Decide convertibility once per resolved `StatVar`, before facet refusal.
+    """Decide convertibility once per `StatVar` for a request-form unit, before facet refusal.
 
-    Only request-form unit bindings need a decision. Validation has already rejected units
-    without graph refs. Store elected facets on `state.elected_unit`, then narrow facets and
-    role indexes so grounding, coverage, availability, and observations use the same choices.
-    Ref/set bindings and empty role maps are no-ops. Missing materialise clients raise
-    `EngineInfraError`. Input errors include `facet_not_available`, `request_invalid` (422) for
-    undeclared or conflicting roles, `facet_probe_ceiling` (422) when the Set-bound
-    provenance/method product exceeds `_BOUND_FACET_COMBINATIONS_MAX`, and
-    `recipe_not_declared` or `rate_coverage_gap` with cause."""
+    The elected facets narrow grounding, coverage, availability and observations alike.
+
+    Raises:
+        EngineInfraError: the materialise clients are missing.
+        EngineInputError: the unit cannot be decided or converted.
+    """
     _unit_binding = (state.inp.identity.facets or {}).get("unit")
     _convertibility_request = (
         _unit_binding.request if isinstance(_unit_binding, IdentityFacetValueRequest) else None
@@ -193,17 +189,15 @@ def _decide_unit_convertibility(state: _DefinitionState, mat_result: Materialise
     if _convertibility_request is None:
         return
     if state.materialise_graph is None or state.materialise_sdmx is None:
-        # A bound unit request always needs this decision.
         raise EngineInfraError(
             "materialise graph/sdmx client not initialised; cannot decide this "
             "bound unit request's own convertibility"
         )
-    # _phase_materialise settles the place context on discovered role scope members. The
-    # observations preview probes the same set.
+    # The observations preview probes the same set.
     _decision_role_bindings, _ = answer_observation_entities(
         state.shape_draft, mat_result, state.place
     )
-    # Empty role bindings do not leave any entity for convertibility. Facet-refusal gates handle it.
+    # No entity to decide for. The facet-refusal gates handle it.
     if not _decision_role_bindings:
         return
     _bound_facets = bound_facet_refs(state.inp.identity.facets, state.source_dcids)
@@ -219,7 +213,6 @@ def _decide_unit_convertibility(state: _DefinitionState, mat_result: Materialise
             graph=state.materialise_graph,
             sdmx=state.materialise_sdmx,
             coverage=state.coverage.index,
-            # The decision ranks the candidates the answer's plan elects from.
             probes=plan_probes(mat_result.read_plan),
             datasets=elected_datasets(mat_result.member_facts),
             deadline=state.deadline,
@@ -227,7 +220,6 @@ def _decide_unit_convertibility(state: _DefinitionState, mat_result: Materialise
     except NonCurrencyUnitError as exc:
         raise unit_refusal_input_error(exc) from exc
     except (RoleAxisNotDeclaredError, RoleAxisConflictError) as exc:
-        # Both errors reject axes that are undeclared or shared by multiple roles.
         detail = str(exc)
         raise EngineInputError(
             detail,
@@ -236,7 +228,6 @@ def _decide_unit_convertibility(state: _DefinitionState, mat_result: Materialise
             pointer="/input/facets/unit",
         ) from exc
     except BoundFacetCombinationsCeilingExceededError as exc:
-        # Check the Set-bound provenance/method product against its limit before probing.
         detail = str(exc)
         raise EngineInputError(
             detail,
@@ -247,9 +238,7 @@ def _decide_unit_convertibility(state: _DefinitionState, mat_result: Materialise
     except (RecipeNotDeclaredError, RateCoverageGapError) as exc:
         raise unit_refusal_input_error(exc) from exc
     except (FacetNotAvailableError, DefaultFacetUndefinedError) as exc:
-        # No facet a mint would elect (no candidate on some axis, or
-        # no Set member had one). Raised ahead of the observations fetch,
-        # same as facet_refusal's facet_not_available.
+        # Refused before the observations fetch, as `facet_refusal` does.
         detail = exc.detail or str(exc)
         raise EngineInputError(
             detail,
@@ -260,8 +249,6 @@ def _decide_unit_convertibility(state: _DefinitionState, mat_result: Materialise
 
 
 def unit_refusal_input_error(exc: UnitCoverageRefusal) -> EngineInputError:
-    """The input error a resubmit raises when its unit cannot be converted: the error's
-    code and status at the unit pointer, with the recipe or rate cause it includes."""
     if isinstance(exc, NonCurrencyUnitError):
         detail = str(exc)
         return EngineInputError(
@@ -281,16 +268,9 @@ def unit_refusal_input_error(exc: UnitCoverageRefusal) -> EngineInputError:
 
 
 def _narrow_ground_facets(state: _DefinitionState, mat_result: Materialised) -> None:
-    """Rebuild the facet filter after unit convertibility runs and apply it to the answer.
-
-    Coverage, the headline and the preview's read plan take the full filter, provenance
-    and per-`StatVar` unit choices included, once before any election (`filter_answer`).
-    Grounding cites the sources that plan serves, dates each `StatVar` from it and lists its
-    scope members, so a resubmit states what its first answer did. Without elected units,
-    the filter matches the one cached during materialisation. A unit bound to each place's
-    national currency was matched at the read (`definition_request.identity_unit_held_reads`),
-    and refuses `facet_binding_unsupported` for an answer it cannot serve
-    (`facets.national_currency_unservable`)."""
+    """Rebuild the facet filter after unit convertibility and apply it before any election, so a
+    resubmit states what its first answer did.
+    """
     _elected_units = state.elected_units = (
         elected_unit_refs(state.elected_unit) if state.elected_unit is not None else None
     )
@@ -323,29 +303,20 @@ def _narrow_ground_facets(state: _DefinitionState, mat_result: Materialised) -> 
 
 
 def keeps_every_year(inp: DefinitionPayload) -> bool:
-    """Whether the answer to `inp` is minted under an id that names every year of its window,
-    so it reads each one: a stored definition (`DefinitionPayload.stored`), or a posted
-    one of identity version 2, a composite of which is minted as itself. A narrower read would
-    state fewer years than the dataset names and its build reads. A posted `spec1` composite
-    is answered over the years that convert, with a departure naming them, unless it serves a
-    year outside them (`_outlived_by_composite`)."""
+    """Whether the answer is minted under an id that names every year of its window: a stored
+    definition or identity version 2. A narrower read would state fewer years than its build
+    reads.
+    """
     if inp.stored or inp.minted_as is not None:
         return True
     return inp.composite is not None and inp.composite.identity_version == 2
 
 
 def _over_conversion_period(state: _DefinitionState, mat_result: Materialised) -> Materialised:
-    """The answer the unit request shows when its conversion tables cover only part of the
-    years the narrowed plan serves (`convertibility.unit_request_period`): the identity reads
-    the period's window from here on (`_requested_window_for_id`), the plan is read over it
-    and narrowed again, and the answer departs `year_unavailable` naming the table, as a
-    fresh request's does. Otherwise `mat_result` as it is, as for an answer minted as a stored
-    definition (`keeps_every_year`) or for a composite that serves a year outside the period
-    (`_outlived_by_composite`), whose conversion refuses the year without a rate, as a build
-    does. Either way an answer whose deflators leave out some entities' rows departs
-    `year_unavailable` naming them: over the rows of every component for a composite
-    (`convertibility.composite_omission_departure`), else over the plan's
-    (`convertibility.deflator_omission_departure`)."""
+    """The answer over the conversion period when the tables cover only part of the served years,
+    departing `year_unavailable`. Unchanged for a stored definition or a composite that serves a
+    year outside the period.
+    """
     request = _converted_by(state)
     if request is None:
         return mat_result
@@ -375,11 +346,9 @@ def _over_conversion_period(state: _DefinitionState, mat_result: Materialised) -
 
 
 def _outlived_by_composite(state: _DefinitionState, period: ConversionPeriod) -> bool:
-    """Whether a composite serves a year outside `period`: the one the answer is minted as,
-    which keeps the posted window (`CompositeMint.years`), so its build reads that year and an
-    answer over the period alone would state fewer years than the dataset has, or, where only
-    deflators limit the period, the one the answer previews a component of
-    (`_DefinitionState.preview_years`), since a missing deflator leaves out single rows."""
+    """Whether the composite serves a year outside `period`, so an answer over the period alone
+    would state fewer years than the dataset has.
+    """
     first, last = period.years
     if state.composite is not None:
         years = state.composite.years
@@ -393,8 +362,6 @@ def _outlived_by_composite(state: _DefinitionState, period: ConversionPeriod) ->
 def _narrowed_to_period(
     state: _DefinitionState, mat_result: Materialised, period: ConversionPeriod
 ) -> Materialised:
-    """The answer read over `period`'s window, departing `year_unavailable` naming the
-    table that leaves the other years out (`_over_conversion_period`)."""
     requested = state.date_request.window if state.date_request is not None else None
     state.date_request = narrowed_request(state.date_request, period)
     mat_result = over_conversion_period(mat_result, period, date_request=state.date_request)
@@ -411,11 +378,6 @@ def _narrowed_to_period(
 def _install_narrowed_answer(
     state: _DefinitionState, mat_result: Materialised, filtered: FilteredAnswer
 ) -> None:
-    """Record the resubmit's coverage, headline, read plan and the request it settled
-    (`facets.plan_answer`), whose window's opt-in the identity states, and restate the
-    discovered-scope warning to count the members that plan serves, as the scope list and
-    coverage do. A Spec minted as a composite counts its components' members instead
-    (`_ground_and_build_spec`)."""
     state.date_request = filtered.date_request
     state.narrowed_coverage = filtered.coverage
     state.narrowed_headline = filtered.headline
@@ -431,9 +393,6 @@ def _install_narrowed_answer(
 
 
 class _GroundedModels(NamedTuple):
-    """The grounded answer's response models and refs (`_ground_answer_and_models`), with the
-    constraint slots no resolved `StatVar` asserts and those whose value did not resolve."""
-
     slots: list[Slot]
     shape: Shape
     stat_vars: list[StatVar]
@@ -446,9 +405,6 @@ class _GroundedModels(NamedTuple):
 def _ground_answer_and_models(
     state: _DefinitionState, mat_result: Materialised, roles: list[tuple[str, EntityRoleKey]]
 ) -> _GroundedModels:
-    """Ground the answer, rebuild slot states from confirmed arcs, and assemble response models,
-    timed as the `answer` step. The observation and probe entities are derived before it
-    (`_derive_observation_entities`)."""
     t0 = now_ms()
     grounding = _ground_answer(
         state.shape_draft,
@@ -476,26 +432,22 @@ def _ground_answer_and_models(
     ) = grounding
     state.slot_options = slot_options
     state.ground_warnings = list(_ground_warnings)
-    # Stamp grounding warnings with spec_id only on definite results.
 
-    # Derive inapplicable and unresolved slot states from confirmed arcs. The wire's unbound
-    # state represents both widening and prior inapplicability, so draft kinds are ambiguous.
-    # Reuse arcs already read for the resolved members.
+    # The wire's unbound state means both widened and inapplicable, so derive slot states from
+    # confirmed arcs.
     inapplicable_slots = inapplicable_slots_from_arcs(
         slots=slots,
         sv_dcids=state.resolved_stat_var_dcids,
         arcs_by_sv=state.resolved_arcs,
     )
-    # `unresolved_slots` uses the same confirmed arcs.
     unresolved_slots = unresolved_slots_from_arcs(
         slots=slots,
         sv_dcids=state.resolved_stat_var_dcids,
         arcs_by_sv=state.resolved_arcs,
     )
 
-    # Use the admitted population, which can exceed the final winner count. `build_spec`
-    # restates the count as the family's where it states the mint's family digest. The
-    # flagged-unavailable carrier has no population record, so use its sole grounded member.
+    # The admitted population can exceed the winner count. A flagged carrier has no population
+    # record.
     shape_model = build_shape_model(
         state.shape_draft,
         slot_key_models,
@@ -515,9 +467,6 @@ def _ground_answer_and_models(
     )
     state.entities = [_build_entity(rd, er, etr, role_refs) for rd, er, etr in entity_data]
     slots = bind_when_slot(slots, window=state.narrowed_coverage.window)
-    # state.source_dcids/facet_filter are already computed above, ahead of
-    # grounding. Only the actual source-slot rebind (labels read from the
-    # graph) waits until slots exists.
     slots = _rebind_source_slot(slots, state.source_dcids, state.graph, deadline=state.deadline)
     state.timing["answer"] = now_ms() - t0
     return _GroundedModels(
@@ -532,16 +481,14 @@ def _ground_answer_and_models(
 
 
 def _derive_observation_entities(state: _DefinitionState, mat_result: Materialised) -> None:
-    """Derive the observation and coverage-probe entities, before grounding, since the facet
-    check, the conversion and the slot-options probe read them. Discovered members use
-    destination by default, or origin when the shape declares only that role and the request
-    has no provider ref."""
+    """Derive the observation and probe entities before grounding, which the facet check, conversion
+    and option probe read.
+    """
     place = state.place
     state.obs_entities, state.obs_entities_warning = answer_observation_entities(
         state.shape_draft, mat_result, place
     )
-    # Coverage probes do not fan out across recipients. Observations use every discovered
-    # provider or recipient.
+    # Coverage probes do not fan out across recipients. Observations do.
     state.probe_role_entities = coverage_probe_role_entities(
         state.shape_draft,
         mat_result,
@@ -553,8 +500,6 @@ def _derive_observation_entities(state: _DefinitionState, mat_result: Materialis
 
 
 def _converted_by(state: _DefinitionState) -> IdentityUnitRequest | None:
-    """The unit request the preview converts by: the identity's request-form unit once
-    units are elected per `StatVar` (`state.elected_unit`), as the preview dispatch reads it."""
     unit = (state.inp.identity.facets or {}).get("unit")
     if state.elected_unit is None or not isinstance(unit, IdentityFacetValueRequest):
         return None
@@ -562,8 +507,6 @@ def _converted_by(state: _DefinitionState) -> IdentityUnitRequest | None:
 
 
 def _member_query(definition: BaseIdentity) -> dict:
-    """The spec1 member query `definition` reads (its definition plan's `query`), in the identity
-    core's normal form, with no empty facet map or open-role list."""
     document = (
         BaseIdentity.model_validate(posted_definition_plan(definition).query.document).model_dump(
             mode="json", exclude_none=True
@@ -578,12 +521,9 @@ def _member_query(definition: BaseIdentity) -> dict:
 
 
 def _as_read(answer: AnswerIdentity, minted_as: BaseIdentity) -> BaseIdentity:
-    """`minted_as` as the engine reads it for `answer`. A version 1 definition takes the
-    canonical form of an answer at version 1 (`canonicalise_identity`), and is imported for
-    one at version 2, as the answer's own query is (`import_search_query`), under the family
-    the answer states. An open slot whose value the named dataset fixes then states it, and
-    one the family lacks is left out. Anything else the two differ in stays different, and a
-    definition that family cannot hold is left as it is, so it differs too."""
+    """`minted_as` as the engine reads it for `answer`, so a definition that differs only in form
+    compares equal.
+    """
     if minted_as.identity_version == 2:
         return minted_as
     if answer.identity.identity_version != 2:
@@ -600,7 +540,6 @@ def _as_read(answer: AnswerIdentity, minted_as: BaseIdentity) -> BaseIdentity:
 def _without_values(
     definition: BaseIdentity, unread: Mapping[str, Collection[str]]
 ) -> BaseIdentity:
-    """`definition` with the `unread` values, by property, left out of the sets it binds."""
     if not unread:
         return definition
     document = definition.model_dump(mode="json", exclude_none=True)
@@ -621,19 +560,13 @@ def minted_answer(
     *,
     unread: Mapping[str, Collection[str]] = MappingProxyType({}),
 ) -> AnswerIdentity:
-    """`answer` minted as `minted_as`, the posted identity the definition read read the member
-    query of (`DefinitionPayload.minted_as`), under its spec_id.
-
-    The answer's sources must be ones the definition plan of `minted_as` admits
-    (`stores.specs.definition_plan.DefinitionPlan.admits_facet`), the sources a build of it may read
-    (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`). The `unread` values of
-    its slots have no member, so an answer without them reads the same rows.
+    """`answer` minted as the posted identity `minted_as`. `unread` values have no member, so
+    leaving them out reads the same rows.
 
     Raises:
-        EngineInputError: `requested_option_unavailable` (422), the refusal a build of
-            `minted_as` gives, for an answer naming a source its definition plan does not admit.
-        MintedQueryMismatch: the member query the answer ends with differs from that of
-            `minted_as`, so the answer reads another dataset than the one it would name.
+        EngineInputError: `requested_option_unavailable`, for a source the definition plan does not
+            admit.
+        MintedQueryMismatch: the answer's member query differs from that of `minted_as`.
     """
     spec_id = identity_spec_id(minted_as)
     if minted_as.identity_version == 2:
@@ -660,18 +593,12 @@ def minted_answer(
 def _ground_and_build_spec(
     state: _DefinitionState, mat_result: Materialised, roles: list[tuple[str, EntityRoleKey]]
 ) -> Spec:
-    """Ground the answer, derive scope and axis facts, and build the Spec, minted as the
-    composite `state.composite` names where it names one, whose `role_scope_defaulted`
-    warning then counts the composite's parties (`CompositeMint.role_scope_warnings`), and
-    as the posted identity the payload is minted as where it names one (`minted_answer`).
-
-    Option-coverage probes wait until finalisation confirms a definite result."""
+    """Ground the answer and build the Spec. Option-coverage probes wait until the result is
+    definite.
+    """
     grounded = _ground_answer_and_models(state, mat_result, roles)
-    # Defer option-coverage probes until finalisation confirms a definite result.
     facet_options: list = []
-    # Flagged-unavailable Specs use `available_at_place=False` and low confidence. Keep
-    # confidence unset for no-place non-matches. Entity-less definite answers use the
-    # representative score.
+    # A flagged-unavailable Spec is low confidence. A no-place non-match leaves it unset.
     _available_at_place, _confidence = _place_confidence(
         destination_dcid=state.entity_dcid,
         available_at_place=mat_result.available_at_place,
@@ -679,8 +606,6 @@ def _ground_and_build_spec(
         has_data=mat_result.has_data,
         retrieved=state.shape_draft.retrieved,
     )
-    # A defaulted or discovered scope lists the members the filtered plan serves, the ones
-    # coverage counts.
     _scope = None
     _scope_member_dcids = stated_scope_members(mat_result, state.narrowed_plan)
     if _scope_member_dcids is not None:
@@ -693,11 +618,8 @@ def _ground_and_build_spec(
             unsettled=scope_unsettled(mat_result),
         )
     slots = apply_slot_expansions(grounded.slots, slot_expansions(state.bindings))
-    # Grounding starts with the measure family (`_start_related_read`).
     _served_members = _served_member_facts(state)
     _survivor_facts = dict(zip(state.resolved_stat_var_dcids, _served_members, strict=True))
-    # Open constraint axes are stated over the survivors the read serves, as the first
-    # answer states them.
     _open_axis_facts = served_open_axes(
         state.bindings,
         mat_result.sv_dcids,
@@ -705,8 +627,7 @@ def _ground_and_build_spec(
         value_labels=state.shape_draft.value_labels or {},
     )
     state.open_axis_facts = _open_axis_facts
-    # Count the menus before the Spec takes them, so the finalisation probe starts from
-    # the counted menus.
+    # Count menus before the Spec takes them, so finalisation starts from the counted ones.
     _conversion = counted_conversion(
         state.narrowed_plan, state.inp.identity.facets, catalogue=current_conversion_catalogue()
     )
@@ -719,8 +640,7 @@ def _ground_and_build_spec(
         facets_pinned=pins_facets(state.inp.identity.facets),
         plan=state.narrowed_plan,
         conversion=_conversion,
-        # Counted under the definition's party-totals cut, as its preview is read and its
-        # build cuts its frame (`party_totals.plan_party_totals`).
+        # Counted under the definition's party-totals cut, as its preview and build are.
         party_totals=(
             None if state.definition_plan is None else plan_party_totals(state.definition_plan)
         ),
@@ -740,7 +660,6 @@ def _ground_and_build_spec(
     state.option_axis_facts = _counted.facts
     state.served_filter = _served_filter
     state.served_members = tuple(_served_members)
-    # Share role-axis facts between the Spec and entity-option builder.
     _role_axis_facts = role_axis_facts_for_materialised(
         mat_result, shape=state.shape_draft, plan=state.narrowed_plan
     )
@@ -807,10 +726,7 @@ def _ground_and_build_spec(
         open_roles=mat_result.open_axes,
         inapplicable_slots=grounded.inapplicable_slots,
         unresolved_slots=grounded.unresolved_slots,
-        # Same population record's confirmed half. See the member_count
-        # comment on shape_model above. exact includes that record's
-        # exact flag, False when population was measured over a capped
-        # recall sample.
+        # `exact` is False when the population was measured over a capped recall sample.
         stat_vars_member_count=(
             mat_result.population.confirmed if mat_result.population is not None else None
         ),
@@ -818,8 +734,7 @@ def _ground_and_build_spec(
             mat_result.population.member_count_exact if mat_result.population is not None else True
         ),
         facet_bindings=state.inp.identity.facets,
-        # No text is re-parsed during resubmit, so posted and arc-derived bindings retain
-        # binder provenance. Named-family elections supply measure-election provenance.
+        # No text is parsed on resubmit, so bindings keep their binder provenance.
         measure_elected_properties=state.measure_elected_properties,
         measure_partition=state.measure_partition,
         measure_siblings=state.measure_siblings,
@@ -837,9 +752,7 @@ def _ground_and_build_spec(
     spec = state.spec = apply_declaration_version(spec, state.bindings)
     if state.composite is not None:
         state.warnings[:] = state.composite.role_scope_warnings(state.warnings, spec)
-    # The resubmit states the `family_total_absent` fact its member read states. The slots
-    # its posted identity leaves open count as named, so every signature of the family it
-    # admits lies inside them and no lone breakdown is stated (`lone_breakdown_absent`).
+    # Slots the posted identity leaves open count as named, so no lone breakdown is stated.
     if (family_total_absent := mat_result.family_total_absent) is not None:
         state.ground_warnings.append(
             state.depart(
@@ -856,9 +769,6 @@ def _ground_and_build_spec(
 def _no_data_gate_holds(
     state: _DefinitionState, mat_result: Materialised, required: tuple[ResolvedQualifier, ...]
 ) -> bool:
-    """Whether a no-data gate answers the resubmit with a flagged Spec (`_ground_build_gates`),
-    `required` being the terms its refusal on the posted values names
-    (`requirements.posted_refusal_terms`)."""
     return (
         bool(required)
         or mat_result.available_at_place is False
@@ -876,17 +786,10 @@ def _ground_build_gates(
 ) -> RegionResult | None:
     """Apply no-data gates, then check bound facet availability.
 
-    Return `qualifier_not_bound` with a flagged Spec when the answer leaves a posted value
-    unapplied on a property the shape includes (`required`, `requirements.settle_posted`),
-    naming each such value once, as a term it could not bind, in place of its departure. Return
-    `no_observations` with a flagged Spec when no asserting member has data at the
-    place. Return `no_matching_slice` with a flagged Spec when no place is bound and no member
-    asserts every bound property. Both omit observations, after a bound source pin is checked
-    against globally admissible role candidates, and after the facet refusal of a unit filter
-    that emptied a place (`definition_request.unit_hold_emptied`), so a place with data in
-    another unit refuses as a first answer does. Otherwise raise any facet refusal
-    (`_raise_facet_refusal`), unless it ran before the conversion (`facet_checked`), or
-    return `None` for finalisation."""
+    A posted value left unapplied refuses `qualifier_not_bound`. A unit that emptied a place takes
+    the facet refusal first, so data in another unit refuses as a first answer does. None goes on to
+    finalisation.
+    """
     if (
         (state.source_dcids and is_role_bearing(state.shape_draft)) or unit_hold_emptied()
     ) and not facet_checked:
@@ -907,14 +810,9 @@ def _ground_build_gates(
 
 
 def read_whole_total_warnings(state: _DefinitionState, spec: Spec) -> list[Warning]:
-    """`whole_total_available` for `spec` over the identity the resubmit read and the
-    populations its roles were read within (`DefinitionPayload.populations`). For a
-    Spec minted as a composite that identity is the table identity the resubmit read
-    (`state.inp.identity`), whose members `spec` lists and whose places (a population's total
-    among them) it binds, as a fresh answer minted as the composite reads
-    (`state.whole_totals_as_read`). Any other Spec reads its identity, within the
-    populations a composite's component is posted with. The warning of a newer year that some of the
-    named places lack comes first (`whole_totals.newer_year_warnings`)."""
+    """`whole_total_available` for `spec`, over the identity the resubmit read. A composite's is its
+    table identity.
+    """
     read = spec.definition.identity if state.composite is None else state.inp.identity
     wholes = whole_total_warnings(
         spec, identity=read, populations=state.inp.populations, coverage=state.coverage.index
@@ -930,9 +828,7 @@ def _flagged_refusal(
     gate: NoDataGate | None = None,
     unbound_qualifiers: tuple[ResolvedQualifier, ...] = (),
 ) -> RegionResult:
-    """Refuse `reason` with `spec` as the flagged match. The part has `spec`, so it states
-    `whole_total_available` for it (`whole_totals.whole_total_warnings`), as a fresh
-    request's refusal does for its flagged match (`ResolveState.no_data`)."""
+    """Refuse `reason` with `spec` as the flagged match."""
     return _no_data_region(
         reason,
         warnings=(
@@ -947,21 +843,17 @@ def _flagged_refusal(
 
 
 def _raise_facet_refusal(state: _DefinitionState, mat_result: Materialised) -> None:
-    """Raise the refusal of a bound facet that lacks the resubmit's members.
+    """Raise the refusal of a bound facet the members lack.
 
-    A source pin, and a unit have that emptied a place, call this before the scoped
-    no-data gate. Role-bearing method and unit pins use globally admitted candidates in the
-    requested window. Provenance uses their lifetime candidates. The subject path reads
-    entity-keyed facets unwindowed, with the unit filter lifted
-    (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`), so a refusal identifies the units present there.
+    Role-bearing pins are judged on role candidates, provenance over their lifetime. The subject
+    path reads facets unwindowed with the unit filter lifted, so a refusal names the units present.
     """
     with unit_lifted_reads():
         _raise_unheld_facet_refusal(state, mat_result)
 
 
 def _raise_unheld_facet_refusal(state: _DefinitionState, mat_result: Materialised) -> None:
-    """`_raise_facet_refusal`'s judgement, read without a unit filter."""
-    # Import locally to avoid a cycle during region package initialisation.
+    # Imported here to avoid a cycle during region package initialisation.
     from search.engine.facet_refusals import facet_refusal
 
     if is_role_bearing(state.shape_draft):
@@ -989,10 +881,7 @@ def _raise_unheld_facet_refusal(state: _DefinitionState, mat_result: Materialise
 def _refuse_unplaced(
     state: _DefinitionState, mat_result: Materialised, unplaced: FamilyUnplaced
 ) -> NoReturn:
-    """Refuse a resubmit whose answer no dataset family holds. One that pins a source gets the
-    refusal of a pin its members lack (`_raise_facet_refusal`), else `facet_not_available` at
-    the pin, which it names. One that pins none raises `unplaced`, whose detail asks for a
-    source."""
+    """Refuse a resubmit whose answer no dataset family holds, at the source pin where it has one."""
     pinned = _source_dcids_from_facets_provenance(state.inp.identity.facets)
     if not pinned:
         raise unplaced
@@ -1008,11 +897,9 @@ def _refuse_unplaced(
 
 
 def _phase_ground_build(state: _DefinitionState) -> RegionResult | None:
-    """Decide unit convertibility, narrow facets, build the Spec, and apply gates.
-
-    Return `no_observations` for a window containing no point before any Spec is grounded, and
-    for `no_observations` at the place or `no_matching_slice` after. Facet and convertibility
-    failures raise. A clean pass leaves option probing and observation previews to finalisation."""
+    """Decide unit convertibility, narrow facets, build the Spec and apply the gates. Option probes
+    and previews are left to finalisation.
+    """
     mat_result = cast(Materialised, state.mat_result)
     with timed_step(state, "ground_related"):
         _start_related_read(state)
@@ -1025,12 +912,8 @@ def _phase_ground_build(state: _DefinitionState) -> RegionResult | None:
         mat_result = _over_conversion_period(state, mat_result)
     required = posted_refusal_terms(state)
 
-    # Data at the place in other years only: `no_observations` for the window, with the
-    # `year_unavailable` fact the carrier's gap gives, naming the years read and the span the
-    # indicator runs. The answer has no Spec, so it returns before one is grounded. The
-    # answer reads the selected member, so one that is not its family's total warns as an answer
-    # showing it does. A dropped posted value ranks first, and its refusal flags the grounded
-    # Spec (`_ground_build_gates`).
+    # Data only in other years answers `no_observations` before a Spec is grounded. A dropped posted
+    # value ranks first.
     if (gap := mat_result.window_gap) is not None and not required:
         family = mat_result.family_total_absent
         return _no_data_region(
@@ -1056,8 +939,8 @@ def _phase_ground_build(state: _DefinitionState) -> RegionResult | None:
         )
 
     _derive_observation_entities(state, mat_result)
-    # The conversion runs only where finalisation's bound-unit gate reads it, and after the
-    # facet check, which follows both no-data gates; the gates then skip that check.
+    # Convert only where finalisation's unit gate reads it, after the facet check, which follows
+    # both no-data gates.
     with timed_step(state, "ground_convert"):
         facet_checked = _may_convert(state, mat_result, required)
         if facet_checked:
@@ -1076,17 +959,14 @@ def _phase_ground_build(state: _DefinitionState) -> RegionResult | None:
 
 
 def _served_member_facts(state: _DefinitionState) -> list[ArcsMemberFacts]:
-    """The final survivors' facts. Flagged-unavailable carriers omit member_facts, while
-    resolved_arcs is populated on every path."""
+    """Flagged carriers omit `member_facts`, and `resolved_arcs` is on every path."""
     return [
         ArcsMemberFacts(arcs=state.resolved_arcs[dcid]) for dcid in state.resolved_stat_var_dcids
     ]
 
 
 def _start_related_read(state: _DefinitionState) -> None:
-    """Read the survivors' measure partition and siblings, then start their related-measures
-    reads on a separate thread (`related_read.submit_related_read`), which run beside
-    grounding and finalisation."""
+    """Start the survivors' related-measures reads on a separate thread."""
     role_keys = entity_role_keys(
         state.place.roles.resolved_entities,
         open_axes=state.place.roles.open_axes,
@@ -1117,9 +997,7 @@ def _start_related_read(state: _DefinitionState) -> None:
 def _may_convert(
     state: _DefinitionState, mat_result: Materialised, required: tuple[ResolvedQualifier, ...]
 ) -> bool:
-    """Whether finalisation reaches its bound-unit gate: no no-data gate applies
-    (`_no_data_gate_holds`, `required` the terms a refusal on the posted values names), the unit is
-    request-form, and the narrowed plan serves a point."""
+    """Whether finalisation reaches its bound-unit gate."""
     plan = state.narrowed_plan
     return not (
         _no_data_gate_holds(state, mat_result, required)
@@ -1130,9 +1008,7 @@ def _may_convert(
 
 
 def _unit_gate_passes(state: _DefinitionState, mat_result: Materialised) -> bool:
-    """Whether the bound-unit gate passes before the conversion runs: the narrowed plan
-    serves a `StatVar` the unit decision serves under its elected unit (`convertibility.unit_gate`). The plan the
-    gate read is recorded for finalisation's gate (`_DefinitionState.unit_gate_plan`)."""
+    """Whether the unit gate passes before the conversion runs."""
     gate = unit_gate(
         mat_result,
         state.narrowed_plan,
@@ -1146,10 +1022,7 @@ def _unit_gate_passes(state: _DefinitionState, mat_result: Materialised) -> bool
 
 
 def _convert_narrowed_answer(state: _DefinitionState, mat_result: Materialised) -> None:
-    """Run the elected conversion over the narrowed plan (`_unit_gate_passes`), so
-    coverage, the headline and the plan leave out the rows it omits before grounding reads
-    them (`convertible_answer`), as a fresh request's do; finalisation's bound-unit gate
-    reports its outcome (`_DefinitionState.unit_coverage`)."""
+    """Run the conversion over the narrowed plan, so grounding reads it without the omitted rows."""
     plan = state.narrowed_plan
     assert plan is not None  # `_may_convert`
     filtered = FilteredAnswer(

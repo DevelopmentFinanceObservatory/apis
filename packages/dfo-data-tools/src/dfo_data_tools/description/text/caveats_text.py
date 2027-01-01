@@ -1,29 +1,7 @@
-"""The sentence each caveat reads as.
+"""The sentence each caveat reads as, one template per kind.
 
-`caveat_text` words a served caveat, one template per kind:
-
-- `estimated` and `provisional` name the count of values and what they cover: "7 values of
-  infectious disease control in 2024 are provisional."
-- `break_in_series` names where observations break, for example
-  `A break in series of infectious disease control in 2015.`
-- `coverage_gap` that points at a step words what that step left out, with the party noun and
-  reason phrases of the step's sentence: "16 recipients, among them South Sudan and
-  Somalia, left out of the division: 9 with no gross national income figure, 5 sharing no year
-  with it and 2 with zero gross national income." Named observation groups lead:
-  "Tuberculosis grant disbursements for Kenya left out of the selection in 2022."
-- `coverage_gap` without a step names who has no data: "South Sudan and Somalia have no data
-  in 2024."
-- `reporters_summed` reads as one fixed sentence, `REPORTERS_SUMMED_TEXT`.
-- `reporters_combined` counts the reporting organisations whose accounts appear
-  side by side, for example `This frame sets figures from 3 reporting organisations side by side; their accounts overlap, so do not add them together.`
-- `change_left_out` says why a stat card leaves its change out, as its provenance warning
-  does: "The change is left out: 2020 has no value." for `basis_unobserved`, and "The change
-  from 2020 to 2022 is left out: it cannot be computed from their values." for
-  `change_undefined`.
-
-Every noun comes from data: observation group and entities by the labels the caveat is served with,
-periods by the version's grain, and parties by the role wording of the step's parameters, as
-`steps_text` words them.
+Every noun comes from data: labels served with the caveat, the version's grain and the role wording
+of the step's parameters.
 """
 
 from __future__ import annotations
@@ -49,12 +27,9 @@ REPORTERS_SUMMED_TEXT: Final = (
     "This figure adds amounts that several reporting organisations each report in their own "
     "accounts, so money one passes to another can be counted twice."
 )
-"""The sentence of a `reporters_summed` caveat."""
 
 
 def reporters_combined_text(count: int) -> str:
-    """The sentence of a `reporters_combined` caveat counting `count` reporting
-    organisations."""
     return (
         f"This frame sets figures from {count} reporting organisations side by side; their "
         "accounts overlap, so do not add them together."
@@ -70,16 +45,7 @@ def caveat_text(
     family: FlowFamily | None,
     parties: PartyNouns | None = None,
 ) -> str:
-    """The sentence of a served caveat.
-
-    Args:
-        caveat: the caveat as served, its references labelled.
-        steps: the steps the caveat's `step` may point at.
-        vocabulary: today's words.
-        grain: the version's period grain ("year"), which names a count of periods.
-        family: the flow family whose role wording names a step's parties.
-        parties: as `steps_text.describe_steps` takes them.
-    """
+    """The sentence of a served caveat, whose references must be labelled."""
     kind = caveat["kind"]
     if kind == "reporters_summed":
         return REPORTERS_SUMMED_TEXT
@@ -123,10 +89,7 @@ def caveat_text(
 
 
 def _change_left_out(periods: Sequence[str], reason: str | None, grain: str | None) -> str:
-    """Why a stat card leaves its change out, in the words of its `change_left_out` warning:
-    the basis `periods` have no value (`basis_unobserved`), or the change from the first to
-    the second cannot be computed from their values (`change_undefined`). A caveat stating no
-    reason names its periods alone."""
+    """Why a stat card leaves its change out, matching its `change_left_out` warning."""
     if reason == "basis_unobserved":
         verb = "has" if len(periods) == 1 else "have"
         return f"The change is left out: {series_text(periods)} {verb} no value."
@@ -153,10 +116,7 @@ def _left_out(
     family: FlowFamily | None,
     parties: PartyNouns | None,
 ) -> str:
-    """What the step left out: the observation group, for the entities. The step's reasons follow when
-    their counts add up to the caveat's. The parties of pooled roles the step left out follow,
-    counted as its sentence counts them, with the members of left-out totals that have no rank.
-    A step no id matches is named by its id."""
+    """What the step left out. Its reasons follow only when their counts add up to the caveat's."""
     step = left_out_of(steps, step_id, vocabulary, grain=grain, family=family, parties=parties)
     operation = step.operation if step is not None else f"step {step_id}"
     reasons = step.reasons if step is not None else []
@@ -185,13 +145,9 @@ def _left_out(
 
 
 def _pooled_left_out(step: StepLeftOut | None, operation: str, periods: str) -> str:
-    """The parties of pooled roles `step` left out, as a sentence: "14 group totals and 25
-    unallocated amounts were left out of the ranking.", then what a ranking knows of the
-    members of those totals: how many are not ranked ("Those totals include 5 providers that
-    are not ranked, so their amounts appear in no figure here."), then how many totals have
-    members that are not known and how many it did not check ("Of those totals, 2 have members
-    that are not known and 3 were not checked against the ranking, so some of their amounts may
-    appear in no figure here."). Empty where the step left out no pooled parties."""
+    """The pooled-role parties `step` left out, and what a ranking knows of the members of those
+    totals. Empty when none.
+    """
     if step is None or not step.pooled:
         return ""
     verb = "was" if [count for count, _ in step.pooled] == [1] else "were"
@@ -220,13 +176,10 @@ def _pooled_left_out(step: StepLeftOut | None, operation: str, periods: str) -> 
 
 
 def _total(entities: Sequence[str], count: int | None) -> int:
-    """How many entities a caveat applies to: its count, or the entities it names."""
     return max(count or 0, len(entities))
 
 
 def _parties(entities: Sequence[str], total: int, noun: str) -> str:
-    """The entities by name when the caveat names them all, up to `NAMED`; else counted,
-    with the first named: "16 recipients, among them South Sudan and Somalia,"."""
     if entities and total == len(entities) and total <= NAMED:
         return series_text(entities)
     parties = f"{total} {noun}"
@@ -249,8 +202,7 @@ def _periods(periods: Sequence[str], grain: str | None) -> str:
 
 
 def _named(labels: Sequence[str], noun: str) -> str:
-    """`NAMED` labels, then how many more: "2010, 2011, 2012 and 12 more years". One label past
-    `NAMED` is named itself."""
+    """`NAMED` labels, then how many more. A single extra label is named."""
     if len(labels) <= NAMED + 1:
         return series_text(labels)
     return series_text([*labels[:NAMED], f"{len(labels) - NAMED} more {noun}"])

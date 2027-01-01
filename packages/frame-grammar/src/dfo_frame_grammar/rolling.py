@@ -1,18 +1,7 @@
-"""Resolve "latest" across populations and apply whole-period offsets.
+"""Resolve "latest" across populations and apply whole-period offsets, so every service lands on the
+same period.
 
-A relative period is `{anchor: "latest", offset: n}` with `n <= 0`.
-`latest_anchor` resolves the anchor and `shift_period` applies the offset, so
-every service that reads "latest" lands on the same period.
-
-The anchor rule is `ANCHOR_RULE`. A period qualifies when at least
-`ANCHOR_SHARE` of the keys in a population have data for that period.
-The newest period that qualifies in every population is the anchor. A caller
-that hashes a resolved period into an identity hashes `ANCHOR_RULE` beside it,
-so a different share is a different rule name and a different identity.
-
-Periods are `time_period` cells. `parse_time_period` decides each label's
-grain and whether it is a point, and points at one grain order by their
-zero-padded spelling.
+A caller that hashes a resolved period into an identity hashes `ANCHOR_RULE` beside it.
 """
 
 from __future__ import annotations
@@ -30,37 +19,26 @@ ANCHOR_SHARE: Final = Fraction(1, 2)
 
 
 class RollingError(ValueError):
-    """A relative period that cannot be resolved. `code` names the refusal,
-    and each subclass is named for its code.
-    """
+    """`code` names the refusal, and each subclass is named for its code."""
 
     code: ClassVar[str]
 
 
 class RollingAnchorUnresolved(RollingError):  # noqa: N818 -- named for its code
-    """No period is the anchor: there is no population, a population has no
-    keys, or no period qualifies in every population.
-    """
+    """No period qualifies in every population."""
 
     code = "rolling_anchor_unresolved"
 
 
 class RollingGrainUnsupported(RollingError):  # noqa: N818 -- named for its code
-    """The periods have no single supported grain: a label is a span, the
-    labels mix grains, or a day-grain period is asked to move.
-    """
+    """A span, mixed grains, or a moved day period."""
 
     code = "rolling_grain_unsupported"
 
 
 @dataclass(frozen=True)
 class Anchor[K: Hashable]:
-    """The latest period and the keys with no data for it.
-
-    `period` is a point label at the populations' grain. `left_out` lists
-    `(population index, key)` for every key with no row at `period`,
-    in population order and then in each mapping's key order.
-    """
+    """`left_out` lists `(population index, key)` for each key with no row at `period`."""
 
     period: str
     left_out: tuple[tuple[int, K], ...]
@@ -69,22 +47,14 @@ class Anchor[K: Hashable]:
 def latest_anchor[K: Hashable](
     populations: Sequence[Mapping[K, Collection[str]]],
 ) -> Anchor[K]:
-    """Resolve "latest" over `populations`.
+    """The newest period for which at least `ANCHOR_SHARE` of each population's keys have data.
 
-    Args:
-        populations: One mapping per population, from key to period labels.
-            Keys with no periods still count towards the population size.
-
-    Returns:
-        The newest period for which at least `ANCHOR_SHARE` of the keys
-        in each population have data.
+    Keys with no periods still count towards the population size.
 
     Raises:
-        RollingAnchorUnresolved: `populations` is empty, a population has no
-            keys, or no period qualifies in every population.
-        RollingGrainUnsupported: A label is a span, or the labels mix grains.
-        FrameError: `invalid_time_period` for a label `parse_time_period`
-            refuses.
+        RollingAnchorUnresolved: No population, no keys, or no period qualifies.
+        RollingGrainUnsupported: A label is a span, or grains mix.
+        FrameError: `invalid_time_period`.
     """
     if not populations:
         raise RollingAnchorUnresolved("no population to resolve 'latest' over")
@@ -121,7 +91,6 @@ def latest_anchor[K: Hashable](
             "population"
         )
 
-    # Same-grain zero-padded points order by code point as by date.
     period = max(qualifying)
     left_out = tuple(
         (index, key)
@@ -133,21 +102,15 @@ def latest_anchor[K: Hashable](
 
 
 def shift_period(period: str, offset: int) -> str:
-    """Move `period` by `offset` whole periods at its grain.
+    """Move `period` by `offset` periods. Days do not move, since observed days need not be
+    consecutive.
 
-    A year moves by years and a month by months. A day does not move, because
-    on day-grain data "N periods back" has no single meaning when the observed
-    days need not be consecutive.
-
-    `offset` is an `int`. A JSON `integer` admits `-1.0`, so a caller reading
-    an offset from JSON converts an integral float before calling.
+    `offset` must be an `int`, so convert an integral float read from JSON.
 
     Raises:
         TypeError: `offset` is not an `int`.
-        RollingGrainUnsupported: `period` is a span, or it is a day and
-            `offset` is not 0.
-        FrameError: `invalid_time_period` when `period` is not a `time_period`
-            cell, or the move leaves the years `0000` to `9999`.
+        RollingGrainUnsupported: a span, or a day moved.
+        FrameError: `invalid_time_period`, including a move outside years 0000 to 9999.
     """
     if type(offset) is not int:
         raise TypeError(f"offset must be an int, got {type(offset).__name__}")
@@ -167,7 +130,6 @@ def shift_period(period: str, offset: int) -> str:
 
 
 def _point(label: str) -> TimePeriod:
-    """Parse `label`, refusing a span."""
     parsed = parse_time_period(label)
     if parsed.start != parsed.end:
         raise RollingGrainUnsupported(
@@ -177,6 +139,5 @@ def _point(label: str) -> TimePeriod:
 
 
 def _month_index(month: str) -> int:
-    """Months since year 0 for a `YYYY-MM` label."""
     year, month_of_year = month.split("-")
     return int(year) * 12 + int(month_of_year) - 1

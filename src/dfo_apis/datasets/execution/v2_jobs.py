@@ -1,138 +1,12 @@
 """The worker's entry points for v2 jobs, one per job kind.
 
-The worker route (`doors.worker.app`) claims a `job_` row through `LiveJobStore.claim` and runs
-the entry point `JOB_RUNNERS` names for the row's `kind` in a thread, under one bound catalogue
-and graph release, with the claimed job, the store, the run's `DefinitionDeps` and the build's
-`BuildServices`. An entry point writes the job's progress and its terminal state under the
-claim's attempt. An exception it raises leaves the lease to lapse, and the job's recovery
-(`operations.dispatch.claim_and_dispatch_job`) settles it.
+An entry point writes progress and the terminal state under the claim's attempt. An exception it
+raises leaves the lease to lapse, and job recovery settles it. An attempt that lost its job writes
+nothing more.
 
-`run_build_job` first reads whether the dataset, or one it is derived from, is blocked
-(`admission.build_refusal`). A blocked one fails the job with `410 version_withdrawn`,
-before any graph read, and publication checks it again under the retention lock. A dataset
-whose last build was refused for what it read fails with that problem while the refusal stands, and
-reads no source (`refused_reads.standing_refusal`), which also spares a calculation that follows it.
-It then resolves the job's dataset to its definition and requests
-(`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
-to its served definition as a retrieval does (`served_definition.resolve_served_definition`). A version 2 dataset
-resolves to its registered definition, whose members the build core reads through the
-translated query (`builds.engine_query.definition_to_build`) and scopes to its family
-(`builds.engine_query.scope_to_family`). It registers no served definition. A `rebuild:cv_...` job
-reads under the window end and the `latest` years the named version recorded
-(`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data
-return the same `cv_`, a newer year included; a job whose version row is gone fails with
-`404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`). A build of any
-mode that returns the `cv_` of an unexpired row checks that every object the row's `files` record
-is in the bucket it is read from (`keeping.lost_files`), and replaces the row's files whole when
-one is missing (`publication.publish_version`'s `lost`), so route 11 serves the file again. A build
-that returns another `cv_` leaves the row. It writes
-progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
-synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
-definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, a
-derived build whose data a step refuses (`AnalysisRefused`) with that refusal's `422`
-(`step_refused_problem`), and an unclassified failure, or a step the engine calls invalid
-(`op_spec_invalid`), with `internal_error`. A build that fails while it repairs a head whose
-build could not read the full list of places, or that fails because a source is down
-(`source_down`) while newer data are due, completes with that head's version in place of
-failing (`publication.keep_after_failure`). An attempt that lost its job stops at its next
-chunk and writes nothing more. An inline attempt whose request stopped waiting for it
-(`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
-failing it. Past that point an error hands the job off too, unless its problem is one a
-retry cannot clear (`_is_refusal`), which fails the job as it would at any time.
-A worker attempt that a graph release swap refused its ledger bytes
-(`MintBackpressure.for_swap`), as one claimed while a swap outlasts the refresh cap, goes back on
-the queue and is dispatched at once (`_defer_refused`), using no attempt: its next delivery waits for the swap
-before it claims. A file job goes back the same way. From the `SWAP_DEFERRALS_FLAGGED`th such
-deferral of a job each logs a `SWAP_DEFERRED` warning, and a job deferred that often and
-still refused `SWAP_WAIT_LIMIT` after its first fails with the retryable `503` of a full ledger. An inline attempt the ledger
-refuses, for a swap or for want of room, hands its job to the worker and logs
-`LEDGER_HANDED_OFF`. Route 8 gives such an attempt a short wait for its bytes
-(`dfo_apis.v2.builds.INLINE_LEDGER_WAIT_SECONDS`). A worker attempt refused for want
-of room logs `LEDGER_REFUSED`: a build then fails with a retryable `503`, and a file job goes
-back on the queue `NO_ROOM_WAIT_SECONDS` later, under the limit for a swap. Work priced past what the ledger ever admits (`ledger.CapacityOverCeiling`)
-fails at once wherever it runs.
-A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
-and one that moved the head of a dataset that live share slots keep a version of hands it
-its pass job too.
-
-A derived dataset's build (`analysis.builds.build.build_derived`) first checks its cost: each
-attempt recomputes the cost of its whole tree (`tree_estimate`, from the inputs a
-`rebuild:cv_...` job's named version recorded) and checks it against the limits that apply to
-every caller, starting no input build when it fails them. Over the contract's ceiling
-(`ceiling_problem`) fails the job with `422 too_many_rows`. An inline attempt, one route 8
-started in its process (`run_build_job`'s `inline`), past the synchronous budget or with a
-row of its tree uncounted fails it with a retryable `503 service_unavailable`
-(`OVER_SYNC_BUDGET`), so each caller comes back through route 8 and is admitted, or refused,
-under its tier. Callers of different tiers share a job, and each is checked against its own
-limits at route 8. A worker attempt of a job inserted for an anonymous caller (`jobs.guest_options`)
-whose tree has since grown past that caller's limits fails the same way (`OVER_GUEST_CAP`). A job resumed while it waits
-on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
-problem, a live one defers the job again, and any other outcome lets the attempt go on. The
-build then takes the version of every input (`input_versions`). A fixed input is its version,
-rebuilt from its recorded window when it has expired; a withdrawn one fails the job with its
-`410` (`admission.job_withdrawal_problem`), and so does one withdrawn while the build reads it
-(`InputUnreadable`). A rebuild of an expired one that returns another `cv_` fails the job with
-`410 version_expired` for that input, its `next` naming the rebuilt version. An unexpired input whose
-version is to be stated again (`_check_due`), since its amounts are to be checked again for a double
-count, an input of it states other cautions, or a version under it is to be stated again, is rebuilt
-by its id first, from its recorded inputs, which it takes by the same rule. That rebuild is a debt
-of the service: its job names no caller, no cost of the tree counts it, and an inline attempt runs
-it only within the synchronous budget, and leaves it to the worker past that. However the rebuild
-ends, the calculation reads the version as it stands: its facts then state how the check ended
-(`amounts_check.record_unmade_check`). Where it failed for a passing cause, or its next try waits,
-the version still has its earlier rules, which the new version states, leaving its own check open so
-that a later build settles it (`InputVersion.unchecked`).
-
-A build of the next version that is refused because a step, or one of an input, surely counts amounts
-twice records that beside the head (`_fail_refused`), and one that finds the refusal standing for
-the input versions it took fails with it and computes nothing (`refusals.Refusal`). A refusal over a
-version whose amounts are to be checked queues the rebuild that checks it, so that version says why as
-well.
-
-A `rebuild:cv_...` job takes each input
-version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
-dataset's latest version while no build of it is due (`staleness.judge`) and the
-version has not expired, else the version a build of it returns. One that does not answer and has no
-`latest` build due fails the job with what a request for it is refused with. Each input build is the
-input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
-derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
-request hands its own job off, and the derived job, which then finds that job live, hands
-itself off in turn. When the input's job is live in another caller's hands, the derived job
-goes back on the queue waiting on that job (`LiveJobStore.defer`), using no attempt, and frees
-its slot. The input job's finish
-dispatches it (`dispatch.dispatch_waiters`), and its next attempt reads the input's outcome. The `recover` task's re-dispatch of a queued job stays the
-fallback. A failed input build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
-before it computes. A `rebuild:cv_...` job reads the inputs, the latest period and the
-`growth` starts the named version recorded. Once it has taken the inputs, one
-that has nothing to state of its own version, while one under it could not be stated again, ends with
-the version as it is stored and computes nothing (`_ended_as_stored`).
-
-`tree_estimate` is the cost route 8 admits a build by, in rows and source requests: a base
-dataset's estimate (`admission.sync_estimate`), or for a derived dataset the sum over its
-inputs, through nested derived inputs. A followed input counts its `tree_estimate`. A fixed
-input counts the rows its stored facts record (`facts["coverage"]["rows"]`) and no requests,
-or, where it has expired, the larger of those rows and its dataset's `tree_estimate`, with
-that estimate's requests. A fixed input with no row, or an unexpired one whose facts record no
-row count, leaves the tree `uncounted`, which route 8 never runs inline.
-
-`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from the
-version's recorded files alone, with the same progress writes, so the lease renews while it renders.
-A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a version
-with no codebook, fails with `404 not_found`. An xlsx job whose version has no named Parquet yet
-fails with the retryable `503 service_unavailable`, cause `file_pending`. A bundle of a version one
-of whose sources is on the licence deny-list (`licences.restricted_sources`) fails with `403
-licence_not_redistributable` before anything is read. An xlsx of more than
-`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the canonical Parquet's
-footer when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
-anything is downloaded, and so does one whose charge (`pricing.xlsx_file`, by the recorded
-named Parquet and CSV bytes) is past the ledger's class cap. Under one ledger reservation, the xlsx
-charge or the build charge (`pricing.build`) for a bundle, it reads the version's files from the
-bucket `keeping.file_location` names and writes the file, then records it
-(`later_files.record_later_file`). An xlsx the writer refuses fails with its v1 code
-(`later_files.xlsx_refused`), a version whose row is gone with `404 version_unknown`, and a
-withdrawn version with the `410` a build of it fails with (`admission.job_withdrawal_problem`),
-read when the job starts and again before the file is written and when it is recorded. Any
-other failure leaves the lease to lapse, and the recovery runs the file again.
+A release swap or a full ledger is not the job's fault: the job goes back on the queue without using
+an attempt, within limits. A rebuild that states an input's version again is the service's debt, so
+it names no caller and no cost check counts it.
 """
 
 from __future__ import annotations
@@ -271,30 +145,23 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
 logger = logging.getLogger(__name__)
 
 JOB_PHASE = "datasets_job_phase"
-"""The log event of one phase of a job's attempt (`_logging_phases`)."""
-
 LEDGER_REFUSED = "datasets_job_ledger_refused"
-"""The log event of a worker attempt refused its ledger bytes for want of room."""
-
 LEDGER_HANDED_OFF = "datasets_job_ledger_handed_off"
-"""The log event of an inline attempt the ledger refused, whose job goes to the worker."""
-
 SWAP_DEFERRED = "datasets_job_swap_deferred"
-"""The warning of a job that release swaps keep refusing. `ended` says the job failed for it."""
+"""`ended` says the job failed for it."""
 
 SWAP_DEFERRALS_FLAGGED = 3
-"""The deferral for a swap from which each logs `SWAP_DEFERRED`. A delivery waits for a running
-swap before it claims, so one or two are ordinary and a third is a swap that does not end."""
+"""A delivery waits for a running swap before it claims, so one or two deferrals are ordinary and a
+third means the swap does not end.
+"""
 
 SWAP_WAIT_LIMIT = timedelta(hours=1)
-"""How long after its first deferral for a swap a job is deferred again, and past it until it has
-`SWAP_DEFERRALS_FLAGGED` of them, since two swaps far apart refuse a job that ran well between."""
+"""A job past this long still needs `SWAP_DEFERRALS_FLAGGED` deferrals before it fails, since two
+swaps far apart can refuse a job that ran well between them.
+"""
 
 NO_ROOM_WAIT_SECONDS = 60
-"""How far ahead a file job that found no room in the ledger is dispatched again."""
 
-
-# The problem a rebuild job of a version whose row is gone fails with.
 VERSION_GONE: Mapping[str, object] = {
     "status": 404,
     "code": "version_unknown",
@@ -303,7 +170,6 @@ VERSION_GONE: Mapping[str, object] = {
 }
 
 
-# The problem a file job of a version whose row or definition is gone fails with.
 FILE_VERSION_GONE: Mapping[str, object] = {
     "status": 404,
     "code": "version_unknown",
@@ -312,20 +178,12 @@ FILE_VERSION_GONE: Mapping[str, object] = {
 }
 
 
-# The contract's build limits: every build, then an anonymous caller's.
 CEILING_ROWS, CEILING_REQUESTS = largest_build("first-party")
 ANONYMOUS_ROWS, ANONYMOUS_REQUESTS = largest_build("anonymous")
 
 LEFT_DISPATCHES = 3
-"""The jobs a publication left that one build dispatches at once (`_dispatch_left`)."""
-
 ANONYMOUS_TIER = GUEST_TIER
-"""The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to
-`ANONYMOUS_ROWS` and `ANONYMOUS_REQUESTS`."""
-
-# The problem a derived build started for an anonymous caller fails with once its inputs cost
-# more than that caller may build. Any caller may have joined the job, so each one asks route 8
-# again, which refuses an anonymous caller by the new cost and builds for any other.
+# Any caller may have joined the job, so each asks route 8 again, which judges the new cost by tier.
 OVER_GUEST_CAP: Mapping[str, object] = {
     "status": 503,
     "code": "service_unavailable",
@@ -335,8 +193,7 @@ OVER_GUEST_CAP: Mapping[str, object] = {
     "retry_after": 1,
 }
 
-# The problem an inline derived attempt past the synchronous budget fails with: each caller
-# retries through route 8, which sends the build to the worker or refuses it.
+# Each caller retries through route 8, which sends the build to the worker or refuses it.
 OVER_SYNC_BUDGET: Mapping[str, object] = {
     "status": 503,
     "code": "service_unavailable",
@@ -352,11 +209,10 @@ class HandOff(Protocol):
 
 @dataclass(frozen=True)
 class InlineStop:
-    """How an inline attempt ends once its request stops waiting for it: `stopped` answers
-    whether that has happened, and `hand_off` hands the job it is given to the worker
-    (`dfo_apis.v2.builds`), once the job `waiting_on` has finished when it names one. The attempt itself calls `hand_off`, so the hand-off happens
-    however late the request's route runs, and before the attempt can fail the job. A derived
-    attempt passes the same stop to the input builds it runs, which hand off their own jobs."""
+    """How an inline attempt ends once its request stops waiting. The attempt itself calls
+    `hand_off`, so the hand-off happens however late the route runs, and before the attempt can
+    fail the job.
+    """
 
     stopped: Callable[[], bool]
     hand_off: HandOff
@@ -364,17 +220,13 @@ class InlineStop:
 
 @dataclass(frozen=True)
 class TreeEstimate:
-    """The cost of a build's whole tree (`tree_estimate`). `uncounted` says a fixed input's
-    rows are unknown, so the build must not run inline."""
+    """`uncounted` means a fixed input's rows are unknown, so the build must not run inline."""
 
     estimate: Estimate
     uncounted: bool = False
 
 
 def ceiling_problem(estimate: Estimate) -> Mapping[str, object] | None:
-    """The `422 too_many_rows` a build of `estimate` over `CEILING_ROWS` or `CEILING_REQUESTS`
-    is refused with for every caller, or `None` within them. Route 8 (`limit_problem`) and the
-    worker's recheck both refuse by it."""
     if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
         return {
             "status": 422,
@@ -390,13 +242,7 @@ def ceiling_problem(estimate: Estimate) -> Mapping[str, object] | None:
 
 
 def limit_problem(estimate: Estimate, *, tier: str) -> Mapping[str, object] | None:
-    """The problem route 8 refuses a build of `estimate` with under the caller's `tier`, or
-    `None` within its limits: `ceiling_problem` for every tier, then for `ANONYMOUS_TIER`,
-    over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`, `401 unauthenticated` with cause
-    `build_over_anonymous_cap` and a `next` template for `POST /v2/datasets`, where a caller
-    stores a narrower definition. Its detail and params name each limit the build is over:
-    `rows_estimated` and `cap` for the rows, `requests_estimated` and `requests_cap` for the
-    source requests."""
+    """The problem route 8 refuses a build of `estimate` with under the caller's `tier`, or `None`."""
     if (refused := ceiling_problem(estimate)) is not None:
         return refused
     if tier != ANONYMOUS_TIER:
@@ -434,10 +280,6 @@ class JobRunner(Protocol):
 
 
 def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
-    """The problem body a job stores for a classified refusal: its status, code and detail,
-    with action `retry` for a retryable refusal and `fix` otherwise, and the cause code, the
-    pointer and the `Retry-After` seconds where the refusal has them. The `/v2` routes render
-    it (`dfo_apis.v2.codes.stored_problem`) as they render the synchronous refusal."""
     problem: dict[str, object] = {
         "status": spec.status,
         "code": spec.code,
@@ -455,19 +297,12 @@ def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
 
 
 PERIOD_GONE_CAUSE = "upstream_version_changed"
-"""The `cause` of a problem a rebuild stores when upstream no longer reproduces the recorded
-version (`period_gone_problem`)."""
 
 
 def period_gone_problem(
     problem: Mapping[str, object], *, dataset_id: str, carried_over: bool = True
 ) -> Mapping[str, object]:
-    """The problem a rebuild of `dataset_id` stores when upstream fails to reproduce its
-    recorded version (`PinnedPeriodGoneError`): `410 version_replaced`, which the `/v2` code
-    registry renders with action `fix` and without `Retry-After`, caused by
-    `upstream_version_changed`, with a `next` naming the dataset's plain version request,
-    which reads current data. A dataset that was not `carried_over` takes no version request, so
-    its problem has no `next`. `problem`'s detail stays and its retry wait goes."""
+    """A dataset not `carried_over` takes no version request, so its problem has no `next`."""
     kept = {key: value for key, value in problem.items() if key != "retry_after"}
     gone = {
         **kept,
@@ -485,10 +320,7 @@ def period_gone_problem(
 def derived_period_gone_problem(
     problem: Mapping[str, object], *, input_name: str | None
 ) -> Mapping[str, object]:
-    """The problem a derived job stores when an input's recorded period is gone: the input's
-    `410 version_replaced` with no `next`, since a plain build of the derived dataset reads
-    the same input version or a followed input that fixes it, and its detail names the input
-    by its name in the definition."""
+    """No `next`: a plain build of the derived dataset reads the same input version again."""
     named = f"input {input_name!r}" if input_name is not None else "an input"
     return {
         **{key: value for key, value in problem.items() if key != "next"},
@@ -502,12 +334,9 @@ def derived_period_gone_problem(
 def _input_named_for(
     definition: Mapping[str, Any], waited: Job, recorded: v2_versions.Version | None
 ) -> str | None:
-    """The name of the input whose build `waited` is. A rebuild of `recorded` binds each
-    input name to the version `recorded` names, and a `rebuild:cv_...` job is the input
-    bound to that `cv_`. Otherwise the derived `definition` binds them: a `rebuild:cv_...`
-    job is the fixed input on its dataset and that version, else the input that follows its dataset, as
-    any other job is. The version match separates two inputs that fix versions of one
-    dataset. None when no input matches."""
+    """The name of the input whose build `waited` is, or `None`. The version is matched first, to
+    separate two inputs that fix versions of one dataset.
+    """
     version = (
         waited.mode.removeprefix(REBUILD_MODE_PREFIX)
         if waited.mode.startswith(REBUILD_MODE_PREFIX)
@@ -525,22 +354,19 @@ def _input_named_for(
 
 
 def is_period_gone(problem: Mapping[str, object]) -> bool:
-    """Whether `problem` is one `period_gone_problem` made."""
     return problem.get("code") == "version_replaced" and problem.get("cause") == PERIOD_GONE_CAUSE
 
 
 def resolve_build_requests(
     *, dataset_id: str, deps: DefinitionDeps, store: DatasetStore
 ) -> tuple[StoredDefinition, Sequence[MaterialisationRequest]]:
-    """The definition a build of `dataset_id` records and the requests its members build, as
-    the module docstring describes. Route 8's estimate reads the same. A unit that would only rename
-    the figures is refused to a dataset with no version in `store`. One that has a version is built
-    again, and its version warns of the unit (`other_amounts.other_amounts_caution`).
+    """The definition and member requests a build of `dataset_id` reads, as route 8's estimate does.
+    A unit that would only rename the figures is refused to a dataset with no version, and warned
+    of where it has one.
 
     Raises:
         SpecNotFound: `dataset_id` is not registered.
-        DefinitionNotBuildable: as `definition_to_build` and `scope_to_family`.
-        RecipeNotDeclaredError: as `refuse_relabelled`.
+        DefinitionNotBuildable, RecipeNotDeclaredError: The definition cannot be built.
     """
     with phase("resolve"):
         stored = deps.spec_reader.read_definition(dataset_id)
@@ -564,7 +390,6 @@ def _refuse_relabelled(
     *,
     store: DatasetStore,
 ) -> None:
-    """`refuse_relabelled` for a dataset with no version but withdrawn ones."""
     try:
         refuse_relabelled(definition, requests)
     except RecipeNotDeclaredError:
@@ -575,7 +400,6 @@ def _refuse_relabelled(
 
 
 def _retry_after(headers: Mapping[str, str] | None) -> int | None:
-    """The whole seconds of a `Retry-After` header, or `None` without one."""
     for name, value in (headers or {}).items():
         if name.lower() == "retry-after" and value.strip().isdigit():
             return int(value.strip())
@@ -584,13 +408,9 @@ def _retry_after(headers: Mapping[str, str] | None) -> int | None:
 
 @contextmanager
 def _logging_phases(job: Job, *, inline: bool) -> Generator[None]:
-    """Time the phases of `job`'s attempt (`timings.phase`) and log one `JOB_PHASE` line for each
-    as it ends: `queued` on a first attempt, the wait from the submission to the claim, then each
-    named phase, then `total`. Phases can overlap or nest, so only `total` is the attempt's time:
-    `build` spans the build and its publication, whose own phases are inside it.
-    An input built in a derived job's slot logs lines under the input's job, and is part of the
-    derived job's `inputs`. The `total` line also has the attempt's counts, such as
-    `sdmx_requests`. An `inline` attempt adds its phases and counts to its request's timings too."""
+    """Log one `JOB_PHASE` line per phase. Phases can overlap or nest, so only `total` is the
+    attempt's time.
+    """
     request_timings = timings.current.get() if inline else None
     phases = timings.PhaseTimings()
     if job.attempt_count == 1 and job.claimed_at is not None:
@@ -631,15 +451,11 @@ def run_build_job(
     inline: bool = False,
     stop: InlineStop | None = None,
 ) -> None:
-    """Builds and publishes the version a claimed `build` job asks for, as the module
-    docstring describes, then hands the jobs that wait on it to `BuildServices.dispatch` once
-    it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its
-    process, where a derived build past the synchronous budget does not run. An attempt a
-    release swap refused its bytes returns its job to the queue. With `stop`, an attempt the
-    ledger refuses its bytes calls `stop.hand_off`, and once
-    `stop.stopped()` answers true the build stops at its next chunk (`JobProgress`), and an
-    attempt that then stops, or raises an error other than a problem a retry cannot clear
-    (`_is_refusal`), calls `stop.hand_off` in place of failing the job."""
+    """Build and publish the version a claimed `build` job asks for, then dispatch its waiters.
+
+    With `stop`, an attempt refused ledger bytes or stopped by its request hands the job to the
+    worker in place of failing it, unless a retry cannot clear the problem.
+    """
     try:
         with _logging_phases(job, inline=inline):
             _run_build(
@@ -659,13 +475,10 @@ def _fail_refused(
     job_store: JobStore,
     services: BuildServices,
 ) -> None:
-    """Fail `job` with the `problem` that a build over the `inputs` was refused with. Where that is a
-    certain fault and `job` builds the `latest` version, the same transaction records the refusal
-    beside the head, as of when `job` began to read, or the build of the input that it fails for,
-    `input_read_at`, where that was earlier. `read` are the rows of the inputs as the build read
-    them. An attempt that has lost the job records nothing. The rebuild that states the head's
-    version again is queued where one is due (`staleness.restating_reason`), and a failure to queue
-    it is logged, since the next request or daily run queues it."""
+    """Fail `job`, and for a certain fault in a `latest` build record the refusal beside the head in
+    the same transaction. It is dated from when the refused read began, so a later mark is not
+    lost. An attempt that lost the job records nothing.
+    """
     if certain_cause(problem) is None or job.mode != "latest":
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return
@@ -710,8 +523,6 @@ def _fail_refused(
 def _refused_before(
     job: Job, *, inputs: Mapping[str, str], services: BuildServices
 ) -> Mapping[str, object] | None:
-    """The problem that the build of `job` over `inputs` fails with as an earlier one did, and `None`
-    where no refusal stands for them."""
     with services.store.transaction() as tx:
         dataset = v2_versions.get_dataset(tx, job.dataset)
         refusal = None if dataset is None else Refusal.of(dataset)
@@ -736,7 +547,7 @@ def _run_build(
 ) -> None:
     with phase("check_block"), services.store.transaction() as tx:
         if job.mode == "latest":
-            # Waits for a mark that is not committed yet, whose time can be before this claim.
+            # Waits for a mark not yet committed, whose time can precede this claim.
             v2_versions.lock_dataset(tx, job.dataset)
         refusal = build_refusal(tx, job.dataset, read_at=job.claimed_at)
         problem = (
@@ -807,8 +618,8 @@ def _run_build(
         return
     except Exception as exc:
         if stop is not None and stop.stopped() and not _is_refusal(exc):
-            # Past its request's wait the attempt's deadline is the likeliest cause: the job
-            # goes to the worker, whose run has a deadline of its own.
+            # Past its request's wait, the attempt's deadline is the likeliest cause, and the worker
+            # has a deadline of its own.
             logger.warning(
                 "Datasets job %r: inline attempt %d raised after its request's wait; handing "
                 "it to the worker",
@@ -875,16 +686,14 @@ def _run_build(
 
 
 def source_down(exc: Exception) -> bool:
-    """Whether `exc` says that a source a build reads failed or did not answer in time."""
     spec = classify_definition_exception(exc)
     return spec is not None and spec.code in ("upstream_error", "deadline_exceeded")
 
 
 def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
-    """Whether the job completed with the dataset's stored version after its build raised
-    `exc`, as one that repairs a head's place scope does, and one whose source is down
-    (`publication.keep_after_failure`). A
-    failure to record that is logged, and the job then fails with `exc`'s problem."""
+    """Whether the job completed with the stored version instead of failing. A failure to record
+    that is logged, and the job then fails with `exc`'s problem.
+    """
     release = bound_release_or_none()
     try:
         kept = keep_after_failure(
@@ -922,8 +731,6 @@ def _base_outcome(
     services: BuildServices,
     progress: JobProgress,
 ) -> Publication:
-    """Build and publish a base dataset's version, a rebuild under the window end and periods
-    `recorded` states."""
     with phase("requests"):
         stored, requests = resolve_build_requests(
             dataset_id=job.dataset, deps=deps, store=services.store
@@ -944,10 +751,10 @@ def _base_outcome(
 
 
 class InputBuildFailed(Exception):
-    """An input's build ended without a version the derived build can read. `problem` is the
-    problem the derived job fails with. `dataset_id` is the dataset refused with it, `None` where none
-    was. `read_at` is when the refused build of it began to read, `None` where no build ran, so the
-    refusal dates from the derived job."""
+    """An input's build ended with no readable version. `dataset_id` is `None` where no dataset was
+    refused, and `read_at` is `None` where no build ran, so the refusal dates from the derived
+    job.
+    """
 
     def __init__(
         self,
@@ -965,8 +772,7 @@ class InputBuildFailed(Exception):
 
 
 class InputBuilding(Exception):
-    """An input's build is live in another caller's hands. The derived job goes back on the
-    queue (`LiveJobStore.defer`) and frees its slot."""
+    """Another caller's build of an input is live: the derived job is deferred and frees its slot."""
 
     def __init__(self, input_job: str) -> None:
         super().__init__(input_job)
@@ -985,11 +791,7 @@ def _derived_outcome(
     inline: bool,
     stop: InlineStop | None,
 ) -> Publication | None:
-    """Check the tree's cost and the job it waited on, take the input versions, record them
-    on the job and build the derived version, as the module docstring describes. The input builds
-    run under `stop`, and an attempt that finds an input job live hands `job` off to wait on it
-    (`_defer`), stopped or not.
-    `None` when the job failed or went back on the queue."""
+    """Build a derived version. `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
         job,
         definition=definition,
@@ -1109,7 +911,6 @@ def _derived_outcome(
         except AnalysisRefused as refused:
             if recorded is None or refused.code.value not in STORED_FAULTS:
                 raise
-            # A version that exists is given again, with a warning of what is wrong with it.
             return build(refused)
     except SharedAmountsRefused as refused:
         logger.warning(
@@ -1128,8 +929,7 @@ def _derived_outcome(
         if refused.code is RefusalCode.OP_SPEC_INVALID and not (
             isinstance(refused, PeriodReversed) or none_left(refused)
         ):
-            # The definition's steps passed `check_steps` when it was stored, so the call the
-            # build made of them is at fault.
+            # The definition passed `check_steps` when stored, so the build's call is at fault.
             raise
         lines = stored_inputs.lines(versions)
         held = stored_inputs.held_at_one_date(versions)
@@ -1175,10 +975,8 @@ def _ended_as_stored(
     services: BuildServices,
     progress: JobProgress,
 ) -> Publication | None:
-    """The end of `job`, a rebuild of `recorded` whose input `versions` were taken, with the version
-    as it is stored (`publication.finish_as_stored`), where one under it could not be stated again
-    and it has nothing to state itself. `None` where the version is to be computed, as one is that
-    lost a file or that a row an operator named refuses.
+    """End a rebuild with the stored version, where an input under it could not be stated again and
+    it has nothing to state itself. `None` where it must be computed.
 
     Raises:
         InputUnreadable: A version under `recorded` has no row.
@@ -1209,17 +1007,15 @@ def _ended_as_stored(
 
 
 def _past_guest_cap(job: Job, cost: TreeEstimate) -> bool:
-    """Whether `job` was started for an anonymous caller (`jobs.guest_options`) and its inputs now cost
-    more than that caller may build, or an amount not known: an input that went stale or
-    expired after route 8 read the price is built again here."""
+    """An input that went stale or expired after route 8 priced it is rebuilt here, so a guest's
+    cost is checked again.
+    """
     return started_for_guest(job.options) and (
         cost.uncounted or limit_problem(cost.estimate, tier=ANONYMOUS_TIER) is not None
     )
 
 
 def _within_sync_budget(cost: TreeEstimate, *, deps: DefinitionDeps) -> bool:
-    """Whether a tree of `cost` runs inline: every row counted and within the synchronous
-    budget of the settings the run reads."""
     return not cost.uncounted and within_sync_budget(
         cost.estimate,
         sync_budget_rows=deps.settings.sync_budget_rows,
@@ -1230,8 +1026,6 @@ def _within_sync_budget(cost: TreeEstimate, *, deps: DefinitionDeps) -> bool:
 def _estimated_inputs(
     definition: Mapping[str, Any], recorded: v2_versions.Version | None
 ) -> Mapping[str, Any]:
-    """The inputs a derived build's cost is counted over: the definition's, or for a
-    `rebuild:cv_...` job each input version `recorded` names, as a fixed input."""
     if recorded is None:
         return definition["inputs"]
     return {name: {"version": cv} for name, cv in recorded.inputs.items()}
@@ -1245,10 +1039,9 @@ def _of_the_input(
     deps: DefinitionDeps,
     services: BuildServices,
 ) -> Mapping[str, object]:
-    """`problem` of the job that built `dataset_id`, the input `input_name`, for the job that reads
-    it. One that points into the input's definition points at the input here, or nowhere where it has
-    no one name. One about a step of the input names the dataset of that step, in `params` by its id
-    and in the detail by what it measures, and each reader above passes that on as it is."""
+    """`problem` of an input's build, restated for the derived job: a pointer into the input's
+    definition points at the input, or nowhere.
+    """
     pointer = str(problem.get("pointer") or "")
     if not pointer.startswith("/derive/"):
         return problem
@@ -1267,8 +1060,6 @@ def _of_the_input(
 
 
 def _measure_name(dataset_id: str, *, deps: DefinitionDeps, services: BuildServices) -> str | None:
-    """What the dataset measures by its definition, `None` where that cannot be read."""
-
     def definition_of(each: str) -> Mapping[str, Any]:
         with services.store.transaction() as tx:
             _, stored = read_stored_definitions(tx, [each])
@@ -1291,11 +1082,10 @@ def _waited_job_settled(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> bool:
-    """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
-    failed waited job fails `job` with its problem, naming the input it built
-    (`_input_named_for`), and a live one defers `job` again, and both answer `False`. A
-    succeeded or absent one answers `True`, and so does one that failed to check the amounts of
-    an unexpired version again, which `job` reads as it stands."""
+    """Whether an attempt resumed from waiting goes on. `False` after failing or deferring `job`. A
+    failed amounts check of an unexpired version does not stop it, since `job` reads that version
+    as it stands.
+    """
     assert job.waiting_on is not None
     waited = job_store.get(job.waiting_on)
     if waited is None or waited.status == "succeeded":
@@ -1339,11 +1129,9 @@ def _defer(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> None:
-    """Put `job` back on the queue waiting on `input_job`: an inline attempt through
-    `stop.hand_off`, which gives the job its caller's queue and holds it to the caps of a
-    worker insert, and a worker's through `LiveJobStore.defer`, which dispatches it at once when
-    `input_job` finished before the deferral committed, since that finish did not find a
-    waiter."""
+    """An input job that finished before the deferral committed found no waiter, so it is dispatched
+    here.
+    """
     logger.info(
         "Datasets job %r: input job %r is building; the job goes back on the queue",
         job.id,
@@ -1358,15 +1146,12 @@ def _defer(
 
 
 def wait_over(input_job: str, *, job_store: JobStore) -> bool:
-    """Whether the job `input_job` that another waits on has finished or has no row. A caller
-    asks after the wait has committed, so a finish that found no waiter is seen here."""
+    """Asked after the wait has committed, so a finish that found no waiter is seen."""
     waited = job_store.get(input_job)
     return waited is None or waited.status in ("succeeded", "failed")
 
 
 def _log_ledger_refused(job: Job, exc: MintBackpressure) -> None:
-    """Log one `LEDGER_REFUSED` line for a worker attempt the ledger had no room for, with the
-    job's id and kind and the bytes it asked."""
     log_event(
         logger,
         logging.WARNING,
@@ -1380,15 +1165,11 @@ def _log_ledger_refused(job: Job, exc: MintBackpressure) -> None:
 def _defer_refused(
     job: Job, exc: MintBackpressure, *, job_store: JobStore, services: BuildServices
 ) -> bool:
-    """Put `job`, whose worker attempt was refused its ledger bytes, back on the
-    queue with no attempt used, waiting on no job (`LiveJobStore.defer`), and dispatch it, at
-    once after a swap and `NO_ROOM_WAIT_SECONDS` ahead for want of room. The worker's
-    delivery waits for a running swap before it claims, so a job that a swap refused meets the
-    release the swap serves. `False`, with the job left running for its caller to fail, once
-    the job has `SWAP_DEFERRALS_FLAGGED` such deferrals and `SWAP_WAIT_LIMIT` has passed since
-    the first: each deferral starts the
-    operation deadline again, so nothing else ends a job that is refused each time. Only a
-    refusal for a swap logs `SWAP_DEFERRED`."""
+    """Requeue a worker attempt refused its ledger bytes, using no attempt. `False`, leaving the
+    caller to fail it, once it has `SWAP_DEFERRALS_FLAGGED` swap deferrals over
+    `SWAP_WAIT_LIMIT`: each deferral restarts the operation deadline, so nothing else would end
+    it.
+    """
     since = job.swap_deferred_since
     ended = (
         since is not None
@@ -1421,8 +1202,6 @@ def _defer_refused(
 def _withdrawn_input(
     versions: Mapping[str, InputVersion], *, job: Job, store: DatasetStore
 ) -> Mapping[str, object] | None:
-    """The problem of the first input version, by name, that is withdrawn (`_input_refusal`), or
-    `None`."""
     with store.transaction() as tx:
         for _, version in sorted(versions.items()):
             if (problem := _input_refusal(tx, version.version_id, job=job)) is not None:
@@ -1431,9 +1210,7 @@ def _withdrawn_input(
 
 
 def _input_refusal(tx: Transaction, version_id: str, *, job: Job) -> Mapping[str, object] | None:
-    """The `410` that `job` fails with for its input `version_id`, or `None` where that is not
-    withdrawn. The block its takedown put on the dataset of `job` answers in its place
-    (`admission.build_refusal`)."""
+    """The dataset's takedown block answers in place of the input's `410`."""
     if v2_versions.get_withdrawal(tx, version_id) is None:
         return None
     refusal = build_refusal(tx, job.dataset, version_id=version_id, read_at=job.claimed_at)
@@ -1450,13 +1227,10 @@ def _recorded_versions(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> dict[str, InputVersion]:
-    """The input versions that `recorded`, a version of the derived `definition`, names, each taken as
-    a fixed input of the dataset its row records (`_fixed_version`), so an expired one is rebuilt
-    under `stop`.
+    """The input versions `recorded` names, each as a fixed input of the dataset its row records.
 
     Raises:
-        InputBuildFailed: An input's row is gone, its rebuild failed or returned another
-            `cv_`.
+        InputBuildFailed: A row is gone, or a rebuild failed or returned another `cv_`.
         InputBuilding: As `_input_build`.
     """
     with services.store.transaction() as tx:
@@ -1491,11 +1265,8 @@ def input_versions(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> dict[str, InputVersion]:
-    """The version of every input of the canonical derived `definition` a build of `job` reads,
-    each input built first where the module docstring says, under `stop`.
-
-    Raises:
-        InputBuildFailed: An input's build failed, or a fixed input rebuilt to another `cv_`.
+    """Raises:
+    InputBuildFailed: An input's build failed, or a fixed input rebuilt to another `cv_`.
     """
     versions: dict[str, InputVersion] = {}
     for name, value in sorted(definition["inputs"].items()):
@@ -1525,9 +1296,9 @@ def _expired(row: v2_versions.Version, *, now: datetime) -> bool:
 
 
 def _check_due(version_id: str, *, store: DatasetStore) -> bool:
-    """Whether the version `version_id`, which an input is fixed to, is stated again before a
-    calculation reads it (`staleness.restating_reason`). Each input is asked at its turn, since the
-    rebuild of the one before can state again a version that both have under them."""
+    """Asked of each input at its turn, since rebuilding an earlier one can restate a shared
+    version.
+    """
     with store.transaction() as tx:
         versions, now = VersionReads(tx, statements=True), v2_versions.database_now(tx)
         return any(
@@ -1539,10 +1310,9 @@ def _check_due(version_id: str, *, store: DatasetStore) -> bool:
 def _latest_to_read(
     dataset_id: str, *, store: DatasetStore
 ) -> tuple[v2_versions.Version | None, str | None, InputBuildFailed | None]:
-    """The latest version of `dataset_id`, the mode of the build that a calculation following the
-    dataset runs first, and why the calculation fails in its place. The mode is `None` where no build
-    runs, and `latest` when it asks for a new version. The calculation fails where the version does
-    not answer and no `latest` build is due, so a request for the dataset is refused too."""
+    """The latest version of `dataset_id`, the build mode to run first (`None` for none), and why
+    the calculation fails instead. It fails where a request for the dataset would be refused.
+    """
     serving = ServingRelease.of(current_release())
     with store.transaction() as tx:
         head = v2_versions.get_head(tx, dataset_id)
@@ -1552,10 +1322,10 @@ def _latest_to_read(
     if not judged.answers:
         if judged.due == "latest" or judged.problem is None:
             return judged.version, "latest", None
-        # The problem holds now, whenever the build that met it read. The calculation's refusal
-        # dates from its own job, so a mark on the calculation alone is spent by one job.
+        # Dated from this job, not the failed build, so a mark on the calculation alone is spent
+        # once.
         return judged.version, None, InputBuildFailed(judged.problem, dataset_id=dataset_id)
-    # A first check that is queued makes no build due, and a calculation waits for it.
+    # A queued first check makes no build due, yet the calculation waits for it.
     waits = rebuild_mode(judged.version.version_id) if judged.version and judged.check else None
     return judged.version, judged.due or waits, None
 
@@ -1589,9 +1359,8 @@ def _followed_version(
 def _as_it_stands(
     row: v2_versions.Version, *, check: bool, build: Callable[..., str], store: DatasetStore
 ) -> InputVersion:
-    """The unexpired `row` as an input, after the rebuild that states it again where `check` asks
-    for one. `build` is `_input_build` for its dataset. The rebuild records how it ended on the
-    version itself, so nothing else of its end matters here.
+    """`row` as an input, rebuilt first where `check` asks. The rebuild records its outcome on the
+    version.
 
     Raises:
         InputBuilding: As `_input_build`.
@@ -1616,8 +1385,6 @@ def _fixed_version(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> InputVersion:
-    """The version that the input `name` is fixed to by `value`, rebuilt first where it has expired
-    or is to be stated again (`_check_due`)."""
     dataset_id, version_id = value["dataset"], value["version"]
     with services.store.transaction() as tx:
         if (problem := _input_refusal(tx, version_id, job=job)) is not None:
@@ -1672,15 +1439,12 @@ def _input_build(
     recorded: v2_versions.Version | None = None,
     uncharged: bool = False,
 ) -> str:
-    """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
-    in the derived job's slot, under the derived attempt's `stop`, so it hands its own job off
-    when that stops it. An `uncharged` one names no caller, and since no cost the attempt was admitted
-    by counts it, an inline attempt hands it off at once past the synchronous budget.
+    """The `cv_` of the input's build. An `uncharged` one is in no admitted cost, so an inline
+    attempt hands it off past the synchronous budget.
 
     Raises:
         InputBuildFailed: The build failed.
-        InputBuilding: Another caller's build of the input is live, or the input's build
-            waits on one.
+        InputBuilding: The build is live elsewhere or waits on one that is.
     """
     cost = tree_estimate(dataset_id, deps=deps, store=services.store, recorded=recorded)
     input_job, inserted = job_store.create_or_join(
@@ -1712,7 +1476,6 @@ def _input_build(
             read_at=current.claimed_at,
         )
     if inserted and input_job.state == "pending" and services.dispatch is not None:
-        # A foreground join that raised a queued background build dispatches it.
         services.dispatch(current)
     raise InputBuilding(current.id)
 
@@ -1720,7 +1483,6 @@ def _input_build(
 def _build_definition(
     dataset_id: str, *, deps: DefinitionDeps, store: DatasetStore
 ) -> dict[str, Any] | None:
-    """The derived definition with the same input targets for admission and execution."""
     derived = derived_definition(deps.spec_reader.read_definition(dataset_id))
     if derived is None:
         return None
@@ -1735,13 +1497,8 @@ def tree_estimate(
     store: DatasetStore,
     recorded: v2_versions.Version | None = None,
 ) -> TreeEstimate:
-    """The cost route 8 admits a build of `dataset_id` by, as the module docstring describes.
-    For a rebuild of `recorded`, a derived dataset's cost is counted over the input versions
-    `recorded` names, as the worker's recheck counts it. Runs under the request scope or the
-    worker's bound release.
-
-    Raises:
-        As `resolve_build_requests`.
+    """The cost route 8 admits a build by. A rebuild of a derived version is counted over the inputs
+    it recorded, as the worker's recheck counts it. Needs a bound release.
     """
     derived = _build_definition(dataset_id, deps=deps, store=store)
     if derived is None:
@@ -1763,11 +1520,7 @@ def tree_estimate(
 def input_builds(
     dataset_id: str, *, mode: str, deps: DefinitionDeps, store: DatasetStore
 ) -> set[tuple[str, str]]:
-    """The dataset and mode of each build that the job of `dataset_id` in `mode` may wait on,
-    through nested derived inputs: that of a followed input (`_latest_to_read`), and the rebuild of a
-    fixed input that has expired or is to be stated again (`staleness.restating_reason`). An input
-    read as it stands adds nothing. Empty for a base dataset, and for
-    the rebuild of a version with no row."""
+    """The dataset and mode of each build that a job may wait on, through nested derived inputs."""
     recorded: v2_versions.Version | None = None
     if mode.startswith(REBUILD_MODE_PREFIX):
         with store.transaction() as tx:
@@ -1809,12 +1562,10 @@ def input_builds(
 def _inputs_estimate(
     inputs: Mapping[str, Any], *, deps: DefinitionDeps, store: DatasetStore
 ) -> TreeEstimate:
-    """The summed cost of a derived build's `inputs`: each a followed dataset id, or a fixed
-    input naming its `version` and, from a definition, its `dataset`."""
     rows = requests = 0
     uncounted = False
     fixed: list[tuple[str, str | None]] = []
-    # Aliases can resolve to the same dataset. Price its tree once and charge each use.
+    # Aliases can resolve to one dataset: price its tree once and charge each use.
     followed: dict[str, TreeEstimate] = {}
     for value in inputs.values():
         if isinstance(value, str):
@@ -1830,7 +1581,7 @@ def _inputs_estimate(
         with store.transaction() as tx:
             now = v2_versions.database_now(tx)
             found = {version_id: v2_versions.get_version(tx, version_id) for version_id, _ in fixed}
-    # Every input counts, two naming one version included: the build reads each.
+    # Two inputs naming one version both count, since the build reads each.
     for version_id, dataset_id in sorted(fixed, key=lambda pair: pair[0]):
         row = found[version_id]
         if row is None or (dataset_id is not None and row.dataset_id != dataset_id):
@@ -1838,7 +1589,7 @@ def _inputs_estimate(
             continue
         stored_rows = _stored_rows(row)
         if not _expired(row, now=now):
-            # Another check of its amounts is not the caller's to pay for (`_input_build`).
+            # The caller does not pay for a fresh check of its amounts.
             if stored_rows is None:
                 uncounted = True
             else:
@@ -1852,18 +1603,13 @@ def _inputs_estimate(
 
 
 def _stored_rows(version: v2_versions.Version) -> int | None:
-    """The rows `version`'s facts record (`facts["coverage"]["rows"]`), `None` when they
-    record none."""
     coverage = version.facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
     return rows if type(rows) is int else None
 
 
 def _dispatch_waiters(job_id: str, *, job_store: JobStore, services: BuildServices) -> None:
-    """Hand each job that waits on the job `job_id` to `BuildServices.dispatch`
-    (`dispatch.dispatch_waiters`) once that job has succeeded or failed. A job still live, such
-    as one that deferred itself or lost its attempt, leaves its waiters as they are. A failed
-    read is logged and leaves the waiters to the `recover` task."""
+    """Dispatch the waiters only of a finished job. A failed read leaves them to the `recover` task."""
     if services.dispatch is None:
         return
     try:
@@ -1881,8 +1627,7 @@ def _dispatch_waiters(job_id: str, *, job_store: JobStore, services: BuildServic
 
 
 def _dispatch(job: Job, *, services: BuildServices, delay_seconds: int = 0) -> None:
-    """Hand `job` to `BuildServices.dispatch`, to run `delay_seconds` ahead. A failure is
-    logged and leaves the job to the `recover` task."""
+    """A failure is logged and leaves the job to the `recover` task."""
     if services.dispatch is None:
         return
     try:
@@ -1896,11 +1641,10 @@ def _dispatch(job: Job, *, services: BuildServices, delay_seconds: int = 0) -> N
 
 
 def _dispatch_left(published: Published, *, services: BuildServices) -> None:
-    """Create the task of each file job and of the pass jobs the publication left, at most
-    `LEFT_DISPATCHES` side by side, and return once every create has ended, since an inline attempt
-    has CPU only while its request is open. Each create borrows a store connection to record its
-    dispatch, so the cap keeps builds that end together from taking the whole pool, 10 connections
-    by default. A failure is logged and leaves the job to the `recover` task."""
+    """Create the tasks and wait for all, since an inline attempt has CPU only while its request is
+    open. `LEFT_DISPATCHES` keeps concurrent builds from taking the whole connection pool. A
+    failure leaves the job to the `recover` task.
+    """
     dispatch = services.dispatch
     left = [
         job
@@ -1933,7 +1677,6 @@ def _dispatch_left(published: Published, *, services: BuildServices) -> None:
 
 
 def licence_problem(sources: list[tuple[str, str]]) -> Mapping[str, object]:
-    """The problem of a bundle refused for the deny-listed `sources`, each with its reason."""
     named = ", ".join(f"{ref} ({reason})" for ref, reason in sources)
     return {
         "status": 403,
@@ -1945,7 +1688,6 @@ def licence_problem(sources: list[tuple[str, str]]) -> Mapping[str, object]:
 
 
 def restricted_version_sources(store: DatasetStore, version_id: str) -> list[tuple[str, str]]:
-    """The sources of `version_id` on the licence deny-list, each with its reason."""
     with store.transaction() as tx:
         sources = v2_versions.version_sources(tx, version_id)
     restricted = restricted_sources()
@@ -1955,10 +1697,9 @@ def restricted_version_sources(store: DatasetStore, version_id: str) -> list[tup
 def run_file_job(
     *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
 ) -> None:
-    """Prepares and records the file a claimed `xlsx` or `bundle` job asks for, as the
-    module docstring describes. A job a release swap refused its bytes goes back on the queue,
-    or fails once swaps have refused it for `SWAP_WAIT_LIMIT`. So does one that found no room in
-    the ledger within its wait, which leaves the worker to other jobs for `NO_ROOM_WAIT_SECONDS`."""
+    """Make the `xlsx` or `bundle` a claimed job asks for. A job refused ledger bytes goes back on
+    the queue.
+    """
     try:
         with _logging_phases(job, inline=False):
             _run_file(job=job, job_store=job_store, deps=deps, services=services)
@@ -2077,9 +1818,6 @@ def _run_file(
 
 
 def _cannot_make(version: v2_versions.Version, kind: FileKind) -> Mapping[str, object]:
-    """The problem of a file job whose version cannot make its `kind`, such as a bundle of a
-    version kept from a pinned frame, which records no codebook until `admin write-names`
-    writes one."""
     return {
         "status": 404,
         "code": "not_found",
@@ -2090,8 +1828,6 @@ def _cannot_make(version: v2_versions.Version, kind: FileKind) -> Mapping[str, o
 
 
 def _inputs_pending(version: v2_versions.Version, kind: FileKind) -> Mapping[str, object]:
-    """The problem of a file job whose version can make its `kind` once a file it reads is
-    written, such as the xlsx of a version with no named Parquet yet."""
     return {
         "status": 503,
         "code": "service_unavailable",
@@ -2109,9 +1845,6 @@ _KIND_INPUTS: Mapping[FileKind, tuple[FileFormat, ...]] = {
 
 
 class _StoredFiles:
-    """`later_files.StoredFiles` of `version`, each file read from the bucket
-    `keeping.file_location` names."""
-
     def __init__(self, services: BuildServices, version: v2_versions.Version) -> None:
         self._services = services
         self._version = version
@@ -2143,8 +1876,7 @@ def _open(
 
 
 def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
-    """The `/v2` problem for a version 2 definition the build core cannot read: the body its
-    failed job stores and route 8 answers synchronously (`v2.builds.refusal_problem`)."""
+    """The body a failed job stores and route 8 answers synchronously."""
     return {
         "status": 422,
         "code": "requested_option_unavailable",
@@ -2154,8 +1886,7 @@ def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
 
 
 def _labels(deps: DefinitionDeps) -> Labels:
-    """The name of each place or party a refusal names (`with_known_names`), without the graph's
-    when its read fails."""
+    """Falls back to names without the graph's when its read fails."""
 
     def read(refs: Collection[str]) -> Mapping[str, str]:
         try:
@@ -2179,17 +1910,7 @@ def step_refused_problem(
     labels: Labels,
     at_one_date: Collection[str] = (),
 ) -> dict[str, object]:
-    """The `/v2` problem for a derived build whose data one of its steps refuses. The engine's
-    code is the cause of a `derive_step_invalid`, or gives the code of a size ceiling
-    (`derive_step_problem`). Its detail is in the words of `definition`, the `lines` of its
-    inputs and the `labels` of what it names (`step_refusals.step_refusal_detail`), with the
-    inputs whose amounts are `at_one_date`. Where the definition says how to divide the totals
-    of a ratio whose years a step adds, `next` stores the definition that does
-    (`step_refusals.ratio_of_totals`). A step whose period ends before it starts
-    (`PeriodReversed`) has a cause of its own and the step and its years as `params`. A sum that
-    leaves out every member (`none_left`) has the cause of a step that reads no rows. A build
-    meets no other invalid argument. A refusal of what a step leaves out points at the member
-    (`step_refusals.left_out_pointer`)."""
+    """The `/v2` problem for a derived build a step refuses, worded by the definition."""
     ceiling = refused.code is RefusalCode.FRAME_TOO_LARGE
     settled = ratio_of_totals(
         refused,
@@ -2242,10 +1963,9 @@ def _period_reversed(refused: PeriodReversed, definition: Mapping[str, Any]) -> 
 
 
 def _is_refusal(exc: Exception) -> bool:
-    """Whether `_fail` records `exc` as a problem a retry cannot clear: the build core cannot
-    read the definition (`DefinitionNotBuildable`), or the classifier gives it a problem
-    (`classify_definition_exception`) that is not retryable. An unclassified error, a
-    retryable problem and a classifier that raises answer `False`."""
+    """Whether a retry cannot clear `exc`. An unclassified error, or a classifier that raises, is
+    `False`.
+    """
     if isinstance(exc, DefinitionNotBuildable):
         return True
     try:
@@ -2257,7 +1977,6 @@ def _is_refusal(exc: Exception) -> bool:
 
 
 def _fail(job: Job, *, job_store: JobStore, store: DatasetStore, exc: Exception) -> None:
-    """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
     if isinstance(exc, DefinitionNotBuildable):
         logger.warning(
             "Datasets job %r of %s: the build core cannot read the definition: %s",

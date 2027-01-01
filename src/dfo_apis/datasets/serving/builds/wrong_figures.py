@@ -1,10 +1,5 @@
-"""The figures of a version that the graph holds and their publisher does not.
-
-`series_prices.known_wrong` lists them by series, place, and year. A build leaves out the rows of
-those listed `refuse` (`without_refused`), and its version names their places and years in a
-`coverage_below_scope` of the reason `FIGURES_KNOWN_WRONG`. Those listed `caution` stay in the rows,
-and the version warns of them (`FIGURES_DIFFER`). A build with no other rows than refused ones is
-refused (`FiguresKnownWrong`).
+"""The figures that the graph has and their publisher does not. Those listed `refuse` leave the rows
+and the version names them; those listed `caution` stay with a warning.
 """
 
 from __future__ import annotations
@@ -27,10 +22,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
 )
 
 FIGURES_DIFFER = "figures_differ_from_source"
-"""The warning of a version some of whose figures are not their publisher's."""
-
 type WrongYears = Mapping[str, frozenset[int]]
-"""The years of the wrong figures of each place."""
 
 
 class FiguresKnownWrong(ExcludedByRegistry):
@@ -50,8 +42,6 @@ class FiguresKnownWrong(ExcludedByRegistry):
 
 
 def _listed_rows(chunk: Frame, treatment: WrongTreatment) -> list[tuple[str, int] | None]:
-    """The place and year of each row of `chunk` that is listed for `treatment`, `None` for another
-    row. Empty where no series of the chunk is listed."""
     table, listed = chunk.table, known_wrong(treatment)
     names = {str(each) for each in table.column("stat_var").unique().to_pylist()}
     if PLACE_ROLE not in table.column_names or not set(map(bare_dcid, names)) & listed.keys():
@@ -71,8 +61,9 @@ def wrong_years(
     *,
     variables: Iterable[str],
 ) -> dict[str, frozenset[int]]:
-    """The places and years of the rows of a frame that are listed for `treatment`. The frame is read
-    only where one of the `variables` it is of is listed."""
+    """The places and years of the rows listed for `treatment`. The frame is read only where one of
+    `variables` is listed.
+    """
     if known_wrong(treatment).keys().isdisjoint(map(bare_dcid, variables)):
         return {}
     listed = {row for chunk in frame_chunks() for row in _listed_rows(chunk, treatment) if row}
@@ -85,9 +76,6 @@ def wrong_years(
 def without_refused(
     frame_chunks: Callable[[], Iterator[Frame]],
 ) -> Callable[[], Iterator[Frame]]:
-    """A fresh pass over `frame_chunks` less the rows listed `refuse`, on each call. A chunk left
-    with no row is skipped."""
-
     def kept() -> Iterator[Frame]:
         for chunk in frame_chunks():
             if any(rows := _listed_rows(chunk, "refuse")):
@@ -102,8 +90,6 @@ def without_refused(
 def wrong_figures_cautions(
     *, refused: WrongYears, cautioned: WrongYears, fields: EntityFields
 ) -> list[dict[str, object]]:
-    """The warnings of a version that leaves out the figures `refused` and serves those `cautioned`,
-    each with its places by their labels in `fields`."""
     of = {"refuse": refused, "caution": cautioned}
     return [
         _caution(_labelled(years, fields), treatment) for treatment, years in of.items() if years
@@ -111,9 +97,9 @@ def wrong_figures_cautions(
 
 
 def of_years(caution: Mapping[str, Any], years: Collection[int]) -> Mapping[str, Any] | None:
-    """`caution` of the wrong figures among those of `years`, `None` where none is. Any other
-    caution, one that an input passed on, and one that does not state the years of every place stay
-    as they are."""
+    """`caution` of the wrong figures among `years`, `None` where none is. One an input passed on,
+    or without years for every place, stays as it is.
+    """
     params = caution.get("params") or {}
     refused = params.get("reasons") == [FIGURES_KNOWN_WRONG]
     places = params.get("places", ())
@@ -135,8 +121,6 @@ def of_years(caution: Mapping[str, Any], years: Collection[int]) -> Mapping[str,
 
 
 def _caution(places: Sequence[Mapping[str, Any]], treatment: str) -> dict[str, object]:
-    """The warning of the figures of `places`, each with its `years`, that are listed for
-    `treatment`."""
     words, count = _in_words(places), len(places)
     if treatment == "refuse":
         return {
@@ -170,7 +154,6 @@ def _labelled(places: WrongYears, fields: EntityFields) -> list[dict[str, Any]]:
 
 
 def _in_words(places: Sequence[Mapping[str, Any]]) -> str:
-    """Each of `places` with its years: "Albania (2008, 2021 to 2023)"."""
     return ", ".join(f"{place['label']} ({year_words(place['years'])})" for place in places)
 
 

@@ -1,7 +1,4 @@
-"""Connect to the `presentation` database with the IAM runtime role or password migrator
-role, using Cloud SQL Connector or TCP. Settings reuse `dfo_apis.stores.database.connection` under the
-`PRESENTATION_STORE_` prefix. Transport failures retain `DatasetStoreConnectionError`.
-"""
+"""Connect to the `presentation` database with the IAM runtime role or password migrator role."""
 
 from __future__ import annotations
 

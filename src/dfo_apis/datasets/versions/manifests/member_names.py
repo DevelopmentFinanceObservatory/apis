@@ -1,8 +1,5 @@
-"""The name of each place, party and code that a sentence states, where the graph gives it none.
-
-A node can have a later name under the node aliases, and the graph then holds it under that one. A
-published party, a code, and a group of the membership policy can have no node in the graph at all,
-and the release or the policy names them.
+"""Names for places, parties and codes that the graph gives none: a node can have its name only
+under a node alias, and some published parties, codes and membership groups have no node at all.
 """
 
 from __future__ import annotations
@@ -18,7 +15,6 @@ if TYPE_CHECKING:
 
 
 def names_to_read(refs: Iterable[str]) -> list[str]:
-    """Each of `refs` once, with every other name of its node."""
     aliases = enabled_rules().aliases
     later = later_names(aliases)
     return list(
@@ -29,9 +25,9 @@ def names_to_read(refs: Iterable[str]) -> list[str]:
 def with_known_names(
     fields: Mapping[str, Mapping[str, str]], refs: Iterable[str], *, index: CodeIndex
 ) -> dict[str, Mapping[str, str]]:
-    """The graph `fields` of `names_to_read(refs)`, with a `label` for each of `refs` that they lack
-    one of and that has a name elsewhere: the graph's under another name of the node, else the one
-    that `index` or the membership policy has (`listed_name`)."""
+    """The graph `fields` of `names_to_read(refs)`, with a `label` filled in from another name of
+    the node, the code index or the membership policy.
+    """
     # Imported where used, since the membership policy loads resolvekit.
     from dfo_data_tools.indexes.entity_resolution.shared import listed_name
 
@@ -52,8 +48,7 @@ def with_known_names(
 def known_labels(
     labels: Mapping[str, str], refs: Iterable[str], *, index: CodeIndex
 ) -> dict[str, str]:
-    """The name of each of `refs` that `labels` has none for and that has one elsewhere
-    (`with_known_names`). A label that repeats its ref is no name."""
+    """A label that repeats its ref is no name."""
     fields = {ref: {"label": label} for ref, label in labels.items() if label != ref}
     lacking = [ref for ref in dict.fromkeys(refs) if ref not in fields]
     if not lacking:

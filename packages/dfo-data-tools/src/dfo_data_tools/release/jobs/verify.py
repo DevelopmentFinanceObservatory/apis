@@ -1,35 +1,12 @@
-"""`python -m dfo_data_tools.release.jobs.verify` checks that the serving image opens the graph release
-`GRAPH_RELEASE_URI`'s pointer names for this image's format, built from this image's inputs.
+"""`python -m dfo_data_tools.release.jobs.verify` checks that the serving image opens the release
+the pointer names, built from this image's builder code and declarations.
 
-It reads the pointer once and opens the release it names as a serving process does at
-startup, through `ReleaseService`, which builds the serving views and the origin view
-(`build_release_views`, `release_origin`). It then compares the release's builder code hash and
-declarations hash with the ones this image builds from: `dfo_data_tools.release.jobs.job.builder_code_hash`
-and the hash of `dfo_data_tools.release.jobs.job.release_declarations` under the job's
-`GRAPH_RELEASE_WITHHOLD_DATASETS`. The release matches when its manifest has both. Only when it
-does not, verify reads the builder's state file, and the release matches when the file records
-both as the last build of this release, as a build whose release id equals the serving one
-records them (`dfo_data_tools.release.jobs.job.last_built_inputs`). It logs one `graph_release_verify` line
-with its outcome:
+The deploy runs it before the services move (deploy/graph-release.md). It logs one
+`graph_release_verify` line and exits 0 `opened`, 1 `refused`, 2 `no_uri`, 3 `no_pointer` or 4
+`stale_inputs`.
 
-- `opened`, exit 0: the release opens, its views build, and it matches this image's inputs, or
-  the pointer has an operator override. The builder skips a pointer with an override,
-  so verification opens that release regardless of the input check: one that does not match, or whose check fails, logs at
-  `WARNING` with `inputs_match` false and the check's error, if any.
-- `refused`, exit 1: the pointer is unreadable, or the release does not download, map or build
-  its views. Without an operator override, also a refused withhold setting or, when the manifest
-  does not match, a state file that is not a JSON object or whose `last_built` is not one. The
-  line names the exception, and an input-check refusal, which an operator override clears, includes the same
-  `override` as `stale_inputs`.
-- `no_uri`, exit 2: `GRAPH_RELEASE_URI` is unset or blank.
-- `no_pointer`, exit 3: no release is published for this image's format.
-- `stale_inputs`, exit 4: the release opens but was built from another builder code hash or
-  declarations hash, and the pointer has no operator override. The line gives the release's hashes, this
-  image's, and the override: the `dfo_data_tools.release.jobs.hold set` command that has the pointer at the
-  release, so the next verify opens it (deploy/graph-release.md).
-
-The deploy runs it as an execution of the graph release job before the services move, and runs
-one build when it fails (deploy/graph-release.md).
+A pointer with an operator override opens even when its inputs do not match, since the builder skips
+it.
 """
 
 from __future__ import annotations
@@ -71,8 +48,8 @@ def main() -> int:
         )
         return NO_URI
     try:
-        # Pinning a release can waive the builder input check. The candidate
-        # must still read the pointer paths selected by the stack.
+        # Pinning a release can waive the builder input check, and the candidate must still read the
+        # pointer paths.
         check_reader_formats()
         pointer = read_pointer(uri)
         if pointer is None:
@@ -124,10 +101,6 @@ def main() -> int:
 
 
 def _open(uri: str, pointed_id: str) -> Release:
-    """The release `pointed_id` with its views and origin view, opened as a serving process opens
-    the pointer's, so the release checked is the one the pointer read named. `ReleaseService`
-    asks for the pointer's release, `release_id` `None`, at construction."""
-
     def pinned(root_uri: str, *, local_dir: Path, release_id: str | None = None) -> LoadedRelease:
         return open_release(root_uri, local_dir=local_dir, release_id=release_id or pointed_id)
 
@@ -137,8 +110,6 @@ def _open(uri: str, pointed_id: str) -> Release:
 
 
 def _image_inputs() -> dict[str, str]:
-    """The builder code hash and declarations hash this image builds a release from, as
-    `dfo_data_tools.release.jobs.job` computes them."""
     declarations = job.release_declarations(job.WithholdSettings())
     return {
         "builder_code_hash": job.builder_code_hash(),
@@ -154,8 +125,9 @@ def _manifest_inputs(release: Release) -> dict[str, str]:
 
 
 def _matches(uri: str, release: Release, expected: Mapping[str, str]) -> bool:
-    """Whether `release` was built from `expected`: its manifest has them, or, only when it
-    does not, the state file records them as the last build of `release`."""
+    """The state file counts too, since a build whose release id equals the serving one records its
+    inputs only there.
+    """
     if _manifest_inputs(release) == expected:
         return True
     recorded = job.last_built_inputs(uri, release.release_id) or {}
@@ -163,14 +135,13 @@ def _matches(uri: str, release: Release, expected: Mapping[str, str]) -> bool:
 
 
 def _override(release: Release) -> str:
-    """The command that has the pointer at `release`, which verification opens when the pointer has an override
-    whatever the input check finds."""
     return f"python -m dfo_data_tools.release.jobs.hold set {release.release_id}"
 
 
 def _refused(uri: str, exc: Exception, *, override: str | None = None) -> None:
-    """Logs `refused`. Only an input-check refusal passes `override`, since a pointer override clears it and
-    clears nothing that stops the release opening."""
+    """Only an input-check refusal passes `override`, since an override clears nothing that stops
+    the release opening.
+    """
     emit(
         "graph_release_verify",
         severity="ERROR",

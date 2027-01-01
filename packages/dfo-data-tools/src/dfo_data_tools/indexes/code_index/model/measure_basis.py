@@ -1,8 +1,5 @@
-"""Sets an identity document's measure basis from the declared basis measures.
-
-Search's measure-basis option (`dfo_apis.search.scope.edits`) and the OECD headline composite's
-components (`dfo_data_tools.indexes.code_index.model.composites`) both edit an identity's measure here, so a basis binds the
-same shape and slots wherever it is chosen.
+"""Sets an identity document's measure basis from the declared basis measures. Search's option and
+the OECD headline composite both edit here, so a basis binds the same shape and slots.
 """
 
 from __future__ import annotations
@@ -26,8 +23,6 @@ type IdentitySlotDocument = Mapping[str, object]
 
 
 def declared_basis(measured_property: str, netting_basis: str | None) -> BasisMeasure | None:
-    """The declared basis (`scope_conventions.BASIS_MEASURES`) whose measure and netting basis
-    are `measured_property` and `netting_basis`, or `None`."""
     return next(
         (
             row
@@ -41,14 +36,12 @@ def declared_basis(measured_property: str, netting_basis: str | None) -> BasisMe
 def edit_basis(
     identity: Mapping[str, object], *, measured_property: str, netting_basis: str | None
 ) -> dict[str, object]:
-    """`identity`, a described identity document, measured as `measured_property` with its
-    netting-basis slot bound to `netting_basis`, or removed when it is `None`.
+    """`identity` measured as `measured_property` with its netting-basis slot bound to
+    `netting_basis`, or removed when `None`.
 
-    On an identity whose population a declared basis measures, the basis the two name
-    (`declared_basis`) also sets the population, the flow-type slot that says a flow is
-    disbursed or committed, and the CRS types of flow an ODA flow binding reads as
-    (`BasisMeasure.oda_flows`). The result is uncanonicalised, and an edited slot moves to the end.
-    Raises `ValueError` for a pinned shape, which has no measure to set."""
+    A declared basis also sets the population, flow-type slot and ODA flows. The result is
+    uncanonicalised. Raises `ValueError` for a pinned shape, which has no measure to set.
+    """
     shape = cast("Mapping[str, object]", identity["shape"])
     if shape.get("kind") != _DESCRIBED:
         raise ValueError("a pinned shape has no measure to set")
@@ -74,7 +67,6 @@ def edit_basis(
 def with_slot(
     slots: Sequence[IdentitySlotDocument], slot: IdentitySlotDocument
 ) -> list[IdentitySlotDocument]:
-    """`slots` with `slot` in place of the slot on its property, or added."""
     kept = [s for s in slots if s["property"] != slot["property"]]
     return [*kept, slot]
 
@@ -82,9 +74,6 @@ def with_slot(
 def _basis_slots(
     slots: Sequence[IdentitySlotDocument], basis: BasisMeasure
 ) -> list[IdentitySlotDocument]:
-    """`slots` with `basis`'s flow type in place of any other the slots bind, and its ODA
-    flows in place of an ODA flow binding: CRS flow 10, alone or beside the other flows a
-    basis reads it as."""
     flow_type, flow_value = basis.flow_type
     oda_readings = {frozenset(row.oda_flows) for row in BASIS_MEASURES}
     edited: list[IdentitySlotDocument] = []
@@ -105,7 +94,6 @@ def _basis_slots(
 
 
 def bound_refs(slot: IdentitySlotDocument) -> frozenset[str]:
-    """The codes `slot` binds as a value or a set, empty for an open or exact slot."""
     binding = cast("Mapping[str, object]", slot["binding"])
     if binding.get("state") == "value":
         return frozenset((cast(str, binding["ref"]),))

@@ -1,10 +1,8 @@
-"""Whether an answer is the OECD's headline (`scope_conventions.OECD_HEADLINE`), read from the
-identity it states.
+"""Whether an answer is the OECD's headline, read from its identity.
 
-The headline is a donor's total ODA, net flows to 2017 and grant equivalents from 2018. A donor
-is a country, the EU Institutions, which are a member of the DAC, or a group of countries, whose
-headline is the sum of its members' (`provider.counts_as_donor`). A multilateral organisation has
-no headline of its own, since donors' totals already count what they pay into it."""
+The headline is a donor's total ODA, net flows to 2017 and grant equivalents from 2018. A
+multilateral has no headline, since donors' totals already count what they pay in.
+"""
 
 from __future__ import annotations
 
@@ -45,13 +43,9 @@ def is_headline(
     totals_left_out: bool,
     skips_empty_parties: bool = False,
 ) -> bool:
-    """Whether `identity`, the one an answer states, is the OECD's headline: the headline line
-    of donors alone, on the basis the convention gives the asked years, with every donor on it
-    in each year the answer serves (`_all_on_basis`), one year for a `latest` window. An answer
-    that names no provider lists each one, and without the groups' totals where
-    `totals_left_out`. False where the years cannot be read. With
-    `skips_empty_parties` a named party that is no donor and has no data in the asked years is
-    left aside, since the answer shows none of it."""
+    """Whether `identity` is the headline, with every donor on it in each year served. With
+    `skips_empty_parties`, a named non-donor with no data is ignored.
+    """
     if identity_part_shape(identity, facts.index) not in (OECD_HEADLINE.shape, None):
         return False
     prop, code = OECD_HEADLINE.line
@@ -94,12 +88,9 @@ def is_headline(
 def headline_providers(
     identity: BaseIdentity, *, facts: ScopeFacts, totals_left_out: bool
 ) -> tuple[str, ...]:
-    """The providers whose headline answers in place of `identity`, which names a party with no
-    headline of its own, such as a multilateral organisation: the donors named beside it that
-    have one, in their order. Where none has, the DAC countries' total (`CONTAINING_TOTALS`),
-    unless a donor named is outside it (`provider.total_counts_each`). Each is judged on the
-    same dataset (`is_headline`). Empty where no such party is named or nothing is the
-    headline."""
+    """The providers whose headline answers for an `identity` naming a party with none, such as a
+    multilateral: donors named beside it, else the DAC total.
+    """
     named = identity.entities.get("origin") or []
     donors = [party for party in named if counts_as_donor(party, facts.index)]
     if len(donors) == len(named):
@@ -124,8 +115,9 @@ def _all_on_basis(
     net: Mapping[str, frozenset[int]],
     grant_equivalents: Mapping[str, frozenset[int]],
 ) -> bool:
-    """Whether each provider publishes grant equivalents in every year served from 2018 it
-    publishes net flows in. A provider that does not has no headline in that year."""
+    """Whether each provider has grant equivalents in every served year from 2018 it has net flows
+    in.
+    """
     return all(
         year < GRANT_EQUIVALENT_HEADLINE_FROM or year in grant_equivalents.get(party, frozenset())
         for party in providers
@@ -134,21 +126,18 @@ def _all_on_basis(
 
 
 def _latest_year(identity: BaseIdentity, *, facts: ScopeFacts) -> int | None:
-    """The one year a `latest` read of `identity` serves (`composite.component_years`)."""
     document = table_document(identity, facts.index)
     return None if document is None else component_years(document, facts=facts).latest
 
 
 def _in_year(years: Mapping[str, frozenset[int]], year: int | None) -> Mapping[str, frozenset[int]]:
-    """The providers of `years` with data in `year`, each with that year alone."""
     return {party: frozenset({year}) for party, held in years.items() if year in held}
 
 
 def _years_on(
     identity: BaseIdentity, basis: MeasureBasis, *, facts: ScopeFacts
 ) -> Mapping[str, frozenset[int]] | None:
-    """The asked years each provider of `identity` has data in on `basis`
-    (`composite.donor_years`), None where the table publishes no such series."""
+    """None where the table publishes no such series."""
     bindings = [basis_binding(row) for row in BASIS_MEASURES]
     binding = next(
         bound for row, bound in zip(BASIS_MEASURES, bindings, strict=True) if row.basis == basis

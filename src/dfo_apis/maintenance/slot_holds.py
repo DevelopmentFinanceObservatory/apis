@@ -1,34 +1,8 @@
-"""`datasets-maintenance reconcile-slot-holds`: bring every live share slot's `hold` rows in line
-with its share, and build the datasets that only live shares read.
+"""`reconcile-slot-holds`: bring live share slots' `hold` rows in line with their shares, and build
+the datasets that only live shares read.
 
-It settles each slot (`slot_pass.settle_slot`) that a live share's latest revision shows with a
-frame (`presentation.store.shares.live_share_frames`), and each slot that has a live `hold`
-row of kind `share` (`share_holds.share_holders`), so a slot whose share a door left unsettled,
-was taken down, became a snapshot or dropped the card gets the `hold` rows its share asks for.
-Each pass job a settle inserts is dispatched as it is inserted.
-
-It then reads each dataset a version of which has a live
-`hold` row of kind `share` (`share_holds.held_datasets`), and each a live component subscribes to
-(`component_live.datasets`), a build is due for by the shared rule
-(`upkeep.stale_live_datasets`). It visits them oldest head
-observation first (`head_read_at`, a dataset with none first, then by id), and for each creates
-or joins the build that is due at `background` priority and dispatches it at once, so a worker can
-run it while the rest are inserted. A read of a slot the pass keeps runs no check, so this
-build is what moves a slot over data no other caller builds. The first build the backlog cap
-refuses ends the run's builds, since every later insert meets the same cap, and `recover` queues
-the rest as places come free (`upkeep.queue_live_builds`). Then, in the places of the backlog left free, it queues the check for amounts counted twice of
-the versions that a card, a share or a citation keeps (`upkeep.enqueue_pinned_checks`).
-
-It then reads the keeps of a snapshot share of a v2 answer
-(`share_holds.answer_holds`, holder `pin` / `share:<share id>`). It ends those placed more than
-`ANSWER_HOLD_GRACE` ago whose share does not exist or was taken down. Those come from a create that stored no
-share, or a delete whose release failed. The grace leaves a create that is running its keeps
-alone.
-
-It runs once before the first build that always runs the slot pass, once after a roll forward,
-and daily. It writes one
-`datasets_slot_holds_reconciled` line with the counts, and exits 1 when a settle, a build, a
-dispatch or a release failed.
+A read of a kept slot runs no check, so this build is what moves a slot over data no other caller
+builds. It also releases keeps of snapshot answer shares that are gone.
 """
 
 from __future__ import annotations
@@ -78,19 +52,15 @@ __all__ = [
     "run_reconcile_slot_holds",
 ]
 
-# How old a snapshot answer share's keep is before a run may end it. It is far past the share door's
-# request timeout, so the create that placed it has stored its share or given up.
+# Far past the share door's request timeout, so the create that placed the keep has stored its share
+# or given up.
 ANSWER_HOLD_GRACE = timedelta(hours=1)
 
-# The holders one page of `share_holders` reads.
 _HOLDER_PAGE = 500
 
 
 class Reconciled(NamedTuple):
-    """What one run did: slots read, pass jobs inserted, builds created or joined, failures, the
-    keeps ended of answer shares that are gone, and the `hold` rows of slots placed and ended.
-    `placed`, `ended` and `released` are what earlier steps left undone, so a run after a day in
-    which every step finished has 0 in each."""
+    """`placed`, `ended` and `released` are what earlier steps left undone."""
 
     settled: int
     passes: int
@@ -104,8 +74,6 @@ class Reconciled(NamedTuple):
 def _release_orphaned_answer_keeps(
     store: DatasetStore, presentation: DatasetStore
 ) -> tuple[int, int]:
-    """End every answer share keep older than `ANSWER_HOLD_GRACE` whose share does not exist or
-    was taken down, and return how many it ended and how many releases failed."""
     with store.transaction() as tx:
         holds = answer_holds(tx, older_than=ANSWER_HOLD_GRACE)
     shares = LiveShareStore(store=presentation)
@@ -141,8 +109,6 @@ def _answer_keep_failed(share_id: str, exc: Exception) -> None:
 
 
 def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, int]]:
-    """Every slot a live share shows with a frame, and every slot with a live `hold` row of
-    kind `share`, in order."""
     slots: set[tuple[str, int]] = set()
     with presentation.transaction() as tx:
         slots.update((frame.share_id, frame.slot) for frame in live_share_frames(tx))
@@ -167,9 +133,6 @@ def run_reconcile_slot_holds(
     serving: ServingRelease | None = None,
     job_store: LiveJobStore | None = None,
 ) -> Reconciled:
-    """Settle every slot, then build the stale datasets live shares keep, by the steps of the
-    module docstring. `copies` copies a kept version to the pinned bucket, `presentation`
-    is Presentation's database, and `serving` is the release the services serve."""
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     deps = SlotDeps.over(
         KeepingDeps(store=store, copies=copies, objects={}),
@@ -229,8 +192,6 @@ def run_reconcile_slot_holds(
 
 
 def reconcile_slot_holds_command() -> int:
-    """Run `run_reconcile_slot_holds` over the runtime store, both buckets, Presentation's
-    database and the task queue the worker reads, and emit its counts."""
     try:
         settings = TaskClientSettings.from_env()
     except DatasetsConfigError as exc:

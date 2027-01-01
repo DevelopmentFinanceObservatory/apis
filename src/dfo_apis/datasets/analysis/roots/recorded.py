@@ -1,8 +1,5 @@
-"""The renderings a dataset version's records name, read with no render (`RecordedRenderings`).
-
-A version records the version a `groupby` sum or a party-totals cut of it made, with the minting
-options, code index and render format it was made under, so a later read of the same sum or cut
-finds it with no render.
+"""The renderings a dataset version's records name, so a later read of the same sum or party-totals
+cut is answered with no render.
 """
 
 from __future__ import annotations
@@ -31,18 +28,13 @@ def data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
 
 
 class RecordedRenderings:
-    """The renderings a version's records name, read with no render and no write: the rendering
-    recorded of a dataset version under the same options, code index and render format, and
-    whether its file is served."""
-
     def __init__(self, *, deps: DefinitionDeps) -> None:
         self._deps = deps
 
     def read(self, found: Recorded | None, *, file_held: bool = False) -> Manifest | None:
-        """The manifest of `found`, the recorded version `lookup` found, when it lists the file of
-        its rendering. A version whose stored frame is not served serves nothing, unless a pin is
-        checked against the rendering's file (`file_held`) and the version still links and serves
-        it."""
+        """The recorded version's manifest when it lists its rendering's file. With `file_held`, a
+        pin check, the stored frame need not be served.
+        """
         if found is None or (found.frame is None and not file_held):
             return None
         return found.manifest if data_artifact(found.manifest) is not None else None
@@ -55,18 +47,12 @@ class RecordedRenderings:
         *,
         base: Manifest,
     ) -> Recorded | None:
-        """The newest version a link of the minting of `options`, a `groupby` sum or a
-        party-totals cut, records as rendered from `content_version` under the serving code index
-        and render format (`versions.rendering_stamp`,
-        `recorded_rendering.mintings_rendered_under`). `None` for a rendering that mints nothing,
-        when no version is recorded so, and when the newest one is revoked: an older recorded
-        version never answers in its place. `base` is the manifest of the version
-        `content_version`, whose coverage resolves a default enrichment, as the render does
-        (`render_and_store`).
+        """The newest version recorded as rendered from `content_version` under the serving code
+        index and render format. A revoked newest one gives `None`: an older version never
+        answers in its place.
 
         Raises:
-            RollupNotSummableError: `options` sums a stored `latest` frame whose window spans
-                several years (`groupby.refuse_stored_mixed_latest_sum`).
+            RollupNotSummableError: `options` sums a stored `latest` frame spanning several years.
         """
         deps = self._deps
         lister = deps.version_lister
@@ -103,8 +89,6 @@ class RecordedRenderings:
         recorded: HeadVersion,
         keys: tuple[str, ...],
     ) -> Recorded | None:
-        """The recorded version `recorded`, whose rendering's links are keyed by `keys`, with
-        its servable state read now (`lookup`): `None` when it is revoked."""
         deps = self._deps
         now = deps.now()
         with phase("snapshot_state"):

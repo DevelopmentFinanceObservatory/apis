@@ -95,8 +95,7 @@ __all__ = [
 
 @dataclass(frozen=True, kw_only=True)
 class CompositeComponent:
-    """One component of a composite root frame: what it contains (`role`) and its
-    member statistical variables, as the root's manifest lists them under `trace.components`."""
+    """A component of a composite root frame, as its manifest lists it under `trace.components`."""
 
     role: str
     stat_vars: tuple[str, ...]
@@ -105,14 +104,8 @@ class CompositeComponent:
 def composite_refusal(
     refusal: Refusal, components: Iterable[Sequence[CompositeComponent]]
 ) -> Refusal:
-    """`refusal`, or, when it refuses an input frame's several statistical variables and those are
-    members of one of `components`' composites, the refusal naming that composite's
-    components and the `get_data` read that sums them.
-
-    `components` has each input's composite components, empty for an input of
-    one table. A verb reading two frames refuses one side's statistical variables, so the
-    composite whose components have them is the side refused. A refusal of a plain
-    frame beside a composite stays the plain one.
+    """`refusal`, or for a composite's several variables the refusal naming its components and the
+    `get_data` read that sums them.
     """
     if refusal.code is not RefusalCode.STAT_VAR_UNRESOLVED:
         return refusal
@@ -134,13 +127,9 @@ def composite_refusal(
 
 @dataclass(frozen=True, kw_only=True)
 class _Vocabulary:
-    """What a verb refuses and how it names its parameters.
-
-    `errors` are the engine exceptions the verb refuses. `unit` names its unit
-    pin, `entity` the parameter an unknown entity column is blamed on, and
-    `composed` how a composed-unit sum names its side: not at all for a verb of
-    one input, by `side` for `sum_of`, and by `side` over one cell for
-    `share_of`, whose side computes over one row per key and period."""
+    """What a verb refuses and how it names its parameters. `composed` says how a composed-unit sum
+    names its side.
+    """
 
     errors: tuple[type[Exception], ...]
     unit: str = "unit"
@@ -180,8 +169,7 @@ _SLICE_PAIR = _Vocabulary(
 )
 
 
-# Refused exceptions by verb. `run_aggregate` raises the aggregate module's
-# `StatVarUnresolvedError`. Every other verb raises `engine.common`'s.
+# `run_aggregate` raises its module's `StatVarUnresolvedError`, every other verb `engine.common`'s.
 _VERBS: Mapping[str, _Vocabulary] = {
     "aggregate": _Vocabulary(
         errors=(
@@ -315,13 +303,10 @@ def refusal_for_engine_error(
     *,
     lacking: Callable[[], Mapping[str, Sequence[int]]] | None = None,
 ) -> Refusal | None:
-    """The refusal `verb` gives for `exc`, an exception its `run_<verb>` raised, or
-    `None` when `exc` is none of the exceptions `verb` refuses, which then
-    propagates as a failure of the engine. `lacking` gives the years each side of a ratio has no
-    row in, which the refusal of two sides that share no period states.
+    """The refusal `verb` gives for `exc`, or None, in which case it propagates as an engine
+    failure.
 
-    Raises:
-        KeyError: `verb` is no verb.
+    Raises KeyError when `verb` is no verb.
     """
     vocabulary = _VERBS[verb]
     if not isinstance(exc, vocabulary.errors):
@@ -336,10 +321,9 @@ def refusal_for_engine_error(
 def places_apart_refusal(
     units: Sequence[UnitCell], *, side: ComparedUnit, early: Mapping[str, PlaceCurrency]
 ) -> Refusal:
-    """The refusal of one figure or ranking of several places, whose `units` are each in the currency
-    of its place. `side` is what the first of them is read as, and `early` has the currency of each
-    place with a year read before it had it: the `fix` then has the year `shared_from` which every
-    such place does."""
+    """Places each in the currency of its place. `early` adds `shared_from`, the year they all had
+    it, to `fix`.
+    """
     refusal = Refusal.unit_heterogeneous(parameter="unit", units=[*units])
     fix = dict(refusal.fix)
     if early:
@@ -349,8 +333,6 @@ def places_apart_refusal(
 
 
 def _telling_apart(refusal: Refusal, verdict: UnitVerdict) -> Refusal:
-    """`refusal` of two units with what `verdict` read of each side and why they are no one unit. Two
-    units of which one is no money tell themselves apart."""
     sides = {slot: dict(each.about) for slot, each in verdict.sides.items()}
     match verdict.reason:
         case "place":
@@ -368,7 +350,6 @@ def _telling_apart(refusal: Refusal, verdict: UnitVerdict) -> Refusal:
 
 
 def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
-    """`refusal_for_engine_error` for an exception `vocabulary` refuses."""
     match exc:
         case UnsupportedAggregationError():
             return Refusal.operation_uncovered(
@@ -498,7 +479,6 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
 
 
 def _two_sided_refusal(exc: Exception) -> Refusal:
-    """`_refusal` for the exceptions of the verbs that read two sides."""
     match exc:
         case CompareAmbiguousSliceError() if exc.by:
             return Refusal.paired_member_ambiguous(
@@ -574,8 +554,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 totals_left_out=exc.totals_left_out,
             )
         case ShareOfNonFiniteResultError():
-            # A zero denominator is retryable over another denominator. An
-            # overflow is not.
+            # A zero denominator is retryable over another denominator; an overflow is not.
             if exc.reason == "zero denominator":
                 return Refusal.share_of_zero_denominator(time_period=exc.time_period)
             return Refusal.non_finite_result(
@@ -622,7 +601,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 time_periods=list(exc.time_periods), cell_count=exc.cell_count
             )
         case NonFiniteCellError():
-            # quotient_of leaves a zero denominator out, so this is an overflow.
+            # `quotient_of` leaves zero denominators out, so this is an overflow.
             return Refusal.non_finite_result(
                 group_key={"time_period": exc.time_period}, aggregation="quotient_of"
             )

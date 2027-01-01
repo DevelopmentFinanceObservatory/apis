@@ -1,13 +1,8 @@
 """Decide who owns a component and who may read or write it, and make the validator of its stored
 state.
 
-An owner is a visitor whose token has the `components` scope. The token's tier gives the owner's
-kind (`component_owner`). A curator, whose token has the `listed` scope, may write a public
-component of another owner too. A private component answers a caller who does not own it as one that
-does not exist. A withdrawn component answers `component_withdrawn` to a caller who may read it.
-
-The state part of an owner's validators names the stored state a write is based on. A read sends it
-in `ETag`, and a write sends it back in `If-Match`.
+A private component answers a caller who does not own it as one that does not exist. A write sends
+the state part of an owner's `ETag` back in `If-Match`.
 """
 
 from __future__ import annotations
@@ -51,7 +46,6 @@ def owns(caller: V2Caller, revision: ComponentRevision) -> bool:
 
 
 def may_write(caller: V2Caller, component: ComponentRevision) -> bool:
-    """Whether `caller` may write `component`: its owner, or a curator of a public one."""
     return owns(caller, component) or (component.public and caller.may("listed"))
 
 
@@ -95,9 +89,11 @@ def withheld(
     *,
     owned: bool = False,
 ) -> ProblemError | None:
-    """What a reader is told in place of `component`, or `None` where they may read it. A reader who
-    does not own it is told the same of a private component as of one that does not exist. `closed`
-    are the revisions whose v1 card was withdrawn (`mapped_titles.closed_with_card`)."""
+    """What a reader is told in place of `component`, or `None` where they may read it.
+
+    A non-owner is told the same of a private component as of a missing one. `closed` are the
+    revisions whose v1 card was withdrawn.
+    """
     if component is None or not (component.public or owned):
         return missing()
     if component.withdrawn:
@@ -113,8 +109,9 @@ def check_visible(revision: ComponentRevision, caller: V2Caller) -> None:
 def existing_component(
     store: DatasetStore, component_id: str, *, shown: bool = False
 ) -> ComponentRevision:
-    """The current revision of the component. With `shown`, one a read answers 404 for because its
-    v1 card was withdrawn (`closed_with_card`) is missing here too."""
+    """With `shown`, one a read answers 404 for because its v1 card was withdrawn is missing here
+    too.
+    """
     if not COMPONENT_ID.fullmatch(component_id):
         raise missing()
     with store.transaction() as tx:
@@ -130,8 +127,6 @@ def existing_component(
 def writable_component(
     presentation: DatasetStore, caller: V2Caller, component_id: str, *, curates: bool = False
 ) -> ComponentRevision:
-    """The component, where `caller` may revise it: as its owner, or with `curates` as a curator of
-    a public one."""
     if not curates:
         require_owner(caller)
     component = existing_component(presentation, component_id, shown=True)
@@ -154,27 +149,21 @@ def validator_cache_control(cache: CacheClass) -> str:
 
 
 STATE_HEX = 16
-"""The hex width of an owner validator's state part."""
-
 _OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
 
 
 def state_part(component_id: str, state_seq: int) -> str:
-    """The state part of an owner's validators of a component: a digest of its id and stored
-    `state_seq`, the sequence a write compares as its `base_seq`, so a write knows it from its
-    own result and a drawing that changes leaves it unchanged."""
+    """A digest of the component's id and `state_seq`, which a write compares as its `base_seq`. A
+    drawing that changes leaves it unchanged.
+    """
     return strong_etag(encoded(["withdraw", component_id, state_seq]), hex_chars=STATE_HEX)[1:-1]
 
 
 def withdrawal_validator(component_id: str, state_seq: int) -> str:
-    """The withdrawal validator of a component at `state_seq`, its state part alone as one
-    strong tag. An owner's representation `ETag` is that part followed by the body's digest."""
     return f'"{state_part(component_id, state_seq)}"'
 
 
 def matched_state(if_match: str) -> str | None:
-    """The state part an `If-Match` value names: one strong tag that is a withdrawal
-    validator or an owner's representation `ETag`, or `None` for any other value, a public
-    digest, a weak tag, a list or `*` included."""
+    """`None` for any other value, including a public digest, a weak tag, a list or `*`."""
     matched = _OWNER_TAG.fullmatch(if_match.strip())
     return matched.group(1) if matched else None

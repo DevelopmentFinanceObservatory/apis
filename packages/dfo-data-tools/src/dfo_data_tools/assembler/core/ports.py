@@ -1,7 +1,4 @@
-"""Protocols for frame access, revision writes, catalogue releases, and a card's words.
-
-Live frame and revision stores live in `presentation_store`.
-The baked release registry is in `dfo_data_tools.assembler.catalogue`."""
+"""Protocols for frame access, revision writes, catalogue releases and a card's words."""
 
 from __future__ import annotations
 
@@ -55,8 +52,7 @@ class FrameRef:
 
 @dataclass(frozen=True)
 class DimensionView:
-    """A frame dimension's capped values, full count, and plural status. `total_count` counts
-    non-null values. `holds_null` says whether any row has a null in the column."""
+    """`total_count` counts non-null values."""
 
     name: str
     values: tuple[str, ...]
@@ -68,22 +64,16 @@ class DimensionView:
 
 @dataclass(frozen=True)
 class StructuralView:
-    # Computed once at frame load for frame views and unbound-facet disclosure.
     dimensions: tuple[DimensionView, ...]
     period_grain: str
     coverage: tuple[str, str] | None
-    # The one span every row shares, or `None` for a frame of points.
     span: str | None
     series_count: int
 
 
 @dataclass(frozen=True)
 class LeftOutSeries:
-    """an observation group with no row at a rolling anchor's period.
-
-    `root` is the index of the population the observation group belongs to, in the order of the
-    recipe's populations: one per root dataset. `coordinates` maps that dataset's columns
-    to the observation group's values, and `label` is its display name."""
+    """A series with no row at a rolling anchor's period. `root` indexes the recipe's populations."""
 
     root: int
     coordinates: Mapping[str, str]
@@ -92,22 +82,15 @@ class LeftOutSeries:
 
 @dataclass(frozen=True)
 class NamedSeries:
-    """an observation group a card names without drawing it: its display `label`, and the `coordinates`
-    that identify it, each dimension it is known by mapped to its value."""
-
     label: str
     coordinates: Mapping[str, str]
 
 
 @dataclass(frozen=True)
 class RollingAnchor:
-    """The period "latest" names on a derived frame, as its recipe records it.
-
-    `rule` names the anchor rule that chose `period`, `dfo_frame_grammar.rolling.ANCHOR_RULE`
-    when the recipe was written. `left_out` lists the observation group that rule left without a row at
-    `period`, in the recipe's order, and is empty when the recipe left none out. `left_out` is `None`
-    when the period comes from a record that names no left-out groups, such as a v2 version's
-    resolved periods. `latest` then names the selected groups with no row at `period`."""
+    """The period "latest" names on a derived frame. `left_out` is `None` when its record names no
+    left-out groups.
+    """
 
     period: str
     rule: str
@@ -116,70 +99,16 @@ class RollingAnchor:
 
 @dataclass(frozen=True)
 class Continuation:
-    """How a frame's observation group continue past their last period with the same source's
-    estimates: each entry names the continuing method and the method and source of the observation group
-    it continues (`dfo_data_tools.materialise.vocabulary.continued_series.ContinuedSeries`). A row an entry admits
-    extends the observation group that has the same cells under the method it continues."""
-
     series: tuple[ContinuedSeries, ...]
 
 
 @dataclass(frozen=True)
 class ResolvedFrame:
-    """`manifest` is the stored Datasets version document the frame was minted under
-    (`dfo_apis.datasets.versions.manifests.manifest.version_document`). `retrieved_on` is the UTC date the platform first
-    stored this frame's canonical frame, which is when its values were read from their
-    sources, or for a v2 calculation the oldest such date of the versions it read, and `None` where
-    that is not known. A minted component's `provenance.sources[]` states it as `retrieved`. `anchor` is the
-    rolling anchor a derived frame's recipe records, and `None` for a dataset frame or a recipe
-    without one. An intent's relative periods count from `anchor.period` when it is set, and from
-    the newest period half of the component's observation groups have otherwise (`dfo_data_tools.assembler.intents.rolling`).
-    `description_record` is the version's description record, and `None` for a version that
-    has none yet or whose record could not be read. `replay_key` is the key a derived frame's
-    recipe replays it under, and `None` for a dataset frame or a frame with no recipe yet.
-    `dfo_data_tools.platform.generation` is the graph generation token the store's label read started under, and
-    `catalogue_build` the build id of the origin catalogue that load was bound to, with the
-    bound release (`dfo_data_tools.indexes.binding.catalogue.current_words_build`).
-    both are `None` for a store that reads no graph, and `dfo_data_tools.platform.generation` is `None` when the
-    generation was unknown. A card's vocabulary revision hashes both
-    (`dfo_data_tools.assembler.mint.card_description`).
-    `source_documents` has what each cited source's document says today, by provenance dcid,
-    as the store's citation read found it: the publisher, the last download and the next
-    release. A source the read did not document has no entry. `input_records` has the
-    records of the versions a computed version was computed from, in the order its record lists
-    them, read with `description_record`; an input without an id or a record has none, and the
-    tuple is empty for a dataset version or where the read failed. `labels` then maps each bare
-    dcid, the labels of the refs each input's title names, so a card identifies each input by its
-    title (`dfo_data_tools.description.text.compose.version_title`). Where a growth or a rank makes
-    the rows of a variable changes of it or ranks by it, its `dcid:` ref has a label that says so,
-    and its bare dcid the variable's own. `continuation` is the continuation
-    `dfo_data_tools.assembler.core.frame_view.frame_continuation` reads from `manifest`, the
-    one `structural_view` counts observation group under and selectors resolve under, and `None` when
-    nothing continues the frame's observation group. `descriptions` has the graph `description` of the
-    one variable the version's definition resolved to, by bare dcid, when that variable is a
-    World Development Indicators variable, and defines the version's measure
-    (`dfo_data_tools.description.words.world_bank`). It is empty otherwise. `rendering` is the JSON object a card
-    revision stores with the frame (`RevisionRecord.frame_rendering`), as the frame's stored
-    records say at this load. It has a dataset frame's groupby and party-totals cut, and is
-    `None` for a derived frame, whose recipe row has its identity, and when the records do
-    not say.
-    `codes_by_label` maps each decoded `stat_var_<code_system>` column name to a map of
-    unique labels to code dcids. A stored revision's `select` value naming such a label binds that
-    dcid on a render (`dfo_data_tools.assembler.intents.rolling.StoredSelect`), for a revision written on a frame
-    whose column contained labels. It is empty for a store that reads no code index.
-    `overlapping_reporters` has the reporting organisations a card counts in the
-    `reporting_organisation` cells it draws (`dfo_data_tools.assembler.mint.selection`): the member provenances
-    of the datasets the code index declares `members_report_overlapping_accounts` for
-    (`dfo_apis.datasets.render.reporter_counts.overlapping_reporters`), the policy of a dataset frame and a
-    computed one alike. It is empty for a frame with no reporter column and for a store that
-    reads no code index.
-    `priced_unit` gives what a drawing states for the unit of a row and its `stat_var`. The unit is a
-    ref, `None`, or the JSON form of a converted or composed unit, and is stated as
-    `{currency, prices, base_year}`, as words, or as a composed unit of these. It gives `None`
-    for one that is stated as it is. A drawing on a frame without it
-    states every native unit by its label.
-    `ordinal` says that the values are ranks, 1 being first. A bar chart whose intent has no `order`
-    then draws rank 1 first.
+    """A loaded frame with what a card draws and states from it.
+
+    `manifest` is the stored version document. Relative periods count from `anchor.period` when
+    `anchor` is set. `retrieved_on` and `description_record` are `None` when unknown, and a
+    `priced_unit` of `None` states native units by label.
     """
 
     frame_ref: FrameRef
@@ -204,10 +133,7 @@ class ResolvedFrame:
     ordinal: bool = False
 
 
-# Why a frame does not load. `recipe_missing` (a derived frame with no recipe) and
-# `recipe_unreadable` (a store with no recipe reader, or a recipe root naming no dataset version)
-# refuse a pin, and no retry clears them. `io` is a failure to obtain a frame's bytes, or the memory
-# to decode them.
+# `recipe_missing` and `recipe_unreadable` refuse a pin, and no retry clears them.
 FrameUnavailableReason = Literal[
     "revoked",
     "expired",
@@ -224,22 +150,15 @@ FrameUnavailableReason = Literal[
 
 
 class FrameOutcome(NamedTuple):
-    """What a `FrameUnavailable` reason refuses with. `retryable` is the client's bit: the same
-    request may pass once the client or the frame's owner acts. `transient` is a reader's: a
-    later read of this same frame may pass with nothing done, so a reader that falls back when a
-    frame cannot be loaded raises it instead."""
+    """`retryable` is the client's bit. `transient` means a later read may pass with nothing done,
+    so a reader with a fallback raises instead.
+    """
 
     code: str
     retryable: bool
     transient: bool
 
 
-# The outcome of each `FrameUnavailable` reason. `expired` and `ops_unsupported`
-# can succeed once the frame is republished. Revoked, missing, digest mismatch, quarantined,
-# unknown refs and a derived frame with no recipe are permanent. A store that fails to
-# answer (`io`), and a Datasets surface at capacity (`busy`), is `service_unavailable` and
-# transient. A recipe the store cannot read (`recipe_unreadable`) is write-once, so no retry
-# clears it.
 FRAME_UNAVAILABLE_OUTCOME: Mapping[FrameUnavailableReason, FrameOutcome] = MappingProxyType(
     {
         "expired": FrameOutcome("frame_unavailable", retryable=True, transient=False),
@@ -256,8 +175,7 @@ FRAME_UNAVAILABLE_OUTCOME: Mapping[FrameUnavailableReason, FrameOutcome] = Mappi
     }
 )
 
-# Fail at import if a reason and its outcome drift apart, or a transient reason is one the
-# client may not retry.
+# Fail at import if a reason and its outcome drift apart, or a transient one is not retryable.
 if set(FRAME_UNAVAILABLE_OUTCOME) != set(get_args(FrameUnavailableReason)):
     raise AssertionError(
         f"FRAME_UNAVAILABLE_OUTCOME {sorted(FRAME_UNAVAILABLE_OUTCOME)} does not match "
@@ -268,7 +186,6 @@ if any(
 ):
     raise AssertionError("a transient FrameUnavailable reason is not retryable")
 
-# The reasons a later read of the same frame may pass (`FrameOutcome.transient`).
 TRANSIENT_FRAME_REASONS: frozenset[FrameUnavailableReason] = frozenset(
     reason for reason, outcome in FRAME_UNAVAILABLE_OUTCOME.items() if outcome.transient
 )
@@ -290,9 +207,8 @@ class FrameUnavailable(Exception):
 
 class FrameStore(Protocol):
     def load(self, *, frame_ref: FrameRef) -> ResolvedFrame: ...
-    # `True` means created or reactivated. `False` means already active.
-    # `None` leaves the change status unknown. A new pinned copy spends the pin budgets, and an
-    # open `caller`'s `pin` limit too (`dfo_apis.datasets.admission.retention_admission`).
+    # `True` means created or reactivated, `False` already active, `None` unknown. A new pinned copy
+    # spends the pin budgets.
     def pin(
         self, *, frame_ref: FrameRef, component_id: str, caller: Caller | None = None
     ) -> bool | None: ...
@@ -306,37 +222,24 @@ class RevisionRecord:
     resolved_payload: Mapping[str, object]
     catalog_version: str
     schema_version: int
-    # The minting release's formatter profile. Reads format the fact summary from it.
     formatter_profile: Mapping[str, object]
-    # One id/coordinates entry per resolved observation group, stored outside the validated envelope.
-    # `None` on older revisions reads back as empty coordinates for each observation group.
+    # `None` on older revisions reads back as empty coordinates.
     series_coordinates: Sequence[Mapping[str, object]] | None = None
-    # The instant the store recorded the revision, which never changes. `None` only on a record
-    # the write path builds before the store stamps it. Every read returns it set.
+    # `None` only before the store stamps it.
     created_at: datetime.datetime | None = None
-    # The rendering of the frame `stored_intent.frame_ref` names, recorded when the revision
-    # first drew that frame (`ResolvedFrame.rendering`) and kept by every revision on the same
-    # frame, so a draw on a later frame matches the rendering the card was made from. Recorded
-    # at create; `None` for a note, a derived frame, a frame whose records did not say, and a
-    # revision stored before migration 0011. A revision written on a derived frame while its
-    # recipe hash was recorded here has `{"normal_form_hash": ...}`, which no reader reads,
-    # since the recipe rows have a derived frame's identity.
+    # The rendering recorded when a revision first drew `stored_intent.frame_ref`, kept so a later
+    # draw matches. `None` for a note, a derived frame or a revision before migration 0011.
     frame_rendering: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
 class CompositionMembership:
-    """A component's composition and its current head revision.
-
-    Membership is fixed at creation."""
-
     composition_id: str
     revision: int
 
 
 class DraftNotFound(Exception):
-    """No component or composition exists at this id. Maps to `not_found`. `detail`, which a
-    door answers the caller with, names the id, and the message, which a log prints, does not."""
+    """`detail` names the id. The log message leaves it out."""
 
     def __init__(self, *, subject_kind: str, subject_id: str) -> None:
         self.subject_kind = subject_kind  # "component" | "composition"
@@ -349,8 +252,8 @@ class EditConflict(Exception): ...  # -> edit_conflict (vanished component/revis
 
 
 class WriteContext(Protocol):
-    # Entry locks the stored-intent row (SELECT ... FOR UPDATE).
-    # `append` returns the new composition revision, or `None` if untouched.
+    # Entry locks the stored-intent row (SELECT ... FOR UPDATE). `append` returns `None` if
+    # untouched.
     @property
     def component_id(self) -> str: ...  # echoes begin_write's component_id
 
@@ -370,8 +273,7 @@ class WriteContext(Protocol):
 
 
 class RevisionStore(Protocol):
-    """Reads and revises stored components. A `cmp_` or `cps_` id grants read, and the store
-    checks no caller."""
+    """A `cmp_` or `cps_` id grants read, and the store checks no caller."""
 
     def read_current(self, *, component_id: str) -> RevisionRecord | None: ...
 
@@ -403,11 +305,8 @@ class ReleaseRegistry(Protocol):
 
 
 class VocabularySource(Protocol):
-    """Today's words a card's description is worded from.
-
-    `current` gives the words no frame has: the code index, the measure index and the
-    publisher short names. The assembler adds the labels and source documents of the frame a
-    card draws, and revises the vocabulary's revision with the graph generation and catalogue
-    build they were read under (`dfo_data_tools.assembler.mint.card_description`)."""
+    """`current` gives the words no frame has. The assembler adds the frame's labels and source
+    documents.
+    """
 
     def current(self) -> Vocabulary: ...

@@ -1,11 +1,5 @@
-"""Where a `growth` that states no `from` starts: at the oldest period at which at least half the
-lines of its input have a value (`half_start`).
-
-The period is read from that input's rows before the tree is computed. An input is read as the
-tree's root reads it (`tree.input_read`), and a step as the subtree under it computes it. Each line
-is counted by the frame column the planner reads its role word as (`planning.column_for`). The read
-is priced and held separately, before the tree is priced, so a tree past the cap whose `growth`
-input fits reads that input first. The start's reservation ends before the tree's begins.
+"""Where a `growth` that states no `from` starts: the oldest period at which at least half the lines
+of its input have a value. The input's rows are read, priced and released before the tree is.
 """
 
 from __future__ import annotations
@@ -53,13 +47,11 @@ def growth_starts(
     permit: Permit,
     ledger: ByteLedger | None,
 ) -> dict[str, str]:
-    """The period that each `growth` of `definition` without `from` starts at, by its step. It is
-    the `recorded` one, else that of its input (`_start`), which is read once for all the steps
-    over it.
+    """The start of each such `growth`, by step: the `recorded` one, else that of its input.
 
     Raises:
         PeriodReversed: A `growth` ends at or before the year its input starts.
-        As `_start`.
+        DefinitionNotBuildable: A line's role word names no column, or no period reaches half.
     """
     starts = dict(recorded)
     of_input: dict[str, str] = {}
@@ -78,7 +70,7 @@ def growth_starts(
                     ledger=ledger,
                 )
         start = of_input[input_name]
-        # A year counted from the latest period is known, and checked, when the step runs.
+        # A year counted from the latest period is checked when the step runs.
         if isinstance(end, int) and int(start[:4]) >= end:
             raise PeriodReversed(
                 Refusal.op_spec_invalid(detail=f"{step_name} ends at {end}, its first year"),
@@ -101,18 +93,7 @@ def _start(
     permit: Permit,
     ledger: ByteLedger | None,
 ) -> str:
-    """The period a `growth` over `input_name` with no `from` starts at (`half_start`).
-
-    The read is held under the `permit` of its own analysis price. The input's root frame
-    (`tree.input_read`) is priced as one root by the rows its version records, a summed root as a
-    fold. A step is read as the subtree under it, priced as a run. Each line of `input_name` is
-    counted by the frame column the planner reads each of its role words as
-    (`planning.column_for`). The reservation ends before the main run's begins.
-
-    Raises:
-        DefinitionNotBuildable: A role word of the lines names no column of the frame, or no
-            period has a value for half the lines.
-    """
+    """The read is held under a `permit` of its own price."""
     lines_of = line_rules.tree_lines(definition["steps"], lines)[input_name]
     words = sorted(line_rules.engine_column(word, slots=lines_of.slots) for word in lines_of.names)
 
@@ -149,13 +130,12 @@ def _start(
                 source=replace(source, compares=False, adds=False),
                 permit=permit,
                 ledger=ledger,
-                # The main run makes the check of the version's own values.
+                # The main run makes the check of the version's values.
                 memberships=replace(source.memberships, check=False),
                 beside=source.held_bytes,
                 then=lambda computed: start_of(computed.evaluation.frame),
             )
         except AnalysisRefused as refused:
-            # The run computed the steps up to `input_name` alone.
             above = path_to(definition, input_name)
             if refused.path is not None:
                 refused.path = None if above is None else (*above, *refused.path)
@@ -168,10 +148,9 @@ def _start(
 
 
 def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
-    """The oldest period at which at least half the lines of `frame` have a value. A line is the
-    rows that share every column of `keys`. `None` when no period has, which includes a frame with
-    zero rows. Counted with Arrow group-bys over the frame's columns, so it builds zero Python
-    rows."""
+    """The oldest period at which at least half the lines (rows sharing every column of `keys`) have
+    a value, or `None`. Counted in Arrow, which builds no Python rows.
+    """
     table = frame.table.select([*keys, TIME_PERIOD_COLUMN])
     if table.num_rows == 0:
         return None

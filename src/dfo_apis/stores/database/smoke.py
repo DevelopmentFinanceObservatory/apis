@@ -1,7 +1,6 @@
-"""Check the runtime role's Postgres login with `SELECT 1`.
+"""Check the runtime role's Postgres login: `python -m dfo_apis.stores.database.smoke`.
 
-The deployed image omits `scripts/`, so this command is in the package.
-Run it with `python -m dfo_apis.stores.database.smoke`.
+In the package because the deployed image omits `scripts/`.
 """
 
 from __future__ import annotations

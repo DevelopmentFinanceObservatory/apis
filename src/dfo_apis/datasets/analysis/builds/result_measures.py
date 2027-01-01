@@ -1,17 +1,7 @@
-"""What the rows of a result measure, read from the steps that made it.
-
-The rows a `compare`, a sum or a share gives are named by an id that says nothing of what they
-measure. Their steps say it: an amount measures what its statistical variables state (`Stated`), a
-two-sided step, a growth and a position measure their operation over what each side does (`Made`),
-an `aggregate`, a `filter` and any other `rank` measure what their input does, and a `join` keeps
-the measure of each side. A stored result is read through the steps of its definition, so it
-measures what the same steps in one definition do.
-
-The id of a step rests on the engine's version wherever the step reads another, so the id in a
-stored row cannot be made again from the definition. A stored row under such an id is of any of the
-steps of its version that make one. So where a stored `join` has two such results, a `filter` that
-leaves the rows of one can still be refused beside a third, though the same steps in one definition
-are not.
+"""What the rows of a result measure, read from the steps that made it, since the id of a `compare`,
+sum or share says nothing of it. A step id rests on the engine's version where the step reads
+another, so a stored row under one is of any step of its version that makes one, and a filter can
+be refused where the same steps in one definition are not.
 """
 
 from __future__ import annotations
@@ -36,8 +26,6 @@ class Stated:
 
 @dataclass(frozen=True, slots=True)
 class Made:
-    """What `operation` gives of `sides`, each the measures its rows can be of."""
-
     operation: str
     sides: tuple[frozenset[Measure], ...]
 
@@ -61,13 +49,11 @@ class Step:
     name: str | None = None
 
 
-# A step, or the version id of a dataset one reads.
 type Node = Step | str
 
 
 def computed_node(tree: Mapping[str, Any], version_of: Callable[[str], str]) -> Node:
-    """The `tree` of a run as it computed it (`Evaluation.tree`). `version_of` gives the version of
-    a root by the content version of its frame."""
+    """`version_of` gives a root's version by the content version of its frame."""
     if "root" in tree:
         return version_of(tree["frame"]["content_version"])
     verb, parameters = tree["op_spec"]["verb"], tree["op_spec"]["parameters"]
@@ -89,7 +75,6 @@ def computed_node(tree: Mapping[str, Any], version_of: Callable[[str], str]) -> 
 
 
 def stored_node(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, str]) -> Node:
-    """The last of the `steps` of a definition whose inputs are at the version ids `inputs`."""
     nodes: dict[str, Node] = dict(inputs)
     for step in steps:
         verb = verb_of(step)
@@ -116,8 +101,7 @@ def _made(verb: str, *, change: object, position: bool) -> str | None:
 def measures(
     node: Node, name: str | None, *, of_version: Callable[[str, str | None], frozenset[Measure]]
 ) -> frozenset[Measure]:
-    """What the rows of `node` under the variable `name` can measure, or all its rows where that is
-    `None`: none where it has no such rows. `of_version` gives this of a version."""
+    """`name` `None` means all rows. The result is empty where there are no such rows."""
 
     def walk(node: Node, *, by_id: bool) -> frozenset[Measure]:
         if isinstance(node, str):
@@ -142,8 +126,6 @@ def measures(
 
 
 def alike(found: frozenset[Measure], *, one: Callable[[Sequence[Stated]], bool]) -> bool:
-    """Whether every one of `found` is known and of one measure. `one` says it of what variables
-    state."""
     stated = [each for each in found if isinstance(each, Stated)]
     made = [each for each in found if isinstance(each, Made)]
     if stated:
@@ -157,5 +139,4 @@ def alike(found: frozenset[Measure], *, one: Callable[[Sequence[Stated]], bool])
 
 
 def _is_an_id(name: str) -> bool:
-    """Whether `name` is one a step gives its rows (`output_digest.minted_variable_names`)."""
     return name.startswith(("ops_", "mv_"))

@@ -1,21 +1,9 @@
-"""Settle a span counted back from the newest year covered by an answer's admitted observations.
+"""Settle a trailing span on the newest year covered by an answer's admitted observations.
 
-A trailing request ("the last five years", `dates.DateRequest.trailing`) reads its
-`dates.read_window` through materialisation and the unit and facet admission. That window
-has every N-year span ending in the judged years (`DateRequest.judged`), so the members,
-units and facets of whichever span the answer settles on were confirmed in that one read. Once
-admission has fixed what an answer serves, its newest year Y is the newest year any served
-observations cover (`read_plan.newest_served_year`), one year per Spec, and the answer reads the N
-years ending there, `[Y - N + 1, Y]` (`dates.TrailingSpan.settled`), over the plan it already
-built (`ReadPlan.windowed`), so the request resolves once. A standard answer that elected one
-member starts after the newest year covered by a member ahead of it in election order
-(`Materialised.passed_over_newest_year`), so a resubmit of the range elects the same member,
-and no span starts before the plan's years; such a span can cover fewer than N years, and
-one the passed-over member shortens departs `year_unavailable` showing the years it covers. Its
-request becomes that plain range, which the Spec states and a resubmit reads. A Y more than
-`trailing_stale_years` before the current year departs `year_unavailable` naming it
-(`stale_departure`). An admitted answer whose newest year lies before the judged years reads the
-judged years, where it has no point, as an answer to the asked span alone would.
+One read of `dates.read_window`, which contains every candidate span, confirms members, units and
+facets, so the request resolves once. The answer then becomes the plain range [Y-N+1, Y], which a
+resubmit reads. The span starts after the newest year of a member passed over in election, so a
+resubmit elects the same member.
 """
 
 from __future__ import annotations
@@ -51,11 +39,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class SettledTrailing:
-    """An answer read over the newest years of a trailing request: the materialised result
-    and filtered answer over them, the plain range request that names them, the calendar
-    years the request's words cover (`DateRequest.window`), which a later departure names as
-    the years asked, and the departure a stale newest year raises."""
-
     mat: Materialised
     filtered: FilteredAnswer
     date_request: DateRequest
@@ -64,7 +47,6 @@ class SettledTrailing:
 
 
 def _assert_inside(plan: ReadPlan, window: TimeWindow) -> None:
-    """`ReadPlan.windowed`'s precondition: `window` lies inside the years `plan` read."""
     years = plan.years
     assert isinstance(years, TimeWindow), years
     assert years.start_year is None or (
@@ -76,19 +58,15 @@ def _assert_inside(plan: ReadPlan, window: TimeWindow) -> None:
 
 
 def _plan_start(plan: ReadPlan) -> int | None:
-    """The first of `plan`'s years, where a settled range starts at the earliest: a role read
-    floors its years where coverage begins (`scope_window.role_read_years`), so no data
-    precedes them, and a resubmit of the range floors there too."""
+    """No data precedes the plan's first year, and a resubmit floors there too."""
     years = plan.years
     return years.start_year if isinstance(years, TimeWindow) else None
 
 
 def _serving(mat: Materialised, window: TimeWindow, answered: ReadPlan) -> Materialised:
-    """`mat` listing the statistical variables a read of `window` alone confirms, with their facets and
-    count, by the evidence that read confirms them by, before unit and facet admission: on
-    the standard path each confirmed member's facets at its places (`confirmed_facets`),
-    elsewhere the plan the route read (`mat.read_plan`), already narrowed to `window`, else
-    the answered plan `answered`. Unchanged when that evidence has no point in `window`."""
+    """`mat` listing the `StatVar` members a read of `window` alone confirms, before unit and facet
+    admission. Unchanged when that evidence has no point in `window`.
+    """
     if mat.confirmed_facets is not None:
         confirmed = [
             sv for sv, facets in mat.confirmed_facets.items() if has_points(facets, window)
@@ -132,8 +110,6 @@ def _over(
     date_request: DateRequest,
     coverage_index: CoverageIndex,
 ) -> tuple[Materialised, FilteredAnswer]:
-    """`mat` and `filtered` read over `window`, inside the years their plans read, `mat`
-    listing the statistical variables a read of `window` alone confirms (`_serving`)."""
     assert filtered.plan is not None
     _assert_inside(filtered.plan, window)
     plan = filtered.plan.windowed(window)
@@ -152,12 +128,11 @@ def settle_trailing(
     date_request: DateRequest | None,
     coverage_index: CoverageIndex,
 ) -> SettledTrailing | None:
-    """`filtered`, the answer after unit and facet admission, read over the newest
-        `TrailingSpan.years` years its plan serves, starting after the newest year a member passed
-    over in election covers (`Materialised.passed_over_newest_year`). An answer whose newest
-        year lies before the judged years is read over the judged years and keeps its request.
-        None for a request that does not trail, or a plan that serves no dated point, which
-        keeps its answer."""
+    """The answer over the newest span its plan serves.
+
+    One whose newest year lies before the judged years is read over those and keeps its request.
+    None for a request that does not trail or a plan with no dated point.
+    """
     if date_request is None or date_request.trailing is None or filtered.plan is None:
         return None
     newest = newest_served_year(filtered.plan)
@@ -181,8 +156,8 @@ def settle_trailing(
     passed_floor = None if passed_over is None else passed_over + 1
     floors = [floor for floor in (plan_start, passed_floor) if floor is not None]
     window = date_request.trailing.settled(newest, floor=max(floors, default=None))
-    # The member passed over shortens the span only where its floor lies above both the
-    # span's start and the plan's first year, which would shorten it as much without it.
+    # The passed-over member shortens the span only where it lies above both the span's start and
+    # the plan's first year.
     shortened = passed_floor is not None and all(
         passed_floor > other
         for other in (newest - date_request.trailing.years + 1, plan_start)
@@ -202,13 +177,10 @@ def settle_trailing(
 def stale_departure(
     date_request: DateRequest, plan: ReadPlan | None, *, newest: int, shortened: bool
 ) -> tuple[Warning, DepartureFact] | None:
-    """The `date_coverage_partial` warning and the `year_unavailable` fact it discloses for a
-    trailing request answered from data whose newest year lies more than
-    `trailing_stale_years` before the current year, or whose range a member passed over in
-    election shortened (`shortened`): the years the words cover, the years shown, and for a
-    stale year the years the data has up to `newest`. A shortened range that is not stale
-    states no data years (`departures.shortened_trailing_fact`), since the years before it
-    can contain data. None for a newer year a full range shows."""
+    """The departure for a trailing answer that is stale or shortened.
+
+    A range shortened but not stale states no data years, since earlier years can have data.
+    """
     now = current_year()
     stale = now - newest > scope_window_settings().trailing_stale_years
     if not stale and not shortened:
@@ -245,13 +217,9 @@ def stale_departure(
 def passed_over_departure(
     settled: SettledTrailing, *, shown: str, first_year: int
 ) -> tuple[Warning, DepartureFact] | None:
-    """The disclosure that a member passed over in election shortened `settled`, for an
-    answer a conversion's period then narrowed to `shown`, starting in `first_year`
-    (`phase_answer._over_conversion_period`): its `passed_over` fact over the years shown,
-    stating no data years, which the conversion's fact states. None where no member
-    passed over shortened the span, or where `first_year` is not the settled span's first
-    year, the year after the passed-over member's newest, since the conversion's tables
-    then set the first year shown."""
+    """The departure for a passed-over shortening once a conversion's period narrows the answer.
+    None where the conversion's tables set the first year shown.
+    """
     if settled.departure is None or settled.departure[1].limited_by != "passed_over":
         return None
     window = settled.date_request.window

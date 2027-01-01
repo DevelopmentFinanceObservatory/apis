@@ -1,14 +1,8 @@
-"""What builds the description record of a dataset build's version.
+"""Builds the description record of a dataset build's version.
 
-A describer builds the record (`dfo_apis.datasets.versions.manifests.description_record`) and
-reads nothing. `mint_describer` reads the labels of every dcid the record names first, in one
-batched graph read (`read_labels`), so a record
-stores each label it could read, dated by the day of the read. A failed read stores none, and
-the composer words those refs from today's vocabulary or leaves a gap.
-
-A defect while building a record never fails the build: the failure is logged once at error level
-(`versions.log_description_build_failure`), and the version is stored without a record and
-described when it is read (`dfo_apis.datasets.analysis.builds.version_descriptions`)."""
+Labels are read once and stored with the read's date. A defect while building a record is logged and
+never fails the build: the version is stored without one and described when read.
+"""
 
 from __future__ import annotations
 
@@ -43,9 +37,7 @@ logger = logging.getLogger(__name__)
 def read_labels(
     enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
 ) -> dict[str, str]:
-    """The graph label of each of `refs` that has one, in one batched read bounded by the
-    absolute monotonic `deadline`. A failed read, including one past its deadline or its size
-    cap, does not give any label."""
+    """A failed read, including one past its deadline or size cap, gives no labels."""
     requested = sorted(set(refs))
     if not requested:
         return {}
@@ -60,7 +52,6 @@ def read_labels(
 
 
 def release_vocabulary(labels: Mapping[str, str]) -> Vocabulary:
-    """The words of the bound release, with `labels` for every other node."""
     views = current_release().views
     return build_vocabulary(
         index=views.code_index,
@@ -75,11 +66,7 @@ def release_vocabulary(labels: Mapping[str, str]) -> Vocabulary:
 def mint_title(
     record: DescriptionRecord, *, labels: Mapping[str, str], code_index: CodeIndex
 ) -> str | None:
-    """The title the composer gives `record`, which has no title, in the words
-    `labels` and the code index have, or `None` when they cannot word it. It composes the title
-    alone, by the rule `describe_version` titles a version by (`version_title`). Only the title
-    leaves, and the record stores its labels dated by their read, so no graph generation or
-    catalogue build joins the vocabulary's revision."""
+    """The title the composer gives `record`, or `None` when it cannot word one."""
     assert record.evidence.title is None, "a record composing its mint title holds none"
     vocabulary = build_vocabulary(
         index=code_index,
@@ -94,8 +81,6 @@ def mint_title(
 
 @dataclass(frozen=True)
 class MintDescriber:
-    """A `spec_` version's record, built from its stored facts and this mint's numbers."""
-
     figures: SeriesFigures
     code_index: CodeIndex
     title: str | None
@@ -117,9 +102,7 @@ def mint_describer(
     enrichment: EnrichmentLookup,
     deadline: float | None,
 ) -> MintDescriber | None:
-    """The describer of a mint of `version`, with the labels its record names read in one batch
-    and the title they compose, or `None` after logging its failure: a defect in it leaves the
-    version without a record and never fails its write."""
+    """`None` after logging a failure, so a defect here never fails the version's write."""
     try:
         return _mint_describer(
             version,

@@ -1,17 +1,9 @@
-"""Ratio families whose role classes divide by role twins of one denominator, read from a
-code index's listed rows alone.
+"""Ratio families whose role classes divide by role twins of one denominator, read from listed rows
+alone.
 
-IDS publishes a ratio, such as the US-dollar share of the public and publicly guaranteed
-debt stock, as one `StatVar` per role set: the aggregate share divides by the PPG stock and
-declares the debtor, and the share by creditor divides by the PPG stock broken down by
-creditor and declares both roles. The two statistical variables use different denominators,
-so their role classes have distinct five-tuples. `ratio_twins` maps each five-tuple to its
-family (`RatioTwins`), so Search derives the family as one shape whatever recall returns.
-
-Only five-tuples of listed rows (`CodeIndex.listed_by_five_tuple`) are candidates. The
-export refuses a release unless every `StatVar` of such a five-tuple is an index row
-(`dfo_data_tools.indexes.code_index.exchange.export._verify_listed_five_tuples`), so the rows of each class are its whole
-family and the mapping reads no recall.
+IDS publishes a ratio as one `StatVar` per role set over different denominators, so the classes have
+distinct five-tuples. The export guarantees every `StatVar` of a listed five-tuple is indexed, so
+the mapping reads no recall.
 """
 
 from __future__ import annotations
@@ -36,18 +28,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class RatioClass:
-    """One role class of a ratio family: the rows of one five-tuple that declare roles."""
-
     five_tuple: FiveTuple
-    """The class's five-tuple, its denominator included."""
     roles: tuple[str, ...]
-    """The role set every row of the class declares, in its first row's order."""
     rows: tuple[StatVarRow, ...]
-    """Every role-bearing index row of `five_tuple`, in index order."""
 
     @property
     def denominator(self) -> str:
-        """The `StatVar` the class divides by."""
         denominator = self.five_tuple.measurement_denominator
         assert denominator is not None, "a ratio class divides by a StatVar"
         return denominator
@@ -55,20 +41,17 @@ class RatioClass:
 
 @dataclass(frozen=True, slots=True)
 class RatioTwins:
-    """One ratio family: its role classes, the base class first, then by role count.
-
-    The base declares the roles every other class declares, and each other class divides by
-    the base's denominator broken down by the roles it adds."""
+    """The base class first, then by role count. Each other class divides by the base's denominator
+    broken down by the roles it adds.
+    """
 
     classes: tuple[RatioClass, ...]
 
     @property
     def base(self) -> RatioClass:
-        """The class whose roles are a subset of every other class's roles."""
         return self.classes[0]
 
     def class_of(self, roles: Sequence[str]) -> RatioClass | None:
-        """The class declaring role set `roles`, compared without regard to order, or None."""
         wanted = frozenset(roles)
         return next((c for c in self.classes if frozenset(c.roles) == wanted), None)
 
@@ -78,26 +61,13 @@ type _BucketKey = tuple[FiveTuple, FiveTuple, frozenset[tuple[str, str]]]
 
 @per_index
 def ratio_twins(index: CodeIndex) -> Mapping[FiveTuple, RatioTwins]:
-    """Every class five-tuple of a ratio family of `index`, mapped to its family.
+    """Every class five-tuple of a ratio family, mapped to its family.
 
-    Candidates are the five-tuples of listed rows that divide by a `StatVar`. They bucket by
-    five-tuple with the denominator replaced by the denominator row's five-tuple and
-    constraint map, so a bucket has the ratios of one numerator over a denominator and its
-    role twins. Form one `RatioTwins` per bucket of at least two classes that meets all these conditions:
-
-    1. No class five-tuple has an index family (`CodeIndex.families_by_five_tuple`), and each
-       denominator is an index row that declares roles.
-    2. Every role-bearing row of a class declares one role set, and the classes' role sets
-       are pairwise distinct.
-    3. Denominators and classes order alike: one denominator's roles nest in another's
-       exactly when the classes' roles do, by the same extra roles.
-    4. One class's roles sit inside every other's. That class is the base.
-    5. Every row of every class is stored by one set of provenances, so a source scope that
-       admits the family's shape admits every class its election may pick
-       (`phase_rank_bind._in_scope` reads the base's rows).
-
-    For a bucket that fails a condition, log that condition once and emit no entry. Each
-    of its five-tuples then derives a separate shape."""
+    A bucket of at least two classes forms one when no class has an index family, each class
+    declares one distinct role set, denominator roles nest exactly as class roles do, one class's
+    roles sit inside all others (the base), and one set of provenances stores every row, since
+    source scope is read from the base's rows. A failing bucket is logged once and left out.
+    """
     rows_by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
     for five_tuple, listed in index.listed_by_five_tuple.items():
         if five_tuple.measurement_denominator is not None and not five_tuple.denominator_unresolved:
@@ -142,8 +112,6 @@ def _validated(
     five_tuples: Sequence[FiveTuple],
     rows_by_five_tuple: Mapping[FiveTuple, Sequence[StatVarRow]],
 ) -> tuple[RatioTwins | None, str]:
-    """The family of one bucket's `five_tuples`, or None and the condition it fails
-    (`ratio_twins`)."""
     provenances = {frozenset(row.datasets) for f in five_tuples for row in rows_by_five_tuple[f]}
     if len(provenances) != 1:
         return None, "the classes' rows are held by different provenances"

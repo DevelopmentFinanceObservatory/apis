@@ -23,10 +23,6 @@ REFUSING_DEPARTURES: Final[frozenset[DepartureCode]] = frozenset(
         "organisation_read_as_source",
     }
 )
-"""Departures that say the answer is for a different question than the
-sentence asked: another measure, a difference the check of the answer found, no operation, no breakdown, a place, variable or
-year without values, a dropped direction, an organisation named as a party read as the
-source. An answer carrying one fails the example
-(`departed`). Together with `DATA_DESCRIBING_DEPARTURES` this is every
-`DepartureCode`, so a code added to the vocabulary fails a test until it is
-put on a side."""
+"""Departures meaning the answer is to a different question than asked; such an answer fails an
+example. With `DATA_DESCRIBING_DEPARTURES` it must cover every `DepartureCode` (a test checks).
+"""

@@ -1,15 +1,8 @@
 """What a `/v2` answer serves of the engine's warnings.
 
-An answer serves an engine warning only when the contract declares its code in
-`x-warning-codes` (`contract.warning_codes`), and with only the params the contract declares for
-that code (`params`). `DROPPED` names each engine code the answer leaves out on purpose, with
-the reason. A code is there only when the answer states the same fact another way in every case,
-when the warning says nothing about the data the answer serves, or when no `/v2` answer can have
-it. A code in neither is left out and logs one line naming it, so a new engine code reaches no
-caller before the contract declares it or `DROPPED` names it.
-
-A warning's `detail` is the engine's message, except for a code whose message names builds and
-ingestion runs of DFO's indexes, whose detail is a fixed sentence (`PUBLIC_DETAIL`).
+A warning is served only when the contract declares its code, with only the params declared for it.
+A code neither declared nor in `DROPPED` is left out and logged, so a new engine code reaches no
+caller before it is decided on.
 """
 
 from __future__ import annotations
@@ -70,7 +63,9 @@ DROPPED: Mapping[str, str] = {
     "skills_index_unavailable": _GUIDES,
     "skills_not_matchable": "The part is refused and has no dataset, so no guide applies to it.",
 }
-"""Each engine warning code an answer leaves out on purpose, with the reason."""
+"""Codes left out on purpose, with the reason. One belongs here only when the answer states the same
+fact another way in every case, says nothing about the data served, or cannot occur in `/v2`.
+"""
 
 PUBLIC_DETAIL: Mapping[str, str] = {
     "artifact_pair_stale": (
@@ -86,14 +81,12 @@ PUBLIC_DETAIL: Mapping[str, str] = {
         "data added recently."
     ),
 }
-"""The detail of each declared code whose engine message names builds, content hashes or
-ingestion runs."""
+"""The fixed detail of each code whose engine message names builds, content hashes or ingestion
+runs.
+"""
 
 
 def served(code: object) -> bool:
-    """Whether an answer serves an engine warning with `code`: whether the contract declares
-    it (`contract.warning_codes`). A code the contract does not declare and `DROPPED` does not
-    name logs one line naming it."""
     if code in contract.warning_codes():
         return True
     if code not in DROPPED:
@@ -102,8 +95,7 @@ def served(code: object) -> bool:
 
 
 def detail(warning: Mapping[str, Any]) -> str | None:
-    """The detail the served engine `warning` has: its message, or for a code in
-    `PUBLIC_DETAIL` that fixed sentence, with the message kept in one log line."""
+    """The warning's message, or the fixed sentence of a code in `PUBLIC_DETAIL`."""
     code, message = warning.get("code"), warning.get("message")
     public = PUBLIC_DETAIL.get(code) if isinstance(code, str) else None
     if public is None:
@@ -113,9 +105,6 @@ def detail(warning: Mapping[str, Any]) -> str | None:
 
 
 def params(warning: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The params the served engine `warning` has: those the contract declares for its code
-    (`contract.warning_params`), or None when it has none. The others are left out with one log
-    line naming them."""
     code, stated = warning["code"], warning.get("params") or {}
     declared = contract.warning_params()[code]
     if undeclared := sorted(stated.keys() - declared):

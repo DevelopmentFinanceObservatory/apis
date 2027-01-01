@@ -1,21 +1,10 @@
-"""The frame in a frame-layout Parquet file (`render.FRAME_LAYOUT`), read
-as data-mcp's `get_data` and the analysis runner's roots read it: every column outside the
-grammar's reserved set is a role key, and a text `unit` cell has a unit ref or the JCS text
-of a converted unit.
+"""Reads a frame-layout Parquet file as data-mcp's `get_data` does.
 
-The render leaves an enrichment cell empty where the graph or the code index has no value
-for the place, and the grammar refuses an empty or null role cell, so the reader fills it, by
-the rule of the frame grammar's `fill_empty_enrichment`. An empty `<role>_label` cell reads
-the place's ref, as the graph identifies a node with no display name by its dcid
-(`dfo_data_tools.datacommons.graph.wire.arcs.label_or_self_name`), so a step over the column keeps two places apart. An empty
-`<role>_iso2` or `<role>_iso3` cell reads `untyped`, since a place with no code has none to
-give it. A step keyed on the column whose `untyped` key has more than one place among the
-rows the step keeps refuses `role_ambiguous`, in every keyed verb
-(`dfo_analysis_engine.verbs.aggregate.refuse_untyped_code_groups`), and
-so does a two-input step whose key matches `untyped` across its inputs in one period without
-the place column beside it, even for one place on both inputs
-(`dfo_analysis_engine.verbs.aggregate.refuse_untyped_code_matches`). An empty type or party cell, a category,
-reads `untyped` too."""
+The grammar refuses an empty role cell, so empty enrichment cells are filled, by the rule of the
+frame grammar's `fill_empty_enrichment`. A `<role>_label` cell takes the place's ref, so a step over
+it keeps two places apart. Other empty cells read `untyped`, and a step keyed on one that would
+merge places refuses `role_ambiguous`.
+"""
 
 from __future__ import annotations
 
@@ -48,14 +37,11 @@ __all__ = ["frame_from_frame_layout", "frame_from_frame_layout_table", "frame_la
 _OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, "measurementMethod", "provenance"})
 _LABEL_FIELD = "label"
 _CODE_FIELDS = ("iso2", "iso3")
-"""The ISO code fields read from the graph (`dfo_data_tools.materialise.reads.enrichment`)."""
-# The recipe layout has every member a converted cell can include. The frame build narrows
-# a column whose cells have no conversion member to the layout without them.
+# The recipe layout has every member a converted cell can include.
 _UNIT_TYPE = canonical_frame_schema((UNIT_COLUMN,), recipe=True).field(UNIT_COLUMN).type
 
 
 def _field_role(column: str, *, roles: Collection[str], fields: Collection[str]) -> str | None:
-    """The role among `roles` whose column of one of `fields` `column` is, else `None`."""
     for field in fields:
         role = column.removesuffix(f"_{field}")
         if role != column and role in roles:
@@ -64,7 +50,6 @@ def _field_role(column: str, *, roles: Collection[str], fields: Collection[str])
 
 
 def _with_untyped_enrichment(table: pa.Table) -> pa.Table:
-    """`table` with each empty or null enrichment cell filled as the module docstring says."""
     roles = [name for name in table.schema.names if name not in RESERVED_FRAME_COLUMNS]
     for name in roles:
         labelled = _field_role(name, roles=roles, fields=(_LABEL_FIELD,))
@@ -91,15 +76,12 @@ def _with_untyped_enrichment(table: pa.Table) -> pa.Table:
 
 
 def frame_layout_units(column: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
-    """A frame-layout file's `unit` column as the frame has it: a text column decoded to the
-    tagged unit struct, any other as it is."""
     if not pa.types.is_string(column.type):
         return column
     return map_units(column, _unit_struct, result_type=_UNIT_TYPE)
 
 
 def _unit_struct(text: object) -> object:
-    """A text `unit` cell as the frame's tagged unit struct value."""
     if text is None:
         return None
     cell = cast(str, text)
@@ -112,7 +94,6 @@ def _unit_struct(text: object) -> object:
 
 
 def frame_from_frame_layout_table(table: pa.Table) -> Frame:
-    """Build the frame from an Arrow table of frame-layout Parquet rows. See the module docstring."""
     table = _with_untyped_enrichment(table)
     for index, schema_field in enumerate(table.schema):
         column = table.column(index)
@@ -133,5 +114,4 @@ def frame_from_frame_layout_table(table: pa.Table) -> Frame:
 
 
 def frame_from_frame_layout(data: bytes) -> Frame:
-    """Convert the frame-layout Parquet file's table to a frame. See the module docstring."""
     return frame_from_frame_layout_table(pq.read_table(pa.BufferReader(data)))

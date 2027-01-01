@@ -1,14 +1,7 @@
-"""The checks route 5 runs on a definition's role members, facet values and slot codes
-against the bound release, on an edit beside applying it (`checked_edit`), and on whether a
-version of a definition can build (`check_buildable`).
+"""The checks route 5 runs on a definition and an edit against the bound release.
 
-Route 5 checks every definition and edit it stores through them. Routes 4 and 7 check every
-edit they offer through `checked_edit` too (`answer.edits`), inside `checking`, so an
-offered edit is one route 5 stores. An edit producer called outside `checking` raises
-`ChecksNotOpen`; `unchecked` is the explicit scope that applies edits alone, for tests and
-tools that serve no request. Every check reads `typeOf` through one memoised read of the
-release's graph (`EditChecks.types`), so a page's checks read every node once, and
-`EditChecks.prime` reads a page's nodes in one batch before its edits are checked.
+Routes 4 and 7 check every edit they offer the same way, inside `checking`, so that an offered edit
+is one route 5 stores. `typeOf` reads are memoised for the checks' lifetime.
 """
 
 from __future__ import annotations
@@ -45,26 +38,16 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, r
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 GRAPH_ERRORS = (GraphReadError, GraphInfraError)
-"""What the Datasets graph reader and Search's graph client raise when the graph does not
-answer."""
+"""What the two graph clients raise when the graph does not answer."""
 
 
 @dataclass(frozen=True)
 class EditChecks:
-    """What the checks read: the bound release's code index, and `types`, one memoised
-    `typeOf` read of its graph."""
-
     code_index: CodeIndex
     types: TypesRead
 
     def prime(self, dcids: Iterable[str], *, aliases: Mapping[str, str]) -> None:
-        """Read the `typeOf` of every name of `dcids`' name sets (`node_names`) in one batch,
-        so the checks that follow find them read.
-
-        Raises:
-            ProblemError: a retryable `503 service_unavailable` when the graph does not
-                answer.
-        """
+        """Raises `ProblemError` (a retryable `503`) when the graph does not answer."""
         later = later_names(aliases)
         wanted = list(
             dict.fromkeys(name for dcid in dcids for name in node_names(dcid, aliases, later))
@@ -78,8 +61,6 @@ class EditChecks:
 
 
 def edit_checks(*, code_index: CodeIndex, graph: TypeReader) -> EditChecks:
-    """The checks over `code_index` and `graph`, the bound release's, with every node's `typeOf`
-    read once for the checks' lifetime."""
     read = graph_types(graph)
     held: dict[str, Sequence[str] | None] = {}
 
@@ -95,23 +76,22 @@ logger = logging.getLogger(__name__)
 
 
 class NodeNamesConflict(RuntimeError):
-    """Two names of one node, a first name and a later name of the alias table, are each a node
-    of the bound release's graph. It is a fault of the graph release that no request can cause
-    or correct, so it reaches the route as an unhandled error, `500 internal_error`, and never
-    becomes an offered edit's `reason`."""
+    """Two names of one node are each a graph node.
+
+    A fault of the graph release that no request can cause, so it answers `500` and never becomes an
+    offered edit's `reason`.
+    """
 
 
 class ChecksNotOpen(RuntimeError):
-    """An offered edit is checked outside `checking` and `unchecked`: a caller that offers
-    edits opened neither."""
+    """An offered edit is checked outside `checking` and `unchecked`."""
 
 
 @dataclass
 class CheckScope:
-    """One `checking` scope: `failure` is the graph error of the `typeOf` read that failed the
-    scope, `None` while none has. Edits checked after it are not offered. `omitted` holds the
-    nodes the graph left out of a read that did not fail the scope, each with that read's
-    error. Only the edits that bind one of them are not offered."""
+    """One `checking` scope. A `failure` fails the scope, while an `omitted` node only stops the
+    edits that bind it.
+    """
 
     subject: str
     failure: Exception | None = field(default=None)
@@ -119,14 +99,11 @@ class CheckScope:
 
     @property
     def unanswered(self) -> bool:
-        """Whether the graph left a check of the scope unanswered, by a failed read or an
-        omitted node, so an answer built in it can lack an edit route 5 would store."""
+        """Whether an answer built in the scope can lack an edit route 5 would store."""
         return self.failure is not None or bool(self.omitted)
 
 
 _UNCHECKED = object()
-"""`unchecked`'s value of `_CHECKS`: edits are applied alone."""
-
 _CHECKS: ContextVar[tuple[EditChecks, CheckScope] | object | None] = ContextVar(
     "v2_edit_checks", default=None
 )
@@ -136,21 +113,12 @@ _CHECKS: ContextVar[tuple[EditChecks, CheckScope] | object | None] = ContextVar(
 def checking(
     checks: EditChecks, *, subject: str, deadline: float | None = None
 ) -> Generator[CheckScope]:
-    """Within it, `current` is `checks`, which `answer.edits` checks every edit it offers by,
-    and the scope it yields records a failed `typeOf` read. A failed read stays failed for
-    the rest of the scope. Every later read raises the same error at once, without asking the
-    graph again. The failure logs one warning naming `subject`, the request the
-    scope serves. The next scope asks again.
+    """Within it, `current` is `checks`, and the scope it yields records a failed `typeOf` read.
 
-    The first read that fails because the graph omits nodes it names
-    (`GraphOmittedDcidsError`) leaves the scope open: the read's other nodes are read once
-    more without them, and a later read of an omitted node raises the same error at once. A
-    second failure of any kind fails the scope, so a scope makes at most two failed reads. A
-    read that runs out of time is not made again.
-
-    With `deadline`, a `time.monotonic` instant, every read of the scope runs under it as well
-    as under the request's own deadline, and one that crosses it has failed. A check whose nodes
-    an earlier read gave needs no read, so it stands after the deadline too."""
+    A failed read fails the scope, with no further reads. The first read that omits nodes is tried
+    again without them, so a scope makes at most two failed reads. Reads also run under `deadline`,
+    a `time.monotonic` instant.
+    """
     scope = CheckScope(subject=subject)
 
     def read(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
@@ -204,8 +172,7 @@ def checking(
 
 
 def omitted_of(error: BaseException) -> frozenset[str]:
-    """The nodes the graph omitted from the read that raised `error`, read off the typed fault
-    the graph client raises its read error from. Empty for a failure of anything else."""
+    """Empty for a failure of anything but omitted nodes."""
     cause: BaseException | None = error
     while cause is not None:
         if isinstance(cause, GraphOmittedDcidsError):
@@ -216,9 +183,9 @@ def omitted_of(error: BaseException) -> frozenset[str]:
 
 @contextmanager
 def unchecked() -> Generator[None]:
-    """Within it, `current` is `None`: `answer.edits` applies every edit alone
-    (`edits.edited_definition`), with no code index or graph check. For tests and tools that
-    serve no request. A served route opens `checking`."""
+    """Within it, edits are applied with no code index or graph check, for tests and tools that
+    serve no request.
+    """
     token = _CHECKS.set(_UNCHECKED)
     try:
         yield
@@ -227,11 +194,7 @@ def unchecked() -> Generator[None]:
 
 
 def current() -> EditChecks | None:
-    """The checks `checking` set, or `None` inside `unchecked`.
-
-    Raises:
-        ChecksNotOpen: neither scope is open.
-    """
+    """Raises `ChecksNotOpen` when neither scope is open."""
     held = _CHECKS.get()
     if held is None:
         raise ChecksNotOpen("an edit is offered outside edit_checks.checking")
@@ -242,28 +205,20 @@ def current() -> EditChecks | None:
 
 
 def prime(dcids: Iterable[str], *, aliases: Mapping[str, str]) -> None:
-    """Read the `typeOf` of `dcids` in one batch through the open `checking` scope
-    (`EditChecks.prime`). The scope records what the graph does not answer, so the edits
-    that need it are not offered. Inside `unchecked` it reads nothing."""
+    """What the graph does not answer is recorded, so the edits that need it are not offered."""
     checks = current()
     if checks is None:
         return
-    # The scope records the failure, and the edits it leaves unchecked are not offered.
+    # The scope records the failure.
     with contextlib.suppress(ProblemError):
         checks.prime(dcids, aliases=aliases)
 
 
 def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
-    """Refuse the canonical public base definition `canonical` where no version of it can build
-    (`runtime.unread_members`, the members `engine_query.definition_to_build` refuses).
-    `pointer` gives the JSON pointer of the posted member behind a member of the definition.
+    """Refuse the canonical definition where no version of it can build.
 
-    `open_roles: ["place"]` is refused with them. A definition that names no place reads every
-    place, so the refusal keeps one id for that meaning.
-
-    Raises:
-        ProblemError: `422 requested_option_unavailable` at the first such member, naming the
-            edit that builds.
+    `open_roles: ["place"]` is refused too, so that a definition naming no place, which reads every
+    place, keeps one id. Raises `ProblemError` (`422`).
     """
     document = json.loads(canonical)
     for member in unread_members(document):
@@ -284,13 +239,10 @@ def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
 
 
 def check_stated_roles(definition: Mapping[str, Any], roles: Iterable[str], *, at: str) -> None:
-    """Refuse a graph's name for a side of a flow, such as `creditor`, among `roles`, the roles
-    the request states under the pointer `at` for the public base definition `definition` of a
-    measure. Search describes a measure by provider and recipient alone. A definition of one
-    variable takes the names the variable declares, which tell two roles on one side apart.
+    """Refuse a graph's name for a side of a flow, such as `creditor`, among `roles`.
 
-    Raises:
-        ProblemError: `422 requested_option_unavailable` at the role, naming the side.
+    Search describes a measure by provider and recipient alone, but a definition of one variable
+    takes the names the variable declares. Raises `ProblemError` (`422`).
     """
     if "variable" in definition["shape"]:
         return
@@ -304,8 +256,6 @@ def check_stated_roles(definition: Mapping[str, Any], roles: Iterable[str], *, a
 
 
 def _named_instead(role: str, *, adding_up: Collection[str]) -> str:
-    """What a definition states in place of the open role `role`, no provider or recipient.
-    `adding_up` are the code columns it leaves out that an `aggregate` step over it may name."""
     if role == "place":
         return (
             "Leave place out of open_roles. Without it, a measure observed at places holds every "
@@ -331,17 +281,9 @@ def checked_edit(
     base_id: str,
     rules: IdentityRules,
 ) -> tuple[str, bytes]:
-    """The id and canonical bytes of `edit` applied to the public definition `base` of
-    `base_id`, checked as route 5 checks it. The checks run in order: the codes its `set.slots` binds
-    (`check_slot_codes`), the edit itself (`edits.edited_definition`), whether the result can
-    build (`check_buildable`), the names of the roles it states (`check_stated_roles`), the codes
-    its `set.shape` binds, then the role members and facet
-    values its `set` binds (`check_graph_refs`). A code or facet value `base` binds already is
-    accepted.
+    """The id and canonical bytes of `edit` applied to `base`, checked as route 5 checks it.
 
-    Raises:
-        ProblemError: as `check_slot_codes`, `edited_definition`, `check_buildable` and
-            `check_graph_refs` raise.
+    A code or facet value `base` binds already is accepted. Raises `ProblemError`.
     """
     changes = edit.get("set", {})
     changes = changes if isinstance(changes, dict) else {}
@@ -380,20 +322,14 @@ def checked_edit(
 
 
 type _NameSet = tuple[str, tuple[str, ...], Callable[[str], bool]]
-"""A ref as a request writes it, its name set (`node_names`), and the test of a name that
-counts as a node without a read."""
 
 
 @dataclass(frozen=True)
 class _BoundRefs:
-    """The refs `check_graph_refs` checks: each role's members and each facet axis's values
-    less the ones the edit base binds on that axis."""
-
     members: dict[str, list[_NameSet]]
     values: dict[str, list[_NameSet]]
 
     def unheld(self) -> list[str]:
-        """Every name of the refs that count as a node only by a read (`_held_alone`)."""
         return [
             name
             for entries in (*self.members.values(), *self.values.values())
@@ -404,9 +340,7 @@ class _BoundRefs:
 
 
 def is_listed_party(code_index: CodeIndex, name: str) -> bool:
-    """Whether the code index lists the party `name`, or the membership policy has it as a group."""
-    # Imported where used, as `role_kinds` imports it, so a check of no member loads no
-    # resolvekit.
+    # Imported where used, so that a check of no member loads no resolvekit.
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     return name in code_index.parties or shared_membership_policy().kind_of(name) is not None
@@ -420,7 +354,6 @@ def _bound_refs(
     aliases: Mapping[str, str],
     kept: object,
 ) -> _BoundRefs:
-    """The refs of the bindings `roles` and `facets`, as `check_graph_refs` takes them."""
     later = later_names(aliases)
     held = kept if isinstance(kept, dict) else {}
 
@@ -456,10 +389,7 @@ def names_read(
     aliases: Mapping[str, str],
     kept: object = None,
 ) -> list[str]:
-    """The node names whose `typeOf` `check_graph_refs` reads for the same bindings, each
-    once: the names that count as a node only by a read, and the members the role rule types
-    (`role_kinds.kinds_to_read`), such as a party the code index lists on another axis than
-    its role's. Empty where the check asks the graph nothing."""
+    """The node names whose `typeOf` `check_graph_refs` reads for the same bindings."""
     refs = _bound_refs(checks.code_index, roles=roles, facets=facets, aliases=aliases, kept=kept)
     members = {
         role: [names[0] for _, names, _ in entries] for role, entries in refs.members.items()
@@ -478,38 +408,15 @@ def check_graph_refs(
     aliases: Mapping[str, str],
     kept: object = None,
 ) -> None:
-    """Refuse the first role member or facet value of `roles` and `facets`, the bindings a
-    request states under `pointer` (`/definition` or `/set`), that is no graph node. Also refuse the
-    first role member the role rule refuses (`role_kinds.check_role_kinds`, the rule the
-    Datasets mint and route 4 refuse by). A member of any role, `place` included, that the graph
-    has no node for, such as a spoken name, is refused, and so is a node of a kind its flow
-    role does not take. A facet value, every one of a `set` included, that the graph has no node
-    for, such as a frame's unit label `USD/constant/2024/donor`, is refused. No observation is
-    published under it, so the engine cannot describe the dataset. A provenance the code index
-    declares (a dataset, a member of one or a composite, such as the DFO layer's
-    `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted. So is a value the
-    edit base already binds on that axis, among the facets `kept`.
+    """Refuse the first role member or facet value a request states that is no graph node, and the
+    first member whose kind its flow role does not take.
 
-    Each ref stands for its name set under the node `aliases` (`node_names`): its first name
-    and every later name. A name held without a read is a party the code index lists or a
-    group the membership policy knows (for a role member), or a provenance the code index
-    declares (for a facet value). A set of one such name counts as a node without a read. In a
-    set of several names every name is read: the one name the graph holds is checked, and
-    where the graph holds none, a name held without a read stands, so an alias row leaves the
-    verdict on a listed party with no graph node. Two names the graph holds are a fault of the
-    graph release, which no request can cause or correct: it raises `NodeNamesConflict`,
-    logged at error with the names, which the route answers as `500 internal_error`. Every
-    read falls in one `typeOf` read of the bound release's graph, which also covers the
-    members `check_role_kinds` asks for. A party the code index lists on another axis than
-    its role's is read by that check. A refusal's detail names the ref as the request wrote
-    it.
+    A listed party, a known group and a declared provenance count without a read, as does a value
+    the base binds already (`kept`). A ref stands for all its alias names, so an alias row does not
+    change the verdict.
 
-    Raises:
-        ProblemError: `422 invalid_role_ref` at `{pointer}/roles/<role>/<index>` for a
-            refused member, `422 requested_option_unavailable` at `{pointer}/facets/<axis>`
-            for a facet value that is no node, and a retryable `503 service_unavailable` when
-            the graph does not answer.
-        NodeNamesConflict: two names of one ref are graph nodes.
+    Raises `ProblemError` (`422`, or a retryable `503`), and `NodeNamesConflict` when two names of
+    one ref are graph nodes.
     """
     code_index = checks.code_index
     refs = _bound_refs(code_index, roles=roles, facets=facets, aliases=aliases, kept=kept)
@@ -583,21 +490,19 @@ def check_graph_refs(
 
 
 def shape_slots(definition: Mapping[str, Any]) -> object:
-    """The constraint slots of the shape `definition` states, or None where it states none."""
     shape = definition.get("shape")
     return shape.get("slots") if isinstance(shape, dict) else None
 
 
 def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]) -> bool:
-    """Whether the name set `names` counts as a node without a read: it is one name, and
-    `held_without_read` holds it. A set of several names is resolved by the graph alone."""
+    """A set of several names is resolved by the graph alone."""
     return len(names) == 1 and held_without_read(names[0])
 
 
 NODE_ID = re.compile("[!-9;-~]{1,128}")
-"""What a new request can give as the id of a node that the API does not list: at most 128
-characters of printable ASCII, with no space and no colon. A person's own text does not fit it, and
-what a stored definition has is not checked against it."""
+"""The id of a node the API does not list, in a new request. Text a person wrote does not fit it,
+and a stored definition is not checked against it.
+"""
 
 
 def check_slot_codes(
@@ -609,15 +514,11 @@ def check_slot_codes(
     kept: object = None,
     systems_only: bool = False,
 ) -> None:
-    """Refuse the first code that `slots`, the constraint slots a request states under `pointer`,
-    binds to a slot that cannot have it (`unknown_codes`) under any name of the code (`node_names`).
-    A build reads no row for such a code, so a set holding one would answer a smaller figure. A
-    code that the slots `kept` of the edit base bind there, or that the taxonomy records, is
-    accepted, and so is any value of a property with no code system under `systems_only`, for the
-    slots of a whole shape, which can be a stored one. The canonicaliser checks every slot against the definition's family.
+    """Refuse the first code bound to a slot that cannot have it under any of its names.
 
-    Raises:
-        ProblemError: `422 requested_option_unavailable` at `{pointer}/<property>`.
+    A build reads no row for such a code, so a set with one would answer a smaller figure. A code
+    the base binds there (`kept`) or the taxonomy records is accepted, and under `systems_only` so
+    is any value of a property with no code system. Raises `ProblemError` (`422`).
     """
     if not isinstance(slots, dict) or not slots:
         return
@@ -650,10 +551,9 @@ def check_slot_codes(
 
 
 def unknown_codes(codes: Iterable[str], prop: str, *, index: CodeIndex) -> list[str]:
-    """Those of `codes` that no constraint slot of the property `prop` can newly have. Where `index`
-    has a code system for it, a slot has a code of that system or a value that states none. Where it
-    has no system, a source can write a literal or a node with no type there, so a slot has any id of
-    the form `NODE_ID`."""
+    """A property with no code system takes any `NODE_ID`, since a source can write a literal or a
+    node with no type there.
+    """
     if (declaration := index.declarations.get(prop)) is None:
         return [code for code in codes if not NODE_ID.fullmatch(code)]
     return [
@@ -673,17 +573,13 @@ def graph_unavailable() -> ProblemError:
 
 
 def _slot_codes(binding: object) -> list[str]:
-    """The codes the public slot binding `binding` names: its value, the one an `exact` binding
-    takes without its descendants, or every one of its `set`."""
     if isinstance(binding, dict) and isinstance(exact := binding.get("exact"), str):
         return [exact]
     return _facet_refs(binding)
 
 
 def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
-    """`read`, memoised, with the dcids `also` read in the first call, so the role validator
-    asks for the dcids it needs and the other checks add theirs to the same batch. A
-    later call reads only what no earlier call read."""
+    """`read`, memoised, reading `also` in the first call, so that the checks share one batch."""
     held: dict[str, Sequence[str] | None] = {}
 
     def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
@@ -696,8 +592,6 @@ def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
 
 
 def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
-    """Whether the code index declares the provenance `ref`: a dataset, a member provenance of
-    one or a composite."""
     return (
         ref in code_index.datasets
         or code_index.dataset_of(ref) != ref
@@ -706,8 +600,7 @@ def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
 
 
 def _facet_refs(binding: object) -> list[str]:
-    """The node refs of the public facet binding `binding`: its value, or every one of its
-    `set`. A binding of another form, such as `null` or a national currency, names no node."""
+    """A binding such as `null` or a national currency names no node."""
     if isinstance(binding, str):
         return [binding]
     if isinstance(binding, dict) and isinstance(refs := binding.get("set"), list):

@@ -1,26 +1,9 @@
-"""Transactional SQL adapter for Postgres, with `DatasetStore` and `Transaction` protocols.
+"""Transactional SQL adapter for Postgres.
 
-Queries use pg8000's `%s` placeholders. Empty `params` sends SQL unchanged.
-Parameterized queries scan `%` outside single-quoted literals. `%%` escapes a
-per cent. A bare `%` raises `InterfaceError`.
-
-Schema-qualify every dataset table as `datasets.<table>`.
-
-`LiveDatasetStore.transaction` adds one to the call's `db_transactions` count
-(`dfo_data_tools.platform.telemetry.timings.count`), so each request's timings line says how many
-transactions, and so how many pool borrows, that request made.
-
-A transaction ends its waits by the request deadline bound around it
-(`request_deadline.bounded_deadline`), so a caller names none. A `deadline` it is given replaces the
-request's, earlier or later, and `deadline=None` lifts it, for the work a request must finish once
-its answer has timed out: settling a charge and renewing a lease. The deadline cuts the wait to
-open a transaction. A commit is never cut, `bound_io` apart.
-
-A transaction with a deadline waits for a pooled connection at most as long as the deadline
-leaves, and one whose deadline has passed does not wait, so no borrow keeps the caller's worker
-thread past its cut. Whatever wait the deadline ends, for a connection, a dial or a statement,
-the transaction raises `DeadlinePassed`. The configured borrow timeout raises plain
-`PoolTimeoutError`. With no deadline, a transaction waits that timeout.
+Queries use `%s`, and a bare `%` in parameterised SQL raises, so write `%%`. Schema-qualify every
+table as `datasets.<table>`. A transaction waits no longer than the request deadline and raises
+`DeadlinePassed`; a commit is cut only with `bound_io`. `deadline=None` lifts it, for work that must
+finish after the answer times out, such as settling a charge or renewing a lease.
 """
 
 from __future__ import annotations
@@ -48,49 +31,34 @@ _QUERY_CANCELED = "57014"
 
 type RequestDeadline = Literal["request"]
 REQUEST_DEADLINE: Final[RequestDeadline] = "request"
-"""The deadline of a transaction whose caller names none: the one bound to the request, if any."""
 
 
 class Transaction(Protocol):
-    def execute(self, sql: str, params: Sequence[object] = ()) -> None:
-        """Run DDL/DML. Use `fetch_one()` or `fetch_all()` for statements that return rows."""
-        ...
+    def execute(self, sql: str, params: Sequence[object] = ()) -> None: ...
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
-        """Return `None` for zero rows. Raise `ValueError` for multiple rows."""
+        """Returns None for no row and raises `ValueError` for several."""
         ...
 
-    def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
-        """Return column-name mappings in selected order, or an empty list."""
-        ...
+    def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]: ...
 
 
 class DatasetStore(Protocol):
     def transaction(
         self, *, deadline: float | RequestDeadline | None = REQUEST_DEADLINE
     ) -> AbstractContextManager[Transaction]:
-        """Commit on clean exit. Roll back and re-raise on failure.
+        """Commit on clean exit, roll back otherwise.
 
-        The bound request deadline, or the `time.monotonic` instant `deadline` in its place, cuts
-        the wait for a connection to the time it leaves. `None` lifts it (module docstring).
-
-        One transaction per store per thread. Nested calls raise
-        `DatasetStoreError`. Other instances or threads may run concurrently.
-        Transactions are synchronous. Async callers use a worker thread to
-        avoid event-loop interleaving.
+        One transaction per store per thread: nesting raises `DatasetStoreError`. Synchronous, so
+        async callers use a worker thread.
         """
         ...
 
     @property
-    def bounds(self) -> TransactionBounds:
-        """The bounds this store's transactions run under, as configured."""
-        ...
+    def bounds(self) -> TransactionBounds: ...
 
 
 class ConnectionSource(Protocol):
-    """Connection-pool interface required by `LiveDatasetStore`. `connect_timeout` bounds a
-    dial and each read or write on a connection."""
-
     connect_timeout: float
 
     def borrow(
@@ -128,8 +96,6 @@ class _LiveTransaction:
 
 
 class _BoundTransaction(_LiveTransaction):
-    """A transaction whose every statement reads its socket under the time `deadline` leaves."""
-
     def __init__(self, conn: DBAPIConnection, deadline: float) -> None:
         super().__init__(conn)
         self._deadline = deadline
@@ -150,27 +116,22 @@ class _BoundTransaction(_LiveTransaction):
 
 
 class LiveDatasetStore:
-    """`connections` implements `ConnectionSource`."""
-
     def __init__(
         self, *, connections: ConnectionSource, borrow_timeout: float = BORROW_TIMEOUT_SECONDS
     ) -> None:
         self._connections = connections
         self._borrow_timeout = borrow_timeout
-        # The guard is per store and thread. Worker threads start with independent state.
         self._local = threading.local()
 
     @property
     def bounds(self) -> TransactionBounds:
-        """The bounds this store's transactions run under, as configured."""
         return TransactionBounds(
             borrow=self._borrow_timeout, connect=self._connections.connect_timeout
         )
 
     @property
     def connections(self) -> ConnectionSource:
-        """The pool this store borrows from, for a second store over it, whose transaction
-        runs beside one of this store's on the same thread."""
+        """For a second store whose transaction runs beside this one's on the same thread."""
         return self._connections
 
     @contextmanager
@@ -180,19 +141,13 @@ class LiveDatasetStore:
         deadline: float | RequestDeadline | None = REQUEST_DEADLINE,
         bound_io: bool = False,
     ) -> Generator[Transaction, None, None]:
-        """Synchronous operation. Async callers run it in a worker thread. The borrow waits
-        the configured timeout, cut to what the request deadline leaves, or `deadline`, a
-        `time.monotonic` instant, when one is named (module docstring). With `bound_io`,
-        `deadline` cuts the dial and each socket read and write too, the commit included. It is
-        for reads: a write whose commit the deadline cuts may or may not have been stored.
+        """Run a transaction on a pooled connection.
 
-        Raises:
-            PoolTimeoutError: no connection freed up within the configured timeout.
-            DeadlinePassed: `deadline` passed before a connection was ready, or ended a wait
-                for one or for a statement.
+        `bound_io` cuts socket I/O at `deadline` too, commit included, so use it for reads only: a
+        cut write may or may not be stored. Raises `PoolTimeoutError` or `DeadlinePassed`.
         """
         if getattr(self._local, "in_transaction", False):
-            # Fail before a nested borrow self-deadlocks into an opaque pool timeout.
+            # Fail before a nested borrow deadlocks into an opaque pool timeout.
             raise DatasetStoreError(
                 "transaction() called on this store while a transaction is "
                 "already open on this thread; run one transaction at a time "
@@ -224,7 +179,7 @@ class LiveDatasetStore:
                     else:
                         yield _LiveTransaction(conn)
                 except BaseException as exc:
-                    # Mark failed rollbacks as broken so the pool discards the connection.
+                    # A failed rollback marks the connection broken, so the pool discards it.
                     try:
                         conn.rollback()
                     except Exception as rollback_exc:
@@ -247,9 +202,6 @@ class LiveDatasetStore:
 
 
 def _cut_at(deadline: float, exc: Exception, *, bound_io: bool) -> bool:
-    """Whether `exc`, which a transaction given `deadline` raised, is a wait that the deadline
-    ended: for a connection, for a statement the server cancelled, or with `bound_io` for any
-    answer of the store, since each of its waits ends at the deadline."""
     if time.monotonic() < deadline:
         return False
     return (

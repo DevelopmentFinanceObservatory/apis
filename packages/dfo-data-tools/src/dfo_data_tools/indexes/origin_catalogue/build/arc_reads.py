@@ -1,48 +1,11 @@
-"""Reads `->*` arcs for the build (`dfo_data_tools.indexes.origin_catalogue.tables.arc_tables`).
+"""Reads `->*` arcs for the build's arc tables.
 
-- DFO arcs come from Spanner's `Edge` and `Node` tables through BigQuery
-  `EXTERNAL_QUERY` (`read_dfo_arcs`), for each variable in Spanner
-  observations of and declares `typeOf StatisticalVariable`. A variable
-  Spanner has observations for without declaring a node, such as
-  `Count_Person`, is a DFO variable whose node is base Data Commons', and
-  its arcs come from the base read. An `Edge` target with no `Node` row is
-  a node of base Data Commons too, and takes its name and types from our
-  mixer.
-- Base arcs come from our mixer's `/v2/node` `->*` read
-  (`node_reads.iter_node_arcs`). A base variable the mixer answers with no
-  arcs in a single-node read is recorded as empty. One a read naming several
-  leaves out or answers empty is read again alone, and one left out of
-  that read fails the build.
-- Schema arcs come from the same read, over the nodes a stored node's arcs
-  depend on (`schema_closure`).
-- The resolver indexes decide which other nodes the tables have, so that
-  every candidate our `/v2/resolve` can answer reads from them
-  (`ResolverIndex`). Our side of the resolve searches Spanner's
-  `NodeEmbedding` table (`read_index_subjects`). A subject Spanner declares
-  no DFO variable for and our mixer has no node for, its `->typeOf` read
-  answering no type (`held_by_mixer`), is left over from an import that
-  dropped it, and the `dfo` table has it empty, a confirmed absence. A
-  subject Spanner has `Edge` rows of reads absent only from a read naming
-  it alone. One Spanner has no `Edge` row of reads absent from a read
-  naming 500, since Spanner and the batch agree. A node present in our mixer is read
-  as a base variable. A subject the
-  published build records as absent stays absent without the read when the
-  caller includes that build's absences forward (`carried_absent`). The base side
-  searches the public base Data Commons embeddings index
-  (`iter_base_index`); every dcid of it, with the leaves of each topic it
-  names, is read as a base variable (`resolver_base_variables`). A subject
-  of either index that admission refuses, a withheld variable in Spanner
-  no observations of, is left out of every table, since admission refuses
-  it before its arcs are read and its arcs would otherwise reach the family
-  summaries (`dfo_data_tools.indexes.origin_catalogue.tables.families`).
-- Labels come from our mixer's `NAME_ARC` read of every node an arc names
-  (`node_reads.iter_node_labels`), which picks the label
-  `GraphClient.node_label` picks.
-
-`read_catalogue_arcs` puts the three together, taking the base arcs an
-earlier build read where the caller includes them forward. Every answer
-becomes rows of one `arc_tables.ArcTablesBuilder` as it lands, so the
-stage has the rows and one read's answer, and never every answer at once.
+DFO arcs come from Spanner through BigQuery, base and schema arcs from our mixer. A variable Spanner
+observes without declaring a node (`Count_Person`) reads its arcs from base. The resolver indexes
+decide which other nodes the tables have, so every candidate `/v2/resolve` answers reads from them.
+A subject admission refuses is left out of every table, or its arcs would reach the family
+summaries. A base node that a batch read omits or empties is read again alone, since a batch can
+drop one. Answers become rows as they land, so every answer is never in memory at once.
 """
 
 from __future__ import annotations
@@ -76,30 +39,14 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from dfo_data_tools.platform.publication.jobs import BigQueryReader
 
 DFO_VARIABLE_TYPE: Final[str] = "StatisticalVariable"
-"""The type a Spanner node carries, as a `typeOf` edge, to be a DFO variable."""
-
 ROLE_LIST_PROPERTY: Final[str] = "observationProperties"
-"""The arc naming a variable's role properties, whose ranges role admission reads."""
-
 SUBJECT_ROLE_PROPERTY: Final[str] = "observationAbout"
-"""The role admission reads for a variable that names no role property."""
-
 _TARGET_PROPERTIES: Final[tuple[str, ...]] = ("name", "typeOf")
-"""What the mixer supplies of an `Edge` target Spanner has no `Node` row for."""
-
 _TYPE_NODES_PER_REQUEST: Final[int] = 500
-"""Nodes a `->typeOf` read names, as `iter_node_labels` names them a `NAME_ARC` read."""
-
 _BASE_INDEX_DCID_COLUMN: Final[str] = "dcid"
-"""The column of the base embeddings index naming a sentence's dcids, comma-separated."""
 
 
 class ArcGraph(Protocol):
-    """Our mixer's reads the arc tables are built from: the `/v2/node` POST
-    `iter_node_arcs` and `iter_node_labels` send and the named-property read
-    of the targets Spanner has no node for, which `dfo_data_tools.datacommons.graph.client.GraphClient`
-    provides."""
-
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
     def node_arcs_many(
@@ -112,17 +59,11 @@ class ArcGraph(Protocol):
     ) -> dict[str, dict[str, tuple[str, ...]] | None]: ...
 
 
-# --- DFO ---------------------------------------------------------------------
-
-
 def dfo_edges_sql(connection: str) -> str:
-    """Every distinct `Edge` row of a DFO variable, a subject Spanner declares
-    a `DFO_VARIABLE_TYPE`, as `subject_id`, `predicate` and `object_id`, with
-    its target's `Node` row as `node_id`, `value`, `name` and `types`, all
-    null for a target with no `Node` row. Spanner filters `Edge` to the
-    variables' rows, and BigQuery joins each to its target's `Node` row, so
-    the build reads `Edge` once. Each `EXTERNAL_QUERY` text is root-partitionable:
-    Spanner refuses one with `DISTINCT`, `LIMIT`, `ORDER BY` or a join."""
+    """Every distinct `Edge` row of a DFO variable with its target's `Node` row, null where none.
+    BigQuery does the join and dedupe, since Spanner refuses `DISTINCT`, `LIMIT`, `ORDER BY` or a
+    join in a root-partitionable `EXTERNAL_QUERY`.
+    """
     declared = (
         "SELECT e.subject_id, e.predicate, e.object_id FROM Edge AS e "
         "WHERE EXISTS (SELECT 1 FROM Edge AS t WHERE t.subject_id = e.subject_id "
@@ -144,10 +85,7 @@ def dfo_edges_sql(connection: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class DfoArcs:
-    """The DFO variables whose arcs `read_dfo_arcs` stored, and `without_node`,
-    the variables Spanner has observations for without declaring a DFO variable
-    node for, whose node, and so whose arcs, are base Data Commons'.
-    `base_targets` lists the targets the mixer named."""
+    """`without_node` variables have their node, and arcs, in base Data Commons."""
 
     variables: frozenset[str]
     without_node: frozenset[str]
@@ -162,22 +100,14 @@ def read_dfo_arcs(
     graph: ArcGraph,
     into: ArcTablesBuilder,
 ) -> DfoArcs:
-    """Write to `into`'s `dfo` table the arcs of each variable in
-    `observed`, the variables with observations in Spanner, that Spanner
-    declares a DFO variable, from one BigQuery read (`dfo_edges_sql`) and
-    one mixer read naming the targets with no `Node` row. Each target is an entity, a
-    literal or a base Data Commons node by `arc_tables.spanner_wire_target`,
-    which raises `ArcTablesError` for a row that is none of them.
+    """Writes each observed DFO variable's arcs to `into`'s `dfo` table. Raises `ArcTablesError` for
+    a target that is no entity, literal or base node.
 
-    BigQuery streams rows in no set order, so each property's targets are
-    sorted by `object_id`, the order our mixer's `->*` read gives them.
-    `dfo_data_tools.platform.vocabulary.declared_roles.declared_roles` reads `observationProperties` in that
-    order, so a variable's roles come in one order from the tables and from
-    a live read."""
+    BigQuery streams rows unordered, so targets are sorted by `object_id` as the mixer gives them:
+    roles from `observationProperties` must order the same from tables and live reads.
+    """
     observed_set = frozenset(observed)
     string = into.string
-    # Each variable's targets by property, as shared strings, until every
-    # target's `Node` row is known.
     edges: dict[str, dict[str, list[str]]] = {}
     nodes: dict[str, SpannerNode] = {}
     for row in bq.stream(dfo_edges_sql(connection)):
@@ -228,9 +158,6 @@ def _first(values: Iterable[str] | None) -> str | None:
     return next((value for value in values or () if value), None)
 
 
-# --- Schema ------------------------------------------------------------------
-
-
 def _targets(arcs: WireArcs | None, properties: Iterable[str]) -> Iterable[str]:
     for property in properties:
         for target in ((arcs or {}).get(property) or {}).get("nodes") or ():
@@ -244,13 +171,9 @@ def schema_closure(
     held: Iterable[str],
     read: Callable[[Sequence[str]], Mapping[str, WireArcs]],
 ) -> dict[str, WireArcs]:
-    """The `->*` arcs of the nodes outside `held` that the arc tables must
-    contain for the variables whose rows are `variables`: each
-    `DENOMINATOR_PROPERTY` target, each `ROLE_LIST_PROPERTY` target and
-    `SUBJECT_ROLE_PROPERTY`, and, of every node so found, each
-    `DENOMINATOR_PROPERTY` and `SCHEMA_CLOSED_PROPERTIES` target, until none
-    is new. `read` answers a batch of nodes, `{}` for a node the graph
-    answers with no arcs."""
+    """The `->*` arcs of the schema nodes the tables need, following denominators, role ranges and
+    `SCHEMA_CLOSED_PROPERTIES` until none is new.
+    """
     held = set(held)
     seeds = {SUBJECT_ROLE_PROPERTY}
     for rows in variables:
@@ -278,15 +201,8 @@ def schema_closure(
     return schema
 
 
-# --- Resolver indexes --------------------------------------------------------
-
-
 def index_subjects_sql(connection: str) -> str:
-    """Every subject of Spanner's `NodeEmbedding` table, as `subject_id`, and
-    `has_edges`, whether Spanner has an `Edge` row of it. Spanner answers
-    `has_edges` by key from `Edge`, so the read exports no `Edge` row; the
-    inner query is a plain projection and BigQuery aggregates, as
-    `dfo_edges_sql` does."""
+    """Spanner answers `has_edges` by key, so no `Edge` row is exported, and BigQuery aggregates."""
     inner = (
         "SELECT n.subject_id, EXISTS (SELECT 1 FROM Edge AS e WHERE e.subject_id = n.subject_id) "
         "AS has_edges FROM NodeEmbedding AS n"
@@ -296,18 +212,13 @@ def index_subjects_sql(connection: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class IndexSubjects:
-    """The subjects of our resolver index (`read_index_subjects`), and
-    `unedged`, those Spanner has no `Edge` row of, which an
-    import that dropped them left behind (on dev 45,876 of 69,847)."""
+    """`unedged` subjects have no `Edge` row, left behind by an import that dropped them."""
 
     subjects: frozenset[str]
     unedged: frozenset[str]
 
 
 def read_index_subjects(bq: BigQueryReader, *, connection: str) -> IndexSubjects:
-    """Every node our side of `/v2/resolve` can answer, the subjects of
-    Spanner's `NodeEmbedding` table, which our mixer searches for
-    `resolver: indicator`, and those of them Spanner has no `Edge` row of."""
     subjects: set[str] = set()
     unedged: set[str] = set()
     for row in bq.stream(index_subjects_sql(connection)):
@@ -319,12 +230,9 @@ def read_index_subjects(bq: BigQueryReader, *, connection: str) -> IndexSubjects
 
 
 def iter_base_index(uri: str) -> Iterator[str]:
-    """Each dcid the base Data Commons embeddings index at `uri` names, an
-    `embeddings.csv` with a row per sentence whose `dcid` column lists the
-    sentence's dcids, comma-separated. Base Data Commons answers the base side
-    of `/v2/resolve` from it. `uri` is `https://` or `file://`. The file is
-    read a line at a time, so the read has one row. Raises `GraphReadError`
-    when the HTTP read fails."""
+    """The dcids the base embeddings index names, which base `/v2/resolve` answers from. Read a line
+    at a time. Raises `GraphReadError` when the HTTP read fails.
+    """
     if urlsplit(uri).scheme == "file":
         with Path(urlsplit(uri).path).open(newline="") as lines:
             yield from _index_dcids(lines)
@@ -354,11 +262,7 @@ def resolver_base_variables(
     *,
     topics: Mapping[str, Sequence[str]],
 ) -> frozenset[str]:
-    """The base nodes whose arcs the tables have so that every base candidate
-    the base resolve can answer reads from them: each dcid of `index`, and in
-    place of a topic of `topics` its every leaf, the leaves search's topic
-    expansion reads. A UN dcid is left out, since the UN tables answer it;
-    `read_catalogue_arcs` leaves out the ones admission refuses."""
+    """A topic is replaced by its leaves, and UN dcids are left out since the UN tables answer them."""
     found: set[str] = set()
     for dcid in index:
         found.update(topics.get(dcid, (dcid,)))
@@ -367,18 +271,12 @@ def resolver_base_variables(
 
 @dataclass(frozen=True, slots=True)
 class ResolverIndex:
-    """What `/v2/resolve` can answer beyond the variables the build lists:
-    `ours`, every subject our mixer's index has (`read_index_subjects`),
-    `unedged`, those of `ours` Spanner has no `Edge` row of, and `base`,
-    the base nodes `resolver_base_variables` draws from the base index."""
-
     ours: frozenset[str]
     base: frozenset[str]
     unedged: frozenset[str] = frozenset()
 
 
 EMPTY_RESOLVER_INDEX: Final = ResolverIndex(ours=frozenset(), base=frozenset())
-"""The resolver index of a build that holds no node beyond the variables it lists."""
 
 
 def held_by_mixer(
@@ -388,13 +286,10 @@ def held_by_mixer(
     reread_empty: bool = True,
     deadline: float | None = None,
 ) -> frozenset[str]:
-    """The entries of `nodes` present in our mixer, those its `->typeOf` read answers
-    with a type, since every node has one. Reads `_TYPE_NODES_PER_REQUEST`
-    nodes a request by `iter_node_arcs`' rules: a batch can leave out or empty
-    a node depending on which others share it, so a node a read naming
-    several leaves out is read again alone, as is one it answers with no type
-    unless `reread_empty` is false. Raises `GraphReadError` when a read fails
-    or one naming a node alone leaves it out."""
+    """The `nodes` the mixer answers with a type, since every node has one. A batch can drop or
+    empty a node, so those are read again alone (empty ones unless `reread_empty` is false).
+    Raises `GraphReadError`.
+    """
     return frozenset(
         node
         for node, arcs in iter_node_arcs(
@@ -409,20 +304,9 @@ def held_by_mixer(
     )
 
 
-# --- Tables ------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class CatalogueArcs:
-    """A build's arc tables, their DFO variables (`dfo`), how many
-    base variables the build read from the mixer and how many it took from
-    an earlier build, how many arc targets it read labels for, and what the
-    resolver indexes added: `index_absent`, the subjects of our index recorded
-    empty, `index_held_by_mixer`, those read as base nodes, `index_base`,
-    the base nodes drawn from the base index that the build does not list
-    as variables, and `index_presence`, how many subjects of our index the
-    build took as absent from an earlier build and how many it read
-    `->typeOf` for."""
+    """`index_absent` are subjects of our index recorded empty."""
 
     tables: ArcTables
     dfo: DfoArcs
@@ -448,31 +332,21 @@ def read_catalogue_arcs(
     graph: ArcGraph,
     deadline: float | None = None,
 ) -> CatalogueArcs:
-    """The arc tables of the variables of `observed` (`read_dfo_arcs`), each
-    one Spanner declares no node for in the `base` table, every variable of
-    `base_variables` and every base node
-    of `resolver_index` absent from them, and the schema nodes their arcs
-    depend on (`schema_closure`), with the label of every node their arcs
-    name (`iter_node_labels`). A subject of our index that neither list
-    has is read as a base node when our mixer has it (`held_by_mixer`)
-    and recorded as empty in the `dfo` table when it does not, and one of
-    `carried_absent`, which an earlier build recorded as empty, stays empty
-    without the read. A subject of either index that admission refuses, one
-    of `withheld` outside `observed`, is in no table. Reuse earlier rows for base nodes in `carried_base`. Read the other base
-    nodes from the mixer. Labels are read afresh each build. `deadline` is
-    an absolute `time.monotonic()` value bounding every mixer read. Raises
-    `GraphReadError` when a read fails and `ArcTablesError` for tables
-    breaking `ArcTables`' invariants."""
+    """The arc tables of the observed, base and resolver-index nodes and their schema closure.
+
+    `carried_base` rows are reused and `carried_absent` subjects stay absent without a read. Labels
+    are read afresh. A `withheld` subject outside `observed` is in no table. `deadline` is an
+    absolute `time.monotonic()` bound. Raises `GraphReadError` and `ArcTablesError`.
+    """
     builder = ArcTablesBuilder()
     dfo = read_dfo_arcs(bq, connection=connection, observed=observed, graph=graph, into=builder)
-    # A DFO variable with no Spanner node reads as the base node it is.
+    # A DFO variable with no Spanner node is the base node.
     base_variables = set(base_variables) | dfo.without_node
     # Admission refuses a withheld variable DFO has no observations of.
     refused = withheld - dfo.variables - dfo.without_node
     unlisted = sorted(resolver_index.ours - refused - dfo.variables - base_variables)
     unknown = [subject for subject in unlisted if subject not in carried_absent]
-    # Spanner with no `Edge` row of a subject agrees with a batch answering it
-    # untyped, so that answer stands without a read naming it alone.
+    # Spanner having no `Edge` row agrees with a batch answering it untyped, so no reread.
     mixer_held = held_by_mixer(
         graph,
         [subject for subject in unknown if subject not in resolver_index.unedged],
@@ -499,7 +373,6 @@ def read_catalogue_arcs(
     fresh = [variable for variable in listed if variable not in carried_base]
     for variable, arcs in iter_node_arcs(graph, fresh, deadline=deadline):
         builder.add("base", variable, arcs)
-    # Schema nodes are read afresh each build, a included variable's from its rows.
     schema = schema_closure(
         [*builder.table("dfo").values(), *builder.table("base").values()],
         held=[*dfo.variables, *absent, *listed],

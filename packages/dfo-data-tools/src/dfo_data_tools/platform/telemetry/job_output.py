@@ -1,31 +1,10 @@
-"""What a one-off job prints when it fails: which error, where, and never a row's values.
+"""What a failing job prints: which error and where, never a row's values.
 
-A pydantic error quotes its input, and a `KeyError`, a JSON error or a failed conversion quotes
-the value it read. A traceback ends with the same text. A Postgres error arrives with its names
-alone, since `dfo_apis.stores.database.connection` drops its text as the driver reads it.
-
-So a job states an error only through this module: the exception's type, its message, the names
-of a Postgres error, the job's step, and the file, line and function names of the frames. The
-message is left out where it can quote a value: a `ValueError` or a `LookupError` that Python or
-a library raised, and any error whose message holds the text of such an error it was raised
-from. A validation error is given by the kind of each failure, and a settings model's names the
-settings too.
-
-`job_entry` decorates the `main` of every job. While `main` runs, each log line's exceptions are
-printed the same way, an exception that leaves `main` or a thread prints one `job_failed` line,
-and the exit status of an uncaught exception stays 1. `tests/apis/maintenance/test_job_output.py` finds the
-entry points in the code and fails when one goes without it, or when a job's module prints an
-exception another way.
-
-A job names the failing row only by an id that is neither personal nor a link: a dataset or a
-version id. For a share, a component or a conversation, whose id opens it, it prints
-`key_digest`, and an operator with database access finds the row with
-`encode(sha256(convert_to(KEY_COLUMN, 'UTF8')), 'hex') LIKE 'DIGEST%'`, which can match two
-shares, since a share's digest is short. The reports of `admin takedown`, `admin withdraw` and
-`take-down-share` are the exception: they print the ids, because the operator passes them to the
-next command or checks that their pages are gone. A migration has no key to print: the line
-names the constraint, and the rows it refuses are those of the named table that fail
-`pg_get_constraintdef`.
+Exception messages and tracebacks can quote the value that failed, so a job states an error only
+through this module, and `job_entry` decorates every job's `main`. A job names a failing row by a
+dataset or version id; for a share, component or conversation, whose id opens it, it prints
+`key_digest`. Match it with `encode(sha256(convert_to(KEY_COLUMN, 'UTF8')), 'hex') LIKE 'DIGEST%'`.
+The `admin takedown`, `admin withdraw` and `take-down-share` reports print ids for the operator.
 """
 
 from __future__ import annotations
@@ -44,27 +23,25 @@ from typing import Any, Literal, cast
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings
 
-# pg8000's keys of the names in a Postgres error. `M`, `D`, `W`, `q` and `p` can quote a row.
+# pg8000's other keys, `M`, `D`, `W`, `q` and `p`, can quote a row.
 _NAME_KEYS = {"schema": "s", "table": "t", "column": "c", "constraint": "n"}
 _STEP = "__job_step__"
-# The packages whose own `ValueError` and `LookupError` classes write their messages for a reader.
+# Their `ValueError` and `LookupError` classes write messages for a reader.
 _OURS = ("dfo_apis.", "dfo_data_tools.")
 _MOST_CAUSES = 32
 
 type KeyKind = Literal[
     "share", "component", "component_attempt", "composition", "page", "version", "pin", "account"
 ]
-"""What an id names, by which `key_digest` picks its length."""
 
 
 class JobRefusal(ValueError):
-    """A job refuses its arguments, settings or inputs. Its message is printed, as a bare
-    `ValueError`'s is not, so it names options, objects, ids and counts."""
+    """Its message is printed, unlike a bare `ValueError`'s, so it names only options, objects, ids
+    and counts.
+    """
 
 
 def failure_fields(exc: BaseException) -> dict[str, str]:
-    """The names a Postgres error states: `sqlstate`, `schema`, `table`, `column` and
-    `constraint`, each present when the server sent it. Empty for any other exception."""
     if not exc.args or not isinstance(exc.args[0], dict):
         return {}
     sent = cast(Mapping[str, str], exc.args[0])
@@ -75,8 +52,7 @@ def failure_fields(exc: BaseException) -> dict[str, str]:
 
 
 def failure_text(exc: BaseException) -> str:
-    """`exc` and what caused it, in one line. pg8000 raises each Postgres
-    error from another that states the same names, which are printed once."""
+    """pg8000 raises each Postgres error from another with the same names, printed once."""
     texts: list[str] = []
     stated: dict[str, str] = {}
     for error in _causes(exc):
@@ -88,9 +64,7 @@ def failure_text(exc: BaseException) -> str:
 
 
 def failure_trace(exc: BaseException) -> str:
-    """The traceback of `exc` and its causes, the first cause first as Python prints them, with
-    each message replaced by the error's `failure_text` and each frame given as its file, line
-    and function, without its source line."""
+    """Messages are replaced by `failure_text`, and frames have no source line."""
     return "\n\n".join(
         "Traceback (most recent call last):\n"
         + "".join(
@@ -103,17 +77,15 @@ def failure_trace(exc: BaseException) -> str:
 
 
 def key_digest(kind: KeyKind, key: str) -> str:
-    """The start of the SHA-256 of `key`, the id of a `kind`: a name for a row whose key opens
-    it. A share's id has 62**8 values, few enough to hash them all, and the share route is
-    public, so a reader could request every id a digest leaves. A share's digest therefore keeps
-    4 hex digits, which about 3.3 billion ids share. Any other kind's keeps 16."""
+    """A share has few enough ids to hash them all and the route is public, so its digest is short
+    enough that many ids share it.
+    """
     return hashlib.sha256(key.encode()).hexdigest()[: 4 if kind == "share" else 16]
 
 
 @contextmanager
 def job_step(step: str) -> Generator[None]:
-    """Name what the job was doing in the failure text of an exception the block raises. The
-    innermost step is the one named."""
+    """The innermost step is the one named."""
     try:
         yield
     except Exception as exc:
@@ -123,8 +95,6 @@ def job_step(step: str) -> Generator[None]:
 
 
 def job_entry[**P](main: Callable[P, int]) -> Callable[P, int]:
-    """Run a job's `main` with every exception printed through this module."""
-
     @functools.wraps(main)
     def run(*args: P.args, **kwargs: P.kwargs) -> int:
         with _safe_output():
@@ -159,8 +129,7 @@ def _quotes_its_input(exc: BaseException) -> bool:
 
 
 def _raised_from(exc: BaseException) -> Iterator[BaseException]:
-    """`exc` and each error it was raised from or while handling, `from None` included, since
-    the message can hold that error's text all the same."""
+    """`from None` included, since the message can still hold that error's text."""
     link: BaseException | None = exc
     seen: set[int] = set()
     while link is not None and id(link) not in seen:
@@ -170,8 +139,9 @@ def _raised_from(exc: BaseException) -> Iterator[BaseException]:
 
 
 def _validation_reasons(exc: ValidationError) -> str:
-    """Each error's kind. A settings model's errors also name the setting, which is a field or a
-    variable name. Another model's location can include a key read from a row."""
+    """Only a settings model's errors name the setting; another model's location can be a key from a
+    row.
+    """
     settings = exc.title in _settings_models(BaseSettings)
     return f"{exc.title} " + "; ".join(
         f"{'.'.join(map(str, error['loc']))} {error['type']}" if settings else error["type"]
@@ -186,7 +156,6 @@ def _settings_models(model: type) -> set[str]:
 
 
 def _causes(exc: BaseException) -> Iterator[BaseException]:
-    """`exc`, its group's members, then what caused them, each once and at most `_MOST_CAUSES`."""
     pending: list[BaseException | None] = [exc]
     seen: set[int] = set()
     while pending and len(seen) < _MOST_CAUSES:
@@ -217,9 +186,6 @@ def _print_failure(exc: BaseException) -> None:
 
 
 class _JobFormatter(logging.Formatter):
-    """A record's message, with each exception among its arguments and its `exc_info` replaced by
-    this module's text."""
-
     def format(self, record: logging.LogRecord) -> str:
         message = str(_shown(record.msg))
         args: Any = record.args
@@ -242,15 +208,13 @@ def _shown(arg: object) -> object:
 
 
 class _StderrHandler(logging.StreamHandler):  # type: ignore[type-arg]
-    """A `WARNING` handler, as `logging.lastResort` is, on the current `sys.stderr`."""
-
     def __init__(self) -> None:
         super().__init__(sys.stderr)
         self.setLevel(logging.WARNING)
         self.setFormatter(_JobFormatter())
 
     def handleError(self, record: logging.LogRecord) -> None:
-        """A record that does not format is named, since `logging` would print its arguments."""
+        """Names the record, since `logging` would print its arguments."""
         print(
             json.dumps(
                 {"severity": "ERROR", "message": "a log line failed", "logger": record.name}

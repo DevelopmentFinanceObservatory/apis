@@ -1,10 +1,4 @@
-"""The columns that say what each row's variable is broken down by, such as `crsPurpose`.
-
-A variable states each of these properties as a constraint. A version of a calculation can have one
-as a column of its own frame, `stat_var_<property>`, where the served files name it `<property>` as
-they name every other. A row whose variable states no value reads as the code index reads such a
-variable (`absent_reading`) in the label, and has no code.
-"""
+"""The columns that say what each row's `StatVar` is broken down by, such as `crsPurpose`."""
 
 from __future__ import annotations
 
@@ -34,9 +28,9 @@ def file_column(column: str) -> str:
 class Breakdowns:
     """What the rows of one frame are broken down by.
 
-    `added` are the properties the frame has no column for, and `cells` has the code and the label
-    of each, in that order, by the variable's bare dcid. `held` are the frame's own columns of codes.
-    `nouns` has the plain name of every property of both."""
+    `added` are the properties the frame has no column for, and `cells` maps each bare `StatVar`
+    dcid to the code and label of each, in that order. `held` are the frame's columns of codes.
+    """
 
     added: tuple[str, ...] = ()
     cells: Mapping[str, tuple[str | None, ...]] | None = None
@@ -49,14 +43,13 @@ class Breakdowns:
         return (None, None) * len(self.added) if found is None else found
 
     def held_cell(self, code: str | None, label: str | None) -> CodeAndLabel:
-        """The code and the label of a cell of a `held` column, whose node the graph names `label`."""
         if code in self.readings:
             return None, code
         return code, None if label is None else strip_system_suffix(label)
 
 
 def read_breakdowns(chunks: Iterable[Frame], index: CodeIndex | None) -> Breakdowns:
-    """What the rows of `chunks`, every chunk of a frame, are broken down by."""
+    """What the rows of `chunks`, which must be every chunk of a frame, are broken down by."""
     columns: Sequence[str] = ()
     stat_vars: dict[str, None] = {}
     provenances: dict[str, None] = {}

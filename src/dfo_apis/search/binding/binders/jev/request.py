@@ -1,29 +1,7 @@
 """The Jev requests of a part's bind.
 
-Each question reads the variable phrase and one thing beside it: a shape, a measure-axis
-value, a slot value or a dropped phrase. Jev answers each over the request's state and that
-question alone, and `jev_assemble` turns the answers into the bind output. The state has
-the phrases and the query. Shapes appear only inside question text.
-
-Question ids are positional: ``m|i`` names menu shape i, ``n|P|j`` value j of slot P's
-union (`jev_menu.asked_values`), and ``unread|i|k`` word k of shape i's nominated words
-(`BindRequest.nominated_words`), so a word's spelling never enters an id.
-
-A bind whose answers draft values the phrase names on two or more slots of one shape asks a
-second request over the same state (`span_questions`): which words name each such value,
-``span|P|dcid``, and which name the measure, ``span|measure``.
-
-Once the bind has bound values on the elected shape, the ``unread|`` questions on its words
-the bind rated as unread are asked again over the shape as those values restrict it
-(`restated_request`).
-
-The house move after the election asks, alone, for each slot P the elected shape keys by
-but the house table lacks. It asks whether the query requests a split by P in a way
-that table cannot give (``split|P``) and whether it limits the measure to a value of P that
-table cannot state (``narrow|P``), quoting the table and its reading of the query in the
-question (`move_questions`, `phase_rank_bind._judge_move`). P is the slot's property dcid.
-The ``split|P`` questions go out only where the query has a breakdown phrase that names
-no flow party and no slot that table keys by (`phase_rank_bind._asks_unplaced_split`).
+Jev answers each question over the state and that question alone. Ids are positional, so a word's
+spelling never enters an id.
 """
 
 from __future__ import annotations
@@ -48,8 +26,6 @@ from dfo_apis.search.reading.matches.qualifier_lookup import UNION_CONNECTIVES
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 
 type JevRequest = tuple[dict[str, JSONContent], dict[str, JevQuestion]]
-"""A request's state and its questions by id."""
-
 _FORM_WORDS = "a per-person, per-area, percentage, share or ratio form, or the base it divides by"
 
 UNREAD_PREFIX = "unread|"
@@ -63,9 +39,7 @@ _WORD_RE = re.compile(r"[^\s\-/]+")
 
 
 def bind_request(menu: JevMenu) -> JevRequest:
-    """The bind request over `menu`: the variable phrase and, when the request has it, the
-    query in the state, and every bind question. Without a query the request does not ask any
-    ``electq`` and no ``mq|i``."""
+    """Without a query there are no `electq` or `mq|i` questions."""
     request = menu.request
     state: dict[str, JSONContent] = {"variable_phrase": request.variable}
     if request.query_text is not None:
@@ -73,9 +47,8 @@ def bind_request(menu: JevMenu) -> JevRequest:
     return state, _bind_questions(menu, query=request.query_text is not None)
 
 
-# This question asks whether the reading measures exactly what the nominated
-# word names. A calibration run swaps
-# these two to choose the wording on labelled pairs.
+# Asks whether the reading measures exactly what the word names. A calibration run swaps the wording
+# with this.
 STATED_WORD_INSTRUCTIONS = (
     "Does the measure {measure} measure only what '{word}' names in `variable_phrase`, "
     "under any wording, value or synonym? Judge the word alone, whatever the rest of the "
@@ -100,10 +73,7 @@ def restated_request(
     bindings: Sequence[SlotBindingDraft],
     served: Sequence[str] = (),
 ) -> JevRequest:
-    """The stated-word questions asked again once the bind has bound values: the variable
-    phrase in the state, and one ``unread|index|k`` noul per word k of `words`, quoting menu
-    shape `index` as the values `bindings` restrict it to, those its measure's definition
-    fixes, and the `served` readings when their names differ from its label (`describe`)."""
+    """The stated-word questions asked again over the shape as the bound values restrict it."""
     desc = describe(shape, bindings=bindings, definition=True, served=served)
     questions: dict[str, JevQuestion] = {
         unread_id(index, k): NoulModel(
@@ -117,8 +87,6 @@ def restated_request(
 
 
 def unread_id(shape: int, word: int) -> str:
-    """The ``unread|`` question id of word `word` of menu shape `shape`'s nominated
-    words."""
     return f"{UNREAD_PREFIX}{shape}|{word}"
 
 
@@ -179,8 +147,6 @@ def _bind_questions(menu: JevMenu, *, query: bool) -> dict[str, JevQuestion]:
             ),
         )
         words = request.nominated_words[i] if request.nominated_words else ()
-        # The stated-word questions also quote what the measure's definition fixes, which the
-        # menu's description leaves out.
         stated = describe(request.shapes[i], menu.menus[i].fixed, definition=True) if words else ""
         for k, word in enumerate(words):
             q[unread_id(i, k)] = NoulModel(
@@ -267,15 +233,7 @@ def move_questions(
     context: Mapping[str, str],
     splits: bool = True,
 ) -> dict[str, JevQuestion]:
-    """The ``split|P`` and ``narrow|P`` nouls on each slot of `slots`, a property dcid P and
-    the noun naming it, over the state field `field`. ``split|P`` asks whether the text
-    asks for a figure per value of P or a ranking of them ("by sector", "which sectors got
-    the most") that the house rule's table cannot give (`split_question`), and
-    ``narrow|P`` whether it limits the measure to a value or kind of P that table cannot
-    state (`narrow_question`). Both quote the table and its reading of the query from
-    `context` (`phase_rank_bind._house_move_context`). With `splits` false, where the
-    query does not ask any breakdown that table lacks (`phase_rank_bind._asks_unplaced_split`),
-    only the ``narrow|P`` nouls are asked."""
+    """`split|P` and `narrow|P` nouls for each slot. `splits=False` asks only `narrow|P`."""
     questions: dict[str, JevQuestion] = {}
     for prop, label in slots:
         house_table = context.get("house_table", "the house rule's table")
@@ -291,12 +249,7 @@ def move_questions(
 
 
 def split_question(label: str, *, field: str, house_table: str, house_reading: str) -> NoulModel:
-    """The ``split|P`` noul on the slot named `label`, over the state field `field`:
-    whether the text asks for a figure per value of the slot, or a ranking of its values,
-    that the house rule's table cannot give. The question quotes that table (`house_table`,
-    whose description lists the parts it can be split by) and its reading of the query
-    (`house_reading`), so a split the table gives in its slots, "by purpose" on the
-    CRS, reads false: the move keeps it."""
+    """Reads false for a split the house table gives in its slots, so the move keeps it."""
     return NoulModel(
         type="noul",
         instructions=(
@@ -318,13 +271,9 @@ def split_question(label: str, *, field: str, house_table: str, house_reading: s
 
 
 def narrow_question(label: str, *, field: str, house_table: str, house_reading: str) -> NoulModel:
-    """The ``narrow|P`` noul on the slot named `label`, over the state field `field`:
-    whether the text limits the measure to a value or kind of the slot that the house
-    rule's table cannot state. The question quotes that table (`house_table`, as
-    `jev_menu.describe` quotes a shape) and what it reads in the query and covers by
-    default (`house_reading`), while reusing the bind state. "ODA" reads
-    as aid type 206 on DAC2a, so it narrows nothing DAC2a loses; "education aid" names a
-    sector DAC2a has no value for."""
+    """Whether the text limits the measure to a value the house table cannot state. "education aid"
+    names a sector DAC2a has no value for, while "ODA" reads as its aid type.
+    """
     return NoulModel(
         type="noul",
         instructions=(
@@ -348,30 +297,24 @@ def narrow_question(label: str, *, field: str, house_table: str, house_reading: 
 
 
 _NON_NARROWING_PARTS = ("donor", "recipient", "year", "channel", "exclusion")
-"""The parts of a query `narrow_question` names as narrowing no slot, as "aid to Uganda"
-names a recipient."""
+"""Parts of a query that narrow no slot, as "aid to Uganda" names a recipient."""
 
 
 def _other_parts(label: str) -> str:
-    """`_NON_NARROWING_PARTS` less each the slot's noun `label` names, as a list: on a
-    channel slot, "through NGOs" names the slot itself, so the question cannot list a
-    channel among the words that narrow nothing."""
+    """A noun the slot itself names is left out: on a channel slot "through NGOs" does narrow."""
     own = {word.casefold() for word in _WORD_RE.findall(label)}
     parts = [part for part in _NON_NARROWING_PARTS if part not in own]
     return f"{', '.join(parts[:-1])} or {parts[-1]}"
 
 
 def span_id(prop: Prop, value: str) -> str:
-    """The ``span|`` question id of `value` on slot `prop`."""
     return f"span|{prop_id(prop)}|{value}"
 
 
 def span_questions(
     menu: JevMenu, values: Sequence[tuple[Prop, str]], *, measure: int
 ) -> dict[str, JevQuestion]:
-    """The span questions on `values`, each a slot and a value of it, and on the measure of
-    menu shape `measure`: which words of the variable phrase name each. The options are the
-    phrase's spans (`spans`) and `NONE`."""
+    """Which words name each value and the shape's measure, choosing among `spans` and `NONE`."""
     request = menu.request
     options: dict[str, str | None] = {
         **dict.fromkeys(spans(request.variable)),
@@ -406,9 +349,9 @@ def span_questions(
 
 
 def spans(variable: str) -> list[str]:
-    """Every run of one to five words of `variable`, as it spells them, words split at
-    whitespace, hyphens and slashes so "GDP" is a span of "debt-to-GDP", at most one fewer
-    than each choice contains."""
+    """Every run of one to five words, split also at hyphens and slashes so "GDP" is a span of
+    "debt-to-GDP", capped below the choice limit.
+    """
     words = list(_WORD_RE.finditer(variable))
     found: dict[str, None] = {}
     for i in range(len(words)):
@@ -418,9 +361,7 @@ def spans(variable: str) -> list[str]:
 
 
 def span_occurrences(variable: str, span: str) -> tuple[frozenset[int], ...]:
-    """Each occurrence of `span` in `variable`, as the positions of the words it covers,
-    words split as `spans` splits them, in phrase order. Empty when `span` is no span of
-    `variable`."""
+    """Word positions of each occurrence of `span`, split as `spans` splits."""
     words = list(_WORD_RE.finditer(variable))
     return tuple(
         frozenset(range(i, j + 1))
@@ -431,11 +372,7 @@ def span_occurrences(variable: str, span: str) -> tuple[frozenset[int], ...]:
 
 
 def label_occurrences(variable: str, label: str) -> tuple[frozenset[int], ...]:
-    """Each run of `variable` made of the words of `label` in the label's order, as the
-    positions of the words it covers, words split as `spans` splits them, in phrase order.
-    Case and the words that join alternatives (`UNION_CONNECTIVES`) are set aside, so
-    "public and publicly guaranteed debt" has one run of the label "public or publicly
-    guaranteed", and "publicly guaranteed and public debt" has none."""
+    """Word positions of each run writing `label` in order, ignoring case and union connectives."""
     asked = [word for word in _folded_words(label) if word not in UNION_CONNECTIVES]
     words = _folded_words(variable)
     content = [k for k, word in enumerate(words) if word not in UNION_CONNECTIVES]
@@ -448,8 +385,6 @@ def label_occurrences(variable: str, label: str) -> tuple[frozenset[int], ...]:
 
 
 def joins_alternatives(label: str) -> bool:
-    """Whether `label` names a union, by a word that joins alternatives
-    (`UNION_CONNECTIVES`), as "public or publicly guaranteed" does."""
     return not UNION_CONNECTIVES.isdisjoint(_folded_words(label))
 
 
@@ -458,8 +393,6 @@ def _folded_words(text: str) -> list[str]:
 
 
 def word_positions(variable: str, start: int, end: int) -> frozenset[int]:
-    """The positions of the words of `variable`, split as `spans` splits them, that the
-    characters `start` to `end` touch."""
     return frozenset(
         k
         for k, word in enumerate(_WORD_RE.finditer(variable))

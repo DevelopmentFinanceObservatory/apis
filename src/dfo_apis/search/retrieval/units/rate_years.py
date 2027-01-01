@@ -1,11 +1,4 @@
-"""The years a plan's rows convert under a unit request, read from the conversion tables
-in memory.
-
-The region door narrows an answer to the period its conversion covers
-(`convertibility.unit_request_period`), and an answer states the years its series hold
-data in under the request (`ResolvedSpec.years_with_data`, `request_rate_years`). Both read
-one builder, `converted_years`, which needs the plan and the catalogue alone.
-"""
+"""The years a plan's rows convert under a unit request, read from the conversion tables in memory."""
 
 from __future__ import annotations
 
@@ -50,20 +43,12 @@ from dfo_data_tools.materialise.rates.recipes import (
 )
 
 type FacetKey = tuple[str | None, str | None]
-"""A served facet's unit and provenance axis value (`elected_dataset.provenance_axis`, the
-declared dataset's id), the two axes a conversion decision reads."""
 
 
 def served_keys(plan: ReadPlan) -> dict[str, tuple[FacetKey, ...]]:
-    """Each StatVar's facet keys `plan` serves rows under, in plan order and, within a
-    StatVar, in the order its series' groups name them. The door's period and conversion
-    decisions (`convertibility._served_keys`) and an answer's years with data
-    (`request_rate_years`) all read these keys.
-
-    A per-series read keys each served series' group facets, and under `latest` only the
-    series whose read's one period has a year (`PairPlan.series_dates`). A bulk read keys
-    its served members under the lead's unit and provenance, which every facet its group's
-    selection serves (`BulkPlan.selected`) and every facet continuing the lead share."""
+    """Each StatVar's unit and provenance keys that `plan` serves rows under. The period, the
+    conversion decision and years with data must all read these.
+    """
     if isinstance(plan, BulkPlan):
         best = plan.elected
         if best is None:
@@ -91,16 +76,10 @@ def converted_years(
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue,
 ) -> ConvertedYears | None:
-    """The years of `years`, every year the recipe's tables hold when None, whose rows of
-    `plan` convert under `unit_request` (`unit.conversion.ConversionAvailability`). The rows
-    are those of each StatVar's served facet keys (`served_keys`) that `reads_tables` says
-    read the tables: they convert from their facets' currencies into the target currency,
-    or into each currency the role's served entities are named by, and at constant prices
-    through each entity the plan serves on the recipe's deflator role, in the request's
-    base year. The period a unit request shows (`convertibility.unit_request_period`) and
-    the years an answer's series hold data in (`request_rate_years`) both read it.
+    """The years of `years` (every table year when None) whose rows convert under `unit_request`.
 
-    None where the rows' availability is unknown (`_request_availability`)."""
+    `reads_tables` selects the facet keys that need the tables. None where availability is unknown.
+    """
     found = _request_availability(
         plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
     )
@@ -123,15 +102,12 @@ def request_base_years(
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue,
 ) -> tuple[int, ...] | None:
-    """The base years at which the constant-price `unit_request` converts the rows a read of
-    `plan` finds, whatever base year it names (`ConversionAvailability.accepted_base_years`),
-    `reads_tables` and the rest as `converted_years` takes them. None where the rows'
-    availability is unknown (`_request_availability`).
+    """The base years at which a constant-price request converts the plan's rows, whatever year it
+    names.
 
-    `whole` is whether the answer reads every year of its plan (`read_years`), as a stored
-    definition does. One without a native rate then refuses at every base year. Any other
-    answer is narrowed to the run converting most (`conversion.conversion_period`), but
-    for `latest`, whose years no window states."""
+    `whole` means the answer reads every year of its plan, as a stored definition does, so a year
+    without a native rate refuses every base year.
+    """
     found = _request_availability(
         plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
     )
@@ -151,9 +127,9 @@ def request_rate_gap(
     catalogue: ConversionCatalogue,
     years: frozenset[int] | None = None,
 ) -> RateGap | None:
-    """What the tables lack for the refused `unit_request` over `plan`, and what converts
-    instead (`RateGap`), the arguments and None as in `request_base_years`. `years` are those
-    the answer has rows in where `plan` reads others, as for a composite."""
+    """What the tables lack for the refused request and what converts instead. `years` overrides the
+    plan's rows, as for a composite.
+    """
     found = _request_availability(
         plan, unit_request, reads_tables, declared_roles=declared_roles, catalogue=catalogue
     )
@@ -202,9 +178,7 @@ def request_rate_gap(
 
 @dataclass(frozen=True)
 class _RequestYears:
-    """The years a refused or settled constant-price request reads: `read`, those a read finds
-    rows in, `whole`, whether the answer reads every one, and `constant_run`, the longest run
-    of their span that converts."""
+    """The rows' years, whether the answer reads all of them, and the longest converting run."""
 
     read: frozenset[int]
     whole: bool
@@ -227,7 +201,6 @@ class _RequestYears:
         )
 
     def accepted(self, found: _RequestAvailability) -> tuple[int, ...]:
-        """The base years at which the rows read convert (`request_base_years`)."""
         availability = found.availability
         if self.whole:
             native = availability.native_years
@@ -247,9 +220,6 @@ def _hull(years: frozenset[int]) -> frozenset[int]:
 
 @dataclass(frozen=True)
 class _RequestAvailability:
-    """The availability of the rows a unit request converts, the currencies they convert from
-    (`natives`) and those it converts them into (`targets`)."""
-
     availability: ConversionAvailability
     natives: frozenset[str]
     targets: frozenset[str]
@@ -263,12 +233,9 @@ def _request_availability(
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue,
 ) -> _RequestAvailability | None:
-    """The availability of the rows of `plan` that `reads_tables` says read the tables, and the
-    currencies `unit_request` converts them into.
-
-    None when no served row reads the tables, their facets name no single recipe or a unit
-    outside a currency, the plan's roles place no deflator role or no role the target
-    names, or the request names no target currency the tables can be read for."""
+    """None when no served row reads the tables, or their recipe, unit, roles or target currency
+    cannot be settled.
+    """
     keys = {
         key for sv, by_key in served_keys(plan).items() for key in by_key if reads_tables(sv, key)
     }
@@ -303,22 +270,12 @@ def request_rate_years(
     *,
     catalogue: ConversionCatalogue | None,
 ) -> frozenset[int] | Literal["undecided"] | None:
-    """The years in which the exchange-rate table holds every rate the unit request among
-    the identity's `facets` converts `plan`'s rows with (`converted_years`,
-    `ConvertedYears.rates`), as the door narrows an answer by them
-    (`convertibility.unit_request_period`).
+    """The years with every rate the identity's unit request needs for `plan`'s rows.
 
-    This reads the identity's request, where the door reads its own election. A row reads
-    the tables unless the request is for current prices in its facet's own currency, and
-    the roles are the plan's (`plan_roles`), where the door reads the elected selections
-    (`convertibility.facet_selections`) and the survivors' declared roles. The key set read
-    here holds every key the door converts, so a difference adds a native currency or a
-    second recipe, or leaves a role the target names undeclared, and each of those states
-    fewer years or none.
-
-    None when no row reads the tables, that is with no unit request or one every served
-    facet satisfies natively. `UNDECIDED` when no catalogue is loaded or `converted_years` cannot read the
-    conversion."""
+    This reads the identity's request where the door reads its own election. Its key set covers the
+    door's, so a difference states fewer years or none. None when no row reads the tables;
+    `UNDECIDED` when the conversion cannot be read.
+    """
     binding = (facets or {}).get("unit")
     if not isinstance(binding, IdentityFacetValueRequest):
         return None
@@ -348,11 +305,11 @@ def target_currencies(
     declared_roles: tuple[str, ...],
     catalogue: ConversionCatalogue,
 ) -> frozenset[str]:
-    """The currencies `unit_request` converts the plan's rows into: its ISO code, or each
-    national currency of the entities the plan serves on the role it names
-    (`graph_role_for_spec_role`), leaving out an entity no single currency names, whose
-    rows the conversion omits. Raises `RecipeNotDeclaredError` for a role the members do
-    not declare."""
+    """The currencies the request converts into, leaving out entities no single currency names.
+
+    Raises:
+        RecipeNotDeclaredError: the members do not declare the requested role.
+    """
     currency = unit_request.currency
     if isinstance(currency, str):
         return frozenset({currency})

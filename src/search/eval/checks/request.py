@@ -1,8 +1,5 @@
-"""``request``: the window and unit the answer's datasets ask for.
-
-Reads ``window.{kind,from,to}`` and ``unit`` in the stored definition of each dataset the part
-names, comparing only the unit fields the case sets. ``unit: none`` asserts no conversion
-request, which a definition states by omitting ``unit``.
+"""`request`: the window and unit each named dataset's definition records. `unit: none` asserts no
+conversion request.
 """
 
 from __future__ import annotations
@@ -32,7 +29,6 @@ from search.eval.checks.native import dataset_ids
 def request(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Every named dataset's definition records the expected window and unit request."""
     if block.window is None and block.unit is None:
         return NA
     return _native_request(block, part, ctx)

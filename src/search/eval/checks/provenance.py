@@ -1,17 +1,4 @@
-"""``provenance``: the Data Commons and provenance dcid the answer's source names.
-
-Reads the one ``source`` the part names as served or provider reported
-(``parts[].names[].{node,kind,origin}``), its Data Commons from the bound catalogue, and for
-``bound`` whether ``facets.provenance`` of the dataset's stored definition is a value. Each
-family names its provenance, which a status block's ``provenance`` replaces when it names an
-origin or dataset. A block naming only ``bound`` adds it to the family's. A family passes when
-its measure, scored as the ``measure`` check scores it (``measure._native_form``), passes and
-the source is its provenance, so measure and provenance pass on one family. A family whose
-slots or dataset are unconfirmed reads unverifiable. When the measure check fails every
-family, the source is compared with every family's provenance. A candidates or unsupported part
-attributes no source, so the check is unverifiable there. A block with a ``provenance`` and no
-``measure`` needs the source alone.
-"""
+"""`provenance`: the answer's source. A family's measure and provenance must pass together."""
 
 from __future__ import annotations
 
@@ -41,8 +28,9 @@ from search.eval.checks.native import dataset_ids
 
 
 def _expected(block: Provenance | None, family: Provenance | None) -> Provenance | None:
-    """What a form's answers must include: the block's provenance when it names an origin or
-    dataset, else the family's, with the block's ``bound`` either way."""
+    """The block's provenance when it names an origin or dataset, else the family's, with the
+    block's `bound` either way.
+    """
     if block is None:
         return family
     if block.names_source or family is None:
@@ -54,12 +42,10 @@ def _expected(block: Provenance | None, family: Provenance | None) -> Provenance
 def provenance(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The answer includes the provenance its expectation names."""
     return _native_provenance(block, part, ctx)
 
 
 def _declared_origin(node: str, catalogue: Any) -> str | None:
-    """Use a direct row or every declared component/member with one agreed origin."""
     if catalogue is None:
         return None
     if (row := catalogue.provenance(node)) is not None:
@@ -87,9 +73,7 @@ def _declared_origin(node: str, catalogue: Any) -> str | None:
 def match_native_source(
     expected: Provenance, node: str | None, definition: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Whether `node`, the source a dataset serves, is `expected`'s dataset and origin, and
-    whether its `definition` binds a source as `expected` says. `node` is None when the answer
-    names no single source."""
+    """`node` is None when the answer names no single source."""
     checks = []
     if node is None and (expected.dataset is not None or expected.origin is not None):
         checks.append(unverifiable("provenance: served source is not uniquely stated"))

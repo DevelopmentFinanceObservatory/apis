@@ -42,16 +42,12 @@ from search.eval.apis_auth import apis_auth
 
 RELEASE_ENV = "GRAPH_RELEASE_URI"
 CATALOGUE_ENV = "ORIGIN_CATALOGUE_URI"
-# What the image reports when it was built without a commit.
 _UNKNOWN_COMMIT = "unknown"
-# Reads of the served builds. Back-to-back reads often reach one warm instance, so
-# they sample the fleet; they do not prove every instance has swapped.
+# Back-to-back reads often reach one warm instance, so they do not prove every instance has swapped.
 SERVED_READS = 3
 
 
 def deployed_commit(url: str, *, client: httpx.Client | None = None) -> str | None:
-    """The commit the service at ``url`` reports in ``x-dfo-commit``, or None when it
-    reports none or ``unknown``."""
     owned = client is None
     client = client or httpx.Client(auth=apis_auth(), timeout=30)
     try:
@@ -65,15 +61,13 @@ def deployed_commit(url: str, *, client: httpx.Client | None = None) -> str | No
 
 
 def served_builds(url: str, *, client: httpx.Client | None = None) -> dict[str, list[str]]:
-    """The distinct served build IDs, in first-seen order; ``catalogue`` has none."""
     owned = client is None
     client = client or httpx.Client(auth=apis_auth(), timeout=30)
     served: dict[str, list[str]] = {"release": [], "catalogue": []}
     failures: list[Exception] = []
     try:
         for _ in range(SERVED_READS):
-            # One failed read leaves the others; only when every read fails is the
-            # reading lost.
+            # One failed read leaves the others.
             try:
                 response = client.get(f"{url.rstrip('/')}/v2", follow_redirects=False)
                 response.raise_for_status()
@@ -96,21 +90,16 @@ def served_builds(url: str, *, client: httpx.Client | None = None) -> dict[str, 
 
 
 def release_id(release_uri: str) -> str | None:
-    """The release id the graph release pointer under ``release_uri`` names."""
     pointer = read_pointer(release_uri)
     return pointer.release_id if pointer is not None else None
 
 
 def catalogue_build_id(catalogue_uri: str) -> str | None:
-    """The build id the origin catalogue pointer under ``catalogue_uri`` names."""
     pointer = json.loads(read_uri_bytes(join_uri(catalogue_uri, FORMAT_ROOT, POINTER_FILE)))
     return str(pointer["build_id"])
 
 
 def _reading[T](name: str, read: Callable[[], T | None]) -> T | None:
-    """``read()``, or None with a message on stderr when it raises."""
-    # Any failure leaves the reading unknown; see the module docstring for what the
-    # workflow does with each.
     try:
         return read()
     except Exception as exc:
@@ -121,7 +110,6 @@ def _reading[T](name: str, read: Callable[[], T | None]) -> T | None:
 def fingerprint(
     url: str, *, release_uri: str, catalogue_uri: str
 ) -> dict[str, str | list[str] | None]:
-    """Every reading the nightly's skip compares; see the module docstring."""
     served = _reading("served builds", lambda: served_builds(url)) or {}
     return {
         "deployed": _reading("deployed commit", lambda: deployed_commit(url)),

@@ -1,14 +1,6 @@
 """An executor, its admission semaphore, and its shutdown drain.
 
-The API process has one per work class (`dfo_apis.datasets.admission.classes`), and the shares doors
-have their own (`dfo_apis.presentation.shares.operations`). The
-module imports only the standard library, `dfo_data_tools.platform`, `dfo_apis.datasets.admission.background_admission`,
-`dfo_apis.datasets.admission.ledger` and `dfo_apis.datasets.runtime.shutdown`, so any surface's doors can use it.
-
-An executor can keep threads for Studio (`studio_reserve`), which an outside caller leaves free,
-and send background callers to an executor of their own (`background`), which they take only
-without waiting. A caller who finds no free thread is refused at once or waits according to the
-door's policy.
+Imports stay few so that any surface's doors can use it.
 """
 
 from __future__ import annotations
@@ -28,20 +20,15 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 
 logger = logging.getLogger(__name__)
 
-# How often a request waiting for a permit (`ClassExecutor.run`'s `wait_seconds`) tries again.
 _ADMISSION_POLL_SECONDS = 0.02
 
 
 @dataclass(frozen=True)
 class Seat:
-    """A job's semaphore permit on `executor`, with the caller class it runs as
-    (`ClassExecutor.take_seat`)."""
-
     executor: ClassExecutor
     caller: CallerClass
 
     def release(self) -> None:
-        """Give back the semaphore unit."""
         self.executor.semaphore.release()
 
 
@@ -49,10 +36,8 @@ class Seat:
 class ClassExecutor:
     """An executor and same-sized admission semaphore.
 
-    `name` is the surface-qualified executor name (`datasets-read`). It prefixes the
-    worker thread names and appears in the shutdown drain log line. The executor runs every
-    job under a copy of its submitter's context, so a door that submits to it directly still
-    reads the request's bound graph release and origin catalogue.
+    Every job runs under a copy of its submitter's context, so it reads the request's bound graph
+    release and origin catalogue.
     """
 
     executor: ContextCarryingExecutor
@@ -65,9 +50,10 @@ class ClassExecutor:
     no_wait: bool = False
 
     def take_seat(self, caller: CallerClass, *, headroom: int = 0) -> Seat | None:
-        """Take a thread for `caller` without waiting, while more than `headroom` stay free:
-        a background caller's from the `background` executor when there is one, and an outside
-        caller's leaving at least `studio_reserve`. Returns the seat, or `None` when none is free."""
+        """Take a thread without waiting, while more than `headroom` stay free. Outside callers also
+        leave `studio_reserve`, and background callers use the `background` executor when there
+        is one.
+        """
         if self.background is not None and caller is CallerClass.background:
             return self.background.take_seat(caller)
         if caller is CallerClass.outside:
@@ -78,11 +64,9 @@ class ClassExecutor:
 
     @property
     def busy(self) -> int:
-        """The threads taken now."""
         return self.pool_size - self.semaphore.free
 
     def has_thread(self, caller: CallerClass) -> bool:
-        """Whether a thread is free to `caller` now, taking none."""
         if self.background is not None and caller is CallerClass.background:
             return self.background.has_thread(caller)
         kept = self.studio_reserve if caller is CallerClass.outside else 0
@@ -103,37 +87,13 @@ class ClassExecutor:
     ) -> T:
         """Run `job` on the executor under the caller's context behind bounded admission.
 
-        The job is seated as the request's caller class (`ledger.caller_class`), which is bound
-        in the job's context (`ledger.admitting_as`), so its ledger reservations charge the same
-        class. On an executor with a `background` one, a background job tries once, whatever
-        `wait_seconds` says.
-
-        `refuse` builds the door's backpressure exception, raised when no permit it may take
-        comes free within `wait_seconds` and when the executor has shut down. The wait polls
-        the semaphore every `_ADMISSION_POLL_SECONDS` on the event loop, so no thread blocks on
-        it and a cancelled wait has no permit. The default `0` takes a free permit or refuses.
-        A done callback on the executor future releases the permit, so cancelling a queued
-        future frees it and a running job keeps it until the job returns. On `BrokenExecutor`,
-        which signals a permanently failed pool, the permit is released, the failure is logged,
-        and the error propagates.
-
-        `keep_waiting`, when given, is asked at every poll of the wait, and a false answer ends
-        the wait with `refuse()`, as a caller whose bound graph release was swapped out drops
-        it (`admission.bound_release_served`).
-
-        `headroom` is the permits that must stay free after this job takes one
-        (`HeadroomSemaphore.acquire_leaving`). A background mint leaves one for other callers.
-        A callable is asked at every poll, so a waiting job can leave room for others that
-        arrive while it waits.
-
-        `timings`, when given, records `queue` from this call to the job's start, the wait for
-        a permit included, and `handoff` from the job's finish to this coroutine resuming on
-        the event loop.
-
-        `on_done`, when given, is called once: when the job ends, from the executor future's
-        done callback, or at once when the job is never submitted. A caller that stops
-        waiting, for example at its deadline, leaves `on_done` to the job's end. This keeps
-        any reservation the caller made for the job active until it finishes.
+        The wait polls on the event loop, so no thread blocks and a cancelled wait has no permit.
+        The permit is released when the job ends, not when its caller stops waiting, and `on_done`
+        is called then too, so the caller's reservation lasts as long as the job. A background job
+        on an executor with a `background` one never waits. `refuse` builds the exception raised
+        when no permit comes free in `wait_seconds`, when `keep_waiting` turns false or when the
+        executor has shut down. `headroom` is the permits left free, asked at every poll when
+        callable.
         """
         entered = time.perf_counter()
         caller = caller_class() if caller is None else caller
@@ -167,12 +127,8 @@ class ClassExecutor:
         entered: float | None = None,
         on_done: Callable[[], None] | None = None,
     ) -> T:
-        """Run `job` on the executor under `seat`, which the caller took (`take_seat`) and which
-        this call owns from its start. It is released when the job ends, or at once when the
-        job is never submitted, and `on_done` is called then too. The job runs as the seat's
-        caller class. `refuse`, `timings`, `on_done` and the release on `BrokenExecutor` are as
-        `run` describes. `entered` is where the `queue` phase starts, the call itself by
-        default.
+        """`run` under a `seat` the caller took, which this call owns: it is released when the job
+        ends, or at once when the job is never submitted.
         """
 
         entered = time.perf_counter() if entered is None else entered
@@ -195,8 +151,6 @@ class ClassExecutor:
         refuse: Callable[[], Exception],
         on_done: Callable[[], None] | None = None,
     ) -> Future[T]:
-        """Submit work with a reserved seat and return it only when the future ends."""
-
         def release() -> None:
             try:
                 seat.release()
@@ -226,13 +180,7 @@ class ClassExecutor:
         return future
 
     def drain(self, budget: ShutdownBudget) -> None:
-        """Wait until every permit is free or the shutdown budget expires.
-
-        Run off the event loop. Acquired permits are released immediately, so
-        the drain leaves the semaphore's capacity unchanged. Log the permits
-        still in use when the budget expires. The caller closes its dependencies
-        anyway.
-        """
+        """Wait until every permit is free or the shutdown budget expires. Run off the event loop."""
         acquired = 0
         for _ in range(self.pool_size):
             remaining = budget.remaining()
@@ -252,8 +200,7 @@ class ClassExecutor:
 
 
 class _TimedJob[T]:
-    """A job that records its `queue` phase, from `entered` to its start, and its `handoff`
-    phase on demand. A job still running when its caller stops waiting records no `handoff`."""
+    """A job still running when its caller stops waiting records no `handoff`."""
 
     def __init__(self, job: Callable[[], T], timings: PhaseTimings, *, entered: float) -> None:
         self._job = job
@@ -282,11 +229,7 @@ def build_class_executor(
     background: ClassExecutor | None = None,
     no_wait: bool = False,
 ) -> ClassExecutor:
-    """Build an executor and same-sized bounded semaphore.
-
-    Separate executors keep blocked datastore work from starving other
-    surfaces. The bounded semaphore raises on double release.
-    """
+    """Separate executors keep blocked datastore work from starving other surfaces."""
     door_name = f"{surface}-{name}"
     return ClassExecutor(
         executor=ContextCarryingExecutor(max_workers=pool_size, thread_name_prefix=door_name),

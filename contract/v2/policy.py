@@ -15,7 +15,6 @@ ROUTE_NUMBER = re.compile(r"[Rr]outes?\s+\d")
 
 
 def compatibility(document: dict) -> str:
-    """The paragraph of `info.description` that starts "Compatibility.", without that word."""
     for paragraph in document["info"]["description"].split("\n\n"):
         if paragraph.startswith("Compatibility. "):
             return paragraph.removeprefix("Compatibility. ")
@@ -23,7 +22,6 @@ def compatibility(document: dict) -> str:
 
 
 def _strings(value: object, place: str) -> Iterator[tuple[str, str]]:
-    """Each string under `value`, with its place as a JSON pointer."""
     if isinstance(value, str):
         yield place, value
     elif isinstance(value, dict | list):

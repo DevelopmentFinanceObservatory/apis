@@ -62,50 +62,29 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from dfo_data_tools.platform.runtime.request_deadline import detached_context
 
 MAX_EVERY_PLACE: Final = 5_000
-"""The most places a StatVar's unfiltered read returns before its scope falls back to countries.
-It admits GDP (1,996 places on dev) and life expectancy (1,846). A group's facet probe
-counts each member's own places against `facets._MAX_COLLECTION_PROBE_PAIRS` (200,000), so 40
-members at a full 5,000-place scope fit. A row of `datasets.capped_place_list` does not name the
-cap its list passed, so raising this cap or `MAX_EVERY_PLACE_BYTES` means emptying that table."""
+"""The most places a variable's scope lists. A row of `datasets.capped_place_list` does not name the
+cap its list passed, so raising this or `MAX_EVERY_PLACE_BYTES` means emptying that table.
+"""
 
 
 MAX_EVERY_PLACE_BYTES: Final = MAX_EVERY_PLACE * 64
-"""The most body bytes the unfiltered read downloads before its scope falls back to countries,
-as it does past `MAX_EVERY_PLACE`. It allows 64 bytes a place, and a listed place costs its dcid
-plus 3 bytes of quoting and separator: on dev GDP's 1,996 places arrive in 46,215 bytes (23 a
-place) and `Count_Person_Female`'s 701,813 in 23.8 MB (34 a place). The cap, 320,000 bytes,
-stops that read after its first 1.3 percent."""
+"""Bounds the download, at 64 bytes a place."""
 
 
 EVERY_PLACE_SECONDS: Final = 2.0
-"""How long a request waits for a StatVar's unfiltered read before it takes the StatVar's
-countries for that request. The read runs on to `SETTLE_SECONDS`. On dev a light read takes 0.5
-to 1.0 s cold, and 1.0 s at the median beside dense reads 16 at once. Every read past 2 s
-listed hundreds of thousands of places or failed."""
+"""How long a request waits before it takes the countries; the read runs on to `SETTLE_SECONDS`."""
 
 
 SETTLE_DEADLINE_SECONDS: Final = 30.0
-"""How long an unfiltered read may take from when it is submitted to the settle pool: its wait
-for a settle thread and a GET slot, plus its own `SETTLE_SECONDS`. A read past it ends unsettled
-and is not memoised, and a queued read whose bound has passed ends without a request, so no read
-holds a settle thread, or delays process exit, longer than this after its submission."""
+"""From submission to the settle pool, so no read ties up a thread or delays process exit longer."""
 
 
 MAX_QUEUED_SETTLES: Final = 1_000
-"""The most queued reads no call waits for: probe reads past `MAX_COLD_READS_PER_REQUEST`,
-and reads whose calls' waits have all ended. At the dev rate of 100 light reads in 1.7 s a full
-queue drains in about 17 s. A probe read past the cap that arrives at a full queue is not
-queued, and a call whose wait ends past the bound drops its queued reads no other call waits
-for; either starts when a later request needs it. A read a call waits for is always queued."""
+"""Bounds the queued reads no call waits for. A read a call waits for is always queued."""
 
 
 MAX_COLD_READS_PER_REQUEST: Final = 100
-"""The most probe reads one request waits for off the settle pool, counted across the calls
-that share its presence (`known`) in the order they probe: reads it starts, and reads it joins
-that wait in another call's lane. A call waits `EVERY_PLACE_SECONDS` for each of them however
-many reads the pool runs. A request probing more StatVars takes their countries for the rest
-and queues their reads to settle. The StatVars a call consults are waited for outside the cap.
-On dev 100 light reads take 1.7 s 16 at once."""
+"""Bounds one request's wait; the rest take their countries and queue to settle."""
 
 
 pool = ThreadPoolExecutor(max_workers=SETTLE_THREADS, thread_name_prefix="place-scope")
@@ -121,33 +100,13 @@ def read_default_presence(
     deadline: float | None = None,
     settle: bool = False,
 ) -> DefaultPresence:
-    """The default scopes of `consulted` and `stat_vars` by the module's rule, added to
-    `known`.
+    """The default scopes of `consulted` and `stat_vars`, added to `known`.
 
-    `consulted` names the statistical variables whose scopes decide the caller's answer, and the rest of
-    `stat_vars` are the statistical variables it probes. The presence covers both, and a `StatVar` in both is
-    consulted. Every caller names its consulted statistical variables, empty when its answer rests on none,
-    so a call that passes many statistical variables probes them under the per-request cap unless it says
-    its answer reads each. The call waits `EVERY_PLACE_SECONDS` for every
-    consulted `StatVar`'s read, outside `MAX_COLD_READS_PER_REQUEST`, and for probe reads up to
-    the cap, in the order given. Consulted reads lead the call's lane.
-
-    `availability` reads our mixer's `/availability`. A UN variable reads the one
-    `graph.un_availability()` returns, and a graph that reaches none raises
-    `MaterialisationUsageError` before any read. statistical variables `known` covers are not read again,
-    and `known.cold_reads` counts towards `MAX_COLD_READS_PER_REQUEST`. With nothing to read it
-    does not make any request, and an empty `stat_vars` without `known` returns an empty presence.
-    Earth's countries come from `known.countries`, else from one `earth_countries` read when a
-    `StatVar` falls back. A listing naming none raises `DefaultScopeUnknownError`. `deadline`,
-    the request's, bounds every wait and graph read, and one it ends raises
-    `PlaceScopeDeadlineError`. A failed availability read the countries fallback does not cover
-    raises `PlaceScopeReadError` for a consulted `StatVar`, or any `StatVar` with `settle`, and
-    leaves a probe unsettled. Any other error propagates. With `settle`, it waits for every
-    `StatVar`'s read to end, past `EVERY_PLACE_SECONDS` and the per-request cap.
-
-    Every read bypasses the bound catalogue's unit restriction (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`),
-    so the countries fallback counts every unit, as a Datasets mint's scope does, and a
-    Search answer limited to a unit covers the places its mint covers.
+    `consulted` variables decide the caller's answer and are waited for outside the per-request cap.
+    `settle` waits for every read to end. Reads lift the catalogue's unit restriction, so a
+    unit-limited Search answer covers the places its mint covers. Raises `MaterialisationUsageError`
+    without a UN reader for a UN variable, `DefaultScopeUnknownError` for no countries,
+    `PlaceScopeDeadlineError` and `PlaceScopeReadError`.
     """
     with unit_lifted_reads():
         return _read_default_presence(
@@ -171,12 +130,10 @@ def _read_default_presence(
     deadline: float | None,
     settle: bool,
 ) -> DefaultPresence:
-    """`read_default_presence`'s read, under the catalogue it binds."""
     stat_vars = list(stat_vars)
     deciding = dict.fromkeys(consulted)
     waited_before = request_waits.get()
-    # A consulted `StatVar` the request has as a countries fallback is read again, unless the
-    # request already waited its window for the read, which still runs.
+    # A consulted countries fallback is read again, unless the request already waited for that read.
     with lock:
         missing = [
             sv
@@ -242,8 +199,8 @@ def _read_default_presence(
                 outcomes[sv] = Fallback.TRANSIENT
         for flight in waiting.values():
             join_wait(flight)
-        # The reads the call waits for lead its lane, so `dispatch` meets a read no call
-        # waits for only once the lane has no other.
+        # Awaited reads lead the lane, so `dispatch` meets an unawaited one only once no other
+        # remains.
         lane.extend(unawaited)
         if lane:
             lanes.appendleft(lane)
@@ -264,8 +221,8 @@ def _read_default_presence(
             deadline=deadline,
             probes=() if settle else frozenset(waiting).difference(deciding),
         )
-        # A read this call leaves may be dropped, which ends its flight, so the missed ones
-        # are the flights still open here.
+        # A read this call leaves may be dropped, which ends its flight, so count only flights still
+        # open.
         missed = [sv for sv, flight in waiting.items() if not flight.done()]
         if missed and not settle:
             log_missed_wait(missed, waited_before)
@@ -319,8 +276,6 @@ def _read_default_presence(
 
 
 def _recall_passed_caps(keys: Iterable[MemoKey]) -> None:
-    """Memoise the definite outcome of each of `keys` the memo lacks whose list the store of
-    passed caps names (`place_scope.PassedCaps`), from one lookup."""
     if (store := passed_caps()) is None:
         return
     with lock:
@@ -344,7 +299,6 @@ def default_place_scope(
     deadline: float | None = None,
     settle: bool = False,
 ) -> DefaultPlaceScope:
-    """The default scope of `stat_var` (`read_default_presence`)."""
     return read_default_presence(
         graph=graph,
         availability=availability,
@@ -356,17 +310,11 @@ def default_place_scope(
 
 
 def dispatch() -> None:
-    """Submit lane reads while a settle thread is free, one read from each lane in turn: a lane that
-    gave a read goes to the back of `lanes`, and a new lane enters at the front, so it takes
-    the next free thread. Runs when a call queues its lane and when a submitted read ends. A
-    lane entry is taken only while its flight is still the key's registered flight, unfinished
-    and off the pool. `end_flight` removes it from `flights` under `lock` before it resolves,
-    so a read cancelled while it waited, or one another lane with the same flight already ran
-    or is running, is skipped. `next_read` decides which reads may take a thread. A lane whose
-    next read may not waits at the back of `lanes`. Runs too when a call's wait ends, as a
-    running read that loses its last waiter frees capacity for reads a call waits for. A read
-    that ends at its submission, failed or run inline, frees its thread at once, so the loop
-    goes on rather than nest."""
+    """Submit lane reads round-robin while a settle thread is free, new lanes first.
+
+    Skips flights no longer registered or already on the pool. It loops, not nests, when a read ends
+    at submission.
+    """
     while True:
         with lock:
             read = next_read()
@@ -379,12 +327,9 @@ def dispatch() -> None:
 
 
 def _leave(waited: Mapping[MemoKey, Future[Outcome]]) -> None:
-    """End a call's wait on the flights of `waited`, in the order it queued them. A flight it
-    was the last call waiting on is not waited for when a thread frees, and counts, while it
-    runs, against the reads no call waits for (`next_read`), so the call dispatches again.
-    While more queued reads than `MAX_QUEUED_SETTLES` have no waiter, the call's such reads are
-    dropped, last queued first. Each leaves `flights` and resolves `TRANSIENT`, unmemoised,
-    and its lane entries are skipped."""
+    """End a call's wait. Reads left without a waiter count against the unawaited budget, and past
+    `MAX_QUEUED_SETTLES` are dropped unmemoised.
+    """
     dropped: list[Future[Outcome]] = []
     with lock:
         for flight in waited.values():
@@ -406,9 +351,7 @@ def _leave(waited: Mapping[MemoKey, Future[Outcome]]) -> None:
 
 
 def _register(key: MemoKey) -> Future[Outcome]:
-    """A new single flight for `key`, which `submit` starts. The caller has `lock`. A
-    flight leaves `flights` on every end: resolved by `_settle`, failed to submit, its pool
-    task cancelled, or itself cancelled."""
+    """The caller has `lock`."""
     flight: Future[Outcome] = Future()
     flight.add_done_callback(lambda done: _on_cancel(key, done) if done.cancelled() else None)
     flights[key] = flight
@@ -416,18 +359,15 @@ def _register(key: MemoKey) -> Future[Outcome]:
 
 
 def _on_cancel(key: MemoKey, flight: Future[Outcome]) -> None:
-    """End a cancelled flight. `Future.cancel` alone leaves `concurrent.futures.wait` blind to
-    the cancellation until its timeout, so notify its waiters first."""
+    """`Future.cancel` alone leaves `concurrent.futures.wait` blind until its timeout, so notify
+    waiters.
+    """
     flight.set_running_or_notify_cancel()
     end_flight(key, flight)
 
 
 def submit(read: Read) -> None:
-    """Submit `read` to `pool` in a copy of its context, as reads of one lane run at once,
-    under a deadline `SETTLE_DEADLINE_SECONDS` from now. The caller does not have `lock`, so
-    an executor that runs the read inline cannot deadlock on it. A failed submission ends the
-    flight with its error, and a pool task cancelled before it runs, as a pool shutdown cancels
-    queued tasks, cancels the flight."""
+    """The caller must not hold `lock`, so an executor running the read inline cannot deadlock."""
     key, reader, flight, context = read
     deadline = time.monotonic() + SETTLE_DEADLINE_SECONDS
     try:
@@ -443,12 +383,9 @@ def submit(read: Read) -> None:
 def _settle(
     key: MemoKey, reader: AvailabilityReader, flight: Future[Outcome], *, deadline: float
 ) -> None:
-    """One `StatVar`'s unfiltered availability read under `deadline`, memoised under `key` when
-    definite, resolving `flight`. The flight ends before it resolves, so a later request finds
-    the memo or no flight. `flight` resolves outside `lock`, so its waiters' callbacks never
-    run under it. A read that ends in an error logs it once, whether or not a request still
-    waits for it. A list that passed a cap goes to the store of passed caps last, once every
-    waiter has its outcome."""
+    """The flight ends before it resolves, so a later request finds the memo or no flight, and it
+    resolves outside `lock`.
+    """
     try:
         with lock:
             claim = claim_of(flight)
@@ -469,7 +406,7 @@ def _settle(
     if over_cap := outcome is Fallback.OVER_CAP:
         outcome = Fallback.DEFINITE
     end_flight(key, flight, outcome=outcome)
-    # A flight cancelled while its read ran stays cancelled. The outcome is memoised above.
+    # A flight cancelled while its read ran stays cancelled.
     with contextlib.suppress(InvalidStateError):
         flight.set_result(outcome)
     if over_cap and (store := passed_caps()) is not None:
@@ -477,8 +414,6 @@ def _settle(
 
 
 def end_flight(key: MemoKey, flight: Future[Outcome], *, outcome: Outcome | None = None) -> None:
-    """Remove `flight` from `flights` and `on_pool` and memoise its definite `outcome`, under
-    `lock`."""
     with lock:
         on_pool.discard(flight)
         if flights.get(key) is flight:
@@ -488,15 +423,12 @@ def end_flight(key: MemoKey, flight: Future[Outcome], *, outcome: Outcome | None
 
 
 def every_place(stat_var: str, reader: AvailabilityReader, *, deadline: float) -> Outcome:
-    """The unfiltered read under the caps, `SETTLE_SECONDS` and `deadline`. A list past a cap
-    answers `OVER_CAP`: one counted past the cap of places, or one still open where the byte cap
-    cut an availability answer (`SdmxCapExceededError.list_open`). A server error answers
-    `DEFINITE`, as does any other body past the byte cap, such as an error or an HTML page sent
-    with status 200. A gateway status, either time bound, or a `deadline` already past
-    before the read answers `TRANSIENT`, as does a GET refused because no call waits on the read
-    (`ClaimRefusedError`). Each fallback logs a warning. Any other read failure,
-    an error with `upstream_status` or one of `READ_FAILURES`, raises
-    `PlaceScopeReadError`. Any other error is a defect and propagates as itself."""
+    """The unfiltered read under the caps and deadlines.
+
+    Past a cap is `OVER_CAP`. A server error or oversized other body is `DEFINITE`. A gateway
+    status, time bound or unclaimed read is `TRANSIENT`. Other read failures raise
+    `PlaceScopeReadError`.
+    """
     if past(deadline):
         return fallback(stat_var, Fallback.TRANSIENT, "its settle deadline passed before the read")
     try:
@@ -539,11 +471,9 @@ def await_outcomes(
     deadline: float | None,
     probes: Collection[str],
 ) -> dict[str, Outcome]:
-    """The outcome of each read in `waiting` that ends within `window` seconds, else
-    `TRANSIENT`. A wait the request's `deadline` ends first raises `PlaceScopeDeadlineError`
-    for the reads still running of statistical variables outside `probes`. A probe still running answers
-    `TRANSIENT`. A read's error propagates, except a failed read (`PlaceScopeReadError`) of
-    a `StatVar` in `probes`, which answers `TRANSIENT`; `_settle` has logged it."""
+    """A read still running or, for a probe, failed answers `TRANSIENT`. Raises
+    `PlaceScopeDeadlineError` when `deadline` ends the wait for a consulted read.
+    """
     if not waiting:
         return {}
     cut_by_deadline = False
@@ -569,8 +499,6 @@ def await_outcomes(
 def _countries(
     graph: PresenceReader, *, stat_vars: Sequence[str], deadline: float | None
 ) -> tuple[str, ...]:
-    """`earth_countries`, with a read the request's deadline ends raising
-    `PlaceScopeDeadlineError` for `stat_vars`."""
     try:
         return earth_countries(graph, deadline=deadline)
     except GraphDeadlineExceededError as exc:
@@ -586,8 +514,7 @@ def _countries_scopes(
     *,
     deadline: float | None,
 ) -> dict[str, DefaultPlaceScope]:
-    """Each of `stat_vars`' countries with admitted data, else Earth when only it has
-    data, else nothing, from one presence read over `countries` and Earth."""
+    """Each variable's countries with data, else Earth if only it has data."""
     try:
         read = graph.entities_with_data_by_variable(
             list(stat_vars), [*countries, DEFAULT_SCOPE_PARENT], deadline=deadline

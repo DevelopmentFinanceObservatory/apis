@@ -22,7 +22,6 @@ from search.engine.region.unrealisable import disclose_posted_values, drop_poste
 def _distinct_asserted_values(
     stat_var_dcids: list[str], constraints_by_sv: dict[str, dict[str, str]], prop: str
 ) -> list[str]:
-    """Return distinct asserted values in SV order, skipping members without `prop`."""
     return list(
         dict.fromkeys(
             constraints_by_sv[sv][prop] for sv in stat_var_dcids if prop in constraints_by_sv[sv]
@@ -31,23 +30,18 @@ def _distinct_asserted_values(
 
 
 def _covered_by_posted_binding(posted: list[str], vals: list[str]) -> bool:
-    """Return whether every value is posted or its descendant. An empty `posted` set covers none.
-
-    Use containment, since sparse rollups rarely have data at every leaf. Flat code values use
-    equality because their expansion is empty."""
+    """Whether every value is posted or a descendant. Containment, since sparse rollups rarely have
+    data at every leaf. Flat codes compare by equality.
+    """
     if not posted:
         return False
     return set(vals) <= set(expand_values(get_index(), posted))
 
 
 def _phase_build_bindings(state: _DefinitionState) -> None:
-    """Build where and constraint bindings from the resolved statistical variables and posted bindings.
-
-    Preserve multi-place sets, rebuild unedited constraints from final survivors, apply
-    explicit widenings, and resolve the requested window. Validation runs before graph reads."""
+    """Build where and constraint bindings from the `StatVar`s and posted bindings."""
     t0 = now_ms()
     try:
-        # Multi-place where values use a set binding. One or zero places use a value binding.
         bindings: list[SlotBindingDraft] = []
         state.bindings = bindings
         if len(state.standard_where_dcids) >= 2:
@@ -72,9 +66,8 @@ def _phase_build_bindings(state: _DefinitionState) -> None:
             standard_bindings_from_arcs(shape=state.shape_draft, rep_sv_dcid=state.rep_sv)
         )
 
-        # Multi-value edits use requested order, filtered to values final survivors assert
-        # themselves or below (a posted rollup's members include its leaves, as the narrow
-        # admits them). Other constraints are reconstructed from those survivors' arcs.
+        # Multi-value edits keep requested order, filtered to values the final survivors assert at
+        # or below.
         index = get_index()
         resolved_constraints_by_sv = {
             sv: read_constraints(state.resolved_arcs[sv]) for sv in state.resolved_stat_var_dcids
@@ -103,11 +96,8 @@ def _phase_build_bindings(state: _DefinitionState) -> None:
                         b.kind = "value" if filtered_vals else "unbound"
                         b.value_dcids = filtered_vals
 
-        # A single edited value is bound from the representative's arcs, which contain
-        # the posted value, a value below it, or another value when the elected members
-        # stood without a narrow (`definition_survivors._narrowed_members`). A draft containing
-        # anything else goes unbound, and the resubmit refuses on the posted value with
-        # this relaxed read flagged (`unrealisable.drop_posted_values`).
+        # Arcs holding anything but the posted value or one below it leave the draft unbound, and
+        # the resubmit refuses on the posted value.
         for prop, vals in state.edits.items():
             if len(vals) != 1:
                 continue
@@ -120,12 +110,9 @@ def _phase_build_bindings(state: _DefinitionState) -> None:
                 b.kind = "unbound"
                 b.value_dcids = []
 
-        # Rebuild unedited constraints from final survivors. Correlated axes can lose values
-        # after a narrow. Members assert rollup leaves, so preserve a posted rollup only when
-        # survivors assert its full value set and descendants cover those values. A posted
-        # value no survivor includes, itself or below (`members_by_value`), departs: every
-        # value the members do include lies inside the posted set, so edit detection saw
-        # nothing, and the answer reads the others (`unrealisable.disclose_posted_values`).
+        # Rebuild unedited constraints from final survivors, since correlated axes can lose values
+        # after a narrow. Keep a posted rollup only when survivors assert its full value set. A
+        # posted value no survivor includes departs.
         for b in bindings:
             prop = b.property_dcid
             if prop is None or prop in state.edits:
@@ -141,8 +128,8 @@ def _phase_build_bindings(state: _DefinitionState) -> None:
                 if uncarried := [v for v in posted if not carrying[v]]:
                     unnamed = disclose_posted_values(state, prop, uncarried)
                     if unnamed and state.inp.minted_as is not None:
-                        # Grounding opens a slot bound to a value it cannot name, so the
-                        # answer binds the others and is minted under the definition.
+                        # Grounding opens a slot bound to a value it cannot name, so the answer
+                        # binds the others.
                         state.unread_values[prop] = unnamed
                         posted = [v for v in posted if v not in unnamed]
             if (
@@ -159,25 +146,19 @@ def _phase_build_bindings(state: _DefinitionState) -> None:
             elif len(vals) == 1:
                 b.kind = "value"
                 b.value_dcids = vals
-            # No survivor asserts the property. Keep the draft unbound.
 
-        # Explicit widenings override arc-derived values. Election-forced properties are
-        # excluded from widened_props and retain their elected bindings.
-        # Posted bindings and widenings take precedence. Resubmits lack the text evidence that
-        # triggers declared defaults.
+        # Election-forced properties keep their elected bindings. A resubmit has no text to trigger
+        # declared defaults.
         for b in bindings:
             if b.property_dcid in state.widened_props:
                 b.kind = "unbound"
                 b.value_dcids = []
 
-        # The dataset the posted identity names rides in the bindings, where every family
-        # read after this phase takes it from.
+        # Every later family read takes the named dataset from the bindings.
         source = identity_query(state.inp.identity).source
         if source is not None:
             bindings.append(source_binding(source))
 
-        # identity.requested_window == "latest" re-resolves to the current
-        # latest year.
         state.date_request = posted_date_request(state.inp.identity.requested_window)
         if state.date_request is not None:
             reject_reversed_window(state.date_request.window)

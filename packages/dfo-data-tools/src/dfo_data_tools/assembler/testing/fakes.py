@@ -1,7 +1,4 @@
-"""In-memory fakes for the frame, revision, release-registry and vocabulary ports.
-
-They reproduce store refusals without a database or network. `FakeReleaseRegistry`
-wraps one `CatalogueRelease`, and `FakeVocabularySource` one `Vocabulary`."""
+"""In-memory fakes for the frame, revision, release-registry and vocabulary ports."""
 
 from __future__ import annotations
 
@@ -31,10 +28,7 @@ __all__ = ["FakeFrameStore", "FakeReleaseRegistry", "FakeRevisionStore", "FakeVo
 
 
 class FakeFrameStore:
-    """Stores frames by `FrameRef`, registered with `put`.
-
-    `pin` is idempotent and records pins for assertions. Unknown frames raise
-    `FrameUnavailable`."""
+    """Frames by `FrameRef`. Unknown frames raise `FrameUnavailable`."""
 
     def __init__(
         self,
@@ -70,21 +64,16 @@ class FakeFrameStore:
 
 
 class FakeRevisionStore:
-    """Dict-backed `RevisionStore` fake, whose components `add_component` registers. An id
-    grants read, as in the live store.
+    """Dict-backed `RevisionStore`, with components registered by `add_component`.
 
-    An unknown component id raises `DraftNotFound`. `begin_write` snapshots `current`,
-    stages appends, and commits on clean exit. A stale prior revision raises
-    `EditConflict`. During an open write, calls from that thread to `composition_of` or
-    `read_revision` raise `RuntimeError`. `read_current` is allowed. A committed revision's `created_at` is
-    `clock()` at commit, as the live store's column default stamps it at insert."""
+    During an open write, `composition_of` or `read_revision` from that thread raise `RuntimeError`.
+    `created_at` is `clock()` at commit, as the live column default stamps it.
+    """
 
     def __init__(self, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self._clock = clock
         self._revisions: dict[str, list[RevisionRecord]] = {}
         self._compositions: dict[str, list[CompositionAppend]] = {}
-        # Composition membership is set once, by `add_component`, and stays fixed after that. This is a plain id map, independent of
-        # `_compositions`, which has no `component_id` field.
         self._component_compositions: dict[str, str] = {}
         self._local = threading.local()
 
@@ -122,7 +111,6 @@ class FakeRevisionStore:
         )
 
     def add_component(self, *, component_id: str, composition_id: str | None = None) -> None:
-        """Register a component with no revision yet, a member of `composition_id` when given."""
         self._revisions[component_id] = []
         if composition_id is not None:
             self._compositions.setdefault(composition_id, [])
@@ -169,7 +157,6 @@ class _WriteContextImpl:
         self._staged_composition = composition_entry
         if composition_entry is None:
             return None
-        # Return the staged composition revision before the write context commits.
         return len(self.store._compositions.get(composition_entry.composition_id, [])) + 1
 
     def _commit(self) -> None:
@@ -184,10 +171,6 @@ class _WriteContextImpl:
 
 
 class FakeReleaseRegistry:
-    """`ReleaseRegistry` fake with a configurable release.
-
-    Loads the baked release lazily."""
-
     def __init__(self, *, release: CatalogueRelease | None = None) -> None:
         self._release = release
 
@@ -201,8 +184,6 @@ class FakeReleaseRegistry:
 
 
 class FakeVocabularySource:
-    """`VocabularySource` fake that gives one `Vocabulary`."""
-
     def __init__(self, *, vocabulary: Vocabulary) -> None:
         self._vocabulary = vocabulary
 

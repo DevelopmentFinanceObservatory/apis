@@ -9,14 +9,13 @@ from pydantic.config import JsonDict
 
 
 def is_none(value: object) -> bool:
-    """An `exclude_if` predicate for a field the server leaves out of a body when it is `None`."""
     return value is None
 
 
 def optional_in_schema(*names: str) -> Callable[[JsonDict], None]:
-    """A model's `json_schema_extra` that leaves `names` out of the schema's `required`, for
-    members the server writes on every body, though bodies recorded before the members existed
-    lack them, such as a computed field added beside an older spelling."""
+    """Leaves `names` out of the schema's `required`, for members always written that older recorded
+    bodies lack.
+    """
 
     def drop_required(schema: JsonDict) -> None:
         required = schema.get("required")
