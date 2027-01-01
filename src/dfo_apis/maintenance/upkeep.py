@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple, cast
 
 from dfo_spec_kit import identity
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import AwareDatetime, Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
@@ -212,6 +212,7 @@ from dfo_data_tools.platform.telemetry.job_output import (
     JobRefusal,
     failure_text,
     failure_trace,
+    key_digest,
 )
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.release.serving.service import Release, get_release_service
@@ -774,25 +775,81 @@ def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -
         close_presentation_pool()
 
 
+def _private_object(source: str) -> bytes:
+    """The bytes of the local file or `gs://bucket/object` that `source` names.
+
+    Raises:
+        ExportRefused: The `gs://` object cannot be read.
+    """
+    if not source.startswith("gs://"):
+        return Path(source).read_bytes()
+    bucket, _, name = source.removeprefix("gs://").partition("/")
+    with conversation_export.bucket_reads(bucket) as reads:
+        return conversation_export.read_object(reads, name)
+
+
 def share_owners(source: str) -> dict[str, str | None]:
-    """The website account of each share id, from the JSON object in the local file or
-    `gs://bucket/object` that `source` names. The export links people to shares, so a refusal
-    quotes none of it.
+    """The website account of each share id, from the JSON object at `source`
+    (`_private_object`). The export links people to shares, so a refusal quotes none of it.
 
     Raises:
         JobRefusal: The text is no such object.
         ExportRefused: The `gs://` object cannot be read.
     """
-    if source.startswith("gs://"):
-        bucket, _, name = source.removeprefix("gs://").partition("/")
-        with conversation_export.bucket_reads(bucket) as reads:
-            text = conversation_export.read_object(reads, name)
-    else:
-        text = Path(source).read_bytes()
+    text = _private_object(source)
     try:
         return TypeAdapter(dict[str, str | None]).validate_json(text)
     except ValidationError:
         raise JobRefusal(f"{source} is no JSON object of share ids and their owners") from None
+
+
+def check_old_shares(listing: str) -> int:
+    """Compare the website's old `share` rows with the shares held here. `listing` is a JSON
+    object of each row's id and `created_at`. A share taken down here counts as copied.
+
+    Exits 1 while a row is `missing` or `different`, meaning another share holds its id. The
+    `old_shares_checked` line of a run that exits 0 has `checked`, the listing's SHA-256, which
+    the website needs to erase the rows."""
+    text = _private_object(listing)
+    try:
+        rows = TypeAdapter(dict[str, AwareDatetime]).validate_json(text)
+    except ValidationError:
+        raise JobRefusal(f"{listing} is no JSON object of share ids and their dates") from None
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        with presentation.transaction() as tx:
+            held = {
+                row["id"]: row
+                for row in tx.fetch_all(
+                    "SELECT id, created_at, deleted_at IS NOT NULL AS taken_down "
+                    "FROM presentation.share WHERE id = ANY(%s)",
+                    (list(rows),),
+                )
+            }
+    finally:
+        close_presentation_pool()
+    counts = {"copied": 0, "taken_down": 0, "missing": 0, "different": 0}
+    for share_id, created_at in rows.items():
+        share = held.get(share_id)
+        if share is None:
+            result = "missing"
+        elif share["created_at"] != created_at:
+            result = "different"
+        else:
+            result = "taken_down" if share["taken_down"] else "copied"
+        counts[result] += 1
+        if result in {"missing", "different"}:
+            digest = key_digest("share", share_id)
+            emit("old_share_not_copied", severity="ERROR", digest=digest, result=result)
+    failed = bool(counts["missing"] or counts["different"])
+    emit(
+        "old_shares_checked",
+        severity="ERROR" if failed else "INFO",
+        shares=len(rows),
+        **counts,
+        checked=None if failed else hashlib.sha256(text).hexdigest(),
+    )
+    return int(failed)
 
 
 def map_components_command(
@@ -4303,12 +4360,15 @@ def _take_down(
     )
 
 
-def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:
+def withdraw_component_command(
+    *, component_id: str, reason: str, by: str, erase_text: bool = False
+) -> int:
     """Withdraw one component, report the origin tags that could expand it, and name the shares
     that withhold it from then on, on `datasets_component_withdrawal_shares` lines. A share
     withholds a component an operator withdrew. When its owner or a takedown withdrew it first,
     the run takes that withdrawal over, and `earlier_cause` on its line has the cause it replaced.
-    It exits 1 when the shares could not be read, with the component withdrawn."""
+    It exits 1 when the shares could not be read, with the component withdrawn. `erase_text`
+    also erases what its author wrote (`presentation.erase_withdrawn_text`)."""
     if not _ComponentTakedownSettings().dfo_takedown_components:
         emit(
             "datasets_maintenance_failed",
@@ -4319,7 +4379,14 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
             not_done=f"component {component_id} is not withdrawn, and its cached copies are not "
             "purged; no later run reports this",
             next=_REPEAT,
-            command=_command_line("admin", "withdraw", component_id, reason=reason, by=by),
+            command=_command_line(
+                "admin",
+                "withdraw",
+                component_id,
+                reason=reason,
+                by=by,
+                erase_text=erase_text,
+            ),
         )
         return 1
     if not reason.strip() or not by.strip():
@@ -4369,6 +4436,7 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
                     component_id=component_id,
                     changed=changed,
                     purge_tags=tags,
+                    text_erased=False,
                     shares_affected=None,
                     # A driver's message can quote a row, so the line has the error's type alone.
                     shares_unread=type(exc).__name__,
@@ -4387,12 +4455,17 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
                         shown_in=shown_in,
                         share_ids=share_ids[start : start + _SHARE_IDS_PER_LINE],
                     )
+            # Last, since a share is found by the title it copied from the card.
+            if erase_text:
+                with presentation.transaction() as tx:
+                    tx.execute("SELECT presentation.erase_withdrawn_text(%s)", (component_id,))
             emit(
                 "datasets_component_withdrawn",
                 component_id=component_id,
                 changed=changed,
                 earlier_cause=row["earlier_cause"],
                 purge_tags=tags,
+                text_erased=erase_text,
                 shares_affected=len(shares.affected),
             )
             return 0

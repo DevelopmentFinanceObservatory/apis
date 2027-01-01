@@ -42,7 +42,8 @@ about its figures (`reader_warnings`).
 It reads stored inputs only: the version's facts, its stored definition, the codebook the build
 wrote (`files.codebook`), which gives every code's label and kind and the scan the column and
 coverage text come from, the column names in the canonical Parquet's footer, read by range,
-typed as the CSV writer types them (`csv_table_schema`), and the CSV, streamed into its member in
+typed as the CSV writer types them (`csv_table_schema`), the null counts in the named Parquet's
+footer (`empty_columns`), and the CSV, streamed into its member in
 chunks. It reads no graph and decodes no Parquet rows. Each source the facts cite has what the
 manifests of the version and of those under it recorded when they were built: its publisher, licence,
 attribution, update schedule and processing steps (`v2_versions.recorded_sources`). Every member is
@@ -76,12 +77,14 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.render.reshape import ZIP_FIXED_DATE_TIME
 from dfo_apis.datasets.serving.builds.admission import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.files import (
     attempt_prefix,
     csv_column_types,
+    file_columns,
     read_codebook,
     served_codes,
 )
@@ -431,26 +434,49 @@ def _csv_header(reader: BinaryIO) -> tuple[list[str], bytes]:
     return next(csv.reader([header_line]), []), read
 
 
-def csv_table_schema(parquet: BinaryIO, header: Sequence[str]) -> dict[str, object]:
+def csv_table_schema(
+    parquet: BinaryIO, header: Sequence[str], *, properties: Sequence[str] = ()
+) -> dict[str, object]:
     """The Table Schema of the version's CSV, whose column names are `header`: the canonical
     Parquet's columns, named by the schema its footer records, then the CSV's enrichment
     columns, each typed as the CSV writer types it (`files.csv_column_types`), so no row is
-    read. The schema states the columns the stored CSV has, which may be some of the
-    enrichment columns the writer writes.
+    read. `properties` are those the codebook lists. The schema states the columns the stored CSV
+    has, which may be some of the enrichment columns the writer writes, and in which a column of
+    codes can have its canonical name.
 
     Raises:
         ValueError: The CSV's columns are not the Parquet's followed by enrichment columns
             the writer writes, in its order.
     """
     columns = list(pq.ParquetFile(parquet).schema_arrow.names)
-    types = csv_column_types(columns)
     present = set(header)
-    if list(header) != [name for name in types if name in present] or not set(columns) <= present:
+    codes = [name for name in columns if name.startswith(STAT_VAR_PREFIX)]
+    held = codes if present.isdisjoint(codes) else ()
+    own = file_columns(columns, held)
+    types = csv_column_types(
+        columns, properties=[each for each in properties if each not in own], held=held
+    )
+    if list(header) != [name for name in types if name in present] or not present.issuperset(own):
         raise ValueError("the CSV's columns are not the canonical Parquet's and their enrichment")
     empty = pa.schema([(name, pa.string()) for name in header]).empty_table()
     return table_schema_for(
         ArrowRows(columns=tuple(header), table=empty),
         rendering=Rendering(column_types={name: types[name] for name in header}),
+    )
+
+
+def empty_columns(named: BinaryIO) -> frozenset[str]:
+    """The columns of a named Parquet with no value, from the null counts of its footer."""
+    footer = pq.ParquetFile(named).metadata
+    groups = [footer.row_group(index) for index in range(footer.num_row_groups)]
+    return frozenset(
+        name
+        for at, name in enumerate(footer.schema.names)
+        if all(
+            (counted := group.column(at).statistics) is not None
+            and counted.null_count == group.num_rows
+            for group in groups
+        )
     )
 
 
@@ -478,7 +504,13 @@ def write_bundle(
     with files.open("csv") as csv_reader:
         header, head = _csv_header(csv_reader)
         with files.open("parquet") as parquet_reader:
-            table_schema = csv_table_schema(parquet_reader, header)
+            table_schema = csv_table_schema(
+                parquet_reader, header, properties=list(scan.axis_kinds)
+            )
+        empty: frozenset[str] = frozenset()
+        if "data" in version.files:
+            with files.open("data") as named_reader:
+                empty = empty_columns(named_reader)
         member = MemberProvenance(
             spec_id=version.dataset_id,
             title=title,
@@ -490,7 +522,9 @@ def write_bundle(
                 table_schema=table_schema,
             ),
             sources=sources,
-            columns=column_docs(scan, code_system_names={}),
+            columns=column_docs(
+                scan, code_system_names=scan.axis_kinds, columns=header, empty=empty
+            ),
         )
         documents = assemble_bundle(
             spec={"spec_id": version.dataset_id},
@@ -517,6 +551,10 @@ def write_bundle(
                 ),
                 emit_v2_paths=True,
                 get_again=_get_again_lines(version, site=site),
+                more_files=(
+                    (DEFINITION_MEMBER, "The definition of the dataset, as the DFO stores it"),
+                    (REQUEST_MEMBER, "The request that builds this version again"),
+                ),
             ),
             codes=codes,
         )

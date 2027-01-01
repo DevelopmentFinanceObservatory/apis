@@ -93,7 +93,7 @@ from dfo_apis.search.retrieval.units.departures import whole_total_ended_fact
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
-from dfo_apis.search.runtime.errors import LLMInfraError
+from dfo_apis.search.runtime.errors import LLMInfraError, may_answer_later
 from dfo_apis.search.scope.axes.basis import (
     BASIS_RULE,
     HEADLINE_OPTION,
@@ -2057,9 +2057,9 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
     )
     try:
         ratings, usage = await state.binder.rate_words_stated(request, llm=state.llm)
-    except LLMInfraError:
+    except LLMInfraError as exc:
         logger.warning("stated words read failed; each word reads as stated", exc_info=True)
-        note_degraded_read("stated words read")
+        note_degraded_read("stated words read", unfinished=may_answer_later(exc))
         return {}
     rated = {word: ratings[word] for word in words if word in ratings}
     state.var_usage = sum_usage(state.var_usage, usage)

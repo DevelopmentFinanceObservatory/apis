@@ -17,6 +17,7 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from dfo_apis.contract import validator
+from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.write import (
     Edit,
     PageItem,
@@ -246,8 +247,9 @@ def component_edit(
         if fixed is None and not selection_changed:
             fallback = current.fallback
         # Only a new selection changes the rows the read sends. A title or text edit projects
-        # nothing.
-        if selection_changed and drawn is not None and dataset is not None:
+        # nothing. A fix makes the figure of a key number permanent, so it is checked again.
+        fixes_figure = kind == "key_number" and source != prior and not draws_saved_card(body)
+        if (selection_changed or fixes_figure) and drawn is not None and dataset is not None:
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
             _check_selection(runtime, version, kind=kind, state=body)

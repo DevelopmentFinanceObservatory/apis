@@ -305,8 +305,8 @@ def test_timeout_mid_request_fails_the_whole_request_with_no_partial_parts(
 
 @pytest.mark.unrecorded_requests
 def test_a_parsed_entry_whose_error_was_swallowed_marks_the_answer_degraded(monkeypatch):
-    """The placeholder reads as a real miss, so only the leg's own flag reaches the door's
-    `done` event, the buffered header and the log line."""
+    """The leg's own flag reaches the door's `done` event, the buffered header and the log
+    line."""
 
     async def _failing_leg(*_args, **_kwargs):
         raise ValueError("simulated leg failure")
@@ -321,7 +321,7 @@ def test_a_parsed_entry_whose_error_was_swallowed_marks_the_answer_degraded(monk
     assert resp.status_code == 200, resp.text
     assert resp.headers["X-Search-Degraded-Leg"] == "1"
     [logged] = lines
-    assert logged["no_data_reasons"] == ["variable_not_resolved"]
+    assert logged["no_data_reasons"] == ["timed_out"]
     assert logged["degraded_leg"] is True
 
 

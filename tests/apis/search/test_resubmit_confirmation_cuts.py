@@ -65,6 +65,8 @@ def test_confirmation_distinguishes_transport_and_optional_cuts(read, transport,
     assert lost.cut == names
     assert dropped == ({recorded.group.ref} if transport else set())
     assert lost.degraded is transport
+    # The posted entities bind the figures, whatever names them.
+    assert lost.unfinished == []
     assert not lost.storable
     # The lost read confirmed no id, so no line names the posted one.
     assert caplog.records

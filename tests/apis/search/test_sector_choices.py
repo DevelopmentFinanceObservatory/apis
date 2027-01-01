@@ -1,13 +1,29 @@
 """The names of `SECTOR_CHOICES` a part asks for aid by, and what reads them."""
 
+import gc
+import weakref
+
 import pytest
 
 from dfo_apis.search.models.request import ParsedPart
 from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_CHOICES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.entry.parsed import interpret_parts
-from search.engine.region.phase_rank_bind import _closest_sectors, _purpose_words
-from search.engine.sector_choices import named_choices, sector_readings, with_added_codes
+from search.engine.entry.question_words import _longest_name, _records
+from search.engine.purpose_words import following_words, other_name_pairs, purpose_only_words
+from search.engine.region.phase_rank_bind import (
+    _closest_sectors,
+    _purpose_word_readers,
+    _purpose_words,
+)
+from search.engine.sector_choices import (
+    _flow_names,
+    named_choices,
+    sector_readings,
+    with_added_codes,
+)
+from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
+from tests.data_tools.indexes.code_index.support import load_index
 
 
 def test_every_reading_is_of_codes_the_index_holds():
@@ -147,3 +163,16 @@ def test_the_guard_reads_a_name_no_code_has(words):
         "CRSPurposeCode151",
         "CRSPurposeCode150",
     ]
+
+
+def test_no_word_memo_keeps_a_replaced_index_alive():
+    index = load_index(FIXTURE_PATH)
+    _records(index)("aid for primary education")
+    _purpose_word_readers(index)(frozenset(), frozenset())
+    for memo in (_longest_name, other_name_pairs, purpose_only_words, following_words, _flow_names):
+        memo(index)
+    held = weakref.ref(index)
+    del index
+    gc.collect()
+
+    assert held() is None

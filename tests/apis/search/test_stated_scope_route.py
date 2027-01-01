@@ -61,5 +61,9 @@ def test_native_scope_route_requires_the_publish_grant_and_returns_the_read():
     assert served.headers["cache-control"] == "no-store"
     assert [(r["total"], r["mentions"]) for r in served.json()["readings"]] == [
         (True, []),
-        (False, ["provider:bilateral"]),
+        (False, ["flow_scope:bilateral"]),
+    ]
+    assert [(e["axis"], e["option_id"]) for e in served.json()["readings"][1]["entries"]] == [
+        ("measure_basis", "measure_basis:net"),
+        ("flow_scope", "flow_scope:bilateral"),
     ]

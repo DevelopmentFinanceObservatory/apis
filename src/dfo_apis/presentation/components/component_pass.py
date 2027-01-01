@@ -447,7 +447,14 @@ def _native_rows(
                     ),
                 ).rows
             )
-        return read_rows(stream, kind=kind, select=selection)
+        from dfo_apis.presentation.components.chart import version_continuation
+
+        return read_rows(
+            stream,
+            kind=kind,
+            select=selection,
+            continuation=lambda: version_continuation(target, datasets=deps.datasets),
+        )
 
     with deps.reads[tier].open_reader(name) as stream:
         return draw_selection(state, draw)

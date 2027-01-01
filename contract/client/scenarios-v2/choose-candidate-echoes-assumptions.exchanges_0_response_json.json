@@ -20,6 +20,7 @@
      "warnings": [
       {
        "code": "loose_match",
+       "detail": "The question matches Number of Deaths only loosely. Check it is the one meant.",
        "params": {
         "label": "Number of Deaths"
        },
@@ -252,7 +253,13 @@
      },
      "label": "IATI",
      "node": "dataset/InternationalAidTransparencyInitiative",
-     "relation": "scope"
+     "relation": "scope",
+     "years": [
+      [
+       2021,
+       2022
+      ]
+     ]
     }
    ],
    "alternatives_truncated": false,
@@ -476,6 +483,7 @@
     },
     {
      "code": "sums_components",
+     "detail": "Each figure adds up several published series.",
      "severity": "info"
     }
    ]

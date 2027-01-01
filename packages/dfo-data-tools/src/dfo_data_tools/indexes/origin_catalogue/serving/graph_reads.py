@@ -226,6 +226,13 @@ class _HeldRows:
     shared: bool = True
 
 
+def _held_arcs(catalogue: Catalogue, dcid: str) -> tuple[UnArc, ...] | None:
+    """`Catalogue.held_arcs`, or `None` for an empty row of a variable with observations. The
+    graph can gain that variable's node after the build read its arcs, so it is read live."""
+    arcs = catalogue.held_arcs(dcid)
+    return None if arcs == () and catalogue.variable_provenances(dcid) else arcs
+
+
 def _table_entry(
     catalogue: Catalogue, dcid: str
 ) -> _HeldRows | Callable[[], dict] | Unmirrored | None:
@@ -244,7 +251,7 @@ def _table_entry(
                 if (member := catalogue.un_variable(leaf)) is not None
             )
         return None if catalogue.superseded_by(dcid) is not None else LIVE
-    held = catalogue.held_arcs(dcid)
+    held = _held_arcs(catalogue, dcid)
     if held is not None:
         return _HeldRows(held, absent_when_empty=True)
     walked = catalogue.walk_arcs(dcid)
@@ -264,7 +271,8 @@ def table_arcs(catalogue: Catalogue, dcid: str) -> dict | Unmirrored | None:
 
     Return the copied arcs of a UN variable, or `None` for a variable of an excluded
     indicator. The arc tables cover DFO and base variables, schema nodes, and resolver
-    index nodes, including subjects the graph dropped. An empty entry returns `None`.
+    index nodes, including subjects the graph dropped. An empty entry returns `None`, except
+    for a variable with observations (`_held_arcs`).
     `Catalogue.arc_answer` builds these answers once per catalogue build. For a node
     present only in the walk table, `Catalogue.walk_arcs` builds an answer on each
     read outside that memo: a member walk reads each subject once and the member caches
@@ -331,7 +339,7 @@ def _node_arcs(catalogue: Catalogue, dcid: str) -> tuple[UnArc, ...] | None:
     if is_un_dcid(dcid):
         variable = catalogue.un_variable(dcid)
         return None if variable is None else variable.arcs
-    return catalogue.held_arcs(dcid)
+    return _held_arcs(catalogue, dcid)
 
 
 def _absent(catalogue: Catalogue, dcid: str) -> bool:

@@ -638,6 +638,8 @@ async def resolve_variable(
             if failed_read:
                 notes = lost.cut if graph_read_cut(exc) else lost.reads
                 notes.append("party reading")
+                if notes is lost.reads and may_answer_later(exc):
+                    lost.unfinished.append("party reading")
             raise PartyReadingWithdrawn(lost=lost) from exc
         if result.specs and state.scope is not None and state.scope.named:
             # An included source none of whose provenances serves the answer served nothing of
@@ -1023,7 +1025,7 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
     if not state.unevaluated_alternates:
         return result
     assert state.alternates_presence_failure is not None
-    note_degraded_read("alternate presence")
+    note_degraded_read("alternate presence", unfinished=state.alternates_may_answer_later)
     warning = alternates_unevaluated_warning(state.alternates_presence_failure)
     return dataclasses.replace(result, warnings=(*result.warnings, warning))
 
@@ -1238,7 +1240,7 @@ async def _default_after_others(
             if graph_read_cut(exc):
                 note_lost_read("default-after-others pass", exc, cut=True)
             else:
-                note_degraded_read("default-after-others pass")
+                note_degraded_read("default-after-others pass", unfinished=started.unfinished)
         elif not withdrawn and not isinstance(exc, _REQUEST_REFUSALS):
             logger.exception(
                 "the default-after-others pass of part %d failed", first.variable_index
@@ -1254,6 +1256,8 @@ async def _default_after_others(
     _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
     if not facts:
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
+        if reads.unfinished and second.status == "no_data":
+            started.failed = started.unfinished = True
         await cancel_trailing_tasks([second])
         chosen, inferred, warnings = result, result.inferred_facts, result.warnings
     else:

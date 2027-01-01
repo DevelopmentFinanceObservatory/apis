@@ -706,7 +706,7 @@ def _note_confirmation_loss(
     # The ids are the caller's until the lost read confirms them, and the error can quote them.
     logger.warning("resubmit lost %s for %d posted ids: %s", name, len(dcids), type(exc).__name__)
     # The part memo checks for cuts before posted sets mark their regions degraded.
-    note_lost_read(name, exc)
+    note_lost_read(name, exc, beside=True)
     if graph_read_cut(exc):
         note_degraded_read(name)
         if cut_members is not None:
@@ -717,12 +717,14 @@ def _note_confirmation_loss(
 def _confirmation_read(
     name: str, dcids: list[str], *, cut_members: set[str] | None = None
 ) -> Generator[None]:
-    """Keep the optional metadata budget, but report a transport cut that drops membership."""
+    """Keep the optional metadata budget, but report a transport cut that drops membership. The
+    figures stand on the posted entities, so a lost read leaves the search finished."""
     with fail_open_reads(
         name,
         budget_s=settings().fail_open_read_budget_s,
         about={"posted ids": len(dcids)},
         log_error_text=False,
+        beside=True,
     ):
         try:
             yield

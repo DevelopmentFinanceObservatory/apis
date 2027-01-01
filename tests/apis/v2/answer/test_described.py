@@ -204,6 +204,15 @@ def _fell_back_definite() -> Resolution:
     return response.model_copy(update={"parts": [cut]})
 
 
+def _unfinished_definite() -> Resolution:
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    return response.model_copy(
+        update={"parts": [part.model_copy(update={"search_unfinished": True})]}
+    )
+
+
 def _unfinished_refusal() -> Resolution:
     response = _offline("ent-congo-ambiguous")
     assert isinstance(response, Resolution)
@@ -218,14 +227,15 @@ def _unfinished_refusal() -> Resolution:
     [
         (lambda: _definite_wire()[1], False),
         (_fell_back_definite, True),
+        (_unfinished_definite, True),
         (_unfinished_refusal, True),
     ],
-    ids=["settled", "fell-back", "unfinished-refusal"],
+    ids=["settled", "fell-back", "unfinished-definite", "unfinished-refusal"],
 )
-def test_a_part_whose_place_check_did_not_settle_counts_as_cut(
+def test_a_part_that_a_later_read_may_change_counts_as_cut(
     resolution: Callable[[], Resolution], cut: bool
 ) -> None:
-    """`DescribedParts.keep` keeps no cut part, so the next read checks the places again."""
+    """`DescribedParts.keep` keeps no cut part, so the next read asks again."""
     assert described._cut(resolution()) is cut
 
 
@@ -258,6 +268,21 @@ def test_a_kept_part_serves_an_ask_for_no_more_than_it_has(
     )
 
     assert (found is part) == serves
+
+
+def test_a_part_kept_in_one_year_does_not_serve_the_next(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
+    part = cast(Any, SimpleNamespace(cut=False, coverage=True, answer=True))
+    parts = described.DescribedParts()
+    stamp = FakeGeneration(token="t").stamp().key
+    found = []
+    monkeypatch.setattr(described, "current_year", lambda: 2026)
+    parts.keep(stamp, stored, part, release="r")
+    for year in (2026, 2027):
+        monkeypatch.setattr(described, "current_year", lambda year=year: year)
+        found.append(parts.lookup(stamp, stored, release="r", coverage=True))
+
+    assert found == [part, None]
 
 
 @pytest.mark.parametrize("fell_back", [False, True])

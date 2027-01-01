@@ -376,6 +376,15 @@ def _prepare_stream(chunks: Iterable[Table]) -> tuple[Table, Iterator[Table]]:
     return first, _validated()
 
 
+class _SafeTexts(dict[str, object]):
+    """Each distinct text of a chunk as `sanitize_csv_cell` gives it. A text has one form in a column
+    of any type, and the rows of a chunk repeat most of theirs."""
+
+    def __missing__(self, text: str) -> object:
+        self[text] = safe = sanitize_csv_cell(text)
+        return safe
+
+
 def write_csv(chunks: Iterable[Table], *, rendering: Rendering, sink: Sink) -> WrittenArtifact:
     """Streams headers and rows to `sink`, coercing fields from the first chunk and
     sanitising every cell. `None` becomes an empty field. Inline coercion matches Parquet's
@@ -394,10 +403,13 @@ def write_csv(chunks: Iterable[Table], *, rendering: Rendering, sink: Sink) -> W
     writer = csv.writer(text_wrapper)
     writer.writerow(headers)
     for chunk in stream:
+        safe = _SafeTexts()
         for row in iter_rows(chunk):
             writer.writerow(
                 [
-                    sanitize_csv_cell(_coerce_cell(value, kind))
+                    safe[value]
+                    if type(value) is str
+                    else sanitize_csv_cell(_coerce_cell(value, kind))
                     for value, kind in zip(row, field_types, strict=True)
                 ]
             )

@@ -89,7 +89,8 @@ def _no_data_region(variable: str) -> RegionResult:
 
 
 def test_non_infra_exception_under_degrade_sets_degraded_leg():
-    """A swallowed application error yields a no-data part and sets `degraded_leg`."""
+    """A swallowed application error yields a part that says its search did not finish, never
+    one that nothing serves, and sets `degraded_leg`."""
 
     async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
         if kwargs["variable_index"] == 0:
@@ -105,7 +106,8 @@ def test_non_infra_exception_under_degrade_sets_degraded_leg():
     out = asyncio.run(_scenario())
     assert any_degraded(out.regions) is True
     assert out.regions[0].status == "no_data"
-    assert out.regions[0].no_data_reason == "variable_not_resolved"
+    assert out.regions[0].no_data_reason == "timed_out"
+    assert out.regions[0].source_unanswered
     assert [region.degraded for region in out.regions] == [True, False]
 
 

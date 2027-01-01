@@ -120,7 +120,9 @@ def _described(app: Any, dataset_id: str) -> dict[str, Any]:
 
 
 def _provider_alternatives(part: dict[str, Any]) -> list[dict[str, Any]]:
-    return [a for a in part["alternatives"] if a["relation"] == "scope" and a["axis"] == "provider"]
+    return [
+        a for a in part["alternatives"] if a["relation"] == "scope" and a["axis"] == "flow_scope"
+    ]
 
 
 @pytest.fixture
@@ -145,11 +147,11 @@ def test_an_answers_provider_option_edits_on_route_5_and_describes_held(first: S
 
     alternatives = _provider_alternatives(_described(app, stored.spec_id))
     (active,) = [a for a in alternatives if a.get("active")]
-    assert (active["id"], active["settled_by"]) == ("provider:bilateral", "held")
-    (inclusive,) = [a for a in alternatives if a["id"] == "provider:inclusive"]
+    assert (active["id"], active["settled_by"]) == ("flow_scope:bilateral", "held")
+    (inclusive,) = [a for a in alternatives if a["id"] == "flow_scope:inclusive"]
     assert inclusive["available"] is True
     edit = inclusive["edit"]
-    assert edit == {"base": stored.spec_id, "options": ["provider:inclusive"]}
+    assert edit == {"base": stored.spec_id, "options": ["flow_scope:inclusive"]}
     assert list(_EDIT.iter_errors(edit)) == []
 
     reply = TestClient(app).post("/v2/datasets", json=edit)
@@ -162,13 +164,13 @@ def test_an_answers_provider_option_edits_on_route_5_and_describes_held(first: S
 
     again = _provider_alternatives(_described(app, edited))
     (switched,) = [a for a in again if a.get("active")]
-    assert (switched["id"], switched["settled_by"]) == ("provider:inclusive", "held")
+    assert (switched["id"], switched["settled_by"]) == ("flow_scope:inclusive", "held")
     assert llm.calls == []
 
     # The same edit names the same dataset, and an option the axis does not offer refuses.
     assert TestClient(app).post("/v2/datasets", json=edit).json()["id"] == edited
     unknown = TestClient(app).post(
-        "/v2/datasets", json={"base": stored.spec_id, "options": ["provider:nobody"]}
+        "/v2/datasets", json={"base": stored.spec_id, "options": ["flow_scope:nobody"]}
     )
     assert unknown.status_code == 422, unknown.text
     problem = unknown.json()

@@ -5,10 +5,15 @@ import json
 from pathlib import Path
 
 import pytest
-from dfo_spec_kit.identity import canonicalize
+from dfo_spec_kit.identity import canonicalize, mint_spec_id
 from jsonschema import Draft202012Validator
 
-from dfo_apis.stores.database.version_id import base_version_id, derived_version_id
+from dfo_apis.stores.database.version_id import (
+    base_version_id,
+    derived_version_id,
+    other_party_totals,
+    party_totals,
+)
 
 _HERE = Path(__file__).resolve().parents[5] / "contract" / "vectors" / "version-id"
 _VECTORS = json.loads((_HERE / "version-id-vectors.json").read_text())
@@ -65,3 +70,17 @@ def test_the_derived_vectors_separate_inputs_and_periods_and_ignore_left_out():
     assert ids["derived-growth-from"] != ids["derived-half1"]
     assert ids["derived-party-totals-left-out"] != ids["derived-no-relative-period"]
     assert ids["derived-members-left-out"] != ids["derived-no-relative-period"]
+
+
+def test_each_dataset_of_a_one_variable_flow_names_the_one_with_the_other_party_totals():
+    flow = {
+        "identity_version": 2,
+        "roles": {"recipient": ["country/KEN"]},
+        "shape": {"variable": "dc/flow"},
+        "window": {"kind": "all"},
+    }
+    kept, left_out = canonicalize(flow), canonicalize({**flow, "party_totals": "left_out"})
+
+    assert (party_totals(kept), party_totals(left_out)) == ("kept", "left_out")
+    assert other_party_totals(kept) == mint_spec_id(left_out)
+    assert other_party_totals(left_out) == mint_spec_id(kept)

@@ -137,6 +137,7 @@
       "partial": false,
       "served": false,
       "source": "provenance/WorldBankInternationalDebtStatistics",
+      "source_name": "World Bank International Debt Statistics (IDS)",
       "start_year": 2026
      }
     ],

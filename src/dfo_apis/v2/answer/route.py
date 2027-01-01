@@ -125,6 +125,7 @@ from dfo_apis.v2.answer.projection import (
 from dfo_apis.v2.answer.request_map import (
     BaseRequest,
     RequestInvalid,
+    over_part_cap,
     question_text,
     to_resolve_request,
 )
@@ -986,6 +987,8 @@ def _check_schema(body: object) -> Mapping[str, Any]:
     """
     error = jsonschema.exceptions.best_match(_request_validator().iter_errors(body))
     if error is not None:
+        if isinstance(body, Mapping) and (over := over_part_cap(body)):
+            raise ProblemError("request_invalid", detail=over, pointer="/parts")
         error = _branch_error(error)
         raise ProblemError("request_invalid", detail=error.message, pointer=_pointer(error))
     assert isinstance(body, Mapping)

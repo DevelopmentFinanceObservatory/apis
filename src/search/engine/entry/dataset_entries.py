@@ -178,6 +178,7 @@ def _build_candidates_region(
     from what remained stands on less when a promote's reads failed.
     """
     degraded = any_degraded(promoted)
+    unfinished = any(region.search_unfinished for region in promoted)
     echoes = [
         None if candidate.assumptions is None else tuple(candidate.assumptions)
         for candidate in entry.candidates
@@ -227,6 +228,7 @@ def _build_candidates_region(
             variable_text=entry.variable_text,
             status="candidates",
             degraded=degraded,
+            search_unfinished=unfinished,
             specs=tuple(r.spec for r in survivors),
             no_data_reason=None,
             warnings=tuple(w for r in survivors for w in r.warnings),
@@ -268,6 +270,7 @@ def _build_candidates_region(
         return dataclasses.replace(
             only,
             degraded=degraded,
+            search_unfinished=unfinished,
             variable_text=entry.variable_text,
             warnings=(
                 *only.warnings,
@@ -294,6 +297,7 @@ def _build_candidates_region(
     return dataclasses.replace(
         first,
         degraded=degraded,
+        search_unfinished=unfinished,
         variable_text=entry.variable_text,
         status="no_data",
         specs=(),

@@ -746,6 +746,7 @@ def _commit_batch(
                 *(intent.component_id for intent in intents),
                 *v2_components.items_made_with(tx, withdrawn),
             ],
+            withdraws=bool(withdrawn),
         )
         for intent in intents:
             _check_commit(intent, components.get(intent.component_id), subjects)
@@ -1048,6 +1049,20 @@ def _update_component(
         )
 
 
+def _lock_items(tx: Transaction, intent: _Intent) -> None:
+    """Lock the items of a page, and refuse one that was withdrawn since the page's write read it.
+    A page keeps the place of a withdrawn item that it has already."""
+    items = tx.fetch_all(
+        "SELECT id, withdrawn_at, EXISTS (SELECT 1 FROM presentation.v2_page_item p "
+        "WHERE p.page_id = %s AND p.item_id = c.id) AS held "
+        "FROM presentation.v2_component c WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE OF c",
+        (intent.component_id, sorted({item.id for item in intent.edit.items})),
+    )
+    for item in items:
+        if item["withdrawn_at"] is not None and not item["held"]:
+            raise component_retention.ComponentWithdrawn(cast(str, item["id"]))
+
+
 def _insert_revision(tx: Transaction, intent: _Intent, *, revision: int, drawn: str | None) -> None:
     tx.execute(
         """
@@ -1064,7 +1079,10 @@ def _insert_revision(tx: Transaction, intent: _Intent, *, revision: int, drawn: 
             intent.edit.legacy.created_at if intent.edit.legacy else None,
         ),
     )
-    for position, item in enumerate(intent.edit.items, start=1):
+    if intent.edit.legacy is None:
+        _lock_items(tx, intent)
+    # Each row locks its item, in the id order of `lock_components`.
+    for position, item in sorted(enumerate(intent.edit.items, start=1), key=lambda at: at[1].id):
         tx.execute(
             """
             INSERT INTO presentation.v2_page_item

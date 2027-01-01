@@ -11,10 +11,10 @@ prose. This module needs only the standard library and `dfo_spec_kit`, which kee
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, get_args
+from typing import Literal, cast, get_args
 
 from dfo_spec_kit.registry import FLOW_ROLE_AXES
 
@@ -72,6 +72,17 @@ def role_key_axis(role: str) -> RoleAxis | None:
     """The flow axis an identity's `entities` key names, either an axis label itself or the
     axis of a known graph role, since keys keep the caller's spelling (`creditor`, `debtor`)."""
     return role if role in AXIS_LABELS else axis_for_role(role)
+
+
+def unstated_party_axes(definition: Mapping[str, object]) -> frozenset[RoleAxis]:
+    """The axes of the parties that the public base `definition` of one statistical variable leaves
+    unstated. It can open neither, so its `party_totals` speaks of these. One that names no role
+    can be of a variable observed at places, which only the code index tells."""
+    if "variable" not in cast("Mapping[str, object]", definition["shape"]):
+        return frozenset()
+    roles = cast("Mapping[str, object]", definition.get("roles") or {})
+    bound = {role_key_axis(role) for role in roles} - {None}
+    return AXIS_LABELS - bound if bound or not roles else frozenset()
 
 
 # The prepositions that state a place's direction ("aid to Kenya", "loans from China").
@@ -148,6 +159,35 @@ class RoleNoun:
 
 COUNTRY_NOUN = RoleNoun("country", "countries", preposition="in")
 """The noun of places where every one is a country."""
+
+MEMBER_NOUN = RoleNoun("member", "members", preposition="")
+"""The noun of the members of a column that no other noun is known for."""
+
+
+UNNAMED = "a member with no name"
+"""The label of a member the graph has no name for. Its id is no name, since a definition can state
+any text as an id."""
+
+
+def unnamed_text(count: int, noun: RoleNoun | None = MEMBER_NOUN) -> str:
+    """What a sentence calls the `count` members it has no name for: "1 provider with no name", and
+    "one with no name" where `noun` is `None`, after words that say what they are."""
+    if noun is None:
+        return f"{'one' if count == 1 else f'{count:,}'} with no name"
+    return f"{count:,} {noun.singular if count == 1 else noun.plural} with no name"
+
+
+def named(
+    label: Callable[[str], str | None], refs: Iterable[str], *, noun: RoleNoun | None
+) -> list[str]:
+    """What a sentence calls the members `refs`: the `label` of each, and after them how many
+    have none (`unnamed_text`), each a `noun`."""
+    labels = [label(ref) for ref in refs]
+    names = [each for each in labels if each]
+    if unnamed := len(labels) - len(names):
+        names.append(unnamed_text(unnamed, noun))
+    return names
+
 
 PLACE_NOUN = RoleNoun("place", "places", preposition="in")
 """The noun of the places a series is about."""

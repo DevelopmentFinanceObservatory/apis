@@ -798,8 +798,10 @@ def test_a_definition_the_importer_does_not_publish_is_covered(
 
     taken = _line(lines, "datasets_version_taken_down")
     assert (status, taken["uncovered_in_v2"]) == (0, {})
-    (v2_dataset,) = ids.imported
-    assert isinstance(_v2_build(store, jobs, v2_dataset, _CORRECTED), Refused)
+    # The definition of a variable with no role has an id for each `party_totals`.
+    assert len(ids.imported) == (2 if definition is _PINNED else 1)
+    for v2_dataset in ids.imported:
+        assert isinstance(_v2_build(store, jobs, v2_dataset, _CORRECTED), Refused)
 
 
 def test_a_definition_that_cannot_be_imported_is_named_on_every_run(store, buckets, command):

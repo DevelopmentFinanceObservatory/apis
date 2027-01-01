@@ -63,12 +63,12 @@ type Position = tuple[int, ...]
 
 @dataclass(slots=True)
 class _Sink:
-    """What a part's runs found: the definite readings by position, and whether a run
-    failed, and the refused readings."""
+    """What a part's runs found: the definite and the refused readings by position, and whether
+    a run failed or stands on a search that did not finish."""
 
     definite: dict[Position, DefinitePart] = field(default_factory=dict)
     refused: dict[Position, NoDataPart] = field(default_factory=dict)
-    failed: bool = False
+    unfinished: bool = False
 
 
 async def expand_candidates(response: ResolveResponse, *, run: Run, deadline: float) -> Expanded:
@@ -105,7 +105,7 @@ async def expand_candidates(response: ResolveResponse, *, run: Run, deadline: fl
         index: PartReadings(
             definite=tuple(sink.definite[k] for k in sorted(sink.definite)),
             total=totals[index],
-            partial=tasks[index] in pending or sink.failed,
+            partial=tasks[index] in pending or sink.unfinished,
         )
         for index, sink in sinks.items()
     }
@@ -152,8 +152,6 @@ class _Sectors:
     def settled(self, sink: _Sink, readings: PartReadings) -> tuple[Part, PartReadings]:
         """The part the readings `sink` holds leave, with the readings to offer beside it."""
         refused = sink.refused
-        cut = any(part.no_data.reason == "timed_out" for part in refused.values())
-        readings = replace(readings, partial=readings.partial or cut)
         every = not readings.partial and len(sink.definite) + len(refused) == len(self.options)
         empty = all(part.no_data.reason in _WITHOUT_FIGURES for part in refused.values())
         names = join_labels([f'"{name.text}"' for name in self.named])
@@ -281,11 +279,13 @@ async def _read_one(
         raise
     except Exception:
         logger.exception("a reading of an ambiguous name failed: %s", option.label)
-        sink.failed = True
+        sink.unfinished = True
         return
     if not isinstance(response, Resolution) or len(response.parts) != 1:
         return
     (part,) = response.parts
+    if _unfinished(part):
+        sink.unfinished = True
     if isinstance(part, DefinitePart):
         sink.definite[position] = part
         return
@@ -293,6 +293,12 @@ async def _read_one(
         await _read(later, position, budget, run, sink)
     elif isinstance(part, NoDataPart):
         sink.refused[position] = part
+
+
+def _unfinished(part: Part) -> bool:
+    if isinstance(part, NoDataPart):
+        return part.no_data.search_unfinished or part.no_data.reason == "timed_out"
+    return isinstance(part, DefinitePart) and part.search_unfinished
 
 
 def withheld(

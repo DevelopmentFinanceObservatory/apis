@@ -42,7 +42,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
-from dfo_apis.search.models.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.request import PARSED_MAX_CODE_PARTS
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
@@ -2142,8 +2142,9 @@ def new_component(ctx: Ctx, data: dict, drawn: dict) -> dict:
         "listed": data.get("listed", False),
         "created_at": iso(NOW),
     }
-    body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
-    if data["kind"] == "page":
+    if data["kind"] != "page":
+        body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
+    else:
         body["share_code"] = hashlib.sha256(cid.encode()).hexdigest()[:8]
     if data["kind"] == "citation":
         vid = drawn["drawn_on"]["version"]
@@ -2916,7 +2917,7 @@ def get_service(ctx: Ctx) -> Response:
     caps = {k: v for k, v in SPEC["x-input-bounds"].items() if isinstance(v, int)}
     limits = {k: v for k, v in SPEC["x-limits"].items() if isinstance(v, dict)}
     limits |= {
-        "answer_parts": PARSED_MAX_PARTS,
+        "answer_parts": PARSED_MAX_CODE_PARTS,
         "series_page": 500,
         "scope_option_id": SCOPE_OPTION_ID_PATTERN,
     }

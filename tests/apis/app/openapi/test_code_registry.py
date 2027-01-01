@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.app import all_surfaces
+from dfo_apis.contract import code_rules, warning_codes
 from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.codes import (
@@ -122,6 +123,10 @@ def test_no_merged_catalogue_code_is_absent_from_the_registry():
     """Every merged platform and surface code has a packaged registry entry."""
     missing = {code for code in _merged_catalogue() if code not in REGISTRY}
     assert missing == set()
+
+
+def test_every_v2_problem_and_warning_code_is_a_registry_code():
+    assert {code for code in {*code_rules(), *warning_codes()} if code not in REGISTRY} == set()
 
 
 def test_every_no_data_reason_is_a_registry_code():

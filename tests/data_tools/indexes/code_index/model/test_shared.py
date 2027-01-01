@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import gc
 import weakref
@@ -24,6 +25,17 @@ from tests.data_tools.indexes.code_index.support import load_index
 pytestmark = pytest.mark.unbound_release
 
 
+def test_per_index_reads_a_changed_copy_anew():
+    index = load_index(FIXTURE_PATH)
+    declared = per_index(lambda read: frozenset(read.declarations))
+    declared(index)
+    changed = copy.copy(index)
+    changed.declarations = {}
+
+    assert declared(changed) == frozenset()
+    assert declared(index) == frozenset(index.declarations)
+
+
 def test_per_index_builds_once_per_index():
     built: list[int] = []
 
@@ -39,13 +51,12 @@ def test_per_index_builds_once_per_index():
     assert built == [id(first), id(second)]
 
 
-def test_per_index_keeps_no_replaced_index_alive():
-    @per_index
-    def stamp_hash(index: CodeIndex) -> str:
-        return index.stamp.content_hash
-
+@pytest.mark.parametrize(
+    "build", [lambda index: index.stamp, lambda index: lambda: index], ids=["value", "index"]
+)
+def test_per_index_keeps_no_replaced_index_alive(build):
     replaced = load_index(FIXTURE_PATH)
-    stamp_hash(replaced)
+    per_index(build)(replaced)
     held = weakref.ref(replaced)
     del replaced
     gc.collect()

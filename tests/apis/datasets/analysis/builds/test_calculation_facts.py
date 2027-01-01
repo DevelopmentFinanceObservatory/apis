@@ -132,6 +132,7 @@ _GROWN = {
 }
 _TOP = {"as": "top", "op": "rank", "by": "value", "order": "desc", "limit": 3, "period": "all"}
 _TOTAL = {"as": "total", "op": "aggregate", "input": "aid", "by": [], "period": "all"}
+_PART = {"as": "s", "op": "share", "input": "aid", "by": "place", "operation": "share"}
 _SKIPPED = ", skipping absent values."
 
 
@@ -225,6 +226,19 @@ def _sentence(*steps, findings=()):
             ],
             "Kept the values of change in gross ODA from 2016 to 2020 below 0.",
         ),
+        (
+            [_PART | {"of": "aid", "match": "pooled"}],
+            "Took each place's share of the total of gross ODA for each period.",
+        ),
+        (
+            [_PART | {"of": "aid", "match": "keyed"}],
+            "Took each place's share of its own total of gross ODA for each period.",
+        ),
+        (
+            [_PART | {"of": "all", "match": "pooled"}],
+            "Took gross ODA (2 providers) as a share of the total of gross ODA (76 providers) for "
+            "each period both report.",
+        ),
         ([_TOP | {"input": "aid"}], "Ranked places by gross ODA, keeping the top 3."),
         (
             [_EVERY_COUNTRY, _TOP | {"input": "each"}],
@@ -244,6 +258,9 @@ def _sentence(*steps, findings=()):
         "years-with-a-gap",
         "share-of-more-providers",
         "change",
+        "share-of-the-total",
+        "share-of-itself",
+        "share-of-the-total-of-more-providers",
         "places",
         "countries",
         "sectors",

@@ -184,7 +184,11 @@ def test_a_reading_states_the_choice_the_question_asked_for_and_it_cannot_count(
     (out,) = _expand(_ambiguous([["a", "b"]]), _fake(answers))["parts"]
     assert "departures" not in out
     first, second = ({w["code"]: w for w in c.get("warnings") or []} for c in out["candidates"])
-    assert first["stated_choice_not_applied"]["params"] == params
+    assert first["stated_choice_not_applied"]["params"] == params | {
+        "axis": "flow_scope",
+        "stated": "flow_scope:multilateral",
+        "served": "flow_scope:all",
+    }
     assert first["stated_choice_not_applied"]["detail"] == warning.message
     assert "stated_choice_not_applied" not in second
 
@@ -433,6 +437,31 @@ def _refused(reason: str) -> Resolution:
     assert isinstance(part, NoDataPart)
     no_data = part.no_data.model_copy(update={"reason": reason, "options": []})
     return response.model_copy(update={"parts": [part.model_copy(update={"no_data": no_data})]})
+
+
+def _unfinished(response: Resolution) -> Resolution:
+    (part,) = response.parts
+    if isinstance(part, NoDataPart):
+        no_data = part.no_data.model_copy(update={"search_unfinished": True})
+        return response.model_copy(update={"parts": [part.model_copy(update={"no_data": no_data})]})
+    return response.model_copy(
+        update={"parts": [part.model_copy(update={"search_unfinished": True})]}
+    )
+
+
+@pytest.mark.parametrize("kind", ["timed-out", "refused", "answered"])
+def test_a_reading_whose_search_did_not_finish_marks_the_part_partial(kind: str) -> None:
+    first, second, *_ = _definites()
+    reading = {
+        "timed-out": _refused("timed_out"),
+        "refused": _unfinished(_refused("no_observations")),
+        "answered": _unfinished(second),
+    }[kind]
+    (part,) = _expand(_ambiguous([["a", "b"]]), _fake({"a": first, "b": reading}))["parts"]
+    assert part["partial"] is True
+
+    sectors = _sectors({"15150": _refused("no_observations"), "151": first, "150": reading})
+    assert sectors["partial"] is True
 
 
 @pytest.mark.parametrize(
