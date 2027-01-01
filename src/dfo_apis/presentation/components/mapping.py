@@ -346,18 +346,32 @@ def check_follow(
     """Check the `follow` of a run (`map_components`) before it maps anything.
 
     Raises:
-        JobRefusal: It names a slot that no live share has, or an unknown dataset.
+        JobRefusal: It names a slot that no live share has or that follows another dataset already,
+            or an unknown dataset.
     """
     for slot, dataset_id in follow.items():
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
             held = tx.fetch_one(
-                "SELECT 1 FROM presentation.share_slot sl "
+                "SELECT (SELECT c.source_dataset FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component c ON c.id = m.comp_id "
+                "JOIN presentation.v2_component_revision r "
+                "ON r.component_id = c.id AND r.revision = c.current_revision "
+                "WHERE m.kind = 'slot' AND m.old_id = s.id || ':' || sl.slot "
+                "AND c.withdrawn_at IS NULL "
+                "AND r.editing_state->>'legacy_component_id' = sl.component_id "
+                "AND r.editing_state->>'legacy_revision' = sl.component_revision::text"
+                ") AS follows FROM presentation.share_slot sl "
                 "JOIN presentation.share s ON s.id = sl.share_id "
-                "WHERE s.id || ':' || sl.slot = %s AND s.mode = 'live' LIMIT 1",
+                "WHERE s.id || ':' || sl.slot = %s AND s.mode = 'live' "
+                "ORDER BY sl.revision DESC LIMIT 1",
                 (slot,),
             )
         if held is None:
             raise JobRefusal(f"no live share has the slot of digest {key_digest('share', slot)}")
+        if held["follows"] not in {None, dataset_id}:
+            raise JobRefusal(
+                f"the slot of digest {key_digest('share', slot)} follows {held['follows']} already"
+            )
         with datasets.transaction(deadline=bounded_deadline(None)) as tx:
             if v2_versions.get_dataset(tx, dataset_id) is None:
                 raise JobRefusal(f"no /v2 dataset {dataset_id}")
@@ -431,6 +445,7 @@ def map_components(
         unshown, repaired, undrawn, stated = "", None, None, ()
         mapper.named.clear()
         mapper.followed_slots.clear()
+        mapper.stored_with.clear()
         try:
             if row["changed"]:
                 if row["kind"] == "component":
@@ -699,10 +714,10 @@ class _Mapper:
     # Each drawing compared in this run: what the two state differently, or the code and detail
     # that defer it. The exception itself would keep the decoded frame in memory.
     # Within a version they are by the calculation's frame that `followed` paired with it, since the
-    # two can hold other rows (`unversioned`).
+    # two can hold other rows (`unversioned`), and by whether the card's original values were read.
     checked: dict[
         tuple[str, int, str],
-        dict[Frame | None, frozenset[StatedDifference] | tuple[DeferralCode, str]],
+        dict[tuple[Frame | None, bool], frozenset[StatedDifference] | tuple[DeferralCode, str]],
     ] = field(default_factory=dict)
     # The datasets that a live card on a proven calculation waits for (`Mapped.awaited`).
     awaited: set[str] = field(default_factory=set)
@@ -710,6 +725,8 @@ class _Mapper:
     named: dict[Frame, str] = field(default_factory=dict)
     # The dataset of each slot of that share that follows one by name.
     followed_slots: dict[str, str] = field(default_factory=dict)
+    # What `kept` read for that share before its slots are written again.
+    stored_with: dict[tuple[str, str, int], Row | None] = field(default_factory=dict)
     # The stored revisions, by component and revision, that keep v1's reader after `repair`.
     without_intent: set[tuple[str, int]] = field(default_factory=set)
     # What this run made of each share's arrangement.
@@ -739,7 +756,6 @@ class _Mapper:
                 dataset_id = cast(str | None, kept["named"])
             if dataset_id is None:
                 continue
-            self.followed_slots[old_slot] = dataset_id
             record, _ = self.saved_card(card_id, card_revision)
             shown = {_frame(slot), _frame(slot, prefix="served_"), _own_frame(record)}
             for frame in filter(None, shown):
@@ -749,13 +765,22 @@ class _Mapper:
                     raise MappingDeferred(
                         "frame_unmapped", f"two datasets are named for {'/'.join(frame)}"
                     )
+            self.followed_slots[old_slot] = dataset_id
+        # A slot that shows a named frame too follows with it, and stores the name as well.
+        for slot in slots:
+            for frame in filter(None, (_frame(slot), _frame(slot, prefix="served_"))):
+                if frame in self.named:
+                    self.followed_slots.setdefault(_slot_id(source, slot), self.named[frame])
 
     def kept(self, old_slot: str, card_id: str, card_revision: int) -> Row | None:
         """What a slot of the share stored with the card revision: its `NAMED` and its
         `ORIGINAL_VALUES`. A card taken from a share moves the later ones up a slot."""
+        key = old_slot, card_id, card_revision
+        if key in self.stored_with:
+            return self.stored_with[key]
         share_id, _ = old_slot.split(":", 1)
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            return tx.fetch_one(
+            self.stored_with[key] = tx.fetch_one(
                 f"SELECT r.editing_state->>'{NAMED}' AS named, "
                 f"r.editing_state->'{ORIGINAL_VALUES}' AS original_values "
                 "FROM presentation.v2_component_map m "
@@ -766,6 +791,7 @@ class _Mapper:
                 "ORDER BY m.old_id = %s DESC, r.revision DESC LIMIT 1",
                 (share_id + ":", card_id, str(card_revision), old_slot),
             )
+        return self.stored_with[key]
 
     def needs_name(self, frame: Frame) -> bool:
         """Whether the frame has neither a version nor a proof."""
@@ -1343,12 +1369,12 @@ class _Mapper:
         if self.available(versions) != versions:
             return None
         own = self.unversioned(_own_frame(record))
-        values = partial(self.values_of, old_slot, record)
+        values = self.values_of(old_slot, record) if own else None
         for frame, version in drawn_on:
             # A card and the shares that show it repeat the same drawing.
             key = (record.component_id, record.revision, version.version_id)
             drawings = self.checked.setdefault(key, {})
-            named = self.unversioned(frame)
+            named = self.unversioned(frame), values is not None
             if named not in drawings:
                 try:
                     drawings[named] = self.check(
@@ -1357,7 +1383,7 @@ class _Mapper:
                         intent=intent,
                         frame=FrameRef(*frame),
                         version=version,
-                        values=values() if own else None,
+                        values=values,
                     )
                 except MappingDeferred as exc:
                     drawings[named] = exc.code, str(exc)
@@ -1514,7 +1540,15 @@ class _Mapper:
                 undrawn.add("frame_gone")
             drawings = self.checked.get((card_id, revision, version_id), {})
             # A slot that stays where its calculation was withdrawn is compared on its version.
-            found = drawings.get(self.unversioned(frame), drawings.get(None))
+            named = self.unversioned(frame)
+            found = next(
+                (
+                    drawings[key]
+                    for key in ((named, True), (named, False), (None, True), (None, False))
+                    if key in drawings
+                ),
+                None,
+            )
             if isinstance(found, frozenset):
                 stated |= found
         return min(undrawn, default=None), tuple(sorted(stated))

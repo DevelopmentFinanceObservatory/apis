@@ -3592,6 +3592,8 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     # The card as it was saved keeps v1's figures, and the share stays moved without the word.
     assert not {"source", "select"} & card["editing_state"].keys()
     assert run() == dict.fromkeys((_CARD, "snapOneA"), "frame_unmapped")
+    with pytest.raises(JobRefusal, match="follows"):
+        mapping.check_follow(presentation, store, {"liveOneA:1": "spec_" + "9" * 32})
     # Its page gains an owner, and the share maps again on what its slot stored.
     page = mapping.mapped_component_id(presentation, "liveOneA")
     with presentation.transaction() as tx:
