@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from functools import partial
 
 from dfo_apis.datasets.execution.definition import definition_deps
 from dfo_apis.datasets.execution.deps import DepsCell
@@ -49,10 +50,13 @@ class InProcessTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
         with self._lock:
             self._waiting.add((operation_id, submission_count))
-        timer = threading.Timer(DELAY_SECONDS, self._run, (operation_id, submission_count))
+        timer = threading.Timer(
+            max(DELAY_SECONDS, delay_seconds), self._run, (operation_id, submission_count)
+        )
         timer.daemon = True
         timer.start()
 
@@ -95,8 +99,8 @@ class InProcessTaskClient:
                 Tier.pinned: artifacts.named_objects(Tier.pinned),
             },
             copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
-            dispatch=lambda queued: dispatch_job_if_due(
-                queued, job_store=job_store, task_client=deps.task_client
+            dispatch=partial(
+                dispatch_job_if_due, job_store=job_store, task_client=deps.task_client
             ),
         )
         catalogue = get_catalogue_service()
