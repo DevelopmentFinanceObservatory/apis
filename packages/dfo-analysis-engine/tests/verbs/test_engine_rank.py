@@ -8,6 +8,7 @@ import json
 import math
 import tracemalloc
 from collections.abc import Callable
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -1662,6 +1663,86 @@ def test_a_partitioned_rank_names_every_party_total_it_left_out() -> None:
     (record,) = [record for record in result.exclusions.records if record.reason == "party_total"]
     assert record.row_count == 25
     assert record.parties == tuple(f"dcid:T{at:02d}" for at in range(25))
+
+
+@pytest.mark.parametrize("kinds", list(permutations(("party", "residual", "total"))))
+def test_a_rank_of_both_parties_leaves_out_the_totals_and_residuals_of_each(
+    kinds: tuple[str, ...],
+) -> None:
+    """A frame holds its rows in the order of their parties, so each order of the kinds puts the
+    rows to leave out at other positions."""
+    names = {kind: f"{at}_{kind}" for at, kind in enumerate(kinds)}
+    rows = [
+        {
+            "stat_var": "dcid:X",
+            "financingProvider": f"dcid:P{names[provider]}",
+            "financingProvider_party_kind": provider,
+            "financingRecipient": f"dcid:R{names[recipient]}",
+            "financingRecipient_party_kind": recipient,
+            "time_period": "2024",
+            "value": 1.0,
+        }
+        for provider in kinds
+        for recipient in kinds
+    ]
+    result = run_rank(
+        _frame(rows, role_keys=[*_PARTY_ROLES, "financingRecipient_party_kind"]),
+        rank_by=("financingProvider", "financingRecipient"),
+        aggregation=None,
+        window_start=None,
+        window_end=None,
+        ascending=False,
+    )
+
+    assert [dict(ranked.entity_key) for ranked in result.entity_ranks] == [
+        {
+            "financingProvider": f"dcid:P{names['party']}",
+            "financingRecipient": f"dcid:R{names['party']}",
+        }
+    ]
+    assert {
+        (record.reason, party) for record in result.exclusions.records for party in record.parties
+    } == {
+        ("party_total", f"dcid:P{names['total']}"),
+        ("party_residual", f"dcid:P{names['residual']}"),
+        ("party_total", f"dcid:R{names['total']}"),
+        ("party_residual", f"dcid:R{names['residual']}"),
+    }
+
+
+def test_a_rank_summed_over_donors_leaves_out_the_residual_recipient() -> None:
+    """The total donor is the first row, so every later row moves up when it is left out."""
+    rows = [
+        {
+            "stat_var": "dcid:X",
+            "financingProvider": provider,
+            "financingProvider_party_kind": provider_kind,
+            "financingRecipient": recipient,
+            "financingRecipient_party_kind": recipient_kind,
+            "time_period": "2024",
+            "value": value,
+        }
+        for provider, provider_kind, recipient, recipient_kind, value in (
+            ("dcid:A", "total", "dcid:C", "party", 10.0),
+            ("dcid:B", "party", "dcid:C", "party", 10.0),
+            ("dcid:B", "party", "dcid:D", "party", 20.0),
+            ("dcid:B", "party", "dcid:E", "residual", 99.0),
+            ("dcid:B", "party", "dcid:F", "total", 129.0),
+        )
+    ]
+    result = run_rank(
+        _frame(rows, role_keys=[*_PARTY_ROLES, "financingRecipient_party_kind"]),
+        rank_by=("financingRecipient",),
+        aggregation="sum",
+        window_start=None,
+        window_end=None,
+        ascending=False,
+    )
+
+    assert [
+        (dict(ranked.entity_key)["financingRecipient"], ranked.value)
+        for ranked in result.entity_ranks
+    ] == [("dcid:D", 20.0), ("dcid:C", 10.0)]
 
 
 # Entities summable -----------------------------------------------------------------
