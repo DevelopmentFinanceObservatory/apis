@@ -35,7 +35,9 @@ A head is otherwise stale, checked in this order, when:
    no serving release does not judge that, nor does one whose release came before the head's.
 4. The serving release was activated after the release the head was built under: the release pointer
    named it later (`Release.activation` against `Dataset.head_activation`), so a move back to an
-   older release counts as a move. And a source the head read as known by the release, a DFO source,
+   older release counts as a move. The refresh of live datasets records a later release that moved
+   nothing of a head as if the head were built under it (`unmoved_by`), and a head is compared with
+   each release once. And a source the head read as known by the release, a DFO source,
    has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
    the revision of the provenances that source reads. An instance serving an older release judges
    nothing by revision, since its builds cannot move the head. An import of a provenance with no
@@ -506,6 +508,28 @@ def lacks_only_newer_data(
     return judged(head) in (None, *ANSWERING_REASONS)
 
 
+def unmoved_by(tx: Transaction, head: Head, *, serving: ServingRelease, now: datetime) -> bool:
+    """Whether `serving` is later than the release `head` is known to hold under and was found to
+    change nothing of it, nor of the inputs a calculation follows. A head that a build lately left in
+    place is judged as any other, so what it lacks is not taken for unchanged."""
+    known = head.dataset.observed_activation
+    return (
+        known is not None
+        and serving.activation is not None
+        and serving.activation > known
+        and dataset_stale_reason(tx, head, serving=serving, now=now) in (None, *RESTATING_REASONS)
+    )
+
+
+def judged_under(dataset: Dataset) -> int | None:
+    """The activation of the latest release that `dataset` was judged by: that of its head, or of
+    the build of its next version that was refused. `None` where its head has none."""
+    refusal = Refusal.of(dataset)
+    if dataset.head_activation is None or refusal is None or refusal.activation is None:
+        return dataset.head_activation
+    return max(dataset.head_activation, refusal.activation)
+
+
 def not_refreshed(
     tx: Transaction, version: Version, *, serving: ServingRelease | None
 ) -> Mapping[str, object] | None:
@@ -892,6 +916,7 @@ __all__ = [
     "dataset_stale_reasons",
     "held_by_one_under",
     "judge",
+    "judged_under",
     "lacks_only_newer_data",
     "not_refreshed",
     "own_reasons",
@@ -900,5 +925,6 @@ __all__ = [
     "serves_excluded_head",
     "stale_reason",
     "tried_under",
+    "unmoved_by",
     "withdrawn_head_due",
 ]

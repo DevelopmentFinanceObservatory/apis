@@ -747,6 +747,37 @@ def test_a_hold_to_an_older_release_moves_the_head_by_pointer_activation(store):
     assert (head.dataset.latest_version, head.dataset.head_activation) == (_cv(3), 3)
 
 
+def test_a_release_compared_with_a_head_is_recorded_unless_the_head_moved_meanwhile(store):
+    sources = (v2.VersionSource(source="dfo/crs", revision="r1", known_by="release"),)
+
+    def observe(n: int) -> v2.Dataset:
+        observation = _observed(n)
+        assert v2.observe_head(
+            tx, dataset_id=_DATASET, version_id=_cv(1), observation=observation, sources=sources
+        )
+        return current()
+
+    def current() -> v2.Dataset:
+        dataset = v2.get_dataset(tx, _DATASET)
+        assert dataset is not None
+        return dataset
+
+    with store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, _version(1, read_at=_T0))
+        before = observe(1)
+        moved = observe(2)
+        v2.hold_heads(tx, [before], activation=_ACTIVATION + 2)
+        left = current()
+        v2.hold_heads(tx, [moved], activation=_ACTIVATION + 2)
+        v2.hold_heads(tx, [moved], activation=_ACTIVATION + 1)
+        held = current()
+
+    assert left == moved
+    assert held == replace(moved, head_activation=_ACTIVATION + 2)
+    assert held.observed_activation == _ACTIVATION + 2
+
+
 def test_a_head_moved_without_its_activation_is_unobserved_and_rebuilt_once(store):
     """A writer without the activation columns moves the head and leaves `head_activation`
     behind: the head reads as unobserved, and the next observation moves it whatever its

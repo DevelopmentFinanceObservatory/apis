@@ -71,6 +71,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_TOTAL_MAX,
     JOB_KINDS,
     JOB_MAX_ATTEMPTS,
+    UPKEEP_SHARE,
     LiveJobStore,
     insert_file_job,
     rebuild_mode,
@@ -112,6 +113,7 @@ from dfo_apis.v2.component_render import (
     version_payload,
 )
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import wire_time
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -2747,7 +2749,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
 
     builds = _builds_of(faulty)
     again = _build(rig, faulty)
-    due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
+    due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty], serving=None)
 
     first, second = ({**each.json(), "trace_id": None} for each in (refused, again))
     assert (again.status_code, second) == (422, first)
@@ -2768,7 +2770,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
                 json.dumps(document),
                 faulty,
             )
-            due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
+            due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty], serving=None)
             assert [mode for _dataset, mode in due] == builds_due, member
     assert len(emitted) == 6
     assert _build(rig, faulty).status_code == 422
@@ -3265,6 +3267,25 @@ def test_a_pass_queues_the_oldest_checks_up_to_its_limit_and_a_full_backlog_fail
     full = LiveJobStore(store=rig.store, backlog_max=0, deadline_seconds=60)
     tasks = FakeTaskClient()
     assert upkeep.enqueue_pinned_checks(rig.store, jobs=full, task_client=tasks) == (0, 0)
+
+
+def test_recover_queues_a_check_in_the_place_that_live_builds_leave_for_it(rig, monkeypatch):
+    """The share has two places. Live builds find one of them, and a check the other."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    checked, version = _due_check(rig)
+    _sql(
+        "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL WHERE id = %s", version
+    )
+    jobs = LiveJobStore(store=rig.store, backlog_max=2 * UPKEEP_SHARE, deadline_seconds=60)
+    monkeypatch.setattr(upkeep, "LiveJobStore", lambda *, store: jobs)
+    tasks = FakeTaskClient()
+    live = [(f"spec_{number:032x}", "latest") for number in range(3)]
+
+    assert upkeep.enqueue_live_refresh(live, jobs=jobs, task_client=tasks) == (1, 0)
+    assert jobs.upkeep_waits()
+    assert upkeep.queue_pinned_checks(rig.store, task_client=tasks) == (1, 0)
+    assert len(_pending(checked)) == 1
+    assert jobs.upkeep_waits(check=True)
 
 
 def _due_check(rig) -> tuple[str, str]:
@@ -5671,6 +5692,31 @@ def _wait_until(check, seconds: float = 10.0) -> None:
         time.sleep(0.05)
 
 
+@pytest.mark.parametrize("moved", [False, True], ids=["unchanged", "moved"])
+def test_a_calculation_is_recorded_under_a_later_release_that_moves_none_of_its_inputs(
+    rig, monkeypatch: pytest.MonkeyPatch, moved
+):
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, following).status_code == 201
+    built_under = current_release().activation
+    later = ServingRelease.of(_later_release())
+    assert built_under is not None and later.activation == built_under + 1
+    if not moved:
+        later = dataclasses.replace(later, revision=current_release().source_revision)
+
+    due = upkeep.stale_live_datasets(rig.store, lambda _: [following], serving=later)
+
+    assert due == ([(following, "latest")] if moved else [])
+    [(recorded,)] = _sql(
+        "SELECT head_activation FROM datasets.v2_dataset WHERE dataset_id = %s", following
+    )
+    assert recorded == (built_under if moved else later.activation)
+    assert _stale(rig, following) is False
+
+
 def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_request_rebuilds(
     rig, monkeypatch: pytest.MonkeyPatch
 ):
@@ -7037,6 +7083,45 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         drawn = version_payload(runtime, version, kind="bar", state=state, revision=revision)
     assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
     assert "names" not in drawn
+
+
+def test_a_selection_of_a_calculated_variable_draws_it_on_a_later_version(rig):
+    """Each version writes a step's rows under another id. A `join` has the rows of two steps, and a
+    calculation over a stored one has the ids that the stored one wrote."""
+    given = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000}
+    base, _ = _recipients(rig, given)
+    ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+    both = {"as": "both", "op": "join", "input": "part", "of": "ratio", "by": "recipient"}
+    steps = [_SUM, _EACH_SHARE, {**ratio, "operation": "quotient"}, both]
+    joined = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    kept = {"as": "kept", "op": "filter", "input": "stored"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA", "country/KEN"]}}
+    over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
+
+    def drawn(version_id, variable):
+        state = {"select": {"intent": {"select": {"stat_var": f"dcid:{variable}"}}}}
+        with rig.store.transaction() as tx:
+            version = v2_versions.get_version(tx, version_id)
+        revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+        with rig.runtime.request_scope():
+            payload = version_payload(
+                rig.runtime, version, kind="bar", state=state, revision=revision
+            )
+        return {(row["stat_var"], row["value"]) for row in payload["rows"]}
+
+    first = {dataset: _build(rig, dataset).json() for dataset in (joined, over)}
+    _recipients(rig, {**given, "country/GHA": 5000})
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now(), head_kept_at = NULL")
+    for dataset, before in first.items():
+        after = _build(rig, dataset).json()
+        ids = {name: ref for ref, name in _csv_names(rig, after).items()}
+        old = _csv_names(rig, before)
+        assert len(old) == 2 and not old.keys() & set(ids.values())
+        for ref, name in old.items():
+            own = drawn(after["id"], ids[name])
+            assert drawn(after["id"], ref) == own and max(value for _, value in own) in (50, 0.5)
+    with pytest.raises(ProblemError, match="binding_invalid"):
+        drawn(after["id"], "ops_" + "0" * 32)
 
 
 def test_a_card_of_ranks_says_so(rig):

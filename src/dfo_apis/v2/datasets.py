@@ -963,7 +963,11 @@ def _frame_view(
     runtime: DatasetsRuntime, version: Version, *, dimension: str | None, query: str | None
 ) -> Mapping[str, object]:
     from dfo_apis.presentation.components.chart import frame_view
-    from dfo_apis.presentation.components.selection import SelectionRejected
+    from dfo_apis.presentation.components.selection import (
+        FrameDiffers,
+        FrameUnread,
+        SelectionRejected,
+    )
 
     if "parquet" not in version.files:
         raise _cannot_make(version, "frame")
@@ -996,6 +1000,8 @@ def _frame_view(
         raise ProblemError(
             "service_unavailable", detail="Component frame readers are busy."
         ) from None
+    except (FrameUnread, FrameDiffers) as exc:
+        raise ProblemError("service_unavailable", detail=str(exc)) from exc
     except SelectionRejected as exc:
         # `frame_view` names its arguments by pointer; here they are the query's `dimension`
         # and `q`.

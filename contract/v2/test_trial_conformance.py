@@ -1340,6 +1340,12 @@ def test_a_page_creates_its_inline_items_with_itself():
     assert itself == card != copy and copied["title"] == "Other"
     assert copied["source"]["version"] == drawn
     assert set(mock_server.WORLDS[name].component_writes.values()) == {6}
+    # An item made live is a copy that names no version, or a live component itself.
+    fixed, follows = {"from": copy, "revision": 1}, {"from": card, "revision": 1}
+    live = show(fixed | {"live": True}, follows | {"live": True})
+    follower, itself = live.json()["items"]
+    source = client.get(f"components/{follower}").json()["source"]
+    assert (follower != copy, itself, "version" in source) == (True, card, False)
     noted = show(
         {"from": made.json()["items"][1], "revision": 1, "note": "Mine"}, shown | {"note": "Mine"}
     )
@@ -1351,6 +1357,8 @@ def test_a_page_creates_its_inline_items_with_itself():
         (shown | {"text": "Other", "note": "Mine"}, "/items/1"),
         ({"kind": "note", "text": "A" * 1001}, "/items/1/text"),
         (shown | {"revision": 2}, "/items/1"),
+        (shown | {"live": True}, "/items/1"),
+        ({"from": made.json()["items"][1], "revision": 1, "live": True}, "/items/1/live"),
         (shown | {"title": "A" * 121}, "/items/1/title"),
         ({"kind": "note", "text": "Hi", "published": False}, "/items/1"),
     ):

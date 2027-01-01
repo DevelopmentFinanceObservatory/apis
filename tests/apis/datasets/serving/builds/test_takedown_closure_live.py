@@ -338,7 +338,7 @@ def _one_old_card(store, versions) -> list[str]:
             ("files-unread", 1, 1, "files left in the buckets"),
             # A dry run cannot know what a write will leave.
             ("write-failed", 0, 1, "files could not be listed or overwritten"),
-            ("slots-unscheduled", 1, 1, "withdraw these live share slots for good"),
+            ("slots-unscheduled", 1, 1, "withdraw these live charts for good"),
         )
         # No component draws on a version behind /api.
         if (path, case[0]) != ("api", "slots-unscheduled")

@@ -2333,6 +2333,12 @@ def page_draft(ctx: Ctx, item: str | dict, *, public: bool) -> tuple[str | dict,
     changes = {k: v for k, v in stated.items() if v != own[k]}
     if (invalid := schema_errors(changes, "ComponentPatch")) is not None:
         return named, False, item_fault("The change does not match its schema.", pointer=invalid)
+    if "live" in item:
+        if "source" not in body:
+            fault = item_fault("The item has no dataset to follow.", pointer="/live")
+            return named, False, fault
+        if "version" in body["source"]:
+            changes["source"] = {"dataset": body["source"]["dataset"]}
     if not changes and (not saved or owns(ctx, component)):
         return named, saved, None
     if body["kind"] in {"page", "citation"}:
