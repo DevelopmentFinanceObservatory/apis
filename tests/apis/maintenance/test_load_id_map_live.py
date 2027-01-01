@@ -54,6 +54,7 @@ from dfo_apis.stores.database.ops_proofs import OpsProof
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -1126,6 +1127,10 @@ def test_a_recipe_summing_recipients_is_proven_over_the_kinds_a_build_reads(
     ).prove([ops_id])
 
     assert (outcome.unproven, outcome.dataset_id) == (None, derived_id)
+    with store.transaction() as tx:
+        _, stored = read_stored_definitions(tx, [base])
+    read = ops_proof_module.parents(store, [ops_id], rules=rules)
+    assert read == {base: json.loads(stored[base].identity_bytes)}
 
 
 @_live
