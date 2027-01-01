@@ -246,9 +246,18 @@ def test_measurement_denominator_unresolved_selects_only_the_unresolvable_arc_me
     assert [shape.stat_var for shape in shapes] == ["dcid:GdpPerCapita_Unresolved"]
 
 
-def test_a_request_states_the_denominator_that_its_definition_leaves_unresolved():
-    """`PerCapita` has a dcid and no definition, so Search leaves it unresolved. A build that
-    lost it would title GDP per capita "GDP"."""
+@pytest.mark.parametrize(
+    ("target", "stated"),
+    [
+        pytest.param("PerCapita", ("measuredValue", "PerCapita"), id="node-without-definition"),
+        pytest.param(UNRESOLVED_NODE, (None, None), id="node-without-dcid"),
+    ],
+)
+def test_a_request_states_the_denominator_that_its_definition_leaves_unresolved(
+    target: str, stated: tuple[str | None, str | None]
+):
+    """A build that lost `PerCapita` would title GDP per capita "GDP". A `statType` without the
+    denominator would say that there is none, so that a total could add ratios."""
     graph = FakeMintGraphReader(
         arcs={
             "PerCapita": {"typeOf": ("ProvisionalNode",)},
@@ -257,7 +266,7 @@ def test_a_request_states_the_denominator_that_its_definition_leaves_unresolved(
                 "populationType": ("Country",),
                 "measuredProperty": ("amount",),
                 "statType": ("measuredValue",),
-                "measurementDenominator": ("PerCapita",),
+                "measurementDenominator": (target,),
                 "observationProperties": (),
             },
         }
@@ -271,7 +280,7 @@ def test_a_request_states_the_denominator_that_its_definition_leaves_unresolved(
     [shape] = _resolve(identity, graph=graph)
     request = to_materialisation_request(identity, shape=shape, code_index=_denominator_index())
 
-    assert (request.stat_type, request.measurement_denominator) == ("measuredValue", "PerCapita")
+    assert (request.stat_type, request.measurement_denominator) == stated
 
 
 def test_absent_measurement_denominator_selects_only_the_member_with_no_denominator_arc():

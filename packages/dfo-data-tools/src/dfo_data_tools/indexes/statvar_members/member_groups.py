@@ -160,7 +160,7 @@ class Member:
     declared_roles: tuple[str, ...]
     unresolved_denominator: str | None = None
     """The `measurementDenominator` the variable names, under an ask whose denominator is
-    unresolved (`PerCapita`). `None` under any other ask, or for a target without a dcid."""
+    unresolved (`PerCapita`). `None` under any other ask, for several targets, or for one without a dcid."""
 
 
 @dataclass(frozen=True)
@@ -696,11 +696,11 @@ class ProvisionalDenominatorReader:
         with self._lock:
             self._read_types(sorted(targets - self._provisional.keys()))
             self._named.update(
-                (dcid, target)
+                (dcid, arcs[_MEASUREMENT_DENOMINATOR][0])
                 for dcid, arcs in read.items()
                 if arcs is not None
-                for target in arcs[_MEASUREMENT_DENOMINATOR]
-                if self._provisional.get(target)
+                and len(arcs[_MEASUREMENT_DENOMINATOR]) == 1
+                and self._provisional.get(arcs[_MEASUREMENT_DENOMINATOR][0])
             )
         # Copies, so a reader that caches its results keeps the originals.
         return {

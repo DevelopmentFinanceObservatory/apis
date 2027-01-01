@@ -673,7 +673,7 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
 
 def _says(text: str, name: str) -> bool:
     """Whether `text` has `name` in it as whole words, in any case."""
-    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.IGNORECASE) is not None
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text, re.IGNORECASE) is not None
 
 
 def _selection_step(record: DescriptionRecord, selection: SelectionFacts, *, label: str) -> Step:

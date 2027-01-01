@@ -485,10 +485,13 @@ def to_materialisation_request(
             )
     window = identity_requested_window(identity)
     # A described identity names these arcs itself, except a denominator it leaves unresolved.
+    # One that the graph does not name either stays unstated: the trace would say there is none.
     stated = cast("Mapping[str, object]", identity.get("shape", {}))
     denominator = stated.get("measurement_denominator")
     read_from_graph = stated.get("kind") == "stat_var" or (
-        isinstance(denominator, Mapping) and denominator.get("unresolved") is True
+        isinstance(denominator, Mapping)
+        and denominator.get("unresolved") is True
+        and shape.measurement_denominator is not None
     )
     return MaterialisationRequest(
         stat_var=shape.stat_var,
