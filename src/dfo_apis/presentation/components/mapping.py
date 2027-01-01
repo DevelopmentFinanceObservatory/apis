@@ -347,7 +347,7 @@ def map_components(
     after: str = "",
     dry_run: bool = False,
     stop_at: float | None = None,
-    follow: Mapping[str, str] = MappingProxyType({}),
+    follow: Mapping[Frame, str] = MappingProxyType({}),
 ) -> Mapped:
     """Map at most one batch of changed v1 ids and return its continuation.
 
@@ -357,9 +357,9 @@ def map_components(
     card mapped earlier without an intent gets one in its stored revisions, under the same
     check. A live share drawn on a v1 calculation maps when the calculation is proven to compute a
     dataset and `/v2` draws each such card on the latest version of that dataset as v1 shows it
-    now; its saved cards keep v1's figures and reader. `follow` names the dataset of a v1 card whose
-    frame has neither a version nor a proof, and a live share of that card maps under the same
-    check. A share with a filled slot that its page never draws is deferred. One mapped earlier is
+    now; its saved cards keep v1's figures and reader. `follow` names the dataset of a v1 frame
+    that has neither a version nor a proof, and a live share that shows its data maps under the
+    same check. A share with a filled slot that its page never draws is deferred. One mapped earlier is
     named and left as it is. A share's page is stored with the share's arrangement as its layout
     (`share_layout`).
 
@@ -676,56 +676,75 @@ class _Mapper:
     ] = field(default_factory=dict)
     # The datasets that a live card on a proven calculation waits for (`Mapped.awaited`).
     awaited: set[str] = field(default_factory=set)
-    # The dataset an operator named for each v1 frame that has no version (`follow`).
-    named: dict[Frame, str] = field(default_factory=dict)
+    # The dataset an operator named for the data of a v1 frame (`follow`), by `data_of`.
+    named: dict[tuple[str, str], str] = field(default_factory=dict)
     # The stored revisions, by component and revision, that keep v1's reader after `repair`.
     without_intent: set[tuple[str, int]] = field(default_factory=set)
     # What this run made of each share's arrangement.
     readings: dict[str, Reading | None] = field(default_factory=dict)
 
-    def follow(self, datasets: Mapping[str, str]) -> None:
-        """Name the dataset of every frame that the v1 cards, the keys of `datasets`, were saved or
-        are shown on, where the frame has no version.
+    def follow(self, datasets: Mapping[Frame, str]) -> None:
+        """Name the dataset of each v1 frame of `datasets`, and so of every later frame of the same
+        data, since a refresh of a v1 share stores its data under another name.
 
         Raises:
-            JobRefusal: A card or a dataset is unknown, or two cards name one frame's dataset
-                differently.
+            JobRefusal: The store has no such frame or dataset, or two datasets are named for one
+                frame's data.
         """
-        if not datasets:
-            return
-        cards = sorted(datasets)
-        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            rows = tx.fetch_all(
-                "SELECT component_id, stored_intent->'frame_ref'->>'spec_id' AS frame_spec_id, "
-                "stored_intent->'frame_ref'->>'content_version' AS frame_content_version "
-                "FROM presentation.component_revision WHERE component_id = ANY(%s) "
-                "UNION SELECT component_id, frame_spec_id, frame_content_version "
-                "FROM presentation.share_slot WHERE component_id = ANY(%s) "
-                "UNION SELECT component_id, frame_spec_id, frame_content_version "
-                "FROM presentation.share_slot_check WHERE component_id = ANY(%s)",
-                (cards, cards, cards),
-            )
-        if unknown := set(cards) - {cast(str, row["component_id"]) for row in rows}:
-            digests = sorted(key_digest("component", card) for card in unknown)
-            raise JobRefusal(f"no v1 card of digest {', '.join(digests)}")
+        for frame, dataset_id in datasets.items():
+            with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
+                data = self.data_of(tx, frame)
+                known = v2_versions.get_dataset(tx, dataset_id) is not None
+            if data is None or not known:
+                unknown = "/v2 dataset " + dataset_id if data else "v1 frame " + "/".join(frame)
+                raise JobRefusal(f"no {unknown}")
+            if self.named.setdefault(data, dataset_id) != dataset_id:
+                raise JobRefusal(f"two datasets are named for the data of {'/'.join(frame)}")
+
+    def data_of(self, tx: Transaction, frame: Frame) -> tuple[str, str] | None:
+        """What tells the frame's data from other data on any refresh: a calculation's normal form,
+        or the dataset with its rendering. A recipe that its normal form does not tell from others
+        (`ops_proof.ineligible`) has its frame alone. `None` for a frame the store does not have."""
+        from dfo_apis.datasets.analysis.builds.ops_proof import ineligible
+
+        if frame[0].startswith("ops_"):
+            for recipe in ops_proofs.recipes_of(tx, [frame[0]]):
+                if recipe.content_version == frame[1]:
+                    return frame if ineligible(recipe) else ("ops", recipe.normal_form_hash)
+            return None
+        row = tx.fetch_one(
+            "SELECT (SELECT rendering::text FROM datasets.rendering_name "
+            "WHERE spec_id = %s AND frame_version = %s) AS rendering, EXISTS ("
+            "SELECT 1 FROM datasets.version_record WHERE subject_id = %s AND content_version = %s"
+            ") AS recorded",
+            (*frame, *frame),
+        )
+        assert row is not None
+        if row["rendering"] is None and not row["recorded"]:
+            return None
+        return frame[0], cast(str | None, row["rendering"]) or ""
+
+    def named_dataset(self, frame: Frame) -> str | None:
+        """The dataset named for the frame's data, or `None` where it has none or the frame has a
+        version."""
+        if not self.named:
+            return None
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            for dataset_id in sorted(set(datasets.values())):
-                if v2_versions.get_dataset(tx, dataset_id) is None:
-                    raise JobRefusal(f"no /v2 dataset {dataset_id}")
-        for row in rows:
-            if (frame := _frame(row)) is None:
-                continue
-            dataset_id = datasets[cast(str, row["component_id"])]
-            if self.named.setdefault(frame, dataset_id) != dataset_id:
-                raise JobRefusal(f"two datasets are named for {'/'.join(frame)}")
-        for frame in list(self.named):
-            with suppress(MappingDeferred):
-                self.resolve(frame)
-                del self.named[frame]
+            data = self.data_of(tx, frame)
+        if data is None or (dataset_id := self.named.get(data)) is None:
+            return None
+        try:
+            self.resolve(frame)
+        except MappingDeferred:
+            return dataset_id
+        return None
 
     def unversioned(self, frame: Frame | None) -> Frame | None:
-        """`frame` when it is of a v1 calculation or `named`, and so has no version of its own."""
-        return frame if frame and (frame[0].startswith("ops_") or frame in self.named) else None
+        """`frame` when it is of a v1 calculation or has a `named_dataset`, and so has no version of
+        its own."""
+        if frame is None or frame[0].startswith("ops_") or self.named_dataset(frame):
+            return frame
+        return None
 
     def source(self, old_id: str, *, kind: LegacyKind) -> _Source:
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
@@ -874,7 +893,13 @@ class _Mapper:
             target = self.slot_source(_slot_id(source, slot), source.head, served)
             if not target.includes(source.head):
                 self.slot_drawing(target, record, kind, served)
-            if _own_frame(record) in self.named and not self.values_of(target.old_id, record):
+            own = _own_frame(record)
+            if (
+                kind in INTENT_FIELDS
+                and own is not None
+                and self.named_dataset(own)
+                and not self.values_of(target.old_id, record)
+            ):
                 # A refresh onto a version that lacks a listed value reads them.
                 raise MappingDeferred(
                     "frame_gone", "v1 no longer holds the rows the card was made on"
@@ -1266,6 +1291,7 @@ class _Mapper:
         versions = {version.version_id for _, version in drawn_on}
         if self.available(versions) != versions:
             return None
+        own = self.unversioned(_own_frame(record))
         for frame, version in drawn_on:
             # A card and the shares that show it repeat the same drawing.
             key = (record.component_id, record.revision, version.version_id)
@@ -1274,7 +1300,12 @@ class _Mapper:
             if named not in drawings:
                 try:
                     drawings[named] = self.check(
-                        record, kind=kind, intent=intent, frame=FrameRef(*frame), version=version
+                        record,
+                        kind=kind,
+                        intent=intent,
+                        frame=FrameRef(*frame),
+                        version=version,
+                        values=self.originals(record) if own else None,
                     )
                 except MappingDeferred as exc:
                     drawings[named] = exc.code, str(exc)
@@ -1696,26 +1727,26 @@ class _Mapper:
         return version
 
     def calculation(self, frame: Frame) -> _Calculation | None:
-        """The calculation of the v1 frame where it is proven to compute a dataset, or the dataset
-        `named` for the frame. `None` for any other frame, for one that is quarantined or has an
-        unknown input, and for a recipe that is not named and cannot share the proof of its normal
-        form (`ops_proof.ineligible`)."""
+        """The calculation of the v1 frame where it is proven to compute a dataset, else the
+        `named_dataset` of the frame. A recipe that cannot share the proof of its normal form
+        (`ops_proof.ineligible`) has no proof. `None` for any other frame, and for one that is
+        quarantined or has an unknown input."""
         from dfo_apis.datasets.analysis.builds.ops_proof import ineligible
 
         if self.unversioned(frame) is None:
             return None
-        named = self.named.get(frame)
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            dataset_id = named or saved_frames.proven_dataset(tx, frame)
-            if dataset_id is None:
-                return None
-            refusal = saved_frames.drawing_refusal(tx, frame, mapped=dataset_id)
-            if refusal not in {None, "revoked"}:
-                return None
-            recipes = ops_proofs.recipes_of(tx, [frame[0]])
-        if not named and any(
+            dataset_id = saved_frames.proven_dataset(tx, frame)
+            recipes = ops_proofs.recipes_of(tx, [frame[0]]) if dataset_id else []
+        if dataset_id is None or any(
             ineligible(each) for each in recipes if each.content_version == frame[1]
         ):
+            dataset_id = self.named_dataset(frame)
+        if dataset_id is None:
+            return None
+        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
+            refusal = saved_frames.drawing_refusal(tx, frame, mapped=dataset_id)
+        if refusal not in {None, "revoked"}:
             return None
         return _Calculation(dataset_id, withdrawn=refusal is not None)
 

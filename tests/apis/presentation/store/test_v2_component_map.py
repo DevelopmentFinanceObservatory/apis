@@ -327,7 +327,7 @@ def test_a_card_v2_draws_differently_stays_on_v1_with_its_code(presentation, sto
     _share(presentation, "textOneA", kind="canvas", card_revision=None)
     checked = []
 
-    def check(record, *, kind, intent, frame, version):
+    def check(record, *, kind, intent, frame, version, values):
         checked.append((record.revision, kind, dict(intent), frame, version.version_id))
         raise mapping.MappingDeferred("values_differ", "a value differs")
 
@@ -3534,7 +3534,7 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
 @pytest.mark.usefixtures("live_database")
 @pg
 @pytest.mark.parametrize("grouped", [False, True], ids=["calculation", "grouping"])
-def test_a_live_share_follows_the_dataset_an_operator_named_for_its_card(
+def test_a_live_share_follows_the_dataset_an_operator_named_for_its_data(
     presentation, store, copies, grouped
 ):
     if grouped:
@@ -3567,16 +3567,22 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_card(
         result = _map(presentation, store, copies, check=check, originals=originals, **options)
         return {o.old_id: o.code if o.result == "deferred" else o.result for o in result.outcomes}
 
-    follow = {"follow": {_CARD: _DATASET}}
+    follow = {"follow": {saved: _DATASET}}
     unmapped = dict.fromkeys((_CARD, "liveOneA", "snapOneA"), "frame_unmapped")
     assert run() == unmapped
     assert run(check=differs, **follow) == unmapped | {"liveOneA": "values_differ"}
     assert run(originals=_no_originals, **follow) == unmapped | {"liveOneA": "frame_gone"}
     checked.clear()
-    for unknown in ({"cmp_none": _DATASET}, {_CARD: "spec_" + "0" * 32}):
+    for unknown in (
+        {("ops_" + "0" * 32, "ocv_" + "0" * 32): _DATASET},
+        {saved: "spec_" + "0" * 32},
+    ):
         with pytest.raises(JobRefusal):
             run(follow=unknown)
     assert _states(presentation) == checked == []
+
+    other = _calculation(store, "7", form="nf_" + "7" * 32)
+    assert run(follow={other: _DATASET}) == unmapped
 
     assert run(**follow) == unmapped | {"liveOneA": "mapped"}
     assert checked == [(*served, _OTHER)]

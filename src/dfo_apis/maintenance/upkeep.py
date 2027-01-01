@@ -814,17 +814,19 @@ def share_owners(source: str) -> dict[str, str | None]:
         raise JobRefusal(f"{source} is no JSON object of share ids and their owners") from None
 
 
-def _followed(source: str) -> dict[str, str]:
-    """The `/v2` dataset of each v1 card id, from the JSON object at `source`.
+def _followed(source: str) -> dict[tuple[str, str], str]:
+    """The `/v2` dataset of each v1 frame, from the JSON object of `ID/VERSION` names at `source`.
 
     Raises:
         JobRefusal: The text is no such object.
         ExportRefused: The `gs://` object cannot be read.
     """
     try:
-        return TypeAdapter(dict[str, str]).validate_json(_private_object(source))
+        named = TypeAdapter(dict[str, str]).validate_json(_private_object(source))
+        pairs = {tuple(name.split("/")): dataset for name, dataset in named.items()}
+        return TypeAdapter(dict[tuple[str, str], str]).validate_python(pairs)
     except ValidationError:
-        raise JobRefusal(f"{source} is no JSON object of card ids and their datasets") from None
+        raise JobRefusal(f"{source} is no JSON object of v1 frames and their datasets") from None
 
 
 def check_old_shares(listing: str) -> int:
@@ -899,7 +901,7 @@ def map_components_command(
     `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
     owner export included. A real run queues the build due of each dataset that a
     live card on a calculation waits for (`build_calculations`) and counts the builds on a
-    `legacy_calculation_builds` line. `follow` names the datasets of cards that no proof covers
+    `legacy_calculation_builds` line. `follow` names the datasets of v1 frames that no proof covers
     (`map_components`)."""
 
     def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:

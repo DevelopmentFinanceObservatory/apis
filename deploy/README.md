@@ -1404,11 +1404,11 @@ No `layout` reason changes the exit code, and none needs an action:
 
 A live share stays as `frame_unmapped` when `prove-ops` cannot read its calculation back, or when it shows a grouped or cut reading of a dataset, which has no proof. Such a share can follow a `/v2` dataset that computes the same data:
 
-1. Read what the card shows: its frame (`stored_intent.frame_ref` of its last `presentation.component_revision`), then the frame's recipe in `datasets.frame_recipe`, or its grouping in `datasets.rendering_name`.
+1. Read what the share shows: the recipe of its frame in `datasets.frame_recipe`, or its grouping in `datasets.rendering_name`.
 1. Ask `POST /v2/datasets` for the same data. A recipe of several predicates is one filter step for each, an entity pin is a filter before the step that had it, a unit pin is left out where the input has that unit alone, and a grouping is an aggregate step. Wait for the build.
-1. Write a JSON object of card ids and dataset ids, such as `{"cmp_...": "spec_..."}`, to a private object, and run `admin map-components --drain --dry-run --follow gs://BUCKET/OBJECT`, then the same without `--dry-run`.
+1. Write a JSON object of frames and dataset ids, such as `{"ops_.../ocv_...": "spec_..."}`, to a private object, and run `admin map-components --drain --dry-run --follow gs://BUCKET/OBJECT`, then the same without `--dry-run`. The `detail` of each `frame_unmapped` line names the frame. Later frames of the same recipe or grouping are covered by the name of one.
 
-The share moves only when `/v2` draws every card as v1 shows it now, as for a proven calculation. It keeps its link, title, owner and arrangement, and its saved cards keep v1's figures. The comparison covers what the card draws, so check the definition against the recipe too: a key number compares one figure. An unknown card or dataset stops the run before it maps anything. The object is read on each run and stored nowhere, so name it again when a moved share is listed after its owner changed it.
+The share moves only when `/v2` draws every card as v1 shows it now, as for a proven calculation. It keeps its link, title, owner and arrangement, and its saved cards keep v1's figures. The comparison covers what the card draws, so check the definition against the recipe too: a key number compares one figure. An unknown frame or dataset stops the run before it maps anything. The object is read on each run and stored nowhere. A moved share keeps following its dataset without it, and needs it again once its owner changes it.
 
 ### Check the website's old share table
 

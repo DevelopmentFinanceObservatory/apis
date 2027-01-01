@@ -279,7 +279,8 @@ that is gone. Raises `MappingDeferred` for one that did not answer."""
 
 class CardCheck(Protocol):
     """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
-    `frame`, v1's name for the same data, and returns what the two state differently."""
+    `frame`, v1's name for the same data, and returns what the two state differently. `values` are
+    the `Originals` of a card whose own frame has no version to read them from."""
 
     def __call__(
         self,
@@ -289,6 +290,7 @@ class CardCheck(Protocol):
         intent: Mapping[str, object],
         frame: FrameRef,
         version: Version,
+        values: Mapping[str, object] | None = None,
     ) -> frozenset[StatedDifference]: ...
 
 
@@ -352,18 +354,21 @@ class LiveCardCheck:
         intent: Mapping[str, object],
         frame: FrameRef,
         version: Version,
+        values: Mapping[str, object] | None = None,
     ) -> frozenset[StatedDifference]:
         from dfo_data_tools.materialise.reads.enrichment import NamesUnread
 
         live = self._open()
         try:
-            drawn = self._drawn(record, kind=kind, intent=intent, version=version)
+            drawn = self._drawn(record, kind=kind, intent=intent, version=version, values=values)
             saved = _saved_payload(record, frame, live.frames)
             difference = self._difference(record, saved, drawn, kind=kind, version=version)
             if difference is not None and difference[0] in _NAMED_CODES:
                 # V1 did not say that values are changes or ranks, and gave each series the name
                 # the graph has. The same steps, named so, give the label it stored.
-                unled = self._drawn(record, kind=kind, intent=intent, version=version, led=False)
+                unled = self._drawn(
+                    record, kind=kind, intent=intent, version=version, values=values, led=False
+                )
                 difference = self._difference(
                     record, saved, unled, kind=kind, version=version, led=False
                 )
@@ -435,6 +440,7 @@ class LiveCardCheck:
         kind: str,
         intent: Mapping[str, object],
         version: Version,
+        values: Mapping[str, object] | None = None,
         led: bool = True,
     ) -> Mapping[str, object]:
         """The payload of the `/v2` drawing, whose rows a read can serve within its bounds, its
@@ -469,7 +475,7 @@ class LiveCardCheck:
                         self._datasets,
                         lambda tier, name, size: objects[tier].open_reader(name, size=size),
                         lambda: live.code_index,
-                        values=self.originals(record),
+                        values=values,
                     ),
                 )
             served_rows(

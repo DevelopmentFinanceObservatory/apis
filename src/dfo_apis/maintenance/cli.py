@@ -1575,7 +1575,7 @@ def build_parser() -> argparse.ArgumentParser:
     mapper.add_argument(
         "--follow",
         metavar="PATH_OR_GS_URI",
-        help="a JSON object mapping v1 card ids to the /v2 datasets their live shares follow",
+        help="a JSON object mapping v1 frames (ID/VERSION) to the /v2 datasets that live shares of them follow",
     )
     mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
     mapper.add_argument(
