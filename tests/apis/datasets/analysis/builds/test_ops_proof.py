@@ -229,6 +229,7 @@ def test_an_input_is_mapped_with_its_one_year_and_its_group_totals(monkeypatch):
         store=cast(Any, SimpleNamespace(transaction=nullcontext)),
         source=cast(Any, source),
         release="r",
+        serving=cast(Any, None),
         rules=cast(Any, None),
     )
     monkeypatch.setattr(prover, "_head", lambda tx, name: SimpleNamespace(version_id=name))
@@ -359,6 +360,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
         store=cast(Any, SimpleNamespace(transaction=nullcontext)),
         source=source,
         release="r",
+        serving=cast(Any, None),
         rules=RULES,
     )
     monkeypatch.setattr(prover, "_head", lambda tx, name: SimpleNamespace(version_id=_HEAD))
@@ -444,6 +446,7 @@ def test_a_recipe_the_runner_or_the_grouping_refuses_is_unproven_with_its_reason
         store=cast(Any, None),
         source=cast(Any, SimpleNamespace(reading=lambda definition, *, lines: None)),
         release="rel",
+        serving=cast(Any, None),
         rules=cast(Any, None),
         compute=refusing,
     )
@@ -467,6 +470,7 @@ def test_any_other_failure_of_check_2_propagates():
         store=cast(Any, None),
         source=cast(Any, SimpleNamespace(reading=lambda definition, *, lines: None)),
         release="rel",
+        serving=cast(Any, None),
         rules=cast(Any, None),
         compute=failing,
     )

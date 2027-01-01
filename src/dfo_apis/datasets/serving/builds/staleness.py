@@ -132,6 +132,7 @@ names that follow each one."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -217,9 +218,10 @@ _RESTATING_FIRST = (
 ANSWERING_REASONS = RESTATING_REASONS | {StaleReason.SCOPE_UNSETTLED}
 """The reasons for which route 8 serves the head and queues the build that is due."""
 
-UNREFRESHED_REASONS = frozenset(
-    {StaleReason.RELEASE, StaleReason.DFO_WINDOW, StaleReason.BASE_WINDOW}
-)
+WINDOW_REASONS = frozenset({StaleReason.DFO_WINDOW, StaleReason.BASE_WINDOW})
+"""The reasons that hold by the time since the head was read, whether or not its data moved."""
+
+UNREFRESHED_REASONS = WINDOW_REASONS | {StaleReason.RELEASE}
 """The reasons that ask only for newer data, so the head's figures hold as of when they were read."""
 
 
@@ -505,6 +507,22 @@ def lacks_only_newer_data(
         now=now,
         settled=lambda _: False,
         overlooked=UNREFRESHED_REASONS,
+    )
+    return judged(head) in (None, *ANSWERING_REASONS)
+
+
+def holds_under(tx: Transaction, head: Head, *, serving: ServingRelease, now: datetime) -> bool:
+    """Whether a build under `serving` has no known cause to give `head` other figures: it is stale
+    for none but `WINDOW_REASONS` or `ANSWERING_REASONS`, and so are the inputs a calculation
+    follows. The release the version was first built under does not count, since a build that finds
+    the same rows keeps the version and moves only the head's observation. `serving` is compared with
+    a head of a later release too, whose rows can be others than its own."""
+    judged = _walk(
+        VersionReads(tx, heads=(head,)),
+        serving=replace(serving, activation=sys.maxsize),
+        now=now,
+        settled=lambda _: False,
+        overlooked=WINDOW_REASONS,
     )
     return judged(head) in (None, *ANSWERING_REASONS)
 
@@ -916,6 +934,7 @@ __all__ = [
     "dataset_stale_reason",
     "dataset_stale_reasons",
     "held_by_one_under",
+    "holds_under",
     "judge",
     "judged_under",
     "lacks_only_newer_data",
