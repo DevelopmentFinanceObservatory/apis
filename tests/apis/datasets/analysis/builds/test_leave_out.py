@@ -18,10 +18,11 @@ from dfo_apis.datasets.analysis.builds.calculation_facts import one_year_entries
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
 from dfo_apis.datasets.analysis.builds.ops_decompile import MappedRoot
 from dfo_apis.datasets.analysis.builds.ops_proof import Inputs, rows_digests
+from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import DerivedRoot
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
@@ -85,8 +86,8 @@ def _run(
         recorded_left_out=(recorded or Recorded()).left_out,
     )
     source = held.reading(definition)
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=_LINES),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=_LINES),
         source=source,
         memberships=source.memberships,
     )
@@ -387,8 +388,8 @@ def _over_version(
         reading = replace(reading, strict_replay=True, recorded_left_out=())
     versions = {"a": calculated}
     read_inputs_again(reading, definition, versions)
-    return compute_analysis(
-        derived_request(
+    return compute_plan(
+        calculation_plan(
             definition, versions=versions, lines={"a": Lines(keys=frozenset({"provider"}))}
         ),
         source=reading,
@@ -450,7 +451,8 @@ def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today(flows, by, 
 
     def compute(request: Any, read: Any) -> str:
         checks = read.memberships if isinstance(read, StoredVersions) else None
-        compared.append(compute_analysis(request, source=read, memberships=checks).evaluation)
+        run = compute_plan if isinstance(request, CalculationPlan) else compute_analysis
+        compared.append(run(request, source=read, memberships=checks).evaluation)
         return stream_frame_sha256(iter((compared[-1].frame,)))
 
     legacy, candidate = rows_digests(

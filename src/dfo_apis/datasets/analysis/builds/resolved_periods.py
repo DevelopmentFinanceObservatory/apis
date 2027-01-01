@@ -2,7 +2,7 @@
 them.
 
 The relative periods of a tree count from one latest period over every input a step with a
-relative period reads (`tree.derived_request`), by the rule `half1`. The version records that
+relative period reads (`tree.calculation_plan`), by the rule `half1`. The version records that
 period, the rule, each `growth` start the build chose and the lines left out. A rebuild of a
 recorded version (`rebuild=cv_...`) reads its inputs, its period and its starts as recorded, and
 records the rule and the lines left out as the version recorded them, since a run under a given

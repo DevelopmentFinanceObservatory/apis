@@ -23,6 +23,7 @@ from dfo_apis.datasets.analysis.builds.findings import (
     worded,
 )
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import (
     Asked,
@@ -36,9 +37,8 @@ from dfo_apis.datasets.analysis.builds.shared_series import (
     several_series,
     unlisted_series,
 )
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.counted_twice import series_facts
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.shared_amounts import (
     series_unchecked_message,
     share_unchecked_message,
@@ -97,8 +97,8 @@ def _evaluated(
     ).reading(definition)
     read_inputs_again(source, definition, versions)
     facts: SeriesFacts | None = series_facts(index, unlisted={}) if series else None
-    evaluation = compute_analysis(
-        derived_request(definition, versions=versions, lines=dict.fromkeys(versions, _BY_PLACE)),
+    evaluation = compute_plan(
+        calculation_plan(definition, versions=versions, lines=dict.fromkeys(versions, _BY_PLACE)),
         source=source,
         memberships=dataclasses.replace(source.memberships, series=facts),
     ).evaluation

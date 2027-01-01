@@ -13,10 +13,10 @@ from dfo_frame_grammar import Frame
 from dfo_analysis_engine.definition.lines import Lines, output_lines
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run.evaluate import Evaluation
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from tests.apis.datasets.analysis.builds._inputs import OwnInputs, as_built, no_store
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _enrichment
@@ -130,10 +130,10 @@ class _Datasets(OwnInputs, StoredVersions):
     def evaluated(self, steps: _Steps) -> Evaluation:
         definition, lines = self.tree(steps)
         source = self.reading(definition)
-        request = derived_request(
+        request = calculation_plan(
             definition, versions={name: _version(name) for name in lines}, lines=lines
         )
-        return compute_analysis(request, source=source, memberships=source.memberships).evaluation
+        return compute_plan(request, source=source, memberships=source.memberships).evaluation
 
 
 def _read(steps: _Steps) -> list[str]:

@@ -1,6 +1,6 @@
 """Route 5 refuses a derive exactly when every build of it refuses, whatever the data: each
 step shape gets route 5's verdict (`derive._check_steps`) beside the build's, from its compiler
-and engine (`tree.derived_request`, `compute_analysis`) over frames stated by hand. A shape
+and engine (`tree.calculation_plan`, `compute_plan`) over frames stated by hand. A shape
 route 5 stores computes, or meets a refusal that depends on the data, as a `join` keyed beyond
 `by` over an input whose extra key holds two members."""
 
@@ -21,14 +21,14 @@ from dfo_analysis_engine.definition.lines import Lines, tree_lines
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
-    derived_request,
+    calculation_plan,
     refuse_added_wholes,
 )
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.execution import step_refusals
 from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -446,8 +446,8 @@ def _build(
 ) -> AnalysisRefused | None:
     try:
         refuse_added_wholes(document, lines=lines)
-        request = derived_request(document, versions=_VERSIONS, lines=lines)
-        compute_analysis(request, source=_Asked(frames), memberships=_UNCHECKED)
+        request = calculation_plan(document, versions=_VERSIONS, lines=lines)
+        compute_plan(request, source=_Asked(frames), memberships=_UNCHECKED)
     except AnalysisRefused as refused:
         return refused
     return None
@@ -497,8 +497,8 @@ def test_a_share_divides_each_line_by_the_total_its_match_names(step, match, val
 
     assert problem is None
     assert document["steps"][0]["match"] == match
-    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
-    rows = compute_analysis(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
+    request = calculation_plan(document, versions=_VERSIONS, lines=_LINES)
+    rows = compute_plan(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
     in_2020 = [row["value"] for row in rows if row["time_period"] == "2020"]
     assert in_2020
     assert in_2020 == [pytest.approx(value)] * len(in_2020)
@@ -745,8 +745,8 @@ def test_the_steps_after_a_map_name_its_columns_as_the_input_does():
     problem, document = _route_5(steps)
 
     assert problem is None
-    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
-    [row] = compute_analysis(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
+    request = calculation_plan(document, versions=_VERSIONS, lines=_LINES)
+    [row] = compute_plan(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
     assert (row["recipient"], row["value"]) == ("country/KEN", 2020.0 - 5000.0)
 
 
@@ -1580,8 +1580,8 @@ _POOLED = {"country/KEN": 91 / 900 * 100, "country/UGA": 14 / 900 * 100}
 def _values(steps: list[dict], source: _Frames, checks: Memberships | None) -> dict[str, float]:
     """The value of each recipient, by the last of `steps` over `source`."""
     _, document = _route_5(steps)
-    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
-    frame = compute_analysis(request, source=source, memberships=checks).evaluation.frame
+    request = calculation_plan(document, versions=_VERSIONS, lines=_LINES)
+    frame = compute_plan(request, source=source, memberships=checks).evaluation.frame
     return {row["recipient"]: row["value"] for row in frame.table.to_pylist()}
 
 

@@ -24,12 +24,12 @@ from dfo_apis.datasets.analysis.builds.findings import (
     PlacesOverlap,
 )
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.runner import computing
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
@@ -234,8 +234,8 @@ class _Places(OwnInputs, StoredVersions):
         definition = canonical_definition(
             {"identity_version": 2, "inputs": {"a": source}, "steps": steps}
         )
-        request = derived_request(definition, versions={"a": version}, lines={"a": _BY_PLACE})
-        return compute_analysis(
+        request = calculation_plan(definition, versions={"a": version}, lines={"a": _BY_PLACE})
+        return compute_plan(
             request, source=self.reading(definition), memberships=self.memberships
         ).evaluation.frame
 
@@ -283,7 +283,7 @@ def _evaluated(
         }
     )
     one_line = Lines(keys=frozenset())
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions=versions,
         lines={name: one_line if name in computed else lines for name in versions},
@@ -302,7 +302,7 @@ def _evaluated(
     ).reading(definition)
     read_inputs_again(source, definition, versions)
     memberships = replace(source.memberships, states_result=True)
-    return compute_analysis(request, source=source, memberships=memberships).evaluation
+    return compute_plan(request, source=source, memberships=memberships).evaluation
 
 
 def _sum(*by: str, operation: str = "sum") -> dict[str, Any]:

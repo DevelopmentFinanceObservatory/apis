@@ -1,7 +1,7 @@
-"""The analysis request a derived definition's build computes: each step as one engine verb
+"""The plan a derived definition's build computes: each step as one engine verb
 over its inputs' lines (`lines`).
 
-`derived_request` expands the steps from the last one down, so a step two later steps read is a
+`calculation_plan` expands the steps from the last one down, so a step two later steps read is a
 node under each, and every input is a dataset root at the version the build recorded for it,
 its `groupby` stated by the build. A base input whose lines keep slot properties is read
 summed over every other statistical variable axis, keeping those slots as `stat_var_<slot>`
@@ -41,7 +41,7 @@ The steps become these verbs, every column named in the engine's words (`engine_
   as the year it names, and a value counted from the latest period as a relative period.
 
 A relative period counts from one latest period over every input a step with a relative period
-reads, directly or through the steps under it (`anchor_roots`), as a `RelativeYear` the runner
+reads, directly or through the steps under it (`CalculationPlan.anchors`), as a `RelativeYear` the runner
 fills, unless `period` gives the latest period a version recorded, which a rebuild reads under,
 when each is that period moved by its offset. Those inputs are the roots the engine counts a
 rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). Where a step matches
@@ -96,13 +96,10 @@ from dfo_analysis_engine.definition.periods import (
 )
 from dfo_analysis_engine.definition.values import Use
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
+from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter, Verb
 from dfo_analysis_engine.vocabulary.place_type import ATTRIBUTE_WORDS, type_column
-from dfo_apis.datasets.analysis.runner.requests import (
-    SLOTS,
-    AnalysisRequest,
-    LatestAsked,
-)
+from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, Call, Read
+from dfo_apis.datasets.analysis.runner.requests import SLOTS, LatestAsked
 from dfo_apis.stores.specs.definition import ROLES
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
@@ -154,7 +151,7 @@ class InputVersion:
     unchecked: bool = False
 
 
-def derived_request(
+def calculation_plan(
     definition: Mapping[str, Any],
     *,
     versions: Mapping[str, InputVersion],
@@ -162,8 +159,8 @@ def derived_request(
     growth_from: Mapping[str, str] | None = None,
     period: str | None = None,
     counts_pairs: bool = False,
-) -> AnalysisRequest:
-    """The request that computes the canonical derived `definition` over the input `versions`,
+) -> CalculationPlan:
+    """The plan that computes the canonical derived `definition` over the input `versions`,
     whose lines are `lines` by input name, as the module docstring describes. `counts_pairs` says
     that its latest period reads the `partners` of `latest_asked` too, as a build does."""
     builder = _Builder(
@@ -174,13 +171,15 @@ def derived_request(
         period=period,
     )
     last = definition["steps"][-1]["as"]
-    body: dict[str, Any] = {"tree": builder.node(last), "latest": False}
+    top = builder.node(last)
+    assert isinstance(top, Call)
+    anchors: tuple[Read, ...] = ()
     if builder.rolling and period is None:
         anchored = set().union(*(builder.upstream(name) for name in builder.rolling))
         if counts_pairs:
             anchored |= _partners(definition, builder.lines)
-        body["anchor_roots"] = [builder.root(name, anchors=True) for name in sorted(anchored)]
-    return AnalysisRequest.model_validate(body)
+        anchors = tuple(builder.read(name, anchors=True) for name in sorted(anchored))
+    return CalculationPlan(top, anchors)
 
 
 def latest_asked(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> LatestAsked:
@@ -254,7 +253,7 @@ def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) ->
         )
         for name, value in definition["inputs"].items()
     }
-    derived_request(
+    calculation_plan(
         definition,
         versions=versions,
         lines=lines,
@@ -286,14 +285,14 @@ def refuse_added_wholes(definition: Mapping[str, Any], *, lines: Mapping[str, Li
             )
 
 
-def input_root(
+def input_read(
     definition: Mapping[str, Any],
     name: str,
     *,
     versions: Mapping[str, InputVersion],
     lines: Mapping[str, Lines],
-) -> dict[str, Any]:
-    """The input `name` of `definition` as the root its build reads, its `groupby` stated."""
+) -> Read:
+    """The input `name` of `definition` as its build reads it."""
     builder = _Builder(
         definition=definition,
         versions=versions,
@@ -301,24 +300,24 @@ def input_root(
         growth_from={},
         period=None,
     )
-    return builder.root(name)
+    return builder.read(name)
 
 
-def subtree_request(
+def subtree_plan(
     definition: Mapping[str, Any],
     name: str,
     *,
     versions: Mapping[str, InputVersion],
     lines: Mapping[str, Lines],
     period: str | None = None,
-) -> AnalysisRequest | None:
-    """The request computing the step `name` of `definition` alone, for a reading of its rows
+) -> CalculationPlan | None:
+    """The plan computing the step `name` of `definition` alone, for a reading of its rows
     before the whole tree is computed. `None` when `name` is an input, which is read as it is."""
     if name in definition["inputs"]:
         return None
     steps = definition["steps"]
     upto = next(index for index, step in enumerate(steps) if step["as"] == name)
-    return derived_request(
+    return calculation_plan(
         {**definition, "steps": steps[: upto + 1]},
         versions=versions,
         lines=lines,
@@ -341,33 +340,35 @@ class _Builder:
     def steps(self) -> dict[str, Mapping[str, Any]]:
         return {step["as"]: step for step in self.definition["steps"]}
 
-    def root(
+    def read(
         self,
         name: str,
         *,
         levels: Mapping[str, int] | None = None,
         codes: frozenset[str] = frozenset(),
         anchors: bool = False,
-    ) -> dict[str, Any]:
-        """The input `name` as a dataset root, its `groupby` stated. `codes` are the columns it
+        one_variable: bool = False,
+    ) -> Read:
+        """The input `name` as it is read, summed where it has a `groupby`. `codes` are the columns it
         leaves out that the step over it names. A derived input is read as it was computed, its
         code columns included, but for the root that `anchors` a latest period, which has none of
         the columns that a step under it broke a base down by (`Lines.broken_down`)."""
         version = self.versions[name]
-        root: dict[str, Any] = {
-            "spec_id": version.dataset_id,
-            "content_version": version.version_id,
-        }
+        groupby: dict[str, Any] | None = None
         lines = self.lines[name]
         kept = set(lines.slots) | set(levels or {}) | codes
         if not lines.base:
             kept -= lines.broken_down
         if kept if lines.base else anchors and lines.broken_down:
-            groupby: dict[str, Any] = {"by": sorted({TIME_PERIOD_COLUMN, *kept}), "op": "sum"}
+            groupby = {"by": sorted({TIME_PERIOD_COLUMN, *kept}), "op": "sum"}
             if levels:
                 groupby["levels"] = dict(levels)
-            root["rendering"] = {"groupby": groupby}
-        return root
+        return Read(
+            version.dataset_id,
+            version.version_id,
+            groupby=groupby,
+            one_variable=one_variable and groupby is None,
+        )
 
     def node(
         self,
@@ -375,9 +376,10 @@ class _Builder:
         *,
         levels: Mapping[str, int] | None = None,
         codes: frozenset[str] = frozenset(),
-    ) -> dict[str, Any]:
+        one_variable: bool = False,
+    ) -> Call | Read:
         if name in self.definition["inputs"]:
-            return self.root(name, levels=levels, codes=codes)
+            return self.read(name, levels=levels, codes=codes, one_variable=one_variable)
         step = self.steps[name]
         source = self.lines[step["input"]]
         match step["op"]:
@@ -407,6 +409,7 @@ class _Builder:
                     {"predicates": [self._predicate(step, source)]},
                     step["input"],
                     step=name,
+                    one_variable=one_variable and step["where"]["column"] != VALUE,
                 )
         raise ValueError(f"unknown op {step['op']!r}")
 
@@ -418,12 +421,12 @@ class _Builder:
         other: str | None = None,
         *,
         step: str,
-    ) -> dict[str, Any]:
+        one_variable: bool = True,
+    ) -> Call:
         _check_arguments(verb, arguments, step=step)
-        inputs = {"data": self.node(data)}
-        if other is not None:
-            inputs["other"] = self.node(other)
-        return {"verb": verb, "arguments": dict(arguments), "inputs": inputs}
+        sides = [self.node(side, one_variable=one_variable) for side in (data, other) if side]
+        slots = [slot for slot in SLOTS[verb] if slot is not None]
+        return Call(Verb(verb), dict(arguments), dict(zip(slots, sides, strict=True)))
 
     def _column(self, word: str, lines: Lines) -> str:
         return engine_column(word, slots=lines.slots)
@@ -498,7 +501,7 @@ class _Builder:
             "window_end": self._bound(period["to"], step=step["as"]),
         }
 
-    def _aggregate(self, step: Mapping[str, Any]) -> dict[str, Any]:
+    def _aggregate(self, step: Mapping[str, Any]) -> Call:
         source = self.lines[step["input"]]
         levels = _levels(step)
         words = line_rules.by_words(step)
@@ -517,18 +520,15 @@ class _Builder:
             arguments["leave_out"] = [
                 {
                     "column": engine_column(entry["column"], slots=slots),
-                    "values": list(entry["values"]),
+                    "values": [value.removeprefix("dcid:") for value in entry["values"]],
                 }
                 for entry in step["leave_out"]
             ]
         _check_arguments("aggregate", arguments, step=step["as"])
-        return {
-            "verb": "aggregate",
-            "arguments": arguments,
-            "inputs": {"data": self.node(step["input"], levels=levels or None, codes=codes)},
-        }
+        read = self.node(step["input"], levels=levels or None, codes=codes, one_variable=True)
+        return Call(Verb.AGGREGATE, arguments, {SLOTS["aggregate"][0]: read})
 
-    def _share(self, step: Mapping[str, Any]) -> dict[str, Any]:
+    def _share(self, step: Mapping[str, Any]) -> Call:
         arguments: dict[str, Any] = {}
         if pairs := line_rules.pairs_of(step.get("by")):
             keys = self._pairs(step, pairs)
@@ -926,10 +926,10 @@ __all__ = [
     "InputVersion",
     "StepRefused",
     "attributes_read",
+    "calculation_plan",
     "check_steps",
-    "derived_request",
     "growth_inputs",
-    "input_root",
+    "input_read",
     "is_difference",
     "kept_by_filters",
     "level_columns_read",
@@ -940,7 +940,7 @@ __all__ = [
     "step_at",
     "step_names",
     "steps_running",
-    "subtree_request",
+    "subtree_plan",
     "takes_from_a_difference",
     "verb_of",
 ]

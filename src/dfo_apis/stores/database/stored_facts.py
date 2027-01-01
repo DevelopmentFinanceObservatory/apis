@@ -257,7 +257,7 @@ class LeftOutFacts(_Member):
     `versions` in id order: `refs`, the other cells whose rows went with it, whether it is a `group`
     of them, and `unstated`, the cells of rows that state no code
     (`dfo_analysis_engine.spec.op_spec.Coverage`). `column` is as the compiled step names it
-    (`tree.derived_request`). `listed` is whether the sum groups by it, where `refs` has a group's
+    (`tree.calculation_plan`). `listed` is whether the sum groups by it, where `refs` has a group's
     own total too."""
 
     versions: tuple[str, ...]

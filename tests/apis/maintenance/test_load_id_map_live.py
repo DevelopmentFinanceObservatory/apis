@@ -30,9 +30,10 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     Redirect,
     write_redirects,
 )
+from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs, input_lines
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -703,8 +704,8 @@ class _Proved(NamedTuple):
 class _VersionOne(StoredVersions):
     """A version 1 run's reader, whose roots record the party columns their request asked for."""
 
-    def resolve(self, root: Any, **options: Any) -> ResolvedRoot:
-        resolved = super().resolve(root, **options)
+    def resolve_read(self, read: Any) -> ResolvedRoot:
+        resolved = super().resolve_read(read)
         asked = {**resolved.rendering, "columns": ["party_class", "party_kind", "party_whole"]}
         return dataclasses.replace(
             resolved, record={**resolved.record, "options": asked}, rendering=asked
@@ -773,8 +774,8 @@ def _record(
     derived = json.loads(prepare_definition(derive, rules=rules)[1])
     with store.transaction() as tx:
         lines = input_lines(tx, derived, code_index=source.groupby_index)
-    computed = compute_analysis(
-        derived_request(
+    computed = compute_plan(
+        calculation_plan(
             derived,
             versions={
                 name: InputVersion(dataset_id=dataset, version_id=head)
@@ -1306,7 +1307,9 @@ def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
         release=proved.prover.release,
         rules=proved.prover.rules,
         compute=lambda request, source: (
-            compute_analysis(request, source=source, bounds=bounds).output_digest
+            (compute_plan if isinstance(request, CalculationPlan) else compute_analysis)(
+                request, source=source, bounds=bounds
+            ).output_digest
         ),
     )
 

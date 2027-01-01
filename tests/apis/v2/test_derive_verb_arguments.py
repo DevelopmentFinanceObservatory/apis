@@ -13,7 +13,8 @@ import pytest
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, kind_column
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -478,9 +479,14 @@ _CALLS = [
 ]
 
 
-def _figures(request: AnalysisRequest, frames: _Frames) -> list[tuple]:
+def _figures(request: AnalysisRequest | CalculationPlan, frames: _Frames) -> list[tuple]:
     """Each row's period, amounts and members, whatever its columns are named."""
-    rows = compute_analysis(request, source=frames).evaluation.frame.table.to_pylist()
+    computed = (
+        compute_plan(request, source=frames)
+        if isinstance(request, CalculationPlan)
+        else compute_analysis(request, source=frames)
+    )
+    rows = computed.evaluation.frame.table.to_pylist()
     figures = []
     for row in rows:
         amounts = [pytest.approx(v) for v in row.values() if isinstance(v, float)]
@@ -524,7 +530,7 @@ def test_a_verb_call_and_its_derive_give_the_same_figures(roles, verb, arguments
         code_index=lambda: load_index(INDEX_FIXTURE),
     )
 
-    derived = _figures(derived_request(document, versions=versions, lines=lines), frames)
+    derived = _figures(calculation_plan(document, versions=versions, lines=lines), frames)
 
     assert derived
     assert derived == _figures(call, frames)

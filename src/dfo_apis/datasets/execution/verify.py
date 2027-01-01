@@ -123,9 +123,7 @@ def verify_record(
             request = AnalysisRequest(verify=True, tree=DerivedRoot(**pair.model_dump()))
             return _verify_request(deps=deps, current=current, body=request, trace_id=trace_id)
         if spec_id.startswith("spec_") and content_version.startswith("cv_"):
-            return _verify_native(
-                pair, deps=deps, current=current, services=services, trace_id=trace_id
-            )
+            return _verify_native(pair, deps=deps, current=current, services=services)
         raise VerificationRecordMissing
 
 
@@ -135,7 +133,6 @@ def _verify_native(
     deps: DefinitionDeps,
     current: Deps,
     services: BuildServices,
-    trace_id: str | None,
 ) -> Verification:
     store = services.store
     with store.transaction(deadline=deps.deadline) as tx:
@@ -197,7 +194,6 @@ def _verify_native(
                     services=services,
                     bounds=bounds,
                     permit=verification_charge(current, deps).reserve,
-                    trace_id=trace_id,
                 )
             except InputUnreadable as missing:
                 missing_proof = missing

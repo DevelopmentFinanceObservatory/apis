@@ -27,7 +27,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     measures_mixed,
     spliced_read,
 )
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, input_root, is_difference
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, input_read, is_difference
 from dfo_apis.datasets.analysis.builds.variable_names import naming_of, resolved_variables
 from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
 from dfo_apis.datasets.frames.groupby import bare_dcid
@@ -390,7 +390,7 @@ class StoredInputs:
             return None
         [name] = inputs
         # A base whose lines keep a code is read summed, under a name of its own.
-        if "rendering" in input_root(definition, name, versions=inputs, lines=lines):
+        if input_read(definition, name, versions=inputs, lines=lines).groupby is not None:
             return None
         return self.rows_of(self.version(inputs[name].version_id))
 
