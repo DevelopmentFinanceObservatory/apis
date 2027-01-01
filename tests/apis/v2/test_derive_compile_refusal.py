@@ -22,7 +22,7 @@ def test_a_sum_at_a_level_no_read_takes_answers_400_at_the_steps(monkeypatch):
     with pytest.raises(ProblemError) as refused:
         derive._check_steps(
             {"inputs": {"a": "spec_" + "a" * 32}, "steps": [step]},
-            {"a": Lines(keys=frozenset({"provider"}), base=True)},
+            {"a": Lines(keys=frozenset({"provider"}), codes=frozenset({"crsPurpose"}), base=True)},
             posted=[step],
             pointer="/derive",
             restored=False,
