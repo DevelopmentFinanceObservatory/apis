@@ -36,7 +36,7 @@ class BuildRecord:
 
     @property
     def profile(self) -> Mapping[str, Any] | None:
-        """What the rows hold, by which their read is priced (`OutputProfile`)."""
+        """What the rows contain, by which their read is priced (`OutputProfile`)."""
         return self._member("output_profile")
 
     @property
@@ -56,7 +56,7 @@ class BuildRecord:
         return () if citation is None else citation.get("sources", ())
 
     def facts(self, *, dataset_id: str, version_id: str) -> ManifestFacts:
-        """Every fact the record holds.
+        """Every fact in the record.
 
         Raises:
             VersionFactsMissing: The record does not say when it was prepared.
