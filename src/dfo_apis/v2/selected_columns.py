@@ -233,6 +233,12 @@ class ColumnsStream(StreamingResponse):
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
+            if not self._started:
+                # The client left before the first block. Without an answer `BaseHTTPMiddleware`
+                # raises, and the log reports a fault of the service.
+                mark_unfinished(scope)
+                await send({"type": "http.response.start", "status": 200, "headers": []})
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
         except BaseException:
             if self._started:
                 mark_unfinished(scope)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -407,7 +408,7 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
             answer.read()
 
 
-def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkeypatch):
+def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkeypatch, caplog):
     streams, turn = OpenWaits(1, 2), asyncio.Lock()
     app, *_ = _mounted_app(
         monkeypatch, with_doors=False, admission="modules", streams=streams, turn=turn
@@ -424,6 +425,7 @@ def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkey
         _wait_until(lambda: streams.total == 0)
         turn.release()
         assert _get(port, path)[1].read().startswith(b"stat_var,time_period,value")
+        assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
 
     def fail(*args, **kwargs):
         raise RuntimeError("no log")
