@@ -280,11 +280,11 @@ SWAP_DEFERRALS_FLAGGED = 3
 swap before it claims, so one or two are ordinary and a third is a swap that does not end."""
 
 SWAP_WAIT_LIMIT = timedelta(hours=1)
-
-# How far ahead a file job that found no room in the ledger is dispatched again.
-NO_ROOM_WAIT_SECONDS = 60
 """How long after its first deferral for a swap a job is deferred again, and past it until it has
 `SWAP_DEFERRALS_FLAGGED` of them, since two swaps far apart refuse a job that ran well between."""
+
+NO_ROOM_WAIT_SECONDS = 60
+"""How far ahead a file job that found no room in the ledger is dispatched again."""
 
 
 # The problem a rebuild job of a version whose row is gone fails with.

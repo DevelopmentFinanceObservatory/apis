@@ -27,6 +27,20 @@ ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
 """The kinds of a component that draws rows of a dataset version."""
 
 
+def withdrawn(component: str) -> str:
+    """The SQL condition that the `v2_component` row `component` is withdrawn. Closing the account
+    that owns it, or that its guest owner moved to, withdraws it at once (`v2_components.fence_subject`), before
+    its own withdrawal is recorded. The owner is read as a scalar, one index probe a row, since the
+    planner answers an `EXISTS` in a listing with a scan of every subject."""
+    return f"""({component}.withdrawn_at IS NOT NULL OR COALESCE((
+        SELECT 'deleted' IN (owner.state, COALESCE(account.state, ''))
+        FROM presentation.component_subject owner
+        LEFT JOIN presentation.component_subject account
+          ON account.owner_kind = 'user' AND account.owner = owner.moved_to
+        WHERE owner.owner_kind = {component}.owner_kind AND owner.owner = {component}.owner
+    ), false))"""
+
+
 class ComponentRevision(BaseModel):
     """The selected revision and the head that made it visible."""
 
@@ -45,7 +59,8 @@ class ComponentRevision(BaseModel):
     fallback: dict[str, Any] | None
     history: list[dict[str, Any]]
     created_at: datetime
-    withdrawn_at: datetime | None
+    withdrawn: bool
+    """Whether it is withdrawn, or the account that owns it is closed (`withdrawn`)."""
     share_code: str | None = None
     share_code_behind: bool = False
     """Whether the code is the id of a v1 share that changed since the page was made from it, so that
@@ -134,7 +149,7 @@ _SHOWN_PAYLOAD = """(
 # `code_share` is read only for a payload with something that `share_layout.shows_more` counts, on
 # a shown card or a hidden one.
 _PROJECTION = f"""
-SELECT c.*, r.revision, r.editing_state, r.drawn_version,
+SELECT c.*, {withdrawn("c")} AS withdrawn, r.revision, r.editing_state, r.drawn_version,
        c.share_code IS NOT NULL AND EXISTS (
            SELECT 1 FROM presentation.v2_component_map m
            JOIN presentation.share s ON s.id = m.old_id
@@ -681,7 +696,7 @@ def list_components(
         for row in tx.fetch_all(
             _PROJECTION + " FROM presentation.v2_component AS c "
             "JOIN presentation.v2_component_revision AS r ON r.component_id = c.id "
-            "AND r.revision = c.current_revision WHERE c.withdrawn_at IS NULL "
+            f"AND r.revision = c.current_revision WHERE NOT {withdrawn('c')} "
             f"AND {scope} {cursor}ORDER BY c.created_at DESC, c.id LIMIT %s",
             params,
         )
@@ -696,11 +711,13 @@ def sample_components(
     created_before: datetime | None,
     pages_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """Draw a bounded random sample of published current components."""
+    """Draw a bounded random sample of published current components. Those of a closed account are
+    left out once it is drawn, so the draw reads no owner of the rest."""
     rows = tx.fetch_all(
-        """
+        f"""
         WITH sample AS MATERIALIZED (
-            SELECT id, kind, created_at, current_revision, source_dataset, source_version
+            SELECT id, kind, created_at, current_revision, source_dataset, source_version,
+                   owner_kind, owner, withdrawn_at
             FROM presentation.v2_component AS c
             WHERE c.published AND c.withdrawn_at IS NULL
               AND (NOT %s OR c.kind = 'page')
@@ -712,14 +729,14 @@ def sample_components(
         SELECT c.id, c.kind, c.created_at,
                CASE WHEN (c.source_dataset IS NOT NULL AND c.source_version IS NULL)
                           OR members.live THEN 'live' ELSE 'fixed' END AS mode,
-               COALESCE(members.items, '{}') AS items,
+               COALESCE(members.items, '{{}}') AS items,
                members.frames
         FROM sample c
         CROSS JOIN LATERAL (
             SELECT array_agg(i.item_id ORDER BY i.position) AS items,
                    bool_or(i.item_revision IS NULL AND m.source_dataset IS NOT NULL
                            AND m.source_version IS NULL) FILTER (
-                       WHERE m.published AND m.withdrawn_at IS NULL
+                       WHERE m.published AND NOT {withdrawn("m")}
                          AND COALESCE((r.editing_state->>'published')::boolean, true)
                    ) AS live,
                    jsonb_agg(jsonb_build_object(
@@ -728,7 +745,7 @@ def sample_components(
                        'content_version', COALESCE(i.frame_content_version,
                            r.editing_state->>'legacy_frame_content_version')
                    ) ORDER BY i.position) FILTER (
-                       WHERE m.published AND m.withdrawn_at IS NULL
+                       WHERE m.published AND NOT {withdrawn("m")}
                          AND COALESCE((r.editing_state->>'published')::boolean, true)
                          AND r.editing_state ? 'legacy_frame_spec_id'
                    ) AS frames
@@ -738,6 +755,7 @@ def sample_components(
                 AND r.revision = COALESCE(i.item_revision, m.current_revision)
             WHERE i.page_id = c.id AND i.page_revision = c.current_revision
         ) members
+        WHERE NOT {withdrawn("c")}
         """,
         (pages_only, created_after, created_after, created_before, created_before, limit),
     )

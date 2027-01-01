@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_apis.presentation.store.ids import mint_share_id
 from dfo_apis.presentation.store.store_errors import GeneratedIdCollision
+from dfo_apis.presentation.store.v2_component_reads import withdrawn
 from dfo_apis.stores.database.store import Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict as LegacyEditConflict
 
@@ -385,7 +386,7 @@ def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
         "SELECT c.id FROM presentation.v2_component_map m "
         "JOIN presentation.v2_component c ON c.id = m.comp_id "
         "WHERE m.old_id = %s AND m.kind = 'share' "
-        "AND (c.withdrawn_at IS NOT NULL OR (m.authority = 'v2' AND NOT c.published))",
+        f"AND ({withdrawn('c')} OR (m.authority = 'v2' AND NOT c.published))",
         (share_id,),
     )
     return cast(str, row["id"]) if row else None

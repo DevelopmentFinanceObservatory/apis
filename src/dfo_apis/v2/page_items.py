@@ -79,7 +79,7 @@ def visible_members(
     members = {
         member.id: member
         for member in component_revisions(tx, asked).values()
-        if not member.withdrawn_at and (member.public or owns(caller, member))
+        if not member.withdrawn and (member.public or owns(caller, member))
     }
     for item_id, _ in closed_with_card(tx, list(members.values())):
         del members[item_id]
@@ -335,9 +335,7 @@ def _with_readers(tx: Transaction, items: Collection[PageItem]) -> set[tuple[str
     """Those of `items` that readers of a page can see, or could until they were withdrawn. A
     withdrawal leaves an item its place."""
     found = component_revisions(tx, [(item.id, item.revision) for item in items])
-    return {
-        ref for ref, member in found.items() if member.public or member.withdrawn_at is not None
-    }
+    return {ref for ref, member in found.items() if member.public or member.withdrawn}
 
 
 def edited_items(
@@ -415,7 +413,7 @@ def fixed_items(
         if (
             item.revision is not None
             or existing is None
-            or existing.withdrawn_at
+            or existing.withdrawn
             or (existing.id, existing.revision) in closed
             or not owns(caller, existing)
         ):

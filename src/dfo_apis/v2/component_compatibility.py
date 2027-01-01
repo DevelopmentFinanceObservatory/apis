@@ -11,6 +11,7 @@ from jsonschema.protocols import Validator
 
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card
+from dfo_apis.presentation.store import v2_component_reads
 from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
@@ -92,11 +93,12 @@ def saved_card_record(
             if revision is None:
                 raise missing()
             behind = tx.fetch_one(
-                "SELECT c.id, c.withdrawn_at FROM presentation.v2_component_map m "
+                f"SELECT c.id, {v2_component_reads.withdrawn('c')} AS withdrawn "
+                "FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.old_id = %s",
                 (component_id,),
             )
-            if behind is not None and behind["withdrawn_at"] is not None:
+            if behind is not None and behind["withdrawn"]:
                 raise withdrawn(cast(str, behind["id"]))
             original = read_revision_under(tx, component_id=component_id, revision=revision)
             if original is None:
@@ -111,7 +113,7 @@ def saved_card_record(
     selected = component_revision(tx, component_id, revision=revision)
     if selected is None or not selected.public or not current_card_projection(tx, selected.id):
         raise missing()
-    if selected.withdrawn_at is not None:
+    if selected.withdrawn:
         raise withdrawn(selected.id)
     if closed_with_card(tx, [selected]):
         raise missing()
