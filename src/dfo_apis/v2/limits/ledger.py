@@ -7,8 +7,9 @@ settled calls cost, `spend_micros`, apart from what open reservations add, `rese
 and `prior_reserved_micros`. One statement adds a reservation to every row only while every
 row's spent plus reserved stays within its ceiling, so concurrent reservations cannot overrun
 one. With `parts` the same statement adds an answer's parts to the caller's daily `answer`
-rows, so the counts and reservation are written together or not at all. A guest has a subject
-row and shares its address row with other callers there. An answer's parts counted past those
+rows, so the counts and reservation are written together or not at all. `caller_limits` names a
+caller's rows and the limit of each. An anonymous caller has a row of its own and shares its
+address's row with every other one there. An answer's parts counted past those
 it delivers are taken back from the count of the day that counted them (`give_back`).
 
 `SpendLedger.settle` closes a reservation once, in the day and hour it names, so spend that
@@ -65,10 +66,9 @@ cause is `spend_share_spent` with `Retry-After` until the window ends. Of severa
 refuse a reservation, one whose spent total alone refuses it is reported, with its own window.
 
 A call made with an API key is also counted in the account's `call` row, and in a row of the key
-when the key has a daily cap (`count_call`). `caller_daily_limit` gives the limits of an account
-whose daily limit is above the published one. Its keys' requests have separate class rows
-(`class_count_keys`), so they use nothing of what its website token may do. The keys and the
-website token of any other account share their class rows.
+when the key has a daily cap (`count_call`). The keys of an account whose daily limit is above
+the published one have separate class rows (`caller_limits`), so they use nothing of what its
+website token may do. The keys and the website token of any other account share their class rows.
 
 A daily count over the caller's limit refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
@@ -112,8 +112,7 @@ from dfo_apis.contract import document
 from dfo_apis.datasets.admission.allowance import seconds_to_reset, utc_day
 from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.v2.api_keys import KeyedAccount
-from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.callers import Credential, Tier, V2Caller
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -150,6 +149,10 @@ CITE_CLASS = "cite"
 FILE_CLASS = "file"
 CALL_CLASS = "call"
 """Every metered call made with an API key, whatever its own class."""
+ADDRESS_LIMITS = "address"
+"""The contract's limits of every anonymous caller at one address together."""
+MCP_ADDRESS_LIMITS = "mcp-address"
+"""The contract's limits of one address that calls through the public MCP server."""
 _CONTRACT_CLASS = {
     COMPONENT_CLASS: "component_writes",
     FILE_CLASS: "file_redirects",
@@ -212,48 +215,55 @@ def tier_limits() -> dict[str, dict[str, dict[str, int]]]:
     }
 
 
+def _published(group: str, metered_class: str, window: str) -> int | None:
+    """The limit of `metered_class` in `window` (`minute` or `day`) under `group`, a tier or an
+    address entry of `tier_limits`, or `None` when it has none."""
+    return tier_limits()[group].get(allowance(metered_class), {}).get(window)
+
+
 def daily_limit(tier: Tier, metered_class: str) -> int | None:
     """The daily limit (`tier_limits`) of `metered_class` for `tier`, or `None` when the tier
     has none."""
-    return tier_limits()[tier.value].get(allowance(metered_class), {}).get("day")
+    return _published(tier.value, metered_class, "day")
 
 
-def _own_daily_limit(account: KeyedAccount) -> int | None:
-    """The daily `call` limit set for the account, or `None` when it has the published one."""
-    return None if account.daily_limit is None else account.daily_limit * _daily_scale()
+def caller_limits(
+    caller: V2Caller, metered_class: str, window: str
+) -> tuple[tuple[str, int | None], ...]:
+    """Each key that counts `caller`'s requests of `metered_class` in `window` (`minute` or
+    `day`), with its limit, or `None` for no limit. Every key must have room for a request.
 
+    An API key of an account that may make more calls than the published `call` limit has each
+    other limit raised in that proportion, under a key apart from the one that counts the
+    account's website token. An account that may make fewer keeps the other limits, and its
+    `call` limit refuses first.
 
-def account_limit(caller: V2Caller, published: int, *, window: str) -> int:
-    """`published`, a limit of the caller's tier, for this caller. An account that may make more
-    calls in `window` (`minute` or `day`) than the published `call` limit has each limit of the
-    window raised in that proportion. One that may make fewer keeps them, and its `call`
-    limit refuses first."""
-    if caller.keyed is None:
-        return published
-    own = caller.keyed.rate_limit if window == "minute" else _own_daily_limit(caller.keyed)
-    default = tier_limits()[caller.tier.value][CALL_CLASS][window]
-    if own is None or own <= default:
-        return published
-    return -(-published * own // default)
-
-
-def caller_daily_limit(caller: V2Caller, metered_class: str) -> int | None:
-    """The daily limit of `metered_class` for `caller`, or `None` when it has none."""
-    published = daily_limit(caller.tier, metered_class)
-    if published is None:
-        return None
-    return account_limit(caller, published, window="day")
-
-
-def class_count_keys(caller: V2Caller) -> tuple[str, ...]:
-    """The caller keys of the daily rows that count `caller`'s classes other than `call`. An API
-    key of an account with a raised daily limit counts in a separate row, because the published
-    limit still applies to the account's website token and to the row that token counts in."""
-    if caller.keyed is not None:
-        published = tier_limits()[caller.tier.value][CALL_CLASS]["day"]
-        if account_limit(caller, published, window="day") > published:
-            return (keyed_count_key(caller.keyed.account),)
-    return caller.count_keys
+    An anonymous caller counts as a visitor and in the total of its address. A caller known by
+    address alone is one visitor, counted apart from the total so that guests there do not use
+    its allowance. In a class with no published address total, the address has one visitor's
+    limit. An address of the public MCP server has limits of its own in place of the two."""
+    published = _published(caller.tier.value, metered_class, window)
+    if (account := caller.keyed) is not None:
+        own = account.daily_limit if window == "day" else account.rate_limit
+        if own is not None and window == "day":
+            own *= _daily_scale()
+        if metered_class == CALL_CLASS:
+            return ((account.account, published if own is None else own),)
+        calls = _published(caller.tier.value, CALL_CLASS, window)
+        if published is not None and own is not None and calls is not None and own > calls:
+            return ((keyed_count_key(account.account), -(-published * own // calls)),)
+        return ((caller.key, published),)
+    address = caller.address if caller.anonymous else None
+    if address is None:
+        return ((caller.key, published),)
+    if caller.credential is Credential.MCP_ADDRESS:
+        shared = _published(MCP_ADDRESS_LIMITS, metered_class, window)
+        return ((address, published),) if shared is None else ((f"mcp {address}", shared),)
+    total = _published(ADDRESS_LIMITS, metered_class, window)
+    if total is None:
+        return tuple((key, published) for key in dict.fromkeys((caller.key, address)))
+    visitor = f"visitor {address}" if caller.key == address else caller.key
+    return ((visitor, published), (address, total))
 
 
 def key_count_key(key_id: str) -> str:
@@ -267,8 +277,8 @@ def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, st
     return tuple(
         (key, metered_class, limit)
         for metered_class in classes
-        if (limit := caller_daily_limit(caller, metered_class)) is not None
-        for key in class_count_keys(caller)
+        for key, limit in caller_limits(caller, metered_class, "day")
+        if limit is not None
     )
 
 
@@ -375,7 +385,7 @@ class SpendExhausted(ProblemError):
 
 
 class CountExhausted(ProblemError):
-    """The caller's daily count of a class is at the tier's limit, reported in the
+    """A daily count of the caller, or of its address, is at its limit, reported in the
     `X-RateLimit-*` headers. `params.allowance` names the class as the contract does."""
 
     def __init__(self, *, metered_class: str, window: Window) -> None:
@@ -383,7 +393,7 @@ class CountExhausted(ProblemError):
         self.window = window
         super().__init__(
             "allowance_exhausted",
-            detail=f"this caller has used today's {metered_class} allowance of {window.limit}",
+            detail=f"today's {metered_class} allowance of {window.limit} is used",
             retry_after=window.reset_seconds,
             params={"allowance": allowance(metered_class)},
             headers=window.headers(),
@@ -735,9 +745,8 @@ class SpendLedger:
             with self._transaction(
                 f"releasing {metered_class} of {caller.key!r}", cleanup=True
             ) as tx:
-                tx.execute(
-                    _RELEASE_SQL, (list(class_count_keys(caller)), metered_class, day, amount)
-                )
+                keys = [key for key, _ in caller_limits(caller, metered_class, "day")]
+                tx.execute(_RELEASE_SQL, (keys, metered_class, day, amount))
         except _StoreFailed:
             return False
         return True
@@ -755,9 +764,7 @@ class SpendLedger:
             return
         now = now or datetime.now(UTC)
         day = utc_day(now)
-        own = _own_daily_limit(keyed)
-        limit = own if own is not None else daily_limit(caller.tier, CALL_CLASS)
-        limits = [(keyed.account, limit)]
+        limits = [*caller_limits(caller, CALL_CLASS, "day")]
         if keyed.key_daily_limit is not None:
             limits.append((key_count_key(keyed.key_id), keyed.key_daily_limit))
         adds = [
@@ -784,7 +791,7 @@ class SpendLedger:
 
     def reset_calls(self, caller_keys: Sequence[str], *, now: datetime | None = None) -> None:
         """Set the `call` count of each of `caller_keys` to zero for this UTC day, and an
-        account's counts of every other class, the separate rows of its keys (`class_count_keys`) included.
+        account's counts of every other class, the separate rows of its keys included (`caller_limits`).
         Model spend stays.
 
         Raises:
@@ -817,7 +824,6 @@ class SpendLedger:
     def _count_adds(
         self, caller: V2Caller, amount: int, day: date, *, metered_class: str = ANSWER_CLASS
     ) -> list[_Add]:
-        limit = caller_daily_limit(caller, metered_class)
         return [
             _Add(
                 caller_key=key,
@@ -826,7 +832,7 @@ class SpendLedger:
                 count=amount,
                 count_limit=limit,
             )
-            for key in class_count_keys(caller)
+            for key, limit in caller_limits(caller, metered_class, "day")
         ]
 
     @contextmanager
@@ -923,7 +929,7 @@ class SpendLedger:
                 read = [(add, _read_row(tx, add, slot=slot)) for add in refused]
                 spent = [pair for pair in read if not _in_flight(*pair)]
                 raise _Refused(*(spent or read)[0])
-            # A caller can be counted in two rows, a guest by subject and address and a key
+            # A caller can be counted in two rows, a visitor beside its address and a key
             # beside its account. Report the row with less left when neither admits the request.
             counts = (
                 (add, _read_row(tx, add, slot=slot))
@@ -1037,7 +1043,7 @@ __all__ = [
     "SpendExhausted",
     "SpendLedger",
     "Window",
-    "class_count_keys",
+    "caller_limits",
     "component_count_keys",
     "component_count_problem",
     "daily_limit",

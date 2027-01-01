@@ -38,7 +38,7 @@ service cannot name by address, as v1's analysis share does. A key an upstream n
 
 A key's caller is its account, exactly as the account's user token names it, so the two share
 their components, scopes and, unless the account has raised limits, their counts
-(`limits.ledger.class_count_keys`).
+(`limits.ledger.caller_limits`).
 
 A visitor credential that fails its check answers `401` (`access.verify_bearer`), and so does a key
 the website does not know. A request
@@ -83,6 +83,8 @@ from dfo_data_tools.platform.wire.caller import (
     VERIFIED_VISITOR_LOG_FIELDS,
     CallerHeaderInvalid,
     CallerUnresolved,
+    DeliverySurface,
+    named_surface,
     resolve_address_key,
     resolve_caller,
 )
@@ -108,6 +110,7 @@ class Credential(StrEnum):
     DATASETS_GRANT = "datasets_grant"
     RELAYED_ACCOUNT = "relayed_account"
     RELAYED_ADDRESS = "relayed_address"
+    MCP_ADDRESS = "mcp_address"
     STUDIO_ACCOUNT = "studio_account"
     STUDIO_ADDRESS = "studio_address"
     CONVERSATION = "conversation"
@@ -132,6 +135,9 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
         # An `ip:` digest a relay names, vouched by `x-dfo-caller-principal` or, at a component
         # write and the rate window, a Datasets grant.
         Credential.RELAYED_ADDRESS: Tier.ANONYMOUS,
+        # An `ip:` digest in `x-dfo-caller` beside `x-dfo-surface: mcp`, both vouched by
+        # `x-dfo-caller-principal`. Claude and ChatGPT call from addresses their users share.
+        Credential.MCP_ADDRESS: Tier.ANONYMOUS,
         # A `user:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller.
         Credential.STUDIO_ACCOUNT: Tier.SIGNED_IN,
         # An `ip:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller.
@@ -144,6 +150,16 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
 )
 """The tier each credential yields, in both principal modes. Changing a trust rule is one row
 here and its rows in `tests/apis/v2/test_caller_resolution.py`."""
+
+_ADDRESS_CREDENTIALS = frozenset(
+    {
+        Credential.ADDRESS,
+        Credential.RELAYED_ADDRESS,
+        Credential.MCP_ADDRESS,
+        Credential.STUDIO_ADDRESS,
+    }
+)
+"""The credentials whose caller key is an address."""
 
 _TOKEN_CREDENTIALS: Mapping[str, Credential] = MappingProxyType(
     {
@@ -213,11 +229,10 @@ class V2Caller:
     """The account and limits of the API key that proved the caller, when one did."""
 
     @property
-    def count_keys(self) -> tuple[str, ...]:
-        """The distinct subject and address buckets that must both admit the request."""
-        if self.address_key is None or self.address_key == self.key:
-            return (self.key,)
-        return self.key, self.address_key
+    def address(self) -> str | None:
+        """The key of the address the caller is at: a guest's, or the caller key of one known by
+        address alone. `None` for any other caller."""
+        return self.address_key or (self.key if self.credential in _ADDRESS_CREDENTIALS else None)
 
     def may(self, scope: str) -> bool:
         """Whether the visitor or legacy tier grants this scope."""
@@ -336,7 +351,10 @@ def _vouched_caller(request: Request, caller: CallerSettings) -> V2Caller:
         case "account":
             return _proved(Credential.RELAYED_ACCOUNT, resolved.key)
         case _:
-            return _proved(Credential.RELAYED_ADDRESS, resolved.key)
+            mcp = named_surface(request) is DeliverySurface.mcp
+            return _proved(
+                Credential.MCP_ADDRESS if mcp else Credential.RELAYED_ADDRESS, resolved.key
+            )
 
 
 def _relayed_address(request: Request, site: Site, inputs: _Inputs) -> V2Caller | None:

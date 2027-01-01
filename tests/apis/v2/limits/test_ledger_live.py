@@ -20,7 +20,7 @@ from dfo_apis.stores.database.component_counts import keyed_count_key
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.api_keys import KeyedAccount
-from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.callers import Credential, Tier, V2Caller
 from dfo_apis.v2.limits import ledger as ledger_module
 from dfo_apis.v2.limits import spend as spend_module
 from dfo_apis.v2.limits.ledger import (
@@ -379,45 +379,59 @@ def test_the_daily_sweep_deletes_rows_older_than_the_retention(ledger, store):
         ledger.reserve(_ANONYMOUS, 1_000, parts=1, now=_NOON.replace(day=day))
 
     # Three days before the 14th is the 11th: the rows of the 10th go, those of the 11th stay.
-    # Each day has a count, an anonymous day and hour, and a total.
-    assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 4
+    # Each day has a count of the visitor and of its address, an anonymous day and hour, and a total.
+    assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 5
     with store.transaction() as tx:
         days = {str(row["day"]) for row in tx.fetch_all("SELECT day FROM datasets.daily_count")}
     assert days == {"2026-12-11", "2026-12-14"}
+
+
+def _guest(letter: str) -> V2Caller:
+    key = "guest_" + letter * 26
+    return V2Caller(Tier.ANONYMOUS, key, address_key=_ANONYMOUS.key, token=True)
 
 
 def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_transaction(
     ledger, store
 ):
     address = _ANONYMOUS.key
-    first = V2Caller(Tier.ANONYMOUS, "guest_" + "a" * 26, address_key=address, token=True)
-    second = V2Caller(Tier.ANONYMOUS, "guest_" + "b" * 26, address_key=address, token=True)
-    ledger.take(first, 998, now=_NOON)
+    guests = [_guest(letter) for letter in "abcde"]
+    for guest in guests[:4]:
+        ledger.take(guest, 1_000, now=_NOON)
+    with pytest.raises(CountExhausted) as own:
+        ledger.take(guests[0], 1, now=_NOON)
+    assert own.value.window.limit == 1_000
+    ledger.take(guests[4], 900, now=_NOON)
 
+    # The address has 100 left, for guests and callers without a token alike.
+    last = _guest("f")
     with pytest.raises(CountExhausted) as refused:
-        ledger.reserve(second, 1_000, parts=3, now=_NOON)
-    assert refused.value.window.remaining == 2
-    assert _count(store, second.key) is None
-    assert _count(store, address) == _count(store, first.key) == 998
+        ledger.reserve(last, 1_000, parts=101, now=_NOON)
+    assert (refused.value.window.limit, refused.value.window.remaining) == (5_000, 100)
+    assert _count(store, last.key) is None
+    assert _count(store, address) == 4_900
     assert _spend(store, "anonymous", "2026-12-14") is None
 
-    reservation = ledger.reserve(second, 1_000, parts=2, now=_NOON)
-    assert _count(store, second.key) == 2
-    assert _count(store, address) == 1_000
+    reservation = ledger.reserve(last, 1_000, parts=60, now=_NOON)
+    ledger.take(_ANONYMOUS, 40, now=_NOON)
+    assert _count(store, last.key) == 60
+    assert _count(store, f"visitor {address}") == 40
+    assert _count(store, address) == 5_000
     with pytest.raises(CountExhausted):
         ledger.take(_ANONYMOUS, 1, now=_NOON)
-    assert ledger.give_back(second, 1, day=reservation.day)
-    assert _count(store, second.key) == 1
-    assert _count(store, address) == 999
-    ledger.take(first, 1, now=_NOON)
-    assert _count(store, first.key) == 999
-    assert _count(store, address) == 1_000
-    # Both rows refuse this request. The address has no parts left.
+    assert ledger.give_back(last, 1, day=reservation.day)
+    assert _count(store, last.key) == 59
+    assert _count(store, address) == 4_999
+    # Both rows refuse this request. The visitor has none left.
     with pytest.raises(CountExhausted) as both:
-        ledger.take(first, 2, now=_NOON)
-    assert both.value.window.remaining == 0
-    assert _count(store, first.key) == 999
-    assert _count(store, address) == 1_000
+        ledger.take(guests[0], 2, now=_NOON)
+    assert (both.value.window.limit, both.value.window.remaining) == (1_000, 0)
+    assert _count(store, address) == 4_999
+
+    mcp = V2Caller(Tier.ANONYMOUS, address, credential=Credential.MCP_ADDRESS)
+    ledger.take(mcp, 5_000, now=_NOON)
+    with pytest.raises(CountExhausted):
+        ledger.take(mcp, 1, now=_NOON)
 
 
 # ---------------------------------------------------------------- open reservations
