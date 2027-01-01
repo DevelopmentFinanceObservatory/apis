@@ -133,7 +133,7 @@ async def withdraw_with_token(
     component_id: str,
     token: str,
 ) -> tuple[str, ...]:
-    """Take down the version 1 share that `component_id` names, by its own id or by its page's,
+    """Take down the version 1 share that `component_id` names, by its id or by its page's,
     for the holder of its write token. Returns the cache tags of what it withdrew.
 
     Raises:

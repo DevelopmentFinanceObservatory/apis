@@ -105,7 +105,7 @@ def _signed(deps, digest: str, **location: Any) -> str:
 _CHOSEN_KEYS = frozenset(
     {
         *("format", "bundle", LAYOUT_KEY, RENDITION_KEY, METADATA_KEY),
-        # These two make a version of their own, and each of its files has them.
+        # These two make another version, and each of its files has them.
         *("groupby", "without_party_totals"),
     }
 )
