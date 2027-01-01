@@ -14,6 +14,7 @@ from typing import Any
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.definition.periods import years_operation
 from dfo_apis.datasets.analysis.builds.tree import (
+    attributes_read,
     compared_inputs,
     kept_by_filters,
     level_columns_read,
@@ -84,6 +85,8 @@ class StepsAsked:
     value_filtered: frozenset[str] = frozenset()
     # The columns of each input a `filter` keeps one level of place of (`tree.level_columns_read`).
     level_columns: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # The class and type columns of each input a step names (`tree.attributes_read`).
+    attributes: Mapping[str, frozenset[str]] = field(default_factory=dict)
     # What the `filter` steps leave of the rows of each input (`tree.kept_by_filters`).
     filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
 
@@ -96,6 +99,7 @@ class StepsAsked:
             compared=compared_inputs(definition),
             value_filtered=value_filtered_inputs(definition),
             level_columns=level_columns_read(definition, lines),
+            attributes=attributes_read(definition, lines),
             filtered=kept_by_filters(definition),
         )
 

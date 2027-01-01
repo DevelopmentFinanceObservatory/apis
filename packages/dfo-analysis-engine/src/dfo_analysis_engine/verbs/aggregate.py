@@ -126,7 +126,12 @@ from dfo_analysis_engine.verbs.leave_out import (
     without_members,
 )
 from dfo_analysis_engine.verbs.side_read import SideRead, same_names
-from dfo_analysis_engine.vocabulary.place_type import UNTYPED
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
+    UNTYPED,
+    described_role,
+    told_apart_by,
+)
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 
@@ -513,7 +518,13 @@ class AggregateResult:
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
-    """The cells of the grid of `columns`: the product of their distinct counts in `table`."""
+    """The cells of the grid of `columns`: the product of their distinct counts in `table`. A class
+    or type beside the party or place it describes (`ATTRIBUTE_WORDS`) adds no cell."""
+    columns = [
+        column
+        for column in columns
+        if column not in ATTRIBUTE_WORDS or described_role(column, columns=columns) is None
+    ]
     return math.prod(len(array_kernel("unique", table.column(column))) for column in columns)
 
 
@@ -592,7 +603,12 @@ def checked_aggregate_input(
     )
     if memberships is None:
         require_one_place_level(frame, pooled)
-    frame, party_exclusions = without_party_totals(frame, pooled, members=parties_of(memberships))
+    frame, party_exclusions = without_party_totals(
+        frame,
+        pooled,
+        told_apart=told_apart_by(group_by, roles=pooled),
+        members=parties_of(memberships),
+    )
 
     distinct_stat_vars = distinct(frame.table, STAT_VAR_COLUMN)
     if len(distinct_stat_vars) > 1 and STAT_VAR_COLUMN not in group_by:

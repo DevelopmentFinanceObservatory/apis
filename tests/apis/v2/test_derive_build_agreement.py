@@ -850,6 +850,12 @@ def test_a_step_that_names_a_party_the_input_leaves_unstated_is_told_to_open_it(
 
         assert isinstance(problem, derive._PartyUnstated) == (word in unstated)
 
+        by_class = _of("x", "aggregate", "a", by=f"{word}_party_class")
+        problem, _ = _route_5([by_class], {**_LINES, "a": held})
+
+        assert isinstance(problem, derive._PartyUnstated) == (word in unstated)
+        assert problem is None or word in unstated or word not in held.names
+
 
 def _of(name: str, op: str, source: str, **stated: object) -> dict:
     return {"as": name, "op": op, "input": source, **stated}
@@ -866,6 +872,38 @@ _MODALITY = "crsCooperationModality"
 
 def _lines_of(definition: dict) -> Lines:
     return base_lines(definition, between_parties=lambda _: False)
+
+
+@pytest.mark.parametrize(
+    ("step", "cause", "pointer", "says"),
+    [
+        (
+            _of("x", "filter", "a", where={"column": "provider_party_class", "in": ["public"]}),
+            "filter_predicate_type_mismatch",
+            "/where/in",
+            "official, private, residual",
+        ),
+        (
+            {**_rank(2022), "partition_by": ["provider_party_class"]},
+            "role_ambiguous",
+            "/partition_by",
+            "An aggregate step over a by provider_party_class",
+        ),
+        (
+            _of("x", "aggregate", "a", by="provider_party_kind"),
+            "role_ambiguous",
+            "/by",
+            "has no column provider_party_kind",
+        ),
+    ],
+    ids=["a-class-there-is-none-of", "within-a-class", "a-kind"],
+)
+def test_a_class_of_party_is_named_by_an_aggregate_or_a_filter_alone(step, cause, pointer, says):
+    problem, _ = _route_5([step], {**_LINES, "a": _lines_of(_KENYA)})
+
+    assert problem is not None
+    assert (problem.cause, problem.pointer) == (cause, f"/derive/steps/0{pointer}")
+    assert says in str(problem.detail)
 
 
 def _by_code(source: str, by: str = "crsPurpose") -> dict:

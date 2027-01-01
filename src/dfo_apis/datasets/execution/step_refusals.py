@@ -346,6 +346,12 @@ def _step_detail(
             f"{step} keeps the places of one level, and the level of one it reads is not known. "
             "Leave strict out to drop such a place, or name the places to keep with in."
         )
+    if "held" in refusal.fix:
+        asked, held = _listed(refusal.fix["values"]), refusal.fix["held"]
+        return _sentence(
+            f"{step} keeps {refusal.fix['column']} {asked}, and no row it reads has that type. "
+            f"The types are {', '.join(map(repr, held)) or 'not known'}."
+        )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
     if _deflated_apart(refusal):

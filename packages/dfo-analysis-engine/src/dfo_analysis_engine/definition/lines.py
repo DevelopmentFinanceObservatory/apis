@@ -49,7 +49,11 @@ from dfo_analysis_engine.definition.values import (
     uses,
 )
 from dfo_analysis_engine.run.anchor import MAX_NAMED
-from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
+    AXIS_WORDS,
+    IDENTITY_KEY_AXES,
+)
 
 type Kind = Literal["points", "span"]
 
@@ -65,7 +69,6 @@ STAT_VAR_PREFIX = "stat_var_"
 # by its flow axis (`place_type.IDENTITY_KEY_AXES`), which the analysis planner reads as the one
 # column on that axis.
 _ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
-_AXIS_WORDS = {"origin": "provider", "destination": "recipient", "place": "place"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,14 +139,25 @@ class Lines:
         several years may each have a period of their own, as the years of two peaks."""
         return self.one_period and (not self.spans or self.keys <= {*keys})
 
+    @property
+    def attributes(self) -> frozenset[str]:
+        """The class and type of each party and place of this frame (`ATTRIBUTE_WORDS`), which an
+        `aggregate` or a `filter` may name though they tell no line from another."""
+        return (
+            frozenset(
+                word for word, described in ATTRIBUTE_WORDS.items() if described in self.names
+            )
+            - self.names
+        )
+
     def groups_by(self, word: str) -> bool:
         """Whether an `aggregate` over this frame may name `word`."""
-        return word in self.names or (self.base and word in self.codes)
+        return word in self.names | self.attributes or (self.base and word in self.codes)
 
 
 def party_word(role: str) -> str:
     """The word a definition names the party column `role` of a frame by."""
-    return _AXIS_WORDS[IDENTITY_KEY_AXES.get(role, "place")]
+    return AXIS_WORDS[IDENTITY_KEY_AXES.get(role, "place")]
 
 
 def column_word(column: str) -> str:

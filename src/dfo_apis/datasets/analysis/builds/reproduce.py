@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_analysis_engine.definition.lines import output_lines
 from dfo_apis.datasets.analysis.builds.build import derived_rows, evaluate_derived
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.input_measures import measured
@@ -91,6 +92,7 @@ def reproduce(
             versions=versions,
             recorded=recorded,
             growth_from=recorded.growth_from,
+            columns=output_lines(definition, lines).names,
         )
         return Reproduced(version_id=version_id, rows_sha256=digest)
 

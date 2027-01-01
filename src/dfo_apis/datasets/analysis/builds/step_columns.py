@@ -4,8 +4,9 @@ a party, and the types of a place.
 The engine leaves a party that totals other parties out of a sum, a rank or a share, and reads
 which parties those are from columns the canonical frame does not store. For the length of a run,
 `with_step_columns` supplies these party columns for the steps that read them (`PARTY_OPS`), the
-place types a rank and a share read (`LEVEL_OPS`), and the types of each column a filter keeps a
-level of (`tree.level_columns_read`). The version stores none of them
+place types a rank and a share read (`LEVEL_OPS`), the types of each column a filter keeps a
+level of (`tree.level_columns_read`), and the class and type columns that a step names
+(`tree.attributes_read`). The version stores one that is a key of its lines, and none of the others
 (`version_frames.without_columns`).
 """
 
@@ -24,8 +25,10 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.kernel.columnar import group_codes
 from dfo_analysis_engine.vocabulary.place_type import (
+    CLASS_WORDS,
     PARTY_ROLES,
     UNTYPED,
+    attribute_columns,
     class_column,
     kind_column,
     type_column,
@@ -77,6 +80,7 @@ def with_step_columns(
     *,
     columns: Collection[str],
     of_one: Collection[str] = (),
+    attributes: Collection[str] = (),
     code_index: CodeIndex,
     enrichment: EnrichmentLookup,
     deadline: float | None,
@@ -86,7 +90,8 @@ def with_step_columns(
     """`frame` with the enrichment `columns` the engine reads: a party column (`PARTY_COLUMNS`)
     by dataset and year for each flow role with several parties, and the graph types of each role
     with several places. A type column that `of_one` names is added for a role of one place too,
-    since a `filter` on its level reads it. In those columns, a place that comes back with no type
+    since a `filter` on its level reads it. `attributes` are columns of `ATTRIBUTE_WORDS`, which a
+    role of one member has too, and a frame that stores one keeps its own. In those columns, a place that comes back with no type
     is asked for again alone (`place_type_cells`, with `alone`)."""
     table = frame.table
     roles = frame_entity_columns(frame.columns)
@@ -113,6 +118,16 @@ def with_step_columns(
                 table[role], enrichment, deadline, alone=alone if name in of_one else None
             )
             temporary.setdefault(name, True)
+    for role in roles:
+        for name in set(attribute_columns(role)).intersection(attributes):
+            if name in frame.columns:
+                continue
+            extra[name] = (
+                _party_cells(table, PARTY_CLASS_FIELD, role=role, code_index=code_index)
+                if name in CLASS_WORDS
+                else place_type_cells(table[role], enrichment, deadline, alone=alone)
+            )
+            temporary[name] = True
     if not extra:
         return frame
     table = table.drop([STATUS_COLUMN])

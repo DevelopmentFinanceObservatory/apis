@@ -39,6 +39,7 @@ from dfo_analysis_engine.run.policy import CoreContributors
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.verbs.leave_out import Covered, Covers, LeavingOut, LeftOutMember
 from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
     PLACE_ROLE,
     TYPED_ROLES,
     type_column,
@@ -913,7 +914,8 @@ class StoredVersions:
                 self.run.several_parties[at] = frozenset(
                     line_rules.party_word(role)
                     for role in frame_entity_columns(frame.columns)
-                    if pc.count_distinct(frame.table.column(role)).as_py() > 1
+                    if role not in ATTRIBUTE_WORDS
+                    and pc.count_distinct(frame.table.column(role)).as_py() > 1
                 )
         self.run.unread[at] -= 1
         if self.run.unread[at] > 0:
@@ -948,7 +950,12 @@ class StoredVersions:
                     apart=stands_for,
                 )
         columns, filtered = self._columns_read(frame, version)
-        return self._described(frame, columns, of_one=filtered)
+        return self._described(
+            frame,
+            columns,
+            of_one=filtered,
+            attributes=self.asked.attributes.get(version.dataset_id, ()),
+        )
 
     def _columns_read(self, frame: Frame, version: Version) -> tuple[set[str], set[str]]:
         """The enrichment columns of `frame` of `version` that the steps read, and those of them
@@ -976,14 +983,20 @@ class StoredVersions:
         return self._described(frame, columns, of_one=columns)
 
     def _described(
-        self, frame: Frame, columns: Collection[str], *, of_one: Collection[str]
+        self,
+        frame: Frame,
+        columns: Collection[str],
+        *,
+        of_one: Collection[str],
+        attributes: Collection[str] = (),
     ) -> Frame:
-        if self.groupby_index is None or not columns:
+        if self.groupby_index is None or not (columns or attributes):
             return frame
         return with_step_columns(
             frame,
             columns=columns,
             of_one=of_one,
+            attributes=attributes,
             code_index=self.groupby_index,
             enrichment=self.enrichment,
             deadline=self.deadline,
