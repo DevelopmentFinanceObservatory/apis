@@ -1,5 +1,5 @@
 """`datasets-maintenance admin prove-ops --bucket BUCKET --snapshot NAME --snapshot-sha256 HEX
-[--dry-run | --map]`: prove the legacy `ops_`
+[--dry-run | --map] [--out PATH_OR_GS_URI]`: prove the legacy `ops_`
 recipes an identity rehearsal's snapshot references (`analysis.builds.ops_proof`), and with
 `--map` write the `ops` redirect of each proven id in the same run.
 
@@ -13,9 +13,11 @@ import hashlib
 import json
 import logging
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -39,6 +41,7 @@ from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsSettings
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.maintenance import conversation_export
+from dfo_apis.maintenance.references import GcsObject, references_out, upload_references
 from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.maintenance.way_back import stating_the_way_back
@@ -194,8 +197,29 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
         )
 
 
+def _write(document: Mapping[str, object], out: Path | GcsObject | None) -> None:
+    """Write `document` as one JSON line to the new file or object `out`, or to stdout."""
+    text = json.dumps(document, sort_keys=True) + "\n"
+    if out is None:
+        sys.stdout.write(text)
+    elif isinstance(out, Path):
+        with out.open("x", encoding="utf-8") as file:
+            file.write(text)
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(scratch) / "report"
+            source.write_text(text, encoding="utf-8")
+            upload_references(out, source)
+
+
 def prove_ops_command(
-    *, bucket: str, snapshot: str, snapshot_sha256: str, dry_run: bool, map_redirects: bool = False
+    *,
+    bucket: str,
+    snapshot: str,
+    snapshot_sha256: str,
+    dry_run: bool,
+    map_redirects: bool = False,
+    out: str | None = None,
 ) -> int:
     """Prove the snapshot's `ops_` references on the graph release the process serves. Prints
     the outcomes as a rehearsal report (`{"release", "snapshot_sha256", "graph_release",
@@ -216,9 +240,14 @@ def prove_ops_command(
     (`ops_proof.REFUSED`) or a bare `ops_` id is left unproven, since an unproven id gets no
     redirect and no later step reads it. `--dry-run` runs check 1 alone,
     writes nothing, prints the definition of each dataset the replayable recipes read
-    (`{"parents"}`, by dataset id, `ops_proof.parents`), and writes the counts on one `datasets_ops_counted` line. Any other run
+    (`{"parents"}`, by dataset id, `ops_proof.parents`), and writes the counts on one
+    `datasets_ops_counted` line. Any other run
     writes a `datasets_way_back_ended` line once the store holds a version 2 definition, since
     it registers each one it proves (`way_back.stating_the_way_back`).
+
+    What a run prints goes to the new file or `gs://` object `out` when it is given, since Cloud
+    Logging cuts a line at 256 KB. A failed write exits 1 and leaves the proofs and redirects
+    written, which a second run finds.
 
     The snapshot is the object `snapshot` of `bucket`, verified against `snapshot_sha256`
     (`conversation_export.read_pinned_object`). Exits 1, before the database opens, for an
@@ -245,6 +274,9 @@ def prove_ops_command(
             if not reference.options and not reference.options_unknown
         ]
         settings = MaintenanceSettings()
+        target = None if out is None else references_out(out)
+        if isinstance(target, Path) and target.exists():
+            raise JobRefusal(f"{target} exists; name a new file")
     except (ValueError, ValidationError) as exc:
         emit(
             "datasets_maintenance_failed",
@@ -260,7 +292,7 @@ def prove_ops_command(
         if dry_run:
             ids = [reference.spec_id for reference in references]
             read = parents(store, ids, rules=enabled_rules())
-            sys.stdout.write(json.dumps({"parents": read}, sort_keys=True) + "\n")
+            _write({"parents": read}, target)
             emit("datasets_ops_counted", severity="INFO", **count_ops(store, references))
             return 0
         with (
@@ -307,7 +339,17 @@ def prove_ops_command(
     if map_redirects:
         report["redirects"] = {ops_id: str(written) for ops_id, written in redirects.items()}
         report["held_mapped"] = held_mapped
-    sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
+    try:
+        _write(report, target)
+    except Exception as exc:
+        logger.exception("writing the report of the ops_ references failed")
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="prove-ops",
+            error=failure_text(exc),
+        )
+        return 1
     counts: dict[str, int] = {}
     for outcome in outcomes.values():
         key = outcome["status"] if outcome["status"] == "publishable" else outcome["reason"]
