@@ -29,8 +29,8 @@ UNCONFIRMED_BAR: Final = 0.85
 judged right, 5 reach it, and of 20 judged wrong with nothing said, 9."""
 
 CHECK_S: Final = 1.0
-"""The seconds the check may take, and the seconds it leaves the steps after it. Of 259 checks
-the slowest twentieth took 0.16 s."""
+"""The seconds the check may take, and the seconds it leaves the steps after it. Of 120 checks
+the slowest twentieth took over 0.2 s."""
 
 _READ: Final = "answer_check"
 
