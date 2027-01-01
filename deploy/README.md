@@ -778,14 +778,16 @@ SNAPSHOT_SHA256=$(shasum -a 256 snapshot.json | cut -d' ' -f1)
 PREFIX=${INPUTS#gs://$DATASETS_ARTIFACT_BUCKET_WORKING/}
 gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
   --wait --args=admin,load-id-map,--bucket=$DATASETS_ARTIFACT_BUCKET_WORKING,--report=$PREFIX/pilot-report.json,--report-sha256=$REPORT_SHA256,--snapshot=$PREFIX/snapshot.json,--snapshot-sha256=$SNAPSHOT_SHA256
+PROVED="$INPUTS/prove-ops-$(date -u +%Y%m%dT%H%M%SZ).json"
 gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
-  --wait --args=admin,prove-ops,--bucket=$DATASETS_ARTIFACT_BUCKET_WORKING,--snapshot=$PREFIX/snapshot.json,--snapshot-sha256=$SNAPSHOT_SHA256,--map
+  --wait --args=admin,prove-ops,--bucket=$DATASETS_ARTIFACT_BUCKET_WORKING,--snapshot=$PREFIX/snapshot.json,--snapshot-sha256=$SNAPSHOT_SHA256,--map,--out=$PROVED
+gcloud storage cp "$PROVED" prove-ops.json
 ```
 
-`prove-ops` prints its report to the execution's logs. Both commands run whatever `DFO_V2_IDENTITY` says, and both register version 2 definitions, with the setting off too. The first one registered ends the way back to an image from before `/v2` for good (`v2_definitions_present`, under [Roll back](#roll-back)), so take that decision before `admin load-id-map`. Neither command refuses for it. Each ends with a `datasets_way_back_ended` warning, with the count under `definitions`, while the store holds any. They run in three steps:
+`prove-ops` writes its report to the object `--out` names. Set `PROVED` again before each run, since an object with another report is refused. Exit 1 with a `datasets_ops_proved` line still wrote the report. `prove-ops.json` is the file `--ops-outcomes` takes. Without `--out` it prints the report as one line, which Cloud Logging cuts at 256 KB. Both commands run whatever `DFO_V2_IDENTITY` says, and both register version 2 definitions, with the setting off too. The first one registered ends the way back to an image from before `/v2` for good (`v2_definitions_present`, under [Roll back](#roll-back)), so take that decision before `admin load-id-map`. Neither command refuses for it. Each ends with a `datasets_way_back_ended` warning, with the count under `definitions`, while the store holds any. They run in three steps:
 
 1. `admin load-id-map` maps the `spec_` ids and exits 0 when it refuses none. A rehearsal run without `prove-ops` outcomes sets every `ops_` id aside as `placement_error`, so this pass counts each under `held_loaded` and none under `unproven`. An exit of 1 here means a refused mapping: read `conflicting` and `source_missing`.
-1. Build the root heads of the `ops_` recipes under the serving release. `admin prove-ops --dry-run` prints them as `parents`, each dataset id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and then build its version.
+1. Build the root heads of the `ops_` recipes under the serving release. The `prove-ops` command above with `--dry-run` in place of `--map` writes them as `parents`, each dataset id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and then build its version.
 1. `admin prove-ops --map` proves the recipes and writes each proven `ops_` id's redirect. It exits 1 while any bare `ops_` id is unproven. A second run writes nothing for an id already mapped.
 
 ### Extend the identity taxonomy
