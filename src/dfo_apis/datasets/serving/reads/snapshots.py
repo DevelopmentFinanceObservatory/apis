@@ -326,7 +326,6 @@ def read_snapshot_currency(
     code_index: CodeIndex,
 ) -> Manifest:
     """Load stored manifest fields for write-free definition currency checks.
-    `dfo_data_tools.indexes.code_index` is `read_snapshot_manifest`'s.
 
     Check version and revocation once, then return an empty artefact list.
     """
