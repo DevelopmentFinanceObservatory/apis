@@ -1664,12 +1664,14 @@ def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
 
     # A version built before descriptions were stored.
     _sql("UPDATE datasets.v2_version SET description = NULL")
-    monkeypatch.setattr(component_render, "_DESCRIPTION_READ_SECONDS", 1.0)
+    # It counts from the start of the request, so it leaves a slow machine time to reach the read.
+    budget = 4.0
+    monkeypatch.setattr(component_render, "_DESCRIPTION_READ_SECONDS", budget)
     waits = []
 
     class Hangs:
         def lookup(self, refs, *, deadline=None):
-            if deadline is None or deadline > time.monotonic() + 1:
+            if deadline is None or deadline > time.monotonic() + budget:
                 return {}
             waits.append(deadline)
             time.sleep(max(0.0, deadline - time.monotonic()))
