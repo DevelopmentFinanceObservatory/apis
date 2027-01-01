@@ -470,7 +470,13 @@ The identity map sends each version 1 dataset id to its `/v2` id. To build it, e
 
    Exit 1 means a refused mapping: read `conflicting` and `source_missing`. Stop when a `source_missing` id has a stored version.
 
-1. Build the datasets that the calculations (`ops_`) read, then prove and map the calculations:
+1. List the datasets that the calculations (`ops_`) read. The log gives them as `parents`, each id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and build its version:
+
+   ```sh
+   maintain "admin,prove-ops,$INPUTS,--dry-run"
+   ```
+
+1. Prove and map the calculations:
 
    ```sh
    maintain "admin,prove-ops,$INPUTS,--map"
@@ -630,7 +636,7 @@ It exits 1 while any id stays, each named on a `legacy_component_stays_on_v1` li
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `frame_unmapped`                                                                                                                                                    | Run `admin backfill-cited-frames` and map again. Leave a card whose data is gone (`aged_out`). For a calculation, read why `admin prove-ops` left it. A live share can [follow a dataset you name](#follow-a-named-dataset). |
 | `calculation_unbuilt`                                                                                                                                               | Map again when the queued build has finished. Leave it when a block refuses the dataset.                                                                                                                                     |
-| `labels_unread`, `frame_unread`, `keep_unfinished`, `changed_during_map`, `version_unavailable`                                                                     | Run it again.                                                                                                                                                                                                                |
+| `labels_unread`, `frame_unread`, `keep_unfinished`, `changed_during_map`, `version_unavailable`                                                                     | Run it again. `version_unavailable` can also mean that a stored file of the version is gone: then the id maps once that version has expired.                                                                                 |
 | `values_differ`, `periods_differ`, `labels_differ`, `units_differ`, `order_differs`, `settings_differ`, `drawing_refused`                                           | `/v2` draws it differently. Leave it, or fix the cause named in `detail` and map again.                                                                                                                                      |
 | `version_withdrawn`                                                                                                                                                 | Build the dataset again, let the slot pass move the card, and map again. A card on a version 1 version or calculation does not move, so its owner has to delete the share or take the card off.                              |
 | `failed`                                                                                                                                                            | Read the trace on `component_mapping_failed`.                                                                                                                                                                                |

@@ -487,16 +487,39 @@ def _one_step_each(
                 operation = "sum" if _adds(inputs[slot], roots, lines or {}) else "mean"
                 inputs[slot] = _summed(inputs[slot], columns, operation=operation)
             parameters[name] = {}
+        # A definition would pair two sides by a key column they share, and this call pairs by none.
+        sides = [_keys(side, roots, lines or {}, held=False) for side in inputs.values()]
+        if (
+            verb in (Verb.COMPARE, Verb.SUM_OF)
+            and not parameters.get("on")
+            and frozenset.intersection(*sides)
+        ):
+            for slot, side in inputs.items():
+                operation = "sum" if _adds(side, roots, lines or {}) else "mean"
+                inputs[slot] = _summed(side, (), operation=operation)
+        if verb == Verb.JOIN and _alike(parameters.get("right_keys") or {}):
+            parameters.pop("right_keys", None)
         for slot, child in inputs.items():
             by = _read_by(verb, parameters, slot)
             levels = {STAT_VAR_PREFIX + word for word in _root_levels(roots, child)}
             if levels and by is not None and not (verb == Verb.AGGREGATE and levels <= set(by)):
                 inputs[slot] = _summed(child, levels.union(by), sparse=True)
-        if verb == Verb.RANK and (operation := parameters.get("aggregation")):
-            by = (*parameters["rank_by"], *(parameters.get("partition_by") or ()))
+        if verb in (Verb.RANK, Verb.GROWTH):
+            by = (
+                *parameters["rank_by" if verb == Verb.RANK else "entity_by"],
+                *(parameters.get("partition_by") or ()),
+            )
             others = _keys(inputs[PRIMARY_SLOT], roots, lines or {}) - set(map(column_word, by))
             apart = parameters.get("per_period")
-            if apart or (others and (_reads_one_period(parameters) or operation in ("max", "min"))):
+            if (operation := parameters.get("aggregation")) is None:
+                if others:
+                    operation = "sum" if _adds(inputs[PRIMARY_SLOT], roots, lines or {}) else "mean"
+                    inputs[PRIMARY_SLOT] = _summed(
+                        inputs[PRIMARY_SLOT], by, operation=operation, sparse=True
+                    )
+            elif apart or (
+                others and (_reads_one_period(parameters) or operation in ("max", "min"))
+            ):
                 inputs[PRIMARY_SLOT] = _summed(
                     inputs[PRIMARY_SLOT], by, operation=operation, sparse=True
                 )
@@ -525,23 +548,39 @@ def _one_step_each(
     return {**recipe, "tree": walk(recipe["tree"])}
 
 
+def _alike(pairs: Mapping[str, str]) -> bool:
+    """Whether each of `pairs` names one column."""
+    return all(left == right for left, right in pairs.items())
+
+
 def _keys(
-    node: Mapping[str, Any], roots: Sequence[Mapping[str, Any]], lines: Mapping[str, Lines]
+    node: Mapping[str, Any],
+    roots: Sequence[Mapping[str, Any]],
+    lines: Mapping[str, Lines],
+    *,
+    held: bool = True,
 ) -> frozenset[str]:
-    """None under a root whose dataset `lines` lacks."""
+    """The words of the columns that tell the rows of `node` apart and, with `held`, of those its
+    definition binds to one member. None under a root whose dataset `lines` lacks.
+    """
     if "root" in node:
-        held = lines.get(roots[node["root"]]["dataset"]["spec_id"])
-        return frozenset() if held is None else held.names
+        read = lines.get(roots[node["root"]]["dataset"]["spec_id"])
+        if read is None:
+            return frozenset()
+        return read.names if held else read.keys
     op_spec = node["op_spec"]
     parameters, verb = op_spec["parameters"], op_spec["verb"]
     if verb in (Verb.FILTER, Verb.RANK, Verb.GROWTH):
-        return _keys(node["inputs"][PRIMARY_SLOT], roots, lines)
+        return _keys(node["inputs"][PRIMARY_SLOT], roots, lines, held=held)
     columns = (
         parameters["join_keys"]
         if verb == Verb.JOIN
         else _read_by(verb, {**parameters, "aggregation": None}, SLOTS[verb][0])
     )
-    return frozenset(map(column_word, columns or ())) - {column_word(TIME_PERIOD_COLUMN)}
+    words = frozenset(map(column_word, columns or ())) - {column_word(TIME_PERIOD_COLUMN)}
+    if verb == Verb.JOIN and not held:
+        words &= _keys(node["inputs"][PRIMARY_SLOT], roots, lines, held=False)
+    return words
 
 
 def _adds(
@@ -1084,13 +1123,24 @@ _TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
 
 
 def _comparable(
-    normal: Mapping[str, Any], *, populations: bool, summed: bool = False
+    normal: Mapping[str, Any],
+    *,
+    populations: bool,
+    summed: bool = False,
+    added_by: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """The normal form without what the roots' data gives. With `summed`, a root that states the sum
-    of its variables is one that states none, as the build sums them anyway.
+    of its variables is one that states none, as the build sums them anyway. `added_by` has the
+    words an `aggregate` above adds rows up by. It adds up every other column a root keeps, so the
+    root's `groupby` is compared without those.
     """
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
+        groupby = rendering.get("groupby") or {}
+        if added_by is not None and groupby.get("op") == "sum" and not groupby.get("levels"):
+            named = {*added_by, column_word(TIME_PERIOD_COLUMN)}
+            kept = [column for column in groupby["by"] if column_word(column) in named]
+            rendering["groupby"] = {**groupby, "by": kept}
         if summed and rendering.get("groupby") == _TOTAL:
             del rendering["groupby"]
         return {
@@ -1103,9 +1153,14 @@ def _comparable(
         }
     parameters = dict(normal["parameters"])
     if normal["verb"] != Verb.FILTER:
-        summed = True
+        summed, added_by = True, None
+        if normal["verb"] == Verb.AGGREGATE and parameters["aggregation"] == "sum":
+            left_out = (entry["column"] for entry in parameters.get(_LEAVE_OUT) or ())
+            added_by = frozenset(map(column_word, (*parameters["group_by"], *left_out)))
     elif any(predicate["column"] == VALUE for predicate in parameters["predicates"]):
-        summed = False
+        summed, added_by = False, None
+    elif added_by is not None:
+        added_by |= {column_word(predicate["column"]) for predicate in parameters["predicates"]}
     if normal["verb"] == Verb.RANK and _reads_one_value(parameters):
         parameters.pop("aggregation", None)
     if isinstance(overlay := parameters.get(_ROLLING), Mapping):
@@ -1117,7 +1172,7 @@ def _comparable(
         **normal,
         "parameters": parameters,
         "inputs": {
-            slot: _comparable(child, populations=populations, summed=summed)
+            slot: _comparable(child, populations=populations, summed=summed, added_by=added_by)
             for slot, child in normal["inputs"].items()
         },
     }

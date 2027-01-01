@@ -21,6 +21,7 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     OpsOutcome,
     OpsProver,
     Redirect,
+    parents,
     rehearsal_outcome,
     stored_bodies,
     write_redirects,
@@ -178,7 +179,8 @@ def prove_ops_command(
 ) -> int:
     """A run that is not dry registers each definition it proves. `--map` leaves an earlier redirect
     as it stands, and exits 1 when a write is refused or a bare `ops_` id is left unproven, since
-    no later step reads it. `--dry-run` writes nothing. A failed run writes no report.
+    no later step reads it. `--dry-run` writes nothing
+    and prints the definition of each dataset the recipes read. A failed run writes no report.
     """
     try:
         with conversation_export.bucket_reads(bucket) as reads:
@@ -213,6 +215,9 @@ def prove_ops_command(
     held_mapped: dict[str, str] = {}
     try:
         if dry_run:
+            ids = [reference.spec_id for reference in references]
+            read = parents(store, ids, rules=enabled_rules())
+            sys.stdout.write(json.dumps({"parents": read}, sort_keys=True) + "\n")
             emit("datasets_ops_counted", severity="INFO", **count_ops(store, references))
             return 0
         with (
