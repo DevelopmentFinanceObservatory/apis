@@ -101,7 +101,7 @@ def withheld(
     are the revisions whose v1 card was withdrawn (`mapped_titles.closed_with_card`)."""
     if component is None or not (component.public or owned):
         return missing()
-    if component.withdrawn_at is not None:
+    if component.withdrawn:
         return withdrawn(component.id)
     return missing() if (component.id, component.revision) in closed else None
 
@@ -123,7 +123,7 @@ def existing_component(
         if component is None:
             raise missing()
         # A withdrawn component answers 410, as on a read.
-        if shown and component.withdrawn_at is None and closed_with_card(tx, [component]):
+        if shown and not component.withdrawn and closed_with_card(tx, [component]):
             raise missing()
     return component
 
@@ -138,7 +138,7 @@ def writable_component(
     component = existing_component(presentation, component_id, shown=True)
     if not (curates and component.public) and not owns(caller, component):
         raise missing()
-    if component.withdrawn_at is not None:
+    if component.withdrawn:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
     if component.kind == "citation":
         raise ProblemError(

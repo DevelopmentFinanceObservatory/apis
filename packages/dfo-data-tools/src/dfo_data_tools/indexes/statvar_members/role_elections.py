@@ -239,7 +239,8 @@ def confirm_member(
     trust_type_of: bool = False,
 ) -> Confirmation:
     """Exclude candidates whose five-tuple or slot bindings fail, required arcs are
-    absent, or undeclared constraints appear. Identity slots require resolvable
+    absent, or undeclared constraints appear. A slot with a value that `constraintProperties` does
+    not name counts as an absent arc, so a batch that lost the name is read again alone. Identity slots require resolvable
     refs, so unbound unresolved markers fail. A constraint with multiple values passes its
     binding when any of them does, whatever their order. Every other check applies as well, so
     a candidate any of them rejects is rejected. One that would otherwise confirm yields no
@@ -256,7 +257,8 @@ def confirm_member(
         return Confirmation(None, absence_rejected=False)
     constraints: dict[str, str] = {}
     conflict: MultiValuedConstraint | None = None
-    absent = False
+    # A value on a slot that `constraintProperties` does not name shows that the read lost that arc.
+    absent = any(arcs.get(name) for name in slots if name not in constraint_names)
     for name in constraint_names:
         values = arcs.get(name, ())
         if not values:

@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -35,7 +35,7 @@ from dfo_apis.datasets.execution.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication, publisher_names
-from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.build import BuildServices, JobDispatch
 from dfo_apis.datasets.serving.builds.facts import trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
@@ -112,6 +112,7 @@ from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
     REFRESH_DATE,
     DirectoryObjects,
+    DispatchedJobs,
     _built,
     _built_facts,
     _claimed,
@@ -2000,7 +2001,7 @@ def test_a_job_that_meets_a_release_swap_past_the_refresh_cap_waits_in_the_queue
 
     release.register_swap_guard(ledger.exclusive)
     release.register_swap_guard(held)
-    dispatched: list[Job] = []
+    dispatched = DispatchedJobs()
     client = TestClient(
         worker_app.build_worker_app(
             operation_store=cast(Any, object()),
@@ -2010,7 +2011,7 @@ def test_a_job_that_meets_a_release_swap_past_the_refresh_cap_waits_in_the_queue
             worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
             release=release,
             job_store=jobs,
-            build_services=BuildServices(store=store, objects=objects, dispatch=dispatched.append),
+            build_services=BuildServices(store=store, objects=objects, dispatch=dispatched),
         )
     )
     job, _ = jobs.create_or_join(
@@ -2117,10 +2118,10 @@ def test_a_job_a_swap_keeps_refusing_is_flagged_and_ends_an_hour_after_its_first
     )
     tasks = FakeTaskClient()
 
-    def lost(job: Job) -> None:
+    def lost(job: Job, /, *, delay_seconds: int = 0) -> None:
         raise RuntimeError("the queue did not answer")
 
-    def deliver(job: Job, dispatch: Callable[[Job], object] = lambda job: None) -> Job:
+    def deliver(job: Job, dispatch: JobDispatch | None = None) -> Job:
         run_build_job(
             job=job,
             job_store=jobs,

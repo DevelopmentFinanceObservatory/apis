@@ -7,9 +7,11 @@
 - `GET /v/{cv}/data?format=` answers `303` to the version's data link in that format.
 
 A withdrawn version answers `410 version_withdrawn`, or `version_replaced` when a successor
-replaced it (`versions.withdrawal_problem`), an id with no version row `404 version_unknown`,
-and an id outside the `cv_` grammar `404 not_found`.
-The `200` and the `303` are served in the `short` class, and the problems `no-store`. Each of
+replaced it (`versions.withdrawal_problem`), and `GET /v/{cv}` gives a request that prefers
+`text/html` a page that says so (`withdrawn_page`) with the same status. An id with no version row `404 version_unknown`,
+and one outside the `cv_` grammar `404 not_found`.
+The `200` and the `303` are served in the `short` class, and the `410` page and the problems
+`no-store`. Each of
 these answers varies on `Accept`. A `format` outside `CitedFormat` answers `400
 request_invalid` naming the parameter. Neither route reads `If-None-Match` or sends an `ETag`.
 """
@@ -194,6 +196,23 @@ def landing_page(cited: CitedVersion, *, site: str) -> str:
     )
 
 
+def withdrawn_page(version_id: str, problem: ProblemError) -> str:
+    """The HTML page of the withdrawn or replaced `version_id`, from the `410` its JSON reader gets:
+    what that says, and a link to the facts of the version that replaced it where one can be read."""
+    title = "Version replaced" if problem.code == "version_replaced" else "Version withdrawn"
+    following = "".join(
+        f'<p><a href="{html.escape(item["href"])}">Facts of the version that replaced it</a></p>'
+        for item in problem.next_requests or ()
+    )
+    return (
+        "<!doctype html>\n"
+        '<html lang="en"><head><meta charset="utf-8">'
+        f"<title>{title}</title></head><body><h1>{title}</h1>"
+        f"<p>{html.escape(problem.detail or version_id)}"
+        f" Its figures can no longer be read.</p>{following}</body></html>\n"
+    )
+
+
 def _headers(**extra: str) -> dict[str, str]:
     return {"Cache-Control": CacheClass.SHORT.cache_control, "Vary": "Accept", **extra}
 
@@ -206,8 +225,19 @@ def citation_router(cell: RuntimeCell, *, site: str) -> APIRouter:
     @router.get(CITE_PREFIX + "/{version_id}")
     @page_handler
     def cited_page(version_id: str, request: Request) -> Response:
-        cited = cited_version(cell, version_id)
-        if prefers_html(request.headers.get("accept")):
+        page = prefers_html(request.headers.get("accept"))
+        try:
+            cited = cited_version(cell, version_id)
+        except ProblemError as problem:
+            if not page or problem.code not in ("version_withdrawn", "version_replaced"):
+                raise
+            return Response(
+                withdrawn_page(version_id, problem),
+                status_code=410,
+                media_type="text/html",
+                headers=_headers(**{"Cache-Control": CacheClass.NO_STORE.cache_control}),
+            )
+        if page:
             return Response(
                 landing_page(cited, site=site),
                 media_type="text/html",
@@ -226,4 +256,11 @@ def citation_router(cell: RuntimeCell, *, site: str) -> APIRouter:
     return router
 
 
-__all__ = ["CitedVersion", "citation_router", "cited_version", "landing_page", "prefers_html"]
+__all__ = [
+    "CitedVersion",
+    "citation_router",
+    "cited_version",
+    "landing_page",
+    "prefers_html",
+    "withdrawn_page",
+]

@@ -119,9 +119,10 @@ class TaskClient(Protocol):
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
-        """Enqueues a task for this operation submission on `queue`, waiting at most
-        `timeout` seconds for the create.
+        """Enqueues a task for this operation submission on `queue`, to run `delay_seconds`
+        ahead, waiting at most `timeout` seconds for the create.
 
         The worker reads request data from the store.
 
@@ -174,6 +175,7 @@ class NullTaskClient:
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
         raise NotImplementedError(f"NullTaskClient cannot enqueue operation {operation_id!r}")
 
@@ -189,7 +191,7 @@ class NullTaskClient:
 
 
 class FakeTaskClient:
-    """Records enqueues, the timeout and queue each was given, and can synchronously forward
+    """Records enqueues, the timeout, queue and delay each was given, and can synchronously forward
     each task to a test worker. A task it enqueued exists (`exists`) until a test removes it
     from `queued` or a forward delivers it."""
 
@@ -198,6 +200,7 @@ class FakeTaskClient:
         self.retries: list[tuple[str, int, int, int]] = []
         self.timeouts: list[float] = []
         self.queues: list[TaskQueue] = []
+        self.delays: list[int] = []
         self.queued: set[tuple[str, int, TaskQueue]] = set()
         self.lookups: list[tuple[str, int, TaskQueue]] = []
         self._on_enqueue = on_enqueue
@@ -209,9 +212,11 @@ class FakeTaskClient:
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
         self.timeouts.append(timeout)
         self.queues.append(queue)
+        self.delays.append(delay_seconds)
         self.enqueued.append((operation_id, submission_count))
         if self._on_enqueue is not None:
             self._on_enqueue(operation_id, submission_count)
@@ -275,13 +280,14 @@ class LiveTaskClient:
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
         self._create(
             queue=self._queues[queue],
             task_id=f"{operation_id}-{submission_count}",
             operation_id=operation_id,
             submission_count=submission_count,
-            schedule_at=None,
+            schedule_at=time.time() + delay_seconds if delay_seconds else None,
             timeout=timeout,
         )
 

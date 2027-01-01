@@ -403,6 +403,34 @@ def test_observation_facets_batch_many_request_shape_and_parsing():
     assert result["GDP"]["country/TGO"][0].facet_id == "facet2"
 
 
+@pytest.mark.parametrize("url_budget", [None, 2000], ids=["post", "get"])
+@pytest.mark.parametrize(
+    "broken",
+    [{}, {"code": 13, "message": "unavailable"}, {"byVariable": {}}, {"byVariable": None}, []],
+    ids=["empty", "error", "unnamed", "null", "list"],
+)
+def test_a_reply_that_leaves_out_a_variable_is_a_read_error_and_is_not_cached(broken, url_budget):
+    block = {"facetId": "1", "obsCount": 2, "earliestDate": "1960", "latestDate": "1961"}
+    whole = {
+        "byVariable": {"Count_Person": {"byEntity": {"country/KEN": {"orderedFacets": [block]}}}},
+        "facets": {"1": {"provenanceId": "dc/p"}},
+    }
+    replies = iter([broken, broken, whole])
+    client = GraphClient(
+        base_url="https://graph.example.org/core/api",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=next(replies))),
+        obs_cache_size=10,
+        observation_get_url_budget_bytes=url_budget,
+    )
+
+    with pytest.raises(GraphReadError):
+        client.observation_facets(stat_var="Count_Person", entity="country/KEN")
+    with pytest.raises(GraphReadError):
+        client.entities_with_data(["Count_Person"], ["country/KEN"])
+
+    assert len(client.observation_facets(stat_var="Count_Person", entity="country/KEN")) == 1
+
+
 def test_observation_facets_batch_many_empty_stat_vars_returns_empty_dict_no_call():
     transport, requests = _replay("{}")
     reader = _reader(transport)
@@ -423,7 +451,9 @@ def test_observation_facets_batch_many_empty_entities_returns_empty_dict_no_call
 
 def test_deadline_uses_the_lower_of_deadline_and_configured_timeout():
     # The shorter deadline bounds the request timeout.
-    short_deadline_transport = _RecordingTransport()
+    short_deadline_transport = _RecordingTransport(
+        read_fixture_text("observation_facets_empty.json")
+    )
     short_deadline_reader = _reader(short_deadline_transport, timeout=90)
     short_deadline_reader.variable_facets_batch(
         stat_var="dcid:Whatever", entities=["country/KEN"], deadline=time.monotonic() + 5
@@ -432,7 +462,9 @@ def test_deadline_uses_the_lower_of_deadline_and_configured_timeout():
     assert 0 < short_deadline_transport.request.extensions["timeout"]["read"] <= 5
 
     # The configured timeout remains the bound when shorter.
-    long_deadline_transport = _RecordingTransport()
+    long_deadline_transport = _RecordingTransport(
+        read_fixture_text("observation_facets_empty.json")
+    )
     long_deadline_reader = _reader(long_deadline_transport, timeout=2)
     long_deadline_reader.variable_facets_batch(
         stat_var="dcid:Whatever", entities=["country/KEN"], deadline=time.monotonic() + 30
@@ -2804,7 +2836,7 @@ def test_post_retries_a_connect_error_under_a_deadline(monkeypatch):
     # deadline itself bounded the attempt, or has already passed: only
     # then has the timeout spent the budget the caller set, so it raises
     # instead.
-    ok_body = read_fixture_text("observation_facets_found.json")
+    ok_body = read_fixture_text("observation_facets_empty.json")
     transport, requests = _sequenced_transport(
         [
             httpx.ConnectError("connection refused"),
@@ -2831,7 +2863,7 @@ def test_timeout_bounded_by_reader_timeout_not_deadline_is_retried():
     # under the deadline's 60s remaining budget. A timeout there is an
     # ordinary transient failure, retried through `_await_retry` like any
     # other `httpx.RequestError`.
-    ok_body = read_fixture_text("observation_facets_found.json")
+    ok_body = read_fixture_text("observation_facets_empty.json")
     transport, requests = _sequenced_transport(
         [
             httpx.ReadTimeout("simulated slow response"),

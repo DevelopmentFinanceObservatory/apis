@@ -423,12 +423,16 @@ def test_component_rollback_requires_drained_work(tmp_path, name, schema, live, 
 
 
 _PRESENTATION = """
-CREATE TABLE presentation.v2_component (id TEXT, withdrawn_at TEXT);
+CREATE TABLE presentation.v2_component (
+    id TEXT, withdrawn_at TEXT, published INTEGER, owner_kind TEXT, owner TEXT
+);
 CREATE TABLE presentation.v2_component_map (comp_id TEXT, kind TEXT, authority TEXT);
 CREATE TABLE presentation.component_write (state TEXT);
-CREATE TABLE presentation.component_subject (state TEXT);
+CREATE TABLE presentation.component_subject (
+    state TEXT, owner_kind TEXT, owner TEXT, moved_to TEXT
+);
 CREATE TABLE presentation.component_withdrawal (component_id TEXT, released_at TEXT, withdrawn_by TEXT, cause TEXT);
-INSERT INTO presentation.v2_component VALUES ('mapped', NULL);
+INSERT INTO presentation.v2_component (id, withdrawn_at) VALUES ('mapped', NULL);
 INSERT INTO presentation.v2_component_map VALUES ('mapped', 'component', 'v1');
 """
 
@@ -442,11 +446,11 @@ INSERT INTO presentation.v2_component_map VALUES ('mapped', 'component', 'v1');
         ),
         (
             "1001_component_write.sql",
-            "INSERT INTO presentation.component_subject VALUES ('deleted');",
+            "INSERT INTO presentation.component_subject (state) VALUES ('deleted');",
         ),
         (
             "1002_v2_component_map.sql",
-            "INSERT INTO presentation.v2_component VALUES ('native', NULL);",
+            "INSERT INTO presentation.v2_component (id, withdrawn_at) VALUES ('native', NULL);",
         ),
         ("1002_v2_component_map.sql", "UPDATE presentation.v2_component_map SET authority='v2';"),
         (
@@ -495,7 +499,10 @@ def test_an_older_reader_runs_only_while_no_component_or_open_intent_is_a_citati
 
 
 def test_only_a_released_legacy_slot_passes_the_withdrawal_precondition(tmp_path):
-    state = _PRESENTATION + "INSERT INTO presentation.v2_component VALUES ('old','gone');"
+    state = (
+        _PRESENTATION
+        + "INSERT INTO presentation.v2_component (id, withdrawn_at) VALUES ('old','gone');"
+    )
     check = "1003_component_withdrawal.sql"
     withdrawals = ("component_withdrawals_present", check)
     assert _rollback_across(tmp_path, check, state, table=_PRESENTATION_TABLE) == [

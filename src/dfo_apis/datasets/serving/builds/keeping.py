@@ -102,6 +102,7 @@ from dfo_apis.datasets.identities.dataset_ids import import_blocks
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     WORKING_OBJECT_LIFETIME,
+    log_orphaned_pinned,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
@@ -506,7 +507,7 @@ def store_in_place(
                 stored = _unkept(version, _stored_expiry(tx, version, names, now=now))
                 written = v2_versions.refresh_expired_version(tx, stored, expired_by=now)
                 if written and row.kept_at is not None:
-                    _log_left_behind(row, version)
+                    log_orphaned_pinned(row, kept=version.files)
             elif row is not None and lost is not None and row.kept_at is None and row.files == lost:
                 written = v2_versions.replace_build(tx, version, expected=lost)
             if written and row is not None:
@@ -551,19 +552,6 @@ def _stored_expiry(
             "deletion",
         )
     return expires_at
-
-
-def _log_left_behind(row: Version, version: Version) -> None:
-    """Log at ERROR each pinned object of the kept `row` that `version`'s `files` omit: the
-    mark the refresh set deletes it unless a keep clears the mark first."""
-    names = {recorded.object_name for recorded in version.files.values()}
-    for recorded in row.files.values():
-        if recorded.object_name not in names:
-            logger.error(
-                "storing %s in place leaves %s in the pinned bucket with no row naming it",
-                row.version_id,
-                recorded.object_name,
-            )
 
 
 def release(store: DatasetStore, *, version_id: str, holder: Holder) -> bool:

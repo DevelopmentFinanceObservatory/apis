@@ -529,6 +529,59 @@ def test_a_deleted_accounts_token_is_refused_as_inactive_and_a_missing_scope_as_
     assert _components(presentation) == set()
 
 
+def test_closing_an_account_ends_public_access_to_its_components_before_they_are_withdrawn(
+    store, presentation, tmp_path, monkeypatch
+):
+    """What the account made and what its guest made are both gone for a reader, by id, by revision,
+    in the Library and on another account's page, while every withdrawal fails."""
+    from dfo_apis.presentation.components import accounts
+
+    mint = install_signer(tmp_path, monkeypatch)
+    client, _ = _writer_client(store, presentation, tmp_path)
+    guest = mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
+    guest["x-dfo-caller-principal"] = "caller-secret"
+    curator = mint(tier="first-party", sub="curator", scope="components listed")
+    paths = []
+    for place, maker in enumerate((mint(), guest, mint(sub="another"))):
+        key = {"Idempotency-Key": f"account-note-{place:04}"}
+        made = client.post(_PATH, json={"kind": "note", "text": "Words"}, headers=maker | key)
+        assert made.status_code == 201, made.text
+        paths.append(made.headers["location"])
+        etag = client.get(paths[-1], headers=curator).headers["etag"]
+        listed = _patch(client, paths[-1], {"listed": True}, curator, etag=etag)
+        assert listed.status_code == 200, listed.text
+    ids = [path.rpartition("/")[2] for path in paths]
+    page = client.post(_PATH, json={"kind": "page", "items": ids}, headers=mint(sub="another"))
+    assert page.status_code == 201, page.text
+    user = v2_components.Owner(kind="user", subject="website-user")
+    with presentation.transaction() as tx:
+        v2_components.fence_subject(
+            tx, v2_components.Owner(kind="guest", subject=GUEST), moved_to=user
+        )
+    assert [client.get(path).status_code for path in paths] == [200, 200, 200]
+
+    def fail(**kwargs):
+        raise OSError("the database is unavailable")
+
+    monkeypatch.setattr(accounts, "withdraw_component", fail)
+    closed = accounts.delete_account(presentation=presentation, datasets=store, user="website-user")
+
+    assert not closed.erased
+    for path in paths[:2]:
+        for address in (path, f"{path}?revision=1"):
+            gone = client.get(address)
+            assert (gone.status_code, gone.json()["code"]) == (410, "component_withdrawn")
+    assert client.get(paths[2]).status_code == 200
+    library = client.get(f"{_PATH}?listed=true")
+    assert library.status_code == 200, library.text
+    assert [item["id"] for item in library.json()["items"]] == ids[2:]
+    items = client.get(page.headers["location"] + "?expand=items").json()["items"]
+    assert [item if isinstance(item, str) else item["text"] for item in items] == [
+        *ids[:2],
+        "Words",
+    ]
+
+
 def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gzip_client(
     store, presentation, tmp_path, monkeypatch, serve_catalogue
 ):
