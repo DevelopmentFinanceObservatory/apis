@@ -1340,6 +1340,15 @@ def _sum(counts: Sequence[int | None]) -> int | None:
 # caveats
 
 
+def unserved(stated: Sequence[Mapping[str, Any]], served: Sequence[Wire]) -> list[Wire]:
+    """Each of `stated` that is not among `served`, once."""
+    fresh: list[Wire] = []
+    for each in stated:
+        if each not in served and each not in fresh:
+            fresh.append(dict(each))
+    return fresh
+
+
 def caveats(
     facts: Sequence[CaveatFact],
     words: Words,
@@ -1362,9 +1371,8 @@ def caveats(
     for fact, code in zip(facts, codes or [None] * len(facts), strict=True):
         if len(served) == CAVEATS_MAX:
             break
-        if card is not None and (warning := card.warnings.get(code or fact.kind)) is not None:
-            if warning not in served:
-                served.append(dict(warning))
+        if card is not None and (stated := card.warnings.get(code or fact.kind)):
+            served.extend(unserved(stated, served)[: CAVEATS_MAX - len(served)])
             continue
         entities, count = fact.entities, fact.count
         if len(entities) > CAVEAT_ENTITIES_MAX:
