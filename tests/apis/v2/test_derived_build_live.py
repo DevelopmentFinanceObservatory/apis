@@ -4161,6 +4161,32 @@ def test_a_class_of_donor_has_one_figure_by_every_route(rig):
         assert "places_or_donors_overlap" not in {one["code"] for one in each["warnings"]}
 
 
+def test_a_total_of_recipients_is_left_out_by_its_type_though_a_total_of_donors_goes_too(rig):
+    """The one figure of Kenya from the donors together shows that their 5000 to Africa has it."""
+    dac, africa, kenya = "DACCountriesTotal", "DACAfrica", "country/KEN"
+    germany = "country/DEU"
+    amounts = [
+        (germany, kenya, 2020, 100),
+        (germany, africa, 2020, 400),
+        (dac, kenya, 2020, 100),
+        (dac, africa, 2020, 5000),
+    ]
+    _, aid = _flows(
+        rig,
+        amounts,
+        donors=[germany, dac],
+        recipients=[kenya, africa],
+        types={kenya: ("Country",), africa: ("DACGroup",)},
+    )
+    step = {**_BY_CLASS, "by": "recipient_type"}
+
+    facts = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": [step]})).json()
+
+    rows = _rows_of(rig, facts["id"])
+    assert {row["recipient_type"]: row["value"] for row in rows} == {"Country": 100}
+    assert _left_out(facts, "total") == {dac, africa}
+
+
 def test_a_filter_on_a_class_names_a_total_of_none_that_is_a_years_only_figure(rig):
     aid = _donors(rig, {"country/DEU": {2020: 100}, "DACCountriesTotal": {2019: 90, 2020: 100}})
     steps = [{"as": "k", "op": "filter", "input": "aid", "where": _OFFICIAL}]

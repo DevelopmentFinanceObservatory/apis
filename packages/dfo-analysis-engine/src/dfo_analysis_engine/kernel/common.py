@@ -572,25 +572,28 @@ def _party_rows_kept(
     members: PartyMembers | None,
 ) -> tuple[pa.Array | None, Exclusions]:
     """The positions of `table`, rows of `frame`, that `without_party_totals`
-    keeps, `None` when it keeps all of them, and its exclusions."""
+    keeps, `None` when it keeps all of them, and its exclusions. The totals of each role
+    `told_apart` are judged first, on all of `table`, since a row another role's rule leaves out
+    can be the one that shows which line holds the same amounts."""
     positions = pa.array(range(table.num_rows), type=pa.int64())
     exclusions = Exclusions()
     original = table
-    for column in dict.fromkeys(columns):
-        if column not in PARTY_ROLES or count_distinct(table, column) < 2:
+    for column in sorted(dict.fromkeys(columns), key=lambda column: column not in told_apart):
+        judged = original if column in told_apart else table
+        if column not in PARTY_ROLES or count_distinct(judged, column) < 2:
             continue
         kinds = kind_column(column)
         if kinds not in frame.columns:
             raise PlaceLevelsMixedError(column=kinds, types=())
-        cells = distinct(table, kinds)
+        cells = distinct(judged, kinds)
         if not PARTY_KINDS.issuperset(cells):
             raise PlaceLevelsMixedError(
                 column=kinds,
                 types=cells[:_PLACE_TYPE_CAP],
-                members=_parties_without_kind(table, column),
+                members=_parties_without_kind(judged, column),
             )
         if cells == [TOTAL_KIND] and (column in ranked or members is None):
-            if column in ranked or _all_whole(table, column):
+            if column in ranked or _all_whole(judged, column):
                 continue
             raise PlaceLevelsMixedError(column=kinds, types=cells)
         left_out: list[tuple[ExclusionReason, PartyKind]] = [("party_total", TOTAL_KIND)]
@@ -598,20 +601,24 @@ def _party_rows_kept(
             left_out.append(("party_residual", _RESIDUAL_KIND))
         for reason, kind in left_out:
             is_dropped = array_kernel(
-                "equal", table.column(kinds).combine_chunks(), pa.scalar(kind, pa.string())
+                "equal", judged.column(kinds).combine_chunks(), pa.scalar(kind, pa.string())
             )
             if kind == TOTAL_KIND and column not in ranked:
                 is_dropped = (
-                    _totals_left_out(table, role=column, is_total=is_dropped, keyed=column in keyed)
+                    _totals_left_out(
+                        judged, role=column, is_total=is_dropped, keyed=column in keyed
+                    )
                     if members is None
                     else totals_left_out(
-                        table,
+                        judged,
                         role=column,
                         members=members,
                         keyed_by=(*keyed, TIME_PERIOD_COLUMN) if column in keyed else None,
                         told_apart=column in told_apart,
                     )
                 )
+            if judged is not table:
+                is_dropped = is_dropped.take(positions)
             dropped = table.filter(is_dropped)
             if not dropped.num_rows:
                 continue
