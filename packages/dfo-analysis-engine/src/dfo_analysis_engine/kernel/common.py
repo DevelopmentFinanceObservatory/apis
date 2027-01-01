@@ -83,6 +83,8 @@ from dfo_analysis_engine.kernel.columnar import (
 )
 from dfo_analysis_engine.kernel.party_totals import (
     PartyMembers,
+    TotalGap,
+    largest_gap,
     totals_left_out,
 )
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -446,8 +448,8 @@ def without_party_totals(
 
     Given the `members` of each total, a role outside `ranked` follows the rule of
     `dfo_analysis_engine.kernel.party_totals` in place of the paragraphs above that read whole
-    and class columns: each cell keeps its totals or leaves them out on what its own parties
-    add up to, and `keyed` are all the columns the verb groups by. `told_apart` are the roles it
+    and class columns: each cell keeps its totals or leaves them out by what its own parties
+    may overlap, and `keyed` are all the columns the verb groups by. `told_apart` are the roles it
     groups by a class or type of.
     """
     kept, exclusions = _party_rows_kept(
@@ -555,6 +557,7 @@ def _merged_records(records: Sequence[ExclusionRecord]) -> Exclusions:
                 or any(truncated for _, truncated in named.values()),
                 side=side,
                 parties=parties,
+                gap=largest_gap(record.gap for record in group),
             )
         )
     return Exclusions(records=tuple(out))
@@ -604,20 +607,19 @@ def _party_rows_kept(
             is_dropped = array_kernel(
                 "equal", judged.column(kinds).combine_chunks(), pa.scalar(kind, pa.string())
             )
+            gap = None
             if kind == TOTAL_KIND and column not in ranked:
-                is_dropped = (
-                    _totals_left_out(
+                if members is None:
+                    is_dropped = _totals_left_out(
                         judged, role=column, is_total=is_dropped, keyed=column in keyed
                     )
-                    if members is None
-                    else totals_left_out(
+                else:
+                    is_dropped, gap = totals_left_out(
                         judged,
                         role=column,
                         members=members,
                         keyed_by=(*keyed, TIME_PERIOD_COLUMN) if column in keyed else None,
-                        told_apart=column in told_apart,
                     )
-                )
             if judged is not table:
                 is_dropped = is_dropped.take(positions)
             dropped = table.filter(is_dropped)
@@ -631,6 +633,7 @@ def _party_rows_kept(
                 entities={column: parties},
                 parties=tuple(parties),
                 side=side,
+                gap=gap,
             )
             keep = array_kernel("invert", is_dropped)
             table = table.filter(keep)
@@ -980,6 +983,8 @@ class ExclusionRecord:
     entity roles of a frame's rows, or the keys of a two-sided verb's cells)
     and the rows it lost. `None` for any other reason. It is left out of the
     verb's JSON facts (`NOT_A_FACT`), which name dropped rows by `entities`.
+
+    `gap` is the largest that the flow parties left out leave in a sum, and no fact either.
     """
 
     reason: ExclusionReason
@@ -989,6 +994,7 @@ class ExclusionRecord:
     side: ExclusionSide | None = None
     parties: tuple[str, ...] | None = None
     series: tuple[SeriesRows, ...] | None = field(default=None, metadata={NOT_A_FACT: True})
+    gap: TotalGap | None = field(default=None, metadata={NOT_A_FACT: True})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1147,13 +1153,14 @@ def record_counted_exclusion(
     side: ExclusionSide | None = None,
     parties: tuple[str, ...] | None = None,
     series: tuple[SeriesRows, ...] | None = None,
+    gap: TotalGap | None = None,
 ) -> Exclusions:
     """`exclusions`, plus one more `ExclusionRecord` for `row_count`
     dropped rows under `reason`, for a step that counts its dropped rows
     when the rows are unavailable. `entities` maps each role column the record
     names to the values its dropped rows include there, in any order and
-    with repeats. Each is cut to `smallest_distinct`. `parties` and
-    `series` comes directly from `ExclusionRecord`.
+    with repeats. Each is cut to `smallest_distinct`. `parties`,
+    `series` and `gap` are as in `ExclusionRecord`.
     `exclusions` unchanged when `row_count` is zero."""
     if not row_count:
         return exclusions
@@ -1166,6 +1173,7 @@ def record_counted_exclusion(
         side=side,
         parties=parties,
         series=series,
+        gap=gap,
     )
     return Exclusions(records=(*exclusions.records, record))
 

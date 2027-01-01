@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import functools
 import io
+import re
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import replace
@@ -558,7 +559,11 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
         tuple(row[key] for key in keys): pytest.approx(row["value"])
         for row in frame.table.to_pylist()
     }
-    warnings = warnings_of(parties_left_out(evaluation.steps), sides=_sides(definition))
+    warnings = warnings_of(
+        parties_left_out(evaluation.steps),
+        sides=_sides(definition),
+        codes=current_release().views.code_index,
+    )
     return figures, warnings
 
 
@@ -1567,6 +1572,72 @@ def _in_2020(**amounts: float) -> list[_Row]:
             {("2020",): 3},
             [("total", 1, ["DACOfficialDonors"])],
         ),
+        *(
+            (_PROVIDER, _in_2020(**{total: amount}, **given), [_sum()], {("2020",): left}, [cut])
+            for total, amount, given, left in (
+                ("DACOfficialDonors", 30.0, {"country_DEU": 3.0}, 3),
+                ("DACCountriesTotal", 5.01, {"country_DEU": 3.0, "country_FRA": 2.0}, 5),
+                # The index declares no members of the EU total.
+                ("DACEUMembers", 30.0, {"country_DEU": 3.0}, 3),
+                ("DACCountriesTotal", 10.0, {"country_ROU": 4.0}, 4),
+            )
+            for cut in [("total", 1, [total])]
+        ),
+        # A regional body is in the total that counts it.
+        *(
+            (
+                _RECIPIENT,
+                [(total, "1990", 10.0), (body, "1990", 4.0)],
+                [_sum()],
+                {("1990",): 4},
+                [("total", 1, [total])],
+            )
+            for total, body in (
+                ("DACEasternAfrica", "EastAfricanCommunity"),
+                ("DACSouthAndCentralAsia", "IndusBasinDevelopmentFund"),
+            )
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=100.0, country_DEU=3.0, country_FRA=1.0),
+            [_sum(operation="mean")],
+            {("2020",): 2},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
+        (
+            _FLOW,
+            [
+                ("DACOfficialDonors", "country/KEN", "2020", 30.0),
+                ("country/DEU", "country/KEN", "2020", 3.0),
+                ("country/DEU", "country/NGA", "2020", 4.0),
+            ],
+            [_sum("recipient"), _top("t")],
+            {("country/KEN", "2020"): 3, ("country/NGA", "2020"): 4},
+            [("total", 1, ["DACOfficialDonors"])],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(GroupOfSeven=5.0, DACCountriesTotal=60.0),
+            [_sum()],
+            {("2020",): 60},
+            [("total", 1, ["GroupOfSeven"])],
+        ),
+        # The definition names the total and its member.
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=60.0, country_DEU=3.0, country_FRA=2.0),
+            [
+                {
+                    "as": "named",
+                    "op": "filter",
+                    "input": "a",
+                    "where": {"column": "provider", "in": ["DACCountriesTotal", "country/DEU"]},
+                },
+                _sum(source="named"),
+            ],
+            {("2020",): 3},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
     ],
     ids=[
         "members",
@@ -1589,9 +1660,19 @@ def _in_2020(**amounts: float) -> list[_Row]:
         "romania-beside-the-total-of-the-other-providers",
         "two-regional-bodies-inside-their-totals",
         "a-sum-of-a-rank",
+        "a-member-that-falls-short",
+        "members-that-miss-their-total-by-a-fifth-of-a-percent",
+        "a-total-of-no-declared-members",
+        "romania-beside-the-dac-total",
+        "the-east-african-community-inside-its-region",
+        "the-indus-basin-fund-inside-its-region",
+        "a-mean-of-members-that-fall-short",
+        "a-sum-under-a-rank",
+        "totals-alone",
+        "a-total-and-its-member-that-the-definition-names",
     ],
 )
-def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
+def test_a_step_leaves_out_a_total_where_a_party_beside_it_may_be_inside(
     roles, flows, steps, figures, left_out
 ):
     built, warnings = _built(roles, flows, *steps)
@@ -1607,27 +1688,22 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
 @pytest.mark.parametrize(
     ("roles", "flows", "steps", "values", "named"),
     [
-        (
-            _PROVIDER,
-            _in_2020(DACOfficialDonors=30.0, country_DEU=3.0),
-            [_sum()],
-            [33],
-            {"DACOfficialDonors", "country/DEU"},
-        ),
-        # The index declares no members of the EU total.
-        (
-            _PROVIDER,
-            _in_2020(DACEUMembers=30.0, country_DEU=3.0),
-            [_sum()],
-            [33],
-            {"DACEUMembers", "country/DEU"},
-        ),
-        (
-            _PROVIDER,
-            _in_2020(DACCountriesTotal=100.0, country_DEU=3.0, country_FRA=1.0),
-            [_sum(operation="mean")],
-            [104 / 3],
-            {"DACCountriesTotal", "country/DEU"},
+        # Each total is of aid to Kenya, and its member's figure of aid to Africa. The index
+        # declares no members of the EU total.
+        *(
+            (
+                _FLOW,
+                [(total, "country/KEN", "2020", 30.0), (party, "DACAfrica", "2020", 4.0)],
+                [_sum(operation=operation)],
+                [value],
+                {total, party},
+            )
+            for total, party, operation, value in (
+                ("DACOfficialDonors", "country/DEU", "sum", 34),
+                ("DACEUMembers", "country/DEU", "sum", 34),
+                ("DACCountriesTotal", "country/DEU", "mean", 17),
+                ("DACCountriesTotal", "country/ROU", "sum", 34),
+            )
         ),
         # Neither of the others is in the DAC total, and a max or a min takes one row alone.
         *(
@@ -1656,13 +1732,6 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
             None,
         ),
         (
-            _PROVIDER,
-            _in_2020(DACCountriesTotal=10.0, country_ROU=4.0),
-            [_sum()],
-            [14],
-            {"DACCountriesTotal", "country/ROU"},
-        ),
-        (
             _FLOW,
             [
                 ("DACCountriesTotal", "country/KEN", "2020", 10.0),
@@ -1688,31 +1757,19 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                 ("DACCountriesTotal", "country/FRA"),
             )
         ),
-        (
-            _FLOW,
-            [
-                ("DACOfficialDonors", "country/KEN", "2020", 30.0),
-                ("country/DEU", "country/KEN", "2020", 3.0),
-                ("country/DEU", "country/NGA", "2020", 4.0),
-            ],
-            [_sum("recipient"), _top("t")],
-            [4, 33],
-            {"DACOfficialDonors", "country/DEU"},
-        ),
     ],
     ids=[
-        "a-member-that-falls-short",
+        "a-member-of-a-whole-total",
         "a-total-of-no-declared-members",
-        "a-mean-of-members-that-fall-short",
+        "a-mean-of-a-total-and-its-member",
+        "romania-and-the-dac-total",
         "a-mean-of-a-total-and-other-donors",
         "a-max-of-a-total-and-other-donors",
         "a-min-of-a-total-and-other-donors",
         "a-mean-over-cells-of-which-one-has-only-the-total",
-        "romania-beside-the-dac-total",
         "totals-that-cross-on-two-roles",
         "totals-that-cross-on-two-of-three-roles",
         "totals-that-cross-on-three-roles",
-        "a-sum-under-a-rank",
     ],
 )
 def test_a_step_adds_a_total_beside_other_parties_and_names_one_it_includes(
@@ -1776,20 +1833,40 @@ def test_a_total_left_out_of_an_of_input_is_named_with_the_filter_that_keeps_it(
 
 
 @pytest.mark.parametrize(
-    ("total", "body"),
+    ("step", "figures"),
     [
-        ("DACEasternAfrica", "EastAfricanCommunity"),
-        ("DACSouthAndCentralAsia", "IndusBasinDevelopmentFund"),
+        (_sum(), {("2020",): 17}),
+        # The line of the total has all its rows, and the whole only those that count.
+        (
+            _share_by_provider("a", "pooled"),
+            {("DACCountriesTotal", "2020"): 7500 / 17, ("country/DEU", "2020"): 1200 / 17},
+        ),
     ],
+    ids=["sum", "share-past-its-whole"],
 )
-def test_a_regional_body_beside_the_total_that_counts_it_is_named(total, body):
-    flows = [(total, "1990", 10.0), (body, "1990", 4.0)]
+def test_a_step_states_the_largest_gap_to_a_total_it_leaves_out_of_a_sum(step, figures):
+    """What counts of aid to Kenya is 57 short of the DAC total, and of aid to Nigeria 1."""
+    flows: list[_Row] = [
+        ("DACCountriesTotal", "country/KEN", "2020", 60.0),
+        ("country/DEU", "country/KEN", "2020", 3.0),
+        ("DACCountriesTotal", "country/NGA", "2020", 10.0),
+        ("country/DEU", "country/NGA", "2020", 9.0),
+        ("DACCountriesTotal", "country/GHA", "2020", 5.0),
+    ]
+    evaluation, definition = _evaluated(_FLOW, flows, step)
+    names = {"DACCountriesTotal": "DAC countries, total", "country/KEN": "Kenya"}
+    [warning] = warnings_of(
+        parties_left_out(evaluation.steps),
+        sides=_sides(definition),
+        fields={ref: {"label": name} for ref, name in names.items()},
+        codes=current_release().views.code_index,
+    )
 
-    evaluation, _ = _evaluated(_RECIPIENT, flows, _sum())
-    found = evaluation.counted_twice.found
-
-    assert evaluation.frame.table.column("value").to_pylist() == [14]
-    assert found is not None and set(found.refs) == {total, body}
+    assert _built(_FLOW, flows, step)[0] == figures
+    assert warning["code"] == "members_left_out"
+    _, _, gap = str(warning["detail"]).partition("The largest gap is in ")
+    assert gap.startswith("2020 for Kenya. DAC countries, total (")
+    assert re.findall(r"US\$(\d+)", gap.partition(". ")[2]) == ["60", "3"], gap
 
 
 def test_every_country_a_dac_table_publishes_is_in_a_total_that_can_count_it():

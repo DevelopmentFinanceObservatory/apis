@@ -589,7 +589,7 @@ def _totals_beside(
             if predicate not in apart:
                 read = array_kernel("and", read, _predicate_mask(table, predicate))
         rows = pa.array(range(table.num_rows), type=pa.int64()).filter(read)
-        left_out = totals_left_out(table.take(rows), role=role, members=members, told_apart=True)
+        left_out, gap = totals_left_out(table.take(rows), role=role, members=members)
         found = array_kernel(
             "is_in",
             pa.array(range(table.num_rows), type=pa.int64()),
@@ -607,6 +607,7 @@ def _totals_beside(
             row_count=table.filter(asked).num_rows,
             entities={role: parties},
             parties=tuple(parties),
+            gap=gap if gap is not None and gap.total in parties else None,
         )
         beside = array_kernel("or", beside, found)
     return beside, exclusions

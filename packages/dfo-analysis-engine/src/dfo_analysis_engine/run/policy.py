@@ -102,8 +102,8 @@ class Policy[Known]:
 
     With `rules` the caller answers for its frames, and tells its reader how much each step lacks
     (`evaluate.EvaluatedStep.years_held`, `evaluate.EvaluatedStep.cells_short`). Every sum over a
-    flow role then leaves out the totals its members add up to, by the `memberships`, and adds
-    places of any level, and the floor holds only for an `aggregate` that can add rows and does not
+    flow role then leaves out the totals that may include parties beside them, by the
+    `memberships`, and adds places of any level, and the floor holds only for an `aggregate` that can add rows and does not
     set `allow_sparse_breakdowns`, and never counts a `stat_var_<axis>` column. With `None` the
     cells of a frame decide: its party and place-type columns say what a sum leaves out or refuses,
     its units are compared as they are, any two of them divide, and a missing row is no zero."""

@@ -38,7 +38,7 @@ from dfo_analysis_engine.kernel.memberships import (
     SeriesRelation,
     ShareFault,
 )
-from dfo_analysis_engine.kernel.party_totals import PartyCells
+from dfo_analysis_engine.kernel.party_totals import PartyCells, TotalGap
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run import checked_calls, shared_amounts
 from dfo_analysis_engine.run.amounts import (
@@ -546,38 +546,94 @@ def test_a_sum_over_place_levels_is_added_up_only_by_the_members():
 
 @pytest.mark.parametrize("aggregation", ["sum", "mean"])
 @pytest.mark.parametrize(
-    ("total", "kept"), [(7.0, False), (50.0, True)], ids=["settled", "unsettled"]
+    ("total", "short"), [(7.0, False), (7.014, True), (50.0, True)], ids=["equal", "near", "far"]
 )
-def test_a_total_its_members_do_not_settle_is_added_and_named(total, kept, aggregation):
-    """France and Germany add up to a G7 of 7. One of 50 stays beside them, and the finding names
-    it."""
+def test_a_total_beside_its_members_is_left_out_with_what_the_sum_then_lacks(
+    total, short, aggregation
+):
+    """France and Germany give 7, and a G7 of another amount leaves a gap."""
     result = _run(
         _total(_ROOT, aggregation),
         _flows((_G7, total), (_F, 3.0), (_GERMANY, 4.0)),
         by_members=True,
     )
 
-    figures = [3.0, 4.0, total] if kept else [3.0, 4.0]
-    expected = sum(figures) / (1 if aggregation == "sum" else len(figures))
-    assert _values(result) == [pytest.approx(expected)]
-    found = result.counted_twice.found
-    assert (found is not None) is kept
-    assert found is None or (_G7 in found.refs and found.member in (_F, _GERMANY))
+    assert _values(result) == [7.0 if aggregation == "sum" else 3.5]
+    assert result.counted_twice.found is None
+    [record] = result.steps[-1].exclusions.records
+    assert record.parties == (_G7,)
+    gap = TotalGap(
+        total=_G7,
+        value=total,
+        counted=7.0,
+        unit="USDollar",
+        series="dcid:Aid",
+        period="2021",
+        beside=(_K,),
+    )
+    assert record.gap == (gap if short else None)
+
+
+def _by_donor(result: Evaluation) -> set[str]:
+    return set(result.frame.table.column(_DONORS).to_pylist())
+
+
+@pytest.mark.parametrize(
+    ("rows", "counted"),
+    [
+        (((_G7, 5.0), (_DAC, 60.0), (_OFFICIAL, 90.0)), {_DAC}),
+        (((_G7, 5.0), (_OFFICIAL, 90.0)), {_G7}),
+        (((_DAC, 60.0), (_BANK, 7.0)), {_DAC, _BANK}),
+        (((_DAC, 60.0), (_G7, 5.0), (_F, 3.0)), {_F}),
+    ],
+    ids=["widest-first", "none-declared-last", "apart", "a-member-beside-them"],
+)
+def test_one_rule_says_what_counts_whether_a_step_sums_donors_or_lists_them(rows, counted):
+    """The members of the official donors are not declared."""
+
+    def members(total: str) -> frozenset[str] | None:
+        return None if total == _OFFICIAL else _KNOWN.parties(total)
+
+    known: dict[str, Any] = {"parties": members, "by_members": True}
+
+    total = _run(_total(_ROOT), _flows(*rows), **known)
+    shares = _run(_step("share_of", _ROOT, _ROOT, numerator_by=[_DONORS]), _flows(*rows), **known)
+
+    assert _values(total) == [sum(value for donor, value in rows if donor in counted)]
+    assert _by_donor(shares) == counted
+    assert sum(_values(shares)) == pytest.approx(100.0)
+
+
+def test_the_largest_gap_of_a_sum_is_the_one_kept():
+    """2020 lacks 10, 2021 lacks 57, and the members of 2022 pass their total."""
+    years = {"2020": (20.0, 10.0), "2021": (60.0, 3.0), "2022": (5.0, 100.0)}
+    tables = [
+        _flows((_DAC, total), (_F, given), time_period=year).table
+        for year, (total, given) in years.items()
+    ]
+    result = _run(_total(_ROOT), _built(pa.concat_tables(tables)), by_members=True)
+
+    [record] = result.steps[-1].exclusions.records
+    assert record.gap is not None
+    assert (record.gap.period, record.gap.value, record.gap.counted) == ("2021", 60.0, 3.0)
 
 
 _AID = (_DAC, 60.0), (_OFFICIAL, 90.0), (_F, 3.0), (_GERMANY, 5.0), (_BANK, 7.0)
-_FRENCH, _GERMAN, _DAC_AID = (_total(_kept(_ROOT, _DONORS, each)) for each in (_F, _GERMANY, _DAC))
-_ALL_BUT_THE_DAC = _total(_kept(_ROOT, _DONORS, _OFFICIAL, _F, _GERMANY))
+_FRENCH, _GERMAN, _DAC_AID, _OFFICIAL_AID = (
+    _total(_kept(_ROOT, _DONORS, each)) for each in (_F, _GERMANY, _DAC, _OFFICIAL)
+)
+_ALL_BUT_THE_DAC = _both(_OFFICIAL_AID, _total(_kept(_ROOT, _DONORS, _F, _GERMANY)))
+_ALL = _both(_ALL_BUT_THE_DAC, _DAC_AID)
 
 
 @pytest.mark.parametrize(
     ("tree", "groups"),
     [
-        (_total(_ROOT), (_DAC, _OFFICIAL)),
+        (_ALL, (_DAC, _OFFICIAL)),
         (_ALL_BUT_THE_DAC, (_OFFICIAL,)),
         (_total(_kept(_ROOT, _DONORS, _DAC, _BANK)), None),
         (_both(_both(_DAC_AID, _FRENCH), _GERMAN), (_DAC,)),
-        (_less(_both(_ALL_BUT_THE_DAC, _DAC_AID), _DAC_AID), (_OFFICIAL,)),
+        (_less(_ALL, _DAC_AID), (_OFFICIAL,)),
         (_less(_less(_less(_GERMAN, _DAC_AID), _FRENCH), _FRENCH), (_DAC,)),
     ],
     ids=["all", "one-left-out", "apart", "added-by-steps", "taken-back", "taken-away"],
@@ -592,12 +648,20 @@ def test_every_group_kept_beside_a_party_it_may_include_is_named(tree, groups):
 
 
 def test_a_group_beside_none_of_the_parties_it_may_include_is_not_named():
-    """France beside the DAC countries in 2019, the bank beside the G7 in 2020, and the official
-    donors alone in 2021."""
-    years = (((_DAC, 9.0), (_F, 3.0)), ((_G7, 8.0), (_BANK, 7.0)), ((_OFFICIAL, 9.0),))
+    """France beside the DAC countries in 2019, the bank beside the G7 in 2020, and Japan
+    beside the official donors, who do not include it here, in 2021."""
+    years = (
+        ((_DAC, 9.0), (_F, 3.0)),
+        ((_G7, 8.0), (_BANK, 7.0)),
+        ((_OFFICIAL, 9.0), ("JPN", 2.0)),
+    )
+    groups, others = (
+        _total(_kept(_ROOT, _DONORS, *refs))
+        for refs in ((_DAC, _G7, _OFFICIAL), (_F, _BANK, "JPN"))
+    )
     tables = [_flows(*rows, time_period=str(2019 + at)).table for at, rows in enumerate(years)]
     data = _built(pa.concat_tables(tables))
-    found = _run(_total(_ROOT), data, by_members=True).counted_twice.found
+    found = _run(_both(groups, others), data, by_members=True).counted_twice.found
 
     assert (found and found.groups) == (_DAC,)
 
@@ -614,7 +678,7 @@ def test_only_the_group_found_is_named_once_the_time_is_over(monkeypatch):
         return found
 
     monkeypatch.setattr(shared_amounts, "_masks", last)
-    result = _run(_total(_ROOT), _flows(*_AID), by_members=True, spent=lambda: over)
+    result = _run(_ALL, _flows(*_AID), by_members=True, spent=lambda: over)
 
     found = result.counted_twice.found
     assert found is not None

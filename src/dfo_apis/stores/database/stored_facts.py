@@ -33,7 +33,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import RateCur
 FACTS_FORMAT = 2
 """The `facts_format` of every stored document."""
 
-BUILD_RULES = 1
+BUILD_RULES = 2
 """The version of the rules by which a build makes rows. It is raised with a change of code that can
 give a dataset other rows from the same reads. Each version states the number it was made under
 (`BuildFacts.rules`). A dataset whose latest version has a lower number is built again

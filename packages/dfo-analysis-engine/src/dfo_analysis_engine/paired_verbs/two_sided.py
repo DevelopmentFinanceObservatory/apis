@@ -337,8 +337,10 @@ def sum_side(
     frame, party_exclusions = without_party_totals(
         frame,
         (column for column in role_columns(frame) if column not in entity),
-        # The rule `memberships` selects gives a role the same rows whether a side keys by it
-        # or sums it, so a denominator's sum over a numerator's key is checked as a sum.
+        # The rule `memberships` selects counts the same parties of a cell whether a side keys by
+        # the role or sums it, so a denominator's sum over a numerator's key is checked as a sum.
+        # Only a line keyed by a total keeps that total's rows of every cell, so its share can
+        # pass 100% of a pooled whole.
         keyed=by if memberships is not None else (*by, *numerator_by),
         told_apart=told_apart_by((*by, *numerator_by), roles=role_columns(frame)),
         side=side,

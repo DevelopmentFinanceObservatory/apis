@@ -109,8 +109,9 @@ class Feed:
     takes the mean of several periods. `whole` says that the rows are the whole the values are a
     share of (`Divisors.whole`). `adds` says that the step
     adds them to those of the feed before, which may be the same (`CountedRows.again`).
-    `totals_beside` says that a group total may be among them beside parties inside it, as one that
-    its members do not settle is (`kernel.party_totals`)."""
+    `totals_beside` says that a group total may be among them beside parties inside it: each cell
+    leaves its own out (`kernel.party_totals`), and two that differ by another party too are in two
+    cells."""
 
     frame: Frame
     amounts: Amounts | None

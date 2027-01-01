@@ -46,9 +46,8 @@ that rule to read, and neither is one total read against another, so `without_me
 it to both (`Covered.classes`): a total stays only where its class differs.
 
 Given `Memberships`, totals are settled cell by cell (`dfo_analysis_engine.kernel.party_totals`),
-so a total stays in a year that lists none of its members, and beside members that do not add up
-to it. Every total that stays in any cell is then judged against all that the name covers, by the
-members of each, and so is every group of places. A total that goes is judged against the parties
+so a total stays in a year that lists no party that may be inside it. Every total that stays in any
+cell is then judged against all that the name covers, by the members of each, and so is every group of places. A total that goes is judged against the parties
 that stay in the same way.
 
 Which rows are totals comes from the party's kind column, so a sum across a party column of a
@@ -741,7 +740,7 @@ def _added(
         return (), rows
     if one.listed:
         # No total is settled on a listed column, and a sum over the list settles them.
-        left_out = totals_left_out(table, role=one.column, members=memberships.parties)
+        left_out, _ = totals_left_out(table, role=one.column, members=memberships.parties)
         read = table.filter(array_kernel("invert", left_out))
         rows = read.filter(_is_one_of(read, one.column, one.refs))
     classes = party_classes(table, one.column)
