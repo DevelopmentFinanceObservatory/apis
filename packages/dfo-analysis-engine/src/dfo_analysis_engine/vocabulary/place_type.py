@@ -242,6 +242,11 @@ def levels_of(cell: str) -> frozenset[str]:
     return types - {COUNTRY_LEVEL} if types & _NUTS else types
 
 
+def types_in(cell: str) -> frozenset[str]:
+    """The types that one `{role}_type` cell lists, `UNTYPED` among them."""
+    return frozenset(part for part in cell.split(_SEPARATOR) if part)
+
+
 def at_one_level(cells: Collection[str], *, place_count: Callable[[], int]) -> bool:
     """Whether the places a `{role}_type` column describes sit at one level.
 

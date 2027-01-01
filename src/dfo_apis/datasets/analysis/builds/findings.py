@@ -731,12 +731,12 @@ def keys_left_out(
 ) -> list[KeysLeftOut]:
     """What each step of `evaluation` left out of its inputs although no predicate, period or limit
     of the step asked for it (`EvaluatedStep.dropped_keys`), once for each step, side and reason. A
-    group in `parties`, a total or a residual, sits at no level of place and can cover parties of
-    several classes, so it is not named among those whose level or class is not known."""
+    group in `parties`, a total or a residual, sits at no level of place, so it is not named among
+    those whose level is not known."""
     found: dict[tuple[str, str, str], KeysLeftOut] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
         for dropped in evaluated.dropped_keys:
-            if dropped.reason in ("level_unknown", "class_unknown"):
+            if dropped.reason == "level_unknown":
                 known = tuple(
                     key for key in dropped.keys if not _is_group((parties or {}).get(key[0]))
                 )

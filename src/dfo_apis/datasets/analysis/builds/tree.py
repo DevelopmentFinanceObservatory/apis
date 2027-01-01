@@ -773,7 +773,7 @@ def attributes_read(
 ) -> dict[str, frozenset[str]]:
     """The class and type columns (`ATTRIBUTE_WORDS`) of each dataset `definition` reads that an
     `aggregate` or a `filter` names, directly or through the steps under it. `lines` are as in
-    `level_columns_read`, and leave out one that the input stores."""
+    `level_columns_read`."""
     named = [
         (step["input"], word)
         for step in definition["steps"]
@@ -789,7 +789,7 @@ def attributes_read(
     return _columns_followed(
         definition,
         named,
-        has=lambda name, word: lines is None or word in lines[name].attributes,
+        has=lambda name, word: lines is None or word in lines[name].attributes | lines[name].names,
     )
 
 
