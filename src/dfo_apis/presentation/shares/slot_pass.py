@@ -513,8 +513,8 @@ def _settled_version(share_id: str, slot: int, deps: SlotDeps) -> tuple[_Slot, s
 
 
 def _check_current(share_id: str, slot: int, read: _Slot, deps: SlotDeps) -> None:
-    """Write the check of a slot on its dataset's head `current`, unless it is. A failed switch to a head
-    since replaced leaves another word there, and a pass visits no slot that is on the head
+    """Write the check of a slot on its dataset's head `current`, unless it is. A failed switch to
+    a head since replaced leaves another word there, and a pass visits no slot that is on the head
     already. The caller holds the slot's lock."""
     if read.check is not None and read.check.freshness == "current":
         return

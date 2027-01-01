@@ -3,8 +3,9 @@
 The runtime has the dataset store and the job store on it, the build core's deps, the working
 bucket a build writes to, the version files a route signs and reads, the task client a worker
 build is dispatched through, and the request scope that binds one catalogue and one graph
-release. It also counts the waits for a build seat per process (`OpenWaits`), per caller and in
-all. It caps the version files the component routes read at once (`PageReads`), and keeps every caller's per-minute token buckets (`minute.MinuteBuckets`),
+release. It also counts the waits for a build seat per process and the downloads of chosen
+columns (`OpenWaits`), per caller and in all. It caps the version files the component routes read at
+once (`PageReads`), and keeps every caller's per-minute token buckets (`minute.MinuteBuckets`),
 which its admission (`admission.Admission`) takes from.
 
 In the composed app the runtime is built from the Datasets surface's `Deps`

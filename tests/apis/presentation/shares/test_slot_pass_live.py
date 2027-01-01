@@ -366,8 +366,8 @@ def test_a_settled_slot_keeps_its_cards_version_and_checks_it_current(world):
 
 
 @pytest.mark.parametrize("freshness", ["stale", "pending"])
-def test_settling_a_slot_on_the_head_checks_it_current_whatever_a_read_found(world, freshness):
-    """A read-time check that failed before the setting went on left its word on the slot."""
+def test_settling_a_slot_on_the_head_checks_it_current_whatever_was_left(world, freshness):
+    """A failed switch, or a read of an earlier image, left its word on the slot."""
     (holder,) = world.live_slots(1)
     share_id, _, slot = holder.rpartition(":")
     card = world.shares.read_share(share_id=share_id).slots[0].card
@@ -381,7 +381,7 @@ def test_settling_a_slot_on_the_head_checks_it_current_whatever_a_read_found(wor
         read=left.frame,
     )
 
-    assert settle_slot(share_id, int(slot), world.deps.slots) is None
+    assert settle_slot(share_id, int(slot), world.deps.slots).job is None
 
     _all_on(world, _O)
 
