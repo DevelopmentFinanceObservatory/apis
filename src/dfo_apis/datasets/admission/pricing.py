@@ -51,9 +51,6 @@ Rule 3 has these exceptions, and no others:
   the fetch, so they cannot move.
 - Enrichment label reads inside `render.render_and_store`. The refs come from the frame being
   rendered, and every priced byte is live.
-- The observations preview releases its decoded frame and keeps a smaller reservation
-  for the retained observation groups through graph reads and assembly
-  (`doors.observations._snapshot_observations`, priced by `observations_retained_bytes`).
 
 The prices:
 

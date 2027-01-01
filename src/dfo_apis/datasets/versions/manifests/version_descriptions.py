@@ -10,10 +10,8 @@ the composer words those refs from today's vocabulary or leaves a gap.
   of a collapse at mint, derived from the raw version's record.
 
 A defect while building a record never fails the build: the failure is logged once at error level
-(`versions.log_description_build_failure`), and the version is stored without a record. A read of
-that version states no description. Only a `datasets.v2_version` row stored without one is described
-when it is read (`dfo_apis.datasets.analysis.builds.version_descriptions`). A factory then does not
-give any describer."""
+(`versions.log_description_build_failure`), and the version is stored without a record and
+described when it is read (`dfo_apis.datasets.analysis.builds.version_descriptions`)."""
 
 from __future__ import annotations
 

@@ -49,8 +49,8 @@ def unpurged(tx: Transaction, version_ids: Sequence[str] | None = None) -> list[
     ]
 
 
-# The protection `verify-compatible` asks an image for before a rollback to it: its `/api` writes
-# refuse the rows of a withdrawn version.
+# The protection `verify-compatible` asks an image for before a rollback to it: no `/api`
+# write of it stores the rows of a withdrawn version. This image has no `/api` writes.
 HONOURS = "withdrawn_rows_in_api"
 
 

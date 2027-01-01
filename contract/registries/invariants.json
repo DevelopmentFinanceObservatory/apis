@@ -461,7 +461,9 @@
     "id": "I-58",
     "statement": "Record the release, index stamp, source revisions and applied scope in the trace.",
     "tests": [
-      "tests/apis/datasets/serving/builds/test_build_live.py::test_a_worker_build_publishes_one_version_and_writes_no_v1_row"
+      "tests/apis/datasets/serving/builds/test_build_live.py::test_a_worker_build_publishes_one_version_and_writes_no_v1_row",
+      "tests/apis/datasets/test_elected_year.py::test_a_trace_carries_the_run_s_generation_stamp_and_source_tokens",
+      "tests/apis/datasets/test_manifest_assembly.py::test_assemble_manifest_carries_code_index_stamp_beside_graph_revision"
     ]
   },
   {

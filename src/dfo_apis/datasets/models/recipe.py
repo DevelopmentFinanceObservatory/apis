@@ -212,7 +212,8 @@ class Recipe(BaseModel):
         max_length=200,
         description=(
             "on a schema version 1 recipe its owner accepted as never computed again, the "
-            "reason the migration left it at that version. Left out on every other recipe"
+            "reason the migration left it at that version. One with a scoped root refuses "
+            "recipe_frozen. Left out on every other recipe"
         ),
     )
 

@@ -1,7 +1,6 @@
 """How much of a partial year an opted-in frame records as reported
 (`IncompleteAfter.reported_share`, `dfo_data_tools.materialise.frames.reported_share`), and the projected and
-partial entries a collapse and a composite keep (`manifest.collapsed_incomplete_after`,
-`SeriesStatisticsSink`'s `component_of`)."""
+partial entries a composite keeps (`SeriesStatisticsSink`'s `component_of`)."""
 
 from __future__ import annotations
 

@@ -4,8 +4,8 @@
 `pin()` records a presentation reference and promotes working artefacts to pinned. A derived
 frame pins with the root versions its recipe names, and theirs in turn, by the rule
 `pin` states: the frame itself must pin, and each root pins while it is still available. A
-derived frame with no recipe that a reference already names pins alone, and once a recipe
-is written for it a pin names the roots again (`recipe_roots`).
+derived frame with no recipe that a reference already names pins alone
+(`recipe_roots`).
 Each new pinned copy, the frame's or a root's, is admitted by
 `dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
