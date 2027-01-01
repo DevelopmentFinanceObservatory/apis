@@ -3664,6 +3664,12 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
         mapping.check_follow(presentation, store, {s: d for s, d in follow.items() if s in slots})
         return _map(presentation, store, copies, originals=lambda _: values, follow=follow).deferred
 
+    def only_these():
+        mapping.check_follow(presentation, store, follow)
+        for slot, other in (("liveOneA:1", second), ("liveOneA:2", _DATASET)):
+            with pytest.raises(JobRefusal, match="follows"):
+                mapping.check_follow(presentation, store, {slot: other})
+
     slots = {"liveOneA:1"}
     assert deferred() == 0
     # The card is added a second time, and a run stops between the new slot and the page.
@@ -3681,14 +3687,8 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
     slots = follow.keys()
     with _stopping_at_the_page(monkeypatch):
         assert deferred() == 1
-    assert mapping.mapped_component_id(presentation, "liveOneA:2")
+    only_these()
     assert deferred() == 0
-
-    def only_these():
-        mapping.check_follow(presentation, store, follow)
-        for slot, other in (("liveOneA:1", second), ("liveOneA:2", _DATASET)):
-            with pytest.raises(JobRefusal, match="follows"):
-                mapping.check_follow(presentation, store, {slot: other})
 
     only_these()
     # Its owner edits a title, which numbers the slot past its page.
