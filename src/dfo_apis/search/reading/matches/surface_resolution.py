@@ -72,6 +72,9 @@ def _settle(name: str, surface: str | None, by_text: Mapping[str, Resolution]) -
 
 
 def _sole_of_its_kind(entity: Entity, candidates: Sequence[Entity]) -> bool:
+    """So "Trinidad and Tobago" settles "Trinidad" against a town, while "Congo" names two countries
+    and stays ambiguous.
+    """
     return all(c.kind != entity.kind for c in candidates if c.dcid != entity.dcid)
 
 

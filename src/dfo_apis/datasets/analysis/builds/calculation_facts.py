@@ -139,8 +139,8 @@ def _ended(text: str) -> str:
 
 
 def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | None:
-    """`None` where there is none or a base states no citation. A source cited by several is stated
-    as the latest-built one with its documentation has it.
+    """`None` where there is none or a base states no citation. A source that several bases cite is
+    stated as in the latest-built of those that have its documentation.
     """
     if not bases or any(base.facts.get("citation") is None for base in bases):
         return None

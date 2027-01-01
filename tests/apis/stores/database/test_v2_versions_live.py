@@ -225,7 +225,7 @@ def test_the_head_follows_the_latest_observation(store):
         newest_release,
         _T0 - timedelta(hours=1),
     )
-    # A later, older observation leaves the sources of the last one that moved the head.
+    # An older observation recorded later leaves the sources of the last one that moved the head.
     assert head.head_sources_read_at == head.head_read_at
     assert (head.head_activation, head.observed_activation) == (_ACTIVATION + 2,) * 2
     assert recorded.sources == _sources(9)

@@ -2590,7 +2590,7 @@ def _request_spans(monkeypatch, scenario_id: str, search_settings) -> VirtualReq
 def test_placeless_alternate_presence_read_runs_beside_the_elected_materialisation(
     monkeypatch, search_settings
 ) -> None:
-    """Neither read may add a step in series."""
+    """The listing of Earth's countries and the availability read add no step in series."""
     spans = _request_spans(
         monkeypatch,
         "placeless-role-bearing-elected-subject-alternate-at-recipient",

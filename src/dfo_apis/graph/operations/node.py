@@ -1,8 +1,8 @@
 """Read graph nodes as one envelope each, singly or in a batch.
 
-Each request makes one job on the shared DCP-read executor under one deadline. A group, region or
-code row that the membership policy or code index has opens without a graph node. The batch caches
-only envelopes with no transient gap.
+Each request reads its arcs, kinds and labels in at most one job on the shared DCP-read executor,
+under one deadline. A group, region or code row that the membership policy or code index has opens
+without a graph node. The batch caches only envelopes with no transient gap.
 """
 
 from __future__ import annotations

@@ -526,6 +526,8 @@ async def frozen_un_terms(deps: GraphDeps, *, deadline: float | None = None) -> 
     """
     catalogue = current_catalogue()
     un_terms = deps.un_terms
+    # This client goes straight to the UN deployment, past the origin client's own check of the
+    # gate.
     if un_terms is None or not catalogue.un_system_enabled:
         raise UnOriginNotServed()
 

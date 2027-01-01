@@ -81,12 +81,11 @@ class YearCount:
 
 @dataclass(frozen=True, slots=True)
 class MissingYear:
-    """The observation group a `latest` read counts that have no value in the year it serves: how many,
-    and the oldest and newest of their latest years before that year
-    (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). an observation group is a `(variable, recipient, donor)`
-    key, so one with the year under any facet has it. an observation group with a gap at the year
-    counts at its newest year before it, and one whose only values are after the year is
-    left out."""
+    """The observation groups with no value in the year a `latest` read serves (`missing_year`),
+    and the oldest and newest of their latest years before it. A group is a
+    `(variable, recipient, donor)` key, so a value under any facet counts. One whose only values are
+    after the year is left out.
+    """
 
     series: int
     start_year: int

@@ -803,7 +803,7 @@ def _un_stage_or_carried(
 
 
 def _carried_from_build(build_uri: str) -> tuple[_CarriedUn, str]:
-    """Checks neither format nor ISO week, so a local build can reuse UN tables without the UN. The
+    """Checks neither format nor ISO week, so a local build can reuse UN tables without UN reads. The
     reason omits the local path.
     """
     try:
@@ -870,7 +870,7 @@ def fit_walk_to_budget(
     """The build with the fewest walk families removed that fits `max_resident_bytes`, dropping the
     smallest pages first so the largest cold walks keep their table.
 
-    Raises `CatalogueBuildError` when even no walk table does not fit.
+    Raises `CatalogueBuildError` when the build does not fit even without its walk table.
     """
     build = encode(arcs, pages)
     needed = budget_bytes(build.manifest)

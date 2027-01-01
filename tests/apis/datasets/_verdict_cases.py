@@ -31,7 +31,7 @@ COLUMNS_TREE = step(
 )
 
 # No registered definition of the aid spec is a fixed point of this scope, so the sweep cannot clear
-# it (`maintenance._scope_fixed_point`).
+# it (`normal_form.scope_fixed_point`).
 SCOPE = {"entities": {"observationAbout": ["country/KEN"]}}
 
 type Kind = tuple[Literal["replayable", "settleable", "frozen"], str | None]
@@ -102,7 +102,8 @@ _FILE_MEMBERS = ("format", "bundle", "layout")
 CASES: tuple[VerdictCase, ...] = (
     VerdictCase("canonical", lambda body: body, ("replayable", None), None, "current"),
     VerdictCase("unmigrated", _version_1, ("settleable", None), None, "written"),
-    # Such a root reads the bare frame-layout Parquet, so the sweep writes the runner's request.
+    # A root recorded with empty or null options reads the bare frame-layout Parquet, so the sweep
+    # writes the runner's request.
     VerdictCase(
         "options-empty",
         lambda body: _first_options_as(body, {}),

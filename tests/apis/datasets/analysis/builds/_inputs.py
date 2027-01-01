@@ -25,7 +25,7 @@ from dfo_apis.stores.database.stored_facts import (
 )
 
 IN_CURRENT_PRICES = BuildFacts(amounts=AmountsFacts(prices=("current",)))
-"""Without it a step combines no two inputs."""
+"""What a build states of rows in current prices. Without it a step combines no two inputs."""
 
 
 def as_built(row: Any, *, code_index: Any, known: FrameFacts | None = None) -> Any:

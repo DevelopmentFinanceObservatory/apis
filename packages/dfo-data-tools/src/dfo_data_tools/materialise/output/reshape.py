@@ -273,8 +273,7 @@ class PivotNotHomogeneousError(MaterialisationError):
     row without deciding which value to keep. A dropped column outside
     `classification.non_droppable_columns` never trips this check:
     it is expected to vary with the pivot key by construction, and is
-    dropped like any other unselected column (see `pivot`'s
-    docstring). `offenders` names each failing `(column, index_value,
+    dropped like any other unselected column. `offenders` names each failing `(column, index_value,
     sorted_distinct_values)` tuple, capped at `MAX_NAMED_DUPLICATE_KEYS`;
     `truncated` is `True` when more existed than the cap could name --
     mirrors `PivotNotUniqueError`'s offender/truncation shape.

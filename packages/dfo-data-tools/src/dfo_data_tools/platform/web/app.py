@@ -153,7 +153,7 @@ _OWNERSHIP_PROBE_TIMEOUT_S = 10.0
 # Shutdown probes are diagnostic, so shorter.
 _SHUTDOWN_OWNERSHIP_PROBE_TIMEOUT_S = 2.0
 
-# Log each such route once. Shared by worker threads.
+# Log each route with an unusable body annotation once. Shared by worker threads.
 _unusable_body_model_paths: set[str] = set()
 _unusable_body_model_lock = threading.Lock()
 

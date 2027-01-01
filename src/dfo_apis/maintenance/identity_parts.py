@@ -237,7 +237,7 @@ _IDLESS_TYPES = frozenset(
 
 
 def cannot_hold_id(type_name: str) -> bool:
-    """A type not known here can have one."""
+    """A type not known here counts as one that can hold an id."""
     return type_name.removesuffix("[]") in _IDLESS_TYPES
 
 
@@ -329,7 +329,11 @@ class Header(_Line):
 
 
 class ReferenceLine(_Line):
-    """One stored reference."""
+    """One stored reference.
+
+    `content_version` is the frame version where a row has both a frame and a dataset version.
+    Empty `options` says the pair is plain. Leave `options` out where the row does not say.
+    """
 
     key: str = Field(pattern=r"^[0-9a-f]{32}$")
     source: str
@@ -442,7 +446,12 @@ class Objects(_Line):
 
 
 class Trailer(_Line):
-    """The last line of a part."""
+    """The last line of a part.
+
+    `counts` comes from a query of its own, never the extraction's. `other_ids` counts values that
+    are no `spec_`, `ops_` or `col_` id, which a part never quotes. `unextracted_versions` has
+    `<id>@<version>` where the version directly follows its id in the text, else the version alone.
+    """
 
     counts: dict[str, Annotated[int, Field(ge=0)]]
     collections: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)

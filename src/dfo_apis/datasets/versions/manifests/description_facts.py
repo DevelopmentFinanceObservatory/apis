@@ -242,8 +242,8 @@ def variable_facts(
 def measurement_denominator(
     identity: Mapping[str, object], trace: Mapping[str, object]
 ) -> str | None:
-    """`None` where a shape's denominator search left it unresolved, and the trace's graph read of
-    the `StatVar` states it.
+    """The shape's denominator, else the one the trace read for every `StatVar`, as for a shape
+    whose denominator search left it unresolved.
     """
     shape = cast("Mapping[str, object]", identity.get("shape") or {})
     named = shape.get("measurement_denominator")

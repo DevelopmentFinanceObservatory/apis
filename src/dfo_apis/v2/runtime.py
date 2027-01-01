@@ -213,8 +213,8 @@ class _GcsVersionFiles:
 
         assert isinstance(artifact_store, LiveArtifactStore)
         self._store = artifact_store
-        # One signer per thread of the shared pool of 40, so a request does not queue behind
-        # signatures of missing objects, which nothing awaits.
+        # One signer per thread of the shared pool of 40, so a request waits for one only
+        # behind signatures of missing objects, which nothing awaits.
         self._signers = ThreadPoolExecutor(
             max_workers=SIGNINGS_PER_INSTANCE, thread_name_prefix="v2-sign"
         )

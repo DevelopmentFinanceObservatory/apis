@@ -47,9 +47,9 @@ def counted_provider_scope(
     recipients: Collection[str],
     index: CodeIndex,
 ) -> ProviderScope | None:
-    """What the rows of `dataset` count. `None` for a table that declares nothing, or a provider
-    that is private or a multilateral other than the EU institutions, which pay no core
-    contributions of aid.
+    """What the rows of `dataset` count. `None` for a table that declares nothing, and where a
+    provider pays no core contributions of aid: a private one, or a multilateral other than the EU
+    institutions. A total counts none for a named recipient, so `recipients` can also give `None`.
     """
     if any(_is_no_government(index, provider, dataset) for provider in providers):
         return None

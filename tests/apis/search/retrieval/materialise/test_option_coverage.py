@@ -826,7 +826,8 @@ def test_an_options_coverage_counts_the_method_its_member_declares(
     assert _by_dcid(result[0].options)["Female"].coverage.observation_count == observations
 
 
-# This family is held exactly, and the answer leaves the sector open, so it serves the total alone.
+# The shape holds this GDP family exactly. The answer leaves the sector open, so it serves the total
+# alone.
 _GDP_TOTAL = "Amount_EconomicActivity_GDP"
 _GDP_AGRICULTURE = "Amount_EconomicActivity_GDP_Agriculture"
 _GDP_MINING = "Amount_EconomicActivity_GDP_Mining"

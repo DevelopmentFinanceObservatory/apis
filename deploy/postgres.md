@@ -24,7 +24,7 @@ Each deploy runs both jobs on the new image, the datasets one first, before the 
 Some migrations need a step from you before the deploy:
 
 - `0054_reference_gate_reader.sql` and the presentation store's `0021_reference_gate_reader.sql` grant to the role `reference_gate_reader`. Apply infra's apis stack first, since it creates the role. Without it the migration fails, and the next `up` applies it.
-- `1016_v2_id_map_pinned_move.sql` and `1017_v2_version_write.sql` need the maintenance schedules paused ([deploy/README.md](README.md)).
+- `1016_v2_id_map_pinned_move.sql` and `1017_v2_version_write.sql` need the maintenance schedules paused, which the workflow does not do. Before the deploy, pause `<namespace>-datasets-sweep`, `-age-operations` and, where it exists, `-recover` with `gcloud scheduler jobs pause NAME --location="$REGION" --project="$PROJECT_ID"`, and let running executions of `JOB_DATASETS_MAINTENANCE` end. Resume them only once "Move traffic to the candidate revision" has succeeded, since 1017 drops a column that the older image writes.
 
 ### When a migration job fails
 

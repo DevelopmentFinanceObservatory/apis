@@ -40,9 +40,9 @@ from search.engine.region.value_labels import named_values
 def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisable) -> None:
     """Unbind values of `unrealisable` and leave `state` to resolve again.
 
-    What the engine derived from each unbound property goes with it. Each value whose words name no
-    shared code gets a separate requirement, so binding one does not meet another. The caller must
-    read the qualifier records again over the remaining bindings.
+    What the engine derived from each unbound property goes with it. Each value the words name by
+    its name alone, or by a term naming no code, gets its own requirement, so binding one does not
+    meet another. The caller must read the qualifier records again over the remaining bindings.
     """
     engine_chosen = state.measure_elected_properties | state.defaulted_properties
     unnamed = sole_option_properties(state.bindings)

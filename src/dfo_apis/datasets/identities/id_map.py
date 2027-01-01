@@ -1,6 +1,6 @@
 """Reduces an identity import's rehearsal report to the bare `spec_` and `ops_` id mappings it
-publishes. A bare id names no rendering option and one target, so any `held`, unpublishable or
-ambiguous reference drops the id.
+publishes. A bare id names no rendering option, so references made with one are skipped. Any other
+reference that is `held` or unpublishable, or a second target, drops the id.
 """
 
 from __future__ import annotations

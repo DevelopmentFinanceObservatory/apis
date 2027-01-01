@@ -94,7 +94,9 @@ _MAX_RUN_SECONDS: Final[float] = 1800.0
 """The job's task timeout and the pruning grace period."""
 
 LEASE_TTL_SECONDS: Final[float] = 600.0
-"""A run drops its build if its lease lapsed, so a lease must outlast a build."""
+"""A run drops its build if its lease lapsed, so a lease must outlast a build, which takes 80 to 95
+seconds after loading.
+"""
 
 _LEASE_POLL_SECONDS: Final[float] = 15.0
 _PUBLISH_MARGIN_SECONDS: Final[float] = 30.0

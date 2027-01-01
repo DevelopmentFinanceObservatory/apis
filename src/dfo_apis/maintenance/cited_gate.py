@@ -98,7 +98,12 @@ def holder_label(holder: Holder) -> str:
 
 
 class GateClass(StrEnum):
-    """Where one inventory pair ends, as the module docstring states."""
+    """Where one inventory pair ends; deploy/README.md ("Cited frames") has the action for each.
+
+    `LIVE_UNPINNED`: a live share slot's v1 frame is in the working bucket alone. `AGED_OUT`: no
+    frame exists and no live pin or share promised it. `UNRESOLVED`: no v2 version, and no other
+    class fits.
+    """
 
     KEPT = "kept"
     IMPORTED = "imported"
@@ -138,7 +143,7 @@ EXCLUDED = frozenset(
 )
 FAILING = frozenset(GateClass) - PASSING - EXCLUDED
 ACCEPTABLE = frozenset({GateClass.V2_EXPIRED})
-"""No backfill can restore an expired version of the dataset it is in."""
+"""A pair that is itself an expired version of its dataset, which no backfill can restore."""
 
 INVENTORY_EMPTY = "inventory_empty"
 ACCEPT_UNMATCHED = "accept_unmatched"

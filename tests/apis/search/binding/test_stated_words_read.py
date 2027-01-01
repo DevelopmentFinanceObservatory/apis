@@ -543,7 +543,7 @@ class _RatedOutLLM(FakeLLM):
     ids=["rated-not-stated", "rated-stated"],
 )
 def test_a_gemini_part_refuses_on_a_word_its_series_does_not_state(stated, status, unbound):
-    """Its members' names leave "participation" unread."""
+    """The series' member names leave "participation" unread, so Gemini's rating of it decides."""
     llm = _RatedOutLLM(stated=stated)
     response = offline_resolve(
         make_request("female labor force participation rate in Bangladesh"), llm=llm

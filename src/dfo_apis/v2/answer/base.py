@@ -114,7 +114,9 @@ async def base_answer(
 
 
 _CHECKS_S = 5.0
-"""Bounds the graph reads of one answer's edit checks."""
+"""Bounds the graph reads of one answer's edit checks. On dev one batched read of 24 sources took
+0.25 to 1.9 s.
+"""
 
 _REST_OF_ANSWER_S = 1.0
 """Left for the rest of the projection and the row writes."""

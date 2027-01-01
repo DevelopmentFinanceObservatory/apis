@@ -55,7 +55,7 @@ _COUNTRY_DCID = "country/"
 @dataclass(frozen=True)
 class NameCorrection:
     """An entity name the extraction wrote in place of the request's words for it, when those words
-    list no name or alias of the entity. `asked` is the request's words, `ref` the entity's dcid.
+    are no name or alias of the entity. `asked` is the request's words, `ref` the entity's dcid.
     """
 
     asked: str

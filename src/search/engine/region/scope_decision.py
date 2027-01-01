@@ -351,8 +351,9 @@ def choose_provider(
     """The provider choice of a fresh reading under the binders' records and entries.
 
     The bilateral default is applied first, before any axis is read, and a provider entry asking for
-    total ODA withholds it. Provider words the dataset cannot offer stay otherwise, to be judged as
-    any stated entry the scope leaves out.
+    total ODA withholds it. A word for multilateral ODA is dropped only where the dataset offers no
+    such option and the answer binds the party the word names. Elsewhere it is judged as any stated
+    entry the scope leaves out.
     """
     withheld = bilateral_default_withheld(identity, selection, facts)
     served, selection = bilateral_default_reading(identity, selection, facts)

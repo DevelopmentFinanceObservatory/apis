@@ -425,8 +425,9 @@ class _Run:
             return self._split_reads(items[:mid], read) + self._split_reads(items[mid:], read)
 
     def _read(self, payload: dict, *, splittable: bool) -> dict:
-        """Transport errors, malformed replies and 429s are retried. Anything else raises
-        `EnumerationError`.
+        """A 5xx, timeout or byte cap on a splittable read raises `_SplitBatch`, as a smaller read
+        may succeed. Transport errors, malformed replies, 429s and a single item's 5xx or timeout
+        are retried. Anything else, or no attempts left, raises `EnumerationError`.
         """
         backoff = self.settings.retry_backoff_seconds
         attempt = 0

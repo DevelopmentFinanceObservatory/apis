@@ -257,7 +257,7 @@ _RURAL_ADULT_SV = "Count_Person_Rural_Female_Years18Onwards"
 
 
 def _narrow_bug_graph(*, rural_adult_has_obs: bool = True) -> FakeGraph:
-    """Neither existing Rural nor Urban member has age data, but Urban asserts age for seed
+    """The recorded Rural and Urban members lack age, and Urban is given it here for seed
     validation. With `rural_adult_has_obs=False` only the age-silent Rural member has
     observations.
     """

@@ -333,6 +333,7 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                     extra={JSON_FIELDS_ATTR: drawing_refusal_fields(failure)},
                 )
                 return Switch.FAILED
+            # No spend: the card's pin was charged, and the pass has no caller to bill.
             try:
                 keeping.keep(store, deps.slots.keeping.copies, version_id=target, holder=holder)
             except _KEEP_REFUSALS:
@@ -480,6 +481,8 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> SettledSlot:
     done = SettledSlot(
         placed=int(kept.placed), ended=_settle_holds(holder, needs=version, deps=deps).ended
     )
+    # The `hold` row is committed before the job is inserted, so a running pass reads the row or the
+    # insert waits for it to finish and adds a new job.
     with store.transaction() as tx:
         dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
         if dataset is None or dataset.latest_version is None:
@@ -578,7 +581,8 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
 def _missed(tx: Transaction, job: Job, batch: list[ShareHold], *, after: int) -> int | None:
     """The lowest live `hold` id within the batch's span that committed after the batch was read.
 
-    Read after `advance_pass` locked the job row, so a later commit rewinds the cursor itself.
+    Read after `advance_pass` locked the job row, so a later commit rewinds the cursor itself. Rows
+    of `batch` still live are failed switches, so `len(batch) + 1` rows include any such row.
     """
     assert job.pass_version is not None
     visited = {hold.hold_id for hold in batch}

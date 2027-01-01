@@ -65,8 +65,8 @@ _WITHIN_ITEM = frozenset("-'\u2019")
 
 
 class _Item(NamedTuple):
-    """A sector of a list. The words it shares with the last item are "primary" of "primary and
-    secondary education".
+    """A sector of a list. `sharing` has the words before it that share its last word: "primary" of
+    "primary and secondary education".
     """
 
     start: int

@@ -722,8 +722,8 @@ class _PartWords:
         )
 
     def left_after(self, parts: Sequence[ParsedPart]) -> list[list[str]]:
-        """The unclaimed sector names, each given to the part whose measure is last before it. None
-        go to aid parts, which say or post them.
+        """The unclaimed sector names, each given to the part whose measure is last before it.
+        Empty lists where any part asks for aid, since such a part says or posts them itself.
         """
         left: list[list[str]] = [[] for _ in parts]
         if any(self.bare(part, coded=True) for part in parts):

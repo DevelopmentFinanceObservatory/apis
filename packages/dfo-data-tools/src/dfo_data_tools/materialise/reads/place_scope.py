@@ -3,7 +3,8 @@
 It is every place `/availability` lists with observations, at every level, checked against the
 graph's nodes, else Earth's countries with data (or Earth). Search and the datasets mint both read
 it through `read_default_presence`, so they agree. A fallback taken for time or a transient failure
-is for one request only and is listed in `DefaultPresence.unsettled`; a settling read waits instead.
+is for one request only and is listed in `DefaultPresence.unsettled`. A settling read waits for each
+read to end, so it takes one only when that read ends unsettled.
 
 Availability counts observations under every provenance and origin admission applies later, so a
 scope can have a place that serves no row. The countries fallback counts admitted facets only.
@@ -50,7 +51,9 @@ DEFAULT_SCOPE_PARENT: Final = "Earth"
 
 DEFAULT_SCOPE_CHILD_TYPE: Final = "Country"
 SETTLE_SECONDS: Final = 15.0
-"""How long an unfiltered read runs, from when it has its GET slot, before it ends unsettled."""
+"""How long an unfiltered read runs, from when it has its GET slot, before it ends unsettled. The
+slowest full answers and server errors on dev take up to 14 s.
+"""
 
 PLACE_CHECK_SECONDS: Final = 4.0
 """The window for a call's node check; a batch past it gives its variables their countries."""
@@ -59,8 +62,8 @@ CHECK_AGAIN_RESERVE_SECONDS: Final = 30.0
 """Time the deadline must leave after a second node check, for the reads that follow."""
 
 AVAILABILITY_WORKERS: Final = 16
-"""The most availability reads running at once for callers that may have left them. Equals the
-ordinary slots of Search's SDMX GET cap at the default total (`SDMX_TOTAL_SEMAPHORE`).
+"""Availability reads running at once, past which only a read that a call waits for starts. Equals
+the ordinary slots of Search's SDMX GET cap at the default total (`SDMX_TOTAL_SEMAPHORE`).
 """
 
 AWAITED_RESERVE: Final = 4

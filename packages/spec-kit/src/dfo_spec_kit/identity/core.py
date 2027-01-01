@@ -679,7 +679,8 @@ def _build_facet_binding(axis: str, binding: object) -> dict:
 def _build_facets(facets: object) -> dict:
     facets = _require_object(facets, "facets")
     # Validity is checked before the count, reversing the usual order: an over-limit object must
-    # contain an unknown axis, and the vector suite pins `unknown_member` for it.
+    # contain an unknown axis, so it refuses as `unknown_member`. No vector can pin this case
+    # (`schemas/vectors/README.md`).
     for axis in facets:
         if axis not in _FACET_AXES:
             raise IdentityError("unknown_member", f"unknown facet axis: {axis!r}")

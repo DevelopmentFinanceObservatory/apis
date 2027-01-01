@@ -153,8 +153,8 @@ class SaturationTrackingExecutor(_RunsOrRefuses):
 
 
 class ContextCarryingExecutor(_RunsOrRefuses):
-    """For pools that run only one request's work each job. A pool sharing work across requests uses
-    `submit_detached`.
+    """For pools where each job is one request's work, since a job takes its submitter's context. A
+    pool sharing work across requests uses `submit_detached`.
     """
 
     @override

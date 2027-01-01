@@ -773,7 +773,7 @@ def test_a_fixed_read_of_some_pairs_ranks_facets_over_the_member_s_table(
 
 def test_a_converting_read_ranks_by_series_only_the_members_it_converts(monkeypatch):
     """A mint ranks within each series only for a member whose conversion runs arithmetic
-    (`generation._convert_by_series`). `_SV` is native USD for these rows, so it ranks over its
+    (`served_rows.convert_by_series`). `_SV` is native USD for these rows, so it ranks over its
     whole table; `_SV_B` converts and ranks at `_R1` alone.
     """
     monkeypatch.setattr(bulk_role_series, "convert_pairs", _identity_conversion)

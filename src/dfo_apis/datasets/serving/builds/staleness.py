@@ -58,7 +58,12 @@ SCOPE_RETRY = timedelta(minutes=15)
 
 
 class StaleReason(StrEnum):
-    """Why a dataset's head is stale, one per rule of the module docstring."""
+    """Why a dataset's head is stale.
+
+    `UNOBSERVED`: no build recorded its sources or release activation. `SCOPE_UNSETTLED`: its build
+    could not read the full list of places, so rows can lack some. `REFUSED`: a build over the same
+    inputs was refused, and that refusal stands.
+    """
 
     EXCLUDED_SERIES = "excluded_series"
     MARKED = "marked"

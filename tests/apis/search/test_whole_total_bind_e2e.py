@@ -3406,7 +3406,9 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
 
 
 def test_naming_the_served_dataset_leaves_the_declared_datasets_as_they_were():
-    """This is true only while every family of the packaged index has one publisher."""
+    """Binding repair reads the shape's declared datasets before the served one is named, which is
+    safe only while every family of the packaged index has one publisher.
+    """
     families = [family for found in get_index().families_by_five_tuple.values() for family in found]
 
     assert families

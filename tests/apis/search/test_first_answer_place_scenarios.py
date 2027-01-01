@@ -1435,8 +1435,8 @@ def test_a_placeless_one_role_question_discovers_its_recipients_from_coverage(
     ]
 
 
-# It shares the recipient-only IDS series' five-tuple and constraints, so with no role bound the
-# mint's walk elects the subject-only class in its place.
+# This subject-only series shares the recipient-only IDS series' five-tuple and constraints, so with
+# no role bound the mint's walk elects its class in place of the IDS one.
 _GNI_SUBJECT = "Amount_EconomicActivity_GrossNationalIncome_Nominal_SubjectScenario"
 _IDS_AT_USA = ((IDS, "f_ids", "", USA, YEARS),)
 _WALKS_TO_SUBJECT: dict[str, tuple[Scenario, str, list[tuple[str, list[str]]]]] = {

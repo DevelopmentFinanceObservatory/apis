@@ -633,7 +633,7 @@ It writes one JSON line per recipe that is not
 equal to `PATH` (default `recipe-diff.jsonl`), each `{spec_id, content_version, family, outcome,
 read_options_roots, stored, computed, detail}`, and one `datasets_recipes_diffed` line with
 the count of each outcome (`equal`, `rendering_unproven`, `differs`, `roots_unreadable`,
-`over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`, as `recipe_replay`
+`over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`, as `ReplayOutcome`
 defines them) per family (`compare`, `sum_of`, `other`) and in total, and in
 `read_options_recipes` per outcome the recipes with a root whose `options`
 `normalise-recipes` rewrote, which the replay reads by the `read_options` the sweep recorded,

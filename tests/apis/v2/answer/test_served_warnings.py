@@ -148,8 +148,8 @@ class _ParamNames:
         return set().union(*(self.of(value, function) for value in returns))
 
     def _assigned(self, name: str, within: _Function) -> set[str]:
-        """Its other uses may only pass it on as a `params` argument or test it: any other could add
-        a key.
+        """The other uses of `name` may only pass it on as a `params` argument or test it: any other
+        could add a key.
         """
         names: set[str] = set()
         found = False

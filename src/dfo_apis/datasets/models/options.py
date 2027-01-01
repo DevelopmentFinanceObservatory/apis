@@ -472,8 +472,8 @@ def _without_party_totals_schema(schema: dict[str, Any]) -> None:
 
 
 def without_party_totals_field() -> Any:
-    """The deprecated `without_party_totals` field. Its schema declares no default, for the same
-    reason.
+    """The deprecated `without_party_totals` field. Its schema declares no default, which would
+    contradict a caller's `party_totals`.
     """
     return Field(
         default=False,

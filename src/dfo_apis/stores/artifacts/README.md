@@ -4,7 +4,7 @@
 
 | Tier | Bucket setting | Lifecycle |
 | :-- | :-- | :-- |
-| `working` | `DATASETS_ARTIFACT_BUCKET_WORKING` | Deleted at 30 days of age. `staging/` objects are deleted after one day. |
+| `working` | `DATASETS_ARTIFACT_BUCKET_WORKING` | Deleted at 31 days of age (`WORKING_LIFECYCLE_AGE`), one day after an unkept version expires. `staging/` objects are deleted after one day. |
 | `pinned` | `DATASETS_ARTIFACT_BUCKET_PINNED` | No expiry, 90 day soft delete. |
 
 ## Decisions

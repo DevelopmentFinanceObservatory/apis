@@ -1279,7 +1279,7 @@ class TestNoEntityEligibilityRestriction:
         assert result.has_data is False
         assert result.available_at_place is None
         assert result.coverage == CoverageBare(has_data=False)
-        # Both partial asserters match one binding; `_bind_aware_order` picks the first.
+        # Both partial asserters match one binding; `bind_aware_order` picks the first.
         assert result.sv_dcids == [_SPLIT_GENDER_SV]
 
     def test_split_ownership_no_member_asserts_both_degrades_honestly_with_defaulted_scope(self):

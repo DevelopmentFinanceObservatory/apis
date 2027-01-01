@@ -33,7 +33,8 @@ DURATIONS_FILES = (".test_durations", ".live_durations")
 MAX_AGE_SECONDS = 7 * 24 * 3600
 # A recording runner's clock may run ahead of this one's.
 CLOCK_SKEW_SECONDS = 300
-# The least weight a recorded test carries when the shards are split.
+# The least weight a recorded test carries when the shards are split. A weight of zero, or of a file
+# this checkout lacks, could leave a shard with no test, and pytest fails an empty one.
 MIN_TEST_SECONDS = 0.001
 # DER prefix of a SHA-256 DigestInfo (RFC 8017, section 9.2).
 _SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")

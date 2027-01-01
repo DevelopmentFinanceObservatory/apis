@@ -301,7 +301,7 @@ def _rendering_shared(root: Mapping[str, Any], *, raw_single: _RawSingle) -> boo
     """Whether a copied root's options may be another request's that reached its frame pair first.
 
     data-mcp once named a summed and an unsummed read of a one-variable version by one pair. Once a
-    second `StatVar` contributes, only the frame's name can say which it was.
+    second `StatVar` contributes, the two differ, and only the frame itself says which it was.
     """
     if MINT_RECORD_KEY not in root:
         return False

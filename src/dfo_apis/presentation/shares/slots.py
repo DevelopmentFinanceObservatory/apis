@@ -1,7 +1,7 @@
 """What a share's slot serves: its data on the right frame, and the history of frames served.
 
 A snapshot serves its recorded frame. A live slot the pass keeps serves its stored check, and no
-read asks for newer data. Any other live slot moves to none and serves its last frame `stale`. A
+read asks for newer data. Any other live slot moves to none and serves its last frame `ended`. A
 slot's data and card reads choose the frame through `serve_on_slot_frame`, so they agree. A read
 naming a frame serves only a frame the slot's current card has recorded.
 """

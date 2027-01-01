@@ -605,7 +605,7 @@ def unavailable_entity_facts(
 ) -> list[DepartureFact]:
     """`entity_unavailable` for each role of `spec` naming entities in `unserved`.
 
-    A role judged alone: an entity unserved on one role can be served on another. A group or named
+    Each role is judged alone: an entity unserved on one can be served on another. A group or named
     set is counted as the request asked for it, and only places named one by one are listed. A
     residual bucket departs only if the request named it.
     """

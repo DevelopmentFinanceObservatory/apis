@@ -272,7 +272,7 @@ def _bulk_coverage(plan: BulkPlan, form: CoverageForm) -> CoverageExact | Covera
 
 
 def served_rows(plan: ReadPlan) -> frozenset[ServedRow]:
-    """The elected facets of each served observation, with `None` for an undeclared role."""
+    """The elected facets of each served observation group, with `None` for an undeclared role."""
     if isinstance(plan, BulkPlan):
         return frozenset(
             (sv, c.facet_id, None, None)

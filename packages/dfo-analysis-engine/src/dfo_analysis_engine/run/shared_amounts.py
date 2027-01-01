@@ -3,7 +3,8 @@
 A caller may refuse a finding only when it is certain (`CountedTwice.certain`). Where that cannot be
 shown, as with money passed on through another organisation or an agency beside its country, the
 finding is possible at most and never silent. What is taken away counts: World less Kenya, plus
-Kenya, is World, so a finding needs a witness that is in both amounts and in nothing taken away.
+Kenya, is World. So where something taken away overlaps both amounts, a finding needs a witness, a
+country or party that is in both and in nothing taken away.
 
 A search that runs out of steps, overlaps or time has not shown that nothing is counted twice, and
 says that it could not be checked.
@@ -1252,7 +1253,7 @@ class _Away:
 @dataclass(kw_only=True)
 class _TakenAway:
     """The amounts taken away. With `spare`, a witness need be in only one more amount than in those
-    taken away.
+    taken away: for a double subtraction, a value adds an amount once so that it can be taken away.
     """
 
     kinds: Mapping[int, Mapping[int, Mapping[_Amount, int]]]
@@ -1716,6 +1717,7 @@ class _Way(Enum):
 
 
 type _Turned = tuple[_Way, bool]
+"""A way from the first of two amounts to the second, or with False from the second to the first."""
 _TURNED: tuple[_Turned, ...] = tuple((way, on) for way in _Way for on in (True, False))
 
 _LOOSENED = {

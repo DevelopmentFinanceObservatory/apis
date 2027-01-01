@@ -391,7 +391,7 @@ def _binds_some_givers(spec: Spec) -> bool:
 
 def answered_provenance(region: RegionResult) -> str | None:
     """The declared dataset a leg's answer binds, or the one a no-data run settled on. An opt-in
-    table that electing a shape named is not one, since naming it would make a repost read only
+    table that an elected shape names counts though it was not asked for, so a repost reads only
     that table.
     """
     if not region.specs:

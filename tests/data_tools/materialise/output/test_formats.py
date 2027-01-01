@@ -312,7 +312,7 @@ def _unit_frame(unit: object) -> Frame:
     ids=["ref", "null", "converted", "composed"],
 )
 def test_a_frame_writes_what_its_rows_write_and_never_builds_them(unit, monkeypatch):
-    """Barring `rows`, `iter_rows` and `_column_cells` shows that writers and typing build no row."""
+    """Barring `rows`, `iter_rows` and `column_cells` shows that writers and typing build no row."""
     frame = _unit_frame(unit)
     table = _Table(columns=frame.columns, rows=frame.rows)
     expected = (

@@ -690,7 +690,7 @@ def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
 def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """3 s is past the 2 s budget the facts once had and within `_MOVE_FACTS_BUDGET_S`."""
+    """3 s is within `MOVE_FACTS_BUDGET_S`."""
     clock = [1_000.0]
     monkeypatch.setattr(render_render_and_store, "monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "monotonic", lambda: clock[0])
@@ -1164,8 +1164,8 @@ def test_a_read_of_more_cells_than_the_cap_states_the_facts_its_columns_give(
 
 
 def _overlapping_rows() -> list[tuple[object, ...]]:
-    """Their summed read has four cells of the eight rows, each the sum of two, and covers four of
-    the nine cells of its recipients and years.
+    """Two variables report the same recipients and years, so their summed read has four cells of the
+    eight rows, each the sum of two, and covers four of the nine cells of its recipients and years.
     """
     cells = (
         ("country/KEN", "2021"),

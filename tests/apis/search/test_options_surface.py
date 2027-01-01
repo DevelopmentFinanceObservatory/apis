@@ -709,8 +709,9 @@ class TestObservationAboutFacetBoundMembership:
         assert by_dcid["country/GTM"].coverage.observation_count == 5
 
     def test_a_national_currency_pin_offers_only_places_with_a_facet_in_their_own(self):
-        """Vatican City, given the dollar here, has only constant 2015 dollars, never served as its
-        currency.
+        """Aruba has only a dollar series while its currency is the florin, as WEO holds Panama's GDP
+        in dollars beside the balboa. Vatican City, given the dollar here, has only constant 2015
+        dollars, never served as its currency.
         """
         from types import MappingProxyType
 

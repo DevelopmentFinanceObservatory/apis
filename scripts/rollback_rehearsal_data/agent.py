@@ -521,8 +521,8 @@ def seed_v2() -> int:
     presentation = LiveDatasetStore(connections=presentation_pool())
     with presentation.transaction() as tx:
         tx.execute(
-            # The approval of 1003_component_withdrawal.sql refuses this row and that of
-            # 1002_v2_component_map.sql allows it.
+            # A withdrawn component: the approval of 1003_component_withdrawal.sql refuses it, and
+            # the approval of 1002_v2_component_map.sql allows it.
             "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
             "state_seq, withdrawn_at) VALUES (%s, 'chart', true, 1, 2, now())",
             (component,),

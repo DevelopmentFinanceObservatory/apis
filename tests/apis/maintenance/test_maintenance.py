@@ -239,8 +239,9 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
-    # Their SQL is covered against Postgres (`test_expiry_live`, `test_ledger_live`). Component
-    # write cleanup needs Presentation's database, which this environment leaves out.
+    # The SQL of the v2 retention and daily count cleanup is covered against Postgres
+    # (`test_expiry_live`, `test_ledger_live`). Component write cleanup needs Presentation's
+    # database, which this environment leaves out.
     retained: list[object] = []
     monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: retained.append(store))
     cleaned: list[object] = []

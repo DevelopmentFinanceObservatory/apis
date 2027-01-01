@@ -89,7 +89,9 @@ class Artifacts(Protocol):
 
 @dataclass(frozen=True)
 class Matches:
-    """`closed` versions were revoked before, and are not public."""
+    """`closed` versions were revoked before, and are not public. `left_out` versions were not read,
+    because all they were made from is stored.
+    """
 
     found: Mapping[VersionReference, WithheldRows]
     unread: Mapping[VersionReference, str]

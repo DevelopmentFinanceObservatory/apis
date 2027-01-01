@@ -33,7 +33,7 @@ another of its rules (`dfo_data_tools.materialise.output.groupby_codes.collapse_
   last row. The fold groups rows by their codes in any order, so it writes the groups of the
   plain frame.
 
-Each fold takes the head-hit path of `current._rendered_from_frame`: under a reservation on a
+Each fold takes the head-hit path of `frame_rendering.rendered_from_frame`: under a reservation on a
 `ledger.ByteLedger` at the defaults, granted at `pricing.stored_render_charge`, it reads the
 stored frame's bytes (`store_errors.read_stored_frame`) and renders a CSV groupby with
 `render.render_and_store` into a store that hashes and drops what it is given, as a live store's

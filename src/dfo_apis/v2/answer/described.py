@@ -193,7 +193,7 @@ class DescribedParts:
 
 JOIN_S = 10.0
 """A request joins a describe only this far into its budget, so that it gives up little reading
-time.
+time. Longer than a broad dataset's describe, about 4 s on one CPU.
 """
 
 PARTS = DescribedParts()

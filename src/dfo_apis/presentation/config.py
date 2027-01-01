@@ -55,11 +55,11 @@ PRESENTATION_FRAMES_TIMEOUT_SECONDS: int = _defaults.frames_timeout_seconds
 
 class PresentationSettings(BaseModel):
     """Settings with no safe default, validated fail-fast once from a
-    door's `lifespan` (never at import). See this module's docstring for
-    why this delegates to `DatasetsSettings` rather than declaring its
-    own connection fields.
+    door's `lifespan` (never at import). It reuses
+    `DatasetsSettings` for the graph URL and artefact buckets, which also makes
+    `DATASETS_SDMX_BASE_URL` required here. `presentation.store` loads its own connection settings.
 
-    `graph_token` is the exception: it is read here, under the same
+    `graph_token` is read here, under the same
     `DATASETS_GRAPH_TOKEN` env var `dfo_apis.datasets.runtime.config.DatasetsBuildSettings`
     reads, so this surface's `OriginGraphClient` construction reads it
     from `PresentationSettings` alone. `frame1_decode_max_bytes` is the frame1

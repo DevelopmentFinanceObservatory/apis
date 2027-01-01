@@ -79,8 +79,8 @@ _DESCRIPTION_READ_SECONDS = 10.0
 
 
 _DESCRIPTION_READ_SHARE = 1 / 3
-"""The description label read stops at a third of the load's remaining time, so the anchor, World
-Bank description and citation reads keep two thirds.
+"""The description label read stops at this share of the load's remaining time, or after
+`_DESCRIPTION_READ_SECONDS`, so the anchor, World Bank description and citation reads keep the rest.
 """
 
 

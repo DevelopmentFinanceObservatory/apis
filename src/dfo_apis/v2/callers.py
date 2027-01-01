@@ -46,6 +46,9 @@ from dfo_data_tools.platform.wire.caller import (
 
 UNRESOLVED_CALLER = "unresolved"
 UNNAMED_CONVERSATIONS = "conversation:unnamed"
+"""The one spend key of every conversation that names no end caller. A key for each would be no
+limit, since anyone can open another conversation.
+"""
 IPV6_PREFIX = 56
 END_CALLER_HEADER = "x-dfo-end-caller"
 

@@ -48,10 +48,10 @@ _NONE_SETTLED = Exclusions()
 class Covered:
     """What one member's name covers in a column.
 
-    `refs` are the cells whose rows are the member's, and `held_by` other cells whose rows may
-    include its amounts. `unstated` are cells for rows with no stated code. A party with no class in
-    `classes` may be inside any total. `unlisted` says the name may be a group, whose members' rows
-    would stay.
+    `refs` are the cells whose rows are the member's (for a `group`, its members and what each
+    covers), and `held_by` other cells whose rows may include its amounts. `unstated` are cells for
+    rows with no stated code. A party with no class in `classes` may be inside any total. `unlisted`
+    says the name may be a group, whose members' rows would stay.
     """
 
     refs: frozenset[str] = frozenset()

@@ -142,7 +142,7 @@ class SearchSettings(BaseSettings):
     # Empty leaves the log's `query_hmac` null.
     query_hmac_key: SecretStr = SecretStr("")
 
-    # One Jev call in all: slot wait, retry and every chunk.
+    # One Jev call in all: slot wait, retry and every chunk. Calls ran p95 0.6 s, split ones 1.1 s.
     jev_ceiling_s: float = 2.5
 
     # Per event loop. Below the 100-connection pool, since a wait here is ignored by the breaker and
@@ -189,7 +189,8 @@ class SearchSettings(BaseSettings):
     # Takes no token. The env name is unprefixed, as on every other surface.
     un_graph_base_url: str = Field(default=UN_BASE_URL, validation_alias=UN_BASE_URL_ENV)
 
-    # Client-side `/data` caps, since Data Commons leaves response size to clients.
+    # Client-side `/data` caps, since Data Commons leaves response size to clients. Broad ODA reads
+    # reached 154,839 rows and 58 MiB, which the caps must admit.
     sdmx_max_rows: int = 200_000
     sdmx_max_bytes: int = 64 * 1024 * 1024
 
@@ -216,11 +217,13 @@ class SearchSettings(BaseSettings):
     graph_timeout_s: float = 30
 
     # Budget for a site's graph reads whose failure is swallowed. A read that fails closed keeps the
-    # request deadline, since a slow healthy read would otherwise turn an answer into a gap.
+    # request deadline, since a slow healthy read would otherwise turn an answer into a gap. About
+    # eight times the slowest such read measured, 253 ms.
     fail_open_read_budget_s: float = 2.0
 
     # Bounds the nearest-real probe of a no-data answer. A read cut by it notes no lost read, so the
-    # answer has no warning and is not cached.
+    # answer has no warning and is not cached. Probes took 0.6 s at the median and 4.2 s at p95, so
+    # it cuts the slowest walks.
     nearest_real_budget_s: float = 3.0
 
     # `genai` takes milliseconds.
@@ -255,17 +258,19 @@ class SearchSettings(BaseSettings):
     # Must be one of the mixer's ResolveTarget values.
     resolve_target: str = "base_and_custom"
 
-    # Hard deadline of the UN resolve; how long a part waits is `un_first_pass_wait_s`.
+    # Hard deadline of the UN resolve (p95 0.98 s); how long a part waits is `un_first_pass_wait_s`.
     un_resolve_timeout_s: float = 3.0
 
     # How long a part waits for the UN leg. Past it the part keeps our answer with
-    # un_system_unavailable. Must be in (0, un_resolve_timeout_s].
+    # un_system_unavailable. Must be in (0, un_resolve_timeout_s]. UN legs finished in 0.89 to
+    # 1.57 s, and a 1.0 s wait missed one in ten.
     un_first_pass_wait_s: float = 1.5
 
     # Whether a weak first menu also seats the UN leg's shapes.
     un_on_first_menu: bool = False
 
-    # Past it related_measures is null.
+    # Past it related_measures is null. The reads took 0.5 to 0.8 s, and up to 2 s beside a heavy
+    # answer, which this keeps from waiting.
     related_measures_timeout_s: float = 1.0
 
     # Cap on `detect_svs` candidates kept by score.
@@ -364,6 +369,7 @@ class SearchSettings(BaseSettings):
 
     obs_preview_total_concurrency: int = 32
 
+    # 139 chunks took 5.9 s at 8 threads and 2.75 s at 16, with no errors.
     node_arc_call_concurrency: int = 16
 
     # Covers halving retries. Must be at least node_arc_call_concurrency.

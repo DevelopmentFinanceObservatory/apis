@@ -329,8 +329,9 @@ def _declares_axes(shape: ShapeDraft, axes: frozenset[RoleAxis]) -> bool:
 def lacks_query_axis(state: ResolveState, shape: ShapeDraft) -> bool:
     """Whether `shape` cannot have an axis the query needs, so admissibility refuses it.
 
-    A ratio over another party's total lacks the axes when that party's axis is not among them. Any
-    other subject-only shape lacks none: it binds a directed place as its subject.
+    A ratio over another party's total lacks the axes when that party's axis is not among them, and
+    a one-way subject-only variable when its declared side is not. Any other subject-only shape
+    lacks none: it binds a directed place as its subject.
     """
     axes = query_role_axes(state)
     if not axes:
@@ -1818,8 +1819,11 @@ def where_binding(where_dcids: list[str]) -> SlotBindingDraft | None:
 def bound_after_election(
     state: ResolveState, admitted: ShapeDraft, roles: PlaceAssignment, elected: ShapeDraft
 ) -> PlaceAssignment | PlaceRoleRefusal:
-    """The assignment of the places to `elected`, the shape the role-class election returned for
-    `admitted`, whose assignment is `roles`.
+    """The assignment of the places to `elected`, the shape the role-class election returned.
+
+    Assigned again only when the shape turns from role-bearing to subject-only or the reverse. A
+    shape narrowed to another role class keeps `roles`, since that class can require roles the
+    query's places do not name and so give an undirected place none.
     """
     if is_role_bearing(elected) == is_role_bearing(admitted):
         return roles

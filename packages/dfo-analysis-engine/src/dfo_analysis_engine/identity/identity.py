@@ -1,5 +1,6 @@
-"""The `ops1` hash (`ops_`, over the expanded op-spec) and `opcv1` token (`ocv_`, over a result).
+"""The `ops1` hash (`ops_`, over the expanded op-spec) and the `opcv1` token (`ocv_`).
 
+`ocv_` is over the `ops_` id, the input content versions and the execution identity, not the rows.
 Canonical bytes come from `dfo_spec_kit.identity.canonicalize` and every hash names its fields.
 Arrays get an explicit sort and refuse duplicates, since JCS does not sort arrays.
 

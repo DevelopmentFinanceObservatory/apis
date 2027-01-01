@@ -772,9 +772,9 @@ def continuation(
 ) -> tuple[Facet, ...]:
     """Estimated facets that continue the `served` observation groups past their last years.
 
-    Only a range window with an end year is continued. Served values win in overlapping periods, and
-    an estimated or projected group is treated by its method. The ranking joins candidates to the
-    same facets, so it counts only what a dispatch serves.
+    Only a range window with an end year is continued, and a served group that is itself estimated
+    is not. Served values win in overlapping periods. The ranking joins candidates to the same
+    facets, so it counts only what a dispatch serves.
     """
     if not served:
         return ()

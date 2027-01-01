@@ -302,8 +302,9 @@ def _default_rule(identity: BaseIdentity, facts: ScopeFacts) -> DestinationRule 
 def bilateral_default_withheld(
     identity: BaseIdentity, selection: ScopeState, facts: ScopeFacts
 ) -> Withheld | None:
-    """Why a part with no provider axis that the bilateral default reaches reads total ODA, or None
-    where it applies or does not reach.
+    """Why a part with no provider axis reads total ODA although the bilateral default reaches it.
+
+    None where the default applies, does not reach the part, or reads a table the part excludes.
     """
     defaulted = _default_bilateral_option(identity, facts)
     if defaulted is None:
@@ -424,7 +425,7 @@ def without_uncounted_inclusive(
     identity: BaseIdentity, entries: Sequence[Entry] | None, *, facts: ScopeFacts
 ) -> tuple[BaseIdentity, Sequence[Entry] | None]:
     """A posted identity and entries, with an inclusive scope a fresh search would not offer demoted
-    to a included entry over the bilateral line.
+    to an included entry over the bilateral line.
     """
     try:
         ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
@@ -760,8 +761,8 @@ def settle_provider(
 ) -> AxisRecord | None:
     """The provider record of a fresh part, or None where the axis does not apply.
 
-    An explicit entry on a partial option is taken and narrowed; a included one is not, since only
-    the user's words or a switch accept fewer years. Conventions apply to CRS reads only.
+    An explicit entry on a partial option is taken and narrowed; an included one is not, since
+    only the user's words or a switch accept fewer years. Conventions apply to CRS reads only.
     """
     table = provider_rule(identity, None, facts)
     if table is None:

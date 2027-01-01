@@ -2,9 +2,9 @@
 
 `/v2` is a separate FastAPI app, so a `/v2` failure answers with a `/v2` problem. The composed app
 hands it requests from the innermost layer of its middleware, so the platform's outer layers (build
-commit header, HSTS, CORS, compression, request log) run on `/v2`, and runs its lifespan inside its
-lifespan. It also serves the private first-party paths and prefixes it claims, where an unserved
-path answers the `/v2` `404 not_found`.
+commit header, HSTS, CORS, compression, request log) run on `/v2`, and runs the `/v2` lifespan
+inside its own. The `/v2` app also serves the private first-party paths and prefixes it claims,
+where an unserved path answers its `404 not_found`.
 """
 
 from __future__ import annotations

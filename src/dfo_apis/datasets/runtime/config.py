@@ -118,7 +118,7 @@ DEFAULT_GROUPBY_FOLD_MAX_ROWS = fold_rows_fitting(
     DEFAULT_BUDGET_BYTES - DEFAULT_STUDIO_RESERVE_BYTES
 )
 # Also the worker's fold ceiling. One frame at a time, its ledger must fit the 6 GiB instance beside
-# the idle process (the `infra` repository), which rows much past this would not.
+# the idle process (the `infra` repository), which three million rows would nearly fill.
 DEFAULT_ASYNC_MAX_ROWS = 2_000_000
 
 
@@ -351,10 +351,10 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # until every serving revision reads it, and turn it off before a rollback below that.
     analysis_sum_selected_codes: bool = False
 
-    # Read by nothing in this image, but set by the deployed environment for a later one.
+    # Read by nothing in this image, but set by the deployed environment for another image.
     analysis_refuse_unmigrated_recipes: bool = False
 
-    # Read by nothing in this image, but set by the deployed environment for a later one.
+    # Read by nothing in this image, but set by the deployed environment for another image.
     recipe_write_fence: bool = False
 
     # A larger set refuses `too_many_rows` (`candidate_window`). Shared with Search's resubmit.

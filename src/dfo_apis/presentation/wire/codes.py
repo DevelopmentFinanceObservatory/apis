@@ -114,6 +114,8 @@ CODE_CATALOG: dict[str, tuple[str, str]] = merge_catalogues(
     PLATFORM_CODE_CATALOGUE, PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
 )
 
+# `resource_exhausted` is the request's to correct: every limit a drawing crosses grows with its
+# select, window or intent.
 CODE_RETRY_MODE: dict[str, RetryMode] = {
     "schema_invalid": "correct_and_retry",
     "binding_invalid": "correct_and_retry",

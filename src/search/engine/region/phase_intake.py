@@ -204,7 +204,7 @@ def _currency_text(state: ResolveState) -> str:
 
 
 def _drop_currency_words(state: ResolveState, reading: CurrencyReading) -> None:
-    """Drop entities and the unit phrase that are only currency names, and state the frame again."""
+    """Drop entities that are only currency names, and the unit phrase when a currency is named."""
     for name in state.entities:
         if name in reading.places:
             logger.info("the entity %r names a currency and leaves the part", name)
@@ -851,7 +851,7 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
                 task=asyncio.create_task(_un_shapes(state, rcl)),
                 ends=time.monotonic() + settings().un_first_pass_wait_s,
             )
-        # Hits keep their dcids so the confirm cap counts a superseded one as it did.
+        # Hits keep their dcids so the confirm cap counts a superseded hit like any other.
         ours = _with_entry_basis(state, rcl.candidates if rcl.hits is None else rcl.hits)
         derive_timings = PhaseTimings()
         try:

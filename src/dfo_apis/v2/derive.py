@@ -531,8 +531,9 @@ def _canonical(definition: Mapping[str, Any], *, pointer: str) -> tuple[str, byt
 def _schema_pointer(error: ValidationError, *, pointer: str) -> str:
     """The deepest member every refusal of `error` shares, as a JSON pointer.
 
-    A union reports one location per branch, ending in the branch's name, and a step's location has
-    its `op` tag, which is no member. Only the first failing step counts.
+    A union reports one location per branch, with the branch's name after the members the caller
+    wrote, and a step's location has its `op` tag, which is no member. Only the first failing step
+    counts.
     """
     locations = [tuple(item["loc"]) for item in error.errors()]
     if locations[0][:1] == ("steps",):
@@ -576,8 +577,9 @@ def _check_lines(
     pointer: str,
     restored: bool,
 ) -> dict[str, _Bound]:
-    """Run the line, tree and build checks on the canonical derived `document`, whose `posted` steps
-    are in canonical form, and state each share's `match` in it. Returns what each input binds.
+    """Run the line, tree and build checks on the canonical derived `document`, whose steps are the
+    `posted` ones in canonical form, and state each share's `match` in it. Returns what each input
+    binds.
     """
     with runtime.store.transaction() as tx:
         lines, bound = {}, {}

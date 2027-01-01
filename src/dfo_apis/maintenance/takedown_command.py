@@ -864,7 +864,8 @@ def _said_of_rows(bases: Iterable[BaseVersion]) -> str:
 
 class _Search(NamedTuple):
     """`causes` are earlier revoked pairs that get this takedown's cause too. `left_public` would
-    close the replacement with them; `kept` adds what is made from them. `lifted` closes nothing.
+    close the replacement with them; `kept` adds what is made from them. With `lifted` the version's
+    block is lifted, so the run closes nothing.
     """
 
     found: Matches

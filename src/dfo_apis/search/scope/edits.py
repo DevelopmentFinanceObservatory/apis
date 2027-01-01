@@ -214,7 +214,9 @@ def rebound_destinations(identity: BaseIdentity, provenance: str) -> BaseIdentit
 
 
 def spanning_destinations(held: BaseIdentity, edited: BaseIdentity) -> BaseIdentity:
-    """`edited` naming the total of both sides where dropping `held`'s composite leaves it open."""
+    """`edited` naming the total of both sides where `held`'s composite reads the bilateral
+    destinations and `held` neither names nor lists one.
+    """
     pin = (held.facets or {}).get(_PROVENANCE)
     composite = DECLARED_COMPOSITES.get(pin.ref) if isinstance(pin, IdentityBindingValue) else None
     if (

@@ -228,7 +228,7 @@ def mint_sibling_identity(
         denominator.ref if isinstance(denominator, IdentityShapeDenominatorRef) else None
     )
 
-    # An undeclared shape axis raises `KeyError` instead of being dropped.
+    # A declared shape axis missing from the table raises `KeyError` instead of being dropped.
     carried_shape_values = {
         axis.axis: carried(
             axis.axis, getattr(elected_shape, MEASURE_AXIS_ELECTED_SHAPE_FIELDS[axis.axis])

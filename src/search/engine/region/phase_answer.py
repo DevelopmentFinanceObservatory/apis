@@ -1376,7 +1376,7 @@ async def _assemble_carve_outs(
         )
 
     # Read the materialised value directly, since confidence masks it when no place is named. A
-    # defaulted country scope can be False.
+    # defaulted country scope can still establish False.
     if mat_result.available_at_place is False:
         _show_decision(state, decision)
         return state.no_data(
@@ -1493,8 +1493,8 @@ async def _finalize_definite_result(
     spec = await with_related(definite_spec.spec, state.related_read)
     minted = state.minted if decision.composite else None
     if not decision.composite and state.include_observations:
-        # A bound-unit check fetches observations either way. Without a preview asked for, the
-        # answer states nothing from it, as a resubmit does.
+        # Read here a preview the early decision skipped as a composite's, or one that waited for
+        # the Spec's count of series.
         observations = coverage.obs_result
         if observations is None and shows_preview(setup.preview, spec):
             observations = await _fetch_definite_observations(setup, state)

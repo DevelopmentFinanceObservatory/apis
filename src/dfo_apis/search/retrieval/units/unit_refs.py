@@ -80,8 +80,8 @@ def unit_prices(
     """The price basis of observations in `unit_dcid` under `qualifier`, by the rule `satisfies`
     reads.
 
-    None for no money, and for a PPP unit whose qualifier states no prices. `PRICES_UNREAD` when the
-    graph read failed.
+    None for a unit that is no money, and for a PPP unit whose qualifier states no prices.
+    `PRICES_UNREAD` when the graph read failed.
     """
     currency, known = _graph_currency_read(graph, unit_dcid, deadline=deadline)
     return prices_in_currency(unit_dcid, qualifier, currency) if known else PRICES_UNREAD

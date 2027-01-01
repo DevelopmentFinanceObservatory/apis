@@ -3,7 +3,7 @@
 Reads outlive the request that starts them: the request waits until its deadline, and they run on to
 a detached bound and fill the caches. Node facts are read in chunks, so a scope of thousands of
 places converges across requests. A failed read stores nothing and leaves a transient gap. Every
-wait is awaited on the event loop, so a waiting caller stores no thread.
+wait is awaited on the event loop, so a waiting caller occupies no thread.
 """
 
 from __future__ import annotations

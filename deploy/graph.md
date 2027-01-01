@@ -1,6 +1,6 @@
 # Graph surface
 
-The Graph surface answers `/v2/graph` and `/internal/graph`. It reads Data Commons Platform (DCP) directly and has no database. The [Graph README](../src/dfo_apis/graph/README.md) describes the package, its settings, its errors and warm startup.
+The Graph surface answers `/v2/graph` and `/internal/graph`. It reads Data Commons Platform (DCP) directly and has no database. The [Graph README](../src/dfo_apis/graph/README.md) describes the package and warm startup, and `src/dfo_apis/graph/config.py` has every setting with its default.
 
 ## Turn it on
 
@@ -18,6 +18,7 @@ Leave the surface off in an environment that lacks one.
 
 - `GRAPH_NODE_POOL_SIZE` is the number of graph reads that run at once. A read beyond it is refused with a retryable 503. A read that has timed out keeps its place until the graph answers, so a slow graph fills the pool.
 - `GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS` must be no larger than `GRAPH_RESOLVE_TIMEOUT_SECONDS`. Two checks run at once in a process, apart from that pool. One check can send several hundred requests to the graph when the graph refuses batches.
+- `GRAPH_RESOLVE_TIMEOUT_SECONDS` (30) is the deadline of a name lookup, and `GRAPH_NODE_TIMEOUT_SECONDS` (10) of a node, listing or members request and of a wait for a schema build. A request past its deadline answers 504, and a wait for a schema build a retryable 503. `GRAPH_SDMX_TIMEOUT_SECONDS` (30) is the HTTP timeout of a read from the UN deployment.
 
 ## Requests answer 503
 

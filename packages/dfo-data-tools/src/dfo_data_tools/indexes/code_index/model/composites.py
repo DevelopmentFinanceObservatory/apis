@@ -63,8 +63,9 @@ def components_sum(composite: CompositeDeclaration) -> bool:
 
 
 def components_splice(composite: CompositeDeclaration) -> bool:
-    """Whether such a groupby splices: each cell takes the one component serving that year, and
-    values from different components are never added. The mint and Search both read this.
+    """Whether a groupby that drops `stat_var` splices: each cell takes the one component serving
+    that year, and values from different components are never added. The mint and Search both read
+    this.
     """
     return composite.kind == "spliced"
 

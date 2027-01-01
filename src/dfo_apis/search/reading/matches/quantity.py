@@ -1,7 +1,7 @@
 """Read the quantity a query names and the one a shape serves, and match the two.
 
-The request side names a normalisation (per person, per head base, per area, rate, share) or a
-denominator. The shape side classes the five-tuple's denominator from schema terms or, for a
+The request side names a normalisation (per person, numbered per-head base, per area, rate, share)
+or a denominator. The shape side classes the five-tuple's denominator from schema terms or, for a
 `StatVar` denominator, from its arcs read in one batch. Classes of a ratio family divide by one
 base.
 """

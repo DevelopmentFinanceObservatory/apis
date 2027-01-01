@@ -214,10 +214,10 @@ CONCEPTS: tuple[Concept, ...] = (
             ),
         ),
     ),
-    # DAC2a's grants include debt forgiveness grants, and its loans include rescheduled debt and
-    # equity, so the CRS members are chosen to match. Only IATI defines the withdrawn loan type 400,
-    # so the member ties it to IATI. DAC1 splits grants and loans with no total, so it has no
-    # counterpart.
+    # DAC2a's grants include debt forgiveness and its loans rescheduled debt, which the CRS files
+    # under debt relief, so both CRS members are `narrower`. Both count equity (500, 217) as loans.
+    # Only IATI defines the withdrawn loan type 400, so the member ties it to IATI. DAC1 splits
+    # grants and loans with no total, so it has no counterpart.
     Concept(
         id="oda_grants",
         members=(

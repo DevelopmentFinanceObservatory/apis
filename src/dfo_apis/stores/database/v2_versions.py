@@ -153,8 +153,8 @@ class Version:
 
     @property
     def build_token(self) -> str | None:
-        """The canonical Parquet's object name, which changes with every build of other Parquet
-        bytes.
+        """The canonical Parquet's object name. It changes with every build attempt, even one that
+        writes the same bytes, and with every staging of other Parquet bytes.
 
         A file job compares it under the row lock. It stays when other files change.
         """
@@ -656,8 +656,9 @@ def refresh_expired_version(
 ) -> bool:
     """Rewrite an expired version with the new build, unkept. Returns whether it did.
 
-    A version kept before is marked for delete, as no row names its old pinned copies. The caller
-    replaces the sources.
+    A version kept before is marked for delete, as no row names its old pinned copies. Pass the
+    database clock as `expired_by` for a v1 pin, whose `built_at` is the pin's preparation time.
+    The caller replaces the sources.
     """
     values = _build_values(version)
     row = tx.fetch_one(

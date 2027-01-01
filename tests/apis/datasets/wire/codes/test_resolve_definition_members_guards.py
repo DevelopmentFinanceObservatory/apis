@@ -826,8 +826,9 @@ def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_ret
     retryable: bool,
 ):
     """Past the re-probe budget, a read that drops the total's `populationType` arc leaves it
-    undismissed and a later read can confirm it, so the refusal is retryable. One that drops it
-    on a read alone, or finds no node, is as final.
+    undismissed and a later read can confirm it, so the refusal is retryable. A total
+    that a read alone also shows without it, or that no read finds, is settled, so the conflicted
+    member is refused for good.
     """
     if reprobe_budget is not None:
         monkeypatch.setattr(

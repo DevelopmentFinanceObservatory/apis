@@ -24,7 +24,7 @@ class ObservationSettings(BaseSettings):
     role_bulk_series_max: int = 20
 
     # A role-bearing bulk read up to this many rows is ranked whole; above it a fixed selection is
-    # read.
+    # read. At about 300 bytes a row the default reads about 3 MB.
     role_bulk_rank_max_rows: int = 10_000
 
     @model_validator(mode="after")

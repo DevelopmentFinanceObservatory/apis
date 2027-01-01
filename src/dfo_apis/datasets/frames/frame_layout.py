@@ -1,9 +1,9 @@
 """Reads a frame-layout Parquet file as data-mcp's `get_data` does.
 
-The grammar refuses an empty role cell, so empty enrichment cells are filled, by the rule of the
-frame grammar's `fill_empty_enrichment`. A `<role>_label` cell takes the place's ref, so a step over
-it keeps two places apart. Other empty cells read `untyped`, and a step keyed on one that would
-merge places refuses `role_ambiguous`.
+The grammar refuses an empty role cell, so empty enrichment cells are filled. A `<role>_label` cell
+takes the place's ref, so a step over it keeps two places apart. Other empty cells read `untyped`,
+and a step keyed on an ISO code column whose `untyped` key would merge places refuses
+`role_ambiguous`.
 """
 
 from __future__ import annotations

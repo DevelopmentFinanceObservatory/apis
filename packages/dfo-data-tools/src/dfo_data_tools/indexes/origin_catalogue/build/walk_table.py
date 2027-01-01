@@ -45,8 +45,8 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 logger = logging.getLogger(__name__)
 
 SELECTED_UNLISTED: Final[int] = 50
-"""A family is selected when its page has more unlisted subjects than this, which is more than one
-`node_arcs_many` read names.
+"""A family is selected when its page has more unlisted subjects than this, the most one
+`node_arcs_many` read names, so its walk would send several reads.
 """
 
 _NO_ROWS: Final[Mapping[str, tuple[UnArc, ...]]] = MappingProxyType({})

@@ -74,8 +74,8 @@ class ScopeState:
         return TextOrigin(text=found.group(), start=found.start(), end=found.end())
 
     def entries_on(self, axis: ScopeAxis, *, concept: str | None = None) -> tuple[Entry, ...]:
-        """Explicit before included. `concept` leaves out entries made for another concept, not for
-        none.
+        """Explicit before included. `concept` leaves out entries made for another concept and keeps
+        those made for none.
         """
         return tuple(
             sorted(

@@ -156,8 +156,8 @@ def settle_trailing(
     passed_floor = None if passed_over is None else passed_over + 1
     floors = [floor for floor in (plan_start, passed_floor) if floor is not None]
     window = date_request.trailing.settled(newest, floor=max(floors, default=None))
-    # The passed-over member shortens the span only where it lies above both the span's start and
-    # the plan's first year.
+    # The passed-over member shortens the span only where its floor lies above both the span's start
+    # and the plan's first year.
     shortened = passed_floor is not None and all(
         passed_floor > other
         for other in (newest - date_request.trailing.years + 1, plan_start)

@@ -940,6 +940,7 @@ def _composed_chunks(
     for _stat_var, table in heapq.merge(*streams, key=lambda run: run[0]):
         if table.num_rows == 0:
             continue
+        # A cell with a conversion recipe has a wider `unit` struct, so members join in one layout.
         table = widen_frame_table(table, recipe=True)
         table = table.set_column(
             table.schema.get_field_index(PROVENANCE_COLUMN),

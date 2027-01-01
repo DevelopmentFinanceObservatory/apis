@@ -1,8 +1,10 @@
 """Cloud Run ID tokens for the eval and scripts that call a deployed apis service.
 
-`X-DFO-Service-Token` marks a first-party caller, and is sent only where asked for, since a public
-address refuses an account with no grant that shows a token. Plain `http` gets no token. A failure
-to authenticate raises `ApisAuthError`, not an `httpx` error, so that no eval path scores it.
+`X-DFO-Service-Token` marks a first-party caller. It is sent to `/internal/` paths and where a
+request asks for it, since a public address refuses an account with no grant that shows a token.
+Plain `http` gets no token, except a first-party request to this machine when `DFO_APIS_AUDIENCE`
+names the service behind a local proxy. A failure to authenticate raises `ApisAuthError`, not an
+`httpx` error, so that no eval path scores it.
 """
 
 from __future__ import annotations

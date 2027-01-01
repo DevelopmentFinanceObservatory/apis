@@ -1,8 +1,8 @@
 """Resolve a part's publisher code to its statistical variables, which replace embedding recall.
 
-A code compiles before any read, against the part's allowed sources. It is refused when none or two
-of them file it, or when a `StatVar` of it has another code too, unless the codes pin different
-units (WEO NGDPD and NGDP), where the part's unit is bound to the pin.
+A code compiles before any read, against the part's allowed sources. It is refused when none or
+several of them file it, or when a `StatVar` of it has another code too, unless the codes pin
+different units (WEO NGDPD and NGDP), where the part's unit is bound to the pin.
 """
 
 from __future__ import annotations

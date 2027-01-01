@@ -154,7 +154,7 @@ class SingleFlightCache[K, V]:
         deadline: float | None = None,
     ) -> V:
         """The flight's deadline raises its `TimeoutError`; `deadline` raises `WaitTimeout` and
-        leaves the flight.
+        leaves the flight running.
         """
         if not self.enabled:
             return fetch(self._direct_deadline(deadline))

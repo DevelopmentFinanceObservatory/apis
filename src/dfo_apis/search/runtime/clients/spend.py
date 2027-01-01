@@ -39,7 +39,11 @@ class SpendScope(Protocol):
         capped: bool,
         output_tokens: int | None = None,
     ) -> SpendHold:
-        """Reserve the most `calls` calls can cost. A refusal raises and the call is not sent."""
+        """Reserve the most `calls` calls can cost. A refusal raises and the call is not sent.
+
+        `capped` states that the client sends the output limit with the call, which a model billed
+        per output token requires. `input_tokens` is the total over all the calls.
+        """
         ...
 
     def output_cap(self, model: str, *, output_tokens: int | None = None) -> int | None:
@@ -55,7 +59,10 @@ class SpendScope(Protocol):
         calls: int,
         unmeasured: int = 0,
     ) -> None:
-        """Correct `hold` to what the calls cost, once. Zero tokens and zero calls release it."""
+        """Correct `hold` to what the calls cost, once. Zero tokens and zero calls release it.
+
+        `unmeasured` counts calls whose reply reported no usage, which keep their reserved share.
+        """
         ...
 
     def provider_failed(self, hold: SpendHold, *, calls: int = 1) -> None:

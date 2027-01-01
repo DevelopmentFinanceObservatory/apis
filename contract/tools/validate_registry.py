@@ -190,8 +190,8 @@ def check_history(baseline: str) -> None:
     pin = previous.stdout.strip() if not previous.returncode else spec_kit_pin(baseline)
     if not pin or not re.fullmatch("[0-9a-f]{40}", pin):
         raise ValidationError(f"No spec-kit pin or contract/SOURCE at {baseline}")
-    # v1 must already serve the imported client contract: an ancestor alone would let this change v1
-    # on the first v2 merge.
+    # v1 must already serve the imported client contract: an ancestor alone would let this PR
+    # change v1 on the first v2 merge.
     if (
         previous.returncode
         and os.environ.get("GITHUB_EVENT_NAME") == "pull_request"

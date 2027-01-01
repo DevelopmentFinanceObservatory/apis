@@ -3,10 +3,10 @@ asked.
 
 If P has no data, a twin or five-tuple equivalent with data answers, else a lone sibling differing
 only on measurement qualifier; several are offered without P. Otherwise rivals are other readings
-with data that differ from P on an open axis or that the model nominated; twins and equivalents
-never are, nor are readings differing only on closed axes (bar an unmatched stated base). Scores
-never set status, a pinned part has no candidates, and unknown data counts as present. The caller
-passes data and nominations in, so this module is pure.
+with data that the model nominated or that read P's measure and differ on an open axis. Twins and
+equivalents never are, nor are readings differing only on closed axes (bar an unmatched stated
+base). Scores never set status, a pinned part has no candidates, and unknown data counts as present.
+The caller passes data and nominations in, so this module is pure.
 """
 
 from __future__ import annotations
@@ -60,7 +60,9 @@ class StatusPlan:
     twins: tuple[int, ...] = ()
     equivalents: tuple[int, ...] = ()
     stand_ins: tuple[int, ...] = ()
+    # Nominated readings a refusal can carry as its alternate match.
     riders: tuple[int, ...] = ()
+    # Every other admissible reading has a confirmed absence.
     sole: bool = False
 
 

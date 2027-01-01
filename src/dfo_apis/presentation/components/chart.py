@@ -671,8 +671,9 @@ def _in_version(
 def _patch(
     frame: ResolvedFrame, *, member: str, intent: Mapping[str, object], mapped: bool = False
 ) -> dict[str, object]:
-    """An empty or omitted selection takes the frame's variables. A `mapped` card's table keeps its
-    saved selection, since it draws the columns v1 drew.
+    """An empty selection takes every variable of the frame, and one that names no variable takes
+    the only one. A `mapped` card's table keeps its saved selection, since it draws the columns v1
+    drew.
     """
     patch = dict(intent)
     selection = patch.get("select", {})

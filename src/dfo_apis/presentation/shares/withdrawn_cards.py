@@ -388,8 +388,9 @@ type _Ask = _AskSlots | _AskDrawn | _AskServed | _AskWithdrawn | _AskRemoved
 
 @dataclass(frozen=True)
 class _Withdrawals:
-    """`renamed` are slot cards whose title and note go; `quoted` that the page's words are about
-    withdrawn data.
+    """`renamed` are slot cards whose title and note go when any version the slot recorded or served
+    is withdrawn, since the payload does not say which one a person named. `quoted` is whether the
+    page's words are about withdrawn data.
     """
 
     cards: Set[int] = frozenset()

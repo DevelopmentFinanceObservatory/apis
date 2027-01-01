@@ -252,8 +252,8 @@ def asked_years(date_request: DateRequest | None) -> TimeWindow | None:
 
 
 def window_gap(plan: ReadPlan | None, years: TimeWindow) -> WindowGap:
-    """The gap for an empty range read. `plan` is the answer's plan with the window removed, so no
-    separate election runs.
+    """The gap left by a range read that found no point. `plan` is the answer's plan with the window
+    removed, so no separate election runs.
     """
     first, last = (
         served_dates_hull(served_dates(plan).values()) if plan is not None else None
@@ -265,7 +265,9 @@ def window_gap(plan: ReadPlan | None, years: TimeWindow) -> WindowGap:
 
 
 def plan_window_gap(plan: ReadPlan, date_request: DateRequest | None) -> WindowGap | None:
-    """The gap of a pair plan with an empty requested range, else None."""
+    """The gap of a pair plan that has no point in the requested range. None for a bulk plan, a
+    request with no range, or candidates with no data.
+    """
     years = asked_years(date_request)
     if years is None or not isinstance(plan, PairPlan):
         return None

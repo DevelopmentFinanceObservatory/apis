@@ -410,6 +410,10 @@ class FakeSdmxClient:
 
 
 class CountingSdmxClient(FakeSdmxClient):
+    """Records the rows each `role_series` call returned. Calls in flight together must name
+    different variables, which is how a request finds its own record.
+    """
+
     def role_series(self, **read: Any) -> _ObsResult:
         rows = super().role_series(**read)
         (call,) = (

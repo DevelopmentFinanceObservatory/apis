@@ -107,8 +107,10 @@ class ResolvedFrame:
     """A loaded frame with what a card draws and states from it.
 
     `manifest` is the stored version document. Relative periods count from `anchor.period` when
-    `anchor` is set. `retrieved_on` and `description_record` are `None` when unknown, and a
-    `priced_unit` of `None` states native units by label.
+    `anchor` is set. `retrieved_on` is when the platform first stored the frame, or the oldest such
+    date of the versions a calculation read. It and `description_record` are `None` when unknown.
+    Without `priced_unit`, native units are stated by label. `ordinal` says the values are ranks, 1
+    first. `codes_by_label` maps each decoded code column to its unique labels' dcids.
     """
 
     frame_ref: FrameRef

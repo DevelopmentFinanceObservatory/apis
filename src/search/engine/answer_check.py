@@ -24,7 +24,9 @@ from dfo_apis.search.runtime.degraded_reads import note_cut_read, note_words_rea
 logger = logging.getLogger(__name__)
 
 UNCONFIRMED_BAR: Final = 0.85
-"""The least yes probability at which an answer states a difference."""
+"""The least yes probability at which an answer states a difference. Of 296 recorded answers judged
+right, 5 reach it, and of 20 judged wrong with nothing said, 9.
+"""
 
 CHECK_S: Final = 1.0
 """The seconds the check may take, and the seconds it leaves the steps after it."""

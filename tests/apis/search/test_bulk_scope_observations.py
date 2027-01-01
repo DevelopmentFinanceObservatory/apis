@@ -1267,7 +1267,9 @@ def test_windowed_scope_reads_each_facet_span_against_the_window():
 
 
 def test_windowed_scope_straddling_span_decides_by_dated_points_or_by_its_span():
-    """The same rule every election narrows a window with (`plan_series.has_points`)."""
+    """A span straddling the window decides by its dated points when it has them all, else by its
+    span, as every election does (`plan_series.has_points`).
+    """
     window = TimeWindow(start_year=2021, end_year=2022)
     _dated_preview, dated = _scope_check(
         {

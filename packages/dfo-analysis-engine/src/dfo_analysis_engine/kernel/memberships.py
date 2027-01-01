@@ -97,10 +97,11 @@ class SeriesRelation(StrEnum):
 class SeriesRelated:
     """How two series of one donor relate. `refuses` means the fact can refuse a figure adding both.
 
-    `gives`, `core` and `imputes` say that money given to a pass-through organisation may be counted
-    again as that organisation's giving. `ratio` says the first over the second is no share of a
-    whole. `bilateral` means refusal only where the donor's aid is all bilateral, with `refuses`
-    false. `forms` are forms of one flow, such as net and gross.
+    `gives` says that the first (and the second) counts money given to an organisation that the
+    other may count again as its giving, `core` the same only for such recipients, `imputes` as the
+    donor's own share of it. `ratio` says the first over the second is no share of a whole.
+    `bilateral` means refusal only where the donor's aid is all bilateral, with `refuses` false.
+    `forms` are forms of one flow, such as net and gross.
     """
 
     relation: SeriesRelation
@@ -122,8 +123,9 @@ nothing.
 """
 
 type RelateSums = Callable[[frozenset[str], frozenset[str]], SeriesRelated]
-"""At most how two sums relate. `APART` only when every pair is; any other answer says nothing, and
-the caller asks pair by pair. Sums may have thousands, so an answer does not relate every two.
+"""At most how two sums relate. `APART` only when every pair is, with `refuses` only when all have
+it, and `gives`, `core` and `imputes` false only when they are for every pair. Any other answer says
+nothing, and the caller asks pair by pair. Sums may have thousands, so it does not relate every two.
 """
 
 
@@ -385,8 +387,9 @@ class ShareFault(StrEnum):
 class PartOfNoWhole:
     """A share whose whole lacks its part, or is not known to have it.
 
-    `refs` tell the two apart, `lacking` is the one the whole has no amount of in `period`, and
-    `dimension` is empty where neither is known. Only a `certain` finding has a `node`.
+    `refs` tell part and whole apart, or name the part alone where the whole has several. `lacking`
+    says that the whole has no amount of the part's in `period`. `dimension` is empty where neither
+    `refs` nor `series` are known to tell them apart. Only a `certain` finding has a `node`.
     """
 
     fault: ShareFault

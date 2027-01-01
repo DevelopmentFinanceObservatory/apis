@@ -3305,8 +3305,8 @@ def _conversational_words(
     return conversational
 
 
-# Words reached past from an unread run. The two prepositions count only walking back from a
-# post-code restriction, and never cross a clause.
+# Articles and prepositions an unread run reaches past, only when walking back from a restriction
+# that follows a code. They can stand between the two without opening a clause.
 _TRANSPARENT_NEIGHBOUR_GAPS = frozenset({"a", "an", "the", "for", "with"})
 _SKIPPED_NEIGHBOURS = AMOUNT_WORDS | DATA_WORDS | FLOW_VERBS | _TRANSPARENT_NEIGHBOUR_GAPS
 
@@ -3480,7 +3480,7 @@ def _unread_runs(
     """Runs of words no reader or connective covers, with the code spans beside each.
 
     A member's name does not read a word that narrows the sector after it, or a sector word beside
-    no sector, since an all-aid answer applies neither.
+    no sector, since the answer applies neither.
     """
     reach = [_code_span_reach(tokens, span) for span in code_spans]
 
@@ -4049,8 +4049,8 @@ def _occurrences(tokens: Sequence[Token], texts: Iterable[str | None]) -> list[t
 
 
 def _resolved_name_words(state: ResolveState, index: CodeIndex) -> tuple[str, ...]:
-    """Content words of each resolved entity name that no vocabulary reads, so another of its names
-    reads as the entity.
+    """Content words of each resolved entity name that no vocabulary reads, so one of them alone
+    ("Gates funding") reads as the entity.
 
     A vocabulary word can state a restriction anywhere ("women" beside "UN Women"), so it stays
     rated.
@@ -4760,6 +4760,7 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
                 index,
                 union=posted if coded.posted else (),
             )
+            # A figure over several codes answers none that the question compares.
             if (match := coded.posted) and match.compared:
                 alone = set(bound_values.get(match.code_system, ())) <= set(
                     index.descendants(match.code_dcid)
@@ -4908,8 +4909,9 @@ def _open_operation_slots(
     operations: Sequence[Operation],
     shape_draft: ShapeDraft,
 ) -> list[SlotBindingDraft]:
-    """Open each slot an operation over `category` names exactly one of, so no declared default
-    narrows it.
+    """Open the slot an operation over `category` names, so no declared default narrows it.
+
+    A phrase naming two slots opens neither, and a slot bind gave a value stays as bound.
     """
     axis_of = {slot.property_dcid: slot.axis for slot in shape_draft.slot_keys}
     opened = {

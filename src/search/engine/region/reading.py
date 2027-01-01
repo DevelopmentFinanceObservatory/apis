@@ -591,8 +591,10 @@ def decide_read_scope(
 
 
 def _unminted(answer: AnswerIdentity, exc: Exception | None) -> ReadScope:
-    """`_unminted` is logged at ERROR and noted as degraded, so no cache stores the answer. A
-    flagged match that read nothing drops that note.
+    """The undecided scope of a read made within a composite's population that no scope mints.
+
+    Logged at ERROR and noted as degraded, so no cache stores the answer. A flagged match that read
+    nothing drops that note.
     """
     logger.error(
         "reading %s was elected within a composite's population, but %s, so it has no label",

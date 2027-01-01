@@ -510,7 +510,7 @@ def test_a_group_whose_members_have_no_row_leaves_by_its_own(
 
 
 def test_a_sum_counts_the_codes_that_name_no_code_and_a_stored_sum_counts_them_again() -> None:
-    """These are the codes a system declares for amounts with no stated code."""
+    """A system declares 998 and 997 for amounts with no stated code."""
     frame = _cells(_SECTOR, ("120", "2024", 1), ("998", "2024", 2), ("110", "2024", 4))
     covers = _covering({"120": Covered(unstated=frozenset({"998", "997"}))})
     first = _run(frame, _SECTOR, ["120"], covers)

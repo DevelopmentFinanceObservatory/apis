@@ -411,8 +411,8 @@ def _preview_pairs(
 ) -> list[tuple[tuple[str, RoleTuple], int]]:
     """The first `limit` pairs with data in their member's years, with their observation counts.
 
-    statistical variables go newest year first and are taken round-robin, reading lazily so the
-    population beyond the preview is never materialised. Pairs `skip` names are passed over.
+    Variables go newest year first and are taken round-robin, reading lazily so the population
+    beyond the preview is never materialised. Pairs `skip` names are passed over.
     """
     columns: list[list[tuple[tuple[str, RoleTuple], int]]] = []
     ordered = member_year_order({sv: member_year(sv) for sv in plan.served_members})
@@ -438,7 +438,9 @@ def _preview_pairs(
 
 
 _SKIP_HEADROOM = 4
-"""Extra tuples a `StatVar` reads when totals are passed over, so it can still fill its column."""
+"""How many times its tuple limit a `StatVar` reads when totals are passed over, so it can
+still fill its column.
+"""
 
 
 def _declared_total(
@@ -1054,9 +1056,9 @@ def _read_and_assemble(
         left_out=left_out,
         whole=bool(fell_back or widened) or fetch_plan.order == "ranked",
     )
-    # A widened or fallback read covers every observation group. Pairs a `fixed` read did not
-    # dispatch keep the coverage index's dating, so equal counts mean every dispatched pair was
-    # served.
+    # A widened or fallback read covers every observation group. Otherwise the kept pairs are
+    # dispatched ones, so equal counts mean all were served, and pairs not dispatched keep the
+    # coverage index's dating.
     everything = bool(fell_back or widened)
     read_pairs = None if everything else dispatched_pairs
     as_planned = not everything and len(kept) == len(dispatched_pairs)

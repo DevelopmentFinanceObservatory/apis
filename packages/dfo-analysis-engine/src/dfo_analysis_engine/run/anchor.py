@@ -130,7 +130,7 @@ class Asked:
     """How a reader asked for the latest period.
 
     `named` lists, per dataset `spec_id`, the axes on which the reader names places or parties.
-    `pairs` are counted first (None: those of the recipe), and may read a root outside them.
+    `pairs` are counted first (None: the recipe's own), and may read a root no population has.
     `period` is the one a rebuild repeats.
     """
 

@@ -26,7 +26,7 @@ class ProcessUse:
     """One search's span: `cpu_ms` and `other_searches`, both None until it ends.
 
     `cpu_ms` is every thread's processor time during the span, whatever the work was for, so it can
-    exceed wall time. Work that outlasts the span is measured only to its end.
+    exceed wall time. Work that outlasts the span is measured only to the span's end.
     """
 
     def __init__(self) -> None:

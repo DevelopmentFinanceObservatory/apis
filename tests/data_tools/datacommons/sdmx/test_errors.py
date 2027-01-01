@@ -122,7 +122,7 @@ def test_availability_200_with_non_json_body_raises_response_error():
 
 
 def test_availability_200_with_non_object_json_body_raises_response_error():
-    # `_json_body` rejects the array before parsing.
+    # `parse_availability_json_bytes` rejects the array before its components are parsed.
     client = _client_raising("[1, 2, 3]", status=200, content_type="application/json")
     with pytest.raises(SdmxResponseError, match="JSON body is not an object") as excinfo:
         client.availability(variables=["Count_Person"], component="observationAbout")

@@ -274,7 +274,8 @@ def build_and_publish(
     progress: JobProgress | None = None,
 ) -> Publication:
     """Build the version of `job.dataset` that `stored` defines, under `job`'s claimed attempt, and
-    publish it. `stored`'s id is the one the `cv_` hashes and v1 readers parse.
+    publish it. The `cv_` hashes `stored`'s id, and the v1 manifest facts record the query the build
+    core read under that id.
 
     Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read,
     `OverCeilingError` before any fetch for an estimate over the async limits, materialisation

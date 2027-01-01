@@ -982,7 +982,8 @@ def reverify_antichain(
 ) -> tuple[tuple[Member, ...], tuple[Member, ...], tuple[str, ...]]:
     """Re-read the winners' constraints, roles and `typeOf`, reducing again when they change.
 
-    Only winners need it: a dropped arc can make a wrongful winner, never remove a rightful one.
+    Only winners need it: a dropped arc can make a wrongful winner, which the re-read removes or
+    replaces.
     Raises `NotAStatisticalVariable`.
     """
     by_dcid = {member.stat_var: member for member in consistent}

@@ -122,8 +122,8 @@ class _DefinitionState:
     # A stored definition's slot values that no member includes and the graph does not name. The
     # answer leaves them out.
     unread_values: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
-    # Requirements on posted values the answer cannot apply. The resubmit refuses on each unmet one.
-    # One from an unedited posted do not set that no survivor includes is not judged, and departs.
+    # Requirements on posted values the answer cannot apply. The resubmit refuses on each unmet one,
+    # except a value of an unedited posted set that no survivor includes, which only departs.
     requirements: tuple[Requirement, ...] = ()
     # None until the resubmit's answer is judged.
     judgement: Judgement | None = None

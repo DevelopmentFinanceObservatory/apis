@@ -701,8 +701,8 @@ def _party_totals_entry_reads(item: Any) -> bool:
     )
 
 
-# A served rendering and a ref carry it as true; a fetch posts false unless the caller keeps party
-# totals.
+# For the cut, a served rendering and a ref carry `without_party_totals: true` and a fetch posts
+# `party_totals: false`, unless the caller keeps party totals. A ref may carry either.
 WITHOUT_PARTY_TOTALS = "without_party_totals"
 PARTY_TOTALS = "party_totals"
 STAT_VAR = "stat_var"

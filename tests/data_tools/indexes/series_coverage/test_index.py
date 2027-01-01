@@ -1981,7 +1981,7 @@ def test_one_group_read_allocates_nothing_sized_by_the_population(
 def test_lookups_pass_only_the_requested_variables_rows_to_any_kernel(
     many_groups_index: CoverageIndex, monkeypatch
 ) -> None:
-    """The exceptions are the binary searches and the scan of `_key_values`' presence mask."""
+    """The exceptions are the binary searches and the scan of `key_values`' presence mask."""
     idx = many_groups_index
     variables = ["sv/0007", "sv/1234", "sv/3999"]
     bound: BoundRoles = {"donor": frozenset({"donor/1", "donor/3"})}

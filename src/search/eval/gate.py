@@ -110,8 +110,9 @@ def judge(
     new_case: bool = False,
     has_base: bool = True,
 ) -> Judgement:
-    """`has_base` False, as in the nightly, judges every case as new. `new_case` also covers a check
-    dropped from the case's known failures.
+    """`has_base` False says that the run has no base side, so a check it cannot verify is no failure.
+    Such a caller passes `new_case` True as well, as the nightly does. `new_case` also covers a
+    check dropped from the case's known failures.
     """
     read: list[Observation] = list(head)
 
@@ -195,6 +196,8 @@ def _effective(
 
     With `failed`, the parts the head failed on, a base sample is judged on those parts alone.
     """
+    # The head runner's request may include fields the base app does not know, so its refusal says
+    # nothing of the check.
     if observation.request_rejected and side == "base":
         return Verdict.UNVERIFIABLE
     if observation.verdict == Verdict.NA:

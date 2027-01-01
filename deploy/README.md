@@ -264,7 +264,7 @@ One `published:` line is the proof. Logs can take a minute to arrive. If there i
 
 ## Switch to the build without version 1
 
-The `infra` repository's `docs/switch-to-v2.md` gives the order across all services. An environment first runs a build that serves `/api` and `/v2` together, and the README of that build's commit has the steps for that time, such as the closing of the assistant. This build serves `/v2` alone and comes last.
+The `infra` repository's `docs/switch-to-v2.md` gives the order across all services. An environment first runs a build that serves `/api` and `/v2` together, and the README of the commit that build runs (its replies name it in `x-dfo-commit`) has the steps for that time, such as the closing of the assistant. This build serves `/v2` alone and comes last.
 
 ### Replace the build that serves v1 and v2
 
@@ -539,6 +539,8 @@ Some early `/v2` images stored definitions in a form that hashes to another id. 
 ### Cited frames
 
 `admin backfill-cited-frames` keeps every version that a pin, a card, a live share or a stored Studio conversation cites. `admin cited-frames-gate` writes nothing and exits 0 when all are kept. Both read a fresh export of `ai`'s conversations, which they refuse when it is over 24 hours old.
+
+Both also read `ai`'s frame bucket, so first set `datasets_backfill_reads_ai_frames` to `true` in `infra`'s apis stack and apply it. Set it back to `false` after the last run.
 
 ```sh
 AI_BUCKET="$PROJECT_ID-ai-materialisation-store"

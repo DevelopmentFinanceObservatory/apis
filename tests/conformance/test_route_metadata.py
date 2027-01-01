@@ -76,8 +76,6 @@ def _write_fixture(rows: list[dict[str, Any]]) -> None:
 
 
 def _route_key(row: dict[str, Any]) -> tuple[str, str, str, str]:
-    # `refuse_malformed_id` and the real options route share a normalised path; `name` tells them
-    # apart.
     return (row["surface"], row["method"], row["path"], row["name"])
 
 

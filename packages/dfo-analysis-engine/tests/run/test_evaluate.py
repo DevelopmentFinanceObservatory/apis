@@ -463,7 +463,9 @@ _ALL_THREE = frozenset({_NORTH, _SOUTH, _EAST})
 def test_a_step_names_the_overlapping_reporters_its_rows_set_side_by_side(
     tree: dict[str, Any], policy: frozenset[str], framed: set[str]
 ) -> None:
-    """A difference reads South beside North and East although its rows name USA's."""
+    """A difference states USA's figure against GBR's, so it reads South beside North and East
+    although its rows name USA's.
+    """
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},

@@ -918,7 +918,7 @@ def elect_five_tuple_family(
       reads it nowhere, and a noted word only beside a phrase the rival lacks.
     2. Among equals, a family confirmed without data at the named places leaves when another has
       some, then one whose role election ties.
-    3. An unindexed family with the weaker recall score leaves.
+    3. Between an indexed and an unindexed family, the one with the weaker recall score leaves.
 
     Each rule runs on the previous survivors. The rest stay for bind to choose among.
     """

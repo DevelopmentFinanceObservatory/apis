@@ -73,6 +73,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RECHECK_SECONDS = 60.0
 
+# `snapshot()` starts no recheck for this many intervals after a `refresh()`, then resumes in case
+# the caller has stopped refreshing.
 REFRESH_HOLD_INTERVALS = 3
 
 # A ledger drain longer than this already turns waiting mints into `MintBackpressure`.
@@ -905,7 +907,8 @@ singleton: RefCountedSingleton[ReleaseService] = RefCountedSingleton(
 
 
 def get_release_service() -> ReleaseService:
-    """The process-wide service, opened on first call, so a surface fails at startup.
+    """The process-wide service, opened on first call, so a surface that takes it at startup fails
+    there when no release can be served.
 
     Raises `ReleaseUriMissingError`, `FileNotFoundError` or `ViewRefused`.
     """

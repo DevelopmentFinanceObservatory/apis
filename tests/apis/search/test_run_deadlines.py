@@ -61,7 +61,7 @@ def _run(coro: Coroutine[Any, Any, Any]) -> Any:
 async def _slow_resolver_resolve(
     self, texts: list[str], *, near_matches: bool = False
 ) -> list[NotFound]:
-    """Patches `EntityResolver.resolve`, which the fan-out calls in place of `graph.resolve_entity`.
+    """Patches `EntityResolver.resolve`, which the fan-out calls.
     Blocks in `asyncio.to_thread`, so a timeout detaches without stopping the thread.
     """
     await asyncio.to_thread(time.sleep, 0.3)

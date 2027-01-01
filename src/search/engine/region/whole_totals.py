@@ -213,8 +213,8 @@ def covers_unpublished(
 
 
 def official_variables(dataset: str, variables: Collection[str]) -> bool:
-    """Whether every `variables` that `dataset` publishes, at least one, leaves out private
-    providers.
+    """Whether `dataset` publishes at least one of `variables` and every one it publishes leaves out
+    the private providers.
     """
     index = get_index()
     held = [

@@ -1,9 +1,9 @@
 """Show no figure from a dataset whose current stored version is withdrawn.
 
 Checked after every cache, so that a cached answer follows a takedown. A withheld Spec is rebuilt
-without data before rendering. With no withdrawn set, every figure is withheld. An operator can also
-name a wrong source row, and every Spec that can have it is withheld. A part that cannot be rebuilt
-goes out bare.
+without data before rendering. When the withdrawn set cannot be read, every figure is withheld. An
+operator can also name a wrong source row, and every Spec that can have it is withheld. A part that
+cannot be rebuilt goes out bare.
 """
 
 from __future__ import annotations

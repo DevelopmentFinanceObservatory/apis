@@ -150,8 +150,8 @@ def parsed_key(
 
 
 _STORED_MEMBERS = 50
-"""The most members an entry keeps of one Spec's `SentenceFacts`, which the renderer's first members
-settle.
+"""The most members an entry keeps of one Spec's `SentenceFacts`. A family can serve hundreds, and
+the renderer needs only the flow family and datasets they share, which the first members settle.
 """
 
 

@@ -175,8 +175,9 @@ def codes_definition(
 class SeriesRelations:
     """The engine's `RelateSeries`. Each variable is prepared once, so an answer reads memory alone.
 
-    `unlisted` gives graph definitions of variables the index does not list. Such a relation refuses
-    nothing and is known only against another unlisted one of the same measure.
+    `unlisted` gives graph definitions of variables the index does not list. A relation with one
+    refuses nothing, and is known only where both are unlisted and of the same measure. Anything
+    divided by a scale (`SCALES`) is a `ratio` where the relation of the two is not known.
     """
 
     def __init__(

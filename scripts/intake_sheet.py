@@ -41,7 +41,7 @@ BEHAVIOUR_TO_STATUS = {
     "no-data": "no_data",
     "answer-redirect": "definite",
 }
-# It has no importable `expected_status`.
+# `refuse-redirect` has no importable `expected_status`.
 PARKED_BEHAVIOURS = frozenset({"refuse-redirect"})
 
 TRUST_TIER = "UNVERIFIED"
@@ -50,7 +50,8 @@ _DATE_RE = re.compile(r"^\d{4}(-\d{4})?$")
 _SLUG_WORD_RE = re.compile(r"[a-z0-9]+")
 _MAX_SLUG_WORDS = 8
 
-# Dropped so that questions differing only in grammar keep distinct words in the slug.
+# Dropped so that the words a slug has room for (`_MAX_SLUG_WORDS`) are the ones that tell questions
+# apart.
 _SLUG_STOPWORDS = frozenset(
     {
         "a",

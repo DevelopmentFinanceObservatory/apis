@@ -55,6 +55,8 @@ QUERY_CHARS: Final = 500
 DEFINITION_CHARS: Final = 500
 KEY_ENV_VARS: Final = ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY")
 ENABLED_ENV_VAR: Final = "SEARCH_TRACE_ENABLED"
+# The harness traces a Studio turn itself. `api`, `direct` and `unknown` requests are mostly crawlers
+# and scripts.
 TRACED_SURFACES: Final = frozenset({"website", "mcp"})
 # So a stalled export cannot retain payloads without bound.
 PENDING_CAP: Final = 100

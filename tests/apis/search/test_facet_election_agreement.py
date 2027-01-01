@@ -1137,7 +1137,7 @@ def _with_revised(
 @pytest.mark.parametrize(
     ("revised", "estimates", "without_lead", "end_year", "continued"),
     [
-        # Their 2025 is in the second reported facet, so a mint keeps no estimate.
+        # Kenya's and Zimbabwe's 2025 is in the second reported facet, so a mint keeps no estimate.
         pytest.param(
             {"country/KEN": {"2025": 1.0}, "country/ZWE": {"2025": 1.0}},
             None,

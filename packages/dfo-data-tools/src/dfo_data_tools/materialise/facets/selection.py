@@ -85,7 +85,7 @@ class FacetSelection:
         )
 
     def as_grammar_facet(self) -> dict[str, object]:
-        """`content_version.facet_preimage`'s shape. Skip entries whose `ref` is `None`.
+        """The selection as `{axis, ref, basis}`. Skip entries whose `ref` is `None`.
 
         The grammar rejects null refs, and content-version identity uses one default basis for graph
         and deployment policies. A unit request's `ref` is the requested conversion, not the native

@@ -727,6 +727,8 @@ def _subsets_from(
         chosen.append(claims[k])
         yield from _subsets_from(k + 1, claims, chosen, fits, search, maximal=maximal)
         chosen.pop()
+        # Every subset left without this claim lies within these, so it has room for the claim and
+        # is not maximal.
         if maximal and fits(claims[k], *(c for c in claims[k + 1 :] if fits(c))):
             return
     yield from _subsets_from(k + 1, claims, chosen, fits, search, maximal=maximal)

@@ -1,8 +1,8 @@
 """Step records: what was done to a result, one step per operation, in order.
 
 The models mirror `spec-kit`'s `steps.schema.json` and must agree with it, except that they refuse a
-count written as a float and an unranked-role count. `op`, `policy` and reasons are open names.
-List-wide structure rules belong to `dfo_descriptions.check_steps`.
+count written as a float, and a rank's count of unranked members on a role it does not rank. `op`,
+`policy` and reasons are open names. List-wide rules belong to `dfo_descriptions.check_steps`.
 """
 
 from __future__ import annotations

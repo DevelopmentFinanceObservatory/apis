@@ -43,8 +43,7 @@ _B_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
-# Every constraint property of `_B_SV`'s node, posted on base and posted identity alike, as
-# `identity_edit.check_slots_declared` requires.
+# Every constraint property of `_B_SV`'s node, posted on base and posted identity alike.
 _CONSTRAINT_SLOTS = [
     value_slot("how", "crsTypeOfFlow", "crsTypeOfFlow", "CRSTypeOfFlow10"),
     value_slot("how", "crsTypeOfFinance", "crsTypeOfFinance", "CRSTypeOfFinance110"),

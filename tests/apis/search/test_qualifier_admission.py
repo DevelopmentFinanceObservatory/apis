@@ -532,7 +532,9 @@ def test_a_shape_no_candidacy_stamped_states_what_the_tables_of_its_family_state
     [("multilateral ODA to Kenya", ["multilateral ODA"]), ("ODA to Kenya", [])],
 )
 def test_a_term_the_elected_crs_shape_reads_in_part_is_unavailable(named_at, variable, refused):
-    """Otherwise "multilateral" would only warn and the part would answer all CRS ODA to Kenya."""
+    """Were the term not recorded as unavailable, "multilateral" would only warn and the part would
+    answer all CRS ODA to Kenya.
+    """
     crs = "provenance/OECDCreditorReportingSystem"
     flow_row = next(row for row in _REAL_INDEX.statvars if row.population_type == "FinancialFlow")
     derived = ShapeDraft(

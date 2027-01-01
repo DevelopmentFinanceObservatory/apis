@@ -3360,7 +3360,7 @@ def test_load_reads_the_variables_a_step_summed_in_their_own_read(recipients: in
 
 
 def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
-    """Past `_DESCRIPTION_LABEL_CAP`, refs are kept in step order and within a step in the step's
+    """Past `DESCRIPTION_LABEL_CAP`, refs are kept in step order and within a step in the step's
     order, which is how its sentence names them.
     """
     # Each step's variables sort before the previous step's, and within a step in reverse.
@@ -3800,7 +3800,7 @@ def test_a_description_label_read_logs_the_refs_it_leaves_unread(
 
 def test_a_description_label_read_probes_within_its_share_of_the_probe_pool(monkeypatch):
     """Two slots for each probe the budget allows, one per backend, so description reads never
-    exceed `_DESCRIPTION_PROBE_SLOTS`.
+    exceed `DESCRIPTION_PROBE_SLOTS`.
     """
     monkeypatch.setattr(
         frames_labels,

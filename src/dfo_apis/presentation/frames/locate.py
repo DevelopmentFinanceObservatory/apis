@@ -155,8 +155,9 @@ def resolve(
 def _v1_servable(
     deps, frame_ref: FrameRef, *, revoked_under: Sequence[str], now: datetime.datetime
 ) -> ServableVersion:
-    """Raises `SnapshotNotFound` for no record, `revoked` or `unknown` for a withdrawn or unnameable
-    input, and `DatasetsStoreUnavailable` when the store cannot answer.
+    """Raises `SnapshotNotFound` for no record, `revoked` for a withdrawn version, base or input,
+    `unknown` for inputs that cannot be named, and `DatasetsStoreUnavailable` when the store cannot
+    answer.
     """
     try:
         with store_answering("the check of a stored frame"):

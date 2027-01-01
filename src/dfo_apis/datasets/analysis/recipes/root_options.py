@@ -130,7 +130,7 @@ def record_rendering(record: object) -> RootRendering | None:
 def mint_options(rendering: RootRendering) -> dict[str, Any]:
     """The mint `options` a root of `rendering` is read with.
 
-    `columns` and `groupby.by` are sorted and deduplicated so that roots listing them in another
+    `columns`, each listed once, and `groupby.by` are sorted so that roots listing them in another
     order are one root, with one frame name, record and normal form.
     """
     options: dict[str, Any] = dict(BASE_OPTIONS)

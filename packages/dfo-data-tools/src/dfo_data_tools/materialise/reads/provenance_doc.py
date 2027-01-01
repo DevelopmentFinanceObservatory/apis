@@ -407,6 +407,7 @@ def read_provenance_doc(
     source_dcid = publisher_node_of(dataset_arcs, node)
 
     if dataset_dcid is not None:
+        # One hop: a transitive read would mix in other Datasets of the same Source.
         page = graph.node_subjects(
             dataset_dcid,
             property="isPartOf",

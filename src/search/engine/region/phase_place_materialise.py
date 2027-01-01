@@ -529,8 +529,8 @@ def _settle_direction(
 
 
 async def _settle_breakdown(state: ResolveState) -> None:
-    """Offer one copy of the elected shape per breakdown, or per currency of an exchange rate, when
-    the question names none.
+    """Offer a copy of the elected shape per breakdown when its family has no total and the question
+    names none, or per currency when an exchange-rate question names several.
     """
     _offer_currencies(state)
     decision = state.breakdown
@@ -857,7 +857,7 @@ def _install_shape(
 def _start_countries_listing(state: ResolveState, plan: _AdmissionPlan) -> None:
     """Start listing Earth's countries beside the elected walk when a default-scope read may follow.
 
-    A listing serving alternates only runs on their pool. An unused one is cancelled by
+    A listing that serves alternates alone runs on their pool. An unused one is cancelled by
     `pipeline._cancel_queued_reads`.
     """
     started = state.countries_listings
@@ -1148,7 +1148,8 @@ class _AdmissionPlan:
 def _offered(state: ResolveState) -> dict[int, CandidateBasis | None]:
     """The alternates offered beside the shape in play, in materialisation order, with each basis.
 
-    Registry twins come first, since the preferred one may be served in the elected one's place.
+    Breakdown rivals come first, then registry twins, since the preferred twin may be served in the
+    elected one's place.
     """
     plan = state.status_plan
     offered: dict[int, CandidateBasis | None] = dict.fromkeys(state.breakdown_rivals, "breakdown")
@@ -2286,6 +2287,7 @@ async def _reelect_zero_observation_sibling(
     by_scope: dict[tuple[str, ...] | None, list[tuple[int, _Alternate, UnsettledPlace]]] = {}
     for (i, walked), place in zip(_walked.items(), places, strict=True):
         try:
+            # Grouping decides nothing, and the stand-in's own read consults these scopes again.
             with recording_degraded_reads(detached=True):
                 scope = place.unread().probe_dcids
         except PlaceSetRefusedError:
@@ -2626,8 +2628,8 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
         state.place = settle_place(state.place, mat_result, state.warnings)
         state.shape_draft = settled_shape(state.shape_draft, mat_result)
 
-    # `no_matching_slice`, `variable_not_resolved` and no-data results take precedence. Otherwise a
-    # shape not serving the leg's quantity outranks `no_observations`.
+    # `no_matching_slice` and `variable_not_resolved` take precedence. Otherwise a shape not serving
+    # the leg's quantity outranks `no_observations` and the base measure's data.
     if not serves_leg_quantity(state, state.shape_draft):
         # A missing slice with no place has no availability verdict, so defer it for the pipeline to
         # mint `no_matching_slice`.

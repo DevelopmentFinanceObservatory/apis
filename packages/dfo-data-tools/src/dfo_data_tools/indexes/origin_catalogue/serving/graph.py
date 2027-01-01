@@ -111,7 +111,7 @@ class OriginGraphClient:
 
     Reads raise `CatalogueNotBound` when no catalogue is bound. Where both backends are read,
     `max_bytes` and `individual_probe_budget` apply to each separately. Without `un_availability`,
-    no request naming no place is served for a UN variable.
+    a request that names no place is not served for a UN variable.
     """
 
     def __init__(

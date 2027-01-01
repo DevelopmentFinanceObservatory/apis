@@ -78,7 +78,7 @@ class PartyReadingWithdrawn(Exception):
 
 
 class PlaceSetNotAdmittedError(PlaceSetRefusedError):
-    """No reading of a set's type suits the roles it fills."""
+    """Sets with no reading that every role they fill admits, in query order."""
 
     def __init__(self, place_sets: tuple[PlaceSet, ...]) -> None:
         super().__init__(f"no admitted reading for {', '.join(s.name for s in place_sets)}")

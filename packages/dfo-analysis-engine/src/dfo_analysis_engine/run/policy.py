@@ -62,8 +62,9 @@ class Policy[Known]:
     """The limits of a run. `coverage_floor` is the least share of the expected grid an `aggregate`
     or `rank` result covers.
 
-    A `None` callback states or checks nothing. Without `covers`, every `leave_out` is refused
-    except on a replayed node.
+    The callbacks take the indices of the roots a call reads, `root_sums` a root's content version
+    and `is_ratio` a unit. A `None` one states or checks nothing, except that without `covers` every
+    `leave_out` off a replayed node is refused, and without `is_ratio` a sum of composed units.
 
     With `rules` the caller answers for its frames: a sum over a flow role leaves out totals that
     may include parties beside them, by `memberships`, and adds places of any level. With `None` the

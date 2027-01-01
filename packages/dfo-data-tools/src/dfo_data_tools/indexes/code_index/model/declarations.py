@@ -596,8 +596,8 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
         ),
         refuses_in=(DAC1,),
     ),
-    # Only DAC1 gross disbursements and commitments are defined so by the directives, so other lines
-    # give a caution.
+    # A line that states no type of finance is the line's total. The directives say so of DAC1 gross
+    # disbursements and commitments alone, so other lines give a caution.
     DeclaredPartition(
         property="dacTypeOfFinance",
         total=None,

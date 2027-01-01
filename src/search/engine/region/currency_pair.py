@@ -641,8 +641,10 @@ async def _answers(
     *,
     deadline: float | None,
 ) -> dict[str, float]:
-    """Raises:
-    LLMInfraError: no model answered.
+    """The answers to `questions` about `state`, adding the calls' tokens to `usage`.
+
+    Raises:
+        LLMInfraError: no model answered.
     """
 
     def spend(name: str, tokens: int) -> None:

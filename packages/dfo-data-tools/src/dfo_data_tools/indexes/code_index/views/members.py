@@ -999,9 +999,9 @@ def _held_alike(values: Sequence[Mapping[str, str]]) -> dict[str, str]:
 
 
 def absent_member_reads_zero(index: CodeIndex, dataset: str | None) -> bool:
-    """Whether a member with no observation adds zero to a sum over `dataset`'s family. No dataset
-    reads unknown. The mint and Search both read this. Overlapping-account datasets read zero
-    only per year (`absent_reads_zero_in`).
+    """Whether a member with no observation adds zero to a sum over `dataset`'s family. `False`,
+    meaning unknown, when `dataset` is `None`. The mint and Search both read this.
+    Overlapping-account datasets read zero only per year (`absent_reads_zero_in`).
     """
     return dataset is not None and index.absent_observation(dataset) == "zero"
 

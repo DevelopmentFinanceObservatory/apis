@@ -306,8 +306,8 @@ class TotalRows:
         parties: Mapping[str, PartyRow],
         datasets: Collection[str],
     ) -> TotalRows | None:
-        """`None` for a format that keeps totals, a pivot, or a definition with no role that can
-        have one.
+        """`None` for a format whose main table keeps totals, a pivot, or a definition with no role
+        that can have one.
         """
         if options.format not in _TOTALS_FORMATS or options.pivot is not None:
             return None

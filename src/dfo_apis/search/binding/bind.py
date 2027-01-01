@@ -64,8 +64,8 @@ if TYPE_CHECKING:
 def sole_option_properties(bindings: Iterable[SlotBindingDraft]) -> frozenset[str]:
     """The properties the reply bound to a value only because the slot offered no other.
 
-    Each claims that every member asserts its value, so a conflicting member refutes it and it gives
-    way to named values. A `sole_option` value the engine wrote makes no such claim.
+    Each claims that every member asserts its value, so a conflicting member refutes it. A
+    `sole_option` value the engine wrote makes no such claim and is treated as a named one.
     """
     return frozenset(
         b.property_dcid

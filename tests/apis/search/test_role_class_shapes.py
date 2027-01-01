@@ -1655,7 +1655,9 @@ def test_a_recipient_with_no_observation_of_the_plain_total_reports_no_observati
 
 
 def test_a_named_creditor_leaves_the_recipient_only_total_out():
-    """This fixture leaves the coverage artefact empty."""
+    """This fixture leaves the coverage artefact empty, so it confirms no by-creditor series, and
+    the total's data at the recipient answers nothing.
+    """
     result = _run(
         entities=["Kenya", "China"],
         entity_roles={
@@ -2399,7 +2401,7 @@ def test_an_unindexed_shape_has_no_measure_family_and_passes_the_collapse():
 @pytest.mark.parametrize(
     ("debt_score", "kept_authorities"),
     [
-        # Both under the floor: only the index vouches for the CRS members.
+        # Both shapes are under the floor, and the index vouches for the CRS members alone.
         (0.5, [True]),
         (0.66, [False]),
     ],

@@ -95,7 +95,9 @@ def keep_mask(
 ) -> tuple[bool, ...]:
     """The cells that `collapse_duplicate_identity_facets_table` keeps, in input order.
 
-    `ranks` must name every facet, else `ValueError`, and applies only without `rank_within_series`.
+    A caller holding part of a member's table passes `ranks` built over the whole table, so the
+    winner does not depend on the cells it holds. `ranks` must name every facet, else
+    `ValueError`, and applies only without `rank_within_series`.
     """
     if ranks is not None and rank_within_series:
         raise ValueError("ranks are a whole table's; a within-series rank reads the cells")

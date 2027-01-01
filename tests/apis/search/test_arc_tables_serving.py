@@ -645,7 +645,7 @@ def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue)
 
     with bound_release(first), held_family_memo():
         held = held_members(_FLOWS)
-    # `held` keeps the first request's decode alive, so `_held_decodes` still holds it.
+    # `held` keeps the first request's decode alive, so `held_decodes` still holds it.
     with bound_release(second), held_family_memo():
         swapped = list(held_members(_FLOWS).arcs)
     with bound_release(alike), held_family_memo():

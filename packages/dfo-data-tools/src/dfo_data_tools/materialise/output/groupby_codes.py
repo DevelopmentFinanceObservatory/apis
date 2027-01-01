@@ -989,7 +989,7 @@ def estimated_codes(codes: Codes, stats: pa.Table) -> pa.Array:
 def _first_failing(
     rows: Rows, failing: pa.Array, representative: pa.Array, stage: _Stage
 ) -> pa.Array:
-    """The failing groups in the order the row engine reaches them, ties all returned."""
+    """The failing groups the row engine can reach first, every tie included."""
     failing_groups = array_kernel("indices_nonzero", failing)
     first_rows = representative.take(failing_groups)
     if stage.first:

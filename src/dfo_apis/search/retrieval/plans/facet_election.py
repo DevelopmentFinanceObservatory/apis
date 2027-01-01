@@ -92,8 +92,8 @@ def rank_scope_candidates(
     window: RequestedWindow | None = None,
     policies: Mapping[str, FacetDefaultPolicy] | None = None,
 ) -> list[ScopeFacetCandidate]:
-    """Rank scope candidates by the places each covers, then by the window years it spans, keeping
-    declared defaults first.
+    """Rank scope candidates by the places each covers, then by the window years it spans. Where
+    some candidate has a declared default, only those with it are ranked.
 
     Coverage wins over depth because a scope read serves one latest point per place. A window no
     candidate reaches leaves the pool whole.

@@ -23,7 +23,7 @@ from tests.data_tools.materialise._group_support import (
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
-# B alone is bound to `_OTHER_ENTITY`, so it forms a separate chunk.
+# B alone is bound to `OTHER_ENTITY`, so it forms a separate chunk.
 _MEMBERS = (
     ("Stat_A", ENTITY, "100"),
     ("Stat_B", OTHER_ENTITY, "200"),

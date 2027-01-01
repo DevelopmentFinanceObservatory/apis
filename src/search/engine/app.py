@@ -304,7 +304,7 @@ async def _open_search_deps(
         logger.info("graph generation provider acquired (service base: %s)", settings().graph_base)
 
     # Build the code index's views before serving, from the index a request would read. `to_thread`
-    # includes the binding into the worker thread.
+    # carries the binding into the worker thread.
     with bound_served_release(release) as served:
         await asyncio.to_thread(prepare_index_views)
         await asyncio.to_thread(_warm_sources, served)
@@ -547,8 +547,8 @@ def _note_breadth_fallback() -> None:
 
 _CONVERSION_CATALOGUE_LOAD_S = 120.0
 _CONVERSION_CATALOGUE_STARTUP_WAIT_S = 15.0
-"""A slow upstream delays boot by this much at most. The app then serves with currency answers
-warning `unit_conversion_unavailable` while the load retries.
+"""About eight times a cold load. A slow upstream delays boot by this much at most. The app then
+serves, with currency answers warning `unit_conversion_unavailable`, while the load retries.
 """
 
 
@@ -613,7 +613,7 @@ def _request_scope(
     conversion_catalogue: ConversionCatalogueService | None,
     variable_breadth: VariableBreadthReader | None,
 ) -> Generator[None]:
-    """Bind the loaded snapshots, served release and breadth reader for one request, run
+    """Bind the loaded snapshots, served release and breadth reader for one request, which runs
     `UNMETERED`. `/v2`'s answer route sets its spend scope inside.
     """
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None

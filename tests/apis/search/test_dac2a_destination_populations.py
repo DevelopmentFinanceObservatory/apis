@@ -1649,8 +1649,8 @@ def _whole_of(part: DefinitePart) -> PartScope:
 def test_france_s_provider_whole_is_total_oda_to_all_recipients(
     monkeypatch: pytest.MonkeyPatch, recipient: str | None
 ) -> None:
-    """The provider whole rebinds the recipient side (`ProviderWhole.recipient`), so the pair has on
-    the composite where the switch alone is refused.
+    """The provider whole rebinds the recipient side (`ProviderWhole.recipient`), so the pair holds
+    on the composite where the switch alone is refused.
     """
     patched_coverage(monkeypatch, _AT_DEVELOPING)
     part = _france_answer(recipient)

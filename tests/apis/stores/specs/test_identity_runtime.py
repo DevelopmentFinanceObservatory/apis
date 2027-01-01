@@ -29,12 +29,12 @@ def test_release_requires_separate_working_and_cutover_files(tmp_path):
     rules = runtime.load_rules(tmp_path)
     assert rules.working == rules.baseline
     assert rules.aliases["later"] == "amount"
-    # The digest reads the decompressed cutover, so a gzip header's timestamp leaves it.
+    # The digest reads the decompressed cutover, so a gzip header's timestamp does not change it.
     (tmp_path / "cutover.json.gz").write_bytes(
         gzip.compress((CONTRACT / "taxonomy.fixture.json").read_bytes(), mtime=1)
     )
     assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
-    # The digest reads the parsed taxonomy, so the exporting commit leaves it.
+    # The digest reads the parsed taxonomy, so the exporting commit does not change it.
     for commit in ("a" * 40, "b" * 40):
         exported = json.loads((CONTRACT / "taxonomy.fixture.json").read_bytes())
         (tmp_path / "cutover.json.gz").write_bytes(

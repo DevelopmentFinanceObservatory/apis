@@ -169,7 +169,7 @@ def test_binding_satisfied_by_every_stat_var_serves_the_one_group(
 
 
 def test_lifetime_source_does_not_mask_windowed_method_missing_from_one_stat_var():
-    """A method pin must have in-window even when its source exists over the lifetime."""
+    """A method pin must have a facet in the window even when its source exists over the lifetime."""
     lifetime = {
         sv: [
             Facet(

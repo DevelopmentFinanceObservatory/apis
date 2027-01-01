@@ -383,8 +383,8 @@ def split_facet_ids_for_request(
 ) -> list[tuple[str, ...]]:
     """Pack sorted facet ids into the fewest requests that fit `budget`.
 
-    `SdmxClient.data` chunks variables separately, so multi-id chunks reserve room for the longest
-    variable or half the headroom. Sorting makes chunks deterministic.
+    `SdmxClient.data` chunks variables separately, so multi-id chunks reserve the larger of
+    the longest variable and half the headroom. Sorting makes chunks deterministic.
     """
     fixed_params: dict[str, str] = dict(entity_params(entities))
     if time_period is not None:

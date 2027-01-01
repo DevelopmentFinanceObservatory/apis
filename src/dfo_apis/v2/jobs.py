@@ -2,7 +2,7 @@
 
 The first read of a job goes through its recovery, which makes this the one `GET` that writes.
 `Prefer: wait=N` polls until one monotonic deadline taken as the request arrives, and no poll or
-recovery takes the answer past it.
+recovery made during the wait takes the answer past it. The first read's recovery can.
 """
 
 from __future__ import annotations

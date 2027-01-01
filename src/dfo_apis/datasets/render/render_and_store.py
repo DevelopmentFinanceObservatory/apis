@@ -129,7 +129,7 @@ def requests_default_enrichment_alone(
 
 
 def move_facts_deadline(deadline: float | None, *, subject_id: str) -> float | None:
-    """`None`, which skips and logs the facts, when less than the margin is left."""
+    """`None`, which skips the facts and logs the skip, when less than the margin is left."""
     now = monotonic()
     if deadline is not None and deadline - now < MOVE_FACTS_MARGIN_S:
         logger.info(

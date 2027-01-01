@@ -1158,6 +1158,8 @@ async def _fill_gap(
     )
     un_score = None if un_elected is None else un_elected.measured_score
     un_weak = _representative_score_is_weak(un_score)
+    # A UN answer that matches the phrase only weakly has no better claim than our `alternate_match`,
+    # which has data at the place.
     displaces_alternate = result.alternate_match is None or (un_elected is not None and not un_weak)
     answers = (
         second.status in ("definite", "candidates")

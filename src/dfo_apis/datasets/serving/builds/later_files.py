@@ -1,9 +1,9 @@
 """The files the worker prepares after publication: a version's xlsx and its bundle.
 
 Both are made from the version's stored files and inputs only, reading no graph, so the bytes are a
-function of the version's rows. Each attempt writes create-only under its prefix and records the
-file in a transaction fenced on the attempt, only while the row still records the canonical Parquet
-it read. A withdrawn version gets no file.
+function of the version's row, those under it and its recorded files. Each attempt writes
+create-only under its prefix and records the file in a transaction fenced on the attempt, only while
+the row still records the canonical Parquet it read. A withdrawn version gets no file.
 """
 
 from __future__ import annotations
@@ -168,8 +168,8 @@ def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
 
 @dataclass(frozen=True)
 class BundleInputs:
-    """What a bundle reads beside the version's files. `superseded_dataset` leaves no later version
-    to link.
+    """What a bundle reads beside the version's files. A dataset the importer `set_aside` has no
+    later version to link.
     """
 
     definition: StoredDefinition

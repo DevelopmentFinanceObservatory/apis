@@ -859,8 +859,8 @@ def _claim_single_member_slots(
     """Claim each unbound slot with one taxonomy value as that `sole_option`.
 
     The prompt asks the reply to do so and it can fail to, so the claim is stamped as the reply's
-    and judged like one. A taxonomy from a recall sample can miss values, which validation or the
-    walk refutes. A `requested_all` draft stays.
+    and judged like one. A taxonomy from a recall sample can miss values, so validation or the walk
+    may refute the claim. A `requested_all` draft stays.
     """
     taxonomy = shape_draft.slot_taxonomy or {}
     claimed: list[SlotBindingDraft] = []

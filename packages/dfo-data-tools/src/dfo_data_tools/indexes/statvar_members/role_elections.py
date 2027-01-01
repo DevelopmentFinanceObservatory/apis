@@ -105,8 +105,9 @@ def is_rereadable(
 ) -> bool:
     """Whether a later walk can settle an undismissed candidate otherwise.
 
-    A trusted read settles it. A batch read does not, nor does a candidate a budget left unread, nor
-    a bare trusted read beside one that showed a definition arc.
+    It cannot once a trusted read settled the candidate. It can where the candidate rests on a batch
+    read, as one a budget left unread does, or where its trusted read found no definition arc and
+    another read showed one.
     """
     if arcs_complete(dcid):
         return False

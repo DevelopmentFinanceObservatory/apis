@@ -98,7 +98,7 @@ def _recorded(record: Mapping[str, object]) -> Options:
 
 
 def _version(row: Mapping[str, object]) -> Options:
-    """A derived version is the first minting its files record, or unknown."""
+    """A derived version has the options of the first minting its files record, or unknown ones."""
     if row["derived"] is not True:
         return {} if row["derived"] is False else None
     links = cast("list[Mapping[str, object]] | None", row.get("links")) or []
@@ -966,6 +966,7 @@ def _snapshot(store: DatasetStore) -> Generator[Transaction]:
     with store.transaction() as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         tx.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
+        # Prints bytes as the text they hold, so the id search finds ids in them.
         tx.execute("SET LOCAL bytea_output = 'escape'")
         tx.execute("SET LOCAL row_security = off")
         yield tx

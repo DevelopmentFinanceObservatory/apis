@@ -47,8 +47,8 @@ def bind_request(menu: JevMenu) -> JevRequest:
     return state, _bind_questions(menu, query=request.query_text is not None)
 
 
-# Asks whether the reading measures exactly what the word names. A calibration run swaps the wording
-# with this.
+# Asks whether the reading measures exactly what the word names. A calibration run swaps these two
+# texts to choose the wording.
 STATED_WORD_INSTRUCTIONS = (
     "Does the measure {measure} measure only what '{word}' names in `variable_phrase`, "
     "under any wording, value or synonym? Judge the word alone, whatever the rest of the "

@@ -164,7 +164,7 @@ class _FrameTrackingLedger(ByteLedger):
 
 class _SwapBeforePermit(_CountedLedger):
     """`before_acquire` swaps the graph release between a request's entry and its reservation, and
-    `keep_waiting` is passed on so the first look sees it.
+    `keep_waiting` is passed on, so the request's first look sees the swap.
     """
 
     before_acquire: Callable[[], None] | None = None

@@ -140,6 +140,8 @@ _SHOWN_PAYLOAD = """(
         'removedIds', 'owedRemovals', 'pinnedIds', 'graceIds', 'graceTurn')
 )"""
 
+# `share_code_behind` must match `mapping.current_alias`, and the condition of `code_share` what
+# `share_layout.shows_more` counts.
 _PROJECTION = f"""
 SELECT c.*, {withdrawn_or_closed("c")} AS withdrawn, r.revision, r.editing_state, r.drawn_version,
        c.share_code IS NOT NULL AND EXISTS (

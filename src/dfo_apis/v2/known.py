@@ -242,8 +242,8 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ans
     if version is None or version.dataset_id != dataset_id:
         mapping = pinned_map.pinned_version_under(tx, dataset_id, version_id)
         if mapping is not None:
-            # The map row is written before or with the keep, so the target may be unkept and past
-            # its expiry, or withdrawn: its route's refusal answers.
+            # The map row is written with the unkept version row, or before the keep, so the target
+            # may be unkept and past its expiry, or withdrawn: its route's refusal answers.
             kept = available_version(
                 tx, dataset_id=mapping.dataset_id, version_id=mapping.new_version
             )

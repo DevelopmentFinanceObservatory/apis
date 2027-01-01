@@ -229,7 +229,7 @@ def test_boolean_dcid_how_value_drops_to_empty_placeholder():
 
 
 def test_boolean_literal_how_value_drops_to_empty_placeholder():
-    """Literal values do not survive spec identity minting (`_slot_binding_member`), so this calls
+    """Literal values do not survive spec identity minting (`slot_binding_member`), so this calls
     `heading_from_parts` directly.
     """
     shape = Shape(

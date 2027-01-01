@@ -4,9 +4,9 @@ An entry point writes progress and the terminal state under the claim's attempt.
 raises leaves the lease to lapse, and job recovery settles it. An attempt that lost its job writes
 nothing more.
 
-A release swap or a full ledger is not the job's fault: the job goes back on the queue without using
-an attempt, within limits. A rebuild that states an input's version again is the service's debt, so
-it names no caller and no cost check counts it.
+A worker attempt refused its ledger bytes by a release swap goes back on the queue without using an
+attempt, within limits. For want of room a file job does too, while a build fails as retryable. A
+rebuild that states an input's version again is the service's debt: no caller, no cost check.
 """
 
 from __future__ import annotations

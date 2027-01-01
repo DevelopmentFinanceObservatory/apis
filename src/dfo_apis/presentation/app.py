@@ -1,8 +1,8 @@
 """The Presentation surface: the lifespan that opens the stores and executor of the share
 operations. It serves no route, and the prefix stays reserved.
 
-It opens only with a share store injected or no `revision_store` injected, so a surface over test
-doubles reaches for no live database.
+The lifespan opens only with a share store injected or no `revision_store` injected, so a surface
+over test doubles reaches for no live database.
 """
 
 from __future__ import annotations

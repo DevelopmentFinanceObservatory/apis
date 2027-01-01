@@ -409,8 +409,8 @@ def spec_named_groups(spec: Spec) -> tuple[NamedGroup, ...]:
 def role_named_sets(
     groups: Iterable[NamedGroup], entities: Iterable[Entity]
 ) -> tuple[tuple[str, EntityGroup, frozenset[str]], ...]:
-    """Groups whose every member a role binds beside other places. A group whose node the role binds
-    is served at that node, so it is not named here.
+    """Groups whose every member a role binds, alone or beside other places. A group whose node the
+    role binds is served at that node, so it is not named here.
     """
     dcids_by_role: dict[str, set[str]] = {}
     for entity in entities:
@@ -1366,6 +1366,10 @@ def build_spec(
     Pass `answer` only if `answer_identity` computed it from these same arguments. Scope, qualifiers
     and slot provenance never feed identity. `pin_scope` binds the source slot to what `plan`
     serves. Where `scope_settled` is False, no count of the whole is stated as exact.
+
+    With `composite`, the arguments describe its table identity, and the Spec is minted under the
+    composite's. `identity_entities` is hashed in place of `entities`, which can collapse origin and
+    destination. `plan` is the read plan under the request's facet filter.
     """
     from dfo_apis.search.models.spec.spec import (
         Spec,

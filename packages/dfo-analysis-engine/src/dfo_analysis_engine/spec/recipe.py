@@ -179,7 +179,10 @@ def replay_key(
     execution_identities: Iterable[str],
     left_out_coverage: Sequence[Any] = (),
 ) -> str:
-    """`root_datasets` are `root_identity` values in the recipe's `roots` order."""
+    """`root_datasets` are `root_identity` values in the recipe's `roots` order.
+
+    A tree computed by several engine builds lists each, so no replay under one build has its key.
+    """
     preimage: dict[str, Any] = {
         "identity_version": REPLAY_KEY_IDENTITY_VERSION,
         "normal_form_hash": normal_form_hash,

@@ -2,7 +2,8 @@
 
 Code refuses an alternate on the declared axes, else the bind model's nomination stands:
 
-- pin: the query names a value on the axis and the alternate honours none.
+- pin: the query names a value on the axis, and the alternate honours none and differs from the
+  elected reading.
 - specialisation: a value on an axis the elected reading leaves open.
 - concept: a concept-axis value outside the elected one's.
 - default: a lower-ranked price basis where none was named.

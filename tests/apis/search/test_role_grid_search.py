@@ -749,7 +749,9 @@ def test_a_donor_only_dac1_question_answers_the_donor_totals_the_mint_serves(
 
 
 def test_a_question_opening_both_axes_over_two_datasets_mints_what_the_mint_serves():
-    """Neither axis joins on the first dataset's rows, so Search answers under the origin alone."""
+    """Neither open axis joins on the first dataset's own rows, so Search answers under the origin
+    alone.
+    """
     family = next(
         found
         for found in SHARED

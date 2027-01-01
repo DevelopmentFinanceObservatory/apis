@@ -1698,8 +1698,8 @@ def test_a_card_in_a_share_shows_again_once_its_version_is_issued_again(
 def test_an_operator_takes_over_a_withdrawal_and_stored_shares_withhold_the_card(
     presentation, store, copies, monkeypatch, capsys, cause
 ):
-    """The operator's replaces a withdrawal once and keeps the first cause, through the one function
-    by which the runtime role can change a cause.
+    """An operator's withdrawal replaces an earlier one once and keeps the first cause, through the
+    one function by which the runtime role can change a cause.
     """
     _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     drawn = _write(

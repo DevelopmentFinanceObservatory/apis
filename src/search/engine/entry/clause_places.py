@@ -217,8 +217,8 @@ def misreads_clauses(words: QuestionWords, parts: Sequence[ParsedPart]) -> bool:
 
 
 def merges_clauses(words: QuestionWords, parts: Sequence[ParsedPart]) -> bool:
-    """Whether `parts` certainly give a place to another clause's measure, or lack it for its
-    measure.
+    """Whether `parts` certainly give a place to the measure of another clause, or lack it for the
+    measure of its own clause.
     """
     parts = [_without_sectors_as_places(part) for part in parts]
     question = _Question(words, parts)

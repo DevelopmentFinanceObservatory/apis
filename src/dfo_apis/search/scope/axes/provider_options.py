@@ -611,8 +611,9 @@ def _pools_redistributed(providers: Collection[str]) -> bool:
 def inclusive_option(
     bilateral: BaseIdentity, source: InclusiveSource, facts: ScopeFacts, *, held: bool
 ) -> Option:
-    """The inclusive option over the part's identity without it. The current option over a range or
-    every year stays available.
+    """The inclusive option over the part's identity without it. The part's current option over a
+    range or every year is available whatever years the lines cover, unless it is refused or a
+    component table is excluded.
     """
     try:
         why = not_offered(bilateral, source) or _providers_not_offered(bilateral, source, facts)

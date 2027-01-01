@@ -74,9 +74,10 @@ def additive_across_entities(
 ) -> bool | None:
     """Whether a sum over places or parties is a total of the same measure.
 
-    False for any other `statType`, any denominator, or a per cent, rate or quotient unit. Else None
-    when a fact is unknown. A known non-additive `StatVar` outranks an unknown one. The rule reads
-    the unit and two arcs alone, so a dollar price or index with no denominator reads as additive.
+    False for a `statType` other than `measuredValue`, any denominator, or a per cent, rate or
+    quotient unit. Else None when a fact is unknown. A known non-additive `StatVar` outranks an
+    unknown one. The rule reads the unit and two arcs alone, so a dollar price or index with no
+    denominator reads as additive.
     """
     readings = {_unit_reading(cell) for cell in units}
     if readings & _INTENSIVE:

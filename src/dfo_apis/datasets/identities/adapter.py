@@ -204,8 +204,8 @@ def to_materialisation_request(
     query: MemberQuery, *, shape: StatVarShape, code_index: CodeIndex
 ) -> MaterialisationRequest:
     """A facet binds a `ref`, or a unit `request`, or for provenance a set of `refs`. Refs naming
-    several datasets leave provenance unbound, and the read's scope elects among them. A
-    component's shape is read under the component's identity.
+    several datasets leave provenance unbound, and selection elects among them within the read's
+    scope. A component's shape is read under the component's identity.
 
     Raises:
         IdentityError: A binding is malformed.

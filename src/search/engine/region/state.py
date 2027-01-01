@@ -458,7 +458,7 @@ class CodeRule:
     shape has the property and binds none; outside a shape lacking it.
 
     With `excluded` (the run of words naming codes to leave out) it reads the other way: met only
-    when the property is bound to none of them.
+    when the property is bound and no value of it is one of them or lies under one.
     """
 
     property_dcid: str
@@ -474,7 +474,8 @@ class ValueRule:
 
     values: frozenset[tuple[str, str]]
     code_systems: frozenset[str] = frozenset()
-    # The drafted set holding these values. An answer applies it by membership. Empty otherwise.
+    # The set of two or more values the bind drafted `values` in, which an answer applies by
+    # membership. Empty for a value drafted alone.
     drafted_set: frozenset[tuple[str, str]] = frozenset()
 
 
@@ -862,6 +863,7 @@ class ResolveState:
     entities: list[str]
     date_request: DateRequest | None
     detect_query: str
+    # Checks the directions the door states against the query's wording, and never supplies one.
     role_query: str
     # A self-flow can list both axes. An absent name uses the default handling.
     entity_roles: dict[str, list[DoorRole]] = field(default_factory=dict)

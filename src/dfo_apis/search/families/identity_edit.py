@@ -80,7 +80,8 @@ def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/i
 
 
 def open_requested_role(identity: BaseIdentity, *, role: str) -> BaseIdentity:
-    """`identity` with the flow axis `role` names opened, so options elect what binding it would.
+    """`identity` with the flow axis `role` names opened, so its options read the population that an
+    edit binding the axis elects.
     Keys match by axis, since they keep the caller's spelling.
     """
     axis = role_key_axis(role)

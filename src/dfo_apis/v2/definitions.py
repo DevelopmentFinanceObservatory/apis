@@ -3,8 +3,8 @@
 Any origin may post. A restore whose bytes are those the registry has under the id is trusted: it
 reads no alias table, taxonomy, graph or line check, so that a later change to any of them leaves it
 restorable, but a derived one still has its inputs checked. Any other restore, a new definition and
-an edit are checked before anything is stored, and one that no version of which can build is
-refused. An edit and a posted definition with the same result get the same id.
+an edit are checked before anything is stored, and one of which no version can build is refused.
+An edit and a posted definition with the same result get the same id.
 """
 
 from __future__ import annotations

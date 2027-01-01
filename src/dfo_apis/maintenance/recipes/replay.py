@@ -363,6 +363,12 @@ def recorded_file(
 
 
 class ReplayOutcome(StrEnum):
+    """`RENDERING_UNPROVEN`: both match, but a root is `RENDERING_SHARED`, so it signs nothing off.
+    `OVER_JOB_BUDGET` is this job's own bound and says nothing of the recipe; `OVER_CEILING` is one
+    that every instance shares. `ROOTS_UNREADABLE` includes a root with options the runner does not
+    read.
+    """
+
     EQUAL = "equal"
     RENDERING_UNPROVEN = "rendering_unproven"
     DIFFERS = "differs"

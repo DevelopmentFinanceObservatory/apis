@@ -102,7 +102,8 @@ def whole_reading(
 ) -> WholeReading | None:
     """The whole population `dcids` stand for in every one of `datasets` over `years`, or `None`.
 
-    One dcid needs agreeing markers, several must be exactly one whole total set.
+    One dcid needs agreeing markers, several must be exactly one whole total set, and what they
+    cover must include the `official` class.
     """
     return _reading(dcids, datasets=datasets, within=lambda marker: _within(marker, years))
 

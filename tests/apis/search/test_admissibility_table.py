@@ -2794,7 +2794,8 @@ def test_a_named_measure_noun_refuses_a_shape_every_member_of_which_measures_ano
     shape, reason, monkeypatch
 ):
     """A share of GDP spent on education has another expenditure type on every member, so it
-    measures something else. One member of that type, or silent on it, keeps a shape.
+    measures something else. One health member, or one silent on the expenditure type, keeps a
+    shape, and so does another population type.
     """
     monkeypatch.setattr(
         "dfo_apis.search.families.values.bound_values.held_members",

@@ -77,7 +77,7 @@ CREATE TABLE datasets.version_sum_refusal (
 
 _LEASE_END_SQL = "claimed_at + make_interval(secs => lease_seconds)"
 
-# `operation_store._now_minus` writes fixed point, so this is every form it emits.
+# `now_minus` writes fixed point, so this is every form it emits.
 _NOW_MINUS = re.compile(r"\(clock\.t - make_interval\(secs => (-?[0-9]+\.[0-9]+)\)\)")
 
 _QUOTED_LITERAL_OR_PERCENT = re.compile(r"('(?:[^']|'')*')|%(.)")

@@ -165,7 +165,7 @@ class SideSums:
     """One side's sums per (key, period) and what its slice resolved to.
 
     A key with no rows has no entry. `entities` counts distinct entity combinations outside `by`.
-    `totals_left_out` are the group totals rows left out of each pooled role.
+    `totals_left_out` are the rows of the group totals left out of each pooled role.
     """
 
     stat_var: str
@@ -596,7 +596,7 @@ class PeriodPairing:
 
     `matched` and `matched_denominator` are cell positions, ordered by key then period. Keys sharing
     no period are left out and named. Coverage counts (key, period) cells, a pooled group's periods
-    once. A pooled denominator has no per-key `only_periods`.
+    once. A pooled denominator leaves `denominator_only_periods` empty.
     """
 
     matched: pa.Array

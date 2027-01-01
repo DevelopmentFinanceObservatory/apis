@@ -328,8 +328,8 @@ class ShareStore(Protocol):
         """`set_slot_check` plus a `served_frame` entry, in one transaction under the share row
         lock.
 
-        Also requires a live share whose latest revision shows `card` in `slot`. Returns whether it
-        wrote.
+        Also requires a live share that is not taken down, whose latest revision shows `card` in
+        `slot`. Returns whether it wrote.
         """
         ...
 
@@ -892,7 +892,7 @@ def slot_versions(
 
 @dataclass(frozen=True)
 class LiveShareFrame:
-    """`checked_frame` is `None` before the slot's first read claims a check."""
+    """`checked` is `None` before the slot's first read claims a check."""
 
     share_id: str
     revision: int

@@ -186,7 +186,7 @@ def test_time_period_bare_bytes_rejected(client_and_transport):
     assert calls == []
 
 
-# `str` is a `Sequence[str]`, which `_or_list` would split into characters.
+# `str` is a `Sequence[str]`, which `or_list` would split into characters.
 
 
 def test_data_variables_bare_string_rejected(client_and_transport):

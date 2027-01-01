@@ -177,7 +177,7 @@ def test_a_preflight_allows_every_header_the_contract_documents(monkeypatch, ser
 
 
 def test_deployed_app_preflight_carries_trace_id_header(monkeypatch):
-    """`_trace_id_dispatch` wraps `CORSMiddleware`, so it stamps preflights that never reach
+    """`trace_id_dispatch` wraps `CORSMiddleware`, so it stamps preflights that never reach
     further.
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")

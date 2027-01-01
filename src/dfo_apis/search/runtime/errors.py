@@ -303,7 +303,9 @@ class FamilyNotResolvableError(Exception):
 
 
 class MembershipTooBroadError(Exception):
-    """A resubmit's family is too broad for the mint, which answers `scope_too_broad`."""
+    """A resubmit's family that the mint refuses as too broad: past the subject ceiling or the member
+    cap. The resubmit answers the part `scope_too_broad`.
+    """
 
 
 class DefaultScopeIndexSourcedError(Exception):

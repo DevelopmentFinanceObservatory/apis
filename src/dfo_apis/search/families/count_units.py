@@ -1,8 +1,8 @@
 """Which facet units describe counts.
 
 A `StatVar` measuring `value` (every SDG and UN System variable) says it counts only through its
-unit. The UN System names count units by SDMX `UNIT_MEASURE` code (`COUNT`, `COUNT_*`,
-`RATIO_COUNT_*`, `AVG_COUNT_*`).
+unit. The UN System names count units by SDMX `UNIT_MEASURE` code: `COUNT` and `COUNT_*` are
+counts, while `RATIO_COUNT_*` and `AVG_COUNT_*` are not.
 """
 
 from __future__ import annotations

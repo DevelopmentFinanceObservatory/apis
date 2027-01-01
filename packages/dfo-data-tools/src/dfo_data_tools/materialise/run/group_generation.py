@@ -113,6 +113,10 @@ _DISPATCH_CHUNK_TARGET_MEMBERS = 16
 
 One shared scope with only `member_concurrency` lanes would put the whole group in the first wave.
 This bounds the completed member tables held ahead of the oldest unconsumed chunk.
+
+A larger target fetches no faster, since the slowest reply sets the time, and lowers the sync
+estimate, so a large composite could fall within `sync_budget_requests` and run inline. Past about
+70 variables over 254 places, one request starts to fail.
 """
 
 
@@ -193,9 +197,9 @@ def _probe_group_members(
 class _GroupPlan:
     """The group's shared selections and per-member fetch plans, in request order.
 
-    Members left out serve nothing: `off_cadence_members` report another period in the window,
-    `out_of_window_members` only points outside it, and `unserved_members` sit under another source,
-    unit or method.
+    Members left out serve nothing: `off_cadence_members` have points in the window at another
+    observation period (grain), `out_of_window_members` have points only outside it, and
+    `unserved_members` sit under another source, unit or method.
     """
 
     selections: dict[str, FacetSelection]
@@ -409,7 +413,7 @@ class GroupRowStreamer:
 
     def _generate_one_chunk(self, chunk: ShapeChunk) -> dict[int, _ConvertedMember]:
         """Fetch a chunk and convert each member in one pool worker, with no per-member ceiling
-        check.
+        check after the fetch.
 
         Keys are dcid-sorted positions. Worker timings run in parallel, so they sum past wall time.
         """

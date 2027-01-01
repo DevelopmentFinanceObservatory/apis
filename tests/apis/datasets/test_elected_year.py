@@ -457,7 +457,7 @@ def test_a_named_year_after_the_build_year_states_no_year_coverage(
 
 
 def test_a_latest_variable_that_elected_no_year_states_only_the_series_it_leaves_out():
-    """Its two donors with 2025 serve it."""
+    """The two donors with 2025 serve the read, and the seven others are left out."""
     assert _counted(
         _index({_AID: _MALAWI}),
         year=2025,

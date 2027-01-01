@@ -154,8 +154,8 @@ def _row_units(
 
 
 def _zero_years(record: DescriptionRecord, cautions: Sequence[Caution]) -> set[str]:
-    """A share or quotient counts a missing year as zero only when more than one year of a step
-    does, since it has a value where one side has no figure.
+    """The steps that count a missing year as zero: averages and totals, and shares and quotients
+    too unless only one year of each step counts so.
     """
     zeros = [each.finding.as_zero for each in cautions if each.finding.as_zero is not None]
     if not zeros:

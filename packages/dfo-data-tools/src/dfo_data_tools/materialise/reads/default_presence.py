@@ -62,8 +62,9 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from dfo_data_tools.platform.runtime.request_deadline import detached_context
 
 MAX_EVERY_PLACE: Final = 5_000
-"""The most places a variable's scope lists. A row of `datasets.capped_place_list` does not name the
-cap its list passed, so raising this or `MAX_EVERY_PLACE_BYTES` means emptying that table.
+"""The most places a scope lists before it falls back to countries. 40 members at this size fit
+`MAX_COLLECTION_PROBE_PAIRS`. A row of `datasets.capped_place_list` does not name the cap its list
+passed, so raising this or `MAX_EVERY_PLACE_BYTES` means emptying that table.
 """
 
 
@@ -72,7 +73,9 @@ MAX_EVERY_PLACE_BYTES: Final = MAX_EVERY_PLACE * 64
 
 
 EVERY_PLACE_SECONDS: Final = 2.0
-"""How long a request waits before it takes the countries; the read runs on to `SETTLE_SECONDS`."""
+"""How long a request waits before it takes the countries; the read runs on to `SETTLE_SECONDS`.
+Reads that take longer on dev list hundreds of thousands of places or fail.
+"""
 
 
 SETTLE_DEADLINE_SECONDS: Final = 30.0
@@ -84,7 +87,9 @@ MAX_QUEUED_SETTLES: Final = 1_000
 
 
 MAX_COLD_READS_PER_REQUEST: Final = 100
-"""Bounds one request's wait; the rest take their countries and queue to settle."""
+"""Bounds one request's wait; the rest take their countries and queue to settle. On dev this many
+light reads finish within `EVERY_PLACE_SECONDS`.
+"""
 
 
 pool = ThreadPoolExecutor(max_workers=SETTLE_THREADS, thread_name_prefix="place-scope")
