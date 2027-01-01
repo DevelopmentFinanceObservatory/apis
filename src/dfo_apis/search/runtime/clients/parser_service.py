@@ -93,7 +93,7 @@ _HEALTH: dict[ParserErrorKind, bool | None] = {
 
 
 def may_read_later(reason: str) -> bool:
-    """Whether the parser gave no reading for a `reason` that says nothing of the query, so a
+    """Whether the parser did not read a query for a `reason` that says nothing of the query, so a
     later call may give one. A reason that is no `ParserErrorKind` is about the query."""
     return reason in _HEALTH and _HEALTH[reason] is not True
 

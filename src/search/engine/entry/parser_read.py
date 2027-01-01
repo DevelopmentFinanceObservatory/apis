@@ -277,8 +277,8 @@ async def read_query(
 
     Raises:
         EngineInputError: The fallback measures what `query` leaves out, or neither of its two
-            readings fits the contract and no service was down, and the parser gave no
-            misreading.
+            readings fits the contract while every service was up. Where the parser gave a
+            misreading, that one is served.
         LLMInfraError: The fallback's call failed, and the parser gave no misreading.
         QuestionUnread: The fallback did not give a reading
             and no warning states what the parser's misreading leaves wrong, or no time is left.
