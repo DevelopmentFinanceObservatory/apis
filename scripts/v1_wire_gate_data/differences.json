@@ -1043,25 +1043,25 @@
   {
    "pointer": "/probe/resolve-delete/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/probe/search-capabilities-delete/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/probe/stated-scope-read/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/capabilities/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1073,7 +1073,7 @@
   {
    "pointer": "/replay/search/capabilities/1/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1085,7 +1085,7 @@
   {
    "pointer": "/replay/search/healthz/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1167,13 +1167,13 @@
   {
    "pointer": "/replay/search/options-empty-body/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/options-empty-body/1/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1191,19 +1191,19 @@
   {
    "pointer": "/replay/search/resolve-empty-body/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resolve-empty-body/1/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resolve-q-bound-slot-recipient/0/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1215,7 +1215,7 @@
   {
    "pointer": "/replay/search/resolve-q-bound-slot-recipient/1/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1227,7 +1227,7 @@
   {
    "pointer": "/replay/search/resolve-q-bound-slot-sector/0/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1239,7 +1239,7 @@
   {
    "pointer": "/replay/search/resolve-q-bound-slot-sector/1/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1251,13 +1251,13 @@
   {
    "pointer": "/replay/search/resolve-q-multi-part/0/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resolve-q-multi-part/0/body/parts/1/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1269,13 +1269,13 @@
   {
    "pointer": "/replay/search/resolve-q-multi-part/1/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resolve-q-multi-part/1/body/parts/1/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1287,7 +1287,7 @@
   {
    "pointer": "/replay/search/resolve-q-oda-to-kenya/0/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1299,7 +1299,7 @@
   {
    "pointer": "/replay/search/resolve-q-oda-to-kenya/1/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1311,7 +1311,7 @@
   {
    "pointer": "/replay/search/resolve-q-population/0/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1323,7 +1323,7 @@
   {
    "pointer": "/replay/search/resolve-q-population/1/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1341,13 +1341,13 @@
   {
    "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resolve-q-untied-share/0/body/parts/1/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1365,13 +1365,13 @@
   {
    "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resolve-q-untied-share/1/body/parts/1/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1383,7 +1383,7 @@
   {
    "pointer": "/replay/search/resolve-q-walked-debt-interest/0/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1395,7 +1395,7 @@
   {
    "pointer": "/replay/search/resolve-q-walked-debt-interest/1/body/parts/0/no_data/flagged_match/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1407,7 +1407,7 @@
   {
    "pointer": "/replay/search/resolve-q-walked-female-population/0/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1419,7 +1419,7 @@
   {
    "pointer": "/replay/search/resolve-q-walked-female-population/1/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1431,19 +1431,19 @@
   {
    "pointer": "/replay/search/resolve-unknown-kind/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resolve-unknown-kind/1/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resubmit-untied-share/0/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1455,7 +1455,7 @@
   {
    "pointer": "/replay/search/resubmit-untied-share/1/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1467,19 +1467,19 @@
   {
    "pointer": "/replay/search/resubmit-version-2/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resubmit-version-2/1/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
    "pointer": "/replay/search/resubmit-walked-female-population/0/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1491,7 +1491,7 @@
   {
    "pointer": "/replay/search/resubmit-walked-female-population/1/body/parts/0/spec/resolved/trace/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
@@ -1601,7 +1601,7 @@
   {
    "pointer": "/replay/search/stated-scope-empty-body/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
-   "head": "cap_374d1998a403b7bc",
+   "head": "cap_bbf12a2d77f131e8",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
