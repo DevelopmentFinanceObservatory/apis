@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import csv
 import html
 import json
 import logging
@@ -166,7 +167,14 @@ class _Files:
         return (self.pinned if tier is StorageTier.pinned else self.objects).root
 
     def signed_url(
-        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+        self,
+        tier: StorageTier,
+        object_name: str,
+        *,
+        sha256: str,
+        content_type: str,
+        filename: str,
+        method: str = "GET",
     ) -> str:
         if not (self._root(tier) / object_name).exists():
             raise ObjectMissing(bucket=tier.value, object_name=object_name)
@@ -548,7 +556,12 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
     keys = ("kind", "served", "source", "start_year", "end_year")
     assert [{key: run[key] for key in keys} for run in recorded] == expected
     stated = part["coverage"].get("held_back_runs", [])
-    assert built["coverage"].get("held_back_runs", []) == stated
+    of_version = built["coverage"].get("held_back_runs", [])
+    # Only a build reads the amounts that a share is of.
+    assert [run.pop("reported_share") for run in of_version] == [
+        {"basis": "value", "share": 1.0, "against": 2024} for _ in expected
+    ]
+    assert of_version == stated
     assert stated == [
         {
             "partial": run["kind"] == "partial",
@@ -556,6 +569,7 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
             "source": run["source"],
             "start_year": run["start_year"],
             "end_year": run["end_year"],
+            "source_name": run["source_name"],
         }
         for run in recorded
     ]
@@ -895,10 +909,11 @@ def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_
     2022?"""
     rig = _rig(store, tmp_path)
     numbered = tuple(f"country/{number}" for number in range(1, 16))
-    # The graph gives Uganda no name, and the code index does.
-    places = ("country/UGA", *numbered)
+    # The graph gives Kenya no name, and the code index does.
+    places = ("country/KEN", *numbered)
     graph = cast("FakeMintGraphReader", rig.deps.graph)
     graph._arcs = {**graph._arcs, **{each: {"name": (f"Place {each[8:]}",)} for each in numbered}}
+    graph._arcs["country/KEN"] = {**graph._arcs["country/KEN"], "name": ()}
     late = LatestYear(elected=2022, served=2022, newer=("2023", places))
     reads = build.materialise_definition
 
@@ -913,10 +928,14 @@ def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_
 
     [caution] = [each for each in first["warnings"] if each["code"] == "date_coverage_partial"]
     assert "Place 4, and 11 more have no figure for 2023" in caution["detail"]
-    assert "Uganda, Place 1" in caution["detail"]
+    assert "Kenya, Place 1" in caution["detail"]
     assert [each["id"] for each in caution["params"]["members"]] == [*places]
     assert caution["params"]["count"] == 16
     assert not schema_errors("VersionFacts", first)
+    # The preview and the CSV name Kenya as the warning does.
+    assert {each["recipient"] for each in first["preview"]} == {"Kenya"}
+    with next(tmp_path.rglob("data.csv")).open() as file:
+        assert {row["recipient_label"] for row in csv.DictReader(file)} == {"Kenya"}
     assert (again["id"], again["warnings"]) == (first["id"], first["warnings"])
 
 
@@ -2899,6 +2918,14 @@ def test_a_file_not_yet_written_is_pending_on_route_8_and_answers_file_pending(
         file_format,
         f"{cv}:{file_format}",
     )[0]
+    # A file queued for longer than a running worker takes waits for one to start.
+    _sql(
+        "UPDATE datasets.operation SET submitted_at = submitted_at - interval '20 seconds' "
+        "WHERE id = %s RETURNING id",
+        job_id,
+    )
+    starting = _data(rig, cv, file_format)
+    assert 20 <= int(starting.headers["retry-after"]) <= 30
     rig.runtime.job_store.claim(job_id, submission_count=0)
     claimed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
     assert claimed.headers["retry-after"] == "3"
@@ -3181,12 +3208,26 @@ def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monk
     )
 
 
+def test_a_link_checker_reaches_a_cited_version_with_head(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    for path in (f"/v/{cv}", f"/v/{cv}/data"):
+        cited = rig.client.head(path, follow_redirects=False)
+        assert (cited.status_code, cited.content) == (303, b"")
+        assert rig.client.head(cited.headers["location"], follow_redirects=False).status_code in {
+            200,
+            302,
+            303,
+            307,
+        }
+
+
 def test_a_post_to_the_data_link_is_not_allowed(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     response = rig.client.post(f"/v2/datasets/{rig.dataset}/versions/{cv}/data")
     assert response.status_code == 405
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
     assert response.json()["code"] == "method_not_allowed"
 
 

@@ -198,6 +198,7 @@ from search.engine.region.source_choice import (
     with_withheld_composites,
 )
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
+from search.engine.region.suggested_places import with_suggested_places
 from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.region.whole_totals import stating_wholes
@@ -613,6 +614,8 @@ async def resolve_variable(
                 )
             if failed_read:
                 lost.reads.append("party reading")
+                if may_answer_later(exc):
+                    lost.unfinished.append("party reading")
             raise PartyReadingWithdrawn(lost=lost) from exc
         if result.specs and state.scope is not None and state.scope.named:
             # An included source none of whose provenances serves the answer served nothing of
@@ -976,7 +979,7 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
     if not state.unevaluated_alternates:
         return result
     assert state.alternates_presence_failure is not None
-    note_degraded_read("alternate presence")
+    note_degraded_read("alternate presence", unfinished=state.alternates_may_answer_later)
     warning = alternates_unevaluated_warning(state.alternates_presence_failure)
     return dataclasses.replace(result, warnings=(*result.warnings, warning))
 
@@ -1186,7 +1189,7 @@ async def _default_after_others(
         _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
         if isinstance(exc, _UPSTREAM_FAILURES):
             started.unfinished = may_answer_later(exc)
-            note_degraded_read("default-after-others pass")
+            note_degraded_read("default-after-others pass", unfinished=started.unfinished)
         elif not withdrawn and not isinstance(exc, _REQUEST_REFUSALS):
             logger.exception(
                 "the default-after-others pass of part %d failed", first.variable_index
@@ -1200,6 +1203,8 @@ async def _default_after_others(
     _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
     if not facts:
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
+        if reads.unfinished and second.status == "no_data":
+            started.failed = started.unfinished = True
         chosen, inferred, warnings = result, result.inferred_facts, result.warnings
     else:
         carry(reads)
@@ -1782,6 +1787,7 @@ async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> Re
                     # Every requirement departs here, once, as the judgement of the part's
                     # final answer leaves it (`with_requirement_departures`).
                     log_would_refuse(state, result)
+                    result = await with_suggested_places(result, state)
                     result = _stating_unevaluated(
                         dataclasses.replace(
                             with_requirement_departures(

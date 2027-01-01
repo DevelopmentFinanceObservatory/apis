@@ -9,7 +9,7 @@ rows and parent and every entity option its coverage. Without it the part lists 
 `answer` it asks for the reads a route 4 answer shows, observations and skills.
 
 Parts are cached per instance in `DescribedParts`. The key has the generation stamp the request
-binds, the content key of the release it binds (`served_content_key`), the dataset id, its definition's digest and the
+binds, the content key of the release it binds (`served_content_key`), the current year, the dataset id, its definition's digest and the
 coverage and answer flags. The release's code index and coverage decide every option's availability.
 An entry built with coverage or answer reads also serves an ask without them. A part built from a
 cut read (`DescribedPart.cut`) is returned uncached, and a request that sets `skip_cache` neither reads nor writes the cache. The lookup runs before
@@ -56,6 +56,7 @@ from dfo_apis.search.families.values.measure_election import index_decides_membe
 from dfo_apis.search.models.parts.envelope import Menu
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
@@ -145,10 +146,15 @@ class NotDescribed(Exception):
         self.cause = cause
 
 
-type _Key = tuple[str, str, str, str, bool, bool]
+type _Key = tuple[str, str, int, str, str, bool, bool]
 
 _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
 """The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
+
+
+def _asked(stamp: str, stored: StoredDefinition, *, release: str) -> tuple[str, str, int, str, str]:
+    """A key without its flags. The latest year a part states is read against the current one."""
+    return (stamp, release, current_year(), stored.spec_id, stored.identity_digest)
 
 
 class DescribedParts:
@@ -176,7 +182,7 @@ class DescribedParts:
         fullest entry that has all the ask reads. An entry read for an answer without coverage
         lacks the unit and method menus (`describe_resolution`), so it serves no other ask with
         `menus`."""
-        key = (stamp, release, stored.spec_id, stored.identity_digest)
+        key = _asked(stamp, stored, release=release)
         with self._lock:
             for flags in _SERVING_FLAGS:
                 if (
@@ -195,14 +201,7 @@ class DescribedParts:
         `release`, unless a read behind it was cut."""
         if described.cut:
             return
-        key = (
-            stamp,
-            release,
-            stored.spec_id,
-            stored.identity_digest,
-            described.coverage,
-            described.answer,
-        )
+        key = (*_asked(stamp, stored, release=release), described.coverage, described.answer)
         with self._lock:
             self._entries[key] = described
 
@@ -342,7 +341,7 @@ async def described_part(
         async with until_deadline(ends):
             return await run(shared)
 
-    key = (stamp, release, stored.spec_id, stored.identity_digest, coverage, answer)
+    key = (*_asked(stamp, stored, release=release), coverage, answer)
     joinable_until = min(shared.soft, ends) - settings().request_timeout_s + JOIN_S
     return await parts.run_or_join(key, shared_run, joinable_until=joinable_until)
 
@@ -432,13 +431,13 @@ def _cut_menus(resolution: Resolution) -> frozenset[Menu] | None:
 
 
 def _unsettled(part: Part) -> bool:
-    """Whether `part` stands on the countries fallback one request took: a reading whose
-    scope is `ResolvedScope.unsettled`, or a refusal that is `NoData.search_unfinished`."""
+    """Whether `part` stands on a lost read (`search_unfinished`) or on the countries fallback
+    one request took (`ResolvedScope.unsettled`)."""
     if isinstance(part, NoDataPart):
         spec = part.no_data.flagged_match
         unfinished = part.no_data.search_unfinished
     else:
         spec = part.spec if isinstance(part, DefinitePart) else None
-        unfinished = False
+        unfinished = isinstance(part, DefinitePart) and part.search_unfinished
     scope = spec.resolved.scope if spec is not None else None
     return unfinished or (scope is not None and scope.unsettled)

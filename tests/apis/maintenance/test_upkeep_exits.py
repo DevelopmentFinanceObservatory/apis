@@ -8,13 +8,15 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance import conversation_export, upkeep
 from dfo_apis.presentation.components.mapping import Mapped, Outcome
-from dfo_data_tools.platform.telemetry.job_output import key_digest
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, key_digest
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
@@ -254,7 +256,9 @@ def test_map_components_exits_1_while_it_leaves_work(
     monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
     monkeypatch.setattr(
-        upkeep, "reconcile_owners", lambda presentation, owners: applied.append(owners) or 0
+        upkeep,
+        "reconcile_owners",
+        lambda presentation, owners: applied.append(owners) or Counter(named=1),
     )
     monkeypatch.setattr(upkeep, "map_components", lambda **_: next(results))
     monkeypatch.setattr(
@@ -268,16 +272,16 @@ def test_map_components_exits_1_while_it_leaves_work(
         upkeep, "emit", lambda event, **line: lines.append({"event": event, **line})
     )
     owners = tmp_path / "owners.json"
-    owners.write_text("{}")
+    owners.write_text('{"old_1": "user-ana"}')
 
     assert (
         upkeep.map_components_command(
-            after="", limit=1, owner_export=owners, drain=drain, dry_run=dry_run
+            after="", limit=1, owner_export=str(owners), drain=drain, dry_run=dry_run
         )
         == status
     )
     assert next(results, None) is None
-    assert applied == ([] if dry_run else [{}])
+    assert applied == ([] if dry_run else [{"old_1": "user-ana"}])
     assert {line["dry_run"] for line in lines} == {dry_run}
     deferred = sum(count for count, _ in batches)
     named = [line for line in lines if line["event"] == "legacy_component_stays_on_v1"]
@@ -306,3 +310,23 @@ def test_map_components_exits_1_while_it_leaves_work(
     assert [line["ids_left"] for line in batch_lines] == [after is not None for _, after in batches]
     # An id opens its page, so no line gives one.
     assert not any(old_id in json.dumps(lines) for old_id in ("old_", "cmp_shown"))
+
+
+def test_share_owners_come_from_a_file_or_an_object(monkeypatch, tmp_path):
+    """The export links people to shares, so a refusal quotes no id of it."""
+    gcs = FakeGCSClient()
+    monkeypatch.setattr(gcs, "close", lambda: None, raising=False)
+    held = gcs.bucket("working-bucket").objects
+    held["parts/owners.json"] = b'{"share_a": "user-ana", "share_b": null}'
+    held["torn.json"] = b'{"share_a": 7}'
+    monkeypatch.setattr(conversation_export.storage, "Client", lambda: gcs)
+    (tmp_path / "owners.json").write_bytes(held["parts/owners.json"])
+
+    owners = {"share_a": "user-ana", "share_b": None}
+    assert upkeep.share_owners("gs://working-bucket/parts/owners.json") == owners
+    assert upkeep.share_owners(str(tmp_path / "owners.json")) == owners
+    with pytest.raises(conversation_export.ExportRefused):
+        upkeep.share_owners("gs://working-bucket/absent.json")
+    with pytest.raises(JobRefusal) as refused:
+        upkeep.share_owners("gs://working-bucket/torn.json")
+    assert "share_a" not in str(refused.value)

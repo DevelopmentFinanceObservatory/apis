@@ -1086,6 +1086,7 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
                 _words_with_wdi(),
                 component_id="cmp_Ab3dE5gH7k",
                 revision=2,
+                retrieved=record.evidence.prepared,
                 inputs=inputs,
             )
         )
@@ -1261,6 +1262,7 @@ def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -
             _words_with_wdi(),
             component_id="cmp_Ab3dE5gH7k",
             revision=2,
+            retrieved=record.evidence.prepared,
             inputs=inputs,
         )
     )
@@ -1320,6 +1322,7 @@ def test_a_source_card_names_its_sources_clipped_as_the_kit_vector_does() -> Non
             sources=list(labels),
             component_id=vector["describes"]["component_id"],
             revision=vector["describes"]["revision"],
+            retrieved=record.evidence.prepared,
         )
     )
 

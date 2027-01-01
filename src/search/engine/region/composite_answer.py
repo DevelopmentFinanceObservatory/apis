@@ -672,7 +672,7 @@ async def _resubmit(
         except EngineInputError:
             return _LostRead(timed_out=False, cause="refused its identity")
         except LOST_READ_ERRORS as exc:
-            note_lost_read(f"resubmit preview: {about}", exc)
+            note_lost_read(f"resubmit preview: {about}", exc, beside=True)
             timed_out = isinstance(exc, READ_DEADLINE_ERRORS)
             logger.warning(
                 "resubmit preview: %s spec_id=%s %s",
@@ -841,7 +841,7 @@ class PlanPreview:
                 ):
                     observations, warning = await asyncio.to_thread(reader.observations)
             except LOST_READ_ERRORS as exc:
-                note_lost_read("merged preview", exc)
+                note_lost_read("merged preview", exc, beside=True)
                 timed_out = isinstance(exc, READ_DEADLINE_ERRORS)
                 logger.warning(
                     "merged preview: plan read %s",

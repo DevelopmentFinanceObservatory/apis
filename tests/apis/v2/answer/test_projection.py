@@ -110,6 +110,16 @@ def fixture_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     _use_fixture_rules(monkeypatch)
 
 
+def _unstated(node: object) -> set[str]:
+    """The code of every warning anywhere in `node` that has no sentence for a reader."""
+    if isinstance(node, list):
+        return set().union(*map(_unstated, node))
+    if not isinstance(node, dict):
+        return set()
+    own = {w["code"] for w in node.get("warnings") or [] if not w.get("detail")}
+    return own.union(*map(_unstated, node.values()))
+
+
 def _panel() -> list[tuple[str, Resolution]]:
     out = []
     for path in sorted(PANEL_DIR.glob("*.jsonl.gz")):
@@ -143,6 +153,7 @@ def test_the_panel_has_every_recorded_answer() -> None:
 @pytest.mark.parametrize(("case", "response"), PANEL, ids=[case for case, _ in PANEL])
 def test_a_panel_answer_projects_onto_the_contract(case: str, response: Resolution) -> None:
     answer = project(response, context=CONTEXT)
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
     assert [p["index"] for p in answer["parts"]] == list(range(len(response.parts)))
     refusals = [answer.get("refusal"), *(p.get("refusal") for p in answer["parts"])]
@@ -249,6 +260,7 @@ def test_an_offline_answer_projects_onto_the_contract(case_id: str) -> None:
     response = _offline(case_id)
     assert response is not None
     answer = project(response, context=CONTEXT)
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
     assert "observations" not in _keys(answer)
 
@@ -390,17 +402,22 @@ def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() ->
     assert refusal["next"] == [{"method": "GET", "href": alternate["dataset"]["href"]}]
 
 
-def test_a_flagged_no_data_part_warns_that_its_reading_sums_components() -> None:
+@pytest.mark.parametrize("sums_one", [False, True])
+def test_a_flagged_no_data_part_warns_that_its_reading_sums_components(sums_one: bool) -> None:
     response = _offline("agricultural-land-kenya")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
     wire["parts"][0]["no_data"]["flagged_match"]["resolved"]["stat_vars"] |= {
         "sums_components": True,
+        "sums_one_component": sums_one,
         "splices_components": True,
     }
     (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
-    codes = [w["code"] for w in part["warnings"]]
-    assert {"sums_components", "splices_components"} <= set(codes)
+    codes = {w["code"] for w in part["warnings"]}
+    assert "splices_components" in codes
+    # A sum of one component adds nothing.
+    assert ("sums_components" in codes) is not sums_one
+    assert _unstated(part) == set()
 
 
 @pytest.mark.parametrize(
@@ -470,6 +487,19 @@ def test_a_set_named_by_a_role_word_claims_nothing_of_other_data(terms, said) ->
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     detail = answer["parts"][0]["refusal"]["detail"]
     assert ("No other dataset serves this." in detail) is said
+
+
+@pytest.mark.parametrize("reason", ["entity_not_resolved", "entity_role_not_admitted"])
+def test_a_refused_name_with_places_to_ask_for_names_them(reason) -> None:
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    option = wire["parts"][0]["no_data"]["options"][0]
+    refused = {"reason": reason, "message": "m", "entity_terms": ["Gaza"], "options": [option]}
+    wire["parts"][0]["no_data"] = refused
+    refusal = project(Resolution.model_validate(wire), context=CONTEXT)["parts"][0]["refusal"]
+    assert [a["label"] for a in refusal["alternatives"]] == [option["label"]]
+    assert refusal["detail"] == f"m You can ask for {option['label']} instead."
 
 
 def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
@@ -931,6 +961,7 @@ def test_candidates_never_share_a_sentence_across_the_panel_and_corpus() -> None
             ids = [c["dataset"]["id"] for c in part.get("candidates") or []]
             assert len(set(ids)) == len(ids)
             assert len(set(sentences)) == len(sentences), sentences
+            assert not any("spec_" in sentence for sentence in sentences), sentences
             checked += bool(sentences)
     assert checked >= 10
 
@@ -945,9 +976,32 @@ def test_the_cand_r3_pair_reads_apart() -> None:
         for s in p.candidates.specs
     ]
     assert len(raw) != len(set(raw)), "the recorded pair no longer shares a sentence"
-    for part in project(response, context=CONTEXT)["parts"]:
-        sentences = [c["sentence"] for c in part.get("candidates") or []]
-        assert len(sentences) == len(set(sentences))
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert [c["sentence"] for c in part["candidates"]] == [
+        "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product per capita).",
+        "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product).",
+    ]
+
+
+def test_candidates_apart_by_a_breakdown_alone_state_it() -> None:
+    wire = _offline("cand-r3").model_dump(mode="json", exclude_none=True)
+    for spec, prop in zip(
+        wire["parts"][0]["candidates"]["specs"], ("activitySource", "economicSector"), strict=True
+    ):
+        resolved = spec["resolved"]
+        resolved["shape"] |= {"label": "GDP"}
+        resolved["open_axis_facts"] = [
+            {"property": prop, "varies": True, "distinct_count": 3, "undeclared_count": 0}
+        ]
+        resolved["sentence_plan"] += [
+            {"kind": "text", "text": " World Bank.", "segment": "byline"},
+        ]
+        resolved["rendered_sentence"] += " World Bank."
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert [c["sentence"] for c in part["candidates"]] == [
+        "Ethiopia's GDP, 1960 to 2024 (by activity source). World Bank.",
+        "Ethiopia's GDP, 1960 to 2024 (by economic sector). World Bank.",
+    ]
 
 
 # ---------------------------------------------------------------- distinct sentences
@@ -988,17 +1042,22 @@ def test_a_name_inside_a_longer_word_is_qualified_where_it_stands_alone() -> Non
     ]
 
 
-def test_an_equal_qualifier_falls_back_to_the_node_then_the_dataset() -> None:
+def test_readings_the_first_qualifier_leaves_equal_state_the_next() -> None:
     readings = [
-        _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "Price basis")),
-        _reading("spec_b", "GDP.", Mark("GDP", "Real", "Price basis")),
-        _reading("spec_c", "GDP."),
+        _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "nominal"), Mark("", "sex", "by sex")),
+        _reading("spec_b", "GDP.", Mark("GDP", "Nominal", "nominal"), Mark("", "age", "by age")),
+        _reading("spec_c", "GDP.", Mark("GDP", "Real", "real")),
+        _reading("spec_d", "GDP."),
     ]
     assert [c["sentence"] for c in distinct_sentences(readings)] == [
-        "GDP (Price basis) (Nominal).",
-        "GDP (Price basis) (Real).",
+        "GDP (nominal) (by sex).",
+        "GDP (nominal) (by age).",
+        "GDP (real).",
         "GDP.",
     ]
+
+
+def test_readings_no_words_tell_apart_state_their_dataset() -> None:
     twins = [_reading("spec_a", "GDP."), _reading("spec_b", "GDP.")]
     assert [c["sentence"] for c in distinct_sentences(twins)] == ["GDP (spec_a).", "GDP (spec_b)."]
 
@@ -1152,6 +1211,7 @@ def test_loose_match_follows_the_weak_score_grade(
     if loose:
         assert loose[0]["severity"] == "info"
         assert loose[0]["params"]["label"]
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
 
 
@@ -1493,6 +1553,7 @@ def test_members_left_out_name_each_residual_by_its_id_and_label() -> None:
     assert warning["params"]["members"] == [
         {"id": row.dcid, "label": row.label or row.dcid} for row in rows
     ]
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
 
 
@@ -1508,6 +1569,7 @@ def test_a_group_whose_total_differs_names_the_members_its_role_binds() -> None:
     assert warning["params"]["members"] == [
         {"id": e.ref, "label": e.label or e.ref} for e in entities if e.role == role
     ]
+    assert _unstated(answer) == set()
     assert schema_errors(answer) == []
 
 
@@ -1695,6 +1757,36 @@ def test_a_source_row_reading_the_part_s_own_definition_is_the_one_active_row(
         ("OECD_CRS" if current else "OECD_DAC2A", True, True)
     ]
     assert not {"edit", "reason", "dataset"} & rows[0].keys()
+
+
+@pytest.mark.usefixtures("fixture_rules")
+@pytest.mark.parametrize(
+    ("window", "held", "years"),
+    [
+        ({"kind": "all"}, (1990, 2024), [[1990, 2024]]),
+        ({"kind": "all"}, (1960, 2023), [[1960, 2023]]),
+        ({"kind": "all"}, (1960, 2024), None),
+        ({"kind": "range", "from": 2000}, (1990, 2024), None),
+        ({"kind": "latest"}, (2025, 2025), None),
+        ({"kind": "latest"}, (2023, 2023), [[2023, 2023]]),
+        ({"kind": "range", "from": 1950, "to": 2010}, (1960, 2010), [[1960, 2010]]),
+    ],
+)
+def test_a_source_without_a_year_asked_states_its_years(
+    monkeypatch: pytest.MonkeyPatch, window: dict, held: tuple[int, int], years: object
+) -> None:
+    monkeypatch.setattr(edits, "public_of", dict)
+    base = _FLOW_BASE | {"window": window}
+    span = {"first": held[0], "last": held[1]}
+    sources = [
+        {"label": "CRS", "key": "OECD_CRS", "status": "offered", "current": True, "years": span},
+        {"label": "IATI", "key": "IATI", "status": "offered", "years": span},
+        {"label": "DAC1", "key": "OECD_DAC1", "status": "greyed", "reason": "no_data"},
+    ]
+    res = {"coverage": {"window": {"start_year": 1960, "end_year": 2024}}}
+    alternatives, _ = projection._alternatives(0, {"sources": sources}, res, "spec_x", base, base)
+    stated = {a["node"]: a.get("years") for a in alternatives if a["axis"] == "source"}
+    assert stated == {"OECD_CRS": None, "IATI": years, "OECD_DAC1": None}
 
 
 @pytest.mark.usefixtures("fixture_rules")
@@ -1908,8 +2000,9 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     (carried,) = [
         a
         for a in part["alternatives"]
-        if a["relation"] == "scope" and a["axis"] == "provider" and a.get("active")
+        if a["relation"] == "scope" and a["axis"] == "flow_scope" and a.get("active")
     ]
+    assert carried["id"].startswith("flow_scope:")
     assert (carried["settled_by"], carried["concept"]) == ("carried", "health")
 
 
@@ -2752,6 +2845,7 @@ def test_each_held_back_run_is_stated_by_its_years_kind_and_source() -> None:
             "partial": partial,
             "served": served,
             "source": run["source"],
+            "source_name": run["source_name"],
         }
         for partial, served in [(False, False), (True, True)]
     ]
@@ -2980,6 +3074,7 @@ def test_a_unit_per_series_warning_names_twenty_variables_and_counts_more(
     (warning,) = [w for w in _projected(resolved)["warnings"] if w["code"] == "unit_per_series"]
     named = [{"id": m["ref"], "label": m["label"]} for m in members[:20]]
     assert warning["params"] == {"members": named, **total}
+    assert _unstated({"warnings": [warning]}) == set()
 
 
 @pytest.mark.parametrize(("series", "total"), [(44, {"total": 22}), (45, {})])

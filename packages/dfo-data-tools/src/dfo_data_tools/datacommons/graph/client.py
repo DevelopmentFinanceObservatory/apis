@@ -381,13 +381,14 @@ class GraphClient:
         self, names: Sequence[str], *, arc: str, deadline: float | None = None
     ) -> dict[str, list[str]]:
         """Resolve all names in one `/v2/resolve` request using the caller's property expression.
-        Return distinct candidate dcids in mixer order. Names with no candidates map to `[]`. Empty
-        input returns `{}`.
+        Return distinct candidate dcids in mixer order. Names with no candidates map to `[]`. A name
+        with no letter or digit is not sent, because the graph answers 500 to a bare `*`.
         """
-        if not names:
-            return {}
-        body = self.post(_RESOLVE_PATH, {"nodes": list(names), "property": arc}, deadline=deadline)
         by_name: dict[str, list[str]] = {name: [] for name in names}
+        asked = [name for name in names if any(char.isalnum() for char in name)]
+        if not asked:
+            return by_name
+        body = self.post(_RESOLVE_PATH, {"nodes": asked, "property": arc}, deadline=deadline)
         for entry in body.get("entities", []):
             node = entry.get("node")
             if node not in by_name:

@@ -22,10 +22,13 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any, cast
 
+import httpx
 import pydantic
 import pytest
 
 import dfo_apis.search.families.places.place as place
+from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure
+from dfo_apis.search.binding.binders.jev.binder import JevCall, JevFailure
 from dfo_apis.search.families.values import walked_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
@@ -47,6 +50,7 @@ from dfo_apis.search.runtime.degraded_reads import (
     ReadBudget,
     carry,
     fail_open_reads,
+    note_lost_read,
     recording_degraded_reads,
 )
 from dfo_apis.search.runtime.errors import (
@@ -55,6 +59,7 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     LLMInfraError,
     RoleSignatureError,
+    may_answer_later,
 )
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.errors import (
@@ -414,6 +419,70 @@ def test_a_scope_swallows_a_lost_read_and_notes_it(error: Exception) -> None:
     with recording_degraded_reads() as lost, fail_open_reads("the read", budget_s=2.0):
         raise error
     assert lost.reads == ["the read"]
+
+
+@pytest.mark.parametrize(
+    ("error", "beside", "unfinished"),
+    [
+        (GraphInfraError("down", upstream_status=503), False, True),
+        (GraphDeadlineExceededError("late"), False, True),
+        (GraphInfraError("down", upstream_status=503), True, False),
+        (GraphInfraError("refused", upstream_status=403), False, False),
+    ],
+    ids=["down", "late", "beside-the-figures", "refused"],
+)
+def test_a_lost_read_is_unfinished_where_the_answer_rests_on_it_and_it_may_answer_later(
+    error: Exception, beside: bool, unfinished: bool
+) -> None:
+    with recording_degraded_reads() as outer:
+        with (
+            recording_degraded_reads(detached=True) as lost,
+            fail_open_reads("the read", budget_s=2.0, beside=beside),
+        ):
+            raise error
+        carry(lost, consulted=False)
+    assert outer.reads == ["the read"]
+    assert bool(outer.unfinished) is unfinished
+
+
+def test_a_read_lost_inside_a_scope_beside_the_figures_is_beside_them_too() -> None:
+    down = GraphInfraError("down", upstream_status=503)
+    with recording_degraded_reads() as lost, fail_open_reads("walk", budget_s=2.0, beside=True):
+        note_lost_read("member walk", down)
+        with fail_open_reads("probe", budget_s=2.0):
+            raise down
+    assert (lost.reads, lost.unfinished) == (["member walk", "probe"], [])
+    with recording_degraded_reads() as after:
+        note_lost_read("member walk", down)
+    assert after.unfinished == ["member walk"]
+
+
+def _raised_from(error: Exception, cause: Exception | None) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+def _http_status(status: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://model.invalid")
+    return httpx.HTTPStatusError("", request=request, response=httpx.Response(status))
+
+
+@pytest.mark.parametrize(
+    ("cause", "later"),
+    [
+        (_raised_from(DecisionFailure("HTTPStatusError", sent=True), _http_status(503)), True),
+        (_raised_from(DecisionFailure("HTTPStatusError", sent=True), _http_status(403)), False),
+        (JevFailure("5xx", "server", JevCall(ms=0)), True),
+        (JevFailure("error", "connection", JevCall(ms=0)), True),
+        (JevFailure("error", "no_key", JevCall(ms=0)), False),
+        (None, False),
+    ],
+    ids=["model-503", "model-403", "jev-503", "jev-connection", "jev-no-key", "no-model-set"],
+)
+def test_a_model_failure_may_answer_later_only_where_asking_again_can_help(
+    cause: Exception | None, later: bool
+) -> None:
+    assert may_answer_later(_raised_from(LLMInfraError("no answer"), cause)) is later
 
 
 @pytest.mark.parametrize(

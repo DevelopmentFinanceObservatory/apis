@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -428,17 +429,66 @@ def test_a_base_five_tuple_mints_and_imports_with_its_one_family(base_rules):
     assert before == after == ({"gender": "Female"},)
 
 
-def test_a_later_write_replaces_the_working_file_alone(tmp_path: Path):
+def test_a_later_write_adds_to_the_working_file_alone(payload, tmp_path: Path):
     """The cutover file is frozen and the alias table keeps its rows, so a write over files
-    that exist replaces only the working taxonomy."""
-    write_taxonomy({"release": "first"}, tmp_path)
+    that exist only adds to the working taxonomy: a source, a family and a variable the graph
+    has dropped stay, beside the source it has added."""
+
+    def exported(release: str, source: str, *dropped: str) -> dict:
+        count = {
+            "populationType": "Thing",
+            "measuredProperty": "count",
+            "statType": "measuredValue",
+        }
+        arcs = {
+            dcid: tuple(UnArc(property=prop, dcid=value) for prop, value in shape.items())
+            for dcid, shape in {
+                "Count_Thing": count,
+                "Area_Thing": {**count, "measuredProperty": "area"},
+            }.items()
+            if dcid not in dropped
+        }
+        served = served_rows(arcs, dict.fromkeys(arcs, (source,)))
+        return export_taxonomy(payload, release, served=served)
+
+    first = exported("first", "dc/base/Old")
+    write_taxonomy(first, tmp_path)
     (tmp_path / "aliases.json").write_text('{"country/SEN_NEW": "country/SEN"}\n')
 
-    write_taxonomy({"release": "second"}, tmp_path)
+    second = exported("second", "dc/base/New", "Area_Thing")
+    # The release reads one variable fewer of a five-tuple with several families.
+    split = next(family for family in second["families"] if family.get("variables"))
+    del split["variables"][0]
+    broader = next(iter(second["expansions"]))
+    second["expansions"][broader] = [*second["expansions"][broader], "CodeAddedLater"]
+    write_taxonomy(second, tmp_path)
 
-    read = {
-        name: json.loads(gzip.decompress((tmp_path / name).read_bytes()))["release"]
+    cutover, working = (
+        json.loads(gzip.decompress((tmp_path / name).read_bytes()))
         for name in ("cutover.json.gz", "working.json.gz")
+    )
+    assert cutover == first
+    assert working["release"] == "second"
+    assert working["variables"] == first["variables"]
+    assert working["expansions"] == first["expansions"]
+    assert {
+        family["five_tuple"]: family["datasets"]
+        for family in working["families"]
+        if family["five_tuple"].startswith("Thing|")
+    } == {
+        "Thing|count|measuredValue||": ["dc/base/New", "dc/base/Old"],
+        "Thing|area|measuredValue||": ["dc/base/Old"],
     }
-    assert read == {"cutover.json.gz": "first", "working.json.gz": "second"}
+    kept = {family["id"]: family.get("variables") for family in first["families"]}
+    assert {family["id"]: family.get("variables") for family in working["families"]} == kept
     assert json.loads((tmp_path / "aliases.json").read_text()) == {"country/SEN_NEW": "country/SEN"}
+
+
+def test_a_later_write_refuses_a_changed_binding(payload, tmp_path: Path):
+    first = export_taxonomy(payload, "first")
+    write_taxonomy(first, tmp_path)
+    second = export_taxonomy(payload, "second")
+    second["families"][0]["composite_sources"] = ["provenance/Other"]
+
+    with pytest.raises(ValueError, match=re.escape(second["families"][0]["id"])):
+        write_taxonomy(second, tmp_path)

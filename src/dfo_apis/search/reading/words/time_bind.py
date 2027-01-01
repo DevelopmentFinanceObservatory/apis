@@ -365,6 +365,24 @@ def fold_accents(text: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
+# The wordings of a last year with no first: those that include the year and those that stop
+# before it.
+_END_ALONE_RE = re.compile(
+    r"^(?:(?P<before>before|prior\s+to|avant|antes\s+de)"
+    r"|(?:up\s+)?(?:to|until)|till|through|hasta|jusqu'(?:en|a))"
+    r"\s+(?P<year>(?:1[1-9]|20)\d{2})$"
+)
+
+
+def last_year_alone(text: str) -> int | None:
+    """The last year of a phrase that names no first one: 2015 for "until 2015" and for
+    "before 2016". `parse_time_text` reads no such phrase."""
+    match = _END_ALONE_RE.match(fold_accents(text.strip().casefold()))
+    if match is None:
+        return None
+    return int(match["year"]) - (match["before"] is not None)
+
+
 def _bounded_dates(
     *, lead: str | None, start: str, separator: str | None, end: str | None
 ) -> list[ExtractedDate]:

@@ -56,6 +56,7 @@ from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.edits import edited_definition, public_base
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import not_applicable, options_definition
+from dfo_apis.v2.scope_names import public_option
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
@@ -232,6 +233,15 @@ def slot_edit(base_id: str, base: Mapping[str, Any], prop: str, code: str) -> di
     if slots.get(prop) == code:
         return None
     return _edit(base_id, base, {"slots": {prop: code}}, [])
+
+
+def facet_edit(base_id: str, base: Mapping[str, Any], axis: str, ref: str) -> dict[str, Any] | None:
+    """The edit of `base_id` that binds the facet axis `axis` to the node `ref` alone, or `None`
+    where the public definition `base` binds that already or route 5 refuses the edit."""
+    aliases = runtime.runtime_rules().aliases
+    if (base.get("facets") or {}).get(axis) == aliases.get(ref, ref):
+        return None
+    return _edit(base_id, base, {"facets": {axis: ref}}, [])
 
 
 def edit_between(
@@ -429,7 +439,7 @@ def options_edit(
     except Exception:
         logger.exception("scope option %s of %s failed its check", option_id, base_id)
         raise
-    return {"base": base_id, "options": [option_id]}
+    return {"base": base_id, "options": [public_option(option_id)]}
 
 
 def _stored_scope(base_id: str, identity_document: Mapping[str, Any]) -> StoredScope:

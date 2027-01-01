@@ -74,6 +74,9 @@ in this order:
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
      one that states no `match` where its lines leave two readings (`lines.share_match`): cause
      `share_of_key_unknown`.
+   - a `share` that divides each amount by itself (`_reads`), so that every line is 100%: cause
+     `share_of_itself`, with the request that divides by the total as `next`. A `compare` of an
+     amount with itself answers `400 request_invalid`, as a `join` does.
 
    Where the column is a party of a flow that the input's definition neither binds nor opens
    (`Lines.unstated`), the refusal offers the edit that opens it as `next`, if the definition can
@@ -152,7 +155,7 @@ from pydantic import ValidationError
 
 from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.definition.lines import PARTY_WORDS, VALUE, Lines
-from dfo_analysis_engine.definition.periods import PERIOD, bound_offset
+from dfo_analysis_engine.definition.periods import PERIOD, bound_offset, years_operation
 from dfo_analysis_engine.definition.values import Use
 from dfo_analysis_engine.kernel.common import member_columns
 from dfo_analysis_engine.refusal import RefusalCode
@@ -872,6 +875,8 @@ def _check_steps(
                 if column not in (PERIOD, VALUE):
                     _check_column(column, source, name=step["input"], pointer=f"{at}/where/column")
         _check_ratios(step, lines, document, at=at, at_one_date=at_one_date)
+        if not restored:
+            _check_two_amounts(step, source, document, at=at)
         lines[step["as"]] = line_rules.step_lines(step, lines)
     _check_tree(steps, pointer=pointer)
     try:
@@ -1435,6 +1440,66 @@ def _check_share(
             pointer=f"{at}/of",
         )
     step["match"] = match
+
+
+def _check_two_amounts(
+    step: Mapping[str, Any], source: Lines, document: Mapping[str, Any], *, at: str
+) -> None:
+    """Refuse a `share` that divides each amount of its input `source` by itself, with the request
+    that divides each by the total as `next`, and a `compare` of an amount with itself."""
+    if step["op"] not in ("compare", "share") or step.get("match") == "pooled":
+        return
+    by = line_rules.pairs_of(step.get("by"))
+    if not _reads_itself(step, document, by=source.keys if step["op"] == "compare" else by.keys()):
+        return
+    if step["op"] == "compare":
+        raise _invalid(
+            f"Both sides have the amounts of {step['input']}. A compare takes two different "
+            "inputs or steps.",
+            pointer=f"{at}/of",
+        )
+    detail = f"{step['of']} has the amounts of {step['input']}, so each is divided by itself."
+    refused = ProblemError(
+        "derive_step_invalid", cause="share_of_itself", detail=detail, pointer=f"{at}/of"
+    )
+    if columns := sorted(by or source.keys):
+        pooled = {**step, "by": columns if len(columns) > 1 else columns[0], "match": "pooled"}
+        steps = [pooled if each is step else each for each in document["steps"]]
+        derive = {"inputs": document["inputs"], "steps": steps}
+        refused.next_requests = [next_request("POST", "/v2/datasets", body={"derive": derive})]
+        refused.detail = (
+            f'{detail} The request in next sends match "pooled", which gives the share of each '
+            f"{' and '.join(columns)} in the total."
+        )
+    raise refused
+
+
+def _reads_itself(
+    step: Mapping[str, Any], document: Mapping[str, Any], *, by: Collection[str]
+) -> bool:
+    """Whether both sides of `step`, matched by the columns `by` under one name each, are the same
+    amounts."""
+    pairs = line_rules.pairs_of(step.get("by"))
+    if any(left != right for left, right in pairs.items()):
+        return False
+    source, of = (_reads(step[side], document, by=by) for side in ("input", "of"))
+    return source == of
+
+
+def _reads(name: str, document: Mapping[str, Any], *, by: Collection[str]) -> object:
+    """The input or the step whose amounts by period and `by` the step or input `name` has: the one
+    under each sum that keeps those columns and leaves nobody out."""
+    steps = {step["as"]: step for step in document["steps"]}
+    while (
+        (step := steps.get(name)) is not None
+        and step["op"] == "aggregate"
+        and step["operation"] == "sum"
+        and years_operation(step) is None
+        and "leave_out" not in step
+        and {*by} <= {item for item in step["by"] if isinstance(item, str)}
+    ):
+        name = step["input"]
+    return document["inputs"].get(name, name)
 
 
 class _PartyUnstated(ProblemError):

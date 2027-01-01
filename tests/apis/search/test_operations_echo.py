@@ -216,7 +216,7 @@ def test_a_leg_backfilled_at_the_deadline_keeps_its_operations():
         pointer_prefixes=["/input/parts/0"],
     )
     (part,) = request.parts
-    region = finished_region(_unanswered_leg(part, 0, reason="timed_out"), part, request=request)
+    region = finished_region(_unanswered_leg(part, 0), part, request=request)
 
     assert region.operations == (_RANK_PLACES,)
     assert region.restatement is not None

@@ -696,7 +696,7 @@ For an `/api` version, wait for the corrected release above all. `/v2` gives the
 Write down the ids in `blocked_datasets` of all your takedowns, and work through them one at a time:
 
 1. Set `DATASET` to the first id left, and do the dry run and the lift below.
-2. Cross off every id that the lift names in `blocks` and `derived_blocks`. One lift can end the blocks of several, and a second lift of the same id exits 1.
+2. Cross off every id that the lift names in `blocks` and `derived_blocks`. One lift can end the blocks of several, and a second lift of the same id exits 1. A block that another takedown set on one of those ids stands, so lift that id by itself, or name its version with `--reissue` if its rows are right.
 3. Add every id in `figures_withheld_by` that is not on your list. One table can have several ids, on `/api` and on `/v2` and in several units, and Search shows its figures only when all of them are clear. `lift` beside an id means that its block still stands, so lift that one too. `build` means that it needs a build. If that build answers 410, a block on another id of the dataset stands: lift the id too. First check the ids that `figures_of_other_sources` names too: their block is for another source of the same figure, which can still be wrong. Lift one of those only when its own source is right.
 4. Go on until no id is left to lift. Then build them all.
 
@@ -708,7 +708,7 @@ Search and the builds of both APIs compare what two datasets say, and this compa
 - It does not tell one unit or price basis from another, since a figure that is wrong in the source is wrong in each. So Search hides the table in every currency and in current and constant prices, and no build makes one of them, until the block is lifted. This holds also when the conversion alone was wrong.
 - It sees two definitions that say the same thing in different words as two datasets: a region beside the list of its members. Its builds are refused by the rows you named, but Search can offer the dataset without its figures.
 
-Lifting the block also ends the refusal of the [rows named for its version](#4-name-the-wrong-rows), unless another block of that version stands. `rows_still_withheld` on the line of the lift then has those rows, and `blocked` in it the datasets to lift too. Rows named for another version still refuse a build, with a 410 that names that version.
+Lifting the block also ends the refusal of the [rows named for its version](#4-name-the-wrong-rows), unless another block of that version stands. `rows_still_withheld` on the line of the lift then has those rows, and `blocked` in it the datasets to lift too. Rows named for another version still refuse a build, with a 410 that names that version. So does a version under a standing block whose rows are the same as those built.
 
 The reason of a lift is stored and not public. It replaces the one in `REASON`, so set that again before another takedown. The first command changes nothing:
 
@@ -1013,7 +1013,7 @@ gcloud sql instances describe "$NAMESPACE-platform-postgres" --project="$PROJECT
 gcloud sql backups list --instance="$NAMESPACE-platform-postgres" --project="$PROJECT_ID"
 ```
 
-After a restore from such a backup, erase the text again. The facts behind the first sentence stay in `datasets.description_record`, in the datasets database. A Studio conversation that made or showed the card keeps its own record in `ai`'s database. The statements above reach neither.
+After a restore from such a backup, erase the text again. The facts behind the first sentence stay in `datasets.description_record`, in the datasets database. A Studio conversation that made or showed the card keeps its own record in `ai`'s database. The statements above reach neither. When the conversation is opened again, the website checks each card and hides the figures of a withdrawn one, with the answers written from it.
 
 ### Import an old table of a blocked dataset
 

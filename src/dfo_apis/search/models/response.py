@@ -397,8 +397,8 @@ class _AnsweredPart(_PartBase):
         default=False,
         exclude=True,
         description=(
-            "whether a search that might have replaced this answer, whose binder doubted it, "
-            "did not finish and may when the question is asked again. Only the engine sets it, "
+            "whether a read or a search that might have changed this answer was lost, and may "
+            "finish when the question is asked again. Only the engine sets it, "
             "and a dump carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )

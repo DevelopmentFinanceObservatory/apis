@@ -218,8 +218,9 @@ def party_totals_cut_build(build_charge: int, *, rows: int, ledger: ByteLedger |
 
 # Bytes a v2 file job's xlsx keeps in memory for each byte of the version's named Parquet, which it
 # reads whole, and of its CSV, whose size stands for the cells decoded from that Parquet
-# (`later_files.write_xlsx`): the file, the table read from it, and a chunk of workbook rows.
-XLSX_BYTES_PER_FILE_BYTE = 3
+# (`later_files.write_xlsx`): the file, the table read from it, and a chunk of workbook rows. The
+# largest sheet, 1,048,575 rows and 176 MB of both files, peaked at 4.0 bytes for each.
+XLSX_BYTES_PER_FILE_BYTE = 5
 
 
 def xlsx_file(

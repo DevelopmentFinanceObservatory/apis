@@ -146,7 +146,7 @@ async def decide(
     """
     ceiling = call_ceiling(CEILING_S, deadline)
     if ceiling is None:
-        raise DecisionFailure("deadline", sent=False)
+        raise DecisionFailure("deadline", sent=False) from TimeoutError()
     body = decision_body(state, questions, model=settings.move_decision_model)
     scope = spend.active_scope()
     hold = None

@@ -24,7 +24,7 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
 from tests.apis.search.test_dataset_resubmit import _ACTIVITY_SOURCE_SLOT
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
-from tests.fixtures import FakeGraph, fixture_provenance_names, make_resolver
+from tests.fixtures import FakeGraph, declare_regions, fixture_provenance_names, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -50,11 +50,13 @@ class _NoModelLLM:
         raise AssertionError("describe called a model")
 
 
-def _gdp_of_india() -> StoredDefinition:
-    """India's GDP, the identity `test_a_described_dataset_resolves_definite` describes, as the
+def _gdp_of_india(*beside: str) -> StoredDefinition:
+    """India's GDP, and that of the places `beside` it, the identity `test_a_described_dataset_resolves_definite` describes, as the
     registry stores it."""
     posted = make_identity(
-        GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=[subject_entity("country/IND")]
+        GDP_SHAPE,
+        [_ACTIVITY_SOURCE_SLOT],
+        entities=[subject_entity(ref) for ref in ("country/IND", *beside)],
     )
     recomputed = recompute_identity(posted.model_dump(mode="json", exclude_none=True))
     return StoredDefinition(
@@ -81,7 +83,7 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
         part = asyncio.run(describe(stored, context=context))
 
     # A describe without option coverage lists no slot menu.
-    with admitting(2), answering(AnswerProfile(slot_menus_left_out=True)):
+    with admitting(2), answering(AnswerProfile(describes=True, slot_menus_left_out=True)):
         (described,) = offline_resolve(
             _described(stored), llm=_NoModelLLM(), identity_version=2
         ).parts
@@ -95,6 +97,32 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
     assert part.model_dump(mode="json", exclude=untimed) == described.model_dump(
         mode="json", exclude=untimed
     )
+
+
+def test_describe_names_the_group_its_places_are(monkeypatch: pytest.MonkeyPatch):
+    beside = ("country/BRA", "country/ETH", "country/KEN")
+    declare_regions(monkeypatch, {"SouthernAsia": ["country/IND", *beside]})
+    (part,) = offline_resolve(_described(_gdp_of_india(*beside)), llm=_NoModelLLM()).parts
+    assert part.status == "definite"
+    assert "in the 4 countries in Southern Asia" in part.spec.resolved.rendered_sentence
+    assert [(d.code, d.asked) for d in part.departures] == [("group_read_as_members", None)]
+
+
+def test_describe_says_of_no_place_that_somebody_asked_for_it():
+    graph = FakeGraph()
+    context = search_deps(
+        graph=graph,
+        resolver=make_resolver(graph),
+        llm=_NoModelLLM(),
+        sdmx=FakeSdmxClient(),
+        materialise_graph=member_walk_reader(graph),
+    )
+    with admitting(2):
+        part = asyncio.run(describe(_gdp_of_india("country/UGA"), context=context))
+    assert part.status == "definite"
+    (absent,) = [d for d in part.departures if d.code == "entity_unavailable"]
+    assert absent.asked is None
+    assert absent.text == "The data holds no values for Uganda."
 
 
 def _described(stored: StoredDefinition) -> DescribeRequest:

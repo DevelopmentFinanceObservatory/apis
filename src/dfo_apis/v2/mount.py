@@ -48,6 +48,7 @@ from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
+from dfo_apis.contract import request_headers as contract_request_headers
 from dfo_apis.contract import served_openapi_bytes
 from dfo_apis.datasets.admission.classes import (
     WorkClass,
@@ -67,6 +68,7 @@ from dfo_apis.v2.checks import refuse_zero_character
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, imports_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
+from dfo_apis.v2.head import HeadAsGet
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.limits.prices import SpendSettings, check_priced
@@ -457,6 +459,7 @@ def build_v2_app(
     if verifier is not None:
         app.add_middleware(VerifyApiKey, verifier=verifier)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
+    app.add_middleware(HeadAsGet)
     if not shared_class_admission:
         install_class_admission(app)
     install_problem_handlers(app)
@@ -605,6 +608,19 @@ def public_read_paths(app: FastAPI) -> tuple[str, ...]:
         and "GET" in route.methods
         and (within_prefix(route.path, PREFIX) or route.path.startswith(CITATION_PREFIX))
     )
+
+
+def request_headers(app: FastAPI, *, methods: Collection[str]) -> tuple[str, ...]:
+    """The request headers a browser may send to the `/v2` operations of `app` that take one of
+    `methods`: the ones the contract documents on them, and `traceparent`, which every request
+    may carry."""
+    operations = [
+        (method, route.path)
+        for route in app.state.offered_routes
+        if isinstance(route, APIRoute) and within_prefix(route.path, PREFIX)
+        for method in route.methods & set(methods)
+    ]
+    return ("traceparent", *sorted(contract_request_headers(operations)))
 
 
 def _check_identity_rules() -> None:

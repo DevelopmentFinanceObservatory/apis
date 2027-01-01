@@ -84,7 +84,7 @@ def test_the_options_of_one_base_compile_from_one_read_of_its_stored_scope(
 
     assert len(reads) == len(options) + 1
     assert checked == alone
-    assert {"base": _BASE_ID, "options": ["provider:bilateral"]} in checked
+    assert {"base": _BASE_ID, "options": ["flow_scope:bilateral"]} in checked
 
 
 def test_a_refusal_is_a_reason_and_a_fault_raises_and_is_logged(

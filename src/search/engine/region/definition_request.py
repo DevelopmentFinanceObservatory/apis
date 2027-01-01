@@ -683,16 +683,18 @@ def _registry_named_group(
 def _note_confirmation_loss(name: str, dcids: list[str], exc: BaseException) -> None:
     # The ids are the caller's until the lost read confirms them, and the error can quote them.
     logger.warning("resubmit lost %s for %d posted ids: %s", name, len(dcids), type(exc).__name__)
-    note_lost_read(name, exc)
+    note_lost_read(name, exc, beside=True)
 
 
 def _confirmation_read(name: str, dcids: list[str]) -> AbstractContextManager[float]:
-    """Read `name` of the posted `dcids` under the fail-open budget, with no posted id logged."""
+    """Read `name` of the posted `dcids` under the fail-open budget, with no posted id logged. The
+    figures stand on the posted entities, so a lost read leaves the search finished."""
     return fail_open_reads(
         name,
         budget_s=settings().fail_open_read_budget_s,
         about={"posted ids": len(dcids)},
         log_error_text=False,
+        beside=True,
     )
 
 

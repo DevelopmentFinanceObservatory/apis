@@ -147,6 +147,7 @@ from dfo_apis.search.runtime.errors import (
     FamilyNotResolvableError,
     GraphInfraError,
     RoleSignatureError,
+    may_answer_later,
 )
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph import errors
@@ -2141,12 +2142,14 @@ async def _await_alternates_presence(
     try:
         merge_presence(state, await asyncio.wrap_future(read))
     except READ_DEADLINE_ERRORS:
+        state.alternates_may_answer_later = True
         return "timed_out"
     except (
         GraphInfraError,
         errors.GraphReadError,
         errors.GraphCapExceededError,
-    ):
+    ) as exc:
+        state.alternates_may_answer_later = may_answer_later(exc)
         return "upstream_error"
     return None
 
@@ -2194,6 +2197,7 @@ async def _read_alternates_presence(
         read = _submit_alternates_presence_read(state, others, list(takers.values()))
         if read is None:
             reason = "no_capacity"
+            state.alternates_may_answer_later = True
         else:
             reason = await _await_alternates_presence(state, read)
             if reason is None:
@@ -3622,7 +3626,9 @@ async def _nearest_real_for(
     """
     source: _RelaxedFrom | None = None
     probe: _NearestRealProbe | None = None
-    with fail_open_reads("nearest-real suggestions", budget_s=settings().nearest_real_budget_s):
+    with fail_open_reads(
+        "nearest-real suggestions", budget_s=settings().nearest_real_budget_s, beside=True
+    ):
         source = await _relaxed_from(state, None if level is None else level[0])
         if source is not None:
             probe = await _probe_nearest_real(state, source, level=level)
@@ -3771,6 +3777,7 @@ async def _read_preview(
         "nearest-real preview",
         budget_s=settings().fail_open_read_budget_s,
         about={"spec_id": near_spec.spec_id, "entities": obs_entities},
+        beside=True,
     ):
         try:
             read = await asyncio.to_thread(

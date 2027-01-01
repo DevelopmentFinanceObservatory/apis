@@ -322,7 +322,7 @@ def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
         return
     from tests.fixtures import PinnedDatetime
 
-    with patch("search.engine.core.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         yield
 
 

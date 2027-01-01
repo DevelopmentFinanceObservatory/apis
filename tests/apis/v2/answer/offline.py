@@ -155,8 +155,7 @@ def offline_app(
             buckets=MinuteBuckets(clock=itertools.count(10**12, 60 * 10**9).__next__),
         )
         # The day route 4 answers for, the engine's cache day and the reading prompt's year.
-        for module in ("search.engine.core", "dfo_apis.search.runtime.request_clock"):
-            stack.enter_context(patch(f"{module}.datetime", PinnedDatetime))
+        stack.enter_context(patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime))
         stack.enter_context(patch.object(phase_rank_bind, "decide", _decide))
         stack.enter_context(class_admission())
         yield build_v2_app(

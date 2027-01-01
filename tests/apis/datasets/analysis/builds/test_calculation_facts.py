@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -20,7 +21,7 @@ from tests.apis.v2.support import facts_of
 
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
 _AID, _GNI, _RATE = ("spec_" + each * 32 for each in "abc")
-_CV_AID, _CV_GNI, _CV_RATE = ("cv_" + each * 32 for each in "abc")
+_CV_AID, _CV_GNI, _CV_RATE, _CV_BARE = ("cv_" + each * 32 for each in "abcd")
 _OECD = {"source": "crs", "level": "dataset", "url": "https://example.org/crs"}
 _BANK = {"source": "wdi"}
 _TO = {"name": "recipient", "count": 3, "axis": "destination"}
@@ -72,6 +73,37 @@ def test_each_source_is_cited_once_and_nothing_unknown_is_stated():
     }
 
 
+def test_a_source_several_inputs_cite_is_stated_as_the_newest_documented_one_read_it():
+    ref = "provenance/CRS"
+
+    def read(version_id, entry, *, days, documentation=None):
+        # The second source has the first one's name, and its documentation.
+        sources = [
+            {"ref": ref, "documentation": documentation},
+            {"ref": "provenance/bank", "documentation": {}},
+        ]
+        return replace(
+            _base(version_id, _AID, citation=[entry, {"source": entry["source"]}]),
+            built_at=_AT + timedelta(days=days),
+            manifest={"citation": {"sources": sources}},
+        )
+
+    older, newer = (
+        _OECD | {"ref": ref, "attribution": f"OECD, read on {date}"}
+        for date in ("1 January", "10 January")
+    )
+    crs, bank = citation_under(
+        (
+            # Built before citations had a ref, under the source's older name.
+            read(_CV_RATE, _OECD | {"source": "crs (old name)"}, days=0),
+            read(_CV_AID, newer, days=9, documentation={}),
+            read(_CV_GNI, older, days=1, documentation={}),
+            read(_CV_BARE, _OECD | {"ref": ref}, days=20),
+        )
+    )
+    assert (crs, bank["ref"]) == (newer, "provenance/bank")
+
+
 @pytest.mark.parametrize(
     ("changed", "lacking"),
     [({"gni_citation": None}, "citation"), ({"gni_citation": [], "rows": ()}, "dimensions")],
@@ -100,6 +132,7 @@ _GROWN = {
 }
 _TOP = {"as": "top", "op": "rank", "by": "value", "order": "desc", "limit": 3, "period": "all"}
 _TOTAL = {"as": "total", "op": "aggregate", "input": "aid", "by": [], "period": "all"}
+_PART = {"as": "s", "op": "share", "input": "aid", "by": "place", "operation": "share"}
 _SKIPPED = ", skipping absent values."
 
 
@@ -193,6 +226,19 @@ def _sentence(*steps, findings=()):
             ],
             "Kept the values of change in gross ODA from 2016 to 2020 below 0.",
         ),
+        (
+            [_PART | {"of": "aid", "match": "pooled"}],
+            "Took each place's share of the total of gross ODA for each period.",
+        ),
+        (
+            [_PART | {"of": "aid", "match": "keyed"}],
+            "Took each place's share of its own total of gross ODA for each period.",
+        ),
+        (
+            [_PART | {"of": "all", "match": "pooled"}],
+            "Took gross ODA (2 providers) as a share of the total of gross ODA (76 providers) for "
+            "each period both report.",
+        ),
         ([_TOP | {"input": "aid"}], "Ranked places by gross ODA, keeping the top 3."),
         (
             [_EVERY_COUNTRY, _TOP | {"input": "each"}],
@@ -212,6 +258,9 @@ def _sentence(*steps, findings=()):
         "years-with-a-gap",
         "share-of-more-providers",
         "change",
+        "share-of-the-total",
+        "share-of-itself",
+        "share-of-the-total-of-more-providers",
         "places",
         "countries",
         "sectors",

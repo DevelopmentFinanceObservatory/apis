@@ -405,14 +405,16 @@ def test_a_year_no_place_of_a_set_holds_answers_as_its_members_do(doors: Doors) 
     assert no_data_reason(region) == no_data_reason(doors.first_answer(WHO, *members, year=NO_YEAR))
 
 
-def test_a_regions_members_resubmit_with_no_group(doors: Doors) -> None:
-    """An identity binding Africa's members, posted with no entity groups, answers with the
-    same `spec_id` and no group."""
+def test_a_regions_members_alone_name_the_region(doors: Doors) -> None:
+    """A stored definition binding Africa's members states no group, and answers with the same
+    `spec_id` and with Africa as the group its members name."""
     identity = doors.identity(WDI, {_SUBJECT: _AFRICAS_MEMBERS})
 
     again = check_posted(doors, WDI, identity)
 
-    assert again.resolved.entity_groups is None
+    groups = again.resolved.entity_groups
+    assert groups is not None
+    assert (groups[_SUBJECT].ref, groups[_SUBJECT].label) == (AFRICA, LABEL[AFRICA])
 
 
 def test_a_group_whose_members_differ_from_the_graphs_is_dropped(doors: Doors) -> None:

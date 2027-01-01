@@ -258,7 +258,7 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
             lambda: pricing.xlsx_file(
                 480 * _MIB, parquet_bytes=100 * _MIB, csv_bytes=200 * _MIB, ledger=None
             ),
-            (3 * 300 * _MIB, PriceKind.build),
+            (5 * 300 * _MIB, PriceKind.build),
             id="xlsx-by-its-stored-bytes",
         ),
         pytest.param(

@@ -51,9 +51,8 @@ from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.scope.axes.region import stored_region_groups
 from dfo_apis.search.scope.state import ScopeState
-from dfo_apis.search.scope.stored_scope import read_stored_scope
+from dfo_apis.search.scope.stored_scope import read_stored_scope, stored_groups
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -214,7 +213,7 @@ async def handle(
             identity_version=params.identity_version,
             inp=DefinitionPayload(
                 identity=read,
-                entity_groups=stored_region_groups(read, index=get_index()),
+                entity_groups=stored_groups(read, index=get_index()),
                 populations=dict(table.populations),
                 composite=identity if is_composite else None,
                 minted_as=None if is_composite else identity,

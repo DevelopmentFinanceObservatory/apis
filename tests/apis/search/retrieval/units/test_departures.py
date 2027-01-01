@@ -508,6 +508,9 @@ def test_a_door_without_request_words_asks_only_for_what_the_spec_names(
     gave. `member_unavailable` asks for the Spec's own members, which no request words name,
     so it keeps them."""
     assert without_request_words(fact) == stated
+    # Of a described dataset nobody asked for the members either.
+    unasked = without_request_words(fact, unasked=True)
+    assert unasked == dataclasses.replace(stated, asked=None, unasked=True)
 
 
 _AFRICA_GROUP = EntityGroup(ref="africa", label="Africa", entity_type="Continent")

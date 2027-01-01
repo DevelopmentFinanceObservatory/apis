@@ -1152,6 +1152,8 @@ def stat_vars(
             "member_count_exact": True,
             "served_count": None if None in counts else sum(c for c in counts if c is not None),
             "sums_components": components_sum(declaration),
+            "sums_one_component": components_sum(declaration)
+            and sum(bool(item.served) for item in served) == 1,
             "splices_components": components_splice(declaration),
             "data_date_range": (
                 DateRange(start=str(years[0]), end=str(years[-1])) if years else None

@@ -13,7 +13,8 @@ service's thread, never on a request path:
 
 - after each swap and its swap callbacks, on the thread that swapped, once it has no
   reference to the replaced build (`refreeze_heap`), so the replaced build's cycles and
-  the caches the callbacks dropped are freed.
+  the caches the callbacks dropped are freed. The release service repeats it on its next
+  recheck, for a release that a request in flight held through the swap.
 - on a service's recheck tick once `REFREEZE_SECONDS` have passed since the last freeze,
   or once a swap on a request path or a cache clear has marked it due (`mark_refreeze_due`,
   `refreeze_if_due`).

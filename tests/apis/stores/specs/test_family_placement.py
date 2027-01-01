@@ -18,7 +18,8 @@ _RULES = runtime.load_rules(Path(runtime.__file__).with_name("taxonomy"))
 _DAC1 = "provenance/OECDDAC1"
 _CRS = "provenance/OECDCreditorReportingSystem"
 _WDI = "dc/base/WorldDevelopmentIndicators"
-_NEW = "dc/base/statistics_poland"
+_NEW = "dc/base/SourceAddedLater"
+_POLAND = "dc/base/statistics_poland"
 _PEOPLE = "@Person|count|measuredValue||"
 
 
@@ -58,8 +59,8 @@ def _pinned(source: str) -> dict:
     return dict(_POPULATION, facets={"provenance": {"state": "value", "ref": source}})
 
 
-@pytest.mark.parametrize("sources", [(_DAC1,), (_WDI,), (_DAC1, _WDI)])
-def test_a_dfo_source_of_a_base_variable_reads_in_the_variables_family(sources):
+@pytest.mark.parametrize("sources", [(_DAC1,), (_WDI,), (_DAC1, _WDI), (_POLAND,), (_WDI, _POLAND)])
+def test_a_source_of_a_base_variable_reads_in_the_variables_family(sources):
     placed = runtime.import_search_query(_POPULATION, sources=sources)
     assert placed["family"] == _PEOPLE
     plan = definition_plan(placed)

@@ -17,7 +17,7 @@ from collections.abc import AsyncGenerator, Callable, Generator, Iterable
 from contextlib import aclosing, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date
 from functools import partial
 from typing import Protocol
 
@@ -56,7 +56,7 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
-from dfo_apis.search.runtime.request_clock import request_day
+from dfo_apis.search.runtime.request_clock import request_day, today
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
@@ -398,8 +398,7 @@ def _log_resolve(
     crossed. `timed_out` is true for a `timeout`, else the
     `done` event's flag, null before `done`. `degraded_leg` is the `done` event's flag, null
     before `done`. A leg cut at the soft deadline is backfilled as `no_data`/`timed_out`. A leg
-    whose error was swallowed is backfilled as `no_data`/`variable_not_resolved`, so only
-    `degraded_leg` tells it from a real miss.
+    whose error was swallowed is backfilled the same way, so only `degraded_leg` tells it from a cut one.
 
     `stages` lists `{stage, ms}` for every stage the route marked after the pipeline
     (`ResolveRecord.mark`), in order, empty when it marks none.
@@ -594,7 +593,7 @@ def request_budget(*, kind: str) -> RequestBudget:
         start_ms=start_ms,
         soft=soft,
         hard=last_read + settings.finalise_grace_s,
-        day=datetime.now(UTC).date(),
+        day=today(),
     )
 
 

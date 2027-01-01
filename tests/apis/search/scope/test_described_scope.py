@@ -28,6 +28,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.scope_names import public_axis
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.deps import SearchDepsCell, search_deps
@@ -155,7 +156,7 @@ def _assert_describes(spec: Spec, axis: str, option_id: str, graph: FakeGraph) -
     active = [
         a["label"]
         for a in answered.get("alternatives", [])
-        if a["relation"] == "scope" and a["axis"] == axis and a.get("active")
+        if a["relation"] == "scope" and a["axis"] == public_axis(axis) and a.get("active")
     ]
     assert active == [label]
 

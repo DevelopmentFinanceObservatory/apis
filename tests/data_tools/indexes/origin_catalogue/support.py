@@ -236,7 +236,9 @@ def sample_tables() -> CatalogueTables:
                 documents={"dataNotes": ("- Figures for the latest year are preliminary.\\n",)},
                 partial_periods={CRS: "2025"},
             ),
-            WDI_DATASET: SourceDocumentation(provenances=(WDI,), publisher="World Bank"),
+            WDI_DATASET: SourceDocumentation(
+                provenances=(WDI,), publisher="World Bank", citations={WDI: "World Bank, WDI"}
+            ),
             EUROSTAT_GDP: SourceDocumentation(provenances=(EUROSTAT_GDP,)),
             UN_WHO: SourceDocumentation(provenances=(UN_WHO,), publisher="United Nations"),
         },

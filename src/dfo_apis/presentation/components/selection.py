@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from heapq import nlargest
 from itertools import islice
-from typing import BinaryIO, Literal
+from typing import BinaryIO, Literal, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
 
 from dfo_apis.presentation.store.v2_component_reads import ROWS_KINDS
+from dfo_data_tools.assembler.core.frame_view import dimension_columns, series_keys
+from dfo_data_tools.assembler.core.ports import Continuation
 
 type FallbackReason = Literal[
     "value_unmatched", "limit_exceeded", "version_incompatible", "labels_unreadable"
@@ -118,6 +120,37 @@ def _selected(
         yield row
 
 
+def _one_series(
+    rows: Iterable[dict[str, object]],
+    *,
+    columns: Sequence[str],
+    continuation: Callable[[], Continuation | None],
+) -> Iterator[dict[str, object]]:
+    """`rows`, which have to be of one series, as the figure of an intent is. The estimates that
+    continue a series are part of it (`series_keys`), so `continuation` is read only for a second
+    combination of cells."""
+    dimensions = dimension_columns(columns=columns)
+    found: dict[bytes, list[object]] = {}
+    for row in rows:
+        cells = [
+            encoded(cell).decode() if isinstance(cell := row[column], Mapping) else cell
+            for column in dimensions
+        ]
+        if (key := encoded(cells)) not in found:
+            found[key] = cells
+            if len(found) > 1:
+                keys = series_keys(
+                    columns=dimensions, rows=list(found.values()), continuation=continuation()
+                )
+                if len(set(keys)) > 1:
+                    raise SelectionRejected(
+                        "value_unmatched",
+                        "A key number shows one series, and this selection has several. "
+                        "Name one with select.intent.",
+                    )
+        yield row
+
+
 def _end_period(row: Mapping[str, object]) -> tuple[str, str]:
     label = row.get(TIME_PERIOD_COLUMN)
     if not isinstance(label, str):
@@ -126,10 +159,25 @@ def _end_period(row: Mapping[str, object]) -> tuple[str, str]:
     return period.end, period.start
 
 
-def read_rows(
-    stream: BinaryIO, *, kind: str, select: Mapping[str, object]
+def drawn_order(
+    rows: list[dict[str, object]], *, kind: str, ordinal: bool
 ) -> list[dict[str, object]]:
-    """Read selected observations without loading a whole Parquet file into memory."""
+    """`rows` in the order a component without an intent draws them. Bars of ranks (`ordinal`) at one
+    period have rank 1 first."""
+    if kind == "bar" and ordinal and len({row[TIME_PERIOD_COLUMN] for row in rows}) == 1:
+        return sorted(rows, key=lambda row: cast("float", row[VALUE_COLUMN]))
+    return rows
+
+
+def read_rows(
+    stream: BinaryIO,
+    *,
+    kind: str,
+    select: Mapping[str, object],
+    continuation: Callable[[], Continuation | None] = lambda: None,
+) -> list[dict[str, object]]:
+    """Read selected observations without loading a whole Parquet file into memory. `continuation`
+    reads the one of the frame, for a key number."""
     if kind not in ROWS_KINDS:
         return []
     limit = select.get("limit", 1 if kind == "key_number" else None)
@@ -158,7 +206,10 @@ def read_rows(
                 "The series column is absent from the source frame.",
                 pointer="/select/series",
             )
-        rows = _selected(parquet_rows(parquet), kind=kind, series=series)
+        rows = parquet_rows(parquet)
+        if kind == "key_number":
+            rows = _one_series(rows, columns=parquet.schema_arrow.names, continuation=continuation)
+        rows = _selected(rows, kind=kind, series=series)
         if kind == "key_number":
             return bounded_rows(nlargest(limit or 1, rows, key=_end_period))
         return bounded_rows(rows, limit=limit)

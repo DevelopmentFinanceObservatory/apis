@@ -1455,7 +1455,8 @@ def _unallocated(*regions: str) -> tuple[str, ...]:
 # disbursements for the recipient totals, DAC1 ODA by provider for the provider ones. A published row
 # (`sums_members` false) names the figure the source publishes for a group whose members' sum
 # differs from it, and counts no residuals: DAC countries, total, which DAC1, DAC2A and DAC2B
-# publish as a provider, differs from the sum over the DAC's members where members report late.
+# publish as a provider, differs from the sum over the DAC's members where members report late, and
+# the least developed countries' total counts Laos, which left the group in November 2026.
 # A continent's residuals include those of its subregions ("South of Sahara, unallocated by
 # country" within Africa). The DAC regions whose members differ from the graph's places (Asia,
 # Europe, North and South of Sahara, among others) include resolvekit's DAC region groups, which
@@ -1555,7 +1556,7 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
     ),
     "GroupOfSeven": TotalGroup("GroupOfSeven"),
     "UNLandlockedDevelopingCountries": TotalGroup("groups/UN.LLDC"),
-    "UNLeastDevelopedCountries": TotalGroup("groups/UN.LDC"),
+    "UNLeastDevelopedCountries": TotalGroup("groups/UN.LDC", sums_members=False),
     "WorldBankHighIncome": TotalGroup("groups/WB.IncomeGroup.High"),
     "WorldBankLowIncome": TotalGroup("groups/WB.IncomeGroup.Low"),
 }
@@ -1566,7 +1567,8 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
 # countries, total exceeds the sum of the group's members by Romania's figure in every year
 # Romania reports: DAC1 net ODA, 2008 to 2024. In DAC2A net ODA from DAC countries the East African
 # Community (1966 to 1988) and the Indus Basin Development Fund (1966 to 1993) are likewise the
-# whole of what the totals below exceed their members by. A check of whether a sum counts a
+# whole of what the totals below exceed their members by. DAC2A's total for the least developed
+# countries exceeds the 43 members by the amount of Laos in every year from 2010 to 2024. A check of whether a sum counts a
 # party twice reads these. Search does not, so a question about a group keeps the group's members.
 PARTIES_COUNTED_IN_TOTALS: Mapping[str, tuple[str, ...]] = {
     "DACAfrica": ("EastAfricanCommunity",),
@@ -1575,6 +1577,7 @@ PARTIES_COUNTED_IN_TOTALS: Mapping[str, tuple[str, ...]] = {
     "DACEasternAfrica": ("EastAfricanCommunity",),
     "DACSouthAndCentralAsia": ("IndusBasinDevelopmentFund",),
     "DACSouthOfSahara": ("EastAfricanCommunity",),
+    "UNLeastDevelopedCountries": ("country/LAO",),
 }
 
 # Private providers of development finance by `dacCode` and party. The OECD DAC codelist

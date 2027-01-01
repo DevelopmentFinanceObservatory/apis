@@ -124,10 +124,14 @@ def import_under(ref: Reference, rules: IdentityRules) -> bytes:
     return canonicalize(doc, rules=rules)
 
 
+# `canonical_projection` drops the member where the definition has no party it speaks of.
+_PARTY_TOTALS = ("kept", "left_out")
+
+
 @dataclass(frozen=True)
 class V2Ids:
     """The version 2 ids of one version 1 definition. `imported` are the ids its import gives,
-    with party totals kept and, when a role is open, left out. `possible` adds the id under every
+    with party totals kept and, where a party is open or unstated, left out. `possible` adds the id under every
     other family of its five-tuple, which can be another source's dataset, with other rows."""
 
     imported: frozenset[str]
@@ -149,13 +153,11 @@ def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules)
     except identity.IdentityError as error:
         raise Held("placement_error") from error
     query = project_v1(definition, rules)
-    totals = ("kept", "left_out") if query.get("open_roles") else (None,)
 
-    def minted(family: Family | None, party_totals: str | None) -> str:
+    def minted(family: Family | None, party_totals: str) -> str:
         doc = project_v1(definition, rules)
         doc["identity_version"] = 2
-        if party_totals is not None:
-            doc["party_totals"] = party_totals
+        doc["party_totals"] = party_totals
         if family is not None:
             import_v1_slots(doc, family)
         projection = canonical_projection(doc, rules=rules)
@@ -167,10 +169,10 @@ def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules)
         for family in taxonomy.families_for(query["shape"])
     }
     chosen = families.get(json.loads(base).get("family"))
-    imported = {identity.mint_spec_id(base), *(minted(chosen, each) for each in totals)}
+    imported = {identity.mint_spec_id(base), *(minted(chosen, each) for each in _PARTY_TOTALS)}
     possible = set(imported)
     for family in families.values():
-        for each in totals:
+        for each in _PARTY_TOTALS:
             try:
                 possible.add(minted(family, each))
             except identity.IdentityError:

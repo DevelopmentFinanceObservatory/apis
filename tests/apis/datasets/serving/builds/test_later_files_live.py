@@ -7,6 +7,7 @@ file jobs."""
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
 import os
@@ -56,10 +57,12 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2.citation_links import CitedVersion, landing_page
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets.serving.builds._support import (
+    ATTRIBUTION,
     LABELS,
     DirectoryCopies,
     DirectoryObjects,
@@ -991,6 +994,39 @@ def test_a_bundle_s_bytes_are_the_same_under_another_graph(store, jobs, objects,
     with zipfile.ZipFile(objects.root / again.object_name) as bundle:
         codes = bundle.read("data/codes.csv").decode()
     assert "Renamed" not in codes and "organisation" not in codes
+
+
+def test_a_download_says_how_its_publisher_asks_to_be_cited(store, jobs, objects, services):
+    dataset, version_id = _published(store, jobs, services)
+    queued = _file_jobs(dataset, version_id)
+    for kind in ("bundle", "xlsx"):
+        assert _run_file(jobs, store, services, queued[kind][0]).status == "succeeded"
+    version = _version(store, version_id)
+
+    [cited] = version.facts["citation"]
+    assert (cited["ref"], cited["publisher"], cited["attribution"]) == (
+        "OECD_DAC2A",
+        "OECD",
+        ATTRIBUTION,
+    )
+    with zipfile.ZipFile(objects.root / version.files["bundle"].object_name) as bundle:
+        texts = {name: bundle.read(name).decode() for name in bundle.namelist()}
+    for stated in ("Publisher: OECD", "Updates: Quarterly", "Drop the totals", "Last update"):
+        assert stated in texts["SOURCES.md"]
+    assert json.dumps(ATTRIBUTION) in texts["CITATION.cff"]
+    assert "as its publisher asks" in texts["README.md"]
+    assert "/v2/graph/node/detail?id=OECD_DAC2A" in texts["SOURCES.md"]
+    package = json.loads(texts["datapackage.json"])
+    assert "OECD" in {each["title"] for each in package["contributors"]}
+    workbook = openpyxl.load_workbook(objects.root / version.files["xlsx"].object_name)
+    assert workbook.sheetnames == ["data", "sources"]
+    header, row = workbook["sources"].iter_rows(values_only=True)
+    assert dict(zip(header, row, strict=True))["attribution"] == ATTRIBUTION
+    page = landing_page(
+        CitedVersion(version=version, data_built_at=None, expired=False), site="https://s"
+    )
+    assert f"Cite as {version.manifest['citation']['text']}, " in page
+    assert html.escape(ATTRIBUTION) in page and ATTRIBUTION not in page
 
 
 def test_two_publishers_are_both_in_the_bundle_s_sources(store, jobs, objects, services):

@@ -1214,7 +1214,9 @@ def _walked_relaxations(
     def walked(relaxed: list[SlotBindingDraft]) -> _WalkedRelaxation | None:
         try:
             with fail_open_reads(
-                "nearest-real relaxation walk", budget_s=settings().nearest_real_budget_s
+                "nearest-real relaxation walk",
+                budget_s=settings().nearest_real_budget_s,
+                beside=True,
             ):
                 resolution = elected_role_class_shape(
                     shape,
@@ -1271,7 +1273,9 @@ def _relaxations_presence(
     )
     if not missing:
         return presence
-    with fail_open_reads("nearest-real presence", budget_s=settings().nearest_real_budget_s):
+    with fail_open_reads(
+        "nearest-real presence", budget_s=settings().nearest_real_budget_s, beside=True
+    ):
         return read_default_presence(
             graph=ctx.graph,
             sdmx=ctx.sdmx,
@@ -1363,7 +1367,9 @@ def _relaxed_binding_suggestion(
     )
 
     try:
-        with fail_open_reads("nearest-real suggestion", budget_s=settings().nearest_real_budget_s):
+        with fail_open_reads(
+            "nearest-real suggestion", budget_s=settings().nearest_real_budget_s, beside=True
+        ):
             bound, mat = settle_sets(_relaxation_place(ctx, shape), reads)
             reading = reads.settled(bound)
             if not isinstance(mat, Materialised):

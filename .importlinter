@@ -440,7 +440,7 @@ layers =
     job_budget
     upkeep
     takedown_reports
-    reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release | capped_place_lists | way_back
+    family_coverage | reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release | capped_place_lists | way_back
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks

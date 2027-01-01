@@ -14,6 +14,7 @@ from dfo_apis.datasets.execution.deps import Deps, DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.artifacts.errors import ArtifactSigningError
 from dfo_apis.stores.artifacts.named import NamedObjects, ObjectMissing
+from dfo_apis.stores.artifacts.signing import SignedMethod
 from dfo_apis.stores.artifacts.store import LiveArtifactStore
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database.errors import DatasetStoreError
@@ -67,7 +68,7 @@ def test_a_version_file_is_read_before_a_cached_url_is_reused(monkeypatch):
     signings: list[str] = []
 
     def sign(**kwargs: object) -> str:
-        signings.append(str(kwargs["object_name"]))
+        signings.append(str(kwargs["method"]))
         return f"https://storage.test/{kwargs['object_name']}"
 
     monkeypatch.setattr("dfo_apis.stores.artifacts.store.sign_get_url", sign)
@@ -80,21 +81,22 @@ def test_a_version_file_is_read_before_a_cached_url_is_reused(monkeypatch):
     files = _GcsVersionFiles(artifact_store=store)
     client.bucket("working")._land("v/cv_a.csv", b"a,b\n")
 
-    def signed() -> str:
+    def signed(method: SignedMethod = "GET") -> str:
         return files.signed_url(
             StorageTier.working,
             "v/cv_a.csv",
             sha256="0" * 64,
             content_type="text/csv",
             filename="cv_a.csv",
+            method=method,
         )
 
-    assert signed() == "https://storage.test/v/cv_a.csv"
+    assert signed() == signed("HEAD") == "https://storage.test/v/cv_a.csv"
     del client.bucket("working").objects["v/cv_a.csv"]
 
     with pytest.raises(ObjectMissing):
         signed()
-    assert signings == ["v/cv_a.csv"]
+    assert signings == ["GET", "HEAD"]
 
 
 _SIGNING_ERROR = ArtifactSigningError(

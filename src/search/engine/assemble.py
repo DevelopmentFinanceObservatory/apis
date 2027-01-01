@@ -86,6 +86,7 @@ from dfo_apis.search.retrieval.units.departures import (
     stated_facts,
     without_request_words,
 )
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.scope.axes.basis import offers_basis_of, with_deflation_basis
 from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -317,7 +318,8 @@ def part_departures(
     stated = [plan_words(_heading(spec, keep_how_properties=keep_how_properties)) for spec in shown]
     facts = stated_facts(facts, stated=stated)
     if not request_words:
-        facts = tuple(without_request_words(fact) for fact in facts)
+        unasked = answer_profile.current().describes
+        facts = tuple(without_request_words(fact, unasked=unasked) for fact in facts)
     return departures_from_facts(facts, family=family, shows_data=shows_data)
 
 

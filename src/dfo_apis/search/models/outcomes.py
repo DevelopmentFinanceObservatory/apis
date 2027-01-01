@@ -505,7 +505,8 @@ class NoData(StrictModel):
             "unstated, so that every axis the shape declares a role on and the part does "
             "not ask open holds a place, offered while that gives at most six readings. A "
             "unit option names one of unit_alternatives in place of the ambiguous currency "
-            "words. A no_observations refusal offers its sources in "
+            "words. An entity_not_resolved option asks for a place the name may mean, and an "
+            "entity_role_not_admitted option for the country the place is in. A no_observations refusal offers its sources in "
             "NoDataPart.sources. An option whose part breaks "
             "the ParsedPart bounds, or states a "
             "direction its own wording contradicts, is left out. Empty for other reasons; "
@@ -529,8 +530,8 @@ class NoData(StrictModel):
         default=False,
         exclude=True,
         description=(
-            "whether a search that might have answered the part, or its check of the places "
-            "with data, did not finish and may when the question is asked again. Only the engine sets it, and a dump carries it only "
+            "whether a read or a search that might have answered the part was lost, and may "
+            "finish when the question is asked again. Only the engine sets it, and a dump carries it only "
             "under the `ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )

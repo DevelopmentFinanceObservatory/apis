@@ -59,7 +59,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final
 
-from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, EngineInfraError
+from dfo_apis.search.runtime.errors import (
+    UPSTREAM_READ_ERRORS,
+    EngineInfraError,
+    may_answer_later,
+)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -73,7 +77,8 @@ logger = logging.getLogger(__name__)
 class DegradedReads:
     """The reads a resolution lost, by name, in the order they were noted, the statistical variables whose
     unsettled default scope one of its decisions consulted, the reads their fail-open
-    budget cut, and the texts of the request a model call read.
+    budget cut, and the texts of the request a model call read. `unfinished` names the lost reads the
+    answer rests on that may finish when the question is asked again.
     `outer` is the record each note passes on to, `None` for a detached record and the
     outermost one."""
 
@@ -81,6 +86,7 @@ class DegradedReads:
     unsettled: set[str] = field(default_factory=set)
     cut: list[str] = field(default_factory=list)
     words: list[str] = field(default_factory=list)
+    unfinished: list[str] = field(default_factory=list)
     outer: DegradedReads | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -95,6 +101,9 @@ class DegradedReads:
         `degraded` and no read was cut."""
         return not (self.degraded or self.cut)
 
+
+_BESIDE: ContextVar[bool] = ContextVar("search_reads_beside_the_figures", default=False)
+"""Whether the reads made fill only what is shown beside the figures (`fail_open_reads`)."""
 
 _RECORD: ContextVar[DegradedReads | None] = ContextVar("search_degraded_reads", default=None)
 
@@ -128,11 +137,15 @@ def recording_degraded_reads(
         _RECORD.reset(token)
 
 
-def note_degraded_read(read: str) -> None:
-    """`read` was lost or could not start, and the answer stands without it.
-    Outside a record it notes nothing."""
+def note_degraded_read(read: str, *, unfinished: bool = False) -> None:
+    """`read` was lost or could not start, and the answer stands without it. `unfinished` says
+    that the same question may get another answer when asked again
+    (`DegradedReads.unfinished`), which a fault in the code does not. Outside a record it notes
+    nothing."""
     for record in _bound_chain():
         record.reads.append(read)
+        if unfinished and not _BESIDE.get():
+            record.unfinished.append(read)
 
 
 def _note_cut_read(read: str) -> None:
@@ -167,6 +180,7 @@ def carry(record: DegradedReads, *, consulted: bool = True) -> None:
         outer.reads.extend(record.reads)
         outer.cut.extend(record.cut)
         outer.words.extend(record.words)
+        outer.unfinished.extend(record.unfinished)
         if consulted:
             outer.unsettled.update(record.unsettled)
 
@@ -237,21 +251,25 @@ def scope_budget_ran_out(exc: BaseException) -> bool:
     return scope is not None and scope.ran_out(exc)
 
 
-def note_lost_read(read: str, exc: BaseException, *, cut: bool | None = None) -> None:
+def note_lost_read(
+    read: str, exc: BaseException, *, cut: bool | None = None, beside: bool = False
+) -> None:
     """Note `read`, lost to `exc`, or cut when its budget expired. `cut` is that
     decision, made by the read's budget where the read ended (`ReadBudget.ran_out`),
     for a read joined later than it ended. With no `cut`, `exc` is weighed now against the
     innermost `fail_open_reads` block's budget, which applies when a site notes the read as
     it ends. A read that is healthy but slower than its budget leaves an answer served as
     if whole and stored by no cache, while a failed read, or one past the request's
-    deadline, leaves a degraded one. Every site that notes a read lost to an exception
+    deadline, leaves a degraded one. `beside` says that the read was to fill only what is
+    shown beside the figures, as labels, suggestions and previews are, so the answer is not
+    `DegradedReads.unfinished` without it. Every site that notes a read lost to an exception
     notes it here, so the rule applies wherever the read ran."""
     if cut is None:
         cut = scope_budget_ran_out(exc)
     if cut:
         _note_cut_read(read)
     else:
-        note_degraded_read(read)
+        note_degraded_read(read, unfinished=not beside and may_answer_later(exc))
 
 
 @contextmanager
@@ -261,6 +279,7 @@ def fail_open_reads(
     budget_s: float,
     about: Mapping[str, object] | None = None,
     log_error_text: bool = True,
+    beside: bool = False,
 ) -> Generator[float]:
     """Bound every read made in the block, and swallow the one it loses.
 
@@ -283,7 +302,8 @@ def fail_open_reads(
     places or groups it was to read), and includes the traceback unless the read ran past a
     deadline, whose exception says nothing more. With `log_error_text` unset, for a read of a
     caller's ids, which the error can quote, a lost read's log line gives the error's type
-    alone, with no traceback. Every other exception propagates. A read
+    alone, with no traceback. `beside` is `note_lost_read`'s, for every read made in the block. Every other exception
+    propagates. A read
     whose failure fails the request keeps the request's deadline and stays outside such a
     block, as `convertibility._dated_plan` does."""
     bound = time.monotonic() + budget_s
@@ -294,6 +314,7 @@ def fail_open_reads(
         deadline=deadline, request_deadline=ambient if outer is None else outer.request_deadline
     )
     token = _SCOPE.set(scope)
+    beside_token = _BESIDE.set(beside or _BESIDE.get())
     try:
         with request_deadline(deadline):
             yield deadline
@@ -319,9 +340,10 @@ def fail_open_reads(
             exc_info=log_error_text
             and not isinstance(exc, TimeoutError | GraphDeadlineExceededError),
         )
-        note_degraded_read(name)
+        note_degraded_read(name, unfinished=not beside and may_answer_later(exc))
         _drop_traceback(exc)
     finally:
+        _BESIDE.reset(beside_token)
         _SCOPE.reset(token)
 
 

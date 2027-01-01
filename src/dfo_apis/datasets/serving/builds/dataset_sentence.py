@@ -162,11 +162,12 @@ def plain_title(lead: str, definition: Mapping[str, Any], words: DatasetWords) -
 def _party_list(role: str, refs: Sequence[str], words: DatasetWords) -> PartyList:
     listed = party_list(
         refs,
-        name=words.name,
+        name=words.vocabulary.label,
         noun=_noun(role, words),
         axis=_axis(role),
         index=words.vocabulary.index,
         datasets=words.datasets,
+        count_unnamed=True,
     )
     assert listed is not None, "every member has words"
     return listed

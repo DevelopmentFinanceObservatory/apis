@@ -24,6 +24,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.scope_names import public_option, public_params
 from dfo_apis.v2.service import first_party_route_class
 from search.catalogue.artifact import CatalogueArtifact
 from search.catalogue.response import catalogue_response, place_catalogue_response
@@ -66,7 +67,13 @@ def scope_router(principals: Callable[[], Principals]) -> APIRouter:
             readings = read_scopes(body)
         except EngineInputError as exc:
             raise ProblemError("request_invalid", detail=str(exc), pointer=exc.pointer) from exc
-        return JSONResponse(readings.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+        answer = readings.model_dump(mode="json")
+        for reading in answer["readings"]:
+            reading["mentions"] = [public_option(mention) for mention in reading["mentions"]]
+            reading["entries"] = [
+                public_params(entry, "axis", "option_id") for entry in reading["entries"]
+            ]
+        return JSONResponse(answer, headers={"Cache-Control": "no-store"})
 
     return router
 

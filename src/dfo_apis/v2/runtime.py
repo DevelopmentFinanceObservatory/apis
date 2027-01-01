@@ -36,7 +36,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import ObjectMissing
-from dfo_apis.stores.artifacts.signing import SIGNINGS_PER_INSTANCE
+from dfo_apis.stores.artifacts.signing import SIGNINGS_PER_INSTANCE, SignedMethod
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
 from dfo_apis.v2.callers import V2Caller, address_caller, v2_caller
@@ -68,9 +68,16 @@ class VersionFiles(Protocol):
     (`dfo_apis.datasets.serving.builds.keeping.file_location` gives both)."""
 
     def signed_url(
-        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+        self,
+        tier: StorageTier,
+        object_name: str,
+        *,
+        sha256: str,
+        content_type: str,
+        filename: str,
+        method: SignedMethod = "GET",
     ) -> str:
-        """A GET URL for the object, signed for `SIGNED_URL_TTL`, that downloads as
+        """A URL for a `method` request of the object, signed for `SIGNED_URL_TTL`, that downloads as
         `filename`. The object's existence is read on every call, before any cached URL is
         reused.
 
@@ -235,7 +242,14 @@ class _GcsVersionFiles:
         )
 
     def signed_url(
-        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+        self,
+        tier: StorageTier,
+        object_name: str,
+        *,
+        sha256: str,
+        content_type: str,
+        filename: str,
+        method: SignedMethod = "GET",
     ) -> str:
         """The link is signed on another thread while this one reads the object's existence. A
         missing object raises without waiting for the signature, whose result is dropped."""
@@ -250,6 +264,7 @@ class _GcsVersionFiles:
             ttl=SIGNED_URL_TTL,
             response_type=content_type,
             response_disposition=f'attachment; filename="{filename}"',
+            method=method,
         )
         if not named.exists(object_name):
             raise ObjectMissing(bucket=named.bucket, object_name=object_name)

@@ -109,7 +109,7 @@ def _restated(*entities: tuple[str, str]) -> tuple[RegionResult, ParsedPart | No
     )
     request = interpret_parts([posted], pointer_prefixes=["/input/parts/0"])
     (part,) = request.parts
-    region = finished_region(_unanswered_leg(part, 0, reason="timed_out"), part, request=request)
+    region = finished_region(_unanswered_leg(part, 0), part, request=request)
     return region, part.restatement
 
 

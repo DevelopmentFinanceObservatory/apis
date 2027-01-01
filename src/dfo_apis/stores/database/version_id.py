@@ -30,6 +30,8 @@ from collections.abc import Mapping, Sequence
 
 from dfo_spec_kit.identity import canonicalize, mint_spec_id
 
+from dfo_data_tools.platform.vocabulary.roles import unstated_party_axes
+
 IDENTITY_VERSION = "cv3"
 
 # The members of a derived version's `resolved_periods` its id hashes.
@@ -78,18 +80,24 @@ def derived_version_id(
 
 
 def party_totals(definition: bytes) -> str | None:
-    """`kept` or `left_out`, as the canonical `definition` states for the totals of its open
-    parties, or `None` when it states neither."""
-    return json.loads(definition or b"{}").get("party_totals")
+    """`kept` or `left_out`, what the canonical `definition` does with the totals of the parties it
+    opens or, where it names a variable, leaves unstated. `None` where it has no such party."""
+    document = json.loads(definition or b"{}")
+    if (stated := document.get("party_totals")) is not None:
+        return stated
+    return "kept" if "shape" in document and unstated_party_axes(document) else None
 
 
 def other_party_totals(definition: bytes) -> str | None:
     """The id of the dataset whose definition differs from the canonical `definition` in its
-    `party_totals` alone, or `None` when it states none."""
+    `party_totals` alone, or `None` when it has no party with totals (`party_totals`)."""
     other = {"kept": "left_out", "left_out": "kept"}.get(party_totals(definition) or "")
     if other is None:
         return None
-    return mint_spec_id(canonicalize({**json.loads(definition), "party_totals": other}))
+    document = {**json.loads(definition), "party_totals": other}
+    if other == "kept" and not document.get("open_roles"):
+        del document["party_totals"]
+    return mint_spec_id(canonicalize(document))
 
 
 def _preimage(*, dataset_id: str, rows_sha256: str) -> dict[str, object]:

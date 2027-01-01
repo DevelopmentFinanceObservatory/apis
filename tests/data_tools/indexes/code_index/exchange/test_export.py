@@ -4559,7 +4559,7 @@ _REVIEWED_TOTAL_GROUPS = {
     "DACWesternAfrica": TotalGroup(f"{_DAC_REGION}WesternAfrica", ("DACWesternAfricaUnallocated",)),
     "GroupOfSeven": TotalGroup("GroupOfSeven"),
     "UNLandlockedDevelopingCountries": TotalGroup("groups/UN.LLDC"),
-    "UNLeastDevelopedCountries": TotalGroup("groups/UN.LDC"),
+    "UNLeastDevelopedCountries": TotalGroup("groups/UN.LDC", sums_members=False),
     "WorldBankHighIncome": TotalGroup("groups/WB.IncomeGroup.High"),
     "WorldBankLowIncome": TotalGroup("groups/WB.IncomeGroup.Low"),
 }

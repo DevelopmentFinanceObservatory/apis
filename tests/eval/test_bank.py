@@ -89,11 +89,10 @@ def test_streamed_data_replay_and_sticky_miss(tmp_path: Path) -> None:
 def test_clock_is_pinned_across_domains() -> None:
     from dfo_apis.search.runtime import request_clock
     from dfo_data_tools.materialise.vocabulary.window import current_year
-    from search.engine import core
 
     day = date(2035, 5, 6)
     with fixed_day(day):
-        assert core.datetime.now().date() == request_clock.today() == day
+        assert request_clock.today() == day
         assert current_year() == day.year
 
 
