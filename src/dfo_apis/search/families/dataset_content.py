@@ -65,6 +65,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     index_family,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 if TYPE_CHECKING:
     # Search imports this module, and loads no store while the Datasets surface is off.
@@ -133,8 +134,19 @@ def _stored_identity(definition: bytes, version: str) -> BaseIdentity | None:
     document = json.loads(definition)
     if "inputs" in document:
         return None
+    projection = registry_projection(document, version)
+    if isinstance(entities := projection.get("entities"), dict):
+        projection = {**projection, "entities": _on_axes(entities)}
     with admitting(2):
-        return BaseIdentity.model_validate(registry_projection(document, version))
+        return BaseIdentity.model_validate(projection)
+
+
+def _on_axes(entities: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`entities` keyed by flow axis, as Search keys them (`measure_election.entity_role_keys`).
+    The Datasets mint also takes a graph role name, such as `financingProvider`, and stores it.
+    Two roles on one axis keep their names, since the axis cannot tell them apart."""
+    keyed = {axis_for_role(role) or role: refs for role, refs in entities.items()}
+    return keyed if len(keyed) == len(entities) else entities
 
 
 def subject_name(identity: BaseIdentity) -> str:
