@@ -10,7 +10,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Header, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -34,6 +34,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
+from dfo_data_tools.assembler.core.ports import EditConflict
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.platform.wire.problem import log_problem
 
@@ -120,6 +121,39 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             pointer=failure.pointer,
             headers=failure.headers,
         ) from None
+
+
+async def withdraw_with_token(
+    request: Request,
+    *,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    component_id: str,
+    token: str,
+) -> tuple[str, ...]:
+    """Take down the version 1 share that `component_id` names, by its own id or by its page's,
+    for the holder of its write token. Returns the cache tags of what it withdrew.
+
+    Raises:
+        ProblemError: `404 not_found` where no share has the id, and `403 forbidden` for
+            another token, or where an account owns the page.
+    """
+    with presentation.transaction() as tx:
+        mapped = tx.fetch_one(
+            "SELECT old_id, comp_id FROM presentation.v2_component_map "
+            "WHERE kind = 'share' AND (old_id = %s OR comp_id = %s) LIMIT 1",
+            (component_id, component_id),
+        )
+    share_id = cast(str, mapped["old_id"]) if mapped else component_id
+    with _operation(request, runtime) as deps:
+        try:
+            await shares.delete_share(share_id, deps, token)
+        except EditConflict:
+            raise ProblemError(
+                "forbidden",
+                detail="An account owns this page. Withdraw it with a token of that account.",
+            ) from None
+    return (share_id, cast(str, mapped["comp_id"])) if mapped else (share_id,)
 
 
 def stored_shares_router(

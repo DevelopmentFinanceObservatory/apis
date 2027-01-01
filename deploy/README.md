@@ -1385,6 +1385,14 @@ The website copied its old `share` table here once. Before it erases its own row
 1. Run the maintenance Job with `--args=admin,check-old-shares,gs://BUCKET/OBJECT`. It writes nothing. The `old_shares_checked` line counts the rows as `copied`, `taken_down`, `missing` or `different`, where another share holds the id. It exits 0 when the last two are 0, and `checked` is then the value that the website's erase command takes.
 1. Each `old_share_not_copied` line names a row by its digest (see "Find a holder from its digest").
 
+### Check the files that version 1 links name
+
+The website answers a version 1 file address with the stored file. Before the build without version 1 is deployed, check that each such file is there:
+
+1. Run the maintenance Job with `--args=admin,check-cited-files`. It writes nothing. It reads each file that a live reference pins or an export made, and compares its bytes with the recorded digest.
+1. The `cited_files_checked` line counts the files as `served`, `withdrawn`, `quarantined`, `unknown`, `missing` or `changed`. It exits 0 when the last four are 0. Each `cited_file_not_served` line names one file whose link stops working.
+1. `computed` counts the pinned results of calculations. Their links in a format that is not stored answer 410.
+
 ### Files with the names
 
 A build writes four files for a version: the canonical Parquet, the named Parquet (recorded as `data`), the CSV and the codebook. A version kept by `admin migrate-pins` or `admin backfill-cited-frames` has the canonical Parquet and a CSV with empty names, and a version built by an image that writes no named Parquet lacks it too. While a version has no `data`, its `format=json`, `format=parquet` and `format=xlsx` answer `503 service_unavailable` with cause `file_pending`, an xlsx prepared before included. A later build of the same rows leaves the version's files as they are, unless storage has lost one of them, when it replaces them all. `admin write-names` writes `data`, for working and kept copies alike.

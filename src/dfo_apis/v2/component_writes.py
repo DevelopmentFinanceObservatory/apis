@@ -44,6 +44,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     live_pages,
 )
 from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, SubjectInactive
+from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.component_counts import CountRefused
@@ -99,6 +100,7 @@ from dfo_apis.v2.page_items import (
 )
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.stored_shares import withdraw_with_token
 from dfo_apis.v2.versions import (
     rebuild_request,
     version_problem,
@@ -870,6 +872,29 @@ def component_writes_router(
 
     @router.delete("/v2/components/{component_id}")
     async def withdraw_component(request: Request, component_id: str) -> Response:
+        if (token := request.headers.get(WRITE_TOKEN_HEADER)) is not None:
+            with _refusal_logged("DELETE", component_id=component_id):
+                check_request_origin(request, origins)
+                runtime = datasets()
+                # The write token is the proof, so a caller with no account is admitted too.
+                admitted = await runtime.admission.admit(
+                    request, WRITE_CLASS, count_daily=False, count_calls=False
+                )
+                tags = await withdraw_with_token(
+                    request,
+                    runtime=runtime,
+                    presentation=presentation(),
+                    component_id=component_id,
+                    token=token,
+                )
+            return Response(
+                status_code=204,
+                headers={
+                    "Cache-Control": CacheClass.NO_STORE.cache_control,
+                    "Cache-Tag": ",".join(tags),
+                    **admitted.window.headers(),
+                },
+            )
         return await answer(request, route="DELETE", write=_withdraw, component_id=component_id)
 
     return router

@@ -5333,6 +5333,74 @@ def test_share_operations_require_service_and_owner_proof(share_service):
     assert client.get(url, headers=_FIRST_PARTY).status_code == 404
 
 
+def test_a_write_token_takes_down_its_share_and_page_alone(
+    share_service, store, presentation, tmp_path, monkeypatch
+):
+    """The holder of a v1 share's token needs no account, and names the share by its id or by its
+    page's. The share's data address then closes, as it does when its account is deleted."""
+    from dfo_apis.presentation.components.accounts import delete_account
+    from dfo_apis.presentation.components.mapping import reconcile_owners
+    from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+    from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.apis.presentation.store.test_v2_component_map import _map
+
+    client, card = share_service.client, share_service.card
+    path, tokens = "/internal/presentation/shares", {}
+    for _ in range(4):
+        token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+        made = client.post(
+            path,
+            headers=_FIRST_PARTY,
+            json={
+                "kind": "card",
+                "latest": False,
+                "cards": [{"component_id": card.component_id, "revision": card.revision}],
+                "write_token": token,
+            },
+        )
+        assert made.status_code == 201, made.text
+        tokens[made.json()["id"]] = token
+    by_share, by_page, owned, kept = tokens
+    frame = client.get(f"{path}/{kept}/slots/1", headers=_FIRST_PARTY).json()["frame"]
+    monkeypatch.setattr(dataset_fixtures, "_DATASET", frame["spec_id"])
+    monkeypatch.setattr(dataset_fixtures, "_DERIVED", frame["content_version"])
+    copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
+    assert reconcile_owners(presentation, {owned: "account"})["named"] == 1
+    assert _map(presentation, store, copies).deferred == 0
+    with presentation.transaction() as tx:
+        pages = {
+            row["old_id"]: row["comp_id"]
+            for row in tx.fetch_all(
+                "SELECT old_id, comp_id FROM presentation.v2_component_map WHERE kind = 'share'"
+            )
+        }
+
+    def data(share):
+        query = {"format": "csv", "bundle": "false"}
+        return client.get(
+            f"{path}/{share}/slots/1/data", params=query, headers=_FIRST_PARTY
+        ).status_code
+
+    def deleted(named, token):
+        return client.delete(f"/v2/components/{named}", headers={"x-dfo-write-token": token})
+
+    wrong = deleted(by_share, tokens[by_page])
+    assert (wrong.status_code, wrong.json()["code"]) == (403, "forbidden")
+    unknown = deleted("Zz9Zz9Zz", tokens[by_page])
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "not_found")
+    assert [data(share) for share in tokens] == [200] * 4
+    for share, named in [(by_share, by_share), (by_page, pages[by_page])]:
+        for _ in range(2):
+            gone = deleted(named, tokens[share])
+            assert gone.status_code == 204, gone.text
+            assert gone.headers["cache-tag"] == f"{share},{pages[share]}"
+        page = client.get(f"/v2/components/{pages[share]}")
+        assert (page.status_code, page.json()["code"]) == (410, "component_withdrawn")
+    delete_account(presentation=presentation, datasets=store, user="account")
+    assert [data(share) for share in tokens] == [404, 404, 404, 200]
+    assert client.get(f"/v2/components/{pages[kept]}").status_code == 200
+
+
 def test_share_slot_and_exact_card_download(
     share_service, store, presentation, tmp_path, monkeypatch
 ):

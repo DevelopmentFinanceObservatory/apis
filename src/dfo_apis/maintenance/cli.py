@@ -1021,6 +1021,7 @@ from pathlib import Path
 from dfo_apis.datasets.serving.builds.takedown import API_VERSION, TAKEDOWN_TIME_LIMIT, VERSION_ID
 from dfo_apis.datasets.versions.storage.matching_versions import SEARCH_TIME_LIMIT
 from dfo_apis.maintenance.card_descriptions import remint_card_descriptions
+from dfo_apis.maintenance.cited_files import check_cited_files_command
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
@@ -1236,6 +1237,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="list and count what would map, get an intent or stay on v1, and write nothing",
     )
     mapper.set_defaults(run=map_components_command)
+    admin_tasks.add_parser(
+        "check-cited-files",
+        help="check the bytes of each file a version 1 link can name for good; writes nothing",
+    ).set_defaults(run=check_cited_files_command)
     old_shares = admin_tasks.add_parser(
         "check-old-shares",
         help="check that every row of the website's old share table is held here; writes nothing",
