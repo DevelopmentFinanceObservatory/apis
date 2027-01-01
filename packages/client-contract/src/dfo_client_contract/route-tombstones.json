@@ -279,7 +279,7 @@
       ],
       "path": "/api/datasets/exports/{id}",
       "redirect": false,
-      "detail": "This export has no stored file. Use the dataset and version from the original request to find its bundle.",
+      "detail": "No file can be served for this export. Use the dataset and version from the original request to find its bundle.",
       "next": [
         {
           "method": "GET",
