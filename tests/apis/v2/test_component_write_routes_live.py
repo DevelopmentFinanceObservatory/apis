@@ -5388,6 +5388,11 @@ def test_a_write_token_takes_down_its_share_and_page_alone(
     assert (wrong.status_code, wrong.json()["code"]) == (403, "forbidden")
     unknown = deleted("Zz9Zz9Zz", tokens[by_page])
     assert (unknown.status_code, unknown.json()["code"]) == (404, "not_found")
+    for named in (owned, pages[owned]):
+        refused = deleted(named, tokens[owned])
+        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+    no_share = deleted("comp_" + "0" * 26, tokens[by_page])
+    assert (no_share.status_code, no_share.json()["code"]) == (404, "not_found")
     assert [data(share) for share in tokens] == [200] * 4
     for share, named in [(by_share, by_share), (by_page, pages[by_page])]:
         for _ in range(2):

@@ -1390,7 +1390,7 @@ The website copied its old `share` table here once. Before it erases its own row
 The website answers a version 1 file address with the stored file. Before the build without version 1 is deployed, check that each such file is there:
 
 1. Run the maintenance Job with `--args=admin,check-cited-files`. It writes nothing. It reads each file that a live reference pins or an export made, and compares its bytes with the recorded digest.
-1. The `cited_files_checked` line counts the files as `served`, `withdrawn`, `quarantined`, `unknown`, `missing` or `changed`. It exits 0 when the last four are 0. Each `cited_file_not_served` line names one file whose link stops working.
+1. The `cited_files_checked` line counts the files as `served`, `withdrawn`, `restricted`, `quarantined`, `unknown`, `missing` or `changed`. A licence forbids a `restricted` export. It exits 0 when the last four are 0. Each `cited_file_not_served` line names one file whose link stops working.
 1. `computed` counts the pinned results of calculations. Their links in a format that is not stored answer 410.
 
 ### Files with the names

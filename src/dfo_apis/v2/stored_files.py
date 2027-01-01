@@ -5,16 +5,15 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, NoReturn, cast
+from typing import Annotated, Any, Literal, NoReturn
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import BaseModel
 
 from dfo_apis.datasets.admission.principals import Principals
-from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.frames.frame_name import METADATA_KEY, is_statistics_rendering
 from dfo_apis.datasets.render.renditions import (
     FRAME_LAYOUT,
@@ -24,7 +23,13 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.serving.reads.signed_location import artifact_file_name, signed_download_url
 from dfo_apis.datasets.serving.reads.snapshots import servable_listable_locations
+from dfo_apis.datasets.serving.reads.stored_exports import (
+    EXPORT_COLUMNS,
+    StoredExport,
+    servable_export,
+)
 from dfo_apis.datasets.wire.codes.snapshot import SnapshotSigningFailed, SpecNotFound
+from dfo_apis.datasets.wire.records.artifact_delivery import file_extension
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.stores.artifacts.signing import (
     STORAGE_EMULATOR_LINK_BASE_ENV,
@@ -38,7 +43,6 @@ from dfo_apis.stores.dataset_records.saved_file_inputs import (
     FileRefusal,
     SavedFile,
     read_saved_file,
-    version_refusal,
 )
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.specs.errors import IdentityQuarantined, SpecRegistryError
@@ -60,23 +64,6 @@ _CV = re.compile(r"cv_[0-9a-f]{32}\Z")
 _OPS = re.compile(r"ops_[0-9a-f]{32}\Z")
 _OCV = re.compile(r"ocv_[0-9a-f]{32}\Z")
 _DIGEST = re.compile(r"(?:sha256:)?([0-9a-f]{64})\Z")
-
-
-class _ExportFrame(BaseModel):
-    spec_id: str
-
-
-class _ExportLicence(BaseModel):
-    source: str
-
-
-class _ExportFacts(BaseModel):
-    """What a stored export's `body` states that its download needs."""
-
-    frame: _ExportFrame
-    licences: list[_ExportLicence]
-    media_type: str
-    file_name: str
 
 
 def _unknown() -> ProblemError:
@@ -144,17 +131,23 @@ class FileChoice:
         )
 
 
-def _served_ids(deps, dataset_id: str) -> tuple[str, ...]:
-    if not dataset_id.startswith("spec_"):
-        return (dataset_id,)
+@contextmanager
+def _identity_problems() -> Generator[None]:
     try:
-        return served_subject_ids(dataset_id, spec_reader=deps.spec_reader)
+        yield
     except IdentityQuarantined:
         raise ProblemError("identity_quarantined") from None
     except SpecNotFound:
         raise _unknown() from None
     except SpecRegistryError:
         raise ProblemError("service_unavailable") from None
+
+
+def _served_ids(deps, dataset_id: str) -> tuple[str, ...]:
+    if not dataset_id.startswith("spec_"):
+        return (dataset_id,)
+    with _identity_problems():
+        return served_subject_ids(dataset_id, spec_reader=deps.spec_reader)
 
 
 def _refuse(tx: Transaction, refusal: FileRefusal | saved_frames.SavedFrameRefusal) -> NoReturn:
@@ -223,15 +216,10 @@ def _resolve(
 
         # Signing can call IAM. Release the database connection first.
         stored, location = result.stored, result.location
-        suffix = {
-            "text/csv": "csv",
-            "application/zip": "zip",
-            "application/x-parquet": "parquet",
-        }.get(location.media_type, "bin")
         file_name = (
             artifact_file_name(location, stored=stored)
             if isinstance(stored.version.facts, ManifestFacts)
-            else f"{version_id}.{suffix}"
+            else f"{version_id}.{file_extension(location.media_type)}"
         )
         return _signed(
             deps,
@@ -252,32 +240,25 @@ def _resolve_export(runtime, export_id: str) -> str:
         deps = runtime.definition_deps()
         with runtime.store.transaction() as tx:
             row = tx.fetch_one(
-                "SELECT subject_id, content_version, artifact_digest, bucket, object_name, body "
-                "FROM datasets.export WHERE export_id = %s",
-                (export_id,),
+                f"SELECT {EXPORT_COLUMNS} FROM datasets.export WHERE export_id = %s", (export_id,)
             )
         if row is None:
             raise _unknown()
-        facts = _ExportFacts.model_validate(row["body"])
-        subject = cast(str, row["subject_id"])
-        ids = tuple(dict.fromkeys((subject, *_served_ids(deps, facts.frame.spec_id))))
-        with runtime.store.transaction() as tx:
-            tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            refusal = version_refusal(
-                tx, dataset_id=subject, version_id=cast(str, row["content_version"]), ids=ids
-            )
-            if refusal is not None:
-                _refuse(tx, refusal)
-        if any(licence.source in restricted_sources() for licence in facts.licences):
-            raise ProblemError("licence_not_redistributable")
+        with _identity_problems():
+            export = servable_export(row, store=runtime.store, spec_reader=deps.spec_reader)
+        if export == "licence_not_redistributable":
+            raise ProblemError(export)
+        if not isinstance(export, StoredExport):
+            with runtime.store.transaction() as tx:
+                _refuse(tx, export)
         return _signed(
             deps,
-            cast(str, row["artifact_digest"]),
+            export.digest,
             tier=Tier.pinned,
-            bucket=cast(str, row["bucket"]),
-            object_name=cast(str, row["object_name"]),
-            media_type=facts.media_type,
-            file_name=facts.file_name,
+            bucket=export.bucket,
+            object_name=export.object_name,
+            media_type=export.media_type,
+            file_name=export.file_name,
         )
 
 

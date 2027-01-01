@@ -2,11 +2,14 @@
 
 import json
 from collections.abc import Mapping
+from datetime import UTC, datetime
 
 import pytest
 
+from dfo_apis.datasets.serving.reads import stored_exports
 from dfo_apis.maintenance.cited_files import check_cited_files
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.inventory import ArtifactLocation
 from dfo_apis.stores.artifacts.store import Tier
 from tests.apis.datasets._snapshot_doubles import version_body
 from tests.apis.stores.database.live_database import live_database  # noqa: F401
@@ -28,6 +31,23 @@ class _Artifacts:
         if artifact_digest in self.failures:
             raise self.failures[artifact_digest]
         return b""
+
+    def location(self, digest: str, *, tier: Tier) -> ArtifactLocation:
+        return ArtifactLocation(
+            bucket="example",
+            object_name=digest,
+            stored_at=datetime(2026, 1, 1, tzinfo=UTC),
+            renewal=0,
+        )
+
+
+def _export(tx, name: str, *, object_name: str, body: Mapping[str, object]) -> None:
+    tx.execute(
+        "INSERT INTO datasets.export (export_id, subject_id, content_version, artifact_digest, "
+        "bucket, object_name, body, recorded_at) "
+        "VALUES (%s, %s, %s, %s, 'example', %s, %s, now())",
+        (name, _DATASET, _cv(1), _digest("1"), object_name, body),
+    )
 
 
 def _digest(digit: str) -> str:
@@ -54,15 +74,21 @@ def _seed(tx, files: Mapping[int, str]) -> None:
 
 
 @pytest.mark.parametrize("broken", [True, False])
-def test_each_cited_file_is_counted_by_what_its_link_gives(store, capsys, broken):  # noqa: F811
+def test_each_cited_file_is_counted_by_what_its_link_gives(store, capsys, monkeypatch, broken):  # noqa: F811
     with store.transaction() as tx:
         _seed(tx, {1: "1", 2: "2", 3: "3", 4: "4"})
-        tx.execute(
-            "INSERT INTO datasets.export (export_id, subject_id, content_version, "
-            "artifact_digest, bucket, object_name, body, recorded_at) "
-            "VALUES ('exp_one', %s, %s, %s, 'example', 'one', '{}', now())",
-            (_DATASET, _cv(1), _digest("1")),
-        )
+        body = {
+            "frame": {"spec_id": "ops_" + "1" * 32},
+            "licences": [{"source": "open"}],
+            "media_type": "text/csv",
+            "file_name": "aid.csv",
+        }
+        _export(tx, "exp_open", object_name=_digest("1"), body=body)
+        closed = {**body, "licences": [{"source": "closed"}]}
+        _export(tx, "exp_closed", object_name=_digest("1"), body=closed)
+        if broken:
+            _export(tx, "exp_moved", object_name="elsewhere", body=body)
+            _export(tx, "exp_unreadable", object_name=_digest("1"), body={})
         tx.execute(
             "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
             "revoked_at) VALUES (%s, %s, 'removed', now())",
@@ -75,11 +101,21 @@ def test_each_cited_file_is_counted_by_what_its_link_gives(store, capsys, broken
     if broken:
         failures |= {_digest("3"): gone, _digest("4"): other}
 
+    monkeypatch.setattr(stored_exports, "restricted_sources", lambda: {"closed": "its licence"})
+
     assert check_cited_files(store=store, artifact_store=_Artifacts(failures)) == int(broken)
 
     *listed, summary = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert {line["artifact_digest"]: line["result"] for line in listed} == (
-        {_digest("3"): "missing", _digest("4"): "changed"} if broken else {}
+    found = {line.get("export_id") or line["artifact_digest"]: line["result"] for line in listed}
+    assert found == (
+        {
+            _digest("3"): "missing",
+            _digest("4"): "changed",
+            "exp_moved": "missing",
+            "exp_unreadable": "unknown",
+        }
+        if broken
+        else {}
     )
-    counted = {name: summary[name] for name in ("files", "served", "withdrawn")}
-    assert counted == {"files": 5, "served": 2 if broken else 4, "withdrawn": 1}
+    counted = [summary[name] for name in ("files", "served", "withdrawn", "restricted")]
+    assert counted == ([8, 2, 1, 1] if broken else [6, 4, 1, 1])

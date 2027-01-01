@@ -36,6 +36,7 @@ from fastapi import FastAPI, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.serving_refresh import install_serving_refresh
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
@@ -446,7 +447,7 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
         read_headers = request_headers(v2, methods=("GET",))
         if "components" in groups:
             cors_methods = (*cors_methods, "PATCH", "DELETE")
-            cors_headers = (*cors_headers, "Authorization")
+            cors_headers = (*cors_headers, "Authorization", WRITE_TOKEN_HEADER)
             read_headers = ("Authorization", *read_headers)
         cors_headers = (*cors_headers, *request_headers(v2, methods=cors_methods))
         if "components" in groups:
