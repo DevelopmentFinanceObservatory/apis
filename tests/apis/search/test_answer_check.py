@@ -3,15 +3,20 @@ raw_text door."""
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevCall, JevFailure
+from dfo_apis.search.runtime.answer_profile import API, AnswerProfile, answering
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from tests.apis.search.support._harness import make_request, offline_resolve
 
 ONE = "fertility rate in Kenya"
 TWO = "population and birth rate in Ethiopia"
+
+V2_CHECK = dataclasses.replace(API, checks_answer=True)
 
 
 class _Judge(JevBinder):
@@ -37,6 +42,17 @@ class _Judge(JevBinder):
         )
 
 
+def _answer(query: str, judge: _Judge, *, profile: AnswerProfile = V2_CHECK):
+    with answering(profile):
+        return offline_resolve(make_request(query), binder=judge)
+
+
+def test_only_a_profile_that_checks_answers_asks() -> None:
+    judge = _Judge("quantity")
+    assert _answer(ONE, judge, profile=API).parts[0].departures == []
+    assert judge.tables == []
+
+
 @pytest.mark.parametrize(
     ("query", "yes", "stated"),
     [
@@ -51,9 +67,9 @@ class _Judge(JevBinder):
     ],
 )
 def test_an_answer_states_what_it_leaves_unconfirmed(query, yes, stated) -> None:
-    plain = offline_resolve(make_request(query), binder=_Judge())
+    plain = _answer(query, _Judge())
     judge = _Judge(*yes)
-    answer = offline_resolve(make_request(query), binder=judge)
+    answer = _answer(query, judge)
 
     assert judge.tables == [plain.rendered_sentence]
     added = [
@@ -77,9 +93,9 @@ def test_an_answer_states_what_it_leaves_unconfirmed(query, yes, stated) -> None
     ids=["jev-failed", "jev-defect"],
 )
 def test_a_failed_check_leaves_the_answer_and_keeps_it_from_the_cache(fails) -> None:
-    plain = offline_resolve(make_request(ONE), binder=_Judge())
+    plain = _answer(ONE, _Judge())
     with recording_degraded_reads() as record:
-        answer = offline_resolve(make_request(ONE), binder=_Judge(fails=fails))
+        answer = _answer(ONE, _Judge(fails=fails))
 
     assert answer.rendered_sentence == plain.rendered_sentence
     assert record.cut == ["answer_check"]

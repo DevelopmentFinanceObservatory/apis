@@ -20,6 +20,7 @@ from dfo_apis.search.models.parts.departure import UNIT_REF
 from dfo_apis.search.models.response import DefinitePart, Resolution, ResolveResponse
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, Unconfirmed
+from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.degraded_reads import note_cut_read, note_words_read
 
 logger = logging.getLogger(__name__)
@@ -124,8 +125,11 @@ async def unconfirmed_facts(
 ) -> tuple[DepartureFact, ...]:
     """What the definite parts of `response` leave unconfirmed of `query`, less what they state
     already: one fact, which names the difference where there is one part and one difference.
-    Empty where a part is not definite, since it says what it lacks, and where no Jev binds. An
+    Empty under a profile that checks nothing (`AnswerProfile.checks_answer`), where a part is
+    not definite, since it says what it lacks, and where no Jev binds. An
     answer that went unchecked stands as it is, and no cache stores it (`note_cut_read`)."""
+    if not answer_profile.current().checks_answer:
+        return ()
     jev = binder.primary if isinstance(binder, FallbackBinder) else binder
     if not isinstance(jev, JevBinder) or not isinstance(response, Resolution):
         return ()
