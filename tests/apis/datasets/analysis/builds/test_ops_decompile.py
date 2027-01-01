@@ -455,6 +455,9 @@ def _predicate(**fields: object) -> Callable[[dict], None]:
 
 
 _AGGREGATE = _definition({"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient"})
+_AVERAGE = _definition(
+    {"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient", "operation": "mean"}
+)
 _LATEST_RANK = _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value"})
 _ALL_RANK = _definition(
     {"as": "step0", "op": "rank", "input": "in0", "by": "value", "period": "all"}
@@ -472,18 +475,17 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
 @pytest.mark.parametrize(
     ("definition", "change", "reason"),
     [
-        (_AGGREGATE, _set(_params, "unit", {"pin": "USD"}), HeldReason.UNIT_PIN),
-        (_COMPARE, _set(_params, "left_entity", {"destination": "x"}), HeldReason.ENTITY_PIN),
+        # A join takes two units, so without its pin it could gain rows.
+        (_JOIN, _set(_params, "left_unit", "USD"), HeldReason.UNIT_PIN),
         (_AGGREGATE, _set(_params, "aggregation", "count"), HeldReason.PARAMETER),
         # Version 2 ranks one year with no `per_period`, which gives amounts alone.
         (_LATEST_RANK, _set(_params, "per_period", True), HeldReason.PERIOD),
-        (_ALL_RANK, _set(_params, "per_period", True), HeldReason.PARAMETER),
         (_ALL_RANK, _set(_params, "aggregation", "median"), HeldReason.PARAMETER),
         (_AGGREGATE, _set(_params, "strict", True), HeldReason.PARAMETER),
         (
             _FILTER,
             lambda recipe: _params(recipe)["predicates"].append(_PLACE_LEVEL),
-            HeldReason.SEVERAL_PREDICATES,
+            HeldReason.PLACE_LEVEL,
         ),
         (_FILTER, _set(_params, "predicates", [_PLACE_LEVEL]), HeldReason.PLACE_LEVEL),
         (_FILTER, _predicate(kind="contains"), HeldReason.PREDICATE_KIND),
@@ -530,7 +532,7 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
             HeldReason.ROOT_RENDERING,
         ),
         (
-            _AGGREGATE,
+            _AVERAGE,
             _root_options(
                 groupby={"by": ["sector", "time_period"], "op": "sum", "levels": {"sector": 1}}
             ),
@@ -548,6 +550,32 @@ def test_each_parameter_outside_the_compilers_image_is_held(definition, change, 
     assert isinstance(outcome, Held)
     assert outcome.reason is reason
     assert isinstance(structural_proof(recipe, ROOT_MAP, rules=RULES), Held)
+
+
+@pytest.mark.parametrize(
+    ("definition", "levels"),
+    [
+        (
+            _definition(
+                {"as": "step0", "op": "rank", "input": "in0", "by": "value", "period": 2020}
+            ),
+            {"sector": 2},
+        ),
+        (_AGGREGATE, {"sector": 1}),
+    ],
+    ids=["rank", "total"],
+)
+def test_a_root_read_at_a_level_no_step_names_is_summed_at_that_level(definition, levels):
+    recipe = _compiled(_canonical(definition))
+    _root_options(groupby={"by": ["sector", "time_period"], "op": "sum", "levels": levels})(recipe)
+
+    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
+
+    assert isinstance(outcome, Proven)
+    [summed, _] = outcome.definition["steps"]
+    assert summed["op"] == "aggregate"
+    assert {"role": "sector", "level": levels["sector"]} in summed["by"]
+    assert summed["allow_sparse"], "version 1 holds the call over it to no coverage"
 
 
 @pytest.mark.parametrize(
@@ -891,7 +919,7 @@ def test_a_compare_on_two_columns_of_one_role_proves():
 def test_classify_counts_referenced_replayable_and_decompiling_recipes():
     proven = _compiled(_canonical(_AGGREGATE))
     held = copy.deepcopy(proven)
-    _params(held)["unit"] = {"pin": "USD"}
+    _params(held)["strict"] = True
     replayable = Replayable(roots=())
 
     counts = classify(
@@ -900,4 +928,4 @@ def test_classify_counts_referenced_replayable_and_decompiling_recipes():
     )
 
     assert (counts.referenced, counts.replayable, counts.decompiles) == (4, 2, 1)
-    assert counts.held == {HeldReason.UNIT_PIN: 1}
+    assert counts.held == {HeldReason.PARAMETER: 1}

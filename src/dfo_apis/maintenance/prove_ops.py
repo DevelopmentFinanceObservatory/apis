@@ -142,6 +142,12 @@ def by_reference(
     return {reference.key: by_id[reference.spec_id] for reference in references}
 
 
+def stopped_at(references: Sequence[Reference], outcomes: Sequence[OpsOutcome]) -> dict[str, str]:
+    """Where in its recipe each of `references` among `outcomes` is unproven, by its key."""
+    places = {each.ops_id: each.unproven.at for each in outcomes if each.unproven is not None}
+    return {ref.key: places[ref.spec_id] for ref in references if ref.spec_id in places}
+
+
 @contextmanager
 def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generator[OpsProver]:
     """The prover over `store` and the datasets buckets `settings` names, on the graph release
@@ -192,7 +198,8 @@ def prove_ops_command(
 ) -> int:
     """Prove the snapshot's `ops_` references on the graph release the process serves. Prints
     the outcomes as a rehearsal report (`{"release", "snapshot_sha256", "graph_release",
-    "proof_checks", "references"}`, `release` being the snapshot's, `proof_checks` the version
+    "proof_checks", "references", "stopped_at"}`, `stopped_at` being the place in each unproven
+    recipe (`stopped_at`), `release` the snapshot's, `proof_checks` the version
     of the checks run, `ops_proof.PROOF_CHECKS`), whose entries `scripts/identity_pilot.py`
     merges into its report, and writes one `datasets_ops_proved` line with the count of each
     outcome. A recipe the runner or the grouping refuses is an unproven outcome
@@ -290,6 +297,7 @@ def prove_ops_command(
         "proof_checks": PROOF_CHECKS,
         "snapshot_sha256": hashlib.sha256(data).hexdigest(),
         "references": outcomes,
+        "stopped_at": stopped_at(references, proved),
     }
     if map_redirects:
         report["redirects"] = {ops_id: str(written) for ops_id, written in redirects.items()}
@@ -324,4 +332,5 @@ __all__ = [
     "prove_ops",
     "prove_ops_command",
     "redirectable",
+    "stopped_at",
 ]
