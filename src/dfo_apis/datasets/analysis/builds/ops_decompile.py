@@ -651,7 +651,7 @@ def _keys(
     held: bool = True,
 ) -> frozenset[str]:
     """The words of the columns that tell the rows of `node` apart and, with `held`, of those its
-    definition holds to one member (`Lines.columns`). None under a root whose dataset `lines` lacks."""
+    definition binds to one member (`Lines.columns`). None under a root whose dataset `lines` lacks."""
     if "root" in node:
         read = lines.get(roots[node["root"]]["dataset"]["spec_id"])
         if read is None:

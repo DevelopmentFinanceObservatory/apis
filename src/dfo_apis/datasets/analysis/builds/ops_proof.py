@@ -6,7 +6,7 @@ first: each root names a dataset version (`replay_verdict.Replayable`), and its 
 the version 2 dataset `datasets.id_map` gives it with kind `spec_v1`, or to itself when the
 registry records it at identity version 2. A bare old id maps to the dataset that keeps the group
 totals of the parties it opens, so a root that asked for none maps to that dataset's definition with
-`party_totals` `left_out` (`_parent`). Each mapped dataset must have a head that holds
+`party_totals` `left_out` (`_parent`). Each mapped dataset must have a head that is fresh
 under the release the proof runs on (`staleness.holds_under`), read for the lines its definition
 gives (`stored_inputs.input_lines`) and the columns of its frame as the derived build reads it, summed
 over its slots as `tree.calculation_plan` states: its role columns (`planning.role_columns`),
@@ -766,8 +766,9 @@ def _parent(
 def parents(
     store: DatasetStore, ops_ids: Sequence[str], *, rules: IdentityRules
 ) -> dict[str, dict[str, Any]]:
-    """The definition of each version 2 dataset the replayable recipes of `ops_ids` read, by its id. A proof
-    reads the head of each, and the registry may hold no row for one that leaves totals out."""
+    """The definition of each version 2 dataset the replayable recipes of `ops_ids` read, by its id,
+    less those that have none under `rules`. A proof reads the head of each, and the registry may have
+    no row for one that leaves totals out."""
     found: dict[str, dict[str, Any]] = {}
     with store.transaction() as tx:
         for recipe in ops_proofs.recipes_of(tx, ops_ids):

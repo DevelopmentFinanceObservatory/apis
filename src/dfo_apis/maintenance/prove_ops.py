@@ -215,8 +215,8 @@ def prove_ops_command(
     ids, `completed` proven, the rest `left` by reason), and exits 1 when a write is refused
     (`ops_proof.REFUSED`) or a bare `ops_` id is left unproven, since an unproven id gets no
     redirect and no later step reads it. `--dry-run` runs check 1 alone,
-    writes nothing, prints the definition of each dataset a proof reads (`{"parents"}`, by dataset id,
-    `ops_proof.parents`), and writes the counts on one `datasets_ops_counted` line. Any other run
+    writes nothing, prints the definition of each dataset the replayable recipes read
+    (`{"parents"}`, by dataset id, `ops_proof.parents`), and writes the counts on one `datasets_ops_counted` line. Any other run
     writes a `datasets_way_back_ended` line once the store holds a version 2 definition, since
     it registers each one it proves (`way_back.stating_the_way_back`).
 
