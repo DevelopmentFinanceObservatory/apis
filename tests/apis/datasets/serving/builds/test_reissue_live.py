@@ -12,7 +12,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
@@ -28,8 +27,6 @@ from dfo_apis.datasets.serving.builds.takedown import (
     reconcile_withdrawn,
     unwithdrawn_revocations,
 )
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import VersionWrite
 from dfo_apis.maintenance import cli
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import (
@@ -40,9 +37,10 @@ from dfo_apis.stores.database import (
 )
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
-from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from tests.apis.datasets import _party_totals_doubles as party_fixture
+from tests.apis.datasets._v1_rows import store_version
 from tests.apis.datasets.serving.builds import test_build_live as builds
 from tests.apis.datasets.serving.builds._support import (
     build_deps,
@@ -64,7 +62,6 @@ from tests.apis.datasets.serving.builds.test_takedown_lift_live import (
     _OLD,
     _OLD_CUT,
     _OTHER,
-    _ROWS,
     _blocked,
     _closed,
     _leave_only_api_versions,
@@ -92,8 +89,6 @@ pytestmark = [
     pytest.mark.usefixtures("live_database"),
     pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
 ]
-
-_SOUND = "d" * 64
 
 
 def _soon() -> datetime:
@@ -216,21 +211,13 @@ def test_a_cut_of_withdrawn_rows_returns_only_once_its_source_is_sound_or_named(
     assert _closed(store, version) == set()
 
 
-def _write(store, dataset: str, version: str, rows: str, base: str | None = None):
-    """What `/api` answers for a build of `rows`, or for a grouping of the stored `base`."""
-    record = replace(_v1_record(dataset, version, base=base), frame_sha256=rows)
-    writer = LiveVersionRecordWriter(store=store)
-    if base is not None:
-        try:
-            writer.record_version(record)
-        except SnapshotRevoked:
-            return "refused"
-    else:
-        writer.write_version(VersionWrite(record=record, read_at=_soon()))
+def _read(store, dataset: str, version: str) -> str:
+    """Whether a read of the version 1 pair is "served" or "refused"."""
     state = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS).read_version_state(
         dataset, version
     )
-    return "refused" if state is None or state.revocation is not None else "served"
+    assert state is not None
+    return "served" if state.revocation is None else "refused"
 
 
 @pytest.mark.parametrize("path", ["v2", "api"])
@@ -245,10 +232,8 @@ def test_no_build_of_the_same_rows_issues_a_closed_version_after_a_lift(
     lift(family.dataset, "--apply")
     stored = _sql("SELECT count(*) FROM datasets.v2_version")
 
-    for dataset in (family.dataset, family.posted):
-        assert _write(store, dataset, _OLD, _ROWS) == "refused"
-        assert _write(store, dataset, _OLD_CUT, _CUT_ROWS, base=_OLD) == "refused"
-    assert _write(store, family.dataset, _OLD_CUT, _CUT_ROWS) == "refused"
+    for pair in ((family.dataset, _OLD), (family.posted, _OLD), (family.dataset, _OLD_CUT)):
+        assert _read(store, *pair) == "refused"
     if path == "v2":
         assert _build(store, jobs, buckets, family.dataset, family.root) is None
         inputs = {"inputs": {"x": family.root}}
@@ -305,7 +290,7 @@ def test_a_named_version_is_issued_again_whole_and_can_be_taken_down_again(
     assert keeping.file_location(version, "csv")[0] == tier
     assert buckets[tier].read(version.files["csv"].object_name) == b"x"
     # The pair with the same rows was not named.
-    assert _write(store, family.dataset, _OLD, _ROWS) == "refused"
+    assert _read(store, family.dataset, _OLD) == "refused"
     # A build of the public version is any other one.
     assert isinstance(_build(store, jobs, buckets, family.dataset, root), Published)
 
@@ -316,16 +301,18 @@ def test_a_named_version_is_issued_again_whole_and_can_be_taken_down_again(
     assert buckets[tier].live_names(f"{root}/") == []
 
 
-def test_a_named_api_version_takes_groupings_again(store, buckets, close, lift, family):
-    """A pair that the map binds to a withdrawn v2 version is read through it, so it stays shut."""
+def test_a_named_api_version_is_read_again_with_its_groupings(store, buckets, close, lift, family):
+    """A pair that the map binds to a withdrawn v2 version is read through that version, which
+    stays closed."""
     close(family.root, matches=3)
     bound, pair = (f"{each}@{_OLD}" for each in (family.dataset, family.posted))
     lift(family.dataset, "--reissue", bound, "--reissue", pair, "--apply")
 
     assert _closed(store, bound, pair, family.root) == {family.root}
-    assert _write(store, family.posted, _OLD, _ROWS) == "served"
-    assert _write(store, family.posted, _OLD_CUT, _CUT_ROWS, base=_OLD) == "served"
-    assert _write(store, family.dataset, "cv_" + "3" * 32, "3" * 64, base=_OLD) == "refused"
+    grouping = "cv_" + "3" * 32
+    store_version(store, _v1_record(family.posted, grouping, base=_OLD))
+    for version in (_OLD, grouping):
+        assert _read(store, family.posted, version) == "served"
 
 
 def test_a_grouping_stays_closed_with_its_api_version_when_v2_issued_the_rows_again(
@@ -335,31 +322,9 @@ def test_a_grouping_stays_closed_with_its_api_version_when_v2_issued_the_rows_ag
     lift(family.dataset, "--reissue", family.root, "--apply")
     assert isinstance(_build(store, jobs, buckets, family.dataset, family.root), Published)
 
-    assert _write(store, family.dataset, _OLD_CUT, _CUT_ROWS, base=_OLD) == "refused"
-
+    assert _read(store, family.dataset, _OLD_CUT) == "refused"
     pairs = {f"{family.dataset}@{each}" for each in (_OLD, _OLD_CUT)}
     assert _closed(store, *pairs) == pairs
-
-
-def test_a_sound_api_cut_returns_with_the_corrected_version_it_is_made_from(
-    store, buckets, lift, family
-):
-    """Its record named the withdrawn version as its base, for which every read refuses it."""
-    _take_down(store, buckets, family.root)
-    lift(family.dataset, "--apply")
-    corrected = mint_content_version(frame_sha256=_SOUND)
-    assert _write(store, family.dataset, corrected, _SOUND) == "served"
-
-    assert _write(store, family.dataset, _OLD_CUT, _CUT_ROWS, base=corrected) == "served"
-    assert _write(store, family.dataset, _OLD, _ROWS) == "refused"
-
-
-def test_a_grouping_of_a_version_with_no_digest_stays_closed(store, buckets, lift, family):
-    _take_down(store, buckets, family.root)
-    lift(family.dataset, "--apply")
-    unknown = "cv_" + "8" * 32
-    LiveVersionRecordWriter(store=store).record_version(_v1_record(family.dataset, unknown))
-    assert _write(store, family.dataset, _OLD_CUT, _CUT_ROWS, base=unknown) == "refused"
 
 
 def test_the_files_of_a_build_of_a_freed_version_are_left_alone(

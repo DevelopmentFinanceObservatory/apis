@@ -48,7 +48,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_file_job,
     insert_file_jobs,
     insert_missing_file_jobs,
-    recover_retries,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -68,6 +67,7 @@ from tests.apis.datasets.serving.builds._support import (
     DispatchedJobs,
     assert_expiry_within_working_objects,
     build_deps,
+    queued_jobs,
     register_definition,
 )
 from tests.apis.stores.database.live_database import (
@@ -258,7 +258,7 @@ def test_publication_leaves_one_pending_file_job_per_file_outside_the_caps(store
         caller="user:a",
     )
     assert inserted
-    assert tight.queued_jobs("user:a") == 1
+    assert queued_jobs(store, "user:a") == 1
 
 
 def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, services):
@@ -694,8 +694,6 @@ def test_recover_restarts_a_failed_file_job_only_for_action_retry_under_the_cap(
         assert claimed is not None and claimed.attempt_count == attempt
         jobs.fail(job_id, attempt=attempt, problem=problem)
     _sql("UPDATE datasets.operation SET deferrals = %s WHERE id = %s", deferrals, job_id)
-    failed = jobs.get(job_id)
-    assert failed is not None and recover_retries(failed) is restarted
     tasks = FakeTaskClient()
 
     recovered = recover_jobs(job_store=jobs, task_client=tasks)

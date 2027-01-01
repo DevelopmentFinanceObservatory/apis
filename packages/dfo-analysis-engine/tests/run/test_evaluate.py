@@ -1327,24 +1327,16 @@ _ROOT_FACTS = {
 }
 
 
-# The pairs of root facts whose second moves the bound of a result over the roots' years.
-_BOUND_MOVES = {("unknown", "stated"), ("stated", "mixed")}
-_SPANNED = {"rank_of_aggregate", "relative_growth"}
-
-
 @pytest.mark.parametrize("tree", list(_facts_trees()))
 @pytest.mark.parametrize(
     ("computed_under", "read_under"),
     [("unknown", "stated"), ("unknown", "mixed"), ("stated", "mixed"), ("mixed", "unknown")],
 )
-def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_states_them(
+def test_new_root_facts_leave_a_results_frame_and_are_carried_into_its_facts(
     tree: str, computed_under: str, read_under: str
 ) -> None:
-    """A tree computed under one set of root facts gives the frame it gives under any other,
-    and its move facts stand under the other set (`calls.facts_stand` over `carried_through`)
-    exactly when the facts the tree computed under that set states are the same facts, so
-    facts that stand need no recompute. The recomputed facts stand under the
-    set they were computed under."""
+    """A tree computed under one set of root facts gives the frame it gives under any other, and
+    its move facts state what `carried_through` carries from the roots of the set it ran under."""
     aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
     income = _reporter_years(
         [(r, y, 100.0) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Gni"
@@ -1363,62 +1355,12 @@ def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_sta
     stored, recomputed = evaluated(computed_under), evaluated(read_under)
     left, right = _ROOT_FACTS[read_under]
     carried = carried_through(stored.carry, {0: left, 1: right})
-    periods = sorted(set(stored.frame.table.column("time_period").to_pylist()))
 
     assert stored.ref == recomputed.ref
     assert frame_sha256(stored.frame) == frame_sha256(recomputed.frame)
-    stored_facts, recomputed_facts = _move_facts(stored), _move_facts(recomputed)
-    assert calls.facts_stand(recomputed_facts, carried=carried, periods=periods)
-    assert calls.facts_stand(stored_facts, carried=carried, periods=periods) is (
-        stored_facts == recomputed_facts
-    )
-
-
-@pytest.mark.parametrize(
-    ("member", "computed_under", "read_under"),
-    [
-        ("additive_across_entities", None, True),
-        ("additive_across_entities", True, None),
-        ("additive_across_entities", True, False),
-        ("dimensionless", None, False),
-        ("dimensionless", False, None),
-        ("dimensionless", False, True),
-        ("complete_through", None, "2021"),
-        ("complete_through", "2021", None),
-        ("complete_through", "2021", "2020"),
-        ("complete_through", None, "not-a-period"),
-    ],
-)
-def test_facts_stand_only_while_each_root_fact_reads_as_computed(
-    member: str, computed_under: object, read_under: object
-) -> None:
-    """Each of the three facts a result includes from its roots moving alone, either way,
-    leaves the stored facts standing only where the result's fact reads the same: a bound that
-    is no time period reads as none, so it stands where the stored result was complete
-    through none."""
-    aid = _reporter_years([(r, y, 10.0 + float(y)) for r in _REPORTERS for y in _YEARS])
-    stated = {
-        "additive_across_entities": True,
-        "dimensionless": False,
-        "complete_through": "2022",
-    }
-
-    def carried(value: object) -> calls.CarriedFacts:
-        return calls.CarriedFacts(**{**stated, member: value})
-
-    stored = evaluate(
-        _facts_trees()["aggregate"],
-        {0: RootFrame(ref=_ROOT, frame=aid, carried=carried(computed_under))},
-    )
-    periods = sorted(set(stored.frame.table.column("time_period").to_pylist()))
-
-    stands = calls.facts_stand(
-        _move_facts(stored),
-        carried=carried_through(stored.carry, {0: carried(read_under)}),
-        periods=periods,
-    )
-
-    assert stands is (read_under == "not-a-period" and computed_under is None)
+    facts = _move_facts(recomputed)
+    assert facts["additive_across_entities"] == carried.additive_across_entities
+    assert facts["dimensionless"] == carried.dimensionless
 
 
 _ODA_GROWTH = _node(

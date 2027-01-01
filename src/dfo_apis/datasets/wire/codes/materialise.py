@@ -159,17 +159,6 @@ def _currency_role_keys(declared_roles: tuple[str, ...]) -> list[str]:
     return keys
 
 
-def _scope_role_issue(role: str, declared_roles: tuple[str, ...]) -> ProblemIssue:
-    """The issue for a `scope.entities` role, listing the keys that bind a declared role."""
-    return ProblemIssue(
-        pointer=f"/input/scope/entities/{role}",
-        member=role,
-        axis=role,
-        alternatives=[Alternative(ref=key, label=key) for key in _role_keys(declared_roles)],
-        truncated=False,
-    )
-
-
 class MemberNotResolvable(Refusal):
     """Raised when statistical variables resolve to zero or multiple registered shapes.
 
@@ -243,86 +232,15 @@ class SpecNotExportable(Refusal):
         self.detail = detail
 
 
-class InvalidRoleRef(Refusal):
-    """`scope.entities` names a role absent from the shape or a graph node whose type differs from
-    `Property`. This maps to `invalid_role_ref`, 422, with one issue per role.
-
-    `declared_roles` includes the shape's role list, or is empty when no shape is available. A
-    custom `message` can describe an ambiguous-axis binding. `role` and `declared_roles` remain
-    available to the wire mapper. The issue's alternatives are the keys that bind a declared
-    role: the `origin` and `destination` aliases, then the declared role names.
-    """
-
-    code = "invalid_role_ref"
-
-    def __init__(
-        self,
-        *,
-        stat_var: str,
-        role: str,
-        declared_roles: tuple[str, ...] = (),
-        message: str | None = None,
-    ) -> None:
-        self.stat_var = stat_var
-        self.role = role
-        self.declared_roles = declared_roles
-        self.issues = (_scope_role_issue(role, declared_roles),)
-        super().__init__(
-            message
-            if message is not None
-            else f"stat_var {stat_var!r} does not declare role {role!r}"
-        )
-
-
-class RoleIncompatible(Refusal):
-    """A runtime binding is refused when `slots` pins the role, even if the binding repeats that
-    value. This also covers `observationAbout` on shapes with other roles and graph properties
-    absent from the shape. It maps to `role_incompatible`, 422, with one issue per role.
-
-    `declared_roles` includes the shape's roles. A custom `message` describes colliding spellings
-    or ambiguous axes. The wire fields remain set. The issue's alternatives are the keys that
-    bind a declared role: the `origin` and `destination` aliases, then the declared role names.
-    """
-
-    code = "role_incompatible"
-
-    def __init__(
-        self,
-        *,
-        stat_var: str,
-        role: str,
-        pinned_value: str | None = None,
-        declared_roles: tuple[str, ...] = (),
-        message: str | None = None,
-    ) -> None:
-        self.stat_var = stat_var
-        self.role = role
-        self.pinned_value = pinned_value
-        self.declared_roles = declared_roles
-        self.issues = (_scope_role_issue(role, declared_roles),)
-        if message is not None:
-            pass
-        elif pinned_value is not None:
-            message = (
-                f"stat_var {stat_var!r} pins role {role!r} to {pinned_value!r}; "
-                "scope.entities cannot rebind it"
-            )
-        else:
-            message = f"stat_var {stat_var!r} does not declare role {role!r}"
-        super().__init__(message)
-
-
 class CurrencyRoleUndeclared(Refusal):
     """The unit request's role-shaped `currency` names a role absent from the `StatVar` shape or one
     that shares its axis with another role. `graph_role_for_spec_role` raises `role_undeclared`,
     which this exception maps to `request_invalid`, 400.
 
     Request kinds attach `pointer`. Stored-spec retrieval leaves `pointer` unset. A custom message
-    can name conflicting roles. This concerns a role inside the unit value. `InvalidRoleRef` and
-    `RoleIncompatible` cover `scope.entities`. Roles outside `_CURRENCY_ROLES` fail identity
-    validation first. The top-level alternatives are the currency roles that bind a declared
-    role (`origin`, `destination`, `observationAbout`).
-    """
+    can name conflicting roles. This concerns a role inside the unit value. Roles outside
+    `_CURRENCY_ROLES` fail identity validation first. The top-level alternatives are the currency
+    roles that bind a declared role (`origin`, `destination`, `observationAbout`)."""
 
     code = "request_invalid"
 
@@ -411,17 +329,3 @@ class CapabilityUnavailable(Refusal):
         self.detail = detail
         self.pointer = pointer
         super().__init__(detail)
-
-
-class SpecNotFound(Refusal):
-    """The registry and request sidecar lack this definition. It maps to `spec_not_found`.
-
-    The raising kind sets `pointer` to `/input/spec_id`.
-    """
-
-    code = "spec_not_found"
-
-    def __init__(self, *, subject_id: str, pointer: str) -> None:
-        self.subject_id = subject_id
-        self.pointer = pointer
-        super().__init__(f"{subject_id!r} is not registered, and nothing was supplied to mint it")

@@ -76,7 +76,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     TaskClientSettings,
     build_live_task_client,
 )
-from dfo_apis.datasets.versions.storage.head_store import (
+from dfo_apis.datasets.versions.storage.aged_rows import (
     FILE_READ_RETENTION,
     delete_aged_file_reads,
     delete_aged_sum_refusals,

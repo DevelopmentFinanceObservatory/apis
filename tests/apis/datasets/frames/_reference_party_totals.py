@@ -33,11 +33,9 @@ from dfo_apis.datasets.frames.party_totals import (
     _PERIOD_KEY,
     _REF_KEY,
     _TOTAL_KIND,
-    EVERY_PROVENANCE,
     PartyTotalsCut,
     _Cell,
     _LeftOut,
-    _Provenance,
     _rows,
     _Series,
 )
@@ -61,7 +59,7 @@ def reference_cut_party_totals(
     the code index's `parties` on each role's axis for each row's dataset. Reads the frame once per
     role, each pass after the cuts of the roles before it, and a role with total rows reads again
     the chunks before its first (`_role_cells`)."""
-    left_out: dict[str, dict[_Provenance, dict[str, frozenset[_Cell]]]] = {}
+    left_out: dict[str, dict[str | None, dict[str, frozenset[_Cell]]]] = {}
     for role in roles:
         if (axis := role_key_axis(role)) is None:
             continue  # A role on no flow axis has no party kinds, so no totals to cut.
@@ -138,7 +136,7 @@ def _reference_cell_cut(
     *,
     role: str,
     parties: Mapping[str, PartyRow],
-) -> dict[_Provenance, dict[str, frozenset[_Cell]]]:
+) -> dict[str | None, dict[str, frozenset[_Cell]]]:
     """The refs `role` loses in each provenance and the cells each keeps there, from `cells`.
     A cell with another party loses every total. Any other cell keeps its whole totals and
     loses the rest; when it has no whole total, it loses every total if the role contains
@@ -340,9 +338,8 @@ def _unit_text(cell: UnitCell | None) -> str | None:
 def _without(chunk: Frame, left_out: _LeftOut) -> Frame:
     """`chunk` less each row whose party on a role of `left_out` is one of that role's refs,
     unless the row lies in a cell the ref kept (`_kept_rows`). A null cell matches no ref. A
-    ref left out in a provenance leaves out its rows of that provenance alone, one left out for
-    `None` its rows with no provenance, and one left out for `EVERY_PROVENANCE` its rows of any
-    provenance. The rows leave in one filter."""
+    ref left out in a provenance leaves out its rows of that provenance alone, and one left
+    out for `None` its rows with no provenance. The rows leave in one filter."""
     table = chunk.table
     left: np.ndarray | None = None
     for role, by_dataset in left_out.items():
@@ -408,18 +405,18 @@ def _kept_rows(
 
 
 def _party_rows(
-    table: pa.Table, role: str, dataset: _Provenance, refs: Sequence[str]
+    table: pa.Table, role: str, dataset: str | None, refs: Sequence[str]
 ) -> pa.ChunkedArray | None:
     """The mask of `table`'s rows of `dataset` whose `role` party is one of `refs`, or `None`
     when `table` has no row of `dataset`."""
     match = pc.is_in(_text(table.column(role)), value_set=pa.array(refs, pa.string()))
-    if dataset is not EVERY_PROVENANCE and PROVENANCE_COLUMN in table.column_names:
+    if PROVENANCE_COLUMN in table.column_names:
         # A `None` dataset matches the null cells, and a named one no null cell.
         in_dataset = pc.is_in(
             _text(table.column(PROVENANCE_COLUMN)), value_set=pa.array([dataset], pa.string())
         )
         match = pc.and_(match, in_dataset)
-    elif dataset is not None and dataset is not EVERY_PROVENANCE:
+    elif dataset is not None:
         return None
     # Two column operands give a column. The stubs widen it to a scalar too.
     return cast("pa.ChunkedArray", match)

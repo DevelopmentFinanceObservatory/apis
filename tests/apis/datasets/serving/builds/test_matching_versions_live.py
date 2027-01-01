@@ -17,7 +17,6 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.versions.storage import matching_versions
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.maintenance import takedown_command, upkeep
 from dfo_apis.maintenance.takedown_command import named_rows
 from dfo_apis.stores.artifacts.store import Tier
@@ -29,11 +28,11 @@ from dfo_apis.stores.database import (
     withheld_rows,
 )
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,
     write_frame1,
 )
+from tests.apis.datasets._v1_rows import store_version
 from tests.apis.datasets.serving.builds import _support
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
@@ -168,7 +167,7 @@ def test_a_wrong_row_is_withdrawn_wherever_it_is_stored_and_not_built_again(
     _publish(store, jobs, buckets, computed, _DERIVED, inputs={"x": other_years})
     old = register_definition(build_deps(store), window=_window(1990, 2016))
     _store_v1(store, buckets[Tier.working], old)
-    LiveVersionRecordWriter(store=store).record_version(_v1_record(old, _V1_GROUPED, base=_V1))
+    store_version(store, _v1_record(old, _V1_GROUPED, base=_V1))
     matches = {same, other_years, f"{old}@{_V1}"}
 
     status, lines = take_down(root, dry_run=True)
@@ -194,10 +193,6 @@ def test_a_wrong_row_is_withdrawn_wherever_it_is_stored_and_not_built_again(
     unseen = build(_window(2014, 2016))
     assert unseen.problem is not None and unseen.problem["code"] == "version_withdrawn"
     assert build(_window(2014, 2015)).status == "succeeded"
-    with pytest.raises(SnapshotRevoked):
-        LiveVersionRecordWriter(store=store).record_version(
-            _v1_record(old, "cv_" + "9" * 32, base=_V1)
-        )
 
 
 def test_a_build_that_runs_during_the_search_is_refused(build, take_down, monkeypatch):
@@ -595,7 +590,7 @@ def test_a_v1_version_closes_whole_whichever_of_its_ids_is_named(
     rows it was made from by the search."""
     bound = build(_window(2016, 2016)).result_version
     old = _bind(store, buckets, bound, revoked=False)
-    LiveVersionRecordWriter(store=store).record_version(_v1_record(old, _V1_GROUPED, base=_V1))
+    store_version(store, _v1_record(old, _V1_GROUPED, base=_V1))
     base, grouping = f"{old}@{_V1}", f"{old}@{_V1_GROUPED}"
     root = {"base": base, "grouping": grouping, "v2": bound}[named]
 
@@ -997,7 +992,7 @@ def test_the_rows_of_two_datasets_with_one_version_stay_apart(store, buckets, ta
     one = register_definition(build_deps(store), window=_window(1990, 2016))
     other = register_definition(build_deps(store), window=_window(1991, 2016))
     _store_v1(store, buckets[Tier.working], one)
-    LiveVersionRecordWriter(store=store).record_version(_v1_record(other, _V1))
+    store_version(store, _v1_record(other, _V1))
     in_2015 = named_rows(f"variable={_STAT_VAR};periods=2015")
 
     take_down(f"{one}@{_V1}", rows=(in_2015,), unread="withdraw", matches=0)
@@ -1078,7 +1073,7 @@ def test_a_search_reads_a_page_at_a_time(store, buckets, build, take_down, monke
         if first == 1990:
             _store_v1(store, buckets[Tier.working], old)
         else:
-            LiveVersionRecordWriter(store=store).record_version(_v1_record(old, _V1))
+            store_version(store, _v1_record(old, _V1))
         matches.add(f"{old}@{_V1}")
     read: list[int] = []
     fetch_all = v2_versions.TimeLimited.fetch_all

@@ -13,11 +13,11 @@ from typing import Any
 import pytest
 from dfo_frame_grammar import mint_content_version
 
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.maintenance import cli, takedown_command, takedown_reports
 from dfo_apis.maintenance.takedown_reports import command_line
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage
+from tests.apis.datasets._v1_rows import store_version
 from tests.apis.datasets.serving.builds._support import _built_facts
 from tests.apis.datasets.serving.builds.test_build_live import _sql
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
@@ -90,8 +90,8 @@ def _record(store, dataset: str, rows: str, **fields: Any) -> str:
     """Record a v1 version of `dataset` with `rows`, and return the name a takedown gives it."""
     version = mint_content_version(frame_sha256=rows)
     base = fields.pop("base", None)
-    LiveVersionRecordWriter(store=store).record_version(
-        replace(_v1_record(dataset, version, base=base), frame_sha256=rows, **fields)
+    store_version(
+        store, replace(_v1_record(dataset, version, base=base), frame_sha256=rows, **fields)
     )
     _count_rows()
     return f"{dataset}@{version}"
@@ -99,13 +99,13 @@ def _record(store, dataset: str, rows: str, **fields: Any) -> str:
 
 def _analysis(store, version: str, of: tuple[str, str]) -> str:
     """Record a frame of `_ANALYSIS` with the digest `_SUM`, computed from the v1 version `of`."""
-    LiveVersionRecordWriter(store=store).record_version(
+    store_version(
+        store,
         replace(
             _v1_record(_ANALYSIS, version),
             frame_sha256=_SUM,
             facts=FrameLineage(input_content_versions=[of[1]]),
-            recipe_roots=(of,),
-        )
+        ),
     )
     _sql(
         "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
@@ -185,11 +185,7 @@ def test_a_run_that_says_it_is_unfinished_never_exits_0(
     said,
 ):
     dataset = _posted(store, _OPEN)
-    down = (
-        _record(store, dataset, _ROWS)
-        if path == "api"
-        else publish(min(_ids(_PINNED).imported), _ROWS)
-    )
+    down = _record(store, dataset, _ROWS) if path == "api" else publish(min(_ids(_PINNED)), _ROWS)
     if left == "old-card":
         monkeypatch.setattr(takedown_reports, "old_cards_on", _one_old_card)
     elif left == "files-unread":

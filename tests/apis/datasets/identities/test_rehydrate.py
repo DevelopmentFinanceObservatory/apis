@@ -8,11 +8,9 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import (
     MemberReadBounds,
-    build_identity_document,
     rehydrate_definition,
 )
 from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.wire.codes.materialise import (
     DefinitionNotReproducible,
     MemberNotResolvable,
@@ -24,6 +22,7 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
+from tests.apis.datasets._identity_documents import identity_document
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
@@ -57,7 +56,7 @@ def _stored(*, identity: dict[str, object], spec_id: str = "spec_test") -> Store
 def test_round_trip_through_a_real_mint_agrees_with_the_original_shape():
     graph = _graph(observationProperties=("recipient",), measuredProperty=("amount",))
     shape = resolve_shape(_STAT_VAR_REF, graph=graph)
-    document = build_identity_document(shape, scope=None)
+    document = identity_document(_STAT_VAR_REF)
     spec_id = recompute_identity(document).spec_id
 
     store = FakeDatasetStore()
@@ -158,13 +157,7 @@ def test_resolve_shape_refusal_passes_through_as_member_not_resolvable():
 
 
 def test_declared_role_drift_since_minting_refuses_definition_not_reproducible():
-    minted_shape = resolve_shape(
-        _STAT_VAR_REF,
-        graph=_graph(observationProperties=("recipient",), measuredProperty=("amount",)),
-    )
-    document = build_identity_document(
-        minted_shape, scope=Scope(entities={"recipient": ["country/KEN"]})
-    )
+    document = identity_document(_STAT_VAR_REF, entities={"recipient": ["country/KEN"]})
     spec_id = recompute_identity(document).spec_id
     stored = _stored(identity=document, spec_id=spec_id)
 
@@ -185,14 +178,10 @@ def test_declared_role_drift_since_minting_refuses_definition_not_reproducible()
 
 
 def test_a_stored_entity_role_the_statvar_never_declares_refuses_definition_not_reproducible():
-    # The normal builder validates entity roles, but miss-path sidecars can store an identity
+    # A stored identity can hold a role its variable does not declare: one
     # whose `entities` block binds `provider` when the resolved shape declares `recipient`.
     graph = _graph(observationProperties=("recipient",), measuredProperty=("amount",))
-    minted_shape = resolve_shape(_STAT_VAR_REF, graph=graph)
-    document = {
-        **build_identity_document(minted_shape, scope=None),
-        "entities": {"provider": ["country/KEN"]},
-    }
+    document = identity_document(_STAT_VAR_REF, entities={"provider": ["country/KEN"]})
     spec_id = recompute_identity(document).spec_id
     stored = _stored(identity=document, spec_id=spec_id)
 
@@ -214,10 +203,7 @@ def test_a_flow_axis_alias_entity_role_rehydrates_against_the_matching_raw_decla
     # `financingRecipient`.
     graph = _graph(observationProperties=("financingRecipient",), measuredProperty=("amount",))
     minted_shape = resolve_shape(_STAT_VAR_REF, graph=graph)
-    document = {
-        **build_identity_document(minted_shape, scope=None),
-        "entities": {"destination": ["country/KEN"]},
-    }
+    document = identity_document(_STAT_VAR_REF, entities={"destination": ["country/KEN"]})
     spec_id = recompute_identity(document).spec_id
     stored = _stored(identity=document, spec_id=spec_id)
 
@@ -240,11 +226,7 @@ def test_a_flow_axis_alias_naming_no_declared_role_still_refuses_definition_not_
     # The graph declares `financingProvider` (`origin`), while `destination` maps to
     # `financingRecipient`; the alias must match its own axis role.
     graph = _graph(observationProperties=("financingProvider",), measuredProperty=("amount",))
-    minted_shape = resolve_shape(_STAT_VAR_REF, graph=graph)
-    document = {
-        **build_identity_document(minted_shape, scope=None),
-        "entities": {"destination": ["country/KEN"]},
-    }
+    document = identity_document(_STAT_VAR_REF, entities={"destination": ["country/KEN"]})
     spec_id = recompute_identity(document).spec_id
     stored = _stored(identity=document, spec_id=spec_id)
 
@@ -264,7 +246,7 @@ def test_a_flow_axis_alias_naming_no_declared_role_still_refuses_definition_not_
 def test_no_drift_since_minting_rehydrates_cleanly():
     graph = _graph(observationProperties=("recipient",), measuredProperty=("amount",))
     minted_shape = resolve_shape(_STAT_VAR_REF, graph=graph)
-    document = build_identity_document(minted_shape, scope=None)
+    document = identity_document(_STAT_VAR_REF)
     spec_id = recompute_identity(document).spec_id
     stored = _stored(identity=document, spec_id=spec_id)
 

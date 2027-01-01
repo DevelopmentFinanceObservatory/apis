@@ -34,7 +34,6 @@ from dfo_apis.datasets.analysis.runner.computing import (
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     RecipeFrozen,
-    RecipeNotMigrated,
     RootRenderingUnreadable,
 )
 from dfo_apis.datasets.analysis.runner.verification import (
@@ -314,7 +313,6 @@ def test_each_case_body_takes_its_verdict(case: VerdictCase) -> None:
 
 
 _REFUSED_UNSTORED = {
-    "recipe_not_migrated": RecipeNotMigrated,
     "recipe_frozen": RecipeFrozen,
     "rendering_not_recorded": RootRenderingUnreadable,
 }

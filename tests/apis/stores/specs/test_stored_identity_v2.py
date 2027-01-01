@@ -72,6 +72,14 @@ def _store(store: FakeDatasetStore, definition: dict) -> str:
     return dataset_id
 
 
+def test_a_definition_that_omits_its_years_is_the_one_of_every_year():
+    definition = {"identity_version": "spec2", "shape": SHAPE}
+
+    assert engine_definition(definition) == engine_definition(
+        {**definition, "window": {"kind": "all"}}
+    )
+
+
 def test_a_registry_row_whose_bytes_do_not_hash_to_its_id_is_refused(use_rules, caplog):
     use_rules({})
     store = FakeDatasetStore()

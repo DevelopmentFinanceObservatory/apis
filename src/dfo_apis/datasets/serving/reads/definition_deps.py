@@ -8,9 +8,7 @@ from dfo_apis.datasets.frames.move_facts import coverage_key, facts_stamp
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads.persisted_responses import ServeDeps
 from dfo_apis.datasets.wire.records.versions import (
-    NullVersionRecordWriter,
     VersionLister,
-    VersionRecordWriter,
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
@@ -63,7 +61,6 @@ class DefinitionDeps:
     rate_cache: RateTableCache
     # Used for coverage estimates before any SDMX call.
     coverage: ServedCoverage
-    version_writer: VersionRecordWriter = field(default_factory=NullVersionRecordWriter)
     # Reads stored versions and the artefacts linked to them.
     snapshot_reader: SnapshotReader = field(default_factory=lambda: cast(SnapshotReader, None))
     # Bounds re-materialisations across doors sharing this ledger. `None` means unbounded.

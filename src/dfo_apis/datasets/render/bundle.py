@@ -18,7 +18,6 @@ from dfo_apis.datasets.models.manifest import (
     CitationModel,
     CitationSource,
     FactsKey,
-    Manifest,
     facts_row_under,
     linked_move_facts,
 )
@@ -34,7 +33,6 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reshape import (
     FORMAT_WRITERS,
 )
-from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
 from dfo_apis.datasets.wire.records.artifact_delivery import (
     FRAME_FILE_KIND,
@@ -43,8 +41,7 @@ from dfo_apis.datasets.wire.records.artifact_delivery import (
     artifact_file_name,
 )
 from dfo_apis.datasets.wire.records.versions import carries_party_kind
-from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
-from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.store import StoredArtifact
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -111,30 +108,6 @@ def stored_artifact_file_name(
         rendering=location.rendering,
         kind=_file_kind(location.rendering),
         shape=_file_shape(location.rendering),
-    )
-
-
-def linked_under(manifest: Manifest, subject_id: str) -> Manifest:
-    """`manifest` with every artefact's download link naming `subject_id`, the id the request
-    named. A click on the link then checks the revocations the request honoured: a request
-    naming the served id honours revocations under it, and a request naming a posted id
-    honours those under the posted and the served id.
-    """
-    return manifest.model_copy(
-        update={
-            "artifacts": [
-                artifact.model_copy(
-                    update={
-                        "url": artifact_download_path(
-                            subject_id=subject_id,
-                            content_version=manifest.content_version,
-                            artifact_digest=artifact.artifact_digest,
-                        )
-                    }
-                )
-                for artifact in manifest.artifacts
-            ]
-        }
     )
 
 
@@ -279,35 +252,6 @@ def refuse_composite_without_index(
         raise MaterialisationUsageError(
             f"a render of the composites {composites!r} needs the code index to name them"
         )
-
-
-def store_artifact(
-    *,
-    data: bytes,
-    media_type: str,
-    rendering: Mapping[str, object],
-    subject_id: str,
-    content_version: str,
-    artifact_store: ArtifactStore,
-    phase_name: str,
-) -> ArtifactEntryModel:
-    """Store `data` as a working-tier artefact, timing the write under `phase_name`."""
-    with phase(phase_name):
-        try:
-            stored = artifact_store.put(data, tier=Tier.working)
-        except ArtifactRecordConflictError as exc:
-            # `ArtifactRecordConflictError` has typed subject/version fields. This call has both
-            # values, which the mint classifier reads for its reconciliation log.
-            exc.subject_id = subject_id
-            exc.content_version = content_version
-            raise
-    return commit_stored(
-        stored,
-        media_type=media_type,
-        rendering=rendering,
-        subject_id=subject_id,
-        content_version=content_version,
-    )
 
 
 def commit_stored(

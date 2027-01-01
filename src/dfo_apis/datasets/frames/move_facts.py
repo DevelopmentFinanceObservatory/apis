@@ -19,7 +19,7 @@ the facts describe are known, so at most `MOVE_FACTS_MAX_CELLS` of them. A file 
 outside the grammar's as a role, and so does a file of a sum that is no grammar frame
 (`groupby.yields_grammar_frame`), which has no `stat_var` column. A file states none either
 when the rest has a graph field and the file's columns name no graph field, so its render
-reads no name (`RootViewUnread`, `render.reads_graph_names`), which logs
+reads no name (`RootViewUnread`), which logs
 `MOVE_FACTS_SKIPPED_MARKER`. A render leaves the facts unread (`MoveFactsTap.deferred`) when its
 enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed read's fold is not
 priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
@@ -224,7 +224,7 @@ def served_partial_years(
     `incomplete_after` (`ManifestFacts.incomplete_after`) serves partly reported or projected:
     those of each `held_back` run it serves. A judged record's every partial or projected entry
     lies in a served run (`manifest.judged_record`), and a version stores no `held_back` member
-    for a judgement that did not find any run (`manifest.with_held_back`), so with the member absent a
+    for a judgement that did not find any run, so with the member absent a
     judged record of no partial or projected entry states none. With the member absent, a
     record with such an entry leaves them unknown, `None`: the version was minted before
     versions stated their runs, or is a computed one whose record states no runs, and an entry

@@ -1,11 +1,9 @@
 """Refusal codes the analysis door owns: every engine refusal (`dfo_analysis_engine.refusal`),
 `several_members`, `caller_over_share`, `recipe_not_migrated` and `recipe_frozen`.
 
-Every engine refusal answers 422, and `ANALYSIS_STATUSES` has them, since the door renders an
-engine refusal at that status itself. `several_members` (422), `caller_over_share` (429),
-`recipe_not_migrated` (503) and `recipe_frozen` (422) go out at the status the code registry
-maps on `datasets.analysis`.
-"""
+Every engine refusal answers 422, the status the door renders one at itself. `several_members`
+(422), `caller_over_share` (429), `recipe_not_migrated` (503) and `recipe_frozen` (422) go out at
+the status the code registry maps on `datasets.analysis`."""
 
 from __future__ import annotations
 
@@ -102,9 +100,6 @@ ANALYSIS_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     ),
 }
 
-ANALYSIS_STATUSES: Mapping[str, int] = dict.fromkeys(
-    [*(code.value for code in RefusalCode), "several_members"], 422
-)
 
 if set(RefusalCode) - set(_ENGINE_DEFINITIONS):
     raise AssertionError(

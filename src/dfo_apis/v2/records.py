@@ -14,7 +14,6 @@ from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.analysis.runner.requests import (
     FrameUnavailable,
     RecipeFrozen,
-    RecipeNotMigrated,
     RootNotStored,
     RootRecipeMissing,
     RootRenderingUnreadable,
@@ -174,7 +173,7 @@ def _verify(
                 raise withdrawal_problem(tx, exc.withdrawal) from None
         except SnapshotRevoked:
             raise ProblemError("version_withdrawn") from None
-        except (RecipeFrozen, RecipeNotMigrated, RootRenderingUnreadable) as exc:
+        except (RecipeFrozen, RootRenderingUnreadable) as exc:
             return {"outcome": "rendering_unproven", "refusal_code": exc.code}
         except FrameUnavailable:
             raise ProblemError("version_expired") from None

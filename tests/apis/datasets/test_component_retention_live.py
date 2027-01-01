@@ -134,13 +134,11 @@ def _expire(store, version):
         )
 
 
-def test_source_preflight_refuses_an_expired_transitive_input(store, copies):
+def test_a_reservation_refuses_an_expired_transitive_input(store, copies):
     _expire(store, _INPUT)
-    with pytest.raises(keeping.VersionExpired) as preflight:
-        component_retention.check_sources(store, [_DERIVED])
     with pytest.raises(keeping.VersionExpired) as reservation:
         component_retention.reserve(store, copies, write=_WRITE)
-    assert preflight.value.version_id == reservation.value.version_id == _INPUT
+    assert reservation.value.version_id == _INPUT
 
 
 @pytest.mark.parametrize("gone", ["expired", "object-lost"])

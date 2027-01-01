@@ -363,7 +363,7 @@ def test_a_year_holding_only_totals_keeps_its_whole_totals(
     has or may have (India's 1968 receipts from DAC2B list only the DAC total, the G7 and
     official donors). A role holding no other party in any year
     keeps every total of a year without a whole one. The trace names the years each total
-    stayed, a cut rebuilt from it keeps the same rows, and a cut that keeps every row leaves
+    stayed, and a cut that keeps every row leaves
     nothing out."""
     frame = Frame.build(
         role_keys=_ROLES,
@@ -382,17 +382,14 @@ def test_a_year_holding_only_totals_keeps_its_whole_totals(
     cut = cut_party_totals(
         lambda: iter((frame,)), roles=open_party_roles({}, _ROLES), parties=_PARTIES
     )
-    rebuilt = PartyTotalsCut.of_trace_entries(cut.trace_entries())
 
-    for one in (cut, rebuilt):
-        kept_rows = [
-            (row[frame.columns.index("time_period")], row[frame.columns.index(_PROVIDER)])
-            for chunk in one.chunks(lambda: iter((frame,)))()
-            for row in chunk.rows
-        ]
-        assert sorted(kept_rows) == kept
-    assert cut.trace_entries() == entries == rebuilt.trace_entries()
-    assert rebuilt == cut
+    kept_rows = [
+        (row[frame.columns.index("time_period")], row[frame.columns.index(_PROVIDER)])
+        for chunk in cut.chunks(lambda: iter((frame,)))()
+        for row in chunk.rows
+    ]
+    assert sorted(kept_rows) == kept
+    assert cut.trace_entries() == entries
     assert bool(cut.left_out) == bool(entries)
     trace = {TRACE_KEY: cut.trace_entries()}
     assert TypeAdapter(TraceModel).validate_python(trace, strict=True) == trace
@@ -457,7 +454,7 @@ def test_each_series_of_a_role_keeps_its_own_totals(
     official-donor total in a year leaves Kenya's lone G7 row of that year alone, and a series
     holding members in some year loses its totals in a year of only totals while a series of
     only totals keeps them. The trace names each cell a total stayed in, its unit in the
-    unit's JSON form, and a cut rebuilt from it keeps the same rows."""
+    unit's JSON form."""
     frame = Frame.build(
         role_keys=_ROLES,
         rows=[
@@ -476,18 +473,15 @@ def test_each_series_of_a_role_keeps_its_own_totals(
     cut = cut_party_totals(
         lambda: iter((frame,)), roles=open_party_roles(identity, _ROLES), parties=_PARTIES
     )
-    rebuilt = PartyTotalsCut.of_trace_entries(cut.trace_entries())
 
     at = [frame.columns.index(name) for name in ("time_period", _PROVIDER, _RECIPIENT)]
-    for one in (cut, rebuilt):
-        kept_rows = [
-            tuple(row[index] for index in at)
-            for chunk in one.chunks(lambda: iter((frame,)))()
-            for row in chunk.rows
-        ]
-        assert sorted(kept_rows) == sorted(kept)
-    assert cut.trace_entries() == entries == rebuilt.trace_entries()
-    assert rebuilt == cut
+    kept_rows = [
+        tuple(row[index] for index in at)
+        for chunk in cut.chunks(lambda: iter((frame,)))()
+        for row in chunk.rows
+    ]
+    assert sorted(kept_rows) == sorted(kept)
+    assert cut.trace_entries() == entries
     trace = {TRACE_KEY: cut.trace_entries()}
     assert TypeAdapter(TraceModel).validate_python(trace, strict=True) == trace
 
@@ -630,73 +624,6 @@ def test_a_party_that_is_a_total_in_one_dataset_leaves_that_datasets_rows_alone(
     assert cut.trace_entries() == [
         {"role": _PROVIDER, "provenance": _DAC2A, "entities": [_TRUST_FUNDS]}
     ]
-    assert PartyTotalsCut.of_trace_entries(cut.trace_entries()) == cut
-
-
-@pytest.mark.parametrize(
-    ("entries", "kept"),
-    [
-        pytest.param(
-            [{"role": _PROVIDER, "entities": [_TRUST_FUNDS]}],
-            [0, 2],
-            id="recorded-without-provenance-cuts-every-dataset",
-        ),
-        pytest.param(
-            [{"role": _PROVIDER, "provenance": _DAC2A, "entities": [_TRUST_FUNDS]}],
-            [0, 2, 3],
-            id="recorded-with-provenance-cuts-that-dataset",
-        ),
-        pytest.param(
-            [
-                {"role": _PROVIDER, "provenance": _CRS, "entities": [_TRUST_FUNDS]},
-                {"role": _PROVIDER, "provenance": _DAC2A, "entities": [_IMF, _TRUST_FUNDS]},
-            ],
-            [2],
-            id="one-role-in-two-datasets",
-        ),
-        pytest.param(
-            [
-                {
-                    "role": _PROVIDER,
-                    "provenance": _DAC2A,
-                    "entities": [_TRUST_FUNDS],
-                    "kept_in": [_kept_in("2020", recipient=_KENYA)],
-                }
-            ],
-            [0, 1, 2, 3],
-            id="recorded-kept-cell-keeps-those-rows",
-        ),
-        pytest.param(
-            [
-                {
-                    "role": _PROVIDER,
-                    "provenance": _DAC2A,
-                    "entities": [_IMF, _TRUST_FUNDS],
-                    "kept_in": [
-                        _kept_in("2020", recipient=_GHANA),
-                        _kept_in("2020", recipient=_KENYA, stat_var="dcid:Other"),
-                        _kept_in("2019", recipient=_KENYA),
-                    ],
-                }
-            ],
-            [2, 3],
-            id="recorded-kept-cells-cut-every-other-cell",
-        ),
-    ],
-)
-def test_a_cut_rebuilt_from_a_trace_leaves_out_the_rows_it_recorded(
-    entries: list[dict[str, object]], kept: list[int]
-):
-    """A version recorded before its trace named the provenance left those parties out of
-    every dataset's rows, one whose entry names `kept_in` kept their rows in those cells alone,
-    and a rebuilt cut writes back the entries it was rebuilt from, in the shape the served
-    manifest's trace types."""
-    cut = PartyTotalsCut.of_trace_entries(entries)
-
-    assert _kept_rows(cut, _kenya_2020_frame()) == sorted(_KENYA_2020[index] for index in kept)
-    assert cut.trace_entries() == entries
-    trace = {TRACE_KEY: cut.trace_entries()}
-    assert TypeAdapter(TraceModel).validate_python(trace, strict=True) == trace
 
 
 def test_a_trace_keeps_its_null_provenance_through_a_response_dump():
@@ -771,13 +698,12 @@ def test_a_cut_reads_text_columns_of_any_encoding_across_chunks(encoding: str):
         },
     ]
     at = [frame.columns.index(name) for name in ("time_period", _PROVIDER, _RECIPIENT)]
-    for one in (cut, PartyTotalsCut.of_trace_entries(cut.trace_entries())):
-        kept = [
-            tuple(row[index] for index in at)
-            for chunk in one.chunks(lambda: iter(chunks))()
-            for row in chunk.rows
-        ]
-        assert sorted(kept) == [("2021", _FRANCE, _KENYA), ("2022", _OFFICIAL, _GHANA)]
+    kept = [
+        tuple(row[index] for index in at)
+        for chunk in cut.chunks(lambda: iter(chunks))()
+        for row in chunk.rows
+    ]
+    assert sorted(kept) == [("2021", _FRANCE, _KENYA), ("2022", _OFFICIAL, _GHANA)]
 
 
 def test_a_role_without_total_rows_reads_no_cells(monkeypatch: pytest.MonkeyPatch):

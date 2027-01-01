@@ -43,7 +43,7 @@ _RENEWAL = "1 day"
 _RETENTION = "12 months"
 _EXPIRY = f"now() + interval '{_RETENTION}' + interval '{_RENEWAL}'"
 # Two-key advisory locks live apart from the one-key space and from the classes
-# `version_store`, `description_store` and `v2_versions` use.
+# `version_store` and `v2_versions` use.
 _DEFINITION_LOCK_CLASS = 0x4446_4446  # "DFDF" packed into an int4
 
 

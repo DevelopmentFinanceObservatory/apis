@@ -7,7 +7,7 @@ themselves are in the `rendering` of the requested-format file linked under the 
 records `without_party_totals` only when true (`render.artifact_rendering`). The stored frame's
 rendering (canonical frame or frame1) is the same for every frame and the statistics file's for
 every version, so neither records them. A file linked as incomplete
-(`render.incomplete_rendering`) has the same rows as its complete rendering, so it records
+(`renditions.is_incomplete_rendering`) has the same rows as its complete rendering, so it records
 the options and counts as a requested-format file.
 
 `rendering_of` resolves the rendering a version is (`StoredRendering`) from its record and the
@@ -18,8 +18,7 @@ they make one frame from the head, and refreshes it as the plain rendering when 
 them, else as the first of its minting options by `ordered_mintings`.
 
 `serving_frames` is the one rule for which stored frames serve a version and how a render reads
-each, from the version record and the renderings linked under it, and `recorded_party_cut` the
-cut a render of a derived version from its base frame replays.
+each, from the version record and the renderings linked under it.
 """
 
 from __future__ import annotations
@@ -108,11 +107,6 @@ def _distinct(mintings: Iterable[MintingOptions]) -> tuple[MintingOptions, ...]:
         if minting not in distinct:
             distinct.append(minting)
     return tuple(distinct)
-
-
-def recorded_minting(renderings: Iterable[Mapping[str, object]]) -> MintingOptions | None:
-    """The minting options the first of `renderings` to record some records, or `None`."""
-    return next(iter(recorded_mintings(renderings)), None)
 
 
 def mintings_rendered_under(
@@ -480,7 +474,6 @@ __all__ = [
     "frame_options",
     "ordered_mintings",
     "own_frame_mode",
-    "recorded_minting",
     "recorded_mintings",
     "records_plain_file",
     "rendering_of",

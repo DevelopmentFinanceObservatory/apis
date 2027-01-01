@@ -166,7 +166,7 @@ def _superseded_bundle(loc: StoredArtifactLocation, *, rendition: str) -> bool:
 
 def _listed_only_pinned(loc: StoredArtifactLocation, *, rendition: str) -> bool:
     """A superseded bundle, or an artefact a graph metadata read failed for
-    (`render.incomplete_rendering`). No request's rendering key matches either, so a snapshot
+    (`is_incomplete_rendering`). No request's rendering key matches either, so a snapshot
     lists one only once a caller has pinned its bytes."""
     return _superseded_bundle(loc, rendition=rendition) or is_incomplete_rendering(loc.rendering)
 

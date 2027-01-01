@@ -48,7 +48,7 @@ class CoverageDimension(BaseModel):
     labelled by a declared role, and `None` for `years` and unmapped roles. Validation derives
     it, so a stored body written without it carries it once loaded. `noun` is set at the mint
     from the version's flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`), which the label and
-    axis do not fix, so a body stored without it carries none (`year_coverage_counted`): a
+    axis do not fix, so a body stored without it carries none: a
     `None` noun is left out of every dump."""
 
     model_config = ConfigDict(extra="forbid")
@@ -69,26 +69,6 @@ class CoverageDimension(BaseModel):
     def _derive_axis(self) -> CoverageDimension:
         self.axis = axis_for_role(self.label)
         return self
-
-
-def year_coverage_counted(coverage: Mapping[str, object]) -> bool:
-    """Whether the mint that stored `coverage` counted its year members
-    (`dfo_apis.datasets.versions.manifests.coverage.year_coverage`), stating them or finding none to state.
-
-    That mint names the members of every dimension on a flow axis (`CoverageDimension.noun`)
-    in the same assembly, so a flow dimension with no noun marks a coverage stored before
-    versions recorded year members or flow-dimension nouns. A coverage with no flow dimension
-    has no year members to count and
-    reads as counted.
-    """
-    dimensions = coverage.get("dimensions")
-    return all(
-        not isinstance(dimension, Mapping)
-        or dimension.get("noun") is not None
-        or not isinstance(label := dimension.get("label"), str)
-        or axis_for_role(label) is None
-        for dimension in (dimensions if isinstance(dimensions, list) else ())
-    )
 
 
 class YearCoverage(BaseModel):
@@ -1172,8 +1152,8 @@ class DefinitionModel(BaseModel):
 
 
 class RetentionModel(BaseModel):
-    """How long a version can still be fetched, which `dfo_apis.datasets.render.retention` computes when a
-    door serves the version. No stored body holds it."""
+    """How long a version can still be fetched (`dfo_apis.presentation.reads.retention`). No stored
+    body holds it."""
 
     model_config = ConfigDict(extra="forbid")
     pinned: bool = Field(
@@ -1296,8 +1276,7 @@ class Manifest(BaseModel):
     row for each method. `None` means a version record minted before this field existed, whose old
     inline `statistics` no fact carries. The per-series detail itself lives in the
     `series-statistics/1` Parquet artifact every door that returns a
-    `Manifest` lists in `artifacts` whenever `series_count` is not `None`
-    (`dfo_apis.datasets.render.render_and_store.render_and_store_series_statistics`), never
+    `Manifest` lists in `artifacts` whenever `series_count` is not `None`, never
     inline on this model.
 
     `output_options` is `None` on a version record minted before the field

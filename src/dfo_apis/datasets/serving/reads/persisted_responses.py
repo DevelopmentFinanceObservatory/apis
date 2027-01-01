@@ -18,8 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 # Logs an output profile recorded without its labels because their graph read failed, with the
-# subject, `content_version` and the reason (`LabelsIncomplete`). The next write of that version
-# whose read succeeds replaces the profile (`version_store._refresh_labelled_profile`).
+# subject, `content_version` and the reason (`LabelsIncomplete`).
 PROFILE_LABELS_INCOMPLETE_MARKER = "profile_labels_incomplete"
 
 
@@ -33,9 +32,7 @@ roles. Admission runs before fetch. The 50% mid-fetch backstop targets genuine r
 def raw_fetch_guard(estimate: Estimate, *, floor: int) -> int:
     """Returns `max(floor, ceil(estimate.rows * _RAW_FETCH_GUARD_MARGIN))` for the materialiser's
     mid-fetch row guard and post-fetch ceiling. `floor` covers uncovered requests and calls lacking
-    an estimate. A zero estimate can mean missing coverage or a covered request with no data.
-    Definition option rerenders use the floor: `refuse_inline_over_ceiling` admits only an estimate
-    at or below it."""
+    an estimate. A zero estimate can mean missing coverage or a covered request with no data."""
     return max(floor, math.ceil(estimate.rows * _RAW_FETCH_GUARD_MARGIN))
 
 

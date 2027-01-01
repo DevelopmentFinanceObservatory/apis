@@ -76,7 +76,7 @@ class CaseOutcome(StrEnum):
     WRITTEN = "written"
     # The frame has no recipe, or it, a root version or a root's frame is unavailable, the
     # recipe reads a root with options the replay does not read (`RootRenderingUnreadable`), or
-    # its verdict refuses a run storing nothing (`RecipeFrozen`, `RecipeNotMigrated`).
+    # its verdict refuses a run storing nothing (`RecipeFrozen`).
     NOT_HELD = "not_held"
     # The frames together pass the byte limit.
     PAST_MAX_BYTES = "past_max_bytes"
@@ -103,7 +103,7 @@ def record_case(
 
     Raises:
         FrameUnavailable: A root cannot be read.
-        RecipeFrozen, RecipeNotMigrated: The recipe's verdict refuses a run storing nothing
+        RecipeFrozen: The recipe's verdict refuses a run storing nothing
             (`replay_verdict.recorded_roots`).
         AnalysisTooLarge: `analysis_root_rows`, for roots past the root-row cap.
         OverCeilingError: `bytes`, for a root or the stored output stored as a frame1

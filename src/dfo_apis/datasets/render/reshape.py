@@ -2,8 +2,8 @@
 Data Package. The party-totals cut, decode, groupby, selection, enrichment, and pivot run before
 the writer, in that order. Selection, enrichment and pivot preserve the version's
 `content_version`. A cut that leaves rows out (`options.without_party_totals`,
-`dfo_apis.datasets.frames.party_totals`) and a groupby collapse to a frame of its each mint a version of
-their separate versions (`DerivedVersion`). A groupby over a cut frame sums the rows the cut kept.
+`dfo_apis.datasets.frames.party_totals`) and a groupby collapse each mint a frame of
+their own version (`DerivedVersion`). A groupby over a cut frame sums the rows the cut kept.
 
 Decode runs first and adds `stat_var_{code_system}` columns, so selection and pivot can name them.
 `options.columns` resolves a token to a real or decoded column first, then to an enabled
@@ -11,21 +11,21 @@ Decode runs first and adds `stat_var_{code_system}` columns, so selection and pi
 select. A list that names none keeps every default column and only adds the enrichments. Unknown
 tokens list the parseable qualified tokens as `alternatives`.
 
-Decoded `stat_var_<code_system>` cells have code dcids (`dfo_apis.datasets.frames.decode`). Long (unpivoted)
-output is written in the layout `dfo_data_tools.materialise.output.projection` defines: each decoded
-`stat_var_<code_system>` column becomes a `<code_system>` code column and a `<code_system>_label`
-column with the code's `dfo_data_tools.indexes.code_index` label, each entity, `measurementMethod` and `provenance` gets
-a `_label` name column (and `stat_var` one when no axis decodes), `unit` splits into `unit`,
-`unit_label`, `currency`, `price_basis` and `base_year`, enrichments sit beside their entity, the
-order is fixed whatever order `columns` names, and `status` is left out. Names are cited source
-labels, else graph names read per chunk within the render's deadline (`_LongLayout`). A missing name
-or a failed or late read leaves the cell empty and adds `enrichment_unavailable`. A failed read also
-links the artefact as incomplete (`incomplete_rendering`). `measurementMethod_label` has only a
-name that differs from the method's dcid and does not raise any warning. A selection keeps every decoded
-column unless it names some, and `status` and `<role>_label` tokens are accepted and ignored.
-Requests, pivot output, frames and collapse frames keep the grammar names, and so does a bare
-parquet file requested with `options.layout = "frame"` (`FRAME_LAYOUT`), which is written as
-reshaped, with no projection and no name read.
+Decoded `stat_var_<code_system>` cells have code dcids (`dfo_apis.datasets.frames.decode`). Long
+(unpivoted) output is written in the layout `dfo_data_tools.materialise.output.projection` defines:
+each decoded `stat_var_<code_system>` column becomes a `<code_system>` code column and a
+`<code_system>_label` column with the code's `dfo_data_tools.indexes.code_index` label, each entity,
+`measurementMethod` and `provenance` gets a `_label` name column (and `stat_var` one when no axis
+decodes), `unit` splits into `unit`, `unit_label`, `currency`, `price_basis` and `base_year`,
+enrichments sit beside their entity, the order is fixed whatever order `columns` names, and `status`
+is left out. Names are cited source labels, else graph names read per chunk within the render's
+deadline (`_LongLayout`). A missing name or a failed or late read leaves the cell empty and adds
+`enrichment_unavailable`. `measurementMethod_label` has only a name that differs from the method's
+dcid and does not raise any warning. A selection keeps every decoded column unless it names some,
+and `status` and `<role>_label` tokens are accepted and ignored. Requests, pivot output, frames and
+collapse frames keep the grammar names, and so does a bare parquet file requested with
+`options.layout = "frame"` (`FRAME_LAYOUT`), which is written as reshaped, with no projection and no
+name read.
 
 Long output gives each party role one `<role>_kind` column in words
 (`dfo_data_tools.materialise.output.projection.long_kind_cell`): `official` or `private` for a provider, `country or

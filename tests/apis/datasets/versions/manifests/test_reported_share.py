@@ -17,7 +17,6 @@ import pytest
 
 from dfo_analysis_engine.vocabulary.sums import ExactTotal, summed_total
 from dfo_apis.datasets.versions.manifests.coverage import (
-    collapsed_incomplete_after,
     incomplete_after,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -30,9 +29,7 @@ from dfo_data_tools.materialise.frames.reported_share import (
     reported_share,
 )
 from dfo_data_tools.materialise.frames.statistics import (
-    SeriesFigures,
     SeriesStatisticsSink,
-    StatusFigures,
     compute_series_statistics_table,
 )
 from dfo_data_tools.materialise.run.request import MaterialisationResult
@@ -283,66 +280,6 @@ def test_an_opted_in_composite_records_its_ids_component_s_projections() -> None
     ]
 
 
-_SUMMED = "dcid:spec_summed"
-
-
-def _collapsed(raw: list[dict[str, object]], *, provenance: str) -> object:
-    """The record of a groupby sum over a version storing `raw`, its rows reaching 2027."""
-    figures = SeriesFigures(
-        series=1,
-        span=None,
-        grain=None,
-        latest_period=None,
-        series_reaching_latest=None,
-        entities_by_role=(),
-        by_source_unit=(),
-        status=StatusFigures(estimated=None, provisional=None),
-        latest_by_source={(provenance, _SUMMED): "2027"},
-    )
-    return collapsed_incomplete_after(raw, figures)
-
-
-def test_a_groupby_sum_over_an_ids_frame_keeps_its_projected_entry() -> None:
-    raw: list[dict[str, object]] = [
-        {
-            "provenance": _IDS,
-            "stat_vars": [_DEBT],
-            "source": _IDS,
-            "status": "projected",
-            "partial_period": "2026",
-        }
-    ]
-
-    assert _collapsed(raw, provenance=_IDS) == [{**raw[0], "stat_vars": [_SUMMED]}]
-
-
-@pytest.mark.parametrize(
-    ("share", "kept"),
-    [
-        pytest.param({"basis": "value", "share": 0.001, "against": 2024}, True, id="value"),
-        pytest.param({"basis": "series", "share": 0.25, "against": 2024}, False, id="series"),
-    ],
-)
-def test_a_groupby_sum_keeps_a_value_share_and_drops_a_series_share(
-    share: dict[str, object], kept: bool
-) -> None:
-    raw: list[dict[str, object]] = [
-        {
-            "provenance": _DAC2A,
-            "stat_vars": [_AID],
-            "source": _DAC2A,
-            "status": "partial",
-            "partial_period": "2025",
-            "reported_share": share,
-        }
-    ]
-
-    (entry,) = cast("list[dict[str, object]]", _collapsed(raw, provenance=_DAC2A))
-
-    assert entry["status"] == "partial"
-    assert entry.get("reported_share") == (share if kept else None)
-
-
 @pytest.mark.parametrize(
     ("window", "indexed"),
     [
@@ -378,9 +315,8 @@ def test_a_mint_of_the_partial_year_counts_it_against_the_year_before(
         2025,
         2025,
     )
-    stored = rig.deps.snapshot_reader.read_version(rig.stored.spec_id, minted.content_version)
-    assert stored is not None
-    (entry,) = cast("list[dict[str, object]]", stored.facts.incomplete_after)
+    document = rig.document(minted.content_version)
+    (entry,) = cast("list[dict[str, object]]", document["incomplete_after"])
     assert entry["status"] == "partial"
     assert entry["reported_share"] == {"basis": "value", "share": 0.25, "against": 2024}
 
@@ -393,9 +329,9 @@ def test_a_latest_mint_opting_in_records_the_partial_year_it_serves_as_elected(
     rig = _Rig(version_store, indexed={_ELECTED_AID: _ALL_REPORT_2025})
 
     with bound_catalogue(_source_as(_DAC2A_NODE)):
-        rig.mint(RequestedWindow(kind="latest", include=frozenset({"partial"})))
+        minted = rig.mint(RequestedWindow(kind="latest", include=frozenset({"partial"})))
 
-    coverage = rig.stored_coverage()
+    coverage = cast("dict[str, object]", rig.document(minted.content_version)["coverage"])
     assert coverage["elected_year"] == 2025
     recent = cast("list[dict[str, object]]", coverage["recent_years"])
     assert recent[0]["year"] == 2025

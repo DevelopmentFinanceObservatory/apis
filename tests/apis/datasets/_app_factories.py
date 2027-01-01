@@ -1,5 +1,5 @@
 """Build datasets API apps and dependencies for tests.
-`make_app` uses the platform app factory; `recording_deps` builds what recording a v1 version takes.
+`make_app` uses the platform app factory.
 """
 
 from __future__ import annotations
@@ -17,9 +17,7 @@ from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, TaskClient
-from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
-from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_apis.stores.specs.registry import SpecRegistry
@@ -27,21 +25,18 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSer
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets._deps_doubles import Unwired, settings_with
-from tests.apis.datasets._snapshot_doubles import offline_version_pair
-from tests.apis.datasets._v1_records import RecordingDeps
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 
 
 def offline_recipe_stores() -> dict[str, object]:
-    """Return `datasets_surface`'s `recipe_store`, `version_lister` and
-    `description_store` keywords over one empty SQLite-backed store, so the lifespan opens no
-    pool.
+    """Return `datasets_surface`'s `recipe_store` and `version_lister` keywords over one empty
+    SQLite-backed store, so the lifespan opens no pool.
     """
     store = FakeVersionRecordDatasetStore()
     return {
         "recipe_store": LiveRecipeStore(store=store),
         "version_lister": LiveVersionLister(store=store),
-        "description_store": LiveDescriptionStore(store=store),
     }
 
 
@@ -79,14 +74,11 @@ def make_app(
     graph=None,
     sdmx=None,
     artifact_store=None,
-    version_writer=None,
-    head_writer=None,
     snapshot_reader=None,
     reference_writer=None,
     allowances: AllowanceLedger | None = None,
     recipe_store=None,
     version_lister=None,
-    description_store=None,
     code_index=None,
     rate_cache: RateTableCache | None = None,
     coverage=None,
@@ -99,14 +91,10 @@ def make_app(
     """Compose an app from injected dependencies, with offline stand-ins for the rest, so its
     lifespan builds no live client and opens no pool.
 
-    The head store and other omitted writers are the null implementations,
-    and the version writer and snapshot reader follow `offline_version_pair`. An omitted reader
-    reads nothing until a write, and an omitted writer records what it writes into a fake
-    reader. `task_client` defaults to `FakeTaskClient`.
-    `recipe_store` and `version_lister` default to `offline_recipe_stores()`. A recipe test
-    injects both over the store its version writer shares. `description_store` defaults to one
-    over an empty SQLite-backed store, and `allowances` to `offline_allowances` under the
-    resolved settings. Every other omitted client is
+    An omitted snapshot reader is an empty `FakeSnapshotReader`, and `task_client` defaults to
+    `FakeTaskClient`.
+    `recipe_store` and `version_lister` default to `offline_recipe_stores()`. `allowances`
+    defaults to `offline_allowances` under the resolved settings. Every other omitted client is
     `Unwired`.
     `materialise_builds` sizes the byte ledger of `settings` at that many build charges beside the
     Studio reserve (`ledger_sized`). The updated settings are validated again (`settings_with`), so settings the service refuses are refused
@@ -122,12 +110,6 @@ def make_app(
         if recipe_store is None and version_lister is None
         else {"recipe_store": recipe_store, "version_lister": version_lister}
     )
-    if description_store is not None or "description_store" not in recipe_stores:
-        recipe_stores["description_store"] = (
-            description_store
-            if description_store is not None
-            else LiveDescriptionStore(store=FakeVersionRecordDatasetStore())
-        )
     kwargs: dict[str, object] = {
         "settings": resolved,
         "registry": registry,
@@ -137,8 +119,9 @@ def make_app(
         "artifact_store": artifact_store
         if artifact_store is not None
         else Unwired("artifact_store"),
-        **offline_version_pair(version_writer=version_writer, snapshot_reader=snapshot_reader),
-        "head_writer": head_writer if head_writer is not None else NullHeadWriter(),
+        "snapshot_reader": (
+            snapshot_reader if snapshot_reader is not None else FakeSnapshotReader()
+        ),
         "reference_writer": (
             reference_writer if reference_writer is not None else Unwired("reference_writer")
         ),
@@ -191,53 +174,3 @@ def close_open_clients() -> None:
     """Stop every lifespan `make_client` started and no test stopped, newest first."""
     while _running_clients:
         _running_clients[-1].__exit__(None, None, None)
-
-
-def recording_deps(
-    *,
-    registry: SpecRegistry,
-    spec_reader: SpecReader,
-    graph,
-    sdmx,
-    artifact_store,
-    materialiser_build: str = "test-build",
-    capability_version: str = "dset_test",
-    ceiling: int = 50_000,
-    member_concurrency: int = 4,
-    version_writer=None,
-    enumerator=None,
-    enrichment=None,
-    code_index=None,
-    rate_cache=None,
-    coverage=None,
-) -> RecordingDeps:
-    """Build `RecordingDeps` for tests that record v1 versions (`_v1_records`).
-
-    `enumerator` and `enrichment` wrap `graph`. Code index and coverage use shared services.
-    Each call creates a rate cache and defaults to a null version writer. Coverage uses the recorded
-    one-StatVar slice. Inject matching coverage for fake StatVars outside the slice.
-    """
-    from dfo_data_tools.indexes.code_index.model.shared import get_index
-    from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
-    from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-    index = code_index if code_index is not None else get_index()
-    return RecordingDeps(
-        registry=registry,
-        spec_reader=spec_reader,
-        sdmx=sdmx,
-        graph=graph,
-        artifact_store=artifact_store,
-        materialiser_build=materialiser_build,
-        capability_version=capability_version,
-        ceiling=ceiling,
-        member_concurrency=member_concurrency,
-        enumerator=enumerator if enumerator is not None else MemberEnumerator(),
-        enrichment=(enrichment if enrichment is not None else EnrichmentLookup(graph)),
-        code_index=index,
-        rate_cache=rate_cache if rate_cache is not None else RateTableCache(),
-        coverage=coverage if coverage is not None else get_coverage_service(),
-        version_writer=version_writer if version_writer is not None else NullVersionRecordWriter(),
-    )

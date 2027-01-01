@@ -460,20 +460,6 @@
   "source_down": false,
   "stored_action": "fix"
  },
- "InvalidRoleRef": {
-  "body": {
-   "action": "fix",
-   "code": "invalid_role_ref",
-   "detail": "stat_var 'A' does not declare role 'donor'",
-   "status": 422,
-   "title": "Invalid role ref",
-   "type": "https://developmentfinance.org/codes/invalid_role_ref"
-  },
-  "log": null,
-  "retryable": false,
-  "source_down": false,
-  "stored_action": "fix"
- },
  "MemberNotResolvable": {
   "body": {
    "action": "fix",
@@ -724,20 +710,6 @@
    "status": 422,
    "title": "Recipe not declared",
    "type": "https://developmentfinance.org/codes/recipe_not_declared"
-  },
-  "log": null,
-  "retryable": false,
-  "source_down": false,
-  "stored_action": "fix"
- },
- "RoleIncompatible": {
-  "body": {
-   "action": "fix",
-   "code": "role_incompatible",
-   "detail": "stat_var 'A' pins role 'donor' to 'x'; scope.entities cannot rebind it",
-   "status": 422,
-   "title": "Role incompatible",
-   "type": "https://developmentfinance.org/codes/role_incompatible"
   },
   "log": null,
   "retryable": false,

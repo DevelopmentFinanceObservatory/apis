@@ -186,11 +186,8 @@ def _every_store_injected() -> dict[str, object]:
             "registry",
             "spec_reader",
             "snapshot_reader",
-            "version_writer",
-            "head_store",
             "version_lister",
             "recipe_store",
-            "description_store",
             "reference_writer",
             "allowances",
         )
@@ -367,11 +364,8 @@ def test_every_omitted_store_shares_one_pool_borrow_and_one_store(pool: _Recordi
         "registry",
         "spec_reader",
         "snapshot_reader",
-        "version_writer",
-        "head_store",
         "version_lister",
         "recipe_store",
-        "description_store",
         "reference_writer",
         "allowances",
     ):

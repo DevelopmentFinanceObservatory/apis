@@ -8,10 +8,6 @@ node, which marks 2025 partial (`tests.apis.datasets.versions.manifests.test_inc
 
 from __future__ import annotations
 
-import json
-from datetime import timedelta
-from typing import cast
-
 import pytest
 
 from dfo_apis.datasets.models.manifest import Manifest
@@ -111,45 +107,3 @@ def test_a_frame_of_a_source_marking_no_partial_year_states_none(
         minted = rig.mint(RequestedWindow(kind="latest"))
 
     assert _held_back(minted) == "absent"
-
-
-def _stored_held_back(store: FakeVersionRecordDatasetStore) -> object:
-    with store.transaction() as tx:
-        row = tx.fetch_one("SELECT coverage FROM datasets.version_record")
-    assert row is not None
-    return cast("dict[str, object]", row["coverage"]).get("held_back", "absent")
-
-
-def test_a_later_mint_of_the_same_version_states_its_current_runs(
-    version_store: FakeVersionRecordDatasetStore,
-) -> None:
-    """A window ending in 2024 mints the same rows whatever the source marks. A version
-    stored without runs takes the run a later mint states, and the run goes
-    once the release completes 2025."""
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-    window = RequestedWindow(kind="range", start_year=2021, end_year=2024)
-    with bound_catalogue(_source_as(_DAC2A)):
-        first = rig.mint(window)
-    with version_store.transaction() as tx:
-        row = tx.fetch_one("SELECT coverage FROM datasets.version_record")
-        assert row is not None
-        coverage = cast("dict[str, object]", row["coverage"])
-        coverage.pop("held_back")
-        tx.execute("UPDATE datasets.version_record SET coverage = %s", (json.dumps(coverage),))
-    assert _stored_held_back(version_store) == "absent"
-
-    rig.clock.at += timedelta(hours=25)
-    with bound_catalogue(_source_as(_DAC2A)):
-        stated = rig.mint(window)
-
-    assert stated.content_version == first.content_version
-    assert _held_back(stated) == _run(served=False, share=_VALUE_SHARE)
-    assert _stored_held_back(version_store) == _run(served=False, share=_VALUE_SHARE)
-
-    rig.clock.at += timedelta(hours=25)
-    with bound_catalogue(_source_as(_DAC2A, marked=False)):
-        completed = rig.mint(window)
-
-    assert completed.content_version == first.content_version
-    assert _held_back(completed) == "absent"
-    assert _stored_held_back(version_store) == "absent"

@@ -11,10 +11,8 @@ import pytest
 
 from dfo_apis.datasets.admission.admission import (
     UNCOVERED_MEMBER_CAP,
-    elected_provenances,
     identity_role_keys,
     refuse_async_over_ceiling,
-    refuse_excel_over_estimate,
     refuse_excel_over_stored_rows,
     sync_estimate,
     within_sync_budget,
@@ -29,7 +27,7 @@ from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.output.formats import EXCEL_MAX_ROWS
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, OverCeilingError
@@ -374,35 +372,6 @@ _TWO_SHEETS = 2 * (EXCEL_MAX_ROWS - 1)
 
 
 @pytest.mark.parametrize(
-    ("rows", "format", "splits_totals", "refused"),
-    [
-        (_ONE_SHEET, "xlsx", False, False),
-        (_ONE_SHEET + 1, "xlsx", False, True),
-        (_ONE_SHEET + 1, "csv", False, False),
-        (_ONE_SHEET + 1, "parquet", False, False),
-        (_ONE_SHEET + 1, "xlsx", True, False),
-        (_TWO_SHEETS, "xlsx", True, False),
-        (_TWO_SHEETS + 1, "xlsx", True, True),
-        (_TWO_SHEETS + 1, "csv", True, False),
-    ],
-)
-def test_refuse_excel_over_estimate_raises_only_for_xlsx_over_the_limit(
-    rows: int, format: str, splits_totals: bool, refused: bool
-):
-    """Excel counts its header toward `EXCEL_MAX_ROWS`, so `EXCEL_MAX_ROWS - 1` data rows fit
-    one sheet. A render that can keep totals on a second sheet refuses only above two sheets'
-    room; the writer judges each sheet."""
-    estimate = Estimate(rows=rows, requests=1)
-    if not refused:
-        refuse_excel_over_estimate(estimate, format=format, splits_totals=splits_totals)
-        return
-    with pytest.raises(MaterialisationError) as excinfo:
-        refuse_excel_over_estimate(estimate, format=format, splits_totals=splits_totals)
-    assert excinfo.value.code == "excel_limit"
-    assert "csv or parquet" in (excinfo.value.detail or "")
-
-
-@pytest.mark.parametrize(
     ("rows", "splits_totals", "refused"),
     [
         (_ONE_SHEET, False, False),
@@ -489,32 +458,6 @@ def test_xlsx_splits_totals_when_the_render_keeps_totals_apart(
         )
         is expected
     )
-
-
-def _elected(provenance: str | None) -> MaterialisationRequest:
-    request = _request(stat_var="Amount_Crs_A")
-    if provenance is None:
-        return request
-    return dataclasses.replace(
-        request,
-        dataset=ElectedDataset(
-            provenance=provenance, provenances=(provenance,), recorded_provenances=(provenance,)
-        ),
-    )
-
-
-@pytest.mark.parametrize(
-    ("provenances", "expected"),
-    [
-        (["p1", "p2", "p1"], ("p1", "p2")),
-        (["p1", None], ()),
-        ([], ()),
-    ],
-    ids=["every-request-elects", "one-elects-none", "no-requests"],
-)
-def test_elected_provenances_name_the_read_only_when_every_request_elects(provenances, expected):
-    """A request with no elected dataset can read any provenance, so the set is unknown."""
-    assert elected_provenances([_elected(p) for p in provenances]) == expected
 
 
 def _plan_xlsx_with_stored_rows(rows: int, *, identity: dict) -> None:

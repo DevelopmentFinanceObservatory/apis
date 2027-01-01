@@ -62,11 +62,14 @@ from typing import TYPE_CHECKING, Literal, cast
 
 import pyarrow.parquet as pq
 
-from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
 from dfo_apis.datasets.serving.builds.share_holds import slot_pass_keeps
 from dfo_apis.presentation.reads import retention as frame_retentions
-from dfo_apis.presentation.reads.retention import frame_standing, stated_retention
+from dfo_apis.presentation.reads.retention import (
+    RetentionUnreadable,
+    frame_standing,
+    stated_retention,
+)
 from dfo_apis.presentation.store.shares import (
     Freshness,
     ServedPage,

@@ -274,12 +274,7 @@ class StoredVersions:
         """
         if self.groupby_index is None:
             raise InputUnreadable("the members of the party totals need the code index")
-        known = run_memberships(
-            codes=self.groupby_index,
-            reads=self.overlap_reads,
-            roots=(),
-            frames={},
-        )
+        known = run_memberships(codes=self.groupby_index, reads=self.overlap_reads)
         return replace(
             known,
             stored=self._stored_amounts,

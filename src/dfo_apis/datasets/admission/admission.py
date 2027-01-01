@@ -523,7 +523,7 @@ def xlsx_splits_totals(
     same arguments: the frame's `role_columns`, the code index's `parties` and the provenances
     the read selects, `datasets`. Before fetch a caller passes the identity's role keys
     (`identity_role_keys`), which name the same axes as the frame's role columns, and the
-    elected provenances (`elected_provenances`), empty when the read can select any, which
+    elected provenances, empty when the read can select any, which
     reads a total on an open axis in any dataset.
     """
     return (
@@ -544,17 +544,6 @@ def identity_role_keys(identity: Mapping[str, object]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(keys))
 
 
-def elected_provenances(requests: Sequence[MaterialisationRequest]) -> tuple[str, ...]:
-    """The provenances a read of `requests` can select before fetch: each request's elected
-    dataset (`MaterialisationRequest.dataset`), whose provenance alone its facet selection
-    reads. Empty when a request elects none, since its read can then select any provenance."""
-    if not requests or any(request.dataset is None for request in requests):
-        return ()
-    return tuple(
-        dict.fromkeys(request.dataset.provenance for request in requests if request.dataset)
-    )
-
-
 def _excel_data_row_limit(*, splits_totals: bool) -> int:
     """The data rows an `xlsx` file has beside its headers: one sheet's, or two when
     totals can take a second sheet. How the rows divide between the sheets is known only to
@@ -570,29 +559,6 @@ def _two_sheet_detail(rows: int, *, estimated: bool) -> str:
     )
 
 
-def refuse_excel_over_estimate(
-    estimate: Estimate, *, format: str, splits_totals: bool = False
-) -> None:
-    """For `xlsx`, raise `ExcelLimitError` (`excel_limit`, 422) before fetch when the
-    estimated rows plus a header exceed `EXCEL_MAX_ROWS`, or, with `splits_totals`
-    (`xlsx_splits_totals`), when they exceed the capacity of two sheets.
-
-    The estimate counts total rows with the rest, so a split render can fit where one sheet
-    would not. The writer judges each sheet exactly after fetch, along with columns and cell
-    lengths.
-    """
-    if format != "xlsx" or estimate.rows <= _excel_data_row_limit(splits_totals=splits_totals):
-        return
-    if splits_totals:
-        raise ExcelLimitError(detail=_two_sheet_detail(estimate.rows, estimated=True))
-    raise ExcelLimitError(
-        detail=(
-            f"estimated {estimate.rows + 1} row(s) (including the header) exceeds Excel's "
-            f"{EXCEL_MAX_ROWS}-row limit; request csv or parquet instead"
-        )
-    )
-
-
 def refuse_excel_over_stored_rows(rows: int, *, splits_totals: bool) -> None:
     """Raise `ExcelLimitError` when `rows`, a stored version's data rows total rows
     included, cannot fit an `xlsx` file: the writer's check for one sheet, or the
@@ -601,25 +567,6 @@ def refuse_excel_over_stored_rows(rows: int, *, splits_totals: bool) -> None:
         check_excel_rows(min(rows + 1, EXCEL_MAX_ROWS + 1))
     elif rows > _excel_data_row_limit(splits_totals=True):
         raise ExcelLimitError(detail=_two_sheet_detail(rows, estimated=False))
-
-
-def refuse_inline_over_ceiling(estimate: Estimate, *, ceiling: int) -> None:
-    """Raise `OverCeilingError` (`rows`, 422) before fetch when the estimate exceeds `ceiling`,
-    the row ceiling the inline materialisation runs under.
-
-    A door that runs inline and cannot submit an operation calls this, so a request the
-    mid-fetch guard would stop refuses without an SDMX call.
-    """
-    if estimate.rows <= ceiling:
-        return
-    raise OverCeilingError(
-        f"estimated {estimate.rows} row(s) exceeds the inline materialisation ceiling "
-        f"cap={ceiling}. Narrow the identity (another slot binding, a shorter window) to "
-        "bring the estimate under the cap.",
-        ceiling_kind="rows",
-        count=estimate.rows,
-        cap=ceiling,
-    )
 
 
 def refuse_async_over_ceiling(
@@ -656,8 +603,6 @@ __all__ = [
     "bounded_materialise_slot",
     "limiting_materialise_waits",
     "refuse_async_over_ceiling",
-    "refuse_excel_over_estimate",
-    "refuse_inline_over_ceiling",
     "refusing_materialise_waits",
     "sync_estimate",
     "within_sync_budget",

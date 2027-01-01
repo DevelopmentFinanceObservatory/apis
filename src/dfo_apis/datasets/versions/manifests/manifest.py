@@ -2,8 +2,8 @@
 version's manifest from its facts at read time.
 
 `assemble_manifest` combines registry records, materialisation results, artefacts, citations,
-warnings, and output options. Matching `record_*_version` functions write version records, whose
-facts `manifest_facts` builds (`dfo_apis.stores.dataset_records.snapshot.ManifestFacts`). Every read of a stored
+warnings, and output options. `manifest_facts` builds the facts a version stores
+(`dfo_apis.stores.dataset_records.snapshot.ManifestFacts`). Every read of a stored
 version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
 read-side change.
 
@@ -43,13 +43,10 @@ import functools
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, cast
-
-from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
+from typing import cast
 
 from dfo_apis.datasets.frames.decode import statvar_code_systems
 from dfo_apis.datasets.frames.output_options import derive_output_options
-from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     ChangeModel,
@@ -68,29 +65,22 @@ from dfo_apis.datasets.models.manifest import (
     WarningModel,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.manifests.coverage import (
     MintFacts,
     citation_diagnostics,
     coverage_model,
     logger,
-    merged_warnings,
     stale_diagnostics,
     warning_model,
-    with_reporter_verdict,
 )
 from dfo_apis.datasets.versions.manifests.description_facts import minted_flow_family
 from dfo_apis.datasets.versions.manifests.description_steps import mint_steps
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.records.versions import (
-    NULL_VERSION_RECORD_WRITER,
     ArtifactRecord,
-    VersionDescriber,
     VersionRecord,
-    VersionRecordWriter,
     link_digest,
-    unlinked_state,
 )
 from dfo_apis.datasets.wire.warnings import (
     served_reporter_verdict,
@@ -99,7 +89,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     FrameLineage,
     ManifestFacts,
     StoredVersion,
-    stored_coverage,
 )
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -122,9 +111,6 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     coverage_facts_from_index,
 )
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
-
-if TYPE_CHECKING:
-    from dfo_apis.datasets.render.reshape import DerivedVersion
 
 
 def cited_documentation(doc: ProvenanceDoc) -> CitedDocumentation:
@@ -252,21 +238,6 @@ def minted_figures_processed(
         )
         steps = []
     return figures_processed(version_id=spec_id, steps=steps)
-
-
-def collapsed_citation(citation: CitationModel, *, base: Manifest) -> CitationModel:
-    """The citation of a multi-contributor collapse of the version `base` describes, whose
-    citation, as recorded or as this mint assembles it, is `citation`: its sources and
-    `base`'s retrieval date, with the line rewritten for the collapse's steps, which sum the
-    version's variables."""
-    text = citation_line(
-        retrieved=base.prepared_at.astimezone(UTC).date(),
-        sources=_labels(citation.sources),
-        # A collapse always ends in a `sum_variables` step (`collapse_steps`), which
-        # changes numbers.
-        processed=True,
-    )
-    return citation.model_copy(update={"text": text})
 
 
 def coverage_facts_of(
@@ -436,44 +407,6 @@ def manifest_output_options(
     )
 
 
-def recorded_output_options(
-    stored: StoredVersion,
-    *,
-    served: OutputOptionsModel | None,
-    capability_version: str,
-    materialiser_build: str,
-    code_index: CodeIndex,
-    settings: DatasetsBuildSettings,
-) -> OutputOptionsModel | None:
-    """The output options a write that found `stored` on record answers: those its stored
-    profile offers (`stored_output_profile`, `derive_output_options`), as a snapshot read of it
-    derives them, or `served`, this call's, when the stored profile's labels were not read
-    (`ManifestFacts.labels_incomplete`) or the version stores no profile. A call whose label
-    read failed then answers a labelled version's options as recorded."""
-    facts = stored.facts
-    if not isinstance(facts, ManifestFacts) or facts.labels_incomplete is not None:
-        return served
-    profile = stored_output_profile(facts)
-    if profile is None:
-        return served
-    capabilities = build_capabilities(
-        capability_version=capability_version,
-        build=materialiser_build,
-        code_index_stamp=code_index.stamp,
-        exported_at=current_release().exported_at,
-        declarations=code_index.declarations,
-        settings=settings,
-    )
-    return derive_output_options(
-        profile,
-        identity=cast("Mapping[str, object]", facts.definition.get("identity", {})),
-        capabilities=capabilities,
-        parties=code_index.parties,
-        datasets=source_refs_of(facts.trace),
-        code_systems=frame_code_systems(facts.trace, index=code_index),
-    )
-
-
 def manifest_facts(
     manifest: Manifest,
     *,
@@ -591,24 +524,6 @@ def stored_output_profile(facts: ManifestFacts) -> OutputProfile | None:
     return OutputProfile.from_json(facts.output_profile)
 
 
-_WITHIN_TRACE = "stat_vars_within_trace"
-
-
-def with_stat_vars_within_trace(
-    profile: Mapping[str, object] | None, *, of: Mapping[str, object] | None
-) -> Mapping[str, object] | None:
-    """The stored output `profile` stating what the profile `of` states on whether every
-    `StatVar` of the frame is among its trace's (`OutputProfile.stat_vars_within_trace`), and
-    stating nothing where `of` does not, as a profile stored before profiles recorded it. Both
-    profiles describe one frame, and the word goes with the trace members it was said of, so a
-    record that takes another build's members takes its word."""
-    if profile is None:
-        return None
-    word = None if of is None else of.get(_WITHIN_TRACE)
-    kept = {key: value for key, value in profile.items() if key != _WITHIN_TRACE}
-    return kept if word is None else {**kept, _WITHIN_TRACE: word}
-
-
 def stored_series_conversions(facts: ManifestFacts) -> dict[SeriesKey, SeriesConversion]:
     """The per-group conversion records a definition version stores, keyed by bare `StatVar`
     and role tuple. Empty for an unconverted version and for a converted version minted
@@ -626,8 +541,7 @@ def version_document(stored: StoredVersion) -> dict[str, object]:
     they are unknown, on a version recorded before versions stored them, and left out when none of its observation groups has a continuation. Either
     adds `incomplete_after`, how complete the version's rows are, judged per source
     (`ManifestFacts.incomplete_after`, `FrameLineage.incomplete_after`), left out while unknown.
-    Its `citation` is the served form, `licence*` members included. `version_body` stores the
-    citation through `CitationModel.stored_json`, which drops them."""
+    Its `citation` is the served form, `licence*` members included."""
     if isinstance(stored.facts, FrameLineage):
         document: dict[str, object] = {
             "op_spec_hash": stored.subject_id,
@@ -647,121 +561,31 @@ def version_document(stored: StoredVersion) -> dict[str, object]:
     return document
 
 
-def version_body(record: VersionRecord) -> dict[str, object]:
-    """The `immutable_body` `record`'s facts encode, the JSON an image reading bodies reads.
-
-    A dataset version's body is its `version_document` with its citation as stored
-    (`CitationModel.stored_json`), and `output_profile` and a non-null `default_scope_plural`
-    added. The `series_conversions` column alone has the per-group
-    conversion records, which run to tens of megabytes on a wide converted mint. A published
-    frame's body is its `version_document`, which has its `continuations` when they are known and some continue
-    its observation groups, with a non-empty `composed_stat_vars` added. An absent fact omits its key. Neither
-    has `incomplete_after`, which its column alone stores, nor its coverage's
-    `missing_year`, which its column stores too, so a body stays one the previous image
-    decodes. Nothing in this image reads the body.
-    """
-    body = version_document(unlinked_state(record).version)
-    body.pop("incomplete_after", None)
-    if isinstance(coverage := body.get("coverage"), Mapping):
-        # `missing_year` is stored in its column (`snapshot.stored_coverage`).
-        body["coverage"] = stored_coverage(cast("Mapping[str, object]", coverage))
-    facts = record.facts
-    if isinstance(facts, FrameLineage):
-        if facts.continuations is None:
-            # A body states known continuations only, as the previous image's bodies have none.
-            del body["continuations"]
-        if facts.composed_stat_vars:
-            body["composed_stat_vars"] = [dict(entry) for entry in facts.composed_stat_vars]
-        return body
-    body["citation"] = CitationModel.model_validate(body["citation"]).stored_json()
-    if facts.output_profile is not None:
-        body["output_profile"] = dict(facts.output_profile)
-    if facts.default_scope_plural is not None:
-        body["default_scope_plural"] = facts.default_scope_plural
-    return body
-
-
-def persisted_manifest(
-    *,
-    stored: StoredVersion,
-    served: Manifest,
-    reshape_warnings: Sequence[WarningModel] = (),
-) -> Manifest:
-    """The manifest a write returns when its version record already existed.
-
-    Every field comes from the stored version's facts (`stored_manifest`), so a re-mint after
-    a graph rename keeps the stored citation, and its warnings, the origin findings recorded at
-    mint included. From `served` it takes only `artifacts`, `output_options`,
-    `series_coverage_stamp` and `diagnostics`, this call's. A `reshape_warnings` entry (this
-    call's, `reshape_warning_models`) is appended when no stored warning has its `code` and
-    `message`. A stored `origin_catalogue_stale` warning is dropped, since this call's
-    diagnostics state the staleness of the catalogue bound to it. A `reshape_warnings`
-    reporter warning for the collapse, replaces the stored one (`merged_warnings`).
-    """
-    manifest = stored_manifest(stored)
-    stored_warnings = [
-        warning for warning in manifest.warnings if warning.code != "origin_catalogue_stale"
-    ]
-    keys = {(warning.code, warning.message) for warning in stored_warnings}
-    added: list[WarningModel] = []
-    for warning in reshape_warnings:
-        if (warning.code, warning.message) not in keys:
-            keys.add((warning.code, warning.message))
-            added.append(warning)
-    return manifest.model_copy(
-        update={
-            "warnings": merged_warnings(stored_warnings, added),
-            "diagnostics": list(served.diagnostics),
-            "artifacts": list(served.artifacts),
-            "output_options": served.output_options,
-            "series_coverage_stamp": served.series_coverage_stamp,
-        }
-    )
-
-
 def definition_version_record(
     *,
     manifest: Manifest,
     stored: StoredDefinition,
     materialisation: MintFacts,
     artifacts: Sequence[ArtifactEntryModel],
-    record_only_artifacts: Sequence[ArtifactRecord] = (),
-    base_content_version: str | None = None,
-    frame_summed: bool | None = None,
-    code_index_stamp: str | None = None,
-    reporter_policy_key: str | None = None,
     incomplete_after: Sequence[Mapping[str, object]] | None = None,
     incomplete_after_built_at: datetime | None = None,
     labels_incomplete: str | None = None,
 ) -> VersionRecord:
-    """The version record of a definition materialisation, linking `artifacts` and
-    `record_only_artifacts`. A derived version stores the raw version it was rendered from as
-    `base_content_version`, whether its frame has its summed rows as `frame_summed`
-    (`render.DerivedVersion.summed`), and the stamp of the code index and render format it was
-    rendered under (`versions.rendering_stamp`) as `code_index_stamp`. A raw version passes none of
-    them. `reporter_policy_key` is the key of the overlap policy its reporter warning was
-    counted under (`reporter_counts.policy_key_of`). `incomplete_after` is how complete the version's rows are (`incomplete_after`), `None`
-    when unjudged, and `incomplete_after_built_at` the `built_at` of the catalogue build that
-    judged it. With the `held_back` runs of `manifest.coverage` they are the version's judged
-    record, which a later write refreshes together (`version_store._refresh_judged_record`).
-    A derived version's runs are its base call's, since runs are stated whatever the window.
-    `labels_incomplete` says why the graph read of the profile's labels failed, `None` when it
-    did not (`ManifestFacts.labels_incomplete`). Only a raw version stores the per-group conversion records. A derived version's rows are
-    not those observation groups, and the observations door, their reader, serves raw versions alone.
+    """The version record of a definition materialisation, with the facts and `artifacts` of
+    `manifest`. `incomplete_after` is how complete the version's rows are (`incomplete_after`),
+    `None` when unjudged, and `incomplete_after_built_at` the `built_at` of the catalogue build
+    that judged it. With the `held_back` runs of `manifest.coverage` they are the version's judged
+    record. `labels_incomplete` says why the graph read of the profile's labels failed, `None` when
+    it did not (`ManifestFacts.labels_incomplete`).
 
-    Each of `artifacts`, rendered by this call, is linked under the key its `enrichment_stamp`
-    salts (`versions.link_digest`). `record_only_artifacts` include their salt."""
+    Each of `artifacts` has the salt of its `enrichment_stamp` (`versions.link_digest`)."""
     return VersionRecord(
         subject_id=stored.spec_id,
-        subject_kind="spec",
         content_version=materialisation.content_version,
-        schema_version=stored.schema_version,
         facts=manifest_facts(
             manifest,
             output_profile=materialisation.output_profile,
-            series_conversions=(
-                materialisation.series_conversions if base_content_version is None else None
-            ),
+            series_conversions=materialisation.series_conversions,
             default_scope=materialisation.default_scope,
             incomplete_after=incomplete_after,
             incomplete_after_built_at=incomplete_after_built_at,
@@ -776,145 +600,5 @@ def definition_version_record(
                 move_facts=artifact.stored_move_facts(),
             )
             for artifact in artifacts
-        )
-        + tuple(record_only_artifacts),
-        base_content_version=base_content_version,
-        frame_grammar_version=materialisation.trace.frame_grammar_version,
-        frame_sha256=materialisation.frame_sha256,
-        frame_summed=frame_summed,
-        code_index_stamp=code_index_stamp,
-        reporter_policy_key=reporter_policy_key,
-    )
-
-
-def collapsed_head_manifest(
-    *,
-    manifest: Manifest,
-    derived: DerivedVersion,
-    artifact: ArtifactEntryModel,
-    statistics_artifact: ArtifactEntryModel,
-    series_count: int,
-    output_options: OutputOptionsModel | None,
-    extra_warnings: Sequence[WarningModel] = (),
-    reporter_warnings: Sequence[WarningModel] = (),
-) -> Manifest:
-    """Patches a raw head manifest for a derived identity (`render.DerivedVersion`) without a
-    fresh materialisation.
-
-    Updates content version, row count and the dimension counts the derived frame counts anew,
-    observation-group count, artefacts, output options, and warnings: the raw version's and
-    `extra_warnings`, the rendering's, with `reporter_warnings`, the warning for the derived version
-    verdict on its reporting organisations, in place of any reporter warning already present in either
-    (`with_reporter_verdict`). A party-totals cut adds the totals it left out to the trace
-    (`party_totals.TRACE_KEY`), and a collapse rewrites the citation line for its sum
-    (`collapsed_citation`). The cited sources, the rest of the trace, definition and
-    `prepared_at` remain unchanged because a derived version preserves provenance and scope and
-    renders from the raw version's record.
-    """
-    coverage = manifest.coverage.model_copy(
-        update={
-            "rows": derived.rows,
-            "dimensions": [
-                dimension.model_copy(
-                    update={"count": derived.distinct.get(dimension.label, dimension.count)}
-                )
-                for dimension in manifest.coverage.dimensions
-            ],
-        }
-    )
-    trace = (
-        {**manifest.trace, TRACE_KEY: list(derived.party_totals_left_out)}
-        if derived.party_totals_left_out
-        else manifest.trace
-    )
-    return manifest.model_copy(
-        update={
-            "content_version": derived.content_version,
-            "citation": collapsed_citation(manifest.citation, base=manifest)
-            if derived.summed
-            else manifest.citation,
-            "coverage": coverage,
-            "trace": trace,
-            "series_count": series_count,
-            "warnings": with_reporter_verdict(
-                [*manifest.warnings, *extra_warnings], reporter_warnings
-            ),
-            "artifacts": [artifact, statistics_artifact],
-            "output_options": output_options,
-        }
-    )
-
-
-def record_collapsed_head_version(
-    *,
-    manifest: Manifest,
-    subject_id: str,
-    schema_version: int,
-    base_content_version: str,
-    output_profile: OutputProfile,
-    frame_sha256: str,
-    frame_summed: bool,
-    code_index_stamp: str,
-    reporter_policy_key: str,
-    incomplete_after: Sequence[Mapping[str, object]] | None = None,
-    incomplete_after_built_at: datetime | None = None,
-    labels_incomplete: str | None = None,
-    record_only_artifacts: Sequence[ArtifactRecord] = (),
-    version_writer: VersionRecordWriter = NULL_VERSION_RECORD_WRITER,
-    trace_id: str | None = None,
-    describer_for: Callable[[VersionRecord], VersionDescriber | None] | None = None,
-) -> bool:
-    """Records a head-hit collapse without a fresh materialisation result and returns `False` if
-    the record already existed.
-
-    `manifest` is already patched. `base_content_version` names the raw materialisation, and
-    `output_profile`, `frame_sha256` and `frame_summed` (`render.DerivedVersion.summed`) are the
-    collapsed frame's, `code_index_stamp` the stamp of the code index and render format it was
-    rendered under (`versions.rendering_stamp`), `reporter_policy_key` the key of the overlap
-    policy its reporter warning was counted under (`reporter_counts.policy_key_of`),
-    `incomplete_after` its record
-    (`collapsed_incomplete_after`), and `incomplete_after_built_at` the `built_at` of the build
-    that judged the base's, and `labels_incomplete` why the graph read of `output_profile`'s
-    labels failed (`ManifestFacts.labels_incomplete`). The `held_back` runs of
-    `manifest.coverage` are the base's, which
-    a write of a version already on record stores with `incomplete_after`
-    (`version_store._refresh_judged_record`). The artefacts in `manifest`
-    are linked as `definition_version_record` links its `artifacts`. `ON CONFLICT DO NOTHING`
-    makes repeated writes idempotent. `describer_for` gives the describer that writes the
-    version's description record in the same transaction, from the record this call stores;
-    `None`, or a describer of `None`, writes none.
-    """
-    record = VersionRecord(
-        subject_id=subject_id,
-        subject_kind="spec",
-        content_version=manifest.content_version,
-        schema_version=schema_version,
-        facts=manifest_facts(
-            manifest,
-            output_profile=output_profile,
-            incomplete_after=incomplete_after,
-            incomplete_after_built_at=incomplete_after_built_at,
-            labels_incomplete=labels_incomplete,
         ),
-        artifacts=tuple(
-            ArtifactRecord(
-                artifact_digest=artifact.artifact_digest,
-                rendering=artifact.rendering,
-                media_type=artifact.media_type,
-                enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
-                move_facts=artifact.stored_move_facts(),
-            )
-            for artifact in manifest.artifacts
-        )
-        + tuple(record_only_artifacts),
-        base_content_version=base_content_version,
-        frame_grammar_version=FRAME_GRAMMAR_VERSION,
-        frame_sha256=frame_sha256,
-        frame_summed=frame_summed,
-        code_index_stamp=code_index_stamp,
-        reporter_policy_key=reporter_policy_key,
     )
-    if describer_for is not None:
-        record = replace(record, describer=describer_for(record))
-    with phase("record"):
-        return version_writer.record_version(record, trace_id=trace_id)

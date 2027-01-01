@@ -6292,9 +6292,9 @@ def _recipe_naming(root_ref: FrameRef) -> list[dict[str, object]]:
     [
         (None, "recipe_unreadable"),
         ([{"frame": {"spec_id": "spec_x", "content_version": "cv_x"}}], "recipe_unreadable"),
-        ([], "recipe_pending"),
+        ([], "recipe_missing"),
     ],
-    ids=["no-recipe-reader", "root-without-dataset", "no-recipe-yet"],
+    ids=["no-recipe-reader", "root-without-dataset", "no-recipe"],
 )
 def test_pin_of_a_derived_frame_whose_roots_cannot_be_named_refuses_and_pins_nothing(
     recipe_roots, reason
@@ -6321,7 +6321,7 @@ def test_pin_of_a_derived_frame_whose_roots_cannot_be_named_refuses_and_pins_not
     assert reference_writer.records == {}
 
 
-def test_a_shown_frame_is_pinned_alone_and_a_later_pin_still_waits_for_its_recipe():
+def test_a_shown_frame_is_pinned_alone_and_a_later_pin_still_needs_its_recipe():
     snapshots, artifacts, frame_ref, digest, _, root_digest = _derived_over_a_root()
     reference_writer = FakeReferenceWriter()
     store = build_store(
@@ -6341,12 +6341,11 @@ def test_a_shown_frame_is_pinned_alone_and_a_later_pin_still_waits_for_its_recip
     ]
     with pytest.raises(FrameUnavailable) as excinfo:
         store.pin(frame_ref=frame_ref, component_id="cmp_test")
-    assert excinfo.value.reason == "recipe_pending"
+    assert excinfo.value.reason == "recipe_missing"
 
 
 def test_pin_of_a_derived_frame_with_no_recipe_whose_bytes_are_pinned_still_refuses():
-    """Another pair holding the same bytes pinned them, and no reference names this pair, so
-    its recipe may still be on its way."""
+    """Another pair holding the same bytes pinned them, and no reference names this pair."""
     snapshots, artifacts, frame_ref, digest, _, _ = _derived_over_a_root()
     artifacts.seed(tier=Tier.pinned, data=artifacts.objects[(Tier.working, digest)])
     key = (frame_ref.spec_id, frame_ref.content_version)
@@ -6362,46 +6361,8 @@ def test_pin_of_a_derived_frame_with_no_recipe_whose_bytes_are_pinned_still_refu
     with pytest.raises(FrameUnavailable) as excinfo:
         store.pin(frame_ref=frame_ref, component_id="cmp_test")
 
-    assert excinfo.value.reason == "recipe_pending"
+    assert excinfo.value.reason == "recipe_missing"
     assert reference_writer.records == {}
-
-
-class _RecipeWrittenAfterFirstRead(_FakeRecipeReader):
-    """Answers no recipe on its first read and the stored one after, as a recipe write
-    landing between two reads would."""
-
-    def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
-        first = self.reads == 0
-        recipe = super().read_recipe(spec_id=spec_id, content_version=content_version)
-        return None if first else recipe
-
-
-def test_pin_of_a_referenced_derived_frame_whose_recipe_lands_meanwhile_pins_its_roots():
-    """A reference names the frame, and its recipe is written after the first read, so the
-    second read names the root."""
-    snapshots, artifacts, frame_ref, digest, root_ref, root_digest = _derived_over_a_root()
-    recipes = _RecipeWrittenAfterFirstRead()
-    recipes.put(frame_ref, anchor=None, roots=_recipe_naming(root_ref))
-    reference_writer = FakeReferenceWriter()
-    reference_writer.records[
-        (
-            "presentation:cmp_earlier",
-            digest,
-            frame_ref.spec_id,
-            frame_ref.content_version,
-            PRESENTATION_PIN_REFERENCE_KIND,
-        )
-    ] = _NOW
-    store = build_store(
-        snapshots=snapshots,
-        artifacts=artifacts,
-        reference_writer=reference_writer,
-        recipe_reader=recipes,
-    )
-
-    store.pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert (Tier.pinned, root_digest) in artifacts.objects
 
 
 def _root_aged_out(snapshots: _FakeSnapshotReader, root_ref: FrameRef) -> None:

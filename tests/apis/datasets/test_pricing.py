@@ -333,10 +333,6 @@ def test_each_price_is_its_formula_over_its_constants(price, expected) -> None:
     assert (got.bytes, got.kind) == expected
 
 
-def test_observations_retain_their_points_and_series() -> None:
-    assert pricing.observations_retained_bytes(points=1_000, series=10) == 112_000 + 8_820
-
-
 # --- Verb classes --------------------------------------------------------------------------------
 
 
@@ -352,33 +348,6 @@ def test_every_engine_verb_is_classed() -> None:
 
 
 # --- Bounds and refusals -------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("caller", "operator", "roots", "joins", "rows"),
-    [
-        (CallerClass.outside, OperatorClass.reducer, 1, 0, 817_569),
-        (CallerClass.outside, OperatorClass.row_growing, 1, 0, 351_662),
-        (CallerClass.outside, OperatorClass.row_growing, 2, 1, 174_416),
-        (CallerClass.studio, OperatorClass.reducer, 1, 0, 1_328_551),
-        (CallerClass.studio, OperatorClass.row_growing, 2, 0, 527_493),
-    ],
-)
-def test_the_root_rows_a_class_fits(
-    caller: CallerClass, operator: OperatorClass, roots: int, joins: int, rows: int
-) -> None:
-    """The most root rows a tree fits at the default caps, from the constants alone."""
-    cap = _ledger().cap(caller)
-
-    fitting = pricing.analysis_rows_fitting(
-        cap, operator=operator, roots=roots, joins=joins, max_join_rows=250_000
-    )
-
-    assert fitting == rows
-    # Each join over two even sides writes a row a root row, within the 250,000 bound here.
-    per_row = 160 + (2_130 if operator is OperatorClass.row_growing else 825) + joins * 1_750
-    fixed = STORED_RENDER_BASE_BYTES * (1 + roots)
-    assert fixed + rows * per_row <= cap < fixed + (rows + 1) * per_row
 
 
 @pytest.mark.parametrize(

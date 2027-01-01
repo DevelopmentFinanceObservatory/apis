@@ -33,9 +33,7 @@ from dfo_apis.datasets.wire.codes.materialise import (
     CurrencyRoleUndeclared,
     DefinitionNotReproducible,
     ExcludedByRegistry,
-    InvalidRoleRef,
     MemberNotResolvable,
-    RoleIncompatible,
     RoleSignatureIncompatible,
     SpecNotExportable,
     UnSystemUnavailable,
@@ -162,8 +160,6 @@ CASES: Mapping[str, Callable[[], BaseException]] = {
         members=("A",), retryable=True
     ),
     "MembersNotHeldError": lambda: MembersNotHeldError(stat_vars=["B", "A"]),
-    "InvalidRoleRef": lambda: InvalidRoleRef(stat_var="A", role="donor"),
-    "RoleIncompatible": lambda: RoleIncompatible(stat_var="A", role="donor", pinned_value="x"),
     "RoleSignatureIncompatible": lambda: RoleSignatureIncompatible(
         spec_id="spec_1", roles_by_stat_var={"A": ("x",), "B": ("y",)}
     ),
@@ -285,13 +281,10 @@ _NO_V2_CODE = {
     "RateTableInvalidError",
     # What a saved chart's analysis raises of a version that was taken down. `/v2` reads the
     # withdrawal of a version before its rows.
-    "BuildBlocked",
-    "NamedRowsRead",
     "PinnedRootRevoked",
     "SnapshotRevoked",
     # Of an id that a caller sends with a definition, or that only a saved chart names.
     "SpecIdMismatch",
-    "SpecNotFound",
     # Of a stored version, its files and its roots, which a job or another route reads.
     "ArtifactExpired",
     "ArtifactNotFound",
@@ -306,7 +299,6 @@ _NO_V2_CODE = {
     "SnapshotNotFound",
     # Of the stored recipe of an analysis, which the runner reads.
     "RecipeFrozen",
-    "RecipeNotMigrated",
 }
 
 

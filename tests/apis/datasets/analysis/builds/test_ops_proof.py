@@ -45,7 +45,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     LatestAsked,
     LocatedRoot,
     RecipeFrozen,
-    RecipeNotMigrated,
     RootRecipeMissing,
     RootRenderingUnreadable,
 )
@@ -422,7 +421,6 @@ def _refused(kind: type[Exception]) -> Exception:
         (AnalysisRefused, ProofReason.RUN_REFUSED),
         (RootRenderingUnreadable, ProofReason.ROOT_RENDERING_UNREADABLE),
         (RootRecipeMissing, ProofReason.ROOT_RECIPE_MISSING),
-        (RecipeNotMigrated, ProofReason.RECIPE_NOT_MIGRATED),
         (RecipeFrozen, ProofReason.RECIPE_FROZEN),
         (DefinitionNotBuildable, ProofReason.DEFINITION_NOT_BUILDABLE),
         (RollupNotSummableError, ProofReason.RESHAPE_REFUSED),

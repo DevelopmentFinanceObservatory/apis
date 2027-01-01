@@ -904,18 +904,10 @@ def fail_live_file_jobs(
     return sorted(cast(str, row["id"]) for row in rows)
 
 
-def recover_retries(job: Job) -> bool:
-    """Whether the `recover` task starts `job` again (`retry_failed_file_jobs`) once it is the
-    newest failed job of its file: its problem has action `retry` and it ran fewer than
-    `JOB_MAX_ATTEMPTS` attempts, its deferrals left out. A failed row with no problem counts as `INTERNAL_ERROR`, as
-    `Job.problem` reads it."""
-    return _failed_for_retry(job) and _attempts_run(job) < JOB_MAX_ATTEMPTS
-
-
 def file_restart_at(job: Job) -> datetime | None:
     """When the `recover` task may next prepare the file whose newest job is the failed `job`:
-    from its last update for a job it starts again (`recover_retries`), `FILE_RESTART_BACKOFF`
-    after it for one that failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts, which
+    from its last update for a job that failed with action `retry` with attempts left, which it
+    starts again, `FILE_RESTART_BACKOFF` after it for one at `JOB_MAX_ATTEMPTS` attempts, which
     `insert_missing_file_jobs` replaces, and `None` for one that failed for good."""
     if not _failed_for_retry(job):
         return None
@@ -954,12 +946,13 @@ def retry_failed_file_jobs(
     kinds: Collection[str] = FILE_KINDS,
     at: datetime | None = None,
 ) -> list[Job]:
-    """Returns up to `limit` failed file jobs of `kinds` to `pending`, oldest update first,
-    inside the caller's transaction, and returns them: each the newest job of its file, failed
-    as `recover_retries` describes, of a file its version still wants. Each moves to a new
-    submission with no recorded dispatch, so its next task takes a new name and a delivery of
-    an earlier submission claims nothing. Its attempt count stays, so `JOB_MAX_ATTEMPTS` bounds
-    the attempts across every reset, and its swap deferrals start again. `at` replaces the database clock in tests."""
+    """Returns up to `limit` failed file jobs of `kinds` to `pending`, oldest update first, inside
+    the caller's transaction, and returns them: each the newest job of its file, failed with action
+    `retry` in fewer than `JOB_MAX_ATTEMPTS` attempts, of a file its version still wants. Each moves
+    to a new submission with no recorded dispatch, so its next task takes a new name and a delivery
+    of an earlier submission claims nothing. Its attempt count stays, so `JOB_MAX_ATTEMPTS` bounds
+    the attempts across every reset, and its swap deferrals start again. `at` replaces the database
+    clock in tests."""
     file_kinds = [kind for kind in FILE_KINDS if kind in kinds]
     if not file_kinds:
         return []
@@ -1822,15 +1815,6 @@ class LiveJobStore:
 
         return _guarded("inserting the missing v2 file jobs", _run)
 
-    def queued_jobs(self, caller: str) -> int:
-        """How many queued jobs `caller` has, the count `CALLER_QUEUED_TOTAL_MAX` caps."""
-
-        def _run() -> int:
-            with phase("pg_job"), self._store.transaction() as tx:
-                return _queued_jobs(tx, caller)
-
-        return _guarded(f"counting the queued jobs of {caller!r}", _run)
-
 
 def _joined_job(
     tx: Transaction, clock: datetime | None, *, dataset: str, fingerprint: str
@@ -2091,7 +2075,6 @@ __all__ = [
     "problem_for",
     "ready_in",
     "rebuild_mode",
-    "recover_retries",
     "retry_failed_file_jobs",
     "started_for_guest",
 ]

@@ -17,9 +17,8 @@ from dfo_apis.datasets.execution.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, classify_store_exception
-from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import VersionLister
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
@@ -48,11 +47,8 @@ def datasets_surface(
     registry: SpecRegistry | None = None,
     spec_reader: SpecReader | None = None,
     snapshot_reader: SnapshotReader | None = None,
-    version_writer: VersionRecordWriter | None = None,
-    head_writer: HeadStore | None = None,
     version_lister: VersionLister | None = None,
     recipe_store: RecipeStore | None = None,
-    description_store: LiveDescriptionStore | None = None,
     reference_writer: ArtifactReferenceWriter | None = None,
     allowances: SharedAllowanceLedger | None = None,
     graph: GraphReader | None = None,
@@ -73,7 +69,7 @@ def datasets_surface(
     executors and the byte ledger. Each dependency keyword replaces the live one the
     lifespan would build (`dfo_apis.datasets.execution.deps.open_deps`). The caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
-    `head_writer` is the head store. `now` is the clock every reader of the `Deps` shares.
+    `now` is the clock every reader of the `Deps` shares.
 
     A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
     `get_index()`, which can change between requests.
@@ -105,11 +101,8 @@ def datasets_surface(
         registry=registry,
         spec_reader=spec_reader,
         snapshot_reader=snapshot_reader,
-        version_writer=version_writer,
-        head_store=head_writer,
         version_lister=version_lister,
         recipe_store=recipe_store,
-        description_store=description_store,
         reference_writer=reference_writer,
         allowances=allowances,
         graph=graph,

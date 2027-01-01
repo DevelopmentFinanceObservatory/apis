@@ -25,7 +25,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from dfo_apis.datasets.identities.adapter import identity_requested_window
-from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, window_holds
+from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.words.dates import DateRequest
@@ -374,7 +374,7 @@ def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
     (searched,) = window_held_back(TypeAdapter(IdentityWindow).validate_python(window), [run])
 
     assert searched.served is served
-    assert (run.kind in minted.include and window_holds(minted, run)) is served
+    assert run.served(minted, include=minted.include) is served
 
 
 def _composite_identity() -> dict:

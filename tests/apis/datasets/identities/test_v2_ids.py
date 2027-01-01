@@ -44,9 +44,11 @@ def _public(document: dict) -> dict:
     return json.loads(canonicalize(public_definition(document), rules=rules))
 
 
-def test_possible_holds_the_id_of_the_import_and_of_each_source(recorded: dict[str, dict]) -> None:
+def test_the_ids_are_those_of_the_family_the_import_picks(recorded: dict[str, dict]) -> None:
+    """A search of another source can read a dataset of another family, which can hold sound
+    rows, so its id is left out."""
     rules = runtime.runtime_rules()
-    several = 0
+    sizes, elsewhere = set(), 0
     for spec_id, definition in recorded.items():
         ids = v2_ids(spec_id, definition, rules)
         data = import_base(
@@ -55,7 +57,8 @@ def test_possible_holds_the_id_of_the_import_and_of_each_source(recorded: dict[s
             rules.baseline,
             dict(rules.aliases),
         )
-        assert identity.mint_spec_id(data) in ids.imported <= ids.possible
+        assert identity.mint_spec_id(data) in ids
+        sizes.add(len(ids))
         families = rules.working.families_for(project_v1(definition, rules)["shape"])
         sources = {source for family in families for source in family.datasets}
         read = set()
@@ -67,20 +70,9 @@ def test_possible_holds_the_id_of_the_import_and_of_each_source(recorded: dict[s
                 assert each
                 continue
             read.add(prepare_definition(_public(query), rules=rules)[0])
-        assert read <= ids.possible
-        several += len(read) > 1
-    assert several
-
-
-def test_a_block_covers_one_family(recorded: dict[str, dict]) -> None:
-    """`imported` leaves out the ids of other families, whose datasets can hold sound rows."""
-    rules = runtime.runtime_rules()
-    sizes = {len(v2_ids(spec_id, each, rules).imported) for spec_id, each in recorded.items()}
+        elsewhere += not read <= ids
     assert sizes == {1, 2}
-    assert any(
-        len(ids.possible) > len(ids.imported)
-        for ids in (v2_ids(spec_id, each, rules) for spec_id, each in recorded.items())
-    )
+    assert elsewhere
 
 
 def test_a_definition_that_has_no_import_is_held(recorded: dict[str, dict]) -> None:
@@ -111,4 +103,4 @@ def test_a_variable_that_leaves_a_party_unstated_has_the_id_of_each_party_totals
 
     assert len(ids) == 2
     found = v2_ids(identity.spec_id_from_value(definition), definition, rules)
-    assert ids == found.imported == found.possible == version_2_ids(definition).keys()
+    assert ids == found == version_2_ids(definition).keys()

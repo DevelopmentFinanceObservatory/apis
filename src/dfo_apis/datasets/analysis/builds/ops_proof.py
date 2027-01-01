@@ -110,7 +110,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     DerivedRoot,
     LocatedRoot,
     RecipeFrozen,
-    RecipeNotMigrated,
     ResolvedRoot,
     RootRecipeMissing,
     RootRenderingUnreadable,
@@ -166,7 +165,6 @@ class ProofReason(StrEnum):
     RUN_REFUSED = "run_refused"
     ROOT_RENDERING_UNREADABLE = "root_rendering_unreadable"
     ROOT_RECIPE_MISSING = "root_recipe_missing"
-    RECIPE_NOT_MIGRATED = "recipe_not_migrated"
     RECIPE_FROZEN = "recipe_frozen"
     DEFINITION_NOT_BUILDABLE = "definition_not_buildable"
     RESHAPE_REFUSED = "reshape_refused"
@@ -205,7 +203,6 @@ for an operator to judge."""
 _REFUSALS: dict[type[Exception], ProofReason] = {
     RootRenderingUnreadable: ProofReason.ROOT_RENDERING_UNREADABLE,
     RootRecipeMissing: ProofReason.ROOT_RECIPE_MISSING,
-    RecipeNotMigrated: ProofReason.RECIPE_NOT_MIGRATED,
     RecipeFrozen: ProofReason.RECIPE_FROZEN,
     DefinitionNotBuildable: ProofReason.DEFINITION_NOT_BUILDABLE,
     RollupNotSummableError: ProofReason.RESHAPE_REFUSED,

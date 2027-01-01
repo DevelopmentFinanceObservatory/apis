@@ -40,7 +40,6 @@ from dfo_apis.datasets.serving.reads.stored_reads import (
     StoredRenderPlan,
     located_frame_charge,
 )
-from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
 from dfo_apis.maintenance.job_budget import job_budget_bytes
 from dfo_apis.presentation.app import presentation_surface
@@ -629,8 +628,6 @@ def test_datasets_settings_from_env_is_actually_invoked_by_the_surfaces_own_life
         registry=LiveSpecRegistry(store=store),
         spec_reader=LiveSpecReader(store=store),
         snapshot_reader=FakeSnapshotReader(),
-        version_writer=NullVersionRecordWriter(),
-        head_writer=NullHeadWriter(),
         reference_writer=FakeArtifactReferenceWriter(),
         artifact_store=FakeArtifactStore(),
         task_client=FakeTaskClient(),

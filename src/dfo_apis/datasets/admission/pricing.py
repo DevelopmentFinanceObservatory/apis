@@ -79,8 +79,8 @@ The prices:
   (`export_shape`), and a derived file render a per-format share a row at the most rows a
   derived frame has (`derived_render`).
 - An observations preview reserves a base, a share per recorded row and a share per recorded
-  observation-group count (`observations`), then shrinks to the groups retained after freeing the frame
-  (`observations_retained_bytes`).
+  observation-group count (`observations`), then shrinks to the groups retained after freeing the
+  frame.
 - A serial maintenance task has its one-holder ledger whole (`serial`).
 """
 
@@ -660,26 +660,6 @@ def analysis(
     return Price(held, kind)
 
 
-def analysis_rows_fitting(
-    cap: int, *, operator: OperatorClass, roots: int = 1, joins: int = 0, max_join_rows: int = 0
-) -> int:
-    """The most root rows a tree of `operator`'s class over `roots` roots read from stored
-    frames fits within `cap` (`analysis_bytes`), 0 when none does, with `joins` joins over
-    those roots split evenly between two sides, so each join writes a row a root row
-    (`join_output_rows`), at most `max_join_rows`. A reducer is priced at high cardinality."""
-    per_row = STORED_RENDER_BYTES_PER_ROW + (
-        ROW_GROWING_BYTES_PER_ROW
-        if operator is OperatorClass.row_growing
-        else REDUCER_BYTES_PER_ROW
-    )
-    fixed = ANALYSIS_BASE_BYTES + roots * STORED_RENDER_BASE_BYTES
-    joined = joins * JOIN_BYTES_PER_OUTPUT_ROW
-    under = (cap - fixed) // (per_row + joined)
-    if under <= max_join_rows:
-        return max(0, under)
-    return max(0, (cap - fixed - joined * max_join_rows) // per_row)
-
-
 # --- Exports -------------------------------------------------------------------------------------
 
 # Peak bytes `exports.file_shape` uses per byte of the file it reads, the file included, by
@@ -764,11 +744,6 @@ def derived_render(*, format: str, bundle: bool, max_rows: int, ledger: ByteLedg
 OBSERVATIONS_BASE_BYTES = 128 * 2**20
 OBSERVATIONS_BYTES_PER_ROW = 315
 OBSERVATIONS_BYTES_PER_SERIES = 1_305
-# Bytes the retained observation groups use after the preview frees the frame, per point and per observation group
-# (`dfo_apis.search.render.observations.SeriesRead`): 89 and 705 measured with `tracemalloc` over the same
-# frames, times 1.25.
-OBSERVATIONS_RETAINED_BYTES_PER_POINT = 112
-OBSERVATIONS_RETAINED_BYTES_PER_SERIES = 882
 
 
 def observations_bytes(rows: int, *, series: int | None) -> int:
@@ -821,15 +796,6 @@ def observations(
             cap=most,
         )
     return Price(held, PriceKind.observations)
-
-
-def observations_retained_bytes(*, points: int, series: int) -> int:
-    """The bytes for `series` observation groups with `points` points in total, after freeing the decoded frame:
-    what a preview keeps through its graph reads for labels."""
-    return (
-        OBSERVATIONS_RETAINED_BYTES_PER_POINT * points
-        + OBSERVATIONS_RETAINED_BYTES_PER_SERIES * series
-    )
 
 
 # --- Serial tasks --------------------------------------------------------------------------------

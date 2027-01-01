@@ -7,14 +7,11 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 
 from dfo_frame_grammar import Frame, frame_sha256
-from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.frames.frame_name import (
     METADATA_KEY,
-    STATISTICS_RENDERING_KEY,
-    STATISTICS_RENDERING_VALUE,
 )
 from dfo_apis.datasets.frames.groupby import SUMMED_READ_BY
 from dfo_apis.datasets.models.manifest import Manifest
@@ -168,19 +165,8 @@ def artifact_rendering(options: MintOptions, *, site: PublicSiteSettings) -> dic
     return rendering
 
 
-def incomplete_rendering(rendering: Mapping[str, object]) -> dict[str, object]:
-    """The `rendering` an artefact is stored and linked under when a graph metadata read of
-    its render failed: `rendering` plus `METADATA_KEY`.
-
-    Its rendering key differs from `rendering`'s, so the artefact is linked and downloadable
-    while no request's key matches it (`artifact_rendering_keys`), and the next render of
-    `rendering` reads the graph again and links its artefact beside this one.
-    """
-    return {**rendering, METADATA_KEY: METADATA_INCOMPLETE}
-
-
 def is_incomplete_rendering(rendering: Mapping[str, object]) -> bool:
-    """Whether `rendering` is one `incomplete_rendering` made."""
+    """Whether `rendering` is that of an artefact a graph metadata read failed for."""
     return rendering.get(METADATA_KEY) == METADATA_INCOMPLETE
 
 
@@ -247,28 +233,6 @@ def current_enrichment_locations(
         if is_current
         or enriched_rendering_key(location.rendering, None) not in renderings_under_current
     ]
-
-
-def rendering_options(
-    rendering: Mapping[str, object], *, site: PublicSiteSettings
-) -> MintOptions | None:
-    """The `MintOptions` this build renders `rendering` under, or `None` when no options do.
-
-    `rendering` round-trips through `artifact_rendering`, so `None` covers the stored frame
-    (canonical or frame1) and statistics renderings, a bundle of a superseded rendition, a
-    bare file in an old layout and an incomplete rendering (`incomplete_rendering`), whose
-    `METADATA_KEY` no options produce. The options of an incomplete rendering's complete
-    form (`complete_rendering`) render the artefact its request named.
-    """
-    fields = dict(rendering)
-    fields.pop(RENDITION_KEY, None)
-    if fields.get(LAYOUT_KEY) == DATA_LAYOUT_VERSION:
-        del fields[LAYOUT_KEY]
-    try:
-        options = MintOptions.model_validate(fields)
-    except ValidationError:
-        return None
-    return options if artifact_rendering(options, site=site) == dict(rendering) else None
 
 
 CANONICAL_FRAME_RENDERING: Mapping[str, object] = {"format": "frame"}
@@ -445,15 +409,6 @@ def _log_passed_over(
             }
         },
     )
-
-
-STATISTICS_MEDIA_TYPE = "application/vnd.apache.parquet"
-"""Both `series-statistics/1` and requested Parquet use `application/vnd.apache.parquet`. Rendering
-metadata identifies statistics with `{"statistics": "series"}`."""
-
-
-STATISTICS_RENDERING: Mapping[str, object] = {STATISTICS_RENDERING_KEY: STATISTICS_RENDERING_VALUE}
-"""Fixed rendering key for series statistics, independent of request options."""
 
 
 FRAME_FILE_OPTIONS = MintOptions(format="parquet", bundle=False, layout=FRAME_LAYOUT)

@@ -55,7 +55,7 @@ from dfo_data_tools.indexes.source_facts.held_back import (
     source_of,
 )
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
-from dfo_data_tools.indexes.source_facts.partial_period import reaches, start_of
+from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
 from dfo_data_tools.materialise.frames.reported_share import (
@@ -73,7 +73,6 @@ from dfo_data_tools.materialise.vocabulary.window import (
     Coverage,
     LatestYear,
     ReadSeries,
-    RequestedWindow,
 )
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
 
@@ -166,28 +165,6 @@ def warning_model(warning: Mapping[str, object]) -> WarningModel:
     return WarningModel.model_validate(warning)
 
 
-def merged_warnings(
-    warnings: Sequence[WarningModel], extra: Sequence[WarningModel]
-) -> list[WarningModel]:
-    """`warnings`, a version's, then `extra`, a rendering's, with one verdict on reporting
-    organisations: a reporter warning of `extra`, which a collapse counts from its rows
-    (`groupby.ReporterCheck`), replaces the version's."""
-    if any(warning.code in REPORTER_CODES for warning in extra):
-        warnings = [warning for warning in warnings if warning.code not in REPORTER_CODES]
-    return [*warnings, *extra]
-
-
-def with_reporter_verdict(
-    warnings: Sequence[WarningModel], verdict: Sequence[WarningModel]
-) -> list[WarningModel]:
-    """`warnings` with their reporter warnings, `reporters_summed` or `reporters_combined`,
-    replaced by `verdict`, at most one warning for the version, counted over the version's rows."""
-    return [
-        *(warning for warning in warnings if warning.code not in REPORTER_CODES),
-        *verdict,
-    ]
-
-
 def reshape_warning_models(warnings: Sequence[Mapping[str, object]]) -> tuple[WarningModel, ...]:
     """Formats reshape warnings from this surface's catalogue.
 
@@ -276,7 +253,7 @@ def coverage_model(coverage: Coverage, *, family: FlowFamily | None) -> Coverage
 class JudgedIncompleteAfter:
     """An `incomplete_after` record, `entries`, the `held_back` runs judged with it, and the
     `built_at` of the origin catalogue build that judged them, which orders the judgements of
-    one version (`version_store._refresh_judged_record`). A dataset version's runs are its
+    one version. A dataset version's runs are its
     `coverage.held_back` (`judged_record`), and `None` states none, as a computed version's
     record does."""
 
@@ -310,7 +287,7 @@ def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
     year before.
 
     `None`, unknown as a whole, with no catalogue bound or when the catalogue judged no pair, so
-    a stale catalogue's mint leaves a stored record standing (`version_store`)."""
+    a build under a stale catalogue judges nothing."""
     try:
         catalogue = current_catalogue()
     except CatalogueNotBound:
@@ -342,101 +319,6 @@ def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
     if entries and not known:
         return None
     return JudgedIncompleteAfter(entries=entries, built_at=catalogue.built_at)
-
-
-def collapsed_incomplete_after(
-    raw: Sequence[Mapping[str, object]] | None, figures: SeriesFigures
-) -> list[dict[str, object]] | None:
-    """The `incomplete_after` of a collapse, whose observation groups reach the periods `figures` gives,
-    of a version whose record is `raw` (a groupby or party-totals cut, `serve` and
-    `current`). A collapse keeps each row's `provenance` cell and period. A party-totals
-    cut keeps its `stat_var` cell too, and a sum names its rows by the definition's spec id. A
-    pair whose variable `raw` names under its provenance takes those entries. Any other pair is
-    the sum of its provenance's raw cells, so it is partial from the earliest partial period
-    among its provenance's raw entries that its rows reach (by start, ties broken by source),
-    else unknown when its provenance has an unknown cell, else complete, and projected as
-    well from the earliest projected period among its provenance's raw entries that its rows
-    reach. `None` when `raw` is.
-
-    An entry keeps the `reported_share` of the raw entry it takes when its basis is `value`:
-    the summed values of the collapse's rows are the raw rows' sums. A `series` share is left
-    out, since a collapse has different observation groups from its base, and its stored rows need not include
-    the year the share is counted against.
-    """
-    if raw is None:
-        return None
-    by_provenance: dict[object, list[Mapping[str, object]]] = {}
-    for entry in raw:
-        by_provenance.setdefault(entry.get("provenance"), []).append(entry)
-    shares: dict[_Group, Mapping[str, object] | None] = {}
-
-    def judged(provenance: str | None, stat_var: str, period: str) -> list[_Group | None]:
-        held = by_provenance.get(provenance, [])
-        named = [
-            entry
-            for entry in held
-            if bare_stat_var_ref(stat_var)
-            in {bare_stat_var_ref(one) for one in cast("list[str]", entry["stat_vars"])}
-        ]
-        taken = named or _summed_entries(held, period=period)
-        groups: list[_Group | None] = []
-        for entry in taken:
-            group = (
-                provenance,
-                cast("str | None", entry.get("source")),
-                cast(str, entry["status"]),
-                cast("str | None", entry.get("partial_period")),
-            )
-            shares.setdefault(group, _value_share(entry))
-            groups.append(group)
-        return groups or [None]
-
-    grouped = _grouped(figures, judged)
-    return _entries(grouped, shares=shares)
-
-
-def _summed_entries(
-    held: Sequence[Mapping[str, object]], *, period: str
-) -> list[Mapping[str, object]]:
-    """The entries of `held` (one provenance's raw `incomplete_after` entries) that a pair
-    summing every cell takes when its rows reach `period` (`collapsed_incomplete_after`).
-    It takes the earliest partial entry `period` reaches, or else an unknown one, plus the
-    earliest projected entry `period` reaches."""
-    marked = [entry for entry in held if entry.get("status") == "partial"]
-    reached = [reaches(period, cast(str, entry["partial_period"])) for entry in marked]
-    partial = [entry for entry, hit in zip(marked, reached, strict=True) if hit]
-    unknown = [entry for entry in held if entry.get("status") == "unknown"] + [
-        {**entry, "status": "unknown", "partial_period": None}
-        for entry, hit in zip(marked, reached, strict=True)
-        if hit is None
-    ]
-    projected = [
-        entry
-        for entry in held
-        if entry.get("status") == "projected"
-        and reaches(period, cast(str, entry["partial_period"]))
-    ]
-    taken: list[Mapping[str, object]] = []
-    if partial:
-        taken.append(min(partial, key=_by_period_and_source))
-    elif unknown:
-        taken.append(unknown[0])
-    if projected:
-        taken.append(min(projected, key=_by_period_and_source))
-    return taken
-
-
-def _by_period_and_source(entry: Mapping[str, object]) -> tuple[str, str]:
-    return start_of(cast(str, entry["partial_period"])), cast("str | None", entry["source"]) or ""
-
-
-def _value_share(entry: Mapping[str, object]) -> Mapping[str, object] | None:
-    """`entry`'s `reported_share` when its basis is `value`, which a collapse keeps."""
-    share = entry.get("reported_share")
-    if not isinstance(share, Mapping):
-        return None
-    held = cast("Mapping[str, object]", share)
-    return held if held.get("basis") == "value" else None
 
 
 type _Group = tuple[str | None, str | None, str, str | None]
@@ -588,11 +470,6 @@ def _stated_run(
     ).model_dump(mode="json")
 
 
-def window_holds(window: RequestedWindow, run: HeldRun) -> bool:
-    """Whether the read window and run share a year."""
-    return run.overlaps(window if window.kind == "range" else None)
-
-
 def _component_of(result: MintFacts) -> dict[str, str]:
     """Each member variable of a composite's frame, bare, mapped to the provenance of the
     component serving it (`trace.components`). Empty for any other frame."""
@@ -626,11 +503,10 @@ def judged_record(
 ) -> JudgedIncompleteAfter | None:
     """The judged record of the frame `result` has: its `incomplete_after`
     (`incomplete_after`) with its `held_back` runs (`held_back_coverage`), judged under one
-    catalogue build and stored together (`version_store._refresh_judged_record`). Every
+    catalogue build. Every
     partial or projected entry lies in a served run of its kind and source
     (`_reconciled_runs`), so a reader of the runs alone finds every served year in the excluded runs
-    back. `None` when `incomplete_after` judged nothing, so a stale catalogue's mint leaves
-    both stored members standing."""
+    back. `None` when `incomplete_after` judged nothing."""
     judged = incomplete_after(result)
     if judged is None:
         return None
@@ -708,20 +584,6 @@ def year_coverage(
     if runs:
         members["held_back"] = [dict(run) for run in runs]
     return members
-
-
-def with_held_back(
-    coverage: Mapping[str, object], held: Sequence[Mapping[str, object]] | None
-) -> Mapping[str, object]:
-    """`coverage`, a version's stored `coverage`, stating the `held_back` runs `held` in place
-    for that member: without it when `held` is empty, and as it stands when `held` is None,
-    a write that stated no runs."""
-    if held is None:
-        return coverage
-    refreshed = {key: value for key, value in coverage.items() if key != "held_back"}
-    if held:
-        refreshed["held_back"] = [dict(run) for run in held]
-    return refreshed
 
 
 def _served_keys(

@@ -16,7 +16,7 @@ from dfo_data_tools.assembler.core.ports import FrameUnavailable, FrameUnavailab
         ("io", True),
         ("recipe_unreadable", True),
         ("digest_mismatch", True),
-        ("recipe_pending", False),
+        ("recipe_missing", False),
         ("expired", False),
         ("busy", False),
     ],

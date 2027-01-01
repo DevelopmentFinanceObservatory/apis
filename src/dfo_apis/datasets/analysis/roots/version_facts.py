@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping, Sequence
-from datetime import datetime
 from typing import Any
 
 import rfc8785
@@ -38,7 +37,6 @@ from dfo_apis.datasets.store_errors import (
     stored_frame_row_count,
 )
 from dfo_apis.datasets.versions.manifests.contributors import (
-    counts_recorded,
     recorded_contributors,
 )
 from dfo_apis.datasets.wire.records.versions import rendering_stamp
@@ -48,9 +46,7 @@ from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 
-__all__ = [
-    "stat_vars_frame",
-]
+__all__ = []
 
 
 def sum_refused(refused: RollupNotSummableError) -> dict[str, str]:
@@ -99,20 +95,8 @@ def distinct_stat_vars(
 
 def _bare_stat_vars(cells: Sequence[object]) -> list[str]:
     """The distinct statistical variables of `stat_var` cells, as sorted bare dcids, the form a version's
-    statistical variables are recorded in (`VersionLister.record_frame_stat_vars`)."""
+    statistical variables are recorded in."""
     return sorted({str(cell).removeprefix(_DCID) for cell in cells if cell is not None})
-
-
-def stat_vars_frame(
-    trace: Mapping[str, Any], locations: Sequence[StoredArtifactLocation], *, now: datetime
-) -> StoredArtifactLocation | None:
-    """The stored frame an analysis read counts a version's statistical variables from when no read has
-    recorded them (`VersionFacts.contributing`): its servable stored frame
-    (`render.servable_frame_location` of its `locations`) when its `trace` counts no
-    observations, else `None`, as it then counts nothing from a frame."""
-    if counts_recorded(trace):
-        return None
-    return servable_frame_location(locations, now=now)
 
 
 class VersionFacts:

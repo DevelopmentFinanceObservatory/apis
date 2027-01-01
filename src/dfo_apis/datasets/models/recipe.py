@@ -160,8 +160,7 @@ class Recipe(BaseModel):
     schema_version: Literal[1, 2] = Field(
         description=(
             "recipe schema version: 2 for a recipe in the canonical form the v1 API "
-            "stored, which the store refuses for any other recipe "
-            "(`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
+            "stored (`recipe_store.form_faults`), and 1 for a recipe in the form its writer sent"
         )
     )
 
@@ -213,8 +212,7 @@ class Recipe(BaseModel):
         max_length=200,
         description=(
             "on a schema version 1 recipe its owner accepted as never computed again, the "
-            "reason the migration left it at that version; the runner then refuses to "
-            "compute it again with recipe_frozen. Left out on every other recipe"
+            "reason the migration left it at that version. Left out on every other recipe"
         ),
     )
 

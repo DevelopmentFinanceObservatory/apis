@@ -108,7 +108,7 @@ def test_a_snapshot_keeps_the_cards_frame_when_the_checked_one_is_gone(monkeypat
         assert stored.slots[0].card.frame == kept
 
 
-@pytest.mark.parametrize("reason", ["io", "recipe_pending"])
+@pytest.mark.parametrize("reason", ["io", "busy"])
 def test_a_snapshot_waits_for_a_checked_frame_a_later_pin_may_keep(monkeypatch, reason):
     with serving_shares() as shares:
         share = _live_share_checked_on_moved(shares)

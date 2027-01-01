@@ -52,7 +52,8 @@ take their jobs in turn. A queue that denies a lookup is asked nothing more in t
 queue stops Cloud Tasks calls only: a lapsed lease on it is still settled. Each list rotates
 across runs: the store orders it by `updated_at`, which a claim, a settle and a lookup each move,
 so a job a run reached and could not recover goes behind those it did not reach. The file-job
-class restarts the newest failed job of a file when `jobs.recover_retries` allows, and inserts
+class restarts the newest failed job of a file that failed with action `retry` with
+attempts left, and inserts
 one for a file of a live version that has no file job or whose newest job failed with action
 `retry` at the attempt cap at least `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both.
 

@@ -116,15 +116,6 @@ class Settlement:
     withdrawal: Withdrawal | None = None
 
 
-def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
-    """Check that sources exist and are available without writing a `hold` row."""
-    with store.transaction() as tx:
-        v2_versions.lock_retention(tx)
-        inputs = v2_versions.input_closure(tx, versions)
-        v2_versions.lock_input_versions(tx, inputs)
-        _check_sources(tx, inputs)
-
-
 def reserve(
     store: DatasetStore,
     copies: NamedCopies,

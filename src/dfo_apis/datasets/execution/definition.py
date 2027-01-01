@@ -54,7 +54,6 @@ def definition_deps(deps: Deps, *, deadline: float | None) -> DefinitionDeps:
         code_index=deps.code_index,
         rate_cache=deps.rate_cache,
         coverage=deps.coverage,
-        version_writer=deps.version_writer,
         snapshot_reader=deps.snapshot_reader,
         materialise_ledger=deps.materialise_ledger,
         now=deps.now,

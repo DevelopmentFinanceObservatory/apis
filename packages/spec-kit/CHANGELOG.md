@@ -218,9 +218,8 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serve. `presentation.render` keeps 422 for the first two and 409 for the
   rest. `frame_unavailable` covers a frame that is not held in a state
   Presentation can load, and its definition names each case. A pin of a
-  derived frame with no recipe yet is `frame_unavailable` at 404 with
-  `cause.code` `recipe_pending` and is retryable, because a recipe write lets
-  a retry pin. A store that fails to answer is `service_unavailable` at 503,
+  derived frame with no recipe is `frame_unavailable` at 404 with
+  `cause.code` `recipe_missing`, which no retry clears. A store that fails to answer is `service_unavailable` at 503,
   and the definition of `service_unavailable` names it. A pin of a derived
   frame whose recipe cannot be read is `internal_error` at 500 and is not
   retryable, since recipes are write-once and a retry cannot clear it. The

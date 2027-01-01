@@ -14,7 +14,6 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -48,10 +47,6 @@ from dfo_apis.datasets.serving.operations.store import (
     delete_terminal_operations,
     fail_abandoned_operations,
 )
-from dfo_apis.datasets.serving.reads.served_definition import served_identity
-from dfo_apis.datasets.versions.storage.head_store import (
-    LiveHeadStore,
-)
 from dfo_apis.datasets.versions.storage.reference_store import (
     PIN_REFERENCE_KIND,
     LiveArtifactReferenceWriter,
@@ -60,15 +55,10 @@ from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
 )
 from dfo_apis.datasets.versions.storage.version_store import (
-    LiveVersionRecordWriter,
-    enriched_rendering_key,
+    lock_version_links,
 )
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
-    HeadFence,
-    HeadFenceLost,
-    SubjectHead,
-    VersionRecord,
 )
 from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
@@ -104,9 +94,6 @@ from dfo_apis.stores.specs.reader import (
 from dfo_apis.stores.specs.registry import (
     LiveSpecRegistry,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
-from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from dfo_data_tools.platform.wire.caller import Caller
 from tests.apis.datasets._legacy_conversion_trace import (
     LEGACY_CONVERSION,
@@ -114,9 +101,13 @@ from tests.apis.datasets._legacy_conversion_trace import (
     MIGRATED_CONVERSION,
     MIGRATED_DEFLATED_CONVERSION,
 )
-from tests.apis.datasets._snapshot_doubles import link_artifact
+from tests.apis.datasets._v1_rows import (
+    V1Version,
+    link_file,
+    link_file_in,
+    store_version,
+)
 from tests.apis.datasets._v1_runs import store_recipe, store_run_warnings
-from tests.apis.datasets._version_record_store import TEST_BASIS, materialisation_record
 from tests.apis.stores.database._dev_warning_model import DevWarningModel
 from tests.apis.stores.database.live_database import (  # noqa: F401  (`live_database` is a fixture)
     SERVER_DSN,
@@ -128,11 +119,6 @@ from tests.apis.stores.database.live_database import (  # noqa: F401  (`live_dat
 )
 from tests.apis.stores.specs.conftest import minimal_identity, shape_for
 from tests.apis.v2.support import facts_of
-from tests.data_tools.indexes.code_index.aid_identity import (
-    AID_TYPE,
-    IMPUTED_PROVENANCE,
-    imputed_education_aid_identity,
-)
 
 # The server DSN gates the live tests. Each runs against `live_database`, a copy of the
 # database it names.
@@ -505,75 +491,6 @@ def test_version_artifact_links_are_enumerable(live_store):
     assert [row["artifact_digest"] for row in rows] == ["sha256:test-live-version-artifact"]
 
 
-@pytest.mark.parametrize(
-    ("tier", "age", "linked"),
-    [
-        pytest.param("working", timedelta(days=30), "old", id="servable-working"),
-        pytest.param("working", timedelta(days=31), "new", id="expired-working"),
-        pytest.param("pinned", timedelta(days=400), "old", id="pinned"),
-    ],
-)
-def test_version_artifact_link_is_replaced_only_once_its_digest_is_not_servable(
-    live_store, tier, age, linked
-):
-    """`_insert_artifact`'s conflict update keeps a link whose digest `select_servable_locations`
-    would serve at the writer's `now`, and replaces one it would not."""
-    now = datetime.now(UTC)
-    suffix = uuid4().hex
-    subject_id = f"spec:test-live-relink-{suffix}"
-    digests = {
-        "old": f"sha256:test-live-relink-old-{suffix}",
-        "new": f"sha256:test-live-relink-new-{suffix}",
-    }
-    with live_store.transaction() as tx:
-        for digest in digests.values():
-            tx.execute(
-                "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) "
-                "VALUES (%s, %s)",
-                (digest, 7),
-            )
-        tx.execute(
-            "INSERT INTO datasets.artifact_location "
-            "(artifact_digest, tier, bucket, object_name, stored_at) VALUES (%s, %s, %s, %s, %s)",
-            (digests["old"], tier, "bucket", digests["old"], now - age),
-        )
-    writer = LiveVersionRecordWriter(store=live_store, now=lambda: now)
-    rendering = {"format": "csv", "bundle": True}
-    writer.record_version(
-        VersionRecord(
-            subject_id=subject_id,
-            subject_kind="spec",
-            content_version="cv1",
-            schema_version=1,
-            facts=FrameLineage(input_content_versions=[]),
-            artifacts=(
-                ArtifactRecord(
-                    artifact_digest=digests["old"],
-                    rendering=rendering,
-                    media_type="application/zip",
-                ),
-            ),
-        )
-    )
-
-    link_artifact(
-        writer,
-        subject_id=subject_id,
-        content_version="cv1",
-        artifact=ArtifactRecord(
-            artifact_digest=digests["new"], rendering=rendering, media_type="application/zip"
-        ),
-    )
-
-    with live_store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT artifact_digest FROM datasets.version_artifact "
-            "WHERE subject_id = %s AND content_version = %s",
-            (subject_id, "cv1"),
-        )
-    assert [row["artifact_digest"] for row in rows] == [digests[linked]]
-
-
 _RELINK_RENDERING = {"format": "csv", "bundle": True}
 
 
@@ -594,12 +511,11 @@ def _seed_linked_artifact(
             "(artifact_digest, tier, bucket, object_name, stored_at) VALUES (%s, %s, %s, %s, %s)",
             (digests[0], location[0], "bucket", digests[0], location[1]),
         )
-    LiveVersionRecordWriter(store=live_store, now=lambda: location[1]).record_version(
-        VersionRecord(
+    store_version(
+        live_store,
+        V1Version(
             subject_id=subject_id,
-            subject_kind="spec",
             content_version="cv1",
-            schema_version=1,
             facts=FrameLineage(input_content_versions=[]),
             artifacts=(
                 ArtifactRecord(
@@ -608,7 +524,7 @@ def _seed_linked_artifact(
                     media_type="application/zip",
                 ),
             ),
-        )
+        ),
     )
 
 
@@ -634,8 +550,8 @@ def _an_advisory_lock_is_blocked(live_store) -> bool:
 
 
 def test_a_pin_blocked_behind_an_uncommitted_rerender_refuses_once_it_commits(live_store):
-    """The race the link lock closes. A re-render's upsert sees an expired working copy and no
-    pinned location, replaces the link, and holds its transaction open. The pin then commits
+    """The race the link lock closes. A re-render replaces the link of an expired working copy
+    under the lock, as version 1 did, and holds its transaction open. The pin then commits
     its pinned location and starts its reference write, which still reads the old link unless
     it waits for the re-render's lock. Once the re-render commits, the pin must refuse rather
     than succeed for a digest the version no longer links."""
@@ -656,17 +572,21 @@ def test_a_pin_blocked_behind_an_uncommitted_rerender_refuses_once_it_commits(li
         LiveDatasetStore(connections=rerender_pool),
         hold_when=lambda sql: sql.upper().startswith("INSERT INTO DATASETS.VERSION_ARTIFACT"),
     )
-    try:
-        rerender = _Call(
-            lambda: link_artifact(
-                LiveVersionRecordWriter(store=holder, now=lambda: now + timedelta(days=2)),
+
+    def relink() -> None:
+        with holder.transaction() as tx:
+            lock_version_links(tx, subject_id=subject_id, content_version="cv1")
+            link_file_in(
+                tx,
                 subject_id=subject_id,
                 content_version="cv1",
                 artifact=ArtifactRecord(
                     artifact_digest=new, rendering=_RELINK_RENDERING, media_type="application/zip"
                 ),
             )
-        )
+
+    try:
+        rerender = _Call(relink)
         assert holder.held.wait(timeout=5), "the re-render never reached its commit"
         LiveArtifactInventory(store=live_store).record(
             digest=old,
@@ -838,9 +758,7 @@ def test_read_version_state_reads_the_base_revocation_and_links_in_one_transacti
 
 
 def test_list_head_versions_reads_each_link_with_every_head_a_write_named(live_store):
-    """A derived version's write names its record's base as a head of each link it writes, each
-    head kept beside those named before, even where the upsert kept the linked digest, and a raw
-    version's write names none. `list_head_versions` returns the subject's versions recorded
+    """`list_head_versions` returns the subject's versions recorded
     from the head or linking a file a write from it named, newest first, each with every link
     under it and the heads that link records, whether or not the file has a location. A link
     holding a head cannot be deleted."""
@@ -873,14 +791,11 @@ def test_list_head_versions_reads_each_link_with_every_head_a_write_named(live_s
         *links: tuple[str, dict[str, object]],
         subject: str = subject_id,
     ) -> None:
-        LiveVersionRecordWriter(
-            store=live_store, now=lambda: started + timedelta(seconds=offset)
-        ).record_version(
-            VersionRecord(
+        store_version(
+            live_store,
+            V1Version(
                 subject_id=subject,
-                subject_kind="spec",
                 content_version=content_version,
-                schema_version=1,
                 facts=FrameLineage(input_content_versions=[]),
                 artifacts=tuple(
                     ArtifactRecord(
@@ -890,17 +805,30 @@ def test_list_head_versions_reads_each_link_with_every_head_a_write_named(live_s
                 ),
                 base_content_version=base,
                 frame_summed=None if base is None else True,
-            )
+            ),
+            recorded_at=started + timedelta(seconds=offset),
         )
+
+    def link_from(head: str, content_version: str, *links: tuple[str, dict[str, object]]) -> None:
+        for name, rendering in links:
+            link_file(
+                live_store,
+                subject_id=subject_id,
+                content_version=content_version,
+                artifact=ArtifactRecord(
+                    artifact_digest=digests[name], rendering=rendering, media_type="text/csv"
+                ),
+                head_content_version=head,
+            )
 
     write(0, "cv_h1", None, ("a", plain))
     write(1, "cv_d1", "cv_h1", ("a", groupby))
-    # A later write from h2 makes cv_d1 again: the kept groupby link names h1 and h2, the new
-    # cut link h2, while the record keeps base h1.
-    write(2, "cv_d1", "cv_h2", ("b", groupby), ("c", cut))
+    # h2 made cv_d1 again: the groupby link names h1 and h2, the cut link h2, while the record
+    # keeps base h1.
+    link_from("cv_h2", "cv_d1", ("b", groupby), ("c", cut))
     write(3, "cv_d2", "cv_h2", ("d", groupby))
     write(4, "cv_d3", "cv_h2", ("b", cut))
-    write(5, "cv_d3", "cv_h1", ("c", groupby))
+    link_from("cv_h1", "cv_d3", ("c", groupby))
     write(6, "cv_d4", "cv_h1", ("e", groupby))
     write(7, "cv_d9", "cv_h1", ("a", groupby), subject=other_id)
     with live_store.transaction() as tx:
@@ -948,93 +876,6 @@ def test_list_head_versions_reads_each_link_with_every_head_a_write_named(live_s
         )
 
 
-def test_a_marked_read_lists_its_rendering_once(live_store):
-    """`mark_rendering_read` records a read on the head rows of the keyed links made from that
-    head, and leaves a row that records a read since `unless_read_since`. `list_read_renderings`
-    lists each rendering read since the bound once, with its latest read."""
-    subject_id = f"spec:test-live-read-{uuid4().hex}"
-    groupby = {"format": "parquet", "bundle": False, "groupby": {"by": ["time_period"]}}
-    cut = {**groupby, "without_party_totals": True}
-    started = datetime.now(UTC)
-    for offset, (content_version, base, rendering) in enumerate(
-        (("cv_h1", None, {"format": "frame"}), ("cv_d1", "cv_h1", groupby)),
-    ):
-        digest = f"sha256:test-live-read-{uuid4().hex}"
-        with live_store.transaction() as tx:
-            tx.execute(
-                "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) "
-                "VALUES (%s, %s)",
-                (digest, 7),
-            )
-        LiveVersionRecordWriter(
-            store=live_store, now=lambda offset=offset: started + timedelta(seconds=offset)
-        ).record_version(
-            VersionRecord(
-                subject_id=subject_id,
-                subject_kind="spec",
-                content_version=content_version,
-                schema_version=1,
-                facts=FrameLineage(input_content_versions=[]),
-                artifacts=(
-                    ArtifactRecord(
-                        artifact_digest=digest,
-                        rendering=rendering,
-                        media_type="application/vnd.apache.parquet",
-                    ),
-                    *(
-                        (
-                            ArtifactRecord(
-                                artifact_digest=digest,
-                                rendering=cut,
-                                media_type="application/vnd.apache.parquet",
-                            ),
-                        )
-                        if base
-                        else ()
-                    ),
-                ),
-                base_content_version=base,
-                frame_summed=None if base is None else True,
-            )
-        )
-    with live_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.subject_head "
-            "(subject_id, content_version, confirmed_at, materialised_at) "
-            "VALUES (%s, %s, now(), now())",
-            (subject_id, "cv_h1"),
-        )
-    lister = LiveVersionLister(store=live_store)
-    read_at = started + timedelta(minutes=5)
-
-    def mark(at: datetime, *, unless: datetime) -> None:
-        lister.mark_rendering_read(
-            subject_id,
-            content_version="cv_d1",
-            head_content_version="cv_h1",
-            rendering_keys=(enriched_rendering_key(groupby, None), "an-unlinked-key"),
-            read_at=at,
-            unless_read_since=unless,
-        )
-
-    assert lister.list_read_renderings(subject_id, read_since=started) == []
-    assert not lister.renderings_read_since(subject_id, read_since=started)
-    mark(read_at, unless=read_at - timedelta(hours=1))
-    mark(read_at + timedelta(minutes=1), unless=read_at - timedelta(hours=1))
-    read = lister.list_read_renderings(subject_id, read_since=started)
-    (version,) = lister.list_head_versions(subject_id, head_content_version="cv_h1")
-
-    assert [(entry.rendering, entry.read_at) for entry in read] == [(groupby, read_at)]
-    assert lister.renderings_read_since(subject_id, read_since=started)
-    assert lister.list_read_renderings(subject_id, read_since=read_at + timedelta(seconds=1)) == []
-    assert {
-        json.dumps(link.rendering, sort_keys=True): dict(link.read_at) for link in version.links
-    } == {
-        json.dumps(groupby, sort_keys=True): {"cv_h1": read_at},
-        json.dumps(cut, sort_keys=True): {},
-    }
-
-
 def test_version_revocation_fk_rejects_an_unknown_version(live_store):
     with pytest.raises(pg8000.exceptions.Error), live_store.transaction() as tx:
         tx.execute(
@@ -1044,12 +885,8 @@ def test_version_revocation_fk_rejects_an_unknown_version(live_store):
         )
 
 
-def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live_store):
-    """Under Postgres a link write inserts its render's move facts row unless one of the same
-    file and key is stored, which it keeps; two stamps and two judged digests of one file each
-    keep their row; a write that read no facts, as a render that left them unread, stores none
-    and leaves the rows as they are; the refill's insert (`record_move_facts`) keeps a stored
-    row too. A version read lists each of its files with every row of it, whichever link
+def test_a_file_s_move_facts_rows_read_with_its_links(live_store):
+    """A version read lists each of its files with every move facts row of it, whichever link
     names the file."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-move-facts-{suffix}"
@@ -1066,16 +903,13 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
             "VALUES (%s, %s, %s, %s, now())",
             (digest, "working", "bucket", digest),
         )
-    writer = LiveVersionRecordWriter(store=live_store)
-    writer.record_version(
-        VersionRecord(
+    store_version(
+        live_store,
+        V1Version(
             subject_id=subject_id,
-            subject_kind="spec",
             content_version="cv1",
-            schema_version=1,
             facts=FrameLineage(input_content_versions=[]),
-            artifacts=(),
-        )
+        ),
     )
 
     def row(stamp: str, judged: str, facts: object) -> dict[str, object]:
@@ -1084,8 +918,8 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
         )
 
     def link(move_facts: dict[str, object] | None, *, key: str = "rk-frame") -> None:
-        link_artifact(
-            writer,
+        link_file(
+            live_store,
             subject_id=subject_id,
             content_version="cv1",
             artifact=ArtifactRecord(
@@ -1098,19 +932,9 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
 
     first = row("stamp-a", "judged-a", {"rows": 1})
     link(first)
-    link(row("stamp-a", "judged-a", None))
     link(row("stamp-b", "judged-a", {"rows": 2}))
+    link(row("stamp-a", "judged-b", {"rows": 3}))
     link(None, key="rk-sibling")
-    writer.record_move_facts(
-        subject_id=subject_id,
-        content_version="cv1",
-        move_facts=row("stamp-a", "judged-a", {"rows": 9}),
-    )
-    writer.record_move_facts(
-        subject_id=subject_id,
-        content_version="cv1",
-        move_facts=row("stamp-a", "judged-b", {"rows": 3}),
-    )
 
     locations = LiveSnapshotReader(
         store=live_store, facts_stamp=EVERY_FACTS_ROW
@@ -1128,18 +952,11 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
     assert [location.move_facts for location in locations] == [expected, expected]
     assert state is not None
     assert [location.move_facts for location in state.locations] == [expected, expected]
-    with live_store.transaction() as tx:
-        column = tx.fetch_all(
-            "SELECT move_facts FROM datasets.version_artifact WHERE subject_id = %s",
-            (subject_id,),
-        )
-    assert [stored["move_facts"] for stored in column] == [None, None]
-
     # A reader given the serving stamp loads the rows of that stamp and of the derived stamps
     # built on it, and none of another stamp, one the serving stamp is a prefix of included.
     derived = row("stamp-a+answer", "", {"rows": 4})
     for stored in (derived, row("stamp-ab", "judged-a", {"rows": 5})):
-        writer.record_move_facts(subject_id=subject_id, content_version="cv1", move_facts=stored)
+        link(stored)
     serving = LiveSnapshotReader(store=live_store, facts_stamp="stamp-a")
     served = (first, row("stamp-a", "judged-b", {"rows": 3}), derived)
     assert [loc.move_facts for loc in serving.read_artifact_locations(subject_id, "cv1")] == [
@@ -1179,30 +996,24 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
             "VALUES (%s, %s, %s, %s, now())",
             (digest, "pinned", "bucket", digest),
         )
-    writer = LiveVersionRecordWriter(store=live_store)
     facts = facts_row(
         artifact_digest=digest, key=FactsKey(stamp="stamp", judged="judged"), facts={"rows": 1}
     )
     for (subject, version), inputs in (((subject_id, "cv1"), []), (computed, ["cv1"])):
-        writer.record_version(
-            VersionRecord(
+        store_version(
+            live_store,
+            V1Version(
                 subject_id=subject,
-                subject_kind="spec",
                 content_version=version,
-                schema_version=1,
                 facts=FrameLineage(input_content_versions=inputs),
-                artifacts=(),
-            )
-        )
-        link_artifact(
-            writer,
-            subject_id=subject,
-            content_version=version,
-            artifact=ArtifactRecord(
-                artifact_digest=digest,
-                rendering={"format": "parquet", "bundle": False, "layout": "frame"},
-                media_type="application/vnd.apache.parquet",
-                move_facts=facts,
+                artifacts=(
+                    ArtifactRecord(
+                        artifact_digest=digest,
+                        rendering={"format": "parquet", "bundle": False, "layout": "frame"},
+                        media_type="application/vnd.apache.parquet",
+                        move_facts=facts,
+                    ),
+                ),
             ),
         )
     pool = ConnectionPool(connect=connect_live_as("reference_gate_reader"), size=1)
@@ -1389,392 +1200,6 @@ def test_subject_head_fk_rejects_an_unknown_version(live_store):
         )
 
 
-def _insert_version_record(live_store, *, subject_id: str, content_version: str) -> None:
-    with live_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_record "
-            "(subject_id, subject_kind, content_version, schema_version, immutable_body, "
-            "recorded_at) VALUES (%s, %s, %s, %s, %s, now()) "
-            "ON CONFLICT (subject_id, content_version) DO NOTHING",
-            (subject_id, "spec", content_version, 1, {}),
-        )
-
-
-def test_live_head_store_a_write_whose_expected_version_has_moved_on_is_a_no_op(live_store):
-    """After `cv2` advances the head from the `cv0` run, a writer expecting that run cannot
-    write `cv1`."""
-    subject_id = "spec:test-live-head-forward"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv0")
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv2")
-
-    store = LiveHeadStore(store=live_store, now=lambda: datetime(2026, 1, 1, tzinfo=UTC))
-    observed = store.advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(subject_id=subject_id, content_version="cv0"),
-        expected_materialisation_id=None,
-    )
-    assert observed is not None
-
-    won = store.advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(subject_id=subject_id, content_version="cv2"),
-        expected_materialisation_id=observed.materialisation_id,
-    )
-    lost = store.advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(subject_id=subject_id, content_version="cv1"),
-        expected_materialisation_id=observed.materialisation_id,
-    )
-
-    assert won is not None
-    assert lost is None
-    head = store.read_head(subject_id)
-    assert head is not None
-    assert head.content_version == "cv2"
-    assert (
-        head.dependencies
-        == materialisation_record(subject_id=subject_id, content_version="cv2").dependencies
-    )
-
-
-def test_live_head_store_advance_inserts_the_run_the_head_names(live_store):
-    subject_id = "spec:test-live-head-materialisation"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-
-    head = LiveHeadStore(store=live_store).advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(
-            subject_id=subject_id, content_version="cv1", trigger="worker"
-        ),
-        expected_materialisation_id=None,
-    )
-
-    assert head is not None
-    with live_store.transaction() as tx:
-        row = tx.fetch_one(
-            'SELECT subject_id, content_version, "trigger", dependencies, materialised_at '
-            "FROM datasets.materialisation WHERE id = %s",
-            (head.materialisation_id,),
-        )
-        signal = tx.fetch_one(
-            "SELECT signal FROM datasets.subject_head WHERE subject_id = %s", (subject_id,)
-        )
-    assert row == {
-        "subject_id": subject_id,
-        "content_version": "cv1",
-        "trigger": "worker",
-        "dependencies": head.dependencies,
-        "materialised_at": head.materialised_at,
-    }
-    # The store writes no signal, so the column keeps its default.
-    assert signal == {"signal": {"members": []}}
-
-
-def test_a_head_written_before_runs_were_recorded_reads_with_no_dependencies(live_store):
-    subject_id = "spec:test-live-head-no-signal"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    with live_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.subject_head "
-            "(subject_id, content_version, confirmed_at, materialised_at) "
-            "VALUES (%s, %s, now(), now())",
-            (subject_id, "cv1"),
-        )
-
-    head = LiveHeadStore(store=live_store).read_head(subject_id)
-
-    assert head is not None
-    assert head.materialisation_id is None
-    assert head.dependencies is None
-
-
-def test_a_head_whose_run_made_another_version_reads_with_no_dependencies(live_store):
-    """A writer that moves `content_version` alone leaves the head naming a run of another
-    version, so the head read drops that run's fingerprint."""
-    subject_id = "spec:test-live-head-foreign-run"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv2")
-    store = LiveHeadStore(store=live_store)
-    written = store.advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(subject_id=subject_id, content_version="cv1"),
-        expected_materialisation_id=None,
-    )
-    assert written is not None and written.dependencies is not None
-    with live_store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.subject_head SET content_version = %s WHERE subject_id = %s",
-            ("cv2", subject_id),
-        )
-
-    head = store.read_head(subject_id)
-
-    assert head is not None
-    assert (head.content_version, head.materialisation_id) == ("cv2", written.materialisation_id)
-    assert head.dependencies is None
-
-
-_STATED = StatedFamily(
-    members=MemberFamily(digest="a" * 64, count=3), stub_candidates=("dcid:Stub_A",)
-)
-
-
-def test_live_head_store_states_each_family_at_the_confirmation_it_writes(live_store):
-    """The stored family's `confirmed_at` and the head's column hold one instant, read back
-    equal to the microsecond, so a serve states the family the write recorded."""
-    subject_id = f"spec:test-live-head-family-{uuid4().hex}"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    store = LiveHeadStore(store=live_store)
-
-    store.advance_head(
-        family=_STATED,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(
-            subject_id=subject_id, content_version="cv1", trigger="worker"
-        ),
-        expected_materialisation_id=None,
-    )
-    advanced = store.read_head(subject_id)
-    moved = StatedFamily(members=MemberFamily(digest="b" * 64, count=4))
-    store.confirm_head(
-        subject_id=subject_id, content_version="cv1", family=moved, basis="other-basis"
-    )
-    confirmed = store.read_head(subject_id)
-
-    assert advanced is not None and confirmed is not None
-    assert advanced.family == RecordedFamily(
-        stated=_STATED, confirmed_at=advanced.confirmed_at, basis=TEST_BASIS
-    )
-    assert confirmed.family == RecordedFamily(
-        stated=moved, confirmed_at=confirmed.confirmed_at, basis="other-basis"
-    )
-    assert confirmed.confirmed_at > advanced.confirmed_at
-
-
-def test_live_head_store_read_head_returns_none_for_an_unknown_subject(live_store):
-    store = LiveHeadStore(store=live_store)
-    assert store.read_head("spec:does-not-exist-at-all") is None
-
-
-def _register_identity(live_store, identity: dict) -> str:
-    recomputed = recompute_identity(identity)
-    LiveSpecRegistry(store=live_store).register_definition(
-        identity_definition=recomputed.identity,
-        schema_version=1,
-        supplied_spec_id=recomputed.spec_id,
-    )
-    return recomputed.spec_id
-
-
-def _stored_head(
-    live_store, subject_id: str, content_version: str, *, imported_data: str | None = None
-) -> None:
-    _insert_version_record(live_store, subject_id=subject_id, content_version=content_version)
-    record = materialisation_record(subject_id=subject_id, content_version=content_version)
-    if imported_data is not None:
-        record = replace(
-            record, dependencies={**record.dependencies, "imported_data": imported_data}
-        )
-    written = LiveHeadStore(store=live_store).advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=record,
-        expected_materialisation_id=None,
-    )
-    assert written is not None
-
-
-def _aid_identity(*, pins_bound: bool) -> dict:
-    """The imputed education aid identity, with `crsTypeOfFlow` and the aid
-    type bound when `pins_bound` and unbound otherwise."""
-    identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
-    if not pins_bound:
-        for slot in identity["slots"]:
-            if slot["property"] in ("crsTypeOfFlow", AID_TYPE):
-                slot["binding"] = {"state": "unbound"}
-    return identity
-
-
-def _half_bound_aid_identity() -> dict:
-    """The aid identity with only `crsTypeOfFlow` unbound: another non-canonical posted form
-    of the canonical identity `_aid_identity(pins_bound=True)`."""
-    identity = _aid_identity(pins_bound=True)
-    for slot in identity["slots"]:
-        if slot["property"] == "crsTypeOfFlow":
-            slot["binding"] = {"state": "unbound"}
-    return identity
-
-
-def _revoke(live_store, subject_id: str, content_version: str) -> None:
-    with live_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-            "revoked_at) VALUES (%s, %s, %s, now())",
-            (subject_id, content_version, "test"),
-        )
-
-
-def test_live_head_store_reads_every_asked_specs_stored_head_in_one_transaction(
-    live_store, monkeypatch: pytest.MonkeyPatch
-):
-    """`read_stored_heads` against the real tables: the head of each registered spec's served
-    id, whether its version is withdrawn under the served or the asked id, and no entry for an
-    unregistered or quarantined spec, in one transaction for the whole batch."""
-    served_head, no_head, replaced, revoked_base, quarantined = (
-        _register_identity(live_store, minimal_identity(shape=shape_for(f"stored_heads_{n}")))
-        for n in range(5)
-    )
-    _stored_head(live_store, served_head, "cv_served")
-    _stored_head(live_store, replaced, "cv_replaced", imported_data="sha256:replaced-import")
-    _stored_head(live_store, revoked_base, "cv_derived")
-    _insert_version_record(live_store, subject_id=revoked_base, content_version="cv_base")
-    with live_store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_record SET base_content_version = %s "
-            "WHERE subject_id = %s AND content_version = %s",
-            ("cv_base", revoked_base, "cv_derived"),
-        )
-    _revoke(live_store, revoked_base, "cv_base")
-    _stored_head(live_store, quarantined, "cv_quarantined")
-    with live_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.identity_quarantine "
-            "(id_kind, subject_id, held_bytes, incoming_bytes) VALUES (%s, %s, %s, %s)",
-            ("spec", quarantined, b"held", b"incoming"),
-        )
-    # Two non-canonical posted ids resolve to the canonical served id that holds the head. A
-    # revocation under one of them withdraws the version for a read under that id alone.
-    canonical = recompute_identity(_aid_identity(pins_bound=True))
-    registry = LiveSpecRegistry(store=live_store)
-    posted = _register_identity(live_store, _aid_identity(pins_bound=False))
-    revoked_posted = _register_identity(live_store, _half_bound_aid_identity())
-    for posted_id in (posted, revoked_posted):
-        registry.register_served_definition(
-            served=canonical, schema_version=1, posted_spec_id=posted_id
-        )
-    _stored_head(live_store, canonical.spec_id, "cv_aliased")
-    _insert_version_record(live_store, subject_id=revoked_posted, content_version="cv_aliased")
-    _revoke(live_store, revoked_posted, "cv_aliased")
-    unregistered = f"spec_{'0' * 32}"
-    asked = [
-        served_head,
-        no_head,
-        replaced,
-        revoked_posted,
-        revoked_base,
-        quarantined,
-        posted,
-        canonical.spec_id,
-        unregistered,
-    ]
-    transactions = 0
-    transaction = live_store.transaction
-
-    @contextmanager
-    def counted():
-        nonlocal transactions
-        transactions += 1
-        with transaction() as tx:
-            yield tx
-
-    monkeypatch.setattr(live_store, "transaction", counted)
-
-    def served_id(stored) -> str:
-        served = served_identity(stored.identity, code_index=get_index())
-        return stored.spec_id if served is None else served.spec_id
-
-    reads = LiveHeadStore(store=live_store).read_stored_heads(asked, served_id=served_id)
-
-    assert transactions == 1
-    summary = {
-        spec_id: (None if read.head is None else read.head.content_version, read.withdrawn)
-        for spec_id, read in reads.items()
-    }
-    assert summary == {
-        served_head: ("cv_served", False),
-        no_head: (None, False),
-        replaced: ("cv_replaced", False),
-        revoked_posted: ("cv_aliased", True),
-        revoked_base: ("cv_derived", True),
-        posted: ("cv_aliased", False),
-        canonical.spec_id: ("cv_aliased", False),
-    }
-    replaced_head = reads[replaced].head
-    assert replaced_head is not None
-    assert replaced_head.dependencies is not None
-    assert replaced_head.dependencies["imported_data"] == "sha256:replaced-import"
-
-
-def test_live_head_store_two_racing_writers_agree_on_exactly_one_winner(live_store):
-    """Two writers share `cv-seed`; exactly one advances the head.
-
-    A barrier releases both threads together so their writes overlap. The stored head matches the
-    winner's version and dependencies.
-    """
-    subject_id = "spec:test-live-head-race"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv-seed")
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv-a")
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv-b")
-    seed = LiveHeadStore(
-        store=live_store, now=lambda: datetime(2026, 1, 1, tzinfo=UTC)
-    ).advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(subject_id=subject_id, content_version="cv-seed"),
-        expected_materialisation_id=None,
-    )
-    assert seed is not None
-
-    barrier = threading.Barrier(2)
-    errors: list[BaseException] = []
-    results: dict[str, SubjectHead | None] = {}
-
-    def _write(*, content_version: str) -> None:
-        try:
-            barrier.wait(timeout=5)
-            results[content_version] = LiveHeadStore(
-                store=live_store, now=lambda: datetime(2026, 6, 1, tzinfo=UTC)
-            ).advance_head(
-                family=UNKNOWN_FAMILY,
-                basis=TEST_BASIS,
-                materialisation=materialisation_record(
-                    subject_id=subject_id, content_version=content_version
-                ),
-                expected_materialisation_id=seed.materialisation_id,
-            )
-        # surfaced on the main thread below
-        except BaseException as exc:
-            errors.append(exc)
-
-    threads = [
-        threading.Thread(target=_write, kwargs={"content_version": "cv-a"}),
-        threading.Thread(target=_write, kwargs={"content_version": "cv-b"}),
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=10)
-
-    assert not errors, errors
-    winners = [content_version for content_version, result in results.items() if result is not None]
-    losers = [content_version for content_version, result in results.items() if result is None]
-    assert len(winners) == 1, results
-    assert len(losers) == 1, results
-    head = LiveHeadStore(store=live_store).read_head(subject_id)
-    assert head is not None
-    assert head.content_version == winners[0]
-    assert (
-        head.dependencies
-        == materialisation_record(subject_id=subject_id, content_version=winners[0]).dependencies
-    )
-
-
 def test_operation_insert_predating_submitted_at_still_succeeds(live_store):
     """An insert without `submitted_at` receives the database's `now()` default.
 
@@ -1885,25 +1310,6 @@ class _Call:
         if self.error is not None:
             raise self.error
         return self.result
-
-
-def _wait_until_an_operation_update_is_blocked(
-    live_store, *, statement: str = "UPDATE datasets.operation"
-) -> None:
-    """Wait until another session blocks on a lock in a statement starting with `statement`."""
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        with live_store.transaction() as tx:
-            row = tx.fetch_one(
-                "SELECT count(*) AS n FROM pg_stat_activity "
-                "WHERE datname = current_database() "
-                "AND wait_event_type = 'Lock' AND starts_with(query, %s)",
-                (statement,),
-            )
-        if row is not None and row["n"] > 0:
-            return
-        time.sleep(0.02)
-    raise AssertionError(f"no {statement} ever blocked on the held row")
 
 
 def _v1_operation(store, run_id: str, label: str, *, at: datetime) -> str:
@@ -2026,165 +1432,6 @@ def test_delete_terminal_keeps_a_failed_file_job_while_its_version_row_exists(li
         }
     assert deleted >= 2
     assert left == {f"job_{run_id}_kept_xlsx", f"job_{run_id}_kept_bundle"}
-
-
-def _materialisation_count(live_store, subject_id: str) -> int:
-    with live_store.transaction() as tx:
-        row = tx.fetch_one(
-            "SELECT count(*) AS n FROM datasets.materialisation WHERE subject_id = %s",
-            (subject_id,),
-        )
-    assert row is not None
-    return cast(int, row["n"])
-
-
-def test_live_head_store_a_superseded_attempts_fenced_advance_writes_nothing(live_store):
-    """Attempt 1 advances the head while it owns the operation. Once attempt 2 reclaims the
-    row, attempt 1's fenced advance refuses and leaves the head and the materialisation table
-    unchanged, and attempt 2's advances the head."""
-    run_id = uuid4().hex
-    subject_id = f"spec:test-live-head-fence-{run_id}"
-    for content_version in ("cv0", "cv-stale", "cv-new"):
-        _insert_version_record(live_store, subject_id=subject_id, content_version=content_version)
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    operation_id = _v1_operation(live_store, run_id, "head", at=t0)
-    first_fence = HeadFence(
-        operation_id=operation_id, attempt=_v1_claim(live_store, operation_id, at=t0)
-    )
-    heads = LiveHeadStore(store=live_store)
-    seeded = heads.advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(subject_id=subject_id, content_version="cv0"),
-        expected_materialisation_id=None,
-        fence=first_fence,
-    )
-    assert seeded is not None
-    reclaimed = _v1_claim(live_store, operation_id, at=t0 + timedelta(seconds=31))
-
-    with pytest.raises(HeadFenceLost):
-        heads.advance_head(
-            family=UNKNOWN_FAMILY,
-            basis=TEST_BASIS,
-            materialisation=materialisation_record(
-                subject_id=subject_id, content_version="cv-stale"
-            ),
-            expected_materialisation_id=seeded.materialisation_id,
-            fence=first_fence,
-        )
-
-    assert heads.read_head(subject_id) == seeded
-    assert _materialisation_count(live_store, subject_id) == 1
-    advanced = heads.advance_head(
-        family=UNKNOWN_FAMILY,
-        basis=TEST_BASIS,
-        materialisation=materialisation_record(subject_id=subject_id, content_version="cv-new"),
-        expected_materialisation_id=seeded.materialisation_id,
-        fence=HeadFence(operation_id=operation_id, attempt=reclaimed),
-    )
-    assert advanced is not None
-    assert heads.read_head(subject_id) == advanced
-    assert advanced.content_version == "cv-new"
-    assert _materialisation_count(live_store, subject_id) == 2
-
-
-def test_live_head_store_a_fenced_advance_waits_on_an_uncommitted_reclaim_and_refuses(
-    live_store,
-):
-    """Attempt 2's reclaim holds the operation row, uncommitted, when attempt 1 advances the
-    head. The advance's share lock waits, re-checks the committed reclaim, and refuses."""
-    run_id = uuid4().hex
-    subject_id = f"spec:test-live-head-fence-wait-{run_id}"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv-stale")
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    operation_id = _v1_operation(live_store, run_id, "head-wait", at=t0)
-    first = _v1_claim(live_store, operation_id, at=t0)
-
-    t1 = t0 + timedelta(seconds=31)
-    reclaim_pool = _pool(size=1)
-    head_pool = _pool(size=1)
-    try:
-        holder = _HoldBeforeCommitStore(LiveDatasetStore(connections=reclaim_pool))
-        heads = LiveHeadStore(store=LiveDatasetStore(connections=head_pool))
-
-        reclaim = _Call(lambda: _v1_claim(holder, operation_id, at=t1))
-        assert holder.held.wait(timeout=5), "the reclaim never reached its commit"
-        advance = _Call(
-            lambda: heads.advance_head(
-                family=UNKNOWN_FAMILY,
-                basis=TEST_BASIS,
-                materialisation=materialisation_record(
-                    subject_id=subject_id, content_version="cv-stale"
-                ),
-                expected_materialisation_id=None,
-                fence=HeadFence(operation_id=operation_id, attempt=first),
-            )
-        )
-        _wait_until_an_operation_update_is_blocked(
-            live_store, statement="SELECT 1 AS held FROM datasets.operation"
-        )
-        holder.release.set()
-
-        reclaimed = reclaim.join()
-        with pytest.raises(HeadFenceLost):
-            advance.join()
-    finally:
-        reclaim_pool.close_all()
-        head_pool.close_all()
-
-    assert reclaimed == first + 1
-    assert LiveHeadStore(store=live_store).read_head(subject_id) is None
-    assert _materialisation_count(live_store, subject_id) == 0
-
-
-def test_live_head_store_a_reclaim_waits_on_an_uncommitted_fenced_advance(live_store):
-    """Attempt 1's fenced advance holds its share lock, uncommitted, when attempt 2 reclaims
-    the row. The reclaim waits until the advance commits, so the head names attempt 1's run
-    only while attempt 1 owned the row."""
-    run_id = uuid4().hex
-    subject_id = f"spec:test-live-head-fence-claim-{run_id}"
-    _insert_version_record(live_store, subject_id=subject_id, content_version="cv1")
-    t0 = datetime(2026, 1, 1, tzinfo=UTC)
-    operation_id = _v1_operation(live_store, run_id, "head-claim", at=t0)
-    first = _v1_claim(live_store, operation_id, at=t0)
-
-    t1 = t0 + timedelta(seconds=31)
-    head_pool = _pool(size=1)
-    reclaim_pool = _pool(size=1)
-    try:
-        holder = _HoldBeforeCommitStore(
-            LiveDatasetStore(connections=head_pool),
-            hold_when=lambda sql: sql.startswith("INSERT INTO datasets.subject_head"),
-        )
-        heads = LiveHeadStore(store=holder)
-        reclaimer = LiveDatasetStore(connections=reclaim_pool)
-
-        advance = _Call(
-            lambda: heads.advance_head(
-                family=UNKNOWN_FAMILY,
-                basis=TEST_BASIS,
-                materialisation=materialisation_record(
-                    subject_id=subject_id, content_version="cv1"
-                ),
-                expected_materialisation_id=None,
-                fence=HeadFence(operation_id=operation_id, attempt=first),
-            )
-        )
-        assert holder.held.wait(timeout=5), "the advance never reached its commit"
-        reclaim = _Call(lambda: _v1_claim(reclaimer, operation_id, at=t1))
-        _wait_until_an_operation_update_is_blocked(live_store)
-        assert not reclaim.done()
-        holder.release.set()
-
-        advanced = advance.join()
-        reclaimed = reclaim.join()
-    finally:
-        head_pool.close_all()
-        reclaim_pool.close_all()
-
-    assert advanced is not None
-    assert LiveHeadStore(store=live_store).read_head(subject_id) == advanced
-    assert reclaimed == first + 1
 
 
 @pytest.mark.parametrize("final_delivery", [True, False], ids=["final", "delivery-due"])
@@ -3678,58 +2925,12 @@ def _delete_versions(live_store, subjects: list[str]) -> None:
         tx.execute("DELETE FROM datasets.version_record WHERE subject_id = ANY(%s)", (subjects,))
 
 
-@pytest.mark.parametrize("kind", ["definition", "published"])
-def test_a_rewrite_judged_by_an_older_catalogue_build_keeps_the_newer_judgement(live_store, kind):
-    """Two writes of one version carry judgements of different catalogue builds, the later
-    build's first: a dataset version recorded by instances bound to different builds, or a
-    computed version republished over its inputs' different judgements. The older build's
-    write leaves the stored judgement and its build, and a still later build's write replaces
-    both. Each read gives the build's `built_at` in UTC."""
-    from tests.apis.datasets._version_facts import facts_from_body, golden_cases
-
-    case = golden_cases()[kind]
-    facts = facts_from_body(case["body"])
-    subject_id = f"{case['subject_id']}_{uuid4().hex}"
-    content_version = case["content_version"]
-    built = datetime(2026, 11, 1, tzinfo=UTC)
-    partial = [{"provenance": "p", "stat_vars": ["dcid:X"], "source": "p", "status": "partial"}]
-
-    def write(entries: list[dict[str, object]], built_at: datetime) -> None:
-        LiveVersionRecordWriter(store=live_store).record_version(
-            VersionRecord(
-                subject_id=subject_id,
-                subject_kind="spec",
-                content_version=content_version,
-                schema_version=1,
-                facts=replace(facts, incomplete_after=entries, incomplete_after_built_at=built_at),
-            )
-        )
-
-    def stored() -> tuple[object, object]:
-        version = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW).read_version(
-            subject_id, content_version
-        )
-        assert version is not None and type(version.facts) is type(facts)
-        return version.facts.incomplete_after, version.facts.incomplete_after_built_at
-
-    try:
-        write([], built + timedelta(days=7))
-        write(partial, built)
-        assert stored() == ([], built + timedelta(days=7))
-        write(partial, built + timedelta(days=14))
-        assert stored() == (partial, built + timedelta(days=14))
-    finally:
-        _delete_versions(live_store, [subject_id])
-
-
 def test_0031_backfills_frame_grammar_version_from_the_stored_trace(live_store):
     """A body whose trace names its grammar version gains the column, a body with no trace (a
-    derived `ops_` frame) keeps NULL, and a rerun changes nothing. A version written through
-    `LiveVersionRecordWriter` stores its own grammar version."""
+    derived `ops_` frame) keeps NULL, and a rerun changes nothing."""
     suffix = uuid4().hex
     traced = f"spec_fgv_traced_{suffix}"
     derived = f"ops_fgv_{suffix}"
-    written = f"spec_fgv_written_{suffix}"
     seeded = {
         traced: {
             "prepared_at": "2026-09-02T08:30:15Z",
@@ -3743,7 +2944,7 @@ def test_0031_backfills_frame_grammar_version_from_the_stored_trace(live_store):
             rows = tx.fetch_all(
                 "SELECT subject_id, content_version, frame_grammar_version "
                 "FROM datasets.version_record WHERE subject_id = ANY(%s)",
-                ([traced, derived, written],),
+                ([traced, derived],),
             )
         return {
             cast(str, row["subject_id"]): (row["content_version"], row["frame_grammar_version"])
@@ -3767,40 +2968,20 @@ def test_0031_backfills_frame_grammar_version_from_the_stored_trace(live_store):
         assert _columns() == expected
         assert _rerun_migration(live_store, _VERSION_FACTS_MIGRATION) == [_VERSION_FACTS_MIGRATION]
         assert _columns() == expected
-
-        LiveVersionRecordWriter(store=live_store).record_version(
-            VersionRecord(
-                subject_id=written,
-                subject_kind="spec",
-                content_version="cv_fedcba9876543210fedcba9876543210",
-                schema_version=1,
-                facts=FrameLineage(input_content_versions=[]),
-                frame_grammar_version="1.1.0",
-                frame_sha256="f" * 64,
-            )
-        )
-        assert _columns()[written] == ("cv_fedcba9876543210fedcba9876543210", "1.1.0")
-        stored = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW).read_version(
-            written, "cv_fedcba9876543210fedcba9876543210"
-        )
-        assert stored is not None and stored.frame_sha256 == "f" * 64
     finally:
-        _delete_versions(live_store, [traced, derived, written])
+        _delete_versions(live_store, [traced, derived])
 
 
 def test_0031_backfills_each_fact_from_the_stored_body(live_store):
     """Every golden body (`tests/apis/datasets/version_facts_golden.json`) inserted before 0030
     gains the facts it holds, which assemble the manifest the body rendered, and a rerun changes
-    nothing. A version written through `LiveVersionRecordWriter` stores the body its facts
-    encode in `immutable_body` and reads back its facts."""
+    nothing."""
     from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
-    from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
     from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 
     suffix = uuid4().hex
     cases = golden_cases()
     subjects = {name: f"{case['subject_id']}_{suffix}" for name, case in cases.items()}
-    written = f"spec_written_{suffix}"
     reader = LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW)
 
     def _read(name: str):
@@ -3836,31 +3017,8 @@ def test_0031_backfills_each_fact_from_the_stored_body(live_store):
             assert (
                 stored_manifest(_read(name)).model_dump(mode="json") == case["expected"]["manifest"]
             )
-
-        definition = cases["definition"]
-        stored_facts = facts_from_body(definition["body"])
-        assert isinstance(stored_facts, ManifestFacts)
-        LiveVersionRecordWriter(store=live_store).record_version(
-            VersionRecord(
-                subject_id=written,
-                subject_kind="spec",
-                content_version=cast(str, definition["content_version"]),
-                schema_version=1,
-                facts=stored_facts,
-                frame_grammar_version="1.0.0",
-            )
-        )
-        with live_store.transaction() as tx:
-            row = tx.fetch_one(
-                "SELECT immutable_body FROM datasets.version_record WHERE subject_id = %s",
-                (written,),
-            )
-        assert row == {"immutable_body": definition["body"]}
-        read_back = reader.read_version(written, cast(str, definition["content_version"]))
-        assert read_back is not None
-        assert read_back.facts == stored_facts
     finally:
-        _delete_versions(live_store, [*subjects.values(), written])
+        _delete_versions(live_store, list(subjects.values()))
 
 
 def test_0031_fails_and_fills_nothing_while_a_body_holds_no_facts(live_store):

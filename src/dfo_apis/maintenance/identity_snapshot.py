@@ -1299,7 +1299,7 @@ def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
                 for as_given in (False, True)
             }
         except (KeyError, TypeError):
-            # `frame_name.link_name` gives such a rendering no name.
+            # Such a rendering has no name.
             continue
         # The name is of the file's own options, and its frame can also have those of its version.
         stated = _file(options, collected.versions.get((spec_id, version)))

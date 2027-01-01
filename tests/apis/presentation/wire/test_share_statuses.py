@@ -96,7 +96,7 @@ REFUSALS: list[tuple[Exception, int, str]] = [
     (_frame("missing_rendering"), 404, "frame_unavailable"),
     (_frame("digest_mismatch"), 404, "frame_unavailable"),
     (_frame("quarantined"), 404, "frame_unavailable"),
-    (_frame("recipe_pending"), 404, "frame_unavailable"),
+    (_frame("recipe_missing"), 404, "frame_unavailable"),
     (_frame("unknown"), 404, "frame_unavailable"),
     (_frame("io"), 503, "service_unavailable"),
     (_frame("busy"), 503, "service_unavailable"),

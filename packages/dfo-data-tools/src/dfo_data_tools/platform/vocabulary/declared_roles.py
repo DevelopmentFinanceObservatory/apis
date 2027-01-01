@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Literal
 
-from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS as _AXIS_LABELS
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING as _GENERIC_ROLE_WORDING
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES as _ROLE_AXES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -71,23 +70,6 @@ def roles_by_axis(roles: tuple[str, ...]) -> dict[RoleAxis, str]:
             )
         by_axis[axis] = role
     return by_axis
-
-
-def axis_ambiguous_for(role_key: str, declared_roles: tuple[str, ...]) -> bool:
-    """Whether an axis alias maps to multiple declared roles.
-
-    Raw role names return `False`. Refusal messages use this to distinguish
-    an unknown role from an ambiguous shape.
-    """
-    if role_key not in _AXIS_LABELS:
-        return False
-    count = 0
-    for role in declared_roles:
-        if axis_for_role(role) == role_key:
-            count += 1
-            if count > 1:
-                return True
-    return False
 
 
 KNOWN_ROLE_NAMES: frozenset[str] = frozenset(_ROLE_AXES) | {_OBSERVATION_ABOUT}

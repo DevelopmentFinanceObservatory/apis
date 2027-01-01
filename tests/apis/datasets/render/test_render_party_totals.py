@@ -14,7 +14,6 @@ from dfo_apis.datasets.render.render_and_store import (
 )
 from dfo_apis.datasets.render.renditions import (
     artifact_rendering,
-    rendering_options,
 )
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -314,8 +313,6 @@ def test_a_rendering_records_the_option_only_when_it_is_set():
 
     assert "without_party_totals" not in artifact_rendering(plain, site=SITE)
     assert artifact_rendering(cut, site=SITE)["without_party_totals"] is True
-    assert rendering_options(artifact_rendering(cut, site=SITE), site=SITE) == cut
-    assert rendering_options(artifact_rendering(plain, site=SITE), site=SITE) == plain
 
 
 @pytest.mark.parametrize(

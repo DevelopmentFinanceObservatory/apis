@@ -24,7 +24,6 @@ from dfo_apis.datasets.models.manifest import (
     Manifest,
     TransformationStepModel,
 )
-from dfo_apis.datasets.render.reshape import DerivedVersion
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import (
     coverage_model,
@@ -33,17 +32,13 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     build_citation,
     citation_healed_from,
-    collapsed_head_manifest,
     definition_version_record,
     manifest_facts,
-    persisted_manifest,
-    record_collapsed_head_version,
+    stored_manifest,
     stored_output_profile,
     stored_series_conversions,
 )
 from dfo_apis.datasets.wire.records.versions import (
-    ArtifactRecord,
-    NullVersionRecordWriter,
     VersionRecord,
 )
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
@@ -95,16 +90,12 @@ from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 
-_STAT_VAR_B = "GrantB"
-
-
 _PREPARED_AT = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 
 
 _STAT_VAR_A = "GrantA"
 _REF_A = f"dcid:{_STAT_VAR_A}"
 _RETRIEVED = date(2026, 9, 28)
-_REF_B = f"dcid:{_STAT_VAR_B}"
 
 
 # The mixer uses bare StatVar ids in queries and CSV. Graph refs use the `dcid:` prefix.
@@ -820,7 +811,6 @@ _CONVERSION_ENTRY = {
     [
         pytest.param("plain", "via", id="plain"),
         pytest.param("converted", "processed by", id="converted"),
-        pytest.param("collapsed", "processed by", id="collapsed"),
         pytest.param("unbuildable", "via", id="unbuildable-steps"),
     ],
 )
@@ -828,8 +818,7 @@ def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
     version: str, route: str, monkeypatch: pytest.MonkeyPatch
 ):
     """The manifest's line reads "processed by" the DFO where the version's description
-    record holds a step that changes figures: a conversion, or a collapse's sum of variables.
-    A version that passes its source's figures through reads "via", as does a converted
+    record holds a step that changes figures, here a conversion. A version that passes its source's figures through reads "via", as does a converted
     version whose steps cannot be built. The mint still goes on."""
     frame = _statistics_fixture_frame()
     result = _statistics_fixture_result(frame)
@@ -853,26 +842,6 @@ def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
         code_index=get_index(),
         settings=DatasetsBuildSettings(),
     )
-    if version == "collapsed":
-        assert manifest.output_options is not None
-        manifest = collapsed_head_manifest(
-            manifest=manifest,
-            derived=DerivedVersion(
-                frame_chunks=lambda: iter((frame,)),
-                role_columns=(),
-                rows=frame.num_rows,
-                distinct={},
-                frame_sha256="",
-                content_version="cv_fixture_collapsed",
-                summed=True,
-                party_totals_left_out=(),
-            ),
-            artifact=_ARTIFACT_ENTRY,
-            statistics_artifact=_ARTIFACT_ENTRY,
-            series_count=1,
-            output_options=manifest.output_options,
-        )
-
     assert (
         manifest.citation.text == f"OECD_DAC2A (2026), {route} the Development Finance Observatory"
     )
@@ -957,7 +926,7 @@ def test_definition_version_record_stores_its_facts(
     )
     assert isinstance(facts, ManifestFacts)
     stored_version = _stored_version(record)
-    assert persisted_manifest(stored=stored_version, served=manifest) == manifest
+    assert stored_manifest(stored_version, output_options=manifest.output_options) == manifest
     assert stored_output_profile(facts) == result.output_profile
     assert stored_series_conversions(facts) == series_conversions
     assert (facts.series_conversions is not None) == bool(series_conversions)
@@ -965,78 +934,24 @@ def test_definition_version_record_stores_its_facts(
     without_records = manifest_facts(manifest, output_profile=result.output_profile)
     assert stored_series_conversions(without_records) == {}
     assert without_records.default_scope_plural is None
-    assert persisted_manifest(
-        stored=replace(stored_version, facts=without_records), served=manifest
-    ) == persisted_manifest(stored=stored_version, served=manifest)
-
-    derived = definition_version_record(
-        manifest=manifest,
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        base_content_version="cv_" + "0" * 32,
-        frame_summed=True,
-    )
-    # Only raw versions are read for per-series records, so a derived version's record stores none.
-    assert isinstance(derived.facts, ManifestFacts)
-    assert derived.facts.series_conversions is None
-    assert derived.facts == replace(facts, series_conversions=None)
+    unread = replace(stored_version, facts=without_records)
+    assert stored_manifest(unread, output_options=manifest.output_options) == manifest
 
 
 def _stored_version(record: VersionRecord) -> StoredVersion:
     return StoredVersion(
         subject_id=record.subject_id,
-        subject_kind=record.subject_kind,
+        subject_kind="spec",
         content_version=record.content_version,
-        schema_version=record.schema_version,
+        schema_version=1,
         facts=record.facts,
-        base_content_version=record.base_content_version,
     )
-
-
-def test_definition_version_record_carries_base_content_version_on_the_record():
-    """`base_content_version` is the record's own field, outside the strict Manifest schema."""
-    frame = _statistics_fixture_frame()
-    result = _statistics_fixture_result(frame)
-    stored = _fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:fixture")
-    manifest = assemble_manifest(
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        provenance_refs=["OECD_DAC2A"],
-        source_citations={},
-        prepared_at=_PREPARED_AT,
-        capability_version="dset_test",
-        materialiser_build="test-build",
-        code_index=get_index(),
-        settings=DatasetsBuildSettings(),
-    )
-    record = definition_version_record(
-        manifest=manifest,
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        base_content_version="cv_base",
-        frame_summed=False,
-    )
-
-    assert record.base_content_version == "cv_base"
-    assert record.frame_summed is False
-
-
-class _RecordedVersions(NullVersionRecordWriter):
-    def __init__(self) -> None:
-        self.records: list[VersionRecord] = []
-
-    def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
-        self.records.append(record)
-        return True
 
 
 def test_a_version_record_links_its_artifacts_under_the_digest_they_were_rendered_under():
-    """A derived or collapsed version links each file it lists under the digest the file was
+    """A version links each file it lists under the digest the file was
     rendered under, its `enrichment_stamp`, which salts the link key of a rendering with a
-    party-kind column. A record-only artifact keeps the digest it carries."""
+    party-kind column."""
     frame = _statistics_fixture_frame()
     result = _statistics_fixture_result(frame)
     stored = _fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:fixture")
@@ -1051,12 +966,6 @@ def test_a_version_record_links_its_artifacts_under_the_digest_they_were_rendere
         materialiser_build="test-build",
         code_index=get_index(),
         settings=DatasetsBuildSettings(),
-    )
-    own = ArtifactRecord(
-        artifact_digest="sha256:" + "cd" * 32,
-        rendering={"format": "frame"},
-        media_type="application/vnd.dfo.frame",
-        enrichment_digest="own",
     )
     rendered = _ARTIFACT_ENTRY.model_copy(
         update={"rendering": {"format": "csv", "bundle": False}, "enrichment_stamp": "current"}
@@ -1066,27 +975,9 @@ def test_a_version_record_links_its_artifacts_under_the_digest_they_were_rendere
         stored=stored,
         materialisation=result,
         artifacts=[rendered],
-        record_only_artifacts=[own],
-    )
-    recorder = _RecordedVersions()
-    record_collapsed_head_version(
-        manifest=manifest.model_copy(update={"artifacts": [rendered]}),
-        subject_id="spec_fixture",
-        schema_version=1,
-        base_content_version="cv_base",
-        output_profile=result.output_profile,
-        frame_sha256=result.frame_sha256,
-        frame_summed=False,
-        code_index_stamp="index",
-        reporter_policy_key="policy",
-        record_only_artifacts=[own],
-        version_writer=recorder,
     )
 
-    (collapsed,) = recorder.records
-    assert collapsed.frame_summed is False
-    for record in (written, collapsed):
-        assert [artifact.enrichment_digest for artifact in record.artifacts] == ["current", "own"]
+    assert [artifact.enrichment_digest for artifact in written.artifacts] == ["current"]
 
 
 # The caller's injected CodeIndex must also supply the manifest capability stamp.

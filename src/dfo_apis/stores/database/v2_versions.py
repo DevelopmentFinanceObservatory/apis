@@ -2019,8 +2019,8 @@ def sources_of_versions(tx: Transaction, version_ids: Sequence[str]) -> tuple[Ve
     return tuple(sorted(found, key=lambda each: each.source))
 
 
-# Two-key advisory locks live apart from the classes `version_store`, `description_store` and
-# `operation_store` use.
+# Two-key advisory locks live apart from the classes `version_store` and
+# `definition_rows` use.
 _OLD_ID_LOCK_CLASS = 0x4446_4F49  # "DFOI" packed into an int4
 
 

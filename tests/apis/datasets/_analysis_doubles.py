@@ -23,7 +23,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootNotStored,
     SpecRoot,
 )
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
@@ -232,7 +231,6 @@ class Stores:
             now=lambda: self.now,
         )
         self.snapshot_reader = LiveSnapshotReader(store=self.store, facts_stamp=EVERY_FACTS_ROW)
-        self.version_writer = LiveVersionRecordWriter(store=self.store, now=lambda: self.now)
         self.recipe_store = LiveRecipeStore(store=self.store)
 
     def analysis(self) -> AnalysisStores:

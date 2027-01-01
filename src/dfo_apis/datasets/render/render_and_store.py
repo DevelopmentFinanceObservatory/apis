@@ -39,7 +39,6 @@ from dfo_apis.datasets.render.bundle import (
     TotalRows,
     commit_stored,
     refuse_composite_without_index,
-    store_artifact,
     write_data,
 )
 from dfo_apis.datasets.render.collapse import (
@@ -51,8 +50,6 @@ from dfo_apis.datasets.render.collapse import (
 from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
     FRAME_LAYOUT,
-    STATISTICS_MEDIA_TYPE,
-    STATISTICS_RENDERING,
     artifact_rendering,
     logger,
 )
@@ -102,7 +99,7 @@ from dfo_data_tools.materialise.output.groupby_codes import CodesCollapse
 from dfo_data_tools.materialise.output.pivot import ParsedColumns, parse_column_tokens
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import SUPPORTED_ENRICHMENTS, ColumnUnknownError
-from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, EnrichmentLookup
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
@@ -459,14 +456,13 @@ def render_and_store(
     `dfo_data_tools.indexes.code_index.views.labels.family_label` over `spec`'s identity.
 
     `options.without_party_totals` cuts the group totals of the open party roles of `spec`'s
-    identity out of the frame before any reshape (`dfo_apis.datasets.frames.party_totals`), reading the
-    kinds from the code index's party rows. A cut that leaves rows out renders from the cut frame,
-    which is a separate version, so the artefact and any collapse of it belong to a version
-    minted from their frame (`RenderedDefinition.derived`). A cut that leaves nothing out
-    renders the frame as it is. `recorded_cut` is the cut a derived version's trace records
-    (`recorded_rendering.recorded_party_cut`), which a render of that version from its base
-    frame replays in place of deriving the cut afresh, so the cut frame hashes to the version
-    its mint recorded.
+    identity out of the frame before any reshape (`dfo_apis.datasets.frames.party_totals`), reading
+    the kinds from the code index's party rows. A cut that leaves rows out renders from the cut
+    frame, which is a separate version, so the artefact and any collapse of it belong to a version
+    minted from their frame (`RenderedDefinition.derived`). A cut that leaves nothing out renders
+    the frame as it is. `recorded_cut` is the cut a derived version's trace records, which a render
+    of that version from its base frame replays in place of deriving the cut afresh, so the cut
+    frame hashes to the version its mint recorded.
 
     `frame_mode` says which frame `frame_chunks` stores for the version (`FrameMode`). A derived
     version's stored frame is not cut again, and a summed one is not collapsed again either
@@ -656,9 +652,7 @@ def render_and_store(
                 labels_complete = streamed.names_complete()
             stored = sink.result()
         except ArtifactRecordConflictError as exc:
-            # See `store_artifact`'s identical clause: this call sites
-            # the same conflict context (`subject_id`/`content_version`)
-            # onto the exception before it propagates.
+            # The store raises it with no pair, which the refusal names.
             exc.subject_id = subject_id
             exc.content_version = effective_content_version
             raise
@@ -804,27 +798,6 @@ def move_facts_tap(
     )
 
 
-def reads_graph_names(columns: Sequence[str] | None, *, entity_columns: Sequence[str]) -> bool:
-    """Whether a frame-layout file of the roles `entity_columns` requested with `columns`
-    reads names from the graph: its columns, parsed as the render parses them
-    (`parse_column_tokens`), request an enrichment field outside the code index's party fields
-    (`PARTY_FIELDS`). A render of such a file with rows reads a separate name
-    (`RenderReads.read`), so its move facts may read the graph fields of the default
-    enrichment its cells lack (`with_root_enrichment`)."""
-    if not columns:
-        return False
-    try:
-        parsed = parse_column_tokens(
-            columns,
-            table_columns=derive_columns(tuple(entity_columns)),
-            entity_columns=entity_columns,
-            supported_fields=SUPPORTED_ENRICHMENTS,
-        )
-    except ColumnUnknownError:
-        return False
-    return any(field not in PARTY_FIELDS for _, field in parsed.enrichments)
-
-
 def states_move_facts(options: MintOptions) -> bool:
     """Whether a file rendered under `options` states move facts: a bare frame-layout Parquet
     file, the one an analysis root reads."""
@@ -873,26 +846,6 @@ def _derived_version(
         content_version=cut_version,
         summed=False,
         party_totals_left_out=left_out,
-    )
-
-
-def render_and_store_series_statistics(
-    *,
-    data: bytes,
-    subject_id: str,
-    content_version: str,
-    artifact_store: ArtifactStore,
-) -> ArtifactEntryModel:
-    """Stores each materialisation's `series-statistics/1` Parquet as a listable artefact,
-    independent of the requested format. Manifests list it when `series_count` is set."""
-    return store_artifact(
-        data=data,
-        media_type=STATISTICS_MEDIA_TYPE,
-        rendering=STATISTICS_RENDERING,
-        subject_id=subject_id,
-        content_version=content_version,
-        artifact_store=artifact_store,
-        phase_name="store_statistics",
     )
 
 

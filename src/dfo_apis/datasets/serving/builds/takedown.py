@@ -137,11 +137,11 @@ datasets can share, so it goes with the dataset's."""
 _QUERY_CANCELED = "57014"
 
 # How long the takedown's transaction may take in all, from its wait for the retention lock to
-# its last statement, before it fails, writing nothing. Every publication, registration, pinned
-# map row and v1 write waits that long at most. The time grows with the versions withdrawn, by
+# its last statement, before it fails, writing nothing. Every publication, registration and
+# pinned map row waits that long at most. The time grows with the versions withdrawn, by
 # about six statements each, so the operator can allow more (`--time-limit`). It is shorter than
 # the 30 s a store waits for the reply to a statement (`bounds.CONNECT_TIMEOUT_SECONDS`), so none
-# of them breaks its connection. A v1 write gives up sooner (`version_store.WRITE_LOCK_WAIT`).
+# of them breaks its connection.
 TAKEDOWN_TIME_LIMIT = timedelta(seconds=25)
 
 # How long `recover` lists a purged version's prefixes again, to detect a write by an instance
