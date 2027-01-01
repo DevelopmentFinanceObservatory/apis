@@ -65,6 +65,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -263,6 +264,9 @@ def write_xlsx(named: bytes, *, facts: Mapping[str, object], sink: BinaryIO) -> 
     )
 
 
+_YEAR = re.compile(r"\d{4}", re.ASCII)
+
+
 def _numbered_years(table: pa.Table) -> pa.Table:
     """`table` with its periods as numbers where each is a year. Excel marks a year stored as text
     as an error, and no lookup or axis reads it."""
@@ -270,8 +274,7 @@ def _numbered_years(table: pa.Table) -> pa.Table:
         return table
     index = table.column_names.index(TIME_PERIOD_COLUMN)
     periods = table.column(index)
-    years = pc.match_substring_regex(pc.unique(periods), pattern=r"^\d{4}$")
-    if not pc.all(years, skip_nulls=False).as_py():
+    if not all(period and _YEAR.fullmatch(period) for period in pc.unique(periods).to_pylist()):
         return table
     return table.set_column(index, TIME_PERIOD_COLUMN, periods.cast(pa.int32()))
 
