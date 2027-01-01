@@ -37,6 +37,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
+    CALCULATION_RULES,
     LABELS_UNREAD,
     BuildFacts,
     CheckFacts,
@@ -395,6 +396,7 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
 @pytest.mark.parametrize(
     ("rules", "stale_at", "sources", "reason"),
     [
+        # A base dataset is not built again for a change of the rules of calculations alone.
         (BUILD_RULES, None, (_DFO,), None),
         (BUILD_RULES + 1, None, (_DFO,), None),
         (BUILD_RULES - 1, None, (_DFO,), StaleReason.RULES),
@@ -1001,7 +1003,7 @@ def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck
         case "amounts-rules":
             build["check"] = CheckFacts(rules=_TODAY - 1).document
         case "build-rules":
-            build["rules"] = BUILD_RULES - 1
+            build["rules"] = CALCULATION_RULES - 1
         case "declared-tables":
             build["declared"] = "the digest of other tables"
     rows = _rows_of_a_job(monkeypatch, base, middle, top, now=lambda: _ENDED)
@@ -1119,6 +1121,7 @@ def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
         inputs={"a": "cv_0"},
         activation=1,
         read_at=_READ,
+        build_rules=CALCULATION_RULES,
         input_cautions=cautions_read([read]),
     )
     stored = Refusal.of(replace(_dataset(), head_refused=refusal.document))
@@ -1132,3 +1135,19 @@ def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
 
     assert stands(read) and stands()
     assert not stands(replace(read, facts=_cautioned()))
+
+
+@pytest.mark.parametrize(
+    ("inputs", "rules", "stands"),
+    [
+        ({}, BUILD_RULES, True),
+        ({}, BUILD_RULES - 1, False),
+        ({"a": "cv_0"}, CALCULATION_RULES, True),
+        ({"a": None}, CALCULATION_RULES, True),
+        ({"a": "cv_0"}, CALCULATION_RULES - 1, False),
+    ],
+)
+def test_a_refusal_stands_under_the_rules_of_its_kind_of_build(inputs, rules, stands):
+    refusal = Refusal(problem={}, inputs=inputs, activation=1, read_at=_READ, build_rules=rules)
+
+    assert refusal.stands(_dataset(), activation=1, declared="", read=()) is stands

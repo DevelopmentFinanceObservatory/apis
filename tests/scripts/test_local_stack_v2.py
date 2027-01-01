@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -178,7 +179,6 @@ def test_native_seed_refuses_a_mismatched_registered_id(smoke, monkeypatch):
 
 def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypatch):
     from contextlib import nullcontext
-    from types import SimpleNamespace
 
     from fastapi import FastAPI
 
@@ -242,3 +242,31 @@ def test_the_local_launcher_mounts_the_routes_its_seed_and_smoke_use(monkeypatch
     assert ("POST", "/internal/presentation/shares") in offered
     if "scripts/local-stack/seed_v2.py" in launcher:
         assert ("POST", "/v2/datasets") in offered
+
+
+@pytest.mark.parametrize(("asked", "waited"), [(0, 2.0), (30, 30)])
+def test_a_dispatched_job_waits_on_the_local_clients_timer(monkeypatch, asked, waited):
+    monkeypatch.syspath_prepend(str(_LOCAL))
+    module = importlib.import_module("in_process_tasks")
+    timers = []
+
+    def timer(seconds, _run, args):
+        timers.append((seconds, args))
+        return SimpleNamespace(start=lambda: None)
+
+    monkeypatch.setattr(module.threading, "Timer", timer)
+    queued = SimpleNamespace(
+        id="job_1",
+        kind="file",
+        state="pending",
+        dispatched_at=None,
+        submission_count=1,
+        priority="background",
+    )
+    module.dispatch_job_if_due(
+        queued,
+        job_store=SimpleNamespace(mark_dispatched=lambda *args, **kwargs: queued),
+        task_client=module.InProcessTaskClient(None),
+        delay_seconds=asked,
+    )
+    assert timers == [(waited, ("job_1", 1))]

@@ -69,7 +69,12 @@ def test_native_record_replays_its_archived_input(monkeypatch, saved_value, scen
     from dfo_apis.datasets.execution.verify import verify_record
     from dfo_apis.datasets.serving.builds.build import BuildServices
     from dfo_apis.stores.artifacts.store import Tier
-    from dfo_apis.stores.database.stored_facts import BUILD, BUILD_RULES, FACTS_FORMAT, BuildFacts
+    from dfo_apis.stores.database.stored_facts import (
+        BUILD,
+        CALCULATION_RULES,
+        FACTS_FORMAT,
+        BuildFacts,
+    )
     from dfo_apis.stores.database.v2_versions import RecordedFile, Version, Withdrawal
     from dfo_apis.stores.database.version_id import derived_version_id
     from dfo_data_tools.materialise.output.formats import write_canonical_frame
@@ -110,7 +115,7 @@ def test_native_record_replays_its_archived_input(monkeypatch, saved_value, scen
             files={"parquet": RecordedFile(version, len(data), hashlib.sha256(data).hexdigest())},
             facts={
                 "facts_format": FACTS_FORMAT,
-                BUILD: BuildFacts(rules=BUILD_RULES).document,
+                BUILD: BuildFacts(rules=CALCULATION_RULES).document,
                 "rows_sha256": stream_frame_sha256(iter((frame,))),
                 "coverage": {"rows": frame.num_rows},
             },

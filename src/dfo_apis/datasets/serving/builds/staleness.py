@@ -25,7 +25,8 @@ A head is otherwise stale, checked in this order, when:
    activation: no build has established it, or a writer that records neither moved it
    (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).
 3. Its version was made under earlier build rules than today's (`StaleReason.RULES`): its facts
-   state a lower number than `stored_facts.BUILD_RULES`, or none, or the declared tables have
+   state a lower number than `stored_facts.BUILD_RULES`, or for a derived version
+   `stored_facts.CALCULATION_RULES`, or none, or the declared tables have
    other rows for the series it read (`BuildFacts.declared`). So is a version with a change over a
    sum whose facts say nothing of the members of one year (`changed_sums`). The build that is due
    states today's, on the version it gives, which is the same one where the rules change none of its
@@ -154,11 +155,11 @@ from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import (
-    BUILD_RULES,
     ONE_YEAR_MEMBERS,
     LeftOutFacts,
     TriedFacts,
     build_facts,
+    build_rules,
 )
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from dfo_apis.stores.dataset_records.trace_sources import trace_datasets
@@ -852,7 +853,7 @@ class VersionReads:
         tables for the series it read."""
         made = build_facts(version.facts)
         declared = declared_digest(names_under([version], self.many))
-        return made.rules < BUILD_RULES or made.declared != declared
+        return made.rules < build_rules(version.inputs) or made.declared != declared
 
     def declared_under(self, read: Sequence[Version]) -> str:
         """The digest of what the declared tables have for the series under the versions `read`."""

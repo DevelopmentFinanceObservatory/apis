@@ -51,6 +51,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     DAC2A,
     DAC2A_IMPUTED_MULTILATERAL_ODA,
     DAC2A_TOTAL_ODA,
+    DAC_MULTILATERALS,
     FLOW_FORMS,
     NESTINGS,
     PARTITIONS,
@@ -74,6 +75,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     ProviderScope,
     destination_side,
 )
+from dfo_data_tools.indexes.code_index.model.shared import per_index
 from dfo_data_tools.indexes.code_index.model.types import (
     ComponentRole,
     DeclaredSeparate,
@@ -506,6 +508,37 @@ def party_inside(party: str, total: str, *, axis: RoleAxis, index: CodeIndex) ->
         return side is not None
     sides = {DAC_DEVELOPING_COUNTRIES: "bilateral", DAC_ALL_MULTILATERAL_RECIPIENTS: "multilateral"}
     return side is not None and side == sides.get(total)
+
+
+@per_index
+def donors_in(index: CodeIndex) -> Mapping[str, frozenset[str]]:
+    """The donors, and the totals of donors, inside each donor total that has a whole class of them
+    and names no group: the official donors (`party_inside`), the private ones, and the
+    multilaterals of the DAC's tables with the amounts those give of no single one."""
+    parties = index.parties
+    found = {
+        total: {
+            ref
+            for ref, donor in parties.items()
+            if party_inside(ref, total, axis="origin", index=index)
+            or (
+                donor.kind == "party"
+                and (donor.party_class,) in {marker.covers for marker in row.whole}
+                and any(donor.publishes("origin", (marker.dataset,)) for marker in row.whole)
+            )
+        }
+        for total, row in parties.items()
+        if row.whole and any(axis == "origin" for _, axis in row.published)
+    }
+    if (row := parties.get(DAC_MULTILATERALS)) is not None:
+        tables = [dataset for dataset, axis in row.published if axis == "origin"]
+        found[DAC_MULTILATERALS] = {
+            ref
+            for ref, donor in parties.items()
+            if donor.publishes("origin", tables)
+            and (donor.kind == "residual" or passes_on(ref, index=index) is PassesOn.ITSELF)
+        }.union(_TOTALS_OF_MULTILATERALS - {DAC_MULTILATERALS})
+    return {total: frozenset(donors) for total, donors in found.items() if donors}
 
 
 def at_one_date(
