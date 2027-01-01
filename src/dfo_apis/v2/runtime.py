@@ -75,6 +75,9 @@ PAGE_READS_PER_INSTANCE = PAGE_LIMIT
 # The requests that may wait for each build seat of an instance, as many as may wait for each
 # analysis thread (`analysis_routes.RUN_QUEUE_PER_THREAD`).
 SEAT_WAITS_PER_SEAT = 4
+# The CSV streams of chosen columns (`selected_columns`). On one processor a search takes a third
+# longer beside one stream, and two thirds beside two.
+COLUMN_STREAMS_PER_INSTANCE = 1
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -228,6 +231,9 @@ class DatasetsRuntime:
         default_factory=lambda: OpenWaits(instance_limit=SEAT_WAITS_PER_SEAT * instance_vcpus())
     )
     page_reads: PageReads = field(default_factory=PageReads)
+    column_streams: OpenWaits = field(
+        default_factory=lambda: OpenWaits(instance_limit=COLUMN_STREAMS_PER_INSTANCE)
+    )
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
 
     def caller_of(self, request: Request) -> V2Caller:

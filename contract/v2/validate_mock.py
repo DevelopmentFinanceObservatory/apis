@@ -107,9 +107,12 @@ def deref(node: dict) -> dict:
     return node
 
 
-# The component problems whose ETag only the owner's failed plain JSON read carries.
-VALIDATOR_AT_TIMES = tuple(
-    SPEC["components"]["responses"][name] for name in ("ComponentReadProblem", "ComponentReadRetry")
+# The component problems whose ETag only the owner's failed plain JSON read carries, and the data
+# of a version, whose chosen columns have none.
+VALIDATOR_AT_TIMES = (
+    SPEC["components"]["responses"]["ComponentReadProblem"],
+    SPEC["components"]["responses"]["ComponentReadRetry"],
+    SPEC["paths"]["/v2/datasets/{id}/versions/{cv}/data"]["get"]["responses"]["200"],
 )
 
 
@@ -355,6 +358,7 @@ def run_probes(base: str, world: str) -> None:
         call("GET", f"{ds}/versions/{cv}", params={"view": "full"})
         call("GET", f"{ds}/versions/{cv}/data", params={"format": "json"})
         call("GET", f"{ds}/versions/{cv}/data", params={"format": "csv"})
+        call("GET", f"{ds}/versions/{cv}/data", params={"columns": "value"})
         job = call("POST", f"/v2/datasets/{ids['job202']}/versions", json={}, headers=TOKEN)
         call("GET", f"/v2/jobs/{job.json()['id']}")
         call("GET", "/v2/graph/node", params={"id": ["country/KEN", "country/NOWHERE"]})
