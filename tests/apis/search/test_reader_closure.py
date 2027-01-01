@@ -265,6 +265,7 @@ def _role_note(
     return note, finished_region(noted, part, request=request).restatement
 
 
+@pytest.mark.usefixtures("_pin_extract_date")
 def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
     """Over every recorded reading, about 6 seconds. A repost also states the same note on the
     donors or creditors a series does not mark."""

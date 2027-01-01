@@ -88,7 +88,7 @@ _NAMED_VALUES = (
         "<timestamp>",
     ),
     (re.compile(r"\d{4}-\d{2}-\d{2}"), "<date>"),
-    (re.compile(r'("citation": "[^"]*\()\d{4}(\))'), r"\1<year>\2"),
+    (re.compile(r'("text": "[^"]*\()\d{4}(\), (?:via|processed by) the )'), r"\1<year>\2"),
 )
 _ABOUT = (
     "Request and response pairs of the dfo-apis live-refresh routes, recorded from the "

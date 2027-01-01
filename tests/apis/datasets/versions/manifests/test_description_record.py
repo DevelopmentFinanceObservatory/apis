@@ -1637,6 +1637,22 @@ _LIFE_EXPECTANCY_IN_EAST_AFRICA = {
     "requested_window": {"kind": "range", "start_year": 2000},
 }
 
+_YOUTH_LITERACY_IN_NIGER = {
+    "shape": {
+        "kind": "statvar_schema",
+        "stat_type": "measuredValue",
+        "population_type": "undata/unicef/SERIES-ED_LR",
+        "measured_property": "value",
+    },
+    "slots": [
+        {"binding": {"state": "exact", "ref": "undata/AGE-Y15T24"}, "property": "undataAge"},
+        {"binding": {"state": "exact", "ref": "undata/SEX-F"}, "property": "undataSex"},
+    ],
+    "entities": {"observationAbout": ["country/NER"]},
+    "identity_version": "spec1",
+    "requested_window": {"kind": "all"},
+}
+
 
 @pytest.mark.parametrize(
     ("identity", "variable", "places", "labels", "title"),
@@ -1661,6 +1677,19 @@ _LIFE_EXPECTANCY_IN_EAST_AFRICA = {
             },
             "Life Expectancy in Kenya, Tanzania and Uganda",
             id="life-expectancy-at-three-places",
+        ),
+        pytest.param(
+            _YOUTH_LITERACY_IN_NIGER,
+            "undata/unicef/ED_LR.AGE--Y15T24__SEX--F",
+            ["country/NER"],
+            {
+                "undata/unicef/ED_LR.AGE--Y15T24__SEX--F": "Literacy rate [Age=15 to 24 years old]",
+                "undata/AGE-Y15T24": "15 to 24 years old",
+                "undata/SEX-F": "Female",
+                "country/NER": "Niger",
+            },
+            "Literacy rate [Age=15 to 24 years old] in Niger for Female",
+            id="label-that-says-one-of-two-codes",
         ),
         pytest.param(
             _POPULATION_OF_KENYA,
