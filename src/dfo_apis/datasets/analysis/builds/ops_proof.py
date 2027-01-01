@@ -648,7 +648,10 @@ class OpsProver:
                 continue
             at = f"roots.{index}"
             with self.store.transaction() as tx:
-                parent = _parent(tx, old, cut=old in cut, rules=self.rules)
+                try:
+                    parent = _parent(tx, old, cut=old in cut, rules=self.rules)
+                except IdentityError:
+                    return Unproven(HeldReason.DEFINITION_INVALID, at=at)
                 if parent is None:
                     return Unproven(HeldReason.ROOT_UNMAPPED, at=at)
                 dataset_id, document = parent
@@ -740,11 +743,17 @@ def _parent(
 ) -> tuple[str, dict[str, Any]] | None:
     """The version 2 dataset a recipe reads for its root dataset `old`, with its definition: the one
     `old` maps to or, where the recipe reads it `cut` and that one keeps the group totals of a party
-    it opens, the same definition with them left out. `None` where `old` maps to none."""
+    it opens, the same definition with them left out. `None` where `old` maps to none that is stored.
+
+    Raises:
+        IdentityError: No definition with them left out can be made under `rules`.
+    """
     dataset_id = _mapped_dataset(tx, old)
     if dataset_id is None:
         return None
     _, stored = read_stored_definitions(tx, [dataset_id])
+    if dataset_id not in stored:
+        return None
     document = json.loads(stored[dataset_id].identity_bytes)
     if not cut or not parties_read_with_totals(document):
         return dataset_id, document
@@ -757,7 +766,7 @@ def _parent(
 def parents(
     store: DatasetStore, ops_ids: Sequence[str], *, rules: IdentityRules
 ) -> dict[str, dict[str, Any]]:
-    """The definition of each version 2 dataset the recipes of `ops_ids` read, by its id. A proof
+    """The definition of each version 2 dataset the replayable recipes of `ops_ids` read, by its id. A proof
     reads the head of each, and the registry may hold no row for one that leaves totals out."""
     found: dict[str, dict[str, Any]] = {}
     with store.transaction() as tx:
@@ -766,7 +775,11 @@ def parents(
                 continue
             cut = _read_without_totals(recipe.body)
             for old in {record["dataset"]["spec_id"] for record in recipe.body["roots"]}:
-                if (parent := _parent(tx, old, cut=old in cut, rules=rules)) is not None:
+                try:
+                    parent = _parent(tx, old, cut=old in cut, rules=rules)
+                except IdentityError:
+                    continue
+                if parent is not None:
                     found[parent[0]] = parent[1]
     return found
 

@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
+from dfo_spec_kit.identity import IdentityError
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
@@ -338,6 +339,14 @@ def test_a_root_read_without_group_totals_is_mapped_to_the_dataset_that_leaves_t
     # An operator builds these before a run.
     read = ops_proof.parents(store, [_PAIR.spec_id], rules=RULES)
     assert read == {ids[totals]: json.loads(definitions[ids[totals]].identity_bytes)}
+
+    def no_family(*_: object, **__: object) -> None:
+        raise IdentityError("invalid_identity", "Choose a family")
+
+    monkeypatch.setattr(ops_proof, "prepare_definition", no_family)
+    if totals == "left_out":
+        assert prover.inputs(recipe) == Unproven(HeldReason.DEFINITION_INVALID, at="roots.0")
+        assert ops_proof.parents(store, [_PAIR.spec_id], rules=RULES) == {}
 
 
 def test_check_2_gives_two_digests_when_the_rows_read_differ():

@@ -18,8 +18,8 @@ before anything else is read (`_one_step_each`):
 - A filter of several predicates is one filter for each, and a side cut to one member (`left_entity`
   and its like) is a filter under that side, with a sum by the paired columns under a `compare`.
 - A two-sided call that names one frame reads both sides from it.
-- A compare that pairs its two sides by no column reads one line of each, so a side by a column that
-  the other has too is summed without it. A join whose sides name its columns alike states no pairs.
+- A compare that pairs its two sides by no column reads one line of each, so two sides that share a
+  key column, which a definition would pair them by, are each summed to one line. A join whose sides name its columns alike states no pairs.
 - A rank that states no aggregation, and a growth, refuse two rows of one member, so where the input
   has columns they do not name, they read its sum by those they do.
 - A rank that first adds up rows of other columns, or reduces them in each period, reads an
@@ -578,7 +578,7 @@ def _one_step_each(
                 operation = "sum" if _adds(inputs[slot], roots, lines or {}) else "mean"
                 inputs[slot] = _summed(inputs[slot], columns, operation=operation)
             parameters[name] = {}
-        sides = [_keys(side, roots, lines or {}) for side in inputs.values()]
+        sides = [_keys(side, roots, lines or {}, held=False) for side in inputs.values()]
         if (
             verb in (Verb.COMPARE, Verb.SUM_OF)
             and not parameters.get("on")
@@ -644,23 +644,32 @@ def _alike(pairs: Mapping[str, str]) -> bool:
 
 
 def _keys(
-    node: Mapping[str, Any], roots: Sequence[Mapping[str, Any]], lines: Mapping[str, Lines]
+    node: Mapping[str, Any],
+    roots: Sequence[Mapping[str, Any]],
+    lines: Mapping[str, Lines],
+    *,
+    held: bool = True,
 ) -> frozenset[str]:
-    """The words of the columns that tell the rows of `node` apart, none under a root whose dataset
-    `lines` lacks."""
+    """The words of the columns that tell the rows of `node` apart and, with `held`, of those its
+    definition holds to one member (`Lines.columns`). None under a root whose dataset `lines` lacks."""
     if "root" in node:
-        held = lines.get(roots[node["root"]]["dataset"]["spec_id"])
-        return frozenset() if held is None else held.names
+        read = lines.get(roots[node["root"]]["dataset"]["spec_id"])
+        if read is None:
+            return frozenset()
+        return read.names if held else read.keys
     op_spec = node["op_spec"]
     parameters, verb = op_spec["parameters"], op_spec["verb"]
     if verb in (Verb.FILTER, Verb.RANK, Verb.GROWTH):
-        return _keys(node["inputs"][PRIMARY_SLOT], roots, lines)
+        return _keys(node["inputs"][PRIMARY_SLOT], roots, lines, held=held)
     columns = (
         parameters["join_keys"]
         if verb == Verb.JOIN
         else _read_by(verb, {**parameters, "aggregation": None}, SLOTS[verb][0])
     )
-    return frozenset(map(column_word, columns or ())) - {column_word(TIME_PERIOD_COLUMN)}
+    words = frozenset(map(column_word, columns or ())) - {column_word(TIME_PERIOD_COLUMN)}
+    if verb == Verb.JOIN and not held:
+        words &= _keys(node["inputs"][PRIMARY_SLOT], roots, lines, held=False)
+    return words
 
 
 def _adds(

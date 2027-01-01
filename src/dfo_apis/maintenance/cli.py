@@ -358,7 +358,7 @@ has no option or a rendering, kind `ops` and support
 `rows_equal`, in a transaction that locks its recipes and confirms they are the ones the run
 proved (`ops_proof.write_redirects`). It names what each write did, or `held`, in the
 report's `redirects` and the line's counts, and exits 1 when a write is refused or a bare
-`ops_` id is left unproven. `--dry-run` reads recipes only,
+`ops_` id is left unproven. `--dry-run` reads recipes and definitions only,
 writes nothing, prints the definition of each dataset a proof reads the head of, and writes one `datasets_ops_counted` line: the referenced `ops_` ids, how many
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.

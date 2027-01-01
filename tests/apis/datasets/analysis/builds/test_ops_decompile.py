@@ -26,7 +26,7 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     decompile,
     structural_proof,
 )
-from dfo_apis.datasets.analysis.builds.plan import Read, compute_plan
+from dfo_apis.datasets.analysis.builds.plan import Read, compute_plan, named
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Frozen,
@@ -945,6 +945,31 @@ def test_a_compare_on_two_columns_of_one_role_proves():
     assert structural_proof(recipe, root_map, rules=RULES) == Proven(
         definition=_canonical({**definition, "inputs": {"in0": A2, "in1": B2}})
     )
+
+
+@pytest.mark.parametrize("operation", ["difference", "sum"])
+def test_a_compare_of_two_lines_that_definitions_name_alike_is_one_step(operation):
+    """France's aid to Kenya and Germany's: each definition holds both parties to one member."""
+    compare = {"as": "step0", "op": "compare", "input": "in0", "of": "in1", "operation": operation}
+    canonical = _canonical(_definition(compare, inputs=_TWO))
+    line = Lines(keys=frozenset(), columns=frozenset({"provider", "recipient"}), base=True)
+    recipe = _compiled(canonical, line)
+
+    outcome = structural_proof(
+        recipe,
+        {A: MappedRoot(dataset_id=A2, lines=line), B: MappedRoot(dataset_id=B2, lines=line)},
+        rules=RULES,
+    )
+
+    assert outcome == Proven(definition=_canonical({**canonical, "inputs": {"in0": A2, "in1": B2}}))
+
+
+def test_a_join_keeps_the_column_that_both_sides_have():
+    columns = ("financingRecipient", "debtor")
+
+    assert named({"join_keys": ["financingRecipient"]}, columns[:1], columns) == {
+        "join_keys": ["financingRecipient"]
+    }
 
 
 def test_a_join_by_one_word_matches_the_two_columns_its_sides_name_it_by():
