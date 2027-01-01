@@ -2511,6 +2511,23 @@ def test_an_ownerless_live_share_keeps_the_version_its_calculation_is_drawn_on(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+@pytest.mark.parametrize("mode", [None, "snapshot", "live"])
+def test_a_mapped_card_holds_a_version_that_nothing_kept_before(presentation, store, copies, mode):
+    with store.transaction() as tx:
+        assert get_version(tx, _OTHER).kept_at is None
+    _card_revision(presentation, 1, _OTHER)
+    if mode:
+        _share(presentation, "shareOne", mode=mode, owner=None, version=_OTHER)
+    assert _map(presentation, store, copies).deferred == 0
+    with presentation.transaction() as tx:
+        mapped = tx.fetch_all("SELECT comp_id FROM presentation.v2_component_map")
+    holders = set(_holders(store, _OTHER))
+    assert {("component", row["comp_id"]) for row in mapped} <= holders
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_every_revision_of_a_card_that_moved_on_an_earlier_one_stays_readable(
     presentation, store, copies, tmp_path, monkeypatch
 ):

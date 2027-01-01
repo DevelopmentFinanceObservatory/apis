@@ -1664,11 +1664,8 @@ class _Mapper:
                 source_dataset=resolved.dataset_id if resolved else None,
                 source_version=resolved.version_id if resolved and not live else None,
                 drawn=resolved.version_id if resolved else None,
-                # A version built for the calculation isn't kept yet, and would expire.
-                retain_existing=resolved is not None
-                and (
-                    resolved.kept_at is not None or (live and self.unversioned(frame) is not None)
-                ),
+                # A scheduled run can map the card before anything keeps its version.
+                retain_existing=resolved is not None,
                 unavailable=unavailable,
                 history=self.slot_history(
                     source.old_id, card_id, card_revision, slot_revision=revision or card_revision
