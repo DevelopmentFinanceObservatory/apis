@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from threading import Lock
@@ -597,7 +598,7 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
     """The measure, then each code the definition fixes or narrows a dimension to, in its
     order, worded as Search's heading words a how value. A definition no measure label or
     noun covers that resolved one variable leads with that variable's label ("Total
-    population"). A party follows its role's preposition ("to Nigeria") and the place a
+    population"), and leaves out each code that this label says. A party follows its role's preposition ("to Nigeria") and the place a
     variable is about follows "in"; a code follows its property's connective, by its short
     name where the code index gives one ("for health", "as standard grants"); a code whose
     property modifies the noun directly goes before the measure. The codes of a set join as a
@@ -643,6 +644,8 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
         labels = [label for code in refs if (label := words.name(code)) is not None]
         if len(labels) < len(refs):
             return None
+        if measure is None and all(_says(lead, label) for label in labels):
+            continue
         named = join_names(labels)
         if HOW_CONNECTIVES.get(prop) == "":
             modifiers.append(named)
@@ -666,6 +669,11 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
             phrases.append(f"{connective_for_phrase(prop, text, wording)}{text}".strip())
     over = "" if measure is None or measure.over is None else f", {measure.over}"
     return _capitalised(" ".join([*modifiers, *phrases]) + over)
+
+
+def _says(text: str, name: str) -> bool:
+    """Whether `text` has `name` in it as whole words, in any case."""
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.IGNORECASE) is not None
 
 
 def _selection_step(record: DescriptionRecord, selection: SelectionFacts, *, label: str) -> Step:
